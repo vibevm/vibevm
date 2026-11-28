@@ -19,36 +19,10 @@ requires_kinds = []
 id = "qwen-code"
 keywords = ["qwen", "qwen-code", "agent", "coding-agent"]
 
-# `[package].version` above is the template REVISION, not a Qwen Code version,
-# and it is deliberately numbered below every version this template produces
-# (`0.0.1` < `0.25.1`): rendering a template fetched from a per-package Git
-# registry is not wired yet (PROP-075 `#P2-AS-BUILT` (8)), so a client that
-# resolves this repository by its tag list must prefer a concretely published
-# version over this manifest, which it would otherwise install with its
-# `0.28.7` placeholders unsubstituted. `README.md` says how the two tags
-# divide the work.
-#
-# The version domain: the `vX.Y.Z` releases of the upstream repository that
-# publish the five standalone archives, listed one row per version.
-#
-# `kind = "list"` and not `kind = "json"` over the GitHub releases API,
-# deliberately and for one measured reason: `[template.versions].url` must be a
-# credential-free HTTPS URL with **no query string** (the manifest validator
-# refuses `?`), so the only reachable document is
-# `https://api.github.com/repos/QwenLM/qwen-code/releases` with its default
-# page size of 30. That repository releases four product lines from one tag
-# space (`vX.Y.Z`, `sdk-typescript-v…`, `desktop-v…`, `cua-driver-rs-v…`) plus
-# nightlies, and a selector cannot filter: measured on 2026-11-11 the default
-# page held 30 releases, of which **9** were usable `vX.Y.Z` versions, covering
-# 12 days (1.1 MB of JSON per resolution). A JSON domain would therefore drop
-# each version — including a version pinned in a corporate drop — about a week
-# after its release. A listed domain keeps every version installable for good;
-# the price is one row per upstream release, and no digest is ever transcribed
-# by hand because they still come from upstream's own `SHA256SUMS`.
-#
-# Adding a version: append one row, run `vibe app versions
-# org.vibevm.qwen/qwen-code`, and bump `[package].version` (the template
-# revision). Rows are kept newest last.
+# Concrete Vibe packaging revision 0.28.8, using supplier Qwen Code 0.28.7.
+# This is not a template: no template flag or produced-version domain is declared.
+# Supplier URLs and digests stay pinned to 0.28.7. Windows adds the package-owned
+# no-shell adapter; published template 0.0.2 and concrete 0.28.7 stay unchanged.
 [[installer_options]]
 id = "linux-x64"
 name = "Qwen Code 0.28.7"
