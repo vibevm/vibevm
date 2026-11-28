@@ -1,0 +1,10 @@
+schema = 1
+
+[aliases]
+claude = "org.vibevm.claude/claude-code"
+codex = "org.vibevm.codex/codex"
+hermes = "org.vibevm.hermes/hermes"
+opencode = "org.vibevm.opencode/opencode"
+pi = "org.vibevm.pi/pi"
+qwen = "org.vibevm.qwen/qwen-code"
+qwen-code = "org.vibevm.qwen/qwen-code"

@@ -1,0 +1,160 @@
+[package]
+name = "hermes"
+group = "org.vibevm.hermes"
+kind = "app"
+version = "0.23.4"
+
+[application]
+id = "hermes"
+
+[[installer_options]]
+id = "linux-x64"
+name = "Hermes core CLI (requires system CPython 3.14)"
+platform = "linux"
+platform_name = "Linux"
+arch = "x86_64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://github.com/NousResearch/hermes-agent/archive/8fc0374447313e276f6b9a2764bfc750190c966a.tar.gz"
+sha256 = "620bf64a63c7fabd995df402e46d5eee0cdab7e5d01a4aeddc3a6fa5dee54cc0"
+size = 97660738
+extract = true
+
+[[installer_options.installation.sources]]
+name = "uv"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f"
+extract = true
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "Hermes core CLI"
+executable = "bin/hermes"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "hermes"
+launcher = "main"
+
+[[installer_options]]
+id = "macos-x64"
+name = "Hermes core CLI (requires system CPython 3.14)"
+platform = "macos"
+platform_name = "macOS"
+arch = "x86_64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://github.com/NousResearch/hermes-agent/archive/8fc0374447313e276f6b9a2764bfc750190c966a.tar.gz"
+sha256 = "620bf64a63c7fabd995df402e46d5eee0cdab7e5d01a4aeddc3a6fa5dee54cc0"
+size = 97660738
+extract = true
+
+[[installer_options.installation.sources]]
+name = "uv"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-apple-darwin.tar.gz"
+sha256 = "b0f52b0e3945b4107d89024ea38e625683011fbfc05a0d98f9fa2d6dcee28c66"
+extract = true
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "Hermes core CLI"
+executable = "bin/hermes"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "hermes"
+launcher = "main"
+
+[[installer_options]]
+id = "macos-arm64"
+name = "Hermes core CLI (requires system CPython 3.14)"
+platform = "macos"
+platform_name = "macOS"
+arch = "aarch64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://github.com/NousResearch/hermes-agent/archive/8fc0374447313e276f6b9a2764bfc750190c966a.tar.gz"
+sha256 = "620bf64a63c7fabd995df402e46d5eee0cdab7e5d01a4aeddc3a6fa5dee54cc0"
+size = 97660738
+extract = true
+
+[[installer_options.installation.sources]]
+name = "uv"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-aarch64-apple-darwin.tar.gz"
+sha256 = "743f85035a1996ecb350659e01cd9faea9709829be09b1b4b03c73eaf3c9cd73"
+extract = true
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "Hermes core CLI"
+executable = "bin/hermes"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "hermes"
+launcher = "main"
+
+[[installer_options]]
+id = "windows-x64"
+name = "Hermes core CLI (requires system CPython 3.14)"
+platform = "windows"
+platform_name = "Windows"
+arch = "x86_64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://github.com/NousResearch/hermes-agent/archive/8fc0374447313e276f6b9a2764bfc750190c966a.tar.gz"
+sha256 = "620bf64a63c7fabd995df402e46d5eee0cdab7e5d01a4aeddc3a6fa5dee54cc0"
+size = 97660738
+extract = true
+
+[[installer_options.installation.sources]]
+name = "uv"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-pc-windows-msvc.zip"
+sha256 = "a38b8d1902b7cfbc76b423ba1bb456f623f42064cdc72628b6075b89afd1019a"
+extract = true
+
+[installer_options.installation.recipe]
+script = "install.ps1"
+interpreter = "windows_powershell"
+
+[[installer_options.launchers]]
+id = "main"
+name = "Hermes core CLI"
+executable = "bin/hermes.cmd"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "hermes"
+launcher = "main"
