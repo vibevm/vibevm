@@ -37,7 +37,7 @@ fn publish(root: &Path, base: &str, name: &str, section: &str, digest: &str) {
     let revision = if template { "0.1.0" } else { "1.0.0" };
     let version = if template { "{version}" } else { revision };
     let manifest = work.join("vibe.toml");
-    fs::write(&manifest, format!("[package]\ngroup='org.example'\nname='{name}'\nkind='app'\nversion='{revision}'\ntemplate={template}\n[application]\nid='{name}'\n{section}\n[[installer_options]]\nid='linux'\nname='Main'\nplatform='linux'\nplatform_name='Linux'\narch='x86_64'\npath_dirs=['bin']\n[[installer_options.steps]]\nid='unpack'\ntitle='Unpack'\nkind='archive'\nformat='tar_gz'\nsource='{ORIGIN}tool-{version}.tgz'\nsha256='{digest}'\n")).unwrap();
+    fs::write(&manifest, format!("[package]\ngroup='org.example'\nname='{name}'\nkind='app'\nversion='{revision}'\ntemplate={template}\n[application]\nid='{name}'\n{section}\n[[installer_options]]\nid='linux'\nname='Main'\nplatform='linux'\nplatform_name='Linux'\narch='x86_64'\npath_dirs=['bin']\n[installer_options.installation]\ntype='tar_gz'\nsource='{ORIGIN}tool-{version}.tgz'\nsha256='{digest}'\n")).unwrap();
     git(&work, &["init", "-q", "-b", "main"]);
     git(&work, &["add", "vibe.toml"]);
     git(&work, &["commit", "-qm", "package"]);
@@ -76,6 +76,9 @@ fn install_from_generated_index_checks_the_selected_versions_digest() {
     let one = payload(root, "1.0.0");
     let two = payload(root, "2.0.0");
     assert_ne!(one, two);
+    let uncached = "a".repeat(64);
+    assert_ne!(uncached, one);
+    assert_ne!(uncached, two);
     fs::copy(
         root.join("dist/tool-2.0.0.tgz"),
         root.join("dist/tool-5.0.0.tgz"),
@@ -91,7 +94,7 @@ fn install_from_generated_index_checks_the_selected_versions_digest() {
         ("4.1.0", "12345".into()),
         ("4.2.0", "'abcd'".into()),
         ("4.3.0", "false".into()),
-        ("5.0.0", format!("'{one}'")),
+        ("5.0.0", format!("'{uncached}'")),
     ] {
         versions.push_str(&format!(
             "[[template.versions.item]]\nversion='{version}'\n"
@@ -184,7 +187,11 @@ fn install_from_generated_index_checks_the_selected_versions_digest() {
         let reason = failed(&install(&key));
         assert!(fixture.listed(&key).is_null(), "{key}");
         if version == "5.0.0" {
-            assert!(reason.to_lowercase().contains("mismatch"), "{reason}");
+            let rejected = format!(
+                "`{}/dist/tool-5.0.0.tgz` does not match its declared sha256",
+                server.url
+            );
+            assert!(reason.contains(&rejected), "{reason}");
         } else {
             let diagnostic = match version {
                 "3.0.0" => "sha_linux_x86_64",
