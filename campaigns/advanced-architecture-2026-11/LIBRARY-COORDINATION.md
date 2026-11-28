@@ -53,10 +53,22 @@ written against recordings of 1.0.11.
 | `vibe capabilities --json` | Enable features by capability instead of hard-coded version numbers; works for branch builds |
 | Stable codes and remedies in `--json` errors | Distinguish its own wrong flag (`usage`) from a refusal; act on `remedy.args` (for example ask for consent and re-run) |
 | `--stop-file` on `install -g` and all `app` verbs | Cancel application installs on Windows |
-| Operation records (`vibe ops list\|show <id>`, `--operation-id`) | After a restart, show the real outcome instead of "not known"; a retry with the same id never runs twice; "busy" names the holder |
+| Operation records (`vibe ops list\|show <id>`, `--operation-id`) | After restart, show the retained outcome, or explicitly report an unknown earlier effect. Never treat a lost PID, a redacted argv match or a missing outcome as proof that a write did not happen; "busy" names the established holder |
 | Every prompt answerable up front | `--unattended` never blocks |
 | Uninstall of a configured package | Uninstall works for every package |
 | MCP progress and cancel with the same events as the CLI stream | One event vocabulary for every client |
+
+## Planned SDD consumer boundary (not offered by a released binary)
+
+Three questions stay distinct for the Library: does the binary understand a
+verb, does the selected profile expose the operation, and can it act on this
+subject and revision with the caller's authority? An installed profile is not
+a write grant. A native section result means a package/self section; a foreign
+feature or proposal is not fabricated as an installed package. The base tests
+the subject contract with an independent reader before promising client UI or
+full upstream parity. A bounded rename states its census and any partial
+outcome; the Library must not interpret it as proof about uninspected files.
+No Library-side implementation or coordination transfer is started by this plan.
 
 ## Joint items
 

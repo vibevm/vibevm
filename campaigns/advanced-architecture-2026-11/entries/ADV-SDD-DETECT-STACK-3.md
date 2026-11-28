@@ -49,6 +49,8 @@ then `let detection = super::detect::detect(&root)?;`, `let chosen = select(ctx,
 - An existing vibe.toml is refused before detection; `--plan-only` still works there and reports empty next_commands.
 - `code` and `headline` are read by the thiserror Display, so there is no dead-field warning; the candidates list is added in ADV-SDD-DETECT-STACK-4.
 
+**SDD foundation boundary.** A detected implementation stack is not an SDD dialect. Do not extend active.stack to select between Spec Kit and OpenSpec, or auto-run this initializing path when a client merely inspects an external project.
+
 **Not in this entry.** Not in this entry: running `vibe install`, recording or activating `[active].stack` (after install or otherwise, a separate capability), stamping the JSON error envelope, adding next_commands to the InitReport wire schema, and detection for `init package` or `init group`.
 
 **Depends on.** ADV-SDD-DETECT-STACK-2

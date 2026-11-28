@@ -48,6 +48,8 @@ format!("{}\n[[documents]]\nrole='work'\npath='work.toml'\nnormative=false\ninpu
 - clippy -D warnings: every new pub item is re-exported or used; origin_rows is pub(crate) and called by change_report; no dead fields.
 - File budgets: drift.rs, check.rs and drift_cases.rs are new and stay under 600 lines; report.rs grows by about 3 lines.
 
+**SDD foundation boundary.** The existing whole-file capture and native check exit convention stay unchanged. An unavailable origin that does not fail this native check is still unavailable, never proof of freshness, admissibility of a foreign transition, grant or successful product verification. The profile reader must not project that exit code as a cross-language verdict.
+
 **Not in this entry.** Looking up the cited anchor inside the document, per-need requirements-query axes, a version-differs status, authenticating origins, and any CLI or MCP surface.
 
 **Depends on.** ADV-SDD-CHANGE-READ-1

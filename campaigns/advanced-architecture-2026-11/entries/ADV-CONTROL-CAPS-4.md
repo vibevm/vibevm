@@ -33,6 +33,8 @@ Planned at commit `9d8428d07`. Line numbers below are hints from that commit; fi
 - The check pipes through `grep -q 'test result: ok. 3 passed'` because cargo exits 0 when a filter matches no test. Keep exactly three tests in this module so the count matches.
 - Tests stay inline in features.rs, so no `#[path]` attribute is needed. The module path must be `commands::capabilities::features::tests`.
 
+**SDD foundation boundary.** This inventory describes the binary, not which profile was bound at a project root, whether a particular change passes preconditions, or whether a caller has write authority. Querying binary capability rows stays independent of checkout reads and never invokes a language provider.
+
 **Not in this entry.** Not in this entry: changing `cancellation::supported()` or making `install -g` accept --stop-file (that is the app-verb stop capability), adding features for things that do not exist yet (operation-records), adding a fourth test to the module, or human-output changes.
 
 **Depends on.** ADV-CONTROL-CAPS-3

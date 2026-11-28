@@ -1,0 +1,33 @@
+# ADV-SDD-SUBJECT-4
+
+Planning only; source baseline `aafb35ded`. One vertical shared passive consumer, not a transport rollout or full ecosystem parity.
+
+**Outcome.** A common passive consumer reports refusal for an OpenSpec MODIFIED proposal that drops the existing Finished-job scenario, reports the corrected proposal as passing only the named preservation check, and records absent test evidence for both while retaining both origins.
+
+**Write.** `crates/vibe-workspace/src/sdd_subject.rs`, `crates/vibe-workspace/src/sdd_subject/inspect.rs`, `crates/vibe-workspace/tests/sdd_subject_vertical.rs`
+
+**Check.** `bash tools/cargo-test-ran.sh -p vibe-workspace --test sdd_subject_vertical`
+
+**Depends on.** ADV-SDD-SUBJECT-1, ADV-SDD-SUBJECT-2, ADV-SDD-SUBJECT-3
+
+**Read first.** `crates/vibe-workspace/src/sdd_subject.rs`, `crates/vibe-workspace/src/sdd_subject/types.rs`, `crates/vibe-workspace/tests/sdd_subject_native.rs`, `crates/vibe-workspace/tests/sdd_subject_speckit.rs`, `crates/vibe-workspace/tests/sdd_subject_openspec.rs`, `tools/cargo-test-ran.sh`, `vibevm/vibespecs/modules/vibe-workspace/PROP-035-spec-compiler.xml` (`SDD-SUBJECT-READ`).
+
+**Decisions already made.**
+- Sole consumer route is `vibe_workspace::sdd_subject::inspect::inspect_subject<P: SubjectProvider>(provider: &P, selector: &P::Selector) -> Result<SubjectDiagnostic, SubjectFailure>`. It invokes the generic owner `read` once and embeds the exact returned `SubjectRead`; it has no ecosystem switch, parser access, profile detection, file access, binary probing or runtime observation input.
+- `SubjectDiagnostic` is serializable with `subject`, `assessment: DiagnosticAssessment`, `test_evidence: EvidenceObservation::NotObserved`, and `message`. Common rule outcomes alone select assessment/message: NotApplicable => SourceOnly / `Source material only; no rule check applies.`; Passed => ScopedCheckPassed / `Only the named source rule passed; test evidence was not observed.`; Refused => ScopedCheckRefused / `The named source rule refused this proposal; test evidence was not observed.`. Clone or borrow the common rule before moving the report, rather than mutating it. Propagate typed observation failures unchanged, including candidates.
+- Consumer may display common rule ID/missing names/origins already present in subject, but must not itself compare scenario names, interpret Finished, treat a user's bug report as proof, parse OpenSpec, or infer full validation/archive eligibility. No test runner/evidence input exists in this slice. A successful rule observation is not execution evidence. Profile version/views/abilities remain visible without being treated as flags or authority.
+- Public items receive runnable doc examples and `SDD-SUBJECT-READ` spec edges owned by entry 1. Keep adapter about 100 production lines plus bounded tests; no new dependencies or generated schemas.
+
+**Tests and steps.**
+1. Export `inspect` and implement report/assessment types and this one passive route. No CLI or MCP command is added; the public shared read consumer is the concrete chosen vertical acceptance surface.
+2. Add `lost_finished_scenario_is_refused_then_corrected`. Bind OpenSpec root/change `retain-finished`/capability `jobs` without a manifest and selector requirement `Retain jobs`, view Proposed. Use entry 3's exact current and omission-proposal bytes, not a reported runtime job disappearance. Compare embedded subject with direct owner result. Assert ScopedCheckRefused, exact message, rule `modified-preserves-scenario-names/v1`, missing name `Finished job remains visible`, both current/proposed paths, Lines 3..10 and 5..9, both correct content hashes, profile/version and NotObserved test evidence. Replace only proposal during fixture setup with entry 3's corrected bytes and read again: ScopedCheckPassed for that rule only, current origin unchanged, proposal revision/range changed to Lines 5..12, both origins retained and evidence still NotObserved. No full archive/validation/job-fix conclusion is asserted or returned.
+3. Add `same_consumer_uses_distinct_provider_bindings`: read the real native project/address from entry 1, SpecKit explicit feature/FR from entry 2 and OpenSpec proposal above through this exact generic route. Compare embedded subjects with direct owner reads. Assert native view NativeSelectedSection with ReturnedTextSha256 and unobserved range; SpecKit view FeatureMaterial (not Current), explicit feature and captured-byte range; OpenSpec Current versus Proposed abilities. All three expose profile version 1. Native/SpecKit return SourceOnly/NotApplicable, not a fictional universal check pass.
+4. Add `common_consumer_preserves_observation_failures`: bind SpecKit fixed scope containing two FR-001s and omit feature => Ambiguous with both typed candidates; explicit feature succeeds. Missing selected source => NotObserved; invalid UTF-8/unsafe origin => Unavailable; selected OpenSpec rename => Unsupported. None is rewritten to ScopedCheckRefused, a missing-name rule, SourceOnly success or an empty origin.
+5. Add `passive_consumer_has_no_activation_effect`: snapshot external root names/bytes with inert hook/binary neighbors, invoke omission, corrected and failure cases with empty/fake-bin PATH, and assert identical profile abilities, no marker and no manifest/lock/cache/install artifacts. Do not mutate test roots during the actual observation call. Consumer code only calls the owner and constructs the common diagnostic; network/process/write capabilities are absent.
+6. Run the focused wrapper check. Integration separately runs ordinary doc/spec-edge/file-budget gates; do not regenerate specmap in the executor.
+
+**Not in this entry.** Runtime lost-job diagnosis, provider-specific consumer branches, another consumer, CLI/MCP transport parity, evidence collection/test execution, full OpenSpec archive validation, scenario semantics, full SpecKit parity, current-truth promotion, automatic scope selection, external writes/install/network/hooks or repair.
+
+**Planning limitations.** The native section-reader prerequisite remains explicit and unlanded at the baseline. External grammar/rule scope is deliberately finite; tests prove only named behavior. The optional external assessment was not read. The requested dependency-copy rules version 1.0.12 was absent; the same-version canonical `vibevm/vibepacks/org.vibevm.world/working-rules/v1.0.12/rules/decomposing.md` and `worker.md` supplied the rules. Cold independent review and implementation checks remain integration responsibilities; this planning task does not certify them.
+
+Entries growing `sdd_subject.rs` run sequentially. Only the four planning briefs are authored now; all product/spec paths above describe future executor work.

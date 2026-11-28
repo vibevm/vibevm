@@ -50,6 +50,8 @@ version='1.0.0'
 - `fact` is always the string `true`; this entry creates the CHANGE-REPORT anchor. specmap.json is not regenerated (self-check does not run `cargo xtask specmap --check`).
 - File budgets: report.rs and report_cases.rs are new and must stay under 600 lines; mod.rs grows from 11 lines.
 
+**SDD foundation boundary.** The Rust-owned report here is a named native projection only. Do not expose it as the cross-profile subject ABI, reinterpret foreign source files as native change manifests, or silently change its epoch/meaning to add foreign worlds. Native change intent/work digests and the authored source are not test evidence.
+
 **Not in this entry.** Origin drift and the check report (entry 2), any CLI or MCP surface, requirements-query fact axes per need, a migration preview, and registering the report in formats/REGISTRY.toml.
 
 **Spec edit (apply as a step of this entry).**

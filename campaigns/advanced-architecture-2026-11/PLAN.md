@@ -69,6 +69,36 @@ The base has six parts. Every capability below belongs to exactly one of them.
 6. No new engines, stores or resolvers: every capability extends the owner
    named in the research files.
 
+### Polyglot SDD and refactoring foundation (2026-11-28)
+
+The November 22 inventory covers the old mandate. This amendment is a new
+product requirement, not an overlooked historical task. A package can supply a
+reader without owning the project it reads. The base must demonstrate this on
+native Vibe, Spec Kit feature documents and an OpenSpec baseline and proposal;
+it does not ship full upstream workflow compatibility.
+
+| Boundary to freeze | Existing owner and compatibility rule | Observable exit |
+|---|---|---|
+| Subject and observation | Workspace owns the trusted root and selected package world. The SDD reader distinguishes project/profile, subject, current vs proposed vs feature material, observed revision and source locations. Do not mint a Vibe package for a foreign project. The package-specific `show section` stays usable unchanged. | A common consumer reads the bounded three-profile corpus without initializing the foreign roots, fetching, executing hooks or writing files. Two feature-local `FR-001` symbols are not silently merged. |
+| Capability and evidence | `capabilities` describes the binary. A profile describes its supported operations. The operation answers for the selected subject and observation; none grants write authority. Keep native change drift, consumer adoption, relations and measured test evidence separate. | A complete Markdown replacement that loses a preserved OpenSpec scenario produces a subject-specific refusal with baseline and proposal origins; it does not assert that an application test ran. Unknown, missing, ambiguous and unsupported are not empty success. |
+| Mutation and retry | The refactoring owner plans edits within a declared reference census. The effect owner checks actual inputs before writing. Client operation history records outcomes; it is neither approval, proof of a complete census nor a transaction manager. | Out-of-scope sources and generated files are visible; stale inputs do not get overwritten. Report partial effects honestly. Losing a process or its reply never authorizes blind repetition of an uncertain write. |
+| Conformance | Existing readers, format owners and the library result serve clients. Keep package reports native; new SDD reports identify their contract, supported profile scope and compatibility boundary. Source revision is not a permanent subject ID. | Check profile behavior against pinned native cases **and** test the common consumer's interpretation independently. Byte-identical CLI/MCP answers alone can share the same error. |
+
+This is a dependency boundary, not a new service: package resolution remains
+below SDD semantics; typed views are consumed by surfaces and by optional
+language/discipline tooling. A parser or compiler pass for a source does not
+by itself confer a requirements view or a writer. Keep the selected context
+explicit enough to re-observe inputs; do not pretend on-disk results refer to
+an unsaved editor buffer. The IDE owns buffer UX later. No second graph store,
+resolver, effect journal, public VM bytecode, package kind or live debugger.
+
+The new closed group is `ADV-SDD-SUBJECT` (passive subject observations and an
+independent consumer). Its four briefs and the revised `ADV-SDD-RENAME` and
+`ADV-CONTROL-OPS` briefs are the implementation boundaries. A later full
+compatibility campaign owns custom templates/schemas, full native write-back,
+upstream agent execution and parity across versions. Do not schedule that
+campaign implicitly if a qualification case exposes an unsupported feature.
+
 ## Base milestones
 
 Sizes: S < 150 changed lines, M < 500, L < 1500.
@@ -94,7 +124,7 @@ Windows), and loses a project operation's outcome when it restarts.
 | Stable codes and remedies | M | Under `--json`, parse errors and refusals are envelopes with `code`, `refusal`, `remedy.args`; exit codes unchanged. |
 | Stop from any client on every platform | M | `--stop-file` for application verbs and `install -g`. |
 | Runs without a terminal | M | Every prompt has a flag or answers-file equivalent; `--unattended` never blocks. |
-| Operations outlive the client | L | Operation id, recorded state and outcome, `vibe ops list|show`, "busy" names the holder, retry with the same id returns the earlier outcome. |
+| Operations outlive the client | L | `vibe ops list\|show` inspects the retained outcome. Bind retries to the subject and effect owner, not just display argv. A known terminal replay is not re-execution; unknown writes require recovery, not an automatic retry. |
 | Strict MCP arguments | M | serde decoding with unknown fields refused, every tool. |
 | MCP progress and cancel | L | Same events as the CLI stream; cancellation honoured. |
 | Uninstall a configured package | M | The Library's Uninstall works for every package. |
@@ -107,7 +137,8 @@ Windows), and loses a project operation's outcome when it restarts.
 | Read one spec section by address | M | `vibe show section spec://…#anchor` + MCP `read_spec`, over the existing resolver. |
 | Package tree over MCP | M | MCP `tree` returns the `vibe tree --json` document. |
 | Show and check an authored change | L | `vibe change list|show|check` (+ MCP `change_query`) over the PROP-071 reader: validation, roles, origin pins against what is installed, digests, work items. |
-| Start a change and record questions | L | `vibe change new [--from spec://…]`, `ask`, `answer`. Depends on the owner's answer on authored changes. |
+| Start a native change and record questions | L | `vibe change new --from spec://…`, `ask`, `answer` after native change reading. This workflow is not a prerequisite for opening foreign sources. |
+| Read a scoped SDD subject without migration | L | Four bounded subject-reading entries: shared contract, Spec Kit and OpenSpec cases, then one independent consumer over native and external material. No upstream writer or agent. |
 | Tracked local copy of a dependency file or tree | L | `vibe derive … --to`, `list|show|diff|rebase`. |
 | Rename a package across the project | L | `vibe refactor rename-package`. |
 | Detect the stack in `vibe init` | L | Onboarding an existing repository for vibecoders. |
@@ -241,7 +272,20 @@ The owner may overturn any of these. Each one unblocked a decomposed entry.
 
 ## Order of work in the base
 
-1. ADV-FIX and ADV-CONTROL, in parallel.
-2. ADV-SDD and ADV-CLIENTS.
-3. ADV-NATIVE (needs ADV-CONTROL's contract: events, codes, consent).
-3. ADV-RELEASE as soon as the owner approves the CI edits.
+1. Start independent package fixes and machine-control work in parallel. Begin
+   the passive subject contract alongside them; it does not require a completed
+   package install, a running agent or the entire control milestone.
+2. Qualify the subject readers before accepting the mixed-profile consumer.
+   Keep native section/change/tree reports available as their own projections.
+   Start real-client checks on their existing prerequisites.
+3. Qualify retry ownership before exposing recorded writes as replayable, and
+   qualify the rename census, stale inputs and partial results before promising
+   a project-wide edit. Neither a parsed flag nor `remedy.args` grants consent.
+4. Native package-manager adapters use the existing control contract. Release
+   work follows its own owner gates; ARM remains in RELEASE-ARM. Neither is a
+   prerequisite for passive SDD reads.
+
+At the base-to-IDE handoff report the actual outcomes of the subject, replay
+and rename checks separately from legacy package gates. A waiver or deferral
+closes its plan entry under the ordinary rules, but is not a successful
+qualification of the corresponding platform capability.

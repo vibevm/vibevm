@@ -43,6 +43,8 @@ Planned at commit `9d8428d07`. Line numbers below are hints from that commit; fi
 - The version comes only from the world the lock selects. The resolver refuses a differing @version; nothing is fetched. `~rN` pins are not checked.
 - By default #embed is not expanded. No pagination, cursors or proof labels.
 
+**SDD foundation boundary.** This is the native package/self-coordinate section projection, not the subject contract for every language. `sha256` witnesses the returned section text, not an edit precondition, source-file identity or proof of a current requirement. Keep this DTO and its refusal spellings compatible; foreign sources use the subject owner, not synthetic slots. Do not use a fallback `Copied` disposition as authenticated write provenance.
+
 **Not in this entry.** Moving the duplicated selected-world construction out of facts/selected.rs, show/effective/read.rs or other callers into this module (no other caller changes); no CLI or MCP code; no specmap.json regeneration (entry 5).
 
 Entries that write the same file run one after another, never in parallel.

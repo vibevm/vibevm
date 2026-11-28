@@ -57,7 +57,16 @@ contract is in this file's Git history.
   desktop OS. Targets, images, cluster and the OS are a separate campaign,
   VIBEVM-PLATFORM, built on top of the base afterwards. The base builds none
   of them but keeps the invariants listed in `PLAN.md`.
-- **What is planned.** The capabilities in `PLAN.md`. They were derived from
+- **SDD foundation amendment (2026-11-28).** Keep the external package-control
+  contract, but qualify the foundation with a second domain: native and foreign
+  authored sources, read without forcing them into package slots. One consumer
+  must distinguish feature material, baseline and proposal, refuse ambiguous
+  subjects and separate document checks from product evidence. Large refactors
+  must report their census and stale/partial writes; an unknown earlier effect
+  is not permission to repeat it. The finite cases and exclusions are in
+  `PLAN.md`. This is planning authority, not authority to start execution,
+  publish, or implement full upstream parity.
+- **What is planned.** The original capabilities in `PLAN.md` were derived from
   the 222 historical task IDs (`research/inventory.json`,
   `research/capabilities.json`). Each ID has exactly one disposition there.
   Historical IDs are references for the planner. They are never entries, and
@@ -74,6 +83,7 @@ contract is in this file's Git history.
 - **Owner gates.** ADV-RELEASE (CI edits), ADV-CONFIG (Redbook publication)
   and ADV-TARGETS (product direction B-233) wait for the owner's word.
   Publishing a release is never part of an entry.
-- **Done.** The campaign is accepted when each milestone's list is closed
-  (accepted, dropped or deferred, each with a reason). Then the owner map goes
-  to VIBEVM-IDE-MVP.
+- **Done.** Close each milestone's list as accepted, dropped or deferred with
+  reasons. The handoff to VIBEVM-IDE-MVP states which of the mixed-profile
+  read, bounded rename and operation-recovery cases actually passed. A waived
+  entry closes its obligation but does not qualify an untested capability.
