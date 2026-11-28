@@ -3,14 +3,14 @@
 use anyhow::Result;
 use vibe_core::cancellation::CancellationToken;
 
-/// Agents offered for installation and their `org.vibevm.agents` packages.
+/// Agents offered for installation and their full canonical package coordinates.
 const AGENTS: [(&str, &str); 6] = [
-    ("pi", "pi"),
-    ("qwen", "qwen"),
-    ("codex", "codex"),
-    ("opencode", "opencode"),
-    ("hermes", "hermes"),
-    ("claude", "claude-code"),
+    ("pi", "org.vibevm.pi/pi"),
+    ("qwen", "org.vibevm.qwen/qwen-code"),
+    ("codex", "org.vibevm.codex/codex"),
+    ("opencode", "org.vibevm.opencode/opencode"),
+    ("hermes", "org.vibevm.hermes/hermes"),
+    ("claude", "org.vibevm.claude/claude-code"),
 ];
 
 /// Ask (default No), then install each selected package that is not yet
@@ -33,7 +33,6 @@ pub(super) fn offer(cancel: &CancellationToken) -> Result<()> {
     let exe = std::env::current_exe()?;
     for index in selected {
         let (agent, package) = AGENTS[index];
-        let package = format!("org.vibevm.agents/{package}");
         let prefix = format!("{package}@");
         let present = || {
             crate::commands::app::global::installed_keys(&settings)
@@ -45,7 +44,7 @@ pub(super) fn offer(cancel: &CancellationToken) -> Result<()> {
         } else {
             cancel.checkpoint()?;
             let ran = std::process::Command::new(&exe)
-                .args(["install", "-g", package.as_str()])
+                .args(["install", "-g", package])
                 .status()
                 .is_ok_and(|status| status.success());
             match (ran, present()) {
@@ -57,4 +56,24 @@ pub(super) fn offer(cancel: &CancellationToken) -> Result<()> {
         println!("Agent package {agent}: {outcome}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AGENTS;
+
+    #[test]
+    fn agent_packages_use_full_canonical_coordinates() {
+        assert_eq!(
+            AGENTS,
+            [
+                ("pi", "org.vibevm.pi/pi"),
+                ("qwen", "org.vibevm.qwen/qwen-code"),
+                ("codex", "org.vibevm.codex/codex"),
+                ("opencode", "org.vibevm.opencode/opencode"),
+                ("hermes", "org.vibevm.hermes/hermes"),
+                ("claude", "org.vibevm.claude/claude-code"),
+            ]
+        );
+    }
 }

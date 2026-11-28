@@ -1,36 +1,47 @@
 //! Canonical supplier option selection, not foreign-native execution proof.
 use vibe_app::{InstallChoice, select_option};
-use vibe_core::manifest::{InstallerMethod, Manifest};
+use vibe_core::manifest::{InstallerMethod, Manifest, StepKind};
 
 #[test]
 fn pi_exact_supplier_platform_selection_preserves_linux_and_refuses_mismatch() {
     let manifest = Manifest::parse_str(include_str!(
-        "../../../vibevm/vibepacks/org.vibevm.agents/pi/v1.5.2/vibe.toml"
+        "../../../vibevm/vibepacks/org.vibevm.pi/pi/v1.6.1/vibe.toml"
     ))
     .unwrap();
-    assert_eq!(manifest.installer_options.len(), 3);
+    assert_eq!(manifest.installer_options.len(), 4);
     for (platform, arch, id, asset, digest) in [
         (
             "macos",
             "aarch64",
             "macos-arm64-standalone",
             "pi-darwin-arm64.tar.gz",
-            "56b5e194d485ced555667b8ba3276157a8272e9ecde9e001e428af80985bdd9b",
+            "d8fd8e24c2a5054ae383d83b26f6eb6f950edf613917e434a52394f44cd4d933",
+        ),
+        (
+            "macos",
+            "x86_64",
+            "macos-x64-standalone",
+            "pi-darwin-x64.tar.gz",
+            "5c2df5744c7828cc8b78c5665a3a785cc073130005c711d35017c6a5c419169a",
         ),
         (
             "linux",
             "x86_64",
             "linux-x64-standalone",
             "pi-linux-x64.tar.gz",
-            "811c6f2c9e7aaee252b5404252e556fb713aa209c1f7f924226aa77d4ef70cb5",
+            "3c7f00715eb512e165c0da8cad314d73c83b54d5bf7748be4adc618fc8357b68",
         ),
     ] {
-        let choice = InstallChoice {
-            platform: Some(platform.into()),
-            arch: Some(arch.into()),
-            installer: None,
-        };
-        let selected = select_option(&manifest.installer_options, &choice, None).unwrap();
+        let selected = select_option(
+            &manifest.installer_options,
+            &InstallChoice {
+                platform: Some(platform.into()),
+                arch: Some(arch.into()),
+                installer: None,
+            },
+            None,
+        )
+        .unwrap();
         assert_eq!(selected.id, id);
         let Some(InstallerMethod::TarGz {
             source,
@@ -42,7 +53,7 @@ fn pi_exact_supplier_platform_selection_preserves_linux_and_refuses_mismatch() {
         };
         assert_eq!(
             source,
-            format!("https://github.com/earendil-works/pi/releases/download/v1.5.2/{asset}")
+            format!("https://github.com/earendil-works/pi/releases/download/v1.6.1/{asset}")
         );
         assert_eq!(sha256, digest);
         assert_eq!(payload_root.as_deref(), Some(std::path::Path::new("pi")));
@@ -54,9 +65,11 @@ fn pi_exact_supplier_platform_selection_preserves_linux_and_refuses_mismatch() {
     }
     for (platform, arch, installer) in [
         ("windows", "aarch64", None),
-        ("macos", "x86_64", None),
+        ("linux", "aarch64", None),
+        ("macos", "riscv64", None),
         ("macos", "aarch64", Some("linux-x64-standalone")),
         ("linux", "x86_64", Some("macos-arm64-standalone")),
+        ("macos", "aarch64", Some("macos-x64-standalone")),
     ] {
         assert!(
             select_option(
@@ -75,202 +88,187 @@ fn pi_exact_supplier_platform_selection_preserves_linux_and_refuses_mismatch() {
 
 #[test]
 fn codex_and_qwen_exact_macos_options_preserve_linux_and_refuse_cross_target_ids() {
-    for (text, name, source, digest, root, executable, linux_id, macos_x64) in [
+    for (text, name, linux_id, arm_id, intel_id, rows) in [
         (
-            include_str!("../../../vibevm/vibepacks/org.vibevm.agents/codex/v0.170.0/vibe.toml"),
+            include_str!("../../../vibevm/vibepacks/org.vibevm.codex/codex/v0.172.0/vibe.toml"),
             "codex",
-            "https://github.com/openai/codex/releases/download/rust-v0.170.0/codex-aarch64-apple-darwin.tar.gz",
-            "7c9f21d5cbae4860d14b379fdcf709ff399ce874fd714b58783e1b4199c2b9a9",
-            None,
-            "$app_root/codex-aarch64-apple-darwin",
             "linux-x64-musl",
-            None,
+            "macos-arm64-standalone",
+            "macos-x64-standalone",
+            [
+                (
+                    "aarch64",
+                    "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-aarch64-apple-darwin.tar.gz",
+                    "bd121f8abd6b28b3fc476da04a348e25a83e89eda19d39107f68f8e966053092",
+                    None,
+                    "$app_root/codex-aarch64-apple-darwin",
+                ),
+                (
+                    "x86_64",
+                    "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-x86_64-apple-darwin.tar.gz",
+                    "10a0972a1535206305e7b0ce2b096ddb4253542b4ac1599265b2d0c0898d278a",
+                    None,
+                    "$app_root/codex-x86_64-apple-darwin",
+                ),
+            ],
         ),
         (
-            include_str!("../../../vibevm/vibepacks/org.vibevm.agents/qwen/v0.28.0/vibe.toml"),
+            include_str!("../../../vibevm/vibepacks/org.vibevm.qwen/qwen-code/v0.28.7/vibe.toml"),
             "qwen",
-            "https://github.com/QwenLM/qwen-code/releases/download/v0.28.0/qwen-code-darwin-arm64.tar.gz",
-            "5355baa7b994da2641f9ed6bff6ac7b7d06cff2779635704b3aae26fdbfc412f",
-            Some(std::path::Path::new("qwen-code")),
-            "$app_bin/qwen",
-            "linux-x64-standalone",
-            Some((
-                "https://github.com/QwenLM/qwen-code/releases/download/v0.28.0/qwen-code-darwin-x64.tar.gz",
-                "21aa2ca8c740e4499586d8d70ff31aab967553e10af522d0b246f03344c09020",
-            )),
+            "linux-x64",
+            "macos-arm64",
+            "macos-x64",
+            [
+                (
+                    "aarch64",
+                    "https://github.com/QwenLM/qwen-code/releases/download/v0.28.7/qwen-code-darwin-arm64.tar.gz",
+                    "d19e498d15694c92a415b8c110f033c613821724aa8dfab38323ebb351f72ea8",
+                    Some(std::path::Path::new("qwen-code")),
+                    "bin/qwen",
+                ),
+                (
+                    "x86_64",
+                    "https://github.com/QwenLM/qwen-code/releases/download/v0.28.7/qwen-code-darwin-x64.tar.gz",
+                    "51bf778e8d0e9a72df31e2aa3b12d0db039aea8ec0add9b6859c450c112bf8ad",
+                    Some(std::path::Path::new("qwen-code")),
+                    "bin/qwen",
+                ),
+            ],
         ),
     ] {
         let manifest = Manifest::parse_str(text).unwrap();
-        let mut expected_ids = vec![linux_id, "macos-arm64-standalone", "windows-x64-standalone"];
-        if macos_x64.is_some() {
-            expected_ids.push("macos-x64-standalone");
-        }
+        let expected_ids = if name == "codex" {
+            vec![linux_id, intel_id, "windows-x64-standalone", arm_id]
+        } else {
+            vec![linux_id, "linux-arm64", intel_id, arm_id, "windows-x64"]
+        };
         let actual_ids: Vec<&str> = manifest
             .installer_options
             .iter()
             .map(|option| option.id.as_str())
             .collect();
         assert_eq!(actual_ids, expected_ids);
-        let choice = InstallChoice {
-            platform: Some("macos".into()),
-            arch: Some("aarch64".into()),
-            installer: None,
-        };
-        let selected = select_option(&manifest.installer_options, &choice, None).unwrap();
-        assert_eq!(selected.id, "macos-arm64-standalone");
-        let Some(InstallerMethod::TarGz {
-            source: actual,
-            sha256,
-            payload_root,
-        }) = selected.installation
-        else {
-            panic!("expected exact supplier tar.gz owner");
-        };
-        assert_eq!(actual, source);
-        assert_eq!(sha256, digest);
-        assert_eq!(payload_root.as_deref(), root);
-        assert_eq!(selected.launchers[0].executable, executable);
-        assert_eq!(selected.public_commands[0].name, name);
-        let linux = InstallChoice {
-            platform: Some("linux".into()),
-            arch: Some("x86_64".into()),
-            installer: None,
-        };
+        for (arch, source, digest, root, executable) in rows {
+            let choice = InstallChoice {
+                platform: Some("macos".into()),
+                arch: Some(arch.into()),
+                installer: None,
+            };
+            let selected = select_option(&manifest.installer_options, &choice, None).unwrap();
+            assert_eq!(selected.id, if arch == "aarch64" { arm_id } else { intel_id });
+            let (actual, sha256, payload_root) = if name == "codex" {
+                assert!(selected.steps.is_empty());
+                let Some(InstallerMethod::TarGz { source, sha256, payload_root }) = &selected.installation else {
+                    panic!("expected exact supplier tar.gz owner");
+                };
+                (source, sha256, payload_root)
+            } else {
+                assert!(selected.installation.is_none());
+                assert_eq!(selected.steps.len(), 1);
+                let StepKind::Archive { source, sha256, payload_root, .. } = &selected.steps[0].kind else {
+                    panic!("expected exact supplier archive step");
+                };
+                (source, sha256, payload_root)
+            };
+            assert_eq!(actual, source);
+            assert_eq!(sha256, digest);
+            assert_eq!(payload_root.as_deref(), root);
+            assert_eq!(selected.launchers.len(), 1);
+            assert_eq!(selected.launchers[0].executable, executable);
+            assert!(selected.launchers[0].args.is_empty());
+            assert_eq!(selected.public_commands.len(), 1);
+            assert_eq!(selected.public_commands[0].name, name);
+            assert_eq!(selected.public_commands[0].launcher, selected.launchers[0].id);
+            for rejected in [
+                InstallChoice { installer: Some(linux_id.into()), ..choice.clone() },
+                InstallChoice {
+                    installer: Some(if arch == "aarch64" { intel_id } else { arm_id }.into()),
+                    ..choice.clone()
+                },
+                InstallChoice {
+                    platform: Some("linux".into()),
+                    arch: Some("x86_64".into()),
+                    installer: Some(selected.id.clone()),
+                },
+                InstallChoice { arch: Some("riscv64".into()), ..choice },
+            ] {
+                assert!(select_option(&manifest.installer_options, &rejected, None).is_err());
+            }
+        }
         assert_eq!(
-            select_option(&manifest.installer_options, &linux, None)
-                .unwrap()
-                .id,
+            select_option(
+                &manifest.installer_options,
+                &InstallChoice { platform: Some("linux".into()), arch: Some("x86_64".into()), installer: None },
+                None,
+            )
+            .unwrap()
+            .id,
             linux_id
         );
-        let intel = InstallChoice {
-            platform: Some("macos".into()),
-            arch: Some("x86_64".into()),
-            installer: None,
-        };
-        let mut rejected = vec![
-            InstallChoice {
-                platform: Some("windows".into()),
-                arch: Some("aarch64".into()),
-                installer: None,
-            },
-            InstallChoice {
-                installer: Some(linux_id.into()),
-                ..choice.clone()
-            },
-            InstallChoice {
-                installer: Some("macos-arm64-standalone".into()),
-                ..linux.clone()
-            },
-            InstallChoice {
-                installer: Some("macos-arm64-standalone".into()),
-                ..intel.clone()
-            },
-        ];
-        if let Some((intel_source, intel_digest)) = macos_x64 {
-            let selected = select_option(&manifest.installer_options, &intel, None).unwrap();
-            assert_eq!(selected.id, "macos-x64-standalone");
-            let Some(InstallerMethod::TarGz {
-                source: actual,
-                sha256,
-                payload_root,
-            }) = selected.installation
-            else {
-                panic!("expected exact supplier tar.gz owner");
-            };
-            assert_eq!(actual, intel_source);
-            assert_eq!(sha256, intel_digest);
-            assert_eq!(payload_root.as_deref(), root);
-            assert_eq!(selected.launchers[0].executable, executable);
-            assert_eq!(selected.public_commands[0].name, name);
-            rejected.extend([
-                InstallChoice {
-                    installer: Some("macos-x64-standalone".into()),
-                    ..choice
-                },
-                InstallChoice {
-                    installer: Some("macos-x64-standalone".into()),
-                    ..linux
-                },
-            ]);
-        } else {
-            rejected.push(intel);
-        }
-        for rejected in rejected {
-            assert!(select_option(&manifest.installer_options, &rejected, None).is_err());
-        }
+        assert!(select_option(
+            &manifest.installer_options,
+            &InstallChoice { platform: Some("windows".into()), arch: Some("aarch64".into()), installer: None },
+            None,
+        ).is_err());
     }
 }
 
 #[test]
 fn windows_pi_codex_options_use_actual_pe_layout() {
-    for (text, name, kind, digest, root, executable, args) in [
+    for (text, name, kind, source, digest, executable) in [
         (
-            include_str!("../../../vibevm/vibepacks/org.vibevm.agents/pi/v1.5.2/vibe.toml"),
+            include_str!("../../../vibevm/vibepacks/org.vibevm.pi/pi/v1.6.1/vibe.toml"),
             "pi",
             "zip",
-            "e6adb8cb8c84eca14391ad24b363de9d2be98a89ca3ba3fdee1fa4de32b7f2e8",
-            None,
+            "https://github.com/earendil-works/pi/releases/download/v1.6.1/pi-windows-x64.zip",
+            "dbb007c8c50782de1642382fed777c60252aab080f36eef7823324c574c1f3e4",
             "$app_root/pi.exe",
-            Vec::<String>::new(),
         ),
         (
-            include_str!("../../../vibevm/vibepacks/org.vibevm.agents/codex/v0.170.0/vibe.toml"),
+            include_str!("../../../vibevm/vibepacks/org.vibevm.codex/codex/v0.172.0/vibe.toml"),
             "codex",
             "tar_gz",
-            "f32cad4e92e17f5ba1a4836f0bacca3950457cb204a4274dcb75fec99fbd82cd",
-            None,
+            "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-x86_64-pc-windows-msvc.exe.tar.gz",
+            "95400b6b3f43f32ebdef9f02b444cc3fe7a9a16d10ce7db1dd8df7a7f5d584a4",
             "$app_root/codex-x86_64-pc-windows-msvc.exe",
-            Vec::new(),
         ),
     ] {
         let manifest = Manifest::parse_str(text).unwrap();
-        let choice = InstallChoice {
-            platform: Some("windows".into()),
-            arch: Some("x86_64".into()),
-            installer: None,
-        };
+        assert_eq!(manifest.installer_options.len(), 4);
+        let choice = InstallChoice { platform: Some("windows".into()), arch: Some("x86_64".into()), installer: None };
         let selected = select_option(&manifest.installer_options, &choice, None).unwrap();
         assert_eq!(selected.id, "windows-x64-standalone");
         let method = selected.installation.unwrap();
         assert_eq!(method.kind(), kind);
-        let (actual_digest, actual_root) = match method {
-            InstallerMethod::Zip {
-                sha256,
-                payload_root,
-                ..
-            }
-            | InstallerMethod::TarGz {
-                sha256,
-                payload_root,
-                ..
-            } => (sha256, payload_root),
+        let (actual_source, actual_digest, actual_root) = match method {
+            InstallerMethod::Zip { source, sha256, payload_root }
+            | InstallerMethod::TarGz { source, sha256, payload_root } => (source, sha256, payload_root),
             _ => panic!("expected verified archive, never execute an installer"),
         };
+        assert_eq!(actual_source, source);
         assert_eq!(actual_digest, digest);
-        assert_eq!(actual_root.as_deref(), root);
+        assert_eq!(actual_root, None);
+        assert_eq!(selected.launchers.len(), 1);
         assert_eq!(selected.launchers[0].executable, executable);
-        assert_eq!(selected.launchers[0].args, args);
+        assert!(selected.launchers[0].args.is_empty());
+        assert_eq!(selected.public_commands.len(), 1);
         assert_eq!(selected.public_commands[0].name, name);
+        assert_eq!(selected.public_commands[0].launcher, "main");
         for invalid in [
-            InstallChoice {
-                arch: Some("aarch64".into()),
-                ..choice.clone()
-            },
-            InstallChoice {
-                installer: Some("macos-arm64-standalone".into()),
-                ..choice
-            },
+            InstallChoice { arch: Some("aarch64".into()), ..choice.clone() },
+            InstallChoice { installer: Some("macos-arm64-standalone".into()), ..choice },
         ] {
             assert!(select_option(&manifest.installer_options, &invalid, None).is_err());
         }
     }
 }
 
+// Historical owned-bootstrap contract, deliberately outside the live catalog.
+// This is not evidence for the published 0.28.7 Windows shell launcher.
 #[test]
-fn qwen_windows_uses_existing_archive_copy_and_owned_bootstrap_not_shell() {
-    use vibe_core::manifest::StepKind;
+fn historical_qwen_windows_uses_existing_archive_copy_and_owned_bootstrap_not_shell() {
     let manifest = Manifest::parse_str(include_str!(
-        "../../../vibevm/vibepacks/org.vibevm.agents/qwen/v0.28.0/vibe.toml"
+        "fixtures/historical-qwen-0.28.0/vibe.toml"
     ))
     .unwrap();
     let selected = select_option(
@@ -294,114 +292,94 @@ fn qwen_windows_uses_existing_archive_copy_and_owned_bootstrap_not_shell() {
         matches!(&selected.steps[1].kind, StepKind::Copy { from, to } if from == std::path::Path::new("qwen-standalone-bootstrap.cjs") && to == "vibe-qwen-standalone.cjs")
     );
     assert_eq!(selected.launchers[0].executable, "$app_root/node/node.exe");
-    assert_eq!(
-        selected.launchers[0].args,
-        ["$app_root/vibe-qwen-standalone.cjs"]
-    );
+    assert_eq!(selected.launchers[0].args, ["$app_root/vibe-qwen-standalone.cjs"]);
     assert_eq!(selected.public_commands[0].name, "qwen");
 }
 
 #[test]
 fn opencode_and_claude_native_options_bind_actual_four_archive_layouts() {
-    for (text, platform, arch, id, digest, root, executable, command) in [
+    for (text, platform, arch, id, source, digest, root, executable, command) in [
         (
-            include_str!("../../../vibevm/vibepacks/org.vibevm.agents/opencode/v1.19.6/vibe.toml"),
+            include_str!("../../../vibevm/vibepacks/org.vibevm.opencode/opencode/v2.4.2/vibe.toml"),
             "macos",
             "aarch64",
-            "macos-arm64-standalone",
-            "c0be3f34dde2fdcb31b25120f303c6ed5b69b828f16e5e0fbecff21a882adda1",
+            "macos-arm64",
+            "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-darwin-arm64.zip",
+            "d5a8c9fb4b121ebd531d9369d7ba6ce8af91c9d4d51d6685dbb4e0c7224fa5f3",
             None,
-            "$app_root/opencode",
+            "opencode",
             "opencode",
         ),
         (
-            include_str!("../../../vibevm/vibepacks/org.vibevm.agents/opencode/v1.19.6/vibe.toml"),
+            include_str!("../../../vibevm/vibepacks/org.vibevm.opencode/opencode/v2.4.2/vibe.toml"),
             "windows",
             "x86_64",
-            "windows-x64-standalone",
-            "fa31c9ec0bac7611ab12699ef8e2fc4c173fb95ac977b09b189b255b8f559bcc",
+            "windows-x64",
+            "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-windows-x64.zip",
+            "a8ab3034ca5b3ec8476e9ee73b1dc334b6d8e93edaaf224b3d2a5205e2cbfb99",
             None,
-            "$app_root/opencode.exe",
+            "opencode.exe",
             "opencode",
         ),
         (
-            include_str!(
-                "../../../vibevm/vibepacks/org.vibevm.agents/claude-code/v2.1.328/vibe.toml"
-            ),
+            include_str!("../../../vibevm/vibepacks/org.vibevm.claude/claude-code/v2.1.332/vibe.toml"),
             "macos",
             "aarch64",
             "macos-arm64-native",
-            "df0047f7602ca25c4ad59e9ad885e818e39fa691daa8852229f8f79a7cc3afcf",
+            "https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-arm64/-/claude-code-darwin-arm64-2.1.332.tgz",
+            "5595da3b4ae283732a85a8588c5f8c6bc50ad39d0dd3de678c4d6307dd9a079d",
             Some(std::path::Path::new("package")),
             "$app_root/claude",
             "claude",
         ),
         (
-            include_str!(
-                "../../../vibevm/vibepacks/org.vibevm.agents/claude-code/v2.1.328/vibe.toml"
-            ),
+            include_str!("../../../vibevm/vibepacks/org.vibevm.claude/claude-code/v2.1.332/vibe.toml"),
             "windows",
             "x86_64",
             "windows-x64-native",
-            "d4ea3de7e128b751a3ecc0198e699df31d1269ffd1064f89703145b90d74a8c7",
+            "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/-/claude-code-win32-x64-2.1.332.tgz",
+            "69362d15b1d9817a1b346b65be57e901ce581a1119a2cf1cf9ca448b62ed1f66",
             Some(std::path::Path::new("package")),
             "$app_root/claude.exe",
             "claude",
         ),
     ] {
         let manifest = Manifest::parse_str(text).unwrap();
-        assert_eq!(manifest.installer_options.len(), 3);
-        let choice = InstallChoice {
-            platform: Some(platform.into()),
-            arch: Some(arch.into()),
-            installer: None,
-        };
+        assert_eq!(manifest.installer_options.len(), if command == "opencode" { 12 } else { 4 });
+        let choice = InstallChoice { platform: Some(platform.into()), arch: Some(arch.into()), installer: None };
         let selected = select_option(&manifest.installer_options, &choice, None).unwrap();
         assert_eq!(selected.id, id);
-        let (source, sha256, payload_root) = match selected.installation.unwrap() {
-            InstallerMethod::Zip {
-                source,
-                sha256,
-                payload_root,
-            }
-            | InstallerMethod::TarGz {
-                source,
-                sha256,
-                payload_root,
-            } => (source, sha256, payload_root),
-            _ => panic!("expected exact supplier archive"),
-        };
-        assert!(source.starts_with(if command == "claude" {
-            "https://registry.npmjs.org/@anthropic-ai/claude-code-"
+        let (actual_source, sha256, payload_root) = if command == "opencode" {
+            assert!(selected.installation.is_none());
+            assert_eq!(selected.steps.len(), 1);
+            let StepKind::Archive { source, sha256, payload_root, .. } = &selected.steps[0].kind else {
+                panic!("expected exact supplier archive step");
+            };
+            (source, sha256, payload_root)
         } else {
-            "https://github.com/anomalyco/opencode/releases/download/v1.19.6/"
-        }));
+            assert!(selected.steps.is_empty());
+            let Some(InstallerMethod::TarGz { source, sha256, payload_root }) = &selected.installation else {
+                panic!("expected exact supplier tar.gz owner");
+            };
+            (source, sha256, payload_root)
+        };
+        assert_eq!(actual_source, source);
         assert_eq!(sha256, digest);
         assert_eq!(payload_root.as_deref(), root);
+        assert_eq!(selected.launchers.len(), 1);
         assert_eq!(selected.launchers[0].executable, executable);
         assert!(selected.launchers[0].args.is_empty());
+        assert_eq!(selected.public_commands.len(), 1);
         assert_eq!(selected.public_commands[0].name, command);
-        assert!(
-            select_option(
-                &manifest.installer_options,
-                &InstallChoice {
-                    arch: Some("riscv64".into()),
-                    ..choice.clone()
-                },
-                None
-            )
-            .is_err()
-        );
-        assert!(
-            select_option(
-                &manifest.installer_options,
-                &InstallChoice {
-                    installer: Some("linux-x64-native".into()),
-                    ..choice
-                },
-                None
-            )
-            .is_err()
-        );
+        assert_eq!(selected.public_commands[0].launcher, selected.launchers[0].id);
+        for rejected in [
+            InstallChoice { arch: Some("riscv64".into()), ..choice.clone() },
+            InstallChoice {
+                installer: Some(if command == "opencode" { "linux-x64" } else { "linux-x64-native" }.into()),
+                ..choice
+            },
+        ] {
+            assert!(select_option(&manifest.installer_options, &rejected, None).is_err());
+        }
     }
 }

@@ -253,9 +253,14 @@ The owner may overturn any of these. Each one unblocked a decomposed entry.
   290 MB here) is accepted for the first version.
 - **Tracked copies.** Recorded in a separate committed `vibe-derive.toml` with a
   two-way diff against the installed upstream and per-file base hashes.
-- **First configured app.** `org.vibevm.agents/opencode@2.3.2` with a "Build"
-  choice; the configured slot is published only with a vibe release that
-  parses installer configuration.
+- **First configured app.** `org.vibevm.opencode/opencode` with a "Build"
+  choice, based on the canonical published `2.4.2` source. Published `2.4.2`
+  bytes stay immutable: at execution, select a new unpublished configured-slot
+  identity under the existing owner/release rules and refresh and verify its
+  archive metadata. No version is chosen by this retargeting and no new
+  approval gate is added. No legacy-group alias or compatibility path. Publish only
+  with a vibe release that parses installer configuration; see
+  `entries/ADV-CONTROL-CONFIG-FIRST-1.md` for the prerequisites and gates.
 - **Authored changes.** An origin capture is the digest of the whole file;
   `vibe change check` passes when an origin is unavailable and reports it.
 - **Stack detection.** An unattended run with several or no detected stacks

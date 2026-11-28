@@ -125,12 +125,12 @@ fn settings_bytes(root: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 fn agent_registry(w: &World) {
-    let package = w.path("registry/org.vibevm.agents/pi/v1.0.0");
+    let package = w.path("registry/org.vibevm.pi/pi/v1.0.0");
     fs::create_dir_all(package.join("payload/bin")).unwrap();
     fs::write(
         package.join("vibe.toml"),
         format!(
-            "[package]\nname = \"pi\"\ngroup = \"org.vibevm.agents\"\nkind = \"app\"\nversion = \"1.0.0\"\n\n\
+            "[package]\nname = \"pi\"\ngroup = \"org.vibevm.pi\"\nkind = \"app\"\nversion = \"1.0.0\"\n\n\
              [application]\nid = \"pi\"\n\n\
              [[installer_options]]\nid = \"main\"\nname = \"Main\"\nplatform = \"linux\"\nplatform_name = \"Linux\"\narch = \"{}\"\n\n\
              [[installer_options.steps]]\nid = \"place\"\ntitle = \"Place pi\"\nkind = \"copy\"\nfrom = \"payload\"\n\n\
@@ -178,7 +178,7 @@ fn attended_setup_installs_selected_agent_packages_with_independent_outcomes() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|row| row["key"] == "org.vibevm.agents/pi@1.0.0")
+            .any(|row| row["key"] == "org.vibevm.pi/pi@1.0.0")
     );
 }
 

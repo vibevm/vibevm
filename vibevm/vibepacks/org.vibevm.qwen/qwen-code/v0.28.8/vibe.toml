@@ -1,0 +1,209 @@
+[package]
+name = "qwen-code"
+group = "org.vibevm.qwen"
+kind = "app"
+version = "0.28.8"
+epoch = 1
+format = "normal"
+authors = ["Oleg Chirukhin"]
+license = "Apache-2.0"
+description = "Qwen Code 0.28.7, the official standalone upstream build with its own bundled Node.js, as a portable Vibe application putting qwen on PATH"
+keywords = ["qwen", "qwen-code", "agent", "coding-agent", "cli", "application"]
+homepage = "https://github.com/QwenLM/qwen-code"
+
+[compatibility]
+min_vibe_version = "1.0.12"
+requires_kinds = []
+
+[application]
+id = "qwen-code"
+keywords = ["qwen", "qwen-code", "agent", "coding-agent"]
+
+# `[package].version` above is the template REVISION, not a Qwen Code version,
+# and it is deliberately numbered below every version this template produces
+# (`0.0.1` < `0.25.1`): rendering a template fetched from a per-package Git
+# registry is not wired yet (PROP-075 `#P2-AS-BUILT` (8)), so a client that
+# resolves this repository by its tag list must prefer a concretely published
+# version over this manifest, which it would otherwise install with its
+# `0.28.7` placeholders unsubstituted. `README.md` says how the two tags
+# divide the work.
+#
+# The version domain: the `vX.Y.Z` releases of the upstream repository that
+# publish the five standalone archives, listed one row per version.
+#
+# `kind = "list"` and not `kind = "json"` over the GitHub releases API,
+# deliberately and for one measured reason: `[template.versions].url` must be a
+# credential-free HTTPS URL with **no query string** (the manifest validator
+# refuses `?`), so the only reachable document is
+# `https://api.github.com/repos/QwenLM/qwen-code/releases` with its default
+# page size of 30. That repository releases four product lines from one tag
+# space (`vX.Y.Z`, `sdk-typescript-v…`, `desktop-v…`, `cua-driver-rs-v…`) plus
+# nightlies, and a selector cannot filter: measured on 2026-11-11 the default
+# page held 30 releases, of which **9** were usable `vX.Y.Z` versions, covering
+# 12 days (1.1 MB of JSON per resolution). A JSON domain would therefore drop
+# each version — including a version pinned in a corporate drop — about a week
+# after its release. A listed domain keeps every version installable for good;
+# the price is one row per upstream release, and no digest is ever transcribed
+# by hand because they still come from upstream's own `SHA256SUMS`.
+#
+# Adding a version: append one row, run `vibe app versions
+# org.vibevm.qwen/qwen-code`, and bump `[package].version` (the template
+# revision). Rows are kept newest last.
+[[installer_options]]
+id = "linux-x64"
+name = "Qwen Code 0.28.7"
+platform = "linux"
+platform_name = "Linux (glibc)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "qwen-code"
+title = "Download and unpack the standalone Qwen Code 0.28.7 build"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/QwenLM/qwen-code/releases/download/v0.28.7/qwen-code-linux-x64.tar.gz"
+sha256 = "e115cf592f83243620e8936860c8164cb218c5de04fe0b67c1c7ccef34de3808"
+payload_root = "qwen-code"
+
+[[installer_options.launchers]]
+id = "qwen"
+name = "qwen"
+description = "The Qwen Code command line (runs on the Node.js bundled in the payload)"
+executable = "bin/qwen"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "qwen"
+launcher = "qwen"
+
+
+[[installer_options]]
+id = "linux-arm64"
+name = "Qwen Code 0.28.7"
+platform = "linux"
+platform_name = "Linux (glibc)"
+arch = "aarch64"
+arch_name = "ARM 64-bit"
+
+[[installer_options.steps]]
+id = "qwen-code"
+title = "Download and unpack the standalone Qwen Code 0.28.7 build"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/QwenLM/qwen-code/releases/download/v0.28.7/qwen-code-linux-arm64.tar.gz"
+sha256 = "88490953e9d1b93544fadb97486510cddfff9231cbc90387a6d449550e120e48"
+payload_root = "qwen-code"
+
+[[installer_options.launchers]]
+id = "qwen"
+name = "qwen"
+description = "The Qwen Code command line (runs on the Node.js bundled in the payload)"
+executable = "bin/qwen"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "qwen"
+launcher = "qwen"
+
+
+[[installer_options]]
+id = "macos-x64"
+name = "Qwen Code 0.28.7"
+platform = "macos"
+platform_name = "macOS"
+arch = "x86_64"
+arch_name = "Intel 64-bit"
+
+[[installer_options.steps]]
+id = "qwen-code"
+title = "Download and unpack the standalone Qwen Code 0.28.7 build"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/QwenLM/qwen-code/releases/download/v0.28.7/qwen-code-darwin-x64.tar.gz"
+sha256 = "51bf778e8d0e9a72df31e2aa3b12d0db039aea8ec0add9b6859c450c112bf8ad"
+payload_root = "qwen-code"
+
+[[installer_options.launchers]]
+id = "qwen"
+name = "qwen"
+description = "The Qwen Code command line (runs on the Node.js bundled in the payload)"
+executable = "bin/qwen"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "qwen"
+launcher = "qwen"
+
+
+[[installer_options]]
+id = "macos-arm64"
+name = "Qwen Code 0.28.7"
+platform = "macos"
+platform_name = "macOS"
+arch = "aarch64"
+arch_name = "Apple silicon"
+
+[[installer_options.steps]]
+id = "qwen-code"
+title = "Download and unpack the standalone Qwen Code 0.28.7 build"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/QwenLM/qwen-code/releases/download/v0.28.7/qwen-code-darwin-arm64.tar.gz"
+sha256 = "d19e498d15694c92a415b8c110f033c613821724aa8dfab38323ebb351f72ea8"
+payload_root = "qwen-code"
+
+[[installer_options.launchers]]
+id = "qwen"
+name = "qwen"
+description = "The Qwen Code command line (runs on the Node.js bundled in the payload)"
+executable = "bin/qwen"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "qwen"
+launcher = "qwen"
+
+
+[[installer_options]]
+id = "windows-x64"
+name = "Qwen Code 0.28.7"
+platform = "windows"
+platform_name = "Windows"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+result = "owned"
+
+[[installer_options.steps]]
+id = "qwen-code"
+title = "Download and unpack the standalone Qwen Code 0.28.7 build"
+kind = "archive"
+format = "zip"
+source = "https://github.com/QwenLM/qwen-code/releases/download/v0.28.7/qwen-code-win-x64.zip"
+sha256 = "8204ba391e284643ba949f50726eda35667bd02a53ef094b5475b8b82fa101fe"
+payload_root = "qwen-code"
+size = 75816170
+
+[[installer_options.steps]]
+id = "standalone-entry"
+title = "Place package-owned standalone entry adapter"
+kind = "copy"
+from = "qwen-standalone-bootstrap.cjs"
+to = "vibe-qwen-standalone.cjs"
+
+[[installer_options.launchers]]
+id = "qwen"
+name = "qwen"
+description = "The Qwen Code command line (runs on the Node.js bundled in the payload)"
+executable = "$app_root/node/node.exe"
+args = ["$app_root/vibe-qwen-standalone.cjs"]
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "qwen"
+launcher = "qwen"

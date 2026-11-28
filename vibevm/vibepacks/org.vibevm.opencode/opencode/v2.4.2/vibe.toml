@@ -1,0 +1,401 @@
+[package]
+name = "opencode"
+group = "org.vibevm.opencode"
+kind = "app"
+version = "2.4.2"
+epoch = 1
+format = "normal"
+authors = ["Oleg Chirukhin"]
+license = "MIT"
+description = "OpenCode 2.4.2, the official standalone upstream build — one self-contained binary — as a portable Vibe application putting opencode on PATH"
+keywords = ["opencode", "agent", "coding-agent", "cli", "application"]
+homepage = "https://github.com/anomalyco/opencode"
+
+[compatibility]
+min_vibe_version = "1.0.12"
+requires_kinds = []
+
+[application]
+id = "opencode"
+keywords = ["opencode", "agent", "coding-agent"]
+
+# `[package].version` above is the template REVISION, not an OpenCode version,
+# and it is deliberately numbered below every version this template produces
+# (`0.0.1` < `2.2.0`): rendering a template fetched from a per-package Git
+# registry is not wired yet (PROP-075 `#P2-AS-BUILT` (8)), so a client that
+# resolves this repository by its tag list must prefer a concretely published
+# version over this manifest, which it would otherwise install with its
+# `2.4.2` placeholders unsubstituted. `README.md` says how the two tags
+# divide the work.
+#
+# The version domain: the `vX.Y.Z` releases of the upstream repository that
+# publish the twelve CLI archives, listed one row per version. The 2.x line
+# only — 1.x is a different major with its own asset set and is not packaged
+# here.
+#
+# `kind = "list"` and not `kind = "json"` over the GitHub releases API,
+# deliberately and for one measured reason: `[template.versions].url` must be a
+# credential-free HTTPS URL with **no query string** (the manifest validator
+# refuses `?`), so the only reachable document is
+# `https://api.github.com/repos/anomalyco/opencode/releases` with its default
+# page size of 30. That repository releases three things from one tag space
+# (`vX.Y.Z` for the CLI and the desktop app together, `process-daemon-vX.Y.Z`
+# for a separate daemon, and `pr-*` preview tags), and a selector cannot
+# filter: measured on 2026-11-11 the default page held 30 releases — 26
+# `vX.Y.Z`, of which only **8** were 2.x, the rest 1.18/1.19 — in 2.07 MB of
+# JSON per resolution, spanning 74 days. A JSON domain would therefore drop
+# each version — including a version pinned in a corporate drop — about two
+# months after its release, and would offer the 1.x line this package does not
+# cover. A listed domain keeps every version installable for good; the price is
+# one row per upstream release, and no digest is ever transcribed by hand
+# because they still come from upstream's own `SHA256SUMS`.
+#
+# Adding a version: append one row, run `vibe app versions
+# org.vibevm.opencode/opencode`, and bump `[package].version` (the template
+# revision). Rows are kept newest last.
+[[installer_options]]
+id = "linux-x64"
+name = "OpenCode 2.4.2"
+platform = "linux"
+platform_name = "Linux (glibc)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-linux-x64.tar.gz"
+sha256 = "452912288f934d1771bd5bd0d8611ba3a6adc3db3ac3333c37facf373770ba66"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "linux-arm64"
+name = "OpenCode 2.4.2"
+platform = "linux"
+platform_name = "Linux (glibc)"
+arch = "aarch64"
+arch_name = "ARM 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-linux-arm64.tar.gz"
+sha256 = "bf8d18dde87224629341ff398e76c7c17216b9b406affc728b6c1a5c136abf93"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "linux-musl-x64"
+name = "OpenCode 2.4.2"
+platform = "linux-musl"
+platform_name = "Linux (musl: Alpine and others)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-linux-x64-musl.tar.gz"
+sha256 = "18da90a43773806cb8471f74cc83143ded86ea4cfa863e9dab691cfcfd8087e7"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "linux-musl-arm64"
+name = "OpenCode 2.4.2"
+platform = "linux-musl"
+platform_name = "Linux (musl: Alpine and others)"
+arch = "aarch64"
+arch_name = "ARM 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-linux-arm64-musl.tar.gz"
+sha256 = "0e818d340b8185938b614e0011cd845f1523533abe695f1f9a5cc2f78ddb3cf8"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "linux-x64-baseline"
+name = "OpenCode 2.4.2"
+platform = "linux-baseline"
+platform_name = "Linux (glibc, CPU without AVX2)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-linux-x64-baseline.tar.gz"
+sha256 = "452912288f934d1771bd5bd0d8611ba3a6adc3db3ac3333c37facf373770ba66"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "linux-musl-x64-baseline"
+name = "OpenCode 2.4.2"
+platform = "linux-musl-baseline"
+platform_name = "Linux (musl, CPU without AVX2)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-linux-x64-baseline-musl.tar.gz"
+sha256 = "18da90a43773806cb8471f74cc83143ded86ea4cfa863e9dab691cfcfd8087e7"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "macos-x64"
+name = "OpenCode 2.4.2"
+platform = "macos"
+platform_name = "macOS"
+arch = "x86_64"
+arch_name = "Intel 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-darwin-x64.zip"
+sha256 = "ea4204a75602ce4f1d2121c781a15fa3af6d1c4285cf8b6ae81f61a76deca2a2"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "macos-arm64"
+name = "OpenCode 2.4.2"
+platform = "macos"
+platform_name = "macOS"
+arch = "aarch64"
+arch_name = "Apple silicon"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-darwin-arm64.zip"
+sha256 = "d5a8c9fb4b121ebd531d9369d7ba6ce8af91c9d4d51d6685dbb4e0c7224fa5f3"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "macos-x64-baseline"
+name = "OpenCode 2.4.2"
+platform = "macos-baseline"
+platform_name = "macOS (Intel CPU without AVX2)"
+arch = "x86_64"
+arch_name = "Intel 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-darwin-x64-baseline.zip"
+sha256 = "a0db4020a7e1195a3a66c6a6a28fb05132d3c407ea73bb7548fbea4121f603f5"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "windows-x64"
+name = "OpenCode 2.4.2"
+platform = "windows"
+platform_name = "Windows"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-windows-x64.zip"
+sha256 = "a8ab3034ca5b3ec8476e9ee73b1dc334b6d8e93edaaf224b3d2a5205e2cbfb99"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode.exe"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "windows-arm64"
+name = "OpenCode 2.4.2"
+platform = "windows"
+platform_name = "Windows"
+arch = "aarch64"
+arch_name = "ARM 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-windows-arm64.zip"
+sha256 = "0081574c145d60fc6b0079db558ca1b071394b8ccc4549424dec0acb66706942"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode.exe"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+
+[[installer_options]]
+id = "windows-x64-baseline"
+name = "OpenCode 2.4.2"
+platform = "windows-baseline"
+platform_name = "Windows (CPU without AVX2)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.2 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-windows-x64-baseline.zip"
+sha256 = "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db"
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode.exe"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
