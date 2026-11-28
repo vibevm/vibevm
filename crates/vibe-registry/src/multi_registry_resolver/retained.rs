@@ -38,6 +38,11 @@ impl MultiRegistryResolver {
                 RegistrySource::Local(local) => {
                     local.registry.fetch(&resolution.resolved, store)?
                 }
+                RegistrySource::Git(reg)
+                    if crate::templates::is_rendered_tree(&resolution.resolved.source_dir) =>
+                {
+                    reg.fetch_materialised(&resolution.resolved, store)?
+                }
                 RegistrySource::Git(_) => {
                     return Err(RegistryError::MalformedMeta {
                         path: "retained-source".into(),

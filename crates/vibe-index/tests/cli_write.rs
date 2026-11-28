@@ -395,3 +395,60 @@ fn remove_of_missing_target_appends_no_event() {
          held"
     );
 }
+
+#[test]
+fn add_template_with_meta_sha256_passes_verify_and_rebuild_check() {
+    let work = tempfile::tempdir().unwrap();
+    let data = work.path().join("index");
+    init_at(&data);
+    let versions = format!(
+        "[template.versions]\nkind='list'\n[[template.versions.item]]\nversion='1.0.0'\nmeta={{sha_linux_x86_64='{}'}}\n[[template.versions.item]]\nversion='2.0.0'\nmeta={{sha_linux_x86_64='{}'}}\n",
+        "a".repeat(64),
+        "b".repeat(64)
+    );
+    for (name, digest, section) in [
+        ("meta", "{meta.sha_linux_x86_64}".into(), versions.clone()),
+        (
+            "sums",
+            "{sha256:FILE}".into(),
+            format!(
+                "{versions}[template.digests]\nkind='sha256sums'\nurl='https://dist.example/sums'\n"
+            ),
+        ),
+        ("literal", "c".repeat(64), String::new()),
+    ] {
+        let dir = work.path().join(name);
+        std::fs::create_dir(&dir).unwrap();
+        let path = write_pkg(&dir, name, "app", "0.1.0", "UPL-1.0");
+        let mut doc = std::fs::read_to_string(&path).unwrap();
+        if !section.is_empty() {
+            doc.push_str("template=true\n");
+        }
+        doc.push_str(&format!("{section}[application]\nid='{name}'\n[[installer_options]]\nid='main'\nname='Main'\nplatform='linux'\nplatform_name='Linux'\narch='x86_64'\npath_dirs=['bin']\n[installer_options.installation]\ntype='tar_gz'\nsource='file.tgz'\nsha256='{digest}'\n"));
+        std::fs::write(&path, doc).unwrap();
+        cmd()
+            .arg("add")
+            .arg(&data)
+            .arg("--manifest")
+            .arg(path)
+            .assert()
+            .success();
+        let entry: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(data.join(format!("by-name/{name}.json"))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            entry["packages"][0]["versions"][0]["template"]
+                .as_bool()
+                .unwrap_or(false),
+            !section.is_empty()
+        );
+    }
+    cmd().arg("verify").arg(&data).assert().success();
+    cmd()
+        .arg("rebuild")
+        .arg(&data)
+        .arg("--check")
+        .assert()
+        .success();
+}

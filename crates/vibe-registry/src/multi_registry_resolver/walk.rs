@@ -303,17 +303,17 @@ impl MultiRegistryResolver {
                     }) {
                         Ok((resolved, selected_route)) => {
                             let stub_tag = format!("v{}", resolved.version);
-                            // Step 2a: redirect probe (PROP-002 §2.4.2). The
-                            // registry served a tag; check whether the repo
-                            // at that tag is a stub pointing elsewhere. The
-                            // probe is one extra `git archive` call, only
-                            // when the registry-walk leg succeeded; cheap.
-                            if let Some(redirect) = try_fetch_redirect(
-                                reg,
-                                &resolved,
-                                &stub_tag,
-                                selected_route.as_ref(),
-                            )? {
+                            let is_rendered =
+                                crate::templates::is_rendered_tree(&resolved.source_dir);
+                            // A produced version need not have a Git tag of its own.
+                            if !is_rendered
+                                && let Some(redirect) = try_fetch_redirect(
+                                    reg,
+                                    &resolved,
+                                    &stub_tag,
+                                    selected_route.as_ref(),
+                                )?
+                            {
                                 return self
                                     .follow_redirect(pkgref, &resolved, reg, &redirect, &stub_tag);
                             }
@@ -325,7 +325,7 @@ impl MultiRegistryResolver {
                                 resolved,
                                 registry_name: Some(reg.name().to_string()),
                                 source_url: url,
-                                source_ref: Some(stub_tag),
+                                source_ref: (!is_rendered).then_some(stub_tag),
                                 overridden: false,
                                 is_git_source: false,
                                 is_path_source: false,

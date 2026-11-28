@@ -125,6 +125,11 @@ impl TemplateLayer {
                     reason: error.to_string(),
                 }
             })?;
+        Manifest::parse_str(&rendered.toml).map_err(|error| TemplateError::Render {
+            package: template.coordinate(),
+            version: version.to_string(),
+            reason: format!("the full render is not a valid manifest: {error}"),
+        })?;
         Ok(FullRender {
             version: version.clone(),
             sha256: rendered.sha256,

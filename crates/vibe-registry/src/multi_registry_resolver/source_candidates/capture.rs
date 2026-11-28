@@ -112,6 +112,12 @@ impl MultiRegistryResolver {
         })?;
         let source = self.selected_registry_source(name)?;
         match source.as_ref() {
+            RegistrySource::Git(_)
+                if crate::templates::is_rendered_tree(&resolution.resolved.source_dir) =>
+            {
+                Manifest::read(resolution.resolved.source_dir.join(Manifest::FILENAME))
+                    .map_err(RegistryError::from)
+            }
             RegistrySource::Git(registry) => {
                 let (manifest, route) = registry.fetch_dep_manifest_observed(
                     &resolution.resolved,

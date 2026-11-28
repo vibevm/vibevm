@@ -398,15 +398,29 @@ pub(super) fn validate_source(value: &str, site: &Site<'_>) -> Result<(), FieldE
     Ok(())
 }
 
+fn is_meta_sha256_var(value: &str) -> bool {
+    let Some(path) = value
+        .strip_prefix("{meta.")
+        .and_then(|s| s.strip_suffix('}'))
+    else {
+        return false;
+    };
+    !path.is_empty()
+        && !path.starts_with('.')
+        && !path.ends_with('.')
+        && !path.contains("..")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
 pub(super) fn validate_sha256(value: &str, site: &Site<'_>) -> Result<(), FieldError> {
     if value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Ok(());
     }
-    // In a template manifest the digest-bearing fields hold a `{sha256:…}`
-    // variable that only the render can resolve, so the digest grammar is
-    // exempt here and the variable grammar is `vibe-template`'s (PROP-075
-    // `#TEMPLATE-TWO-STAGE`).
-    if site.template && value.starts_with("{sha256:") && value.ends_with('}') {
+    if site.template
+        && ((value.starts_with("{sha256:") && value.ends_with('}')) || is_meta_sha256_var(value))
+    {
         return Ok(());
     }
     Err(site.refuse(
@@ -415,7 +429,7 @@ pub(super) fn validate_sha256(value: &str, site: &Site<'_>) -> Result<(), FieldE
             "{}.sha256 must be a 64-digit hexadecimal digest{}",
             site.prose,
             if site.template {
-                " or a `{sha256:FILE}` template variable"
+                " or a `{sha256:FILE}` or `{meta.PATH}` template variable"
             } else {
                 ""
             }

@@ -314,3 +314,35 @@ fn a_template_may_not_also_label_itself_with_channels() {
         "{error}"
     );
 }
+
+#[test]
+fn meta_sha256_variable_is_admitted_only_in_a_template() {
+    let original = template_manifest(true, "");
+    let step = original.replace(
+        "{sha256:node-v{version}-linux-x64.tar.gz}",
+        "{meta.digests.linux_x64}",
+    );
+    let (option, _) = step.split_once("[[installer_options.steps]]").unwrap();
+    let installation = format!(
+        "{option}[installer_options.installation]\ntype='tar_gz'\nsource='tool.tgz'\nsha256='{{meta.sha_linux_x86_64}}'"
+    );
+    for doc in [&original, &step, &installation] {
+        Manifest::parse_str(doc).unwrap();
+    }
+    let plain = installation
+        .replace("template = true", "template = false")
+        .replace(TEMPLATE_TABLE, "");
+    assert!(
+        Manifest::parse_str(&plain)
+            .unwrap_err()
+            .to_string()
+            .contains("must be a 64-digit hexadecimal digest")
+    );
+    Manifest::parse_str(&plain.replace("{meta.sha_linux_x86_64}", &"a".repeat(64))).unwrap();
+    for invalid in ["{meta.}", "{meta..a}", "{meta.a}tail", "{meta.a b}"] {
+        assert!(
+            Manifest::parse_str(&installation.replace("{meta.sha_linux_x86_64}", invalid)).is_err(),
+            "{invalid}"
+        );
+    }
+}
