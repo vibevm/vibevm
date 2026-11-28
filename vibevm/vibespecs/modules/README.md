@@ -45,6 +45,8 @@
     default registry: the origin seam, project-local packages, the
     precedence inversion between developer and end user, the CI-off gate.
     **Status: IMPLEMENTED.** @status:doc/done
+- @fact:idx-prop-078 [PROP-078: Spot repositories](vibe-registry/PROP-078-spot-repositories.xml) — endpoints, access, history, publication and recovery; planned for 1.0.14. @status:doc/done
+- @fact:idx-prop-079 [PROP-079: Spot wire protocol](vibe-registry/PROP-079-spot-wire.xml) — PNG documents, typed payloads and extensible redirect resolution; planned for 1.0.14. @status:doc/done
 - @fact:idx-resolver [`vibe-resolver/`](vibe-resolver/) — dep solver, features, subskills. @status:doc/done
 - @fact:idx-prop-003 [PROP-003: Dep-model evolution](vibe-resolver/PROP-003-dep-evolution.xml)
     — cargo-style features, vibevm-native subskills with context-based
@@ -136,6 +138,7 @@
 - @fact:idx-prop-037 [PROP-037: `vibe tree` — the interactive TUI](vibe-cli/PROP-037-tree-tui.xml)
     — the full TUI application on the action system: the F-key map, Search
     Everywhere, the four-layer MVC. **Status: IMPLEMENTED (Spec 2).** @status:doc/done
+- @fact:idx-prop-080 [PROP-080: Telegram and spot managers](vibe-cli/PROP-080-spot-managers.xml) — accounts, remote/local repo CRUD and package management in a history window; planned for 1.0.14. @status:doc/done
 - @fact:idx-prop-042 [PROP-042: AIUI observation](vibe-cli/PROP-042-aiui-observation.xml)
     — the render plane and the `vibe aiui` verbs; `vibe term` and the
     cross-repo terminal contracts. **Status: ACTIVE.** @status:doc/done
