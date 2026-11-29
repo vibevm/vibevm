@@ -42,6 +42,9 @@ pub use source_policy::{
     validate_registry_aliases,
 };
 mod package;
+#[path = "package/template/sources.rs"]
+mod source_capabilities;
+pub use source_capabilities::{PaginationMode, SourceCapabilities};
 mod plane;
 mod project;
 pub mod purl;

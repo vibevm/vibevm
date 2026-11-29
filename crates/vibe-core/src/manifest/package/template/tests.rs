@@ -346,3 +346,62 @@ fn meta_sha256_variable_is_admitted_only_in_a_template() {
         );
     }
 }
+
+#[test]
+fn template_discovery_sources_validate_and_resolve_endpoints() {
+    use crate::manifest::{FieldPath, PaginationMode, TemplateSection};
+    let section = |s: &str| toml::from_str::<TemplateSection>(&format!("[versions]\n{s}")).unwrap();
+    for (decl, url, mode, accept) in [
+        (
+            "kind='npm'\npackage='@scope/name'",
+            "https://registry.npmjs.org/@scope%2Fname",
+            PaginationMode::SingleDocument,
+            "application/json",
+        ),
+        (
+            "kind='npm'\npackage='typescript'\nregistry='https://r.example/'",
+            "https://r.example/typescript",
+            PaginationMode::SingleDocument,
+            "application/json",
+        ),
+        (
+            "kind='pypi'\npackage='My__Dist.Name'",
+            "https://pypi.org/simple/my-dist-name/",
+            PaginationMode::SingleDocument,
+            "application/vnd.pypi.simple.v1+json, application/json;q=0.9",
+        ),
+        (
+            "kind='github_releases'\nrepo='owner/name'\nper_page=3",
+            "https://api.github.com/repos/owner/name/releases?per_page=3",
+            PaginationMode::LinkHeader,
+            "application/vnd.github+json",
+        ),
+    ] {
+        let s = section(decl);
+        s.validate(&FieldPath::root()).unwrap();
+        assert_eq!(s.resolved_version_list_url().as_deref(), Some(url));
+        assert_eq!(s.version_list_url(), None);
+        let c = s.versions.capabilities();
+        assert_eq!(c.pagination, mode);
+        assert_eq!(c.accept_header, Some(accept));
+        assert!(c.conditional_refresh);
+    }
+    for decl in [
+        "kind='npm'\npackage='@scope'",
+        "kind='npm'\npackage='foo/bar'",
+        "kind='npm'\npackage='a'\nregistry='https://user@r.example'",
+        "kind='pypi'\npackage='-bad'",
+        "kind='pypi'\npackage='p'\nindex_url='http://example.com'",
+        "kind='github_releases'\nrepo='a/b/c'",
+        "kind='github_releases'\nrepo='a/..'",
+        "kind='github_releases'\nrepo='a/b'\nper_page=0",
+        "kind='github_releases'\nrepo='a/b'\nper_page=101",
+        "kind='github_releases'\nrepo='a/b'\napi_base='https://r.example/{v}'",
+        "kind='npm'\npackage='a'\nmin='2.0.0'\nmax='1.0.0'",
+    ] {
+        assert!(
+            section(decl).validate(&FieldPath::root()).is_err(),
+            "{decl}"
+        );
+    }
+}

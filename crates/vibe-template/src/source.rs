@@ -7,6 +7,11 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-SOURCE-KINDS");
 
+mod github_releases;
+mod npm;
+mod pep440;
+mod pypi;
+
 use specmark::spec;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,6 +45,10 @@ pub struct VersionRecord {
     /// Dotted paths that exist but hold an array or a table, so a
     /// `{meta.…}` naming one is refused *as such* rather than as absent.
     composite: BTreeSet<String>,
+    /// Known artifact platforms; absent when the source does not distinguish them.
+    pub available_platforms: Option<BTreeSet<String>>,
+    /// Valid channel names supplied by the upstream registry.
+    pub channels: BTreeSet<String>,
 }
 
 impl VersionRecord {
@@ -75,6 +84,8 @@ impl VersionRecord {
             raw: raw.to_string(),
             meta,
             composite,
+            available_platforms: None,
+            channels: BTreeSet::new(),
         })
     }
 
@@ -95,6 +106,7 @@ impl VersionRecord {
         select: &str,
         version_field: &str,
         strip_prefix: Option<&str>,
+        platform_files: &BTreeMap<String, String>,
     ) -> Result<(Vec<Self>, Vec<String>), RenderError> {
         let value: serde_json::Value = serde_json::from_str(document).map_err(|error| {
             RenderError::template(format!("the version document is not JSON: {error}"))
@@ -137,7 +149,22 @@ impl VersionRecord {
             let mut composite = BTreeSet::new();
             flatten(element, String::new(), &mut meta, &mut composite);
             match Self::with_meta(bare, spelling, meta, composite) {
-                Ok(record) => records.push(record),
+                Ok(mut record) => {
+                    if !platform_files.is_empty() {
+                        record.available_platforms = Some(
+                            platform_files
+                                .iter()
+                                .filter(|(_, token)| {
+                                    element["files"].as_array().is_some_and(|a| {
+                                        a.iter().any(|v| v.as_str() == Some(token.as_str()))
+                                    })
+                                })
+                                .map(|(k, _)| k.clone())
+                                .collect(),
+                        );
+                    }
+                    records.push(record);
+                }
                 Err(error) => skipped.push(format!("`{spelling}`: {}", error.message)),
             }
         }
@@ -177,11 +204,47 @@ pub fn version_records(
     section: &TemplateSection,
     document: Option<&str>,
 ) -> Result<(Vec<VersionRecord>, Vec<String>), RenderError> {
-    let (mut records, mut skipped) = match &section.versions {
+    let (records, mut skipped) = parse_version_page(section, document)?;
+    if records.is_empty() {
+        skipped.truncate(8);
+        return Err(RenderError::template(format!(
+            "the version source yielded no usable version{}",
+            if skipped.is_empty() {
+                String::new()
+            } else {
+                format!(" — skipped: {}", skipped.join("; "))
+            }
+        )));
+    }
+    Ok((records, skipped))
+}
+
+type Page = (Vec<VersionRecord>, Vec<String>);
+fn json(document: Option<&str>) -> Result<serde_json::Value, RenderError> {
+    serde_json::from_str(
+        document.ok_or_else(|| RenderError::template("discovery requires a fetched document"))?,
+    )
+    .map_err(|e| RenderError::template(format!("invalid version document: {e}")))
+}
+
+/// Parse one upstream page. An empty filtered page is not the end of pagination.
+///
+/// ```
+/// use vibe_template::{parse_version_page, template_section};
+/// let section = template_section("[template.versions]\nkind='github_releases'\nrepo='org/tool'")?;
+/// assert!(parse_version_page(&section, Some("[]"))?.0.is_empty());
+/// # Ok::<(), vibe_template::RenderError>(())
+/// ```
+pub fn parse_version_page(
+    section: &TemplateSection,
+    document: Option<&str>,
+) -> Result<(Vec<VersionRecord>, Vec<String>), RenderError> {
+    let (mut records, skipped) = match &section.versions {
         VersionSource::Json {
             select,
             version_field,
             strip_prefix,
+            platform_files,
             ..
         } => {
             let document = document.ok_or_else(|| {
@@ -194,8 +257,33 @@ pub fn version_records(
                 select,
                 version_field,
                 strip_prefix.as_deref(),
+                platform_files,
             )?
         }
+        VersionSource::Npm {
+            platform_packages, ..
+        } => npm::parse(&json(document)?, platform_packages)?,
+        VersionSource::Pypi {
+            package,
+            exclude_yanked,
+            platform_markers,
+            ..
+        } => pypi::parse(&json(document)?, package, *exclude_yanked, platform_markers)?,
+        VersionSource::GithubReleases {
+            tag_prefix,
+            exclude_tag_prefixes,
+            include_drafts,
+            prerelease,
+            platform_assets,
+            ..
+        } => github_releases::parse(
+            &json(document)?,
+            tag_prefix.as_deref(),
+            exclude_tag_prefixes,
+            *include_drafts,
+            prerelease.includes_prerelease(),
+            platform_assets,
+        )?,
         VersionSource::List { items } => {
             let mut records = Vec::new();
             for item in items {
@@ -209,30 +297,7 @@ pub fn version_records(
             (records, Vec::new())
         }
     };
-    if let VersionSource::Json {
-        min,
-        max,
-        prerelease,
-        ..
-    } = &section.versions
-    {
-        records.retain(|record| {
-            min.as_ref().is_none_or(|min| &record.version >= min)
-                && max.as_ref().is_none_or(|max| &record.version <= max)
-                && (prerelease.includes_prerelease() || record.version.pre.is_empty())
-        });
-    }
-    if records.is_empty() {
-        skipped.truncate(8);
-        return Err(RenderError::template(format!(
-            "the version source yielded no usable version{}",
-            if skipped.is_empty() {
-                String::new()
-            } else {
-                format!(" — skipped: {}", skipped.join("; "))
-            }
-        )));
-    }
+    records.retain(|record| section.versions.admits(&record.version));
     Ok((records, skipped))
 }
 

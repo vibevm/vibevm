@@ -56,4 +56,6 @@ mod source;
 
 pub use error::{RenderError, RenderErrorKind};
 pub use render::{DroppedOption, Rendered, SKELETON_DIGEST, Stage, render, skeleton};
-pub use source::{DigestEntry, DigestTable, VersionRecord, template_section, version_records};
+pub use source::{
+    DigestEntry, DigestTable, VersionRecord, parse_version_page, template_section, version_records,
+};

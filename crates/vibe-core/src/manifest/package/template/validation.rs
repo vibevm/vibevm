@@ -53,13 +53,39 @@ impl TemplateSection {
     }
 
     fn validate_versions(&self, at: &FieldPath) -> Result<(), FieldError> {
+        let bad = |key: &str, reason: &str| {
+            FieldError::new(at.field(key), format!("[template.versions].{key} {reason}"))
+        };
+        let endpoint = |key: &str, value: &Option<String>| {
+            if value
+                .as_ref()
+                .is_some_and(|url| !credential_free_https(url) || url.contains(['{', '}']))
+            {
+                Err(bad(
+                    key,
+                    "must be a credential-free HTTPS URL without variables",
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        if let VersionSource::Json { min, max, .. }
+        | VersionSource::Npm { min, max, .. }
+        | VersionSource::Pypi { min, max, .. }
+        | VersionSource::GithubReleases { min, max, .. } = &self.versions
+            && let (Some(min), Some(max)) = (min, max)
+            && min > max
+        {
+            return Err(FieldError::new(
+                at.field("min"),
+                format!("[template.versions].min `{min}` is above `max` `{max}`"),
+            ));
+        }
         match &self.versions {
             VersionSource::Json {
                 url,
                 select,
                 version_field,
-                min,
-                max,
                 ..
             } => {
                 if !credential_free_https(url) {
@@ -83,15 +109,56 @@ impl TemplateSection {
                         "[template.versions].version_field must name a key".to_string(),
                     ));
                 }
-                if let (Some(min), Some(max)) = (min, max)
-                    && min > max
-                {
-                    return Err(FieldError::new(
-                        at.field("min"),
-                        format!("[template.versions].min `{min}` is above `max` `{max}`"),
+                Ok(())
+            }
+            VersionSource::Npm {
+                package,
+                registry,
+                platform_packages,
+                ..
+            } => {
+                if !npm_name(package) {
+                    return Err(bad("package", "is not an npm package name"));
+                }
+                if !platform_packages.values().all(|p| npm_name(p)) {
+                    return Err(bad(
+                        "platform_packages",
+                        "contains an invalid npm package name",
                     ));
                 }
-                Ok(())
+                endpoint("registry", registry)
+            }
+            VersionSource::Pypi {
+                package, index_url, ..
+            } => {
+                if !package.starts_with(|c: char| c.is_ascii_alphanumeric())
+                    || !package.ends_with(|c: char| c.is_ascii_alphanumeric())
+                    || !package.bytes().all(name_byte)
+                {
+                    return Err(bad("package", "is not a Python distribution name"));
+                }
+                endpoint("index_url", index_url)
+            }
+            VersionSource::GithubReleases {
+                repo,
+                api_base,
+                per_page,
+                ..
+            } => {
+                if !repo.split_once('/').is_some_and(|(owner, name)| {
+                    [owner, name].iter().all(|part| {
+                        !part.is_empty()
+                            && *part != "."
+                            && !part.contains("..")
+                            && part.bytes().all(name_byte)
+                    })
+                }) {
+                    return Err(bad("repo", "must name owner/repository"));
+                }
+                if per_page.is_some_and(|n| !(1..=100).contains(&n)) {
+                    return Err(bad("per_page", "must be between 1 and 100"));
+                }
+                endpoint("api_base", api_base)
             }
             VersionSource::List { items } => {
                 if items.is_empty() {
@@ -220,4 +287,24 @@ fn validate_pointer(select: &str, at: &FieldPath, prose: &str) -> Result<(), Fie
              root) or begins with `/`; there is no JSONPath, no filter and no wildcard"
         ),
     ))
+}
+
+fn name_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')
+}
+fn npm_name(package: &str) -> bool {
+    let valid = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with(['.', '_'])
+            && part
+                .bytes()
+                .all(|b| name_byte(b) && !b.is_ascii_uppercase())
+    };
+    package.len() <= 214
+        && match package.strip_prefix('@') {
+            Some(scoped) => scoped
+                .split_once('/')
+                .is_some_and(|(s, n)| valid(s) && valid(n)),
+            None => valid(package),
+        }
 }

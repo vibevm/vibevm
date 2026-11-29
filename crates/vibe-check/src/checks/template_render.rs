@@ -85,7 +85,10 @@ fn check_one(text: &str, path: &Path, label: &str, report: &mut CheckReport) {
             .max()
             .map(|version| version.to_string())
             .unwrap_or_else(|| PROBE_VERSION.to_string()),
-        VersionSource::Json { min, .. } => min
+        VersionSource::Json { min, .. }
+        | VersionSource::Npm { min, .. }
+        | VersionSource::Pypi { min, .. }
+        | VersionSource::GithubReleases { min, .. } => min
             .as_ref()
             .map(semver::Version::to_string)
             .unwrap_or_else(|| PROBE_VERSION.to_string()),

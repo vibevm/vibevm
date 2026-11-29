@@ -95,7 +95,7 @@ impl TemplateSection {
     pub fn version_list_url(&self) -> Option<&str> {
         match &self.versions {
             VersionSource::Json { url, .. } => Some(url),
-            VersionSource::List { .. } => None,
+            _ => None,
         }
     }
 
@@ -142,6 +142,84 @@ pub enum VersionSource {
         max: Option<semver::Version>,
         #[serde(default, skip_serializing_if = "PrereleasePolicy::is_default")]
         prerelease: PrereleasePolicy,
+        /// File tokens identifying available platforms.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        platform_files: BTreeMap<String, String>,
+    },
+    /// Version and artifact metadata from Npm.
+    Npm {
+        /// Upstream project identifier.
+        package: String,
+        /// Optional upstream endpoint override.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        registry: Option<String>,
+        /// An inclusive lower bound; versions below it are dropped before
+        /// anything else sees them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min: Option<semver::Version>,
+        /// An inclusive upper bound.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<semver::Version>,
+        #[serde(default, skip_serializing_if = "PrereleasePolicy::is_default")]
+        prerelease: PrereleasePolicy,
+        /// Dependencies required for each platform.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        platform_packages: BTreeMap<String, String>,
+    },
+    /// Version and artifact metadata from Pypi.
+    Pypi {
+        /// Upstream project identifier.
+        package: String,
+        /// Optional upstream endpoint override.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index_url: Option<String>,
+        /// An inclusive lower bound; versions below it are dropped before
+        /// anything else sees them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min: Option<semver::Version>,
+        /// An inclusive upper bound.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<semver::Version>,
+        #[serde(default, skip_serializing_if = "PrereleasePolicy::is_default")]
+        prerelease: PrereleasePolicy,
+        /// Distribution filename markers by platform.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        platform_markers: BTreeMap<String, String>,
+        /// Ignore withdrawn distributions.
+        #[serde(default = "default_true", skip_serializing_if = "is_true")]
+        exclude_yanked: bool,
+    },
+    /// Version and artifact metadata from GithubReleases.
+    GithubReleases {
+        /// Upstream project identifier.
+        repo: String,
+        /// Optional upstream endpoint override.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        api_base: Option<String>,
+        /// An inclusive lower bound; versions below it are dropped before
+        /// anything else sees them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min: Option<semver::Version>,
+        /// An inclusive upper bound.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<semver::Version>,
+        #[serde(default, skip_serializing_if = "PrereleasePolicy::is_default")]
+        prerelease: PrereleasePolicy,
+        /// Asset filename templates by platform.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        platform_assets: BTreeMap<String, String>,
+        /// Required release tag prefix, removed before parsing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tag_prefix: Option<String>,
+        /// Number of releases per request.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        per_page: Option<u16>,
+        /// Tag families excluded from this package.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        exclude_tag_prefixes: Vec<String>,
+        /// Include draft releases.
+        #[serde(default, skip_serializing_if = "is_false")]
+        include_drafts: bool,
     },
     /// One `[[template.versions.item]]` row per version, for a tool whose
     /// releases are not published as a document.
@@ -151,6 +229,15 @@ pub enum VersionSource {
     },
 }
 
+fn default_true() -> bool {
+    true
+}
+fn is_true(v: &bool) -> bool {
+    *v
+}
+fn is_false(v: &bool) -> bool {
+    !*v
+}
 fn version_field_default() -> String {
     "version".to_string()
 }
