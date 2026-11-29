@@ -332,7 +332,10 @@ pub(crate) fn automatic_install(
                 Some(resolved),
             );
         }
-        let store = vibe_registry::store::store_root()?;
+        let store = match &preview_scratch {
+            Some(scratch) => scratch.path().join("store"),
+            None => vibe_registry::store::store_root()?,
+        };
         let acquired = source.acquire_candidate_for_install(
             candidate,
             &store,

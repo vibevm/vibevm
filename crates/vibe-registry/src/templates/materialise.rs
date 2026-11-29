@@ -257,9 +257,21 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), (PathBuf, std::io::Error)> {
     let entries = std::fs::read_dir(from).map_err(|error| (from.to_path_buf(), error))?;
     for entry in entries {
         let entry = entry.map_err(|error| (from.to_path_buf(), error))?;
+        if entry.file_name() == ".git" {
+            continue;
+        }
         let source = entry.path();
         let target = to.join(entry.file_name());
         let kind = entry.file_type().map_err(|error| (source.clone(), error))?;
+        if kind.is_symlink() {
+            return Err((
+                source,
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "template package tree may not contain symbolic links",
+                ),
+            ));
+        }
         if kind.is_dir() {
             copy_tree(&source, &target)?;
         } else {

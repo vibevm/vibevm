@@ -25,6 +25,8 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-IN-A-REPO");
 
+mod native;
+
 use specmark::spec;
 use std::collections::BTreeSet;
 
@@ -248,7 +250,11 @@ impl GitPerPackageRegistry {
         // only place that wants it, so this is the only place that pays
         // for it.
         let tag = format!("v{}", found.template.revision);
-        self.refresh_package(group, name, &tag)?;
+        if self.backend.uses_native_materialisation() {
+            self.refresh_template_revision_native(group, name, &found.template, &tag)?;
+        } else {
+            self.refresh_package(group, name, &tag)?;
+        }
         let render = layer.full(&found.template, version, record)?;
         let resolved = layer.materialise(&found.template, &render)?;
         layer.record(

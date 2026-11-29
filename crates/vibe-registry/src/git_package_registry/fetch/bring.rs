@@ -35,7 +35,7 @@ impl GitPerPackageRegistry {
     /// Cache publication uses this existing bring owner. The verified candidate
     /// is copied beside the target before a cooperative move-aside/rename; no
     /// Git command runs against restored user configuration.
-    pub(super) fn publish_native_cache(
+    pub(in crate::git_package_registry) fn publish_native_cache(
         &self,
         stage: &crate::git_backend::shell::native_admission::NativeMaterialisation,
         destination: &Path,
