@@ -1,0 +1,158 @@
+[package]
+name = "cpython"
+group = "org.vibevm.python"
+kind = "app"
+version = "0.0.1"
+template = true
+format = "normal"
+
+[compatibility]
+min_vibe_version = "1.0.14"
+
+[application]
+id = "cpython"
+
+[template.versions]
+kind = "json"
+url = "https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json"
+select = ""
+version_field = "version"
+min = "3.10.0"
+
+[template.versions.platform_files]
+linux-x86_64 = "python-{version}-linux-24.04-x64.tar.gz"
+linux-aarch64 = "python-{version}-linux-24.04-arm64.tar.gz"
+macos-x86_64 = "python-{version}-darwin-x64.tar.gz"
+macos-aarch64 = "python-{version}-darwin-arm64.tar.gz"
+windows-x86_64 = "python-{version}-win32-x64.zip"
+windows-aarch64 = "python-{version}-win32-arm64.zip"
+
+[template.digests]
+kind = "sha256sums"
+url = "https://github.com/actions/python-versions/releases/download/{meta.release_tag}/hashes.sha256"
+
+[[installer_options]]
+id = "linux-x64"
+name = "CPython Linux x86_64"
+platform = "linux"
+platform_name = "Linux"
+arch = "x86_64"
+template_optional = true
+[installer_options.installation]
+type = "tar_gz"
+source = "https://github.com/actions/python-versions/releases/download/{meta.release_tag}/python-{version}-linux-24.04-x64.tar.gz"
+sha256 = "{sha256:python-{version}-linux-24.04-x64.tar.gz}"
+[[installer_options.launchers]]
+id = "main"
+name = "Python"
+kind = "command"
+executable = "bin/python3"
+default = true
+[[installer_options.public_commands]]
+name = "python"
+launcher = "main"
+
+[[installer_options]]
+id = "linux-aarch64"
+name = "CPython Linux aarch64"
+platform = "linux"
+platform_name = "Linux"
+arch = "aarch64"
+template_optional = true
+[installer_options.installation]
+type = "tar_gz"
+source = "https://github.com/actions/python-versions/releases/download/{meta.release_tag}/python-{version}-linux-24.04-arm64.tar.gz"
+sha256 = "{sha256:python-{version}-linux-24.04-arm64.tar.gz}"
+[[installer_options.launchers]]
+id = "main"
+name = "Python"
+kind = "command"
+executable = "bin/python3"
+default = true
+[[installer_options.public_commands]]
+name = "python"
+launcher = "main"
+
+[[installer_options]]
+id = "macos-x64"
+name = "CPython macOS x86_64"
+platform = "macos"
+platform_name = "macOS"
+arch = "x86_64"
+template_optional = true
+[installer_options.installation]
+type = "tar_gz"
+source = "https://github.com/actions/python-versions/releases/download/{meta.release_tag}/python-{version}-darwin-x64.tar.gz"
+sha256 = "{sha256:python-{version}-darwin-x64.tar.gz}"
+[[installer_options.launchers]]
+id = "main"
+name = "Python"
+kind = "command"
+executable = "bin/python3"
+default = true
+[[installer_options.public_commands]]
+name = "python"
+launcher = "main"
+
+[[installer_options]]
+id = "macos-aarch64"
+name = "CPython macOS aarch64"
+platform = "macos"
+platform_name = "macOS"
+arch = "aarch64"
+template_optional = true
+[installer_options.installation]
+type = "tar_gz"
+source = "https://github.com/actions/python-versions/releases/download/{meta.release_tag}/python-{version}-darwin-arm64.tar.gz"
+sha256 = "{sha256:python-{version}-darwin-arm64.tar.gz}"
+[[installer_options.launchers]]
+id = "main"
+name = "Python"
+kind = "command"
+executable = "bin/python3"
+default = true
+[[installer_options.public_commands]]
+name = "python"
+launcher = "main"
+
+[[installer_options]]
+id = "windows-x64"
+name = "CPython Windows x86_64"
+platform = "windows"
+platform_name = "Windows"
+arch = "x86_64"
+template_optional = true
+[installer_options.installation]
+type = "zip"
+source = "https://github.com/actions/python-versions/releases/download/{meta.release_tag}/python-{version}-win32-x64.zip"
+sha256 = "{sha256:python-{version}-win32-x64.zip}"
+[[installer_options.launchers]]
+id = "main"
+name = "Python"
+kind = "command"
+executable = "python.exe"
+default = true
+[[installer_options.public_commands]]
+name = "python"
+launcher = "main"
+
+[[installer_options]]
+id = "windows-aarch64"
+name = "CPython Windows aarch64"
+platform = "windows"
+platform_name = "Windows"
+arch = "aarch64"
+template_optional = true
+[installer_options.installation]
+type = "zip"
+source = "https://github.com/actions/python-versions/releases/download/{meta.release_tag}/python-{version}-win32-arm64.zip"
+sha256 = "{sha256:python-{version}-win32-arm64.zip}"
+[[installer_options.launchers]]
+id = "main"
+name = "Python"
+kind = "command"
+executable = "python.exe"
+default = true
+[[installer_options.public_commands]]
+name = "python"
+launcher = "main"

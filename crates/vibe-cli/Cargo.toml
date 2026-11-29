@@ -147,6 +147,7 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+vibe-template.workspace = true
 walkdir.workspace = true
 # The launch tests write a prompt-base set and must digest it with the same
 # algorithm the interpreter re-measures it with (PROP-076

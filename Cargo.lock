@@ -4765,6 +4765,7 @@ dependencies = [
  "vibe-settings",
  "vibe-spec",
  "vibe-specdoc",
+ "vibe-template",
  "vibe-test-support",
  "vibe-trace",
  "vibe-wire",

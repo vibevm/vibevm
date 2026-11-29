@@ -105,7 +105,18 @@ impl TemplateLayer {
         version: &semver::Version,
         record: &VersionRecord,
     ) -> Result<FullRender, TemplateError> {
-        let fetched = self.digest_document(template, version)?;
+        let fetched = if template.section.digest_url_template().is_some() {
+            let url = super::digest_url_for_record(&template.section, record).ok_or_else(|| {
+                TemplateError::Render {
+                    package: template.coordinate(),
+                    version: version.to_string(),
+                    reason: "cannot resolve digest URL from version metadata".into(),
+                }
+            })?;
+            self.fetch_digest_at(template, version, url)?
+        } else {
+            None
+        };
         // With no digest source there is no document, and the table is
         // empty rather than absent: a template that declares none may
         // name no digest variable, so nothing can look one up

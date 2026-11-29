@@ -368,6 +368,14 @@ impl TemplateLayer {
         let Some(url) = digest_url(template, version) else {
             return Ok(None);
         };
+        self.fetch_digest_at(template, version, url)
+    }
+    fn fetch_digest_at(
+        &self,
+        template: &ActiveTemplate,
+        version: &semver::Version,
+        url: String,
+    ) -> Result<Option<Fetched>, TemplateError> {
         let cache = self.cache(&template.group, &template.name);
         if let Some(document) = cache.read_digest_document(version)? {
             return Ok(Some(Fetched {
@@ -422,6 +430,44 @@ pub fn digest_url_for(section: &TemplateSection, version: &semver::Version) -> O
             .replace("{minor}", &version.minor.to_string())
             .replace("{patch}", &version.patch.to_string()),
     )
+}
+
+/// Resolve a release-specific checksum document using the selected upstream record.
+/// Metadata substitutions are confined to URL path segments, never the origin.
+pub fn digest_url_for_record(
+    section: &TemplateSection,
+    record: &vibe_template::VersionRecord,
+) -> Option<String> {
+    let template = digest_url_for(section, &record.version)?;
+    let (origin, path) = template.strip_prefix("https://")?.split_once('/')?;
+    if origin.contains(['{', '}']) {
+        return None;
+    }
+    let mut result = format!("https://{origin}/");
+    let mut rest = path;
+    while let Some((before, tail)) = rest.split_once('{') {
+        result.push_str(before);
+        let (key, after) = tail.split_once('}')?;
+        let value = if key == "version_raw" {
+            record.raw.clone()
+        } else {
+            record.meta.get(key.strip_prefix("meta.")?)?.to_string()
+        };
+        if value == "." || value == ".." || value.is_empty() {
+            return None;
+        }
+        for b in value.bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                result.push(char::from(b));
+            } else {
+                use std::fmt::Write;
+                write!(result, "%{b:02X}").ok()?;
+            }
+        }
+        rest = after;
+    }
+    result.push_str(rest);
+    Some(result)
 }
 
 fn digest_url(template: &ActiveTemplate, version: &semver::Version) -> Option<String> {

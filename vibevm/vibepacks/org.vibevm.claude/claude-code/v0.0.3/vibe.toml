@@ -1,0 +1,274 @@
+[package]
+name = "claude-code"
+group = "org.vibevm.claude"
+kind = "app"
+version = "0.0.3"
+template = true
+format = "normal"
+
+[compatibility]
+min_vibe_version = "1.0.14"
+
+[application]
+id = "claude-code"
+
+[template.versions]
+kind = "npm"
+package = "@anthropic-ai/claude-code"
+min = "2.1.0"
+
+[template.versions.platform_packages]
+linux-x86_64 = "@anthropic-ai/claude-code-linux-x64"
+linux-aarch64 = "@anthropic-ai/claude-code-linux-arm64"
+macos-x86_64 = "@anthropic-ai/claude-code-darwin-x64"
+macos-aarch64 = "@anthropic-ai/claude-code-darwin-arm64"
+windows-x86_64 = "@anthropic-ai/claude-code-win32-x64"
+windows-aarch64 = "@anthropic-ai/claude-code-win32-arm64"
+
+[template.digests]
+kind = "json"
+url = "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/{version}/manifest.json"
+select = "/platforms"
+file_field = "$key"
+digest_field = "checksum"
+size_field = "size"
+
+[[installer_options]]
+id = "linux-x64-native"
+name = "Official binary for linux x86_64"
+platform = "linux"
+platform_name = "linux"
+arch = "x86_64"
+result = "owned"
+template_optional = true
+[[installer_options.steps]]
+id = "fetch"
+title = "Fetch verified binary"
+kind = "sources"
+[[installer_options.steps.sources]]
+name = "binary"
+url = "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/{version}/linux-x64/claude"
+sha256 = "{sha256:linux-x64}"
+size = "{size:linux-x64}"
+extract = false
+[[installer_options.steps]]
+id = "receipt"
+title = "Keep the rendered installation manifest"
+kind = "copy"
+from = "vibe.toml"
+to = "share/claude-code/vibe.toml"
+[[installer_options.steps]]
+id = "place"
+title = "Install binary"
+kind = "shell"
+interpreter = "posix_sh"
+command = 'install -m 755 "$VIBE_SOURCES/binary/claude" "$VIBE_OUT/claude"'
+[[installer_options.launchers]]
+id = "main"
+name = "Claude Code"
+kind = "command"
+executable = "claude"
+default = true
+[[installer_options.public_commands]]
+name = "claude"
+launcher = "main"
+
+[[installer_options]]
+id = "linux-arm64-native"
+name = "Official binary for linux aarch64"
+platform = "linux"
+platform_name = "linux"
+arch = "aarch64"
+result = "owned"
+template_optional = true
+[[installer_options.steps]]
+id = "fetch"
+title = "Fetch verified binary"
+kind = "sources"
+[[installer_options.steps.sources]]
+name = "binary"
+url = "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/{version}/linux-arm64/claude"
+sha256 = "{sha256:linux-arm64}"
+size = "{size:linux-arm64}"
+extract = false
+[[installer_options.steps]]
+id = "receipt"
+title = "Keep the rendered installation manifest"
+kind = "copy"
+from = "vibe.toml"
+to = "share/claude-code/vibe.toml"
+[[installer_options.steps]]
+id = "place"
+title = "Install binary"
+kind = "shell"
+interpreter = "posix_sh"
+command = 'install -m 755 "$VIBE_SOURCES/binary/claude" "$VIBE_OUT/claude"'
+[[installer_options.launchers]]
+id = "main"
+name = "Claude Code"
+kind = "command"
+executable = "claude"
+default = true
+[[installer_options.public_commands]]
+name = "claude"
+launcher = "main"
+
+[[installer_options]]
+id = "macos-x64-native"
+name = "Official binary for macos x86_64"
+platform = "macos"
+platform_name = "macos"
+arch = "x86_64"
+result = "owned"
+template_optional = true
+[[installer_options.steps]]
+id = "fetch"
+title = "Fetch verified binary"
+kind = "sources"
+[[installer_options.steps.sources]]
+name = "binary"
+url = "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/{version}/darwin-x64/claude"
+sha256 = "{sha256:darwin-x64}"
+size = "{size:darwin-x64}"
+extract = false
+[[installer_options.steps]]
+id = "receipt"
+title = "Keep the rendered installation manifest"
+kind = "copy"
+from = "vibe.toml"
+to = "share/claude-code/vibe.toml"
+[[installer_options.steps]]
+id = "place"
+title = "Install binary"
+kind = "shell"
+interpreter = "posix_sh"
+command = 'install -m 755 "$VIBE_SOURCES/binary/claude" "$VIBE_OUT/claude"'
+[[installer_options.launchers]]
+id = "main"
+name = "Claude Code"
+kind = "command"
+executable = "claude"
+default = true
+[[installer_options.public_commands]]
+name = "claude"
+launcher = "main"
+
+[[installer_options]]
+id = "macos-arm64-native"
+name = "Official binary for macos aarch64"
+platform = "macos"
+platform_name = "macos"
+arch = "aarch64"
+result = "owned"
+template_optional = true
+[[installer_options.steps]]
+id = "fetch"
+title = "Fetch verified binary"
+kind = "sources"
+[[installer_options.steps.sources]]
+name = "binary"
+url = "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/{version}/darwin-arm64/claude"
+sha256 = "{sha256:darwin-arm64}"
+size = "{size:darwin-arm64}"
+extract = false
+[[installer_options.steps]]
+id = "receipt"
+title = "Keep the rendered installation manifest"
+kind = "copy"
+from = "vibe.toml"
+to = "share/claude-code/vibe.toml"
+[[installer_options.steps]]
+id = "place"
+title = "Install binary"
+kind = "shell"
+interpreter = "posix_sh"
+command = 'install -m 755 "$VIBE_SOURCES/binary/claude" "$VIBE_OUT/claude"'
+[[installer_options.launchers]]
+id = "main"
+name = "Claude Code"
+kind = "command"
+executable = "claude"
+default = true
+[[installer_options.public_commands]]
+name = "claude"
+launcher = "main"
+
+[[installer_options]]
+id = "windows-x64-native"
+name = "Official binary for windows x86_64"
+platform = "windows"
+platform_name = "windows"
+arch = "x86_64"
+result = "owned"
+template_optional = true
+[[installer_options.steps]]
+id = "fetch"
+title = "Fetch verified binary"
+kind = "sources"
+[[installer_options.steps.sources]]
+name = "binary"
+url = "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/{version}/win32-x64/claude.exe"
+sha256 = "{sha256:win32-x64}"
+size = "{size:win32-x64}"
+extract = false
+[[installer_options.steps]]
+id = "receipt"
+title = "Keep the rendered installation manifest"
+kind = "copy"
+from = "vibe.toml"
+to = "share/claude-code/vibe.toml"
+[[installer_options.steps]]
+id = "place"
+title = "Install binary"
+kind = "shell"
+interpreter = "windows_powershell"
+command = 'Copy-Item -LiteralPath (Join-Path $env:VIBE_SOURCES "binary/claude.exe") -Destination (Join-Path $env:VIBE_OUT "claude.exe")'
+[[installer_options.launchers]]
+id = "main"
+name = "Claude Code"
+kind = "command"
+executable = "claude.exe"
+default = true
+[[installer_options.public_commands]]
+name = "claude"
+launcher = "main"
+
+[[installer_options]]
+id = "windows-arm64-native"
+name = "Official binary for windows aarch64"
+platform = "windows"
+platform_name = "windows"
+arch = "aarch64"
+result = "owned"
+template_optional = true
+[[installer_options.steps]]
+id = "fetch"
+title = "Fetch verified binary"
+kind = "sources"
+[[installer_options.steps.sources]]
+name = "binary"
+url = "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/{version}/win32-arm64/claude.exe"
+sha256 = "{sha256:win32-arm64}"
+size = "{size:win32-arm64}"
+extract = false
+[[installer_options.steps]]
+id = "receipt"
+title = "Keep the rendered installation manifest"
+kind = "copy"
+from = "vibe.toml"
+to = "share/claude-code/vibe.toml"
+[[installer_options.steps]]
+id = "place"
+title = "Install binary"
+kind = "shell"
+interpreter = "windows_powershell"
+command = 'Copy-Item -LiteralPath (Join-Path $env:VIBE_SOURCES "binary/claude.exe") -Destination (Join-Path $env:VIBE_OUT "claude.exe")'
+[[installer_options.launchers]]
+id = "main"
+name = "Claude Code"
+kind = "command"
+executable = "claude.exe"
+default = true
+[[installer_options.public_commands]]
+name = "claude"
+launcher = "main"
