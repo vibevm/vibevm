@@ -186,7 +186,10 @@ pub(super) fn resolve(reg: &RegistrySection, offline: bool) -> Result<OrgApi, Un
     let shape = match kind {
         RegistryType::Github => Shape::Github,
         RegistryType::Gitverse => Shape::Gitverse,
-        RegistryType::Git | RegistryType::Monorepo | RegistryType::Localdir => {
+        RegistryType::Git
+        | RegistryType::Monorepo
+        | RegistryType::Localdir
+        | RegistryType::Spot => {
             return Err(Unlistable::NoHostApi {
                 registry: reg.name.clone(),
                 kind: kind.as_str(),

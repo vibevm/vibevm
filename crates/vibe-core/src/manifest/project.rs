@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
+#[path = "project/spot.rs"]
+mod registry_spot;
 mod registry_type;
 pub use registry_type::{RegistryType, RegistryTypeError};
 
@@ -176,8 +178,10 @@ pub struct LlmSection {
 /// assert!(toml::to_string(&explicit).unwrap().contains("auth = \"none\""));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "registry_spot::Raw", into = "registry_spot::Raw")]
 pub struct RegistrySection {
+    /// Present only for an explicitly declared Spot registry.
+    pub spot: Option<crate::spot::SpotRegistryConfig>,
     /// Local alias — used in lockfile `registry` field and to target
     /// `[[mirror]]` / `[[override]]` entries at this registry.
     pub name: String,
@@ -186,7 +190,6 @@ pub struct RegistrySection {
     /// `git`, `monorepo` or `localdir`, case-insensitive on input and
     /// written lower-case. Absent means inferred from `url` — see
     /// [`RegistrySection::effective_type`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r#type: Option<RegistryType>,
 
     /// Organization-root URL. Generic git URL — any scheme `git` accepts
@@ -196,30 +199,22 @@ pub struct RegistrySection {
     /// Registry-level ref. Reserved for a future registry-level metadata
     /// branch (capability index, trust policy); not consumed by install
     /// today. Defaults to `main`.
-    #[serde(default = "default_ref", skip_serializing_if = "is_default_ref")]
     pub r#ref: String,
 
     /// Convention mapping a `<kind>:<name>` pkgref to a package repo name
     /// under `url`.
-    #[serde(default, skip_serializing_if = "NamingConvention::is_default")]
     pub naming: NamingConvention,
 
     /// Authentication declaration, preserving omission separately from an
     /// explicit `none` restriction. Transport-aware resolution belongs to the
     /// composition owner; parsing does not infer credentials from the URL.
     /// `Some(AuthKind::None)` always serializes as `auth = "none"`.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "declared_registry_auth"
-    )]
     pub auth: Option<AuthKind>,
 
     /// Override env-var name for `auth = "token-env"`. Default
     /// (when omitted) is derived from the registry host —
     /// `VIBEVM_REGISTRY_TOKEN_<HOST_UPPER>` with dots and hyphens
     /// converted to underscores.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_env: Option<String>,
 
     /// Whether this registry participates in resolution. Default `true`;
@@ -227,7 +222,6 @@ pub struct RegistrySection {
     /// deleting its entry (PROP-002 §2.2.3 `#enabled`). A disabled registry
     /// is skipped by every resolution path (install / outdated / search /
     /// sync) and re-enabled by flipping the flag back — no re-add needed.
-    #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub enabled: bool,
 
     /// Location of this registry's index (PROP-005 §2.2
@@ -237,7 +231,6 @@ pub struct RegistrySection {
     /// over this key (an operator's per-run re-point beats a project
     /// property). The resolution ladder lives in
     /// `vibe_registry::index_client::resolve_index_url`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_url: Option<String>,
 }
 

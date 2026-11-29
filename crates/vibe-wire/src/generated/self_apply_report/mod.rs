@@ -713,6 +713,9 @@ pub enum RegistryType {
 
     #[serde(rename = "monorepo")]
     Monorepo,
+
+    #[serde(rename = "spot")]
+    Spot,
 }
 
 /// The effective release source and the input that decided it.

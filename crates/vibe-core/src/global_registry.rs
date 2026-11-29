@@ -123,6 +123,7 @@ pub(crate) fn read_existing(path: &Path) -> std::io::Result<Option<String>> {
 pub fn default_registries() -> Vec<RegistrySection> {
     vec![
         RegistrySection {
+            spot: None,
             name: crate::manifest::DEFAULT_REGISTRY_NAME.to_string(),
             r#type: None,
             url: crate::manifest::DEFAULT_REGISTRY_URL.to_string(),
@@ -134,6 +135,7 @@ pub fn default_registries() -> Vec<RegistrySection> {
             index_url: None,
         },
         RegistrySection {
+            spot: None,
             name: crate::manifest::DEFAULT_REGISTRY_GITVERSE_NAME.to_string(),
             r#type: None,
             url: crate::manifest::DEFAULT_REGISTRY_GITVERSE_URL.to_string(),

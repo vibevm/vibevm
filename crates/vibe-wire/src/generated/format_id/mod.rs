@@ -242,6 +242,7 @@ pub enum FormatId {
     SecretsReferences,
     SlotRecord,
     SpecmapAuthority,
+    SpotAccess,
     StandaloneSkillReceipt,
     UserOverrideBindings,
 }

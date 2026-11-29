@@ -157,6 +157,9 @@ pub(super) fn run_publish(ctx: &output::Context, args: RegistryPublishArgs) -> R
             };
             return layout::run(ctx, &args, registry_section, target, source_dir);
         }
+        RegistryType::Spot => {
+            anyhow::bail!("publishing through this Git adapter does not support Spot")
+        }
         RegistryType::Git => {
             // A generic Git server has no API vibe drives: publish into the
             // package's existing repository under the registry url.

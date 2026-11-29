@@ -92,6 +92,7 @@ pub(in crate::commands::registry) fn run_add(
     }
 
     let new = RegistrySection {
+        spot: None,
         name: args.name.clone(),
         r#type: declared_type,
         url: args.url.clone(),

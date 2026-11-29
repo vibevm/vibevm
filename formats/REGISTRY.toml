@@ -2349,3 +2349,12 @@ foreign_parsers = "many"
 unknown_fields = "deny"
 corpus = "formats/corpora/ai-native-settings-set/e1"
 sunset = "none"
+
+[format.spot-access]
+epoch = 1
+schema = "schemas/spot_access.schema.json"
+recoverable = false
+foreign_parsers = "many"
+unknown_fields = "allow"
+corpus = "formats/corpora/spot-access/e1"
+sunset = "none"

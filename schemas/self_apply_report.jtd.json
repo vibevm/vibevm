@@ -418,7 +418,8 @@
         "gitverse",
         "git",
         "monorepo",
-        "localdir"
+        "localdir",
+        "spot"
       ],
       "metadata": {
         "x-vocabulary": "closed",

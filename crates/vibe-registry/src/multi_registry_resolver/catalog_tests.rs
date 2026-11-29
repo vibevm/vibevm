@@ -2,6 +2,7 @@
 use super::*;
 fn local(name: &str, root: &Path) -> RegistrySection {
     RegistrySection {
+        spot: None,
         name: name.into(),
         r#type: None,
         url: format!("file://{}", root.display()),

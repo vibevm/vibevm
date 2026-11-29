@@ -65,3 +65,6 @@ pub use index_checkout::IndexCheckoutSection;
 pub use package_ref::{ChannelName, Group, PackageKind, PackageName, PackageRef, VersionSpec};
 pub use provenance::{RoutePublication, SourceUrl, TraceId};
 pub use rel_path::{RelPath, machine_json_path};
+
+/// Spot registry declarations and portable access files.
+pub mod spot;

@@ -228,6 +228,7 @@ impl FormatId {
         FormatId::SecretsReferences,
         FormatId::SlotRecord,
         FormatId::SpecmapAuthority,
+        FormatId::SpotAccess,
         FormatId::StandaloneSkillReceipt,
         FormatId::UserOverrideBindings,
     ];
@@ -460,6 +461,7 @@ impl FormatId {
             FormatId::SecretsReferences => "secrets-references",
             FormatId::SlotRecord => "slot-record",
             FormatId::SpecmapAuthority => "specmap-authority",
+            FormatId::SpotAccess => "spot-access",
             FormatId::StandaloneSkillReceipt => "standalone-skill-receipt",
             FormatId::UserOverrideBindings => "user-override-bindings",
         }
@@ -691,6 +693,7 @@ impl FormatId {
             FormatId::SecretsReferences => 1,
             FormatId::SlotRecord => 1,
             FormatId::SpecmapAuthority => 1,
+            FormatId::SpotAccess => 1,
             FormatId::StandaloneSkillReceipt => 1,
             FormatId::UserOverrideBindings => 2,
         }
@@ -922,6 +925,7 @@ impl FormatId {
             FormatId::SecretsReferences => false,
             FormatId::SlotRecord => true,
             FormatId::SpecmapAuthority => true,
+            FormatId::SpotAccess => false,
             FormatId::StandaloneSkillReceipt => false,
             FormatId::UserOverrideBindings => false,
         }
@@ -1153,6 +1157,7 @@ impl FormatId {
             FormatId::SecretsReferences => ForeignParsers::Many,
             FormatId::SlotRecord => ForeignParsers::None,
             FormatId::SpecmapAuthority => ForeignParsers::Ours,
+            FormatId::SpotAccess => ForeignParsers::Many,
             FormatId::StandaloneSkillReceipt => ForeignParsers::None,
             FormatId::UserOverrideBindings => ForeignParsers::Ours,
         }
@@ -1384,6 +1389,7 @@ impl FormatId {
             FormatId::SecretsReferences => UnknownFields::Deny,
             FormatId::SlotRecord => UnknownFields::Deny,
             FormatId::SpecmapAuthority => UnknownFields::Deny,
+            FormatId::SpotAccess => UnknownFields::Allow,
             FormatId::StandaloneSkillReceipt => UnknownFields::Deny,
             FormatId::UserOverrideBindings => UnknownFields::Deny,
         }

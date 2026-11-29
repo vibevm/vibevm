@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "vibe-spot-access/1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema",
+    "protocol",
+    "repo_id",
+    "registry",
+    "key_b64"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "protocol": {
+      "const": "vibe-spot-access/1"
+    },
+    "repo_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]+$"
+    },
+    "registry": {
+      "$ref": "#/$defs/endpoint",
+      "required": [
+        "url"
+      ]
+    },
+    "data": {
+      "$ref": "#/$defs/endpoint"
+    },
+    "key_b64": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$"
+    },
+    "name": {
+      "type": "string"
+    },
+    "invite": {
+      "type": "string"
+    },
+    "depth": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "required_features": {
+      "type": "array",
+      "maxItems": 0
+    }
+  },
+  "$defs": {
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^([Tt][Ee][Ll][Ee][Gg][Rr][Aa][Mm]|[Tt][Oo][Rr][Rr][Ee][Nn][Tt])$"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    },
+    "noCredentials": {
+      "if": {
+        "type": "object"
+      },
+      "then": {
+        "propertyNames": {
+          "not": {
+            "enum": [
+              "session",
+              "telegram_session",
+              "auth_key",
+              "phone",
+              "code",
+              "password",
+              "publish_key",
+              "publishers"
+            ]
+          }
+        },
+        "additionalProperties": {
+          "$ref": "#/$defs/noCredentials"
+        }
+      },
+      "else": {
+        "if": {
+          "type": "array"
+        },
+        "then": {
+          "items": {
+            "$ref": "#/$defs/noCredentials"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "$ref": "#/$defs/noCredentials"
+    }
+  ]
+}

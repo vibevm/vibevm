@@ -90,7 +90,7 @@ fn adapter_for(kind: vibe_core::manifest::RegistryType, host: &str) -> Option<&'
             adapter_for_host(host).or(Some(kind.as_str()))
         }
         RegistryType::Monorepo | RegistryType::Localdir => Some(kind.as_str()),
-        RegistryType::Git => None,
+        RegistryType::Git | RegistryType::Spot => None,
     }
 }
 

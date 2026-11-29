@@ -104,6 +104,7 @@ mod tests {
 
     fn registry(name: &str, url: &str) -> RegistrySection {
         RegistrySection {
+            spot: None,
             name: name.into(),
             r#type: None,
             url: url.into(),

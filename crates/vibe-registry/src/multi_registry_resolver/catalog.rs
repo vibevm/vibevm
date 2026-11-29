@@ -415,6 +415,12 @@ fn construct_source(
     // `--offline` predicate.) `naming` / `mirrors` / `index_client` are
     // per-package knobs and do not apply to a directory.
     let kind = reg.checked_type()?;
+    if kind == vibe_core::manifest::RegistryType::Spot {
+        return Err(RegistryError::MalformedMeta {
+            path: "registry.type".into(),
+            reason: "Spot backend is not connected (PROP-078#SPOT-ENTRY)".into(),
+        });
+    }
     if kind == vibe_core::manifest::RegistryType::Localdir {
         let path = local_path_from_url(&reg.url)?;
         return Ok(RegistrySource::Local(LocalRegistrySource {

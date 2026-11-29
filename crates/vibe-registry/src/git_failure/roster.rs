@@ -142,6 +142,7 @@ fn label_of(kind: RegistryType, url: &str) -> String {
     match kind {
         RegistryType::Monorepo => "monorepo".to_string(),
         RegistryType::Localdir => "localdir".to_string(),
+        RegistryType::Spot => "spot".to_string(),
         RegistryType::Github => "github".to_string(),
         RegistryType::Gitverse => "gitverse".to_string(),
         RegistryType::Git => host_of(url).unwrap_or_else(|| "git".to_string()),

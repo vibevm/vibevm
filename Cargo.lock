@@ -4796,6 +4796,7 @@ name = "vibe-core"
 version = "1.0.13"
 dependencies = [
  "anyhow",
+ "base64",
  "core-ai-native-specmark",
  "icu_normalizer",
  "indexmap",

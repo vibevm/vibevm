@@ -401,6 +401,7 @@ fn a_wildcard_mirror_becomes_one_prefix_row_per_declared_registry() {
     use crate::manifest::{MirrorSection, NamingConvention, RegistrySection};
 
     let registry = |name: &str, url: &str| RegistrySection {
+        spot: None,
         name: name.into(),
         r#type: None,
         url: url.into(),

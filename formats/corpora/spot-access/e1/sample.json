@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "protocol": "vibe-spot-access/1",
+  "repo_id": "synthetic-spot",
+  "registry": {
+    "url": "https://t.me/example_synthetic_spot"
+  },
+  "key_b64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+}

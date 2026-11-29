@@ -306,6 +306,7 @@ fn registry_type(kind: vibe_core::manifest::RegistryType) -> RegistryType {
         vibe_core::manifest::RegistryType::Git => RegistryType::Git,
         vibe_core::manifest::RegistryType::Monorepo => RegistryType::Monorepo,
         vibe_core::manifest::RegistryType::Localdir => RegistryType::Localdir,
+        vibe_core::manifest::RegistryType::Spot => RegistryType::Spot,
     }
 }
 

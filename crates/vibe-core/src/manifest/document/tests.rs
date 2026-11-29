@@ -360,6 +360,7 @@ fn write_and_read_roundtrip_on_disk() {
     let path = dir.path().join("vibe.toml");
     let mut m = Manifest::new_project("disk-demo", "0.1.0");
     m.registries.push(RegistrySection {
+        spot: None,
         name: "vibespecs".into(),
         r#type: None,
         url: "https://github.com/vibespecs".into(),

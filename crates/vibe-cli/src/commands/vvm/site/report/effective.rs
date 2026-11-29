@@ -205,6 +205,7 @@ fn registry_type_label(kind: &RegistryType) -> &'static str {
         RegistryType::Git => vibe_core::manifest::RegistryType::Git.as_str(),
         RegistryType::Monorepo => vibe_core::manifest::RegistryType::Monorepo.as_str(),
         RegistryType::Localdir => vibe_core::manifest::RegistryType::Localdir.as_str(),
+        RegistryType::Spot => vibe_core::manifest::RegistryType::Spot.as_str(),
     }
 }
 

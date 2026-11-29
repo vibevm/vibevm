@@ -147,6 +147,7 @@ mod fixtures {
 
     pub(crate) fn registry_section(name: &str, url: &str) -> RegistrySection {
         RegistrySection {
+            spot: None,
             name: name.to_string(),
             r#type: None,
             url: url.to_string(),
@@ -165,6 +166,7 @@ mod fixtures {
         env_var: &str,
     ) -> RegistrySection {
         RegistrySection {
+            spot: None,
             name: name.to_string(),
             r#type: None,
             url: url.to_string(),

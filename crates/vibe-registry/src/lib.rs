@@ -431,3 +431,6 @@ pub use store::{
 
 #[cfg(test)]
 mod http_admission_tests;
+
+/// Spot endpoint selection and redirect admission.
+pub mod spot;

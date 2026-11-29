@@ -102,6 +102,7 @@ impl Registry {
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-057#SITE-TWO-SOURCES")]
     pub fn as_section(&self) -> vibe_core::manifest::RegistrySection {
         vibe_core::manifest::RegistrySection {
+            spot: None,
             name: self.name.clone(),
             r#type: None,
             url: self.url.clone(),

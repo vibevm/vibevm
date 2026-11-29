@@ -276,6 +276,7 @@ fn resolve_halts_on_auth_failed_against_authenticated_registry() {
     // for `TokenEnv`). The walk-vs-halt rule applies the same:
     // any `auth != None` halts on AuthFailed.
     let auth_section = RegistrySection {
+        spot: None,
         name: "internal".to_string(),
         r#type: None,
         url: "https://internal.example.com/vibespecs".to_string(),
