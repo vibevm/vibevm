@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod catalog;
 pub mod peers;
+pub mod publish;
 pub mod resolve;
 mod route;
 pub mod transport;

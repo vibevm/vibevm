@@ -1,0 +1,424 @@
+//! Package publication and META entry mutations using secret-free receipts
+//! and fresh-full-META rebasing (`PROP-078#SPOT-RIGHTS`, `#SPOT-PUBLISH`,
+//! `#SPOT-RECOVERY`, `PROP-080#UI-PACKAGE`).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+
+use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
+use crate::spot::peers::{fetch_publication_parts, resolve_head};
+use crate::spot::transport::{PeerId, TelegramTransport};
+use crate::spot::wire::{
+    CoverSpec, EncodeOptions, SpotDocumentKind, SpotEntryKind, SpotKey, SpotMetaEntry,
+    decode_document_parts, encode_document_parts, extract_verified_package, pack_package_dir,
+    validate_custom_png,
+};
+
+use super::SpotPublishError;
+use super::rebase::{
+    MetaMutationReport, apply_meta_mutation_with_rebase, send_document_with_reconcile,
+};
+use super::receipt::{
+    PublishReceipt, load_publish_receipt, random_id, reconcile_sent_parts, save_publish_receipt,
+};
+
+/// Request to publish one package directory to a Spot repository.
+#[derive(Debug, Clone)]
+pub struct PublishPackageRequest {
+    pub repo_id: String,
+    pub peer_id: PeerId,
+    pub package_dir: PathBuf,
+    pub custom_cover_png: Option<PathBuf>,
+    pub description: Option<String>,
+    pub max_chunk_plaintext: usize,
+    pub op_id: Option<String>,
+    /// When true, allows updating cover/description for an identical `content_sha256`
+    /// while preserving the exact package identity (`PROP-079#WIRE-PNG`, `PROP-080#UI-PACKAGE`).
+    pub presentation_only_update: bool,
+}
+
+/// Successful publication outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublishOutcome {
+    pub pub_id: String,
+    pub group: String,
+    pub name: String,
+    pub version: String,
+    pub content_sha256: String,
+    pub doc_sha256: String,
+    pub part_msg_ids: Vec<u64>,
+    pub meta_generation: u64,
+    pub meta_doc_sha256: String,
+    pub rebased_concurrent_head: bool,
+    pub idempotent_noop: bool,
+    pub completed_steps: Vec<String>,
+}
+
+/// Publish a package directory to a Spot peer using strict ordering:
+/// upload PNG parts -> verify parts -> read latest full META -> publish new META ->
+/// update ONLY the `about` head pointer -> verify read-back (rebasing disjoint concurrent writes).
+pub fn publish_package(
+    account: &PinnedAccount,
+    storage: &SpotStorageLayout,
+    key: &SpotKey,
+    req: &PublishPackageRequest,
+    offline: bool,
+    transport: &dyn TelegramTransport,
+) -> Result<PublishOutcome, SpotPublishError> {
+    if offline {
+        return Err(SpotPublishError::OfflineWriteForbidden);
+    }
+    let mut completed_steps = Vec::new();
+
+    // Pack & verify in private staging before any network call.
+    let (archive_bytes, content_sha256) = pack_package_dir(&req.package_dir)?;
+    let stage = extract_verified_package(&archive_bytes, None, None, None, Some(&content_sha256))?;
+    let group = stage.group().to_string();
+    let name = stage.name().to_string();
+    let version = stage.version().to_string();
+
+    let cover = match &req.custom_cover_png {
+        Some(path) => {
+            let png = fs::read(path).map_err(|e| SpotPublishError::Io(e.to_string()))?;
+            validate_custom_png(&png)?;
+            CoverSpec::CustomPng(png)
+        }
+        None => CoverSpec::Package {
+            name: format!("{group}/{name}"),
+            version: version.clone(),
+        },
+    };
+    completed_steps.push("packed_and_verified_archive".into());
+
+    // Step 1: Read current verified head to check idempotency / coordinate conflict.
+    let initial_head = resolve_head(
+        account,
+        &req.peer_id,
+        &req.repo_id,
+        key,
+        Some(storage),
+        None,
+        false,
+        transport,
+    )?;
+    if let Some(existing) = initial_head
+        .snapshot
+        .entries
+        .iter()
+        .find(|e| e.group == group && e.name == name && e.version == version)
+    {
+        if existing.content_sha256 != content_sha256 {
+            return Err(SpotPublishError::CoordinateContentConflict {
+                group,
+                name,
+                version,
+            });
+        }
+        if !req.presentation_only_update {
+            return Ok(PublishOutcome {
+                pub_id: existing.pub_id.clone(),
+                group,
+                name,
+                version,
+                content_sha256,
+                doc_sha256: existing.doc_sha256.clone(),
+                part_msg_ids: Vec::new(),
+                meta_generation: initial_head.snapshot.generation,
+                meta_doc_sha256: initial_head.doc_sha256,
+                rebased_concurrent_head: false,
+                idempotent_noop: true,
+                completed_steps,
+            });
+        }
+    }
+
+    // Step 2: Load or create secret-free receipt; upload missing PNG parts without duplicates.
+    let op_id = match &req.op_id {
+        Some(id) => id.clone(),
+        None => random_id("pub")?,
+    };
+    let mut receipt =
+        match load_publish_receipt(storage, &account.account_id, &req.peer_id, &op_id)? {
+            Some(existing) if existing.content_sha256 == content_sha256 => existing,
+            _ => {
+                let pub_id = random_id("pkg")?;
+                PublishReceipt {
+                    op_id: op_id.clone(),
+                    repo_id: req.repo_id.clone(),
+                    peer_id: req.peer_id.clone(),
+                    pub_id,
+                    group: group.clone(),
+                    name: name.clone(),
+                    version: version.clone(),
+                    content_sha256: content_sha256.clone(),
+                    doc_sha256: String::new(),
+                    part_count: 0,
+                    uploaded_parts: BTreeMap::new(),
+                    meta_pub_id: None,
+                    meta_doc_sha256: None,
+                    meta_msg_ids: Vec::new(),
+                    indexed: false,
+                }
+            }
+        };
+
+    // Reconcile any parts Telegram already applied before a previous timeout!
+    let reconciled = reconcile_sent_parts(
+        account,
+        &req.peer_id,
+        &req.repo_id,
+        &receipt.pub_id,
+        SpotDocumentKind::Package,
+        transport,
+    )?;
+    for (idx, mid) in reconciled {
+        receipt.uploaded_parts.entry(idx).or_insert(mid);
+    }
+
+    let max_chunk = req.max_chunk_plaintext.max(1024);
+    if receipt.part_count > 0
+        && receipt.uploaded_parts.len() == usize::from(receipt.part_count)
+        && !receipt.doc_sha256.is_empty()
+    {
+        completed_steps.push("reconciled_existing_parts".into());
+    } else {
+        let (pngs, doc_sha) = encode_document_parts(
+            &EncodeOptions {
+                repo_id: req.repo_id.clone(),
+                pub_id: receipt.pub_id.clone(),
+                kind: SpotDocumentKind::Package,
+                max_chunk_plaintext: max_chunk,
+                cover,
+            },
+            key,
+            &archive_bytes,
+        )?;
+        receipt.part_count = pngs.len() as u16;
+        if receipt.doc_sha256.is_empty() {
+            receipt.doc_sha256 = doc_sha;
+        }
+        save_publish_receipt(storage, &account.account_id, &receipt)?;
+
+        let caption = format!(
+            "spot:package {group}/{name}@{version}{}",
+            req.description
+                .as_deref()
+                .map(|d| format!(" — {d}"))
+                .unwrap_or_default()
+        );
+        for (idx, png) in pngs.iter().enumerate() {
+            let part_idx = idx as u16;
+            if receipt.uploaded_parts.contains_key(&part_idx) {
+                continue;
+            }
+            let mid = send_document_with_reconcile(
+                account,
+                &req.peer_id,
+                &req.repo_id,
+                &receipt.pub_id,
+                SpotDocumentKind::Package,
+                part_idx,
+                &format!("{name}-{version}-part-{idx}.png"),
+                png,
+                &caption,
+                transport,
+            )?;
+            receipt.uploaded_parts.insert(part_idx, mid);
+            save_publish_receipt(storage, &account.account_id, &receipt)?;
+        }
+        completed_steps.push("uploaded_package_parts".into());
+    }
+
+    let part_msg_ids: Vec<u64> = receipt.uploaded_parts.values().copied().collect();
+    let part_locators: Vec<String> = (0..receipt.part_count)
+        .map(|idx| {
+            if initial_head.peer.kind.uses_per_account_message_ids() {
+                format!("pub:{}:part:{idx}", receipt.pub_id)
+            } else if let Some(mid) = receipt.uploaded_parts.get(&idx) {
+                format!("msg:{mid}")
+            } else {
+                format!("pub:{}:part:{idx}", receipt.pub_id)
+            }
+        })
+        .collect();
+
+    // Verify uploaded parts read back cleanly & compute exact authoritative doc_sha256.
+    let (readback_pngs, _) = fetch_publication_parts(
+        account,
+        &initial_head.peer,
+        &req.repo_id,
+        &receipt.pub_id,
+        receipt.part_count,
+        &part_locators,
+        transport,
+    )?;
+    let rb_slices: Vec<&[u8]> = readback_pngs.iter().map(Vec::as_slice).collect();
+    let decoded_rb = decode_document_parts(
+        &rb_slices,
+        key,
+        Some(&req.repo_id),
+        Some(&receipt.pub_id),
+        Some(SpotDocumentKind::Package),
+    )?;
+    let pkg_doc_sha = decoded_rb.doc_sha256;
+    receipt.doc_sha256 = pkg_doc_sha.clone();
+    save_publish_receipt(storage, &account.account_id, &receipt)?;
+    completed_steps.push("verified_uploaded_parts".into());
+
+    let new_entry = SpotMetaEntry {
+        group: group.clone(),
+        name: name.clone(),
+        version: version.clone(),
+        pub_id: receipt.pub_id.clone(),
+        kind: SpotEntryKind::Package,
+        content_sha256: content_sha256.clone(),
+        doc_sha256: pkg_doc_sha.clone(),
+        part_count: receipt.part_count,
+        part_locators,
+        description: req.description.clone(),
+    };
+
+    // Step 3: Commit mutation onto fresh full META with divergence rebase loop.
+    let mutation = apply_meta_mutation_with_rebase(
+        account,
+        storage,
+        &req.peer_id,
+        &req.repo_id,
+        key,
+        Some(&initial_head),
+        &receipt.pub_id,
+        &part_msg_ids,
+        transport,
+        |entries| {
+            if let Some(pos) = entries.iter().position(|e| {
+                e.group == new_entry.group
+                    && e.name == new_entry.name
+                    && e.version == new_entry.version
+            }) {
+                if entries[pos].content_sha256 != new_entry.content_sha256 {
+                    return Err(SpotPublishError::HeadDivergedConflict {
+                        group: new_entry.group.clone(),
+                        name: new_entry.name.clone(),
+                        version: new_entry.version.clone(),
+                    });
+                }
+                entries[pos] = new_entry.clone();
+            } else {
+                entries.push(new_entry.clone());
+            }
+            Ok(())
+        },
+    )?;
+
+    receipt.meta_doc_sha256 = Some(mutation.meta_doc_sha256.clone());
+    receipt.meta_msg_ids = mutation.meta_msg_ids;
+    receipt.indexed = true;
+    save_publish_receipt(storage, &account.account_id, &receipt)?;
+    completed_steps.push("indexed_in_head".into());
+
+    Ok(PublishOutcome {
+        pub_id: receipt.pub_id,
+        group,
+        name,
+        version,
+        content_sha256,
+        doc_sha256: pkg_doc_sha,
+        part_msg_ids,
+        meta_generation: mutation.meta_generation,
+        meta_doc_sha256: mutation.meta_doc_sha256,
+        rebased_concurrent_head: mutation.rebased_concurrent_head,
+        idempotent_noop: false,
+        completed_steps,
+    })
+}
+
+/// Remove one exact `(group, name, version)` row from a fresh full META snapshot,
+/// preserving all other packages (including packages outside the manager's `depth` window).
+/// Does NOT delete any physical Telegram messages.
+#[allow(clippy::too_many_arguments)]
+pub fn mutate_meta_remove_entry(
+    account: &PinnedAccount,
+    storage: &SpotStorageLayout,
+    peer_id: &PeerId,
+    repo_id: &str,
+    key: &SpotKey,
+    group: &str,
+    name: &str,
+    version: &str,
+    offline: bool,
+    transport: &dyn TelegramTransport,
+) -> Result<MetaMutationReport, SpotPublishError> {
+    if offline {
+        return Err(SpotPublishError::OfflineWriteForbidden);
+    }
+    apply_meta_mutation_with_rebase(
+        account,
+        storage,
+        peer_id,
+        repo_id,
+        key,
+        None,
+        "meta-remove",
+        &[],
+        transport,
+        |entries| {
+            let before = entries.len();
+            entries.retain(|e| !(e.group == group && e.name == name && e.version == version));
+            if entries.len() == before {
+                return Err(SpotPublishError::EntryNotFound {
+                    group: group.to_string(),
+                    name: name.to_string(),
+                    version: version.to_string(),
+                });
+            }
+            Ok(())
+        },
+    )
+}
+
+/// Update ONLY the description metadata of an existing entry in a fresh full META snapshot
+/// without changing its `content_sha256` or package payload.
+#[allow(clippy::too_many_arguments)]
+pub fn mutate_meta_update_description(
+    account: &PinnedAccount,
+    storage: &SpotStorageLayout,
+    peer_id: &PeerId,
+    repo_id: &str,
+    key: &SpotKey,
+    group: &str,
+    name: &str,
+    version: &str,
+    new_description: Option<String>,
+    offline: bool,
+    transport: &dyn TelegramTransport,
+) -> Result<MetaMutationReport, SpotPublishError> {
+    if offline {
+        return Err(SpotPublishError::OfflineWriteForbidden);
+    }
+    apply_meta_mutation_with_rebase(
+        account,
+        storage,
+        peer_id,
+        repo_id,
+        key,
+        None,
+        "meta-update-desc",
+        &[],
+        transport,
+        |entries| {
+            let Some(slot) = entries
+                .iter_mut()
+                .find(|e| e.group == group && e.name == name && e.version == version)
+            else {
+                return Err(SpotPublishError::EntryNotFound {
+                    group: group.to_string(),
+                    name: name.to_string(),
+                    version: version.to_string(),
+                });
+            };
+            slot.description = new_description.clone();
+            Ok(())
+        },
+    )
+}

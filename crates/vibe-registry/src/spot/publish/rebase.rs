@@ -1,0 +1,243 @@
+//! Fresh-full-META rebase loop and bounded FLOOD_WAIT/TimeoutAfterWrite retry helpers
+//! (`PROP-078#SPOT-PUBLISH`, `#SPOT-RECOVERY`).
+
+use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
+use crate::spot::peers::{SpotHeadPointer, VerifiedHead, resolve_head, splice_head_pointer};
+use crate::spot::transport::{PeerId, TelegramError, TelegramTransport};
+use crate::spot::wire::{
+    CoverSpec, EncodeOptions, SpotDocumentKind, SpotKey, SpotMetaEntry, encode_document_parts,
+};
+
+use super::SpotPublishError;
+use super::receipt::{random_id, reconcile_sent_parts};
+
+const MAX_REBASE_ATTEMPTS: usize = 4;
+const MAX_FLOOD_WAIT_RETRIES: usize = 3;
+
+/// Result of a META-only mutation (e.g. removing an entry or updating description).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetaMutationReport {
+    pub meta_generation: u64,
+    pub meta_doc_sha256: String,
+    pub meta_msg_ids: Vec<u64>,
+    pub rebased_concurrent_head: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn apply_meta_mutation_with_rebase<F>(
+    account: &PinnedAccount,
+    storage: &SpotStorageLayout,
+    peer_id: &PeerId,
+    repo_id: &str,
+    key: &SpotKey,
+    baseline_head: Option<&VerifiedHead>,
+    subject_pub_id: &str,
+    sent_part_msg_ids: &[u64],
+    transport: &dyn TelegramTransport,
+    mutator: F,
+) -> Result<MetaMutationReport, SpotPublishError>
+where
+    F: Fn(&mut Vec<SpotMetaEntry>) -> Result<(), SpotPublishError>,
+{
+    let baseline_gen = baseline_head.map(|h| h.snapshot.generation);
+    let baseline_sha = baseline_head.map(|h| h.doc_sha256.as_str());
+    let mut rebased = false;
+
+    for attempt in 0..MAX_REBASE_ATTEMPTS {
+        let fresh = resolve_head(
+            account,
+            peer_id,
+            repo_id,
+            key,
+            Some(storage),
+            None,
+            false,
+            transport,
+        )?;
+        if attempt > 0
+            || baseline_gen.is_some_and(|g| fresh.snapshot.generation != g)
+            || baseline_sha.is_some_and(|s| fresh.doc_sha256 != s)
+        {
+            rebased = true;
+        }
+
+        let mut next_snap = fresh.snapshot.clone();
+        mutator(&mut next_snap.entries)?;
+        next_snap.generation = fresh.snapshot.generation + 1;
+        next_snap.predecessor_doc_sha256 = Some(fresh.doc_sha256.clone());
+
+        let meta_bytes = next_snap.to_json_bytes()?;
+        let meta_pub_id = random_id("meta")?;
+        let (meta_pngs, meta_doc_sha) = encode_document_parts(
+            &EncodeOptions {
+                repo_id: repo_id.to_string(),
+                pub_id: meta_pub_id.clone(),
+                kind: SpotDocumentKind::Meta,
+                max_chunk_plaintext: 1024 * 1024,
+                cover: CoverSpec::Meta,
+            },
+            key,
+            &meta_bytes,
+        )?;
+
+        let mut meta_msg_ids = Vec::with_capacity(meta_pngs.len());
+        for (idx, png) in meta_pngs.iter().enumerate() {
+            match send_document_with_reconcile(
+                account,
+                peer_id,
+                repo_id,
+                &meta_pub_id,
+                SpotDocumentKind::Meta,
+                idx as u16,
+                &format!("meta-gen-{}-part-{idx}.png", next_snap.generation),
+                png,
+                "spot:meta",
+                transport,
+            ) {
+                Ok(mid) => meta_msg_ids.push(mid),
+                Err(err) => {
+                    return Err(SpotPublishError::SentNotIndexed {
+                        pub_id: subject_pub_id.to_string(),
+                        sent_part_msg_ids: sent_part_msg_ids.to_vec(),
+                        meta_msg_ids,
+                        failed_step: "publish_meta",
+                        reason: err.to_string(),
+                    });
+                }
+            }
+        }
+
+        // Re-check current head right before moving the `about` pointer to detect racing writers!
+        let pre_edit = resolve_head(
+            account,
+            peer_id,
+            repo_id,
+            key,
+            Some(storage),
+            None,
+            false,
+            transport,
+        )?;
+        if pre_edit.doc_sha256 != fresh.doc_sha256 {
+            rebased = true;
+            continue;
+        }
+
+        let pointer = SpotHeadPointer::for_peer(
+            &pre_edit.peer,
+            &meta_pub_id,
+            &meta_doc_sha,
+            meta_msg_ids.len() as u16,
+            meta_msg_ids.first().copied(),
+        );
+        let updated_about =
+            splice_head_pointer(&pre_edit.peer.about, &pointer, pre_edit.peer.about_limit)
+                .map_err(|e| SpotPublishError::SentNotIndexed {
+                    pub_id: subject_pub_id.to_string(),
+                    sent_part_msg_ids: sent_part_msg_ids.to_vec(),
+                    meta_msg_ids: meta_msg_ids.clone(),
+                    failed_step: "edit_peer_about",
+                    reason: e.to_string(),
+                })?;
+
+        match edit_about_with_retry(account, peer_id, &updated_about, transport) {
+            Ok(()) | Err(TelegramError::TimeoutAfterWrite) => {}
+            Err(err) => {
+                return Err(SpotPublishError::SentNotIndexed {
+                    pub_id: subject_pub_id.to_string(),
+                    sent_part_msg_ids: sent_part_msg_ids.to_vec(),
+                    meta_msg_ids,
+                    failed_step: "edit_peer_about",
+                    reason: err.to_string(),
+                });
+            }
+        }
+
+        // Read back observed head: only the head Telegram actually holds indexes this mutation!
+        let post_edit = resolve_head(
+            account,
+            peer_id,
+            repo_id,
+            key,
+            Some(storage),
+            None,
+            false,
+            transport,
+        )?;
+        if post_edit.doc_sha256 == meta_doc_sha {
+            return Ok(MetaMutationReport {
+                meta_generation: next_snap.generation,
+                meta_doc_sha256: meta_doc_sha,
+                meta_msg_ids,
+                rebased_concurrent_head: rebased,
+            });
+        }
+        // Another writer moved `about` concurrently — rebase onto the newly observed full META.
+        rebased = true;
+    }
+
+    Err(SpotPublishError::SentNotIndexed {
+        pub_id: subject_pub_id.to_string(),
+        sent_part_msg_ids: sent_part_msg_ids.to_vec(),
+        meta_msg_ids: Vec::new(),
+        failed_step: "rebase_head",
+        reason: "concurrent writers kept advancing head after bounded rebase attempts".into(),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn send_document_with_reconcile(
+    account: &PinnedAccount,
+    peer_id: &PeerId,
+    repo_id: &str,
+    pub_id: &str,
+    kind: SpotDocumentKind,
+    part_index: u16,
+    filename: &str,
+    png: &[u8],
+    caption: &str,
+    transport: &dyn TelegramTransport,
+) -> Result<u64, SpotPublishError> {
+    for _ in 0..=MAX_FLOOD_WAIT_RETRIES {
+        match transport.send_document(
+            &account.session,
+            peer_id,
+            filename,
+            "image/png",
+            png,
+            caption,
+        ) {
+            Ok(mref) => return Ok(mref.local_msg_id),
+            Err(TelegramError::FloodWait { .. }) => continue,
+            Err(TelegramError::TimeoutAfterWrite) => {
+                let rec = reconcile_sent_parts(account, peer_id, repo_id, pub_id, kind, transport)?;
+                if let Some(&mid) = rec.get(&part_index) {
+                    return Ok(mid);
+                }
+                return Err(SpotPublishError::Transport(
+                    TelegramError::TimeoutAfterWrite,
+                ));
+            }
+            Err(other) => return Err(SpotPublishError::Transport(other)),
+        }
+    }
+    Err(SpotPublishError::Transport(TelegramError::FloodWait {
+        seconds: 1,
+    }))
+}
+
+fn edit_about_with_retry(
+    account: &PinnedAccount,
+    peer_id: &PeerId,
+    new_about: &str,
+    transport: &dyn TelegramTransport,
+) -> Result<(), TelegramError> {
+    for _ in 0..=MAX_FLOOD_WAIT_RETRIES {
+        match transport.edit_peer_about(&account.session, peer_id, new_about) {
+            Ok(()) => return Ok(()),
+            Err(TelegramError::FloodWait { .. }) => continue,
+            Err(other) => return Err(other),
+        }
+    }
+    Err(TelegramError::FloodWait { seconds: 1 })
+}
