@@ -16,7 +16,8 @@ use vibe_registry::spot::manager::{
     SpotRepoLocalPatch, forget_spot_repo_local, list_spot_repos, update_spot_local_entry,
 };
 use vibe_registry::spot::transport::{
-    FileMockTelegramTransport, PeerId, TelegramError, TelegramTransport,
+    FileMockTelegramTransport, GrammersApiConfig, GrammersTransport, PeerId, TelegramError,
+    TelegramTransport,
 };
 
 use crate::cli::{TgArgs, TgCacheSubcommand, TgSpotSubcommand, TgSubcommand};
@@ -26,7 +27,10 @@ use crate::output;
 /// Environment variable pointing to a stateful cross-process mock Telegram state file.
 pub const SPOT_MOCK_STATE_ENV: &str = "VIBE_SPOT_MOCK_STATE";
 
-pub(crate) fn open_spot_transport(offline: bool) -> Result<Box<dyn TelegramTransport>> {
+pub(crate) fn open_spot_transport(
+    settings: &Path,
+    offline: bool,
+) -> Result<Box<dyn TelegramTransport>> {
     if offline {
         return Err(anyhow::anyhow!("{}", TelegramError::Offline));
     }
@@ -35,9 +39,8 @@ pub(crate) fn open_spot_transport(offline: bool) -> Result<Box<dyn TelegramTrans
     {
         return Ok(Box::new(FileMockTelegramTransport::new(path)));
     }
-    bail!(
-        "live Telegram MTProto transport is not enabled in this build yet; set `{SPOT_MOCK_STATE_ENV}` for stateful mock testing"
-    )
+    let api = GrammersApiConfig::load(settings)?;
+    Ok(Box::new(GrammersTransport::new(api)?))
 }
 
 pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
@@ -48,9 +51,11 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
     match args.command.unwrap_or(TgSubcommand::List) {
         TgSubcommand::List => run_list(ctx, &manager),
         TgSubcommand::Status { account, check } => {
-            run_status(ctx, &manager, account.as_deref(), check, offline)
+            run_status(ctx, &settings, &manager, account.as_deref(), check, offline)
         }
-        TgSubcommand::Login { name } => run_login(ctx, &manager, name.as_deref(), offline),
+        TgSubcommand::Login { name } => {
+            run_login(ctx, &settings, &manager, name.as_deref(), offline)
+        }
         TgSubcommand::Rename { old, new } => run_rename(ctx, &manager, &old, &new, &registries),
         TgSubcommand::Default { name } => run_default(ctx, &manager, &name),
         TgSubcommand::Logout {
@@ -59,6 +64,7 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
             yes,
         } => run_logout(
             ctx,
+            &settings,
             &manager,
             &name,
             new_default.as_deref(),
@@ -211,6 +217,7 @@ fn run_list(ctx: &output::Context, manager: &AccountManager) -> Result<()> {
 
 fn run_status(
     ctx: &output::Context,
+    settings: &Path,
     manager: &AccountManager,
     account: Option<&str>,
     check: bool,
@@ -221,7 +228,7 @@ fn run_status(
         if offline {
             Some(LiveSessionState::Offline)
         } else {
-            let transport = open_spot_transport(false)?;
+            let transport = open_spot_transport(settings, false)?;
             let (_, state) = manager.check_live_status(account, false, transport.as_ref())?;
             Some(state)
         }
@@ -258,6 +265,7 @@ fn run_status(
 
 fn run_login(
     ctx: &output::Context,
+    settings: &Path,
     manager: &AccountManager,
     name: Option<&str>,
     offline: bool,
@@ -270,7 +278,7 @@ fn run_login(
             "cannot run interactive `vibe tg login` in unattended mode; run interactively so credentials stay local"
         );
     }
-    let transport = open_spot_transport(false)?;
+    let transport = open_spot_transport(settings, false)?;
     let mut prompt = StdinLoginPrompt::new();
     let pinned = manager.login_interactive(name, &mut prompt, transport.as_ref())?;
     if ctx.is_json() {
@@ -334,8 +342,10 @@ fn run_default(ctx: &output::Context, manager: &AccountManager, name: &str) -> R
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_logout(
     ctx: &output::Context,
+    settings: &Path,
     manager: &AccountManager,
     name: &str,
     new_default: Option<&str>,
@@ -351,7 +361,7 @@ fn run_logout(
         yes,
         &format!("Revoke Telegram session on server and remove local account `{name}`?"),
     )?;
-    let transport = open_spot_transport(false)?;
+    let transport = open_spot_transport(settings, false)?;
     let report = manager.logout_revoke(name, new_default, registries, false, transport.as_ref())?;
     emit_logout_report(ctx, &report)
 }

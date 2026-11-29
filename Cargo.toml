@@ -325,6 +325,15 @@ ratatui-crossterm = "0.1"
 chromiumoxide = "0.9"
 futures = "0.3"
 
+# Live Telegram MTProto user-client adapter for Spot repositories
+# (PROP-078#SPOT-TRANSPORT, PROP-080#TG-ACCOUNT). All MIT OR Apache-2.0,
+# pure Rust with `sqlite-storage` disabled so sessions stay in Vibe's
+# owner-only `$VIBE_SETTINGS/tg/private/sessions/` files.
+grammers-client = { version = "0.12.0", default-features = false }
+grammers-session = { version = "0.12.0", default-features = false, features = ["serde"] }
+grammers-mtsender = { version = "0.12.0", default-features = false }
+grammers-tl-types = "0.12.0"
+
 # Dev / test
 assert_cmd = "2"
 predicates = "3"

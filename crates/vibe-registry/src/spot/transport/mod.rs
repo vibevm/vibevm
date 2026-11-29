@@ -7,11 +7,16 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT");
 
+mod grammers;
+mod grammers_peers;
+mod grammers_session;
 mod mock;
 mod mock_file;
 mod mock_ops;
 mod mock_state;
 
+pub use grammers::GrammersTransport;
+pub use grammers_session::{DecodedLivePeer, GrammersApiConfig, GrammersSessionStore};
 pub use mock::MockTelegramServer;
 pub use mock_file::FileMockTelegramTransport;
 pub use mock_state::{FaultKind, FaultRule, InviteState, MockState, PeerRights, RecordedCall};

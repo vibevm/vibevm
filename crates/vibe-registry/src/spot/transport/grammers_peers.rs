@@ -1,0 +1,318 @@
+//! Peer resolution, invite handling, chat creation, and peer/message helpers
+//! for `GrammersTransport` (`PROP-078#SPOT-TRANSPORT`).
+
+use grammers_client::Client;
+use grammers_client::media::Media;
+use grammers_client::peer::Peer;
+use grammers_mtsender::InvocationError;
+use grammers_tl_types as tl;
+
+use super::grammers_session::{DecodedLivePeer, map_invocation_error};
+use super::{
+    AccountInfo, DEFAULT_ABOUT_LIMIT, DocumentId, DocumentMeta, InviteOutcome, PeerInfo, PeerKind,
+    TelegramError, TelegramMessage,
+};
+
+pub(crate) fn user_to_account_info(user: &grammers_client::peer::User) -> AccountInfo {
+    let name = user.full_name();
+    let display_name = if name.trim().is_empty() {
+        user.username().unwrap_or("telegram-user").to_string()
+    } else {
+        name
+    };
+    AccountInfo {
+        user_id: user.id().bare_id_unchecked().to_string(),
+        display_name,
+    }
+}
+
+pub(crate) fn map_message(msg: &grammers_client::message::Message) -> TelegramMessage {
+    let document = match msg.media() {
+        Some(Media::Document(doc)) => Some(DocumentMeta {
+            doc_id: DocumentId(format!("msg:{}", msg.id())),
+            filename: doc.name().unwrap_or("document.png").to_string(),
+            mime_type: doc
+                .mime_type()
+                .unwrap_or("application/octet-stream")
+                .to_string(),
+            size_bytes: doc.size().unwrap_or(0),
+        }),
+        _ => None,
+    };
+    TelegramMessage {
+        local_msg_id: u64::try_from(msg.id()).unwrap_or(0),
+        date_unix: msg.date().as_second(),
+        text: msg.text().to_string(),
+        document,
+    }
+}
+
+pub(crate) async fn fetch_live_peer_info(
+    client: &Client,
+    decoded: DecodedLivePeer,
+) -> Result<PeerInfo, TelegramError> {
+    match decoded {
+        DecodedLivePeer::Channel { id, access_hash } => {
+            let full = client
+                .invoke(&tl::functions::channels::GetFullChannel {
+                    channel: tl::enums::InputChannel::Channel(tl::types::InputChannel {
+                        channel_id: id,
+                        access_hash,
+                    }),
+                })
+                .await
+                .map_err(|e| map_invocation_error("get_peer_info", e))?;
+            let tl::enums::messages::ChatFull::Full(chat_full) = full;
+            let about = extract_about(&chat_full.full_chat);
+            let (title, username, megagroup) = chat_full
+                .chats
+                .into_iter()
+                .find_map(|c| match c {
+                    tl::enums::Chat::Channel(ch) if ch.id == id => {
+                        Some((ch.title, ch.username, ch.megagroup))
+                    }
+                    _ => None,
+                })
+                .ok_or(TelegramError::NotFound)?;
+            let kind = if megagroup {
+                PeerKind::Supergroup
+            } else if username.is_some() {
+                PeerKind::PublicChannel
+            } else {
+                PeerKind::PrivateChannel
+            };
+            Ok(PeerInfo {
+                id: decoded.to_peer_id(),
+                kind,
+                title,
+                about,
+                username,
+                about_limit: DEFAULT_ABOUT_LIMIT,
+            })
+        }
+        DecodedLivePeer::BasicChat { id } => {
+            let full = client
+                .invoke(&tl::functions::messages::GetFullChat { chat_id: id })
+                .await
+                .map_err(|e| map_invocation_error("get_peer_info", e))?;
+            let tl::enums::messages::ChatFull::Full(chat_full) = full;
+            let about = extract_about(&chat_full.full_chat);
+            let title = chat_full
+                .chats
+                .into_iter()
+                .find_map(|c| match c {
+                    tl::enums::Chat::Chat(ch) if ch.id == id => Some(ch.title),
+                    _ => None,
+                })
+                .ok_or(TelegramError::NotFound)?;
+            Ok(PeerInfo {
+                id: decoded.to_peer_id(),
+                kind: PeerKind::BasicGroup,
+                title,
+                about,
+                username: None,
+                about_limit: DEFAULT_ABOUT_LIMIT,
+            })
+        }
+    }
+}
+
+pub(crate) async fn resolve_public_peer_live(
+    client: &Client,
+    username: &str,
+) -> Result<PeerInfo, TelegramError> {
+    let peer = client
+        .resolve_username(username)
+        .await
+        .map_err(|e| map_invocation_error("resolve_public_peer", e))?
+        .ok_or(TelegramError::NotFound)?;
+    let decoded = match peer {
+        Peer::User(_) => return Err(TelegramError::UnsupportedDirectDialog),
+        Peer::Channel(ch) => DecodedLivePeer::Channel {
+            id: ch.raw.id,
+            access_hash: ch.raw.access_hash.unwrap_or(0),
+        },
+        Peer::Group(grp) => match grp.raw {
+            tl::enums::Chat::Channel(ch) => DecodedLivePeer::Channel {
+                id: ch.id,
+                access_hash: ch.access_hash.unwrap_or(0),
+            },
+            tl::enums::Chat::Chat(ch) => DecodedLivePeer::BasicChat { id: ch.id },
+            _ => return Err(TelegramError::NotFound),
+        },
+        _ => return Err(TelegramError::NotFound),
+    };
+    fetch_live_peer_info(client, decoded).await
+}
+
+pub(crate) async fn check_or_join_invite_live(
+    client: &Client,
+    hash: String,
+    join: bool,
+) -> Result<InviteOutcome, TelegramError> {
+    let checked = client
+        .invoke(&tl::functions::messages::CheckChatInvite { hash: hash.clone() })
+        .await
+        .map_err(|e| map_invocation_error("check_or_join_invite", e))?;
+    match checked {
+        tl::enums::ChatInvite::Already(a) => {
+            let decoded = chat_to_decoded_peer(&a.chat)?;
+            let info = fetch_live_peer_info(client, decoded).await?;
+            Ok(InviteOutcome::AlreadyMember(info))
+        }
+        tl::enums::ChatInvite::Invite(inv) => {
+            let kind = if inv.megagroup {
+                PeerKind::Supergroup
+            } else if inv.broadcast || inv.channel {
+                PeerKind::PrivateChannel
+            } else {
+                PeerKind::BasicGroup
+            };
+            if !join {
+                return Ok(InviteOutcome::NeedsJoinConsent {
+                    title: inv.title,
+                    kind,
+                });
+            }
+            import_invite_live(client, hash).await
+        }
+        tl::enums::ChatInvite::Peek(peek) => {
+            if !join {
+                let decoded = chat_to_decoded_peer(&peek.chat)?;
+                let info = fetch_live_peer_info(client, decoded).await?;
+                return Ok(InviteOutcome::NeedsJoinConsent {
+                    title: info.title,
+                    kind: info.kind,
+                });
+            }
+            import_invite_live(client, hash).await
+        }
+    }
+}
+
+async fn import_invite_live(client: &Client, hash: String) -> Result<InviteOutcome, TelegramError> {
+    match client
+        .invoke(&tl::functions::messages::ImportChatInvite { hash })
+        .await
+    {
+        Ok(tl::enums::messages::ChatInviteJoinResult::Ok(ok)) => {
+            let decoded = extract_peer_from_updates(&ok.updates)?;
+            let info = fetch_live_peer_info(client, decoded).await?;
+            Ok(InviteOutcome::Joined(info))
+        }
+        Ok(tl::enums::messages::ChatInviteJoinResult::WebView(_)) => Err(TelegramError::Internal(
+            "Telegram invite requires interactive webview join".into(),
+        )),
+        Err(InvocationError::Rpc(rpc)) if rpc.name == "INVITE_REQUEST_SENT" => {
+            Ok(InviteOutcome::PendingApproval)
+        }
+        Err(e) => Err(map_invocation_error("check_or_join_invite", e)),
+    }
+}
+
+pub(crate) async fn create_peer_live(
+    client: &Client,
+    kind: PeerKind,
+    title: String,
+    about: String,
+) -> Result<(PeerInfo, String), TelegramError> {
+    let decoded = match kind {
+        PeerKind::PublicChannel | PeerKind::PrivateChannel | PeerKind::Supergroup => {
+            let updates = client
+                .invoke(&tl::functions::channels::CreateChannel {
+                    broadcast: matches!(kind, PeerKind::PublicChannel | PeerKind::PrivateChannel),
+                    megagroup: matches!(kind, PeerKind::Supergroup),
+                    for_import: false,
+                    forum: false,
+                    title,
+                    about,
+                    geo_point: None,
+                    address: None,
+                    ttl_period: None,
+                })
+                .await
+                .map_err(|e| map_invocation_error("create_peer", e))?;
+            extract_peer_from_updates(&updates)?
+        }
+        PeerKind::BasicGroup => {
+            let res = client
+                .invoke(&tl::functions::messages::CreateChat {
+                    users: vec![tl::enums::InputUser::UserSelf],
+                    title,
+                    ttl_period: None,
+                })
+                .await
+                .map_err(|e| map_invocation_error("create_peer", e))?;
+            let tl::enums::messages::InvitedUsers::Users(invited) = res;
+            let decoded = extract_peer_from_updates(&invited.updates)?;
+            if !about.is_empty() {
+                client
+                    .invoke(&tl::functions::messages::EditChatAbout {
+                        peer: decoded.to_input_peer(),
+                        about,
+                    })
+                    .await
+                    .map_err(|e| map_invocation_error("create_peer", e))?;
+            }
+            decoded
+        }
+        PeerKind::DirectDialog => return Err(TelegramError::UnsupportedDirectDialog),
+    };
+    let exported = client
+        .invoke(&tl::functions::messages::ExportChatInvite {
+            legacy_revoke_permanent: false,
+            request_needed: false,
+            peer: decoded.to_input_peer(),
+            expire_date: None,
+            usage_limit: None,
+            title: None,
+            subscription_pricing: None,
+        })
+        .await
+        .map_err(|e| map_invocation_error("create_peer", e))?;
+    let invite_hash = match exported {
+        tl::enums::ExportedChatInvite::ChatInviteExported(inv) => inv
+            .link
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('+')
+            .to_string(),
+        tl::enums::ExportedChatInvite::ChatInvitePublicJoinRequests => String::new(),
+    };
+    let info = fetch_live_peer_info(client, decoded).await?;
+    Ok((info, invite_hash))
+}
+
+fn extract_about(full: &tl::enums::ChatFull) -> String {
+    match full {
+        tl::enums::ChatFull::ChannelFull(cf) => cf.about.clone(),
+        tl::enums::ChatFull::Full(cf) => cf.about.clone(),
+        tl::enums::ChatFull::CommunityFull(_) => String::new(),
+    }
+}
+
+fn chat_to_decoded_peer(chat: &tl::enums::Chat) -> Result<DecodedLivePeer, TelegramError> {
+    match chat {
+        tl::enums::Chat::Channel(ch) => Ok(DecodedLivePeer::Channel {
+            id: ch.id,
+            access_hash: ch.access_hash.unwrap_or(0),
+        }),
+        tl::enums::Chat::Chat(ch) => Ok(DecodedLivePeer::BasicChat { id: ch.id }),
+        _ => Err(TelegramError::NotFound),
+    }
+}
+
+fn extract_peer_from_updates(
+    updates: &tl::enums::Updates,
+) -> Result<DecodedLivePeer, TelegramError> {
+    let chats = match updates {
+        tl::enums::Updates::Updates(u) => &u.chats,
+        tl::enums::Updates::Combined(u) => &u.chats,
+        _ => return Err(TelegramError::NotFound),
+    };
+    chats
+        .iter()
+        .find_map(|c| chat_to_decoded_peer(c).ok())
+        .ok_or(TelegramError::NotFound)
+}
