@@ -141,6 +141,13 @@ pub(crate) fn input_file(work: &Path, step: &StepDecl) -> PathBuf {
 /// Run one step; a shell or native step returns its uninstall data.
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-065#kinds")]
 pub(crate) fn run(cx: &StepContext<'_>, step: &StepDecl) -> Result<AuthoredCommands, AppError> {
+    run_selected(cx, step, None)
+}
+pub(super) fn run_selected(
+    cx: &StepContext<'_>,
+    step: &StepDecl,
+    option: Option<&vibe_core::manifest::InstallerOptionDecl>,
+) -> Result<AuthoredCommands, AppError> {
     let what = match step.origin {
         StepOrigin::PreInstall => "pre_install".to_owned(),
         StepOrigin::PostInstall => "post_install".to_owned(),
@@ -178,6 +185,53 @@ pub(crate) fn run(cx: &StepContext<'_>, step: &StepDecl) -> Result<AuthoredComma
             payload_root,
         } => {
             let file = verified_input(cx, step, source, sha256, *size)?;
+            if let Some(opt) = option
+                && let Some(binding) = opt.npm_runtime.as_ref().filter(|b| b.step == step.id)
+            {
+                crate::verify_npm_runtime_archive_interruptible(
+                    opt,
+                    binding,
+                    &file,
+                    cx.io.interrupt,
+                )
+                .map_err(|reason| crate::error::InstallerError::Archive { reason })?;
+                if binding.bundle {
+                    let mut probe = Command::new("node");
+                    probe
+                        .arg("--version")
+                        .env_remove("NODE_OPTIONS")
+                        .env_remove("NODE_PATH");
+                    if let Some((_, path)) = cx
+                        .env
+                        .iter()
+                        .rev()
+                        .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+                    {
+                        probe.env("PATH", path);
+                    }
+                    let actual = probe
+                        .output()
+                        .ok()
+                        .filter(|o| o.status.success())
+                        .and_then(|o| {
+                            semver::Version::parse(
+                                String::from_utf8_lossy(&o.stdout)
+                                    .trim()
+                                    .trim_start_matches('v'),
+                            )
+                            .ok()
+                        });
+                    if !actual.is_some_and(|v| binding.accepts_node(&v) == Ok(true)) {
+                        return Err(crate::error::InstallerError::Archive {
+                            reason: format!(
+                                "npm bundle needs Node {} on the selected PATH",
+                                binding.node_range
+                            ),
+                        }
+                        .into());
+                    }
+                }
+            }
             let format = match format {
                 ArchiveFormatDecl::Zip => ArchiveFormat::Zip,
                 ArchiveFormatDecl::TarGz => ArchiveFormat::TarGz,

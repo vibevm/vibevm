@@ -1,5 +1,6 @@
 //! Stream the same authenticated npm bytes through gzip and tar without extraction.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-065#npm-runtime");
+mod bundle;
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::io::Read;
@@ -114,8 +115,10 @@ fn verify_scan(
     };
     let mut tar = tar::Archive::new(decoded);
     let mut metadata = None;
+    let mut scan = bundle::Scan::default();
     for entry in tar.entries().map_err(|e| format!("npm scan failed: {e}"))? {
         let mut entry = entry.map_err(|e| format!("npm scan failed: {e}"))?;
+        scan.observe(&mut entry)?;
         if entry.path_bytes().as_ref() != b"package/package.json" {
             continue;
         }
@@ -156,7 +159,8 @@ fn verify_scan(
     if format!("{:x}", observed.hash.finalize()) != expected.to_ascii_lowercase() {
         return Err("npm runtime input digest mismatch".into());
     }
-    binding.verify_package_json(&metadata.ok_or("npm tarball lacks package/package.json")?)
+    binding.verify_package_json(&metadata.ok_or("npm tarball lacks package/package.json")?)?;
+    scan.finish(option, binding)
 }
 
 #[cfg(test)]
@@ -178,7 +182,7 @@ mod tests {
         tar.into_inner().unwrap().finish().unwrap();
         format!("{:x}", Sha256::digest(std::fs::read(path).unwrap()))
     }
-    fn option(digest: &str) -> InstallerOptionDecl {
+    pub(super) fn option(digest: &str) -> InstallerOptionDecl {
         toml::from_str(&format!("id='main'\nname='Main'\nplatform='linux'\nplatform_name='Linux'\narch='x86_64'\n[npm_runtime]\nstep='npm'\npackage='test-package'\nversion='1.0.0'\nnode_range='>=22.0.0'\n[[steps]]\nid='npm'\ntitle='Npm input'\nkind='archive'\nformat='tar_gz'\nsource='package.tgz'\nsha256='{digest}'\n")).unwrap()
     }
     #[test]

@@ -508,6 +508,7 @@ fn dynamic_sources_trim_records_and_preserve_verified_fields() {
         "1.2.0".into(),
         NpmVersionDigests {
             root: None,
+            bundles: Default::default(),
             platforms: std::collections::BTreeMap::from([("linux".into(), real.clone())]),
         },
     )]);

@@ -9,6 +9,8 @@ use vibe_template::VersionRecord;
 pub struct NpmVersionDigests {
     /// Root package tarball when selected.
     pub root: Option<String>,
+    /// Verified bundle archive digests, keyed by their frozen metadata field.
+    pub bundles: BTreeMap<String, String>,
     /// Selected child package tarballs keyed by platform.
     pub platforms: BTreeMap<String, String>,
 }
@@ -19,6 +21,9 @@ impl NpmVersionDigests {
             for key in ["vibe_sha256", "sha256"] {
                 record.meta.insert(key.into(), Scalar::String(root.clone()));
             }
+        }
+        for (k, v) in &self.bundles {
+            record.meta.insert(k.clone(), Scalar::String(v.clone()));
         }
         for (platform, hash) in &self.platforms {
             record
@@ -59,6 +64,15 @@ pub fn frozen_npm_digests(
                 v.clone(),
                 NpmVersionDigests {
                     root: hash(&r["vibe_sha256"]),
+                    bundles: r
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter(|(k, _)| {
+                            k.as_str() == "bundle_sha256" || k.starts_with("bundle_sha256_")
+                        })
+                        .filter_map(|(k, v)| Some((k.clone(), hash(v)?)))
+                        .collect(),
                     platforms: platform_packages
                         .keys()
                         .filter_map(|k| hash(&r[field(k)]).map(|h| (k.clone(), h)))
@@ -126,10 +140,18 @@ pub fn filtered_version_list_for_source(
                 let obj = row
                     .as_object_mut()
                     .ok_or_else(|| bad(format!("invalid npm version {v}")))?;
-                obj.retain(|k, _| k != "vibe_sha256" && !k.starts_with("sha256_"));
+                obj.retain(|k, _| {
+                    k != "vibe_sha256"
+                        && !k.starts_with("sha256_")
+                        && k != "bundle_sha256"
+                        && !k.starts_with("bundle_sha256_")
+                });
                 if let Some(d) = npm_digests.and_then(|m| m.get(v)) {
                     if let Some(h) = &d.root {
                         obj.insert("vibe_sha256".into(), json!(h));
+                    }
+                    for (k, v) in &d.bundles {
+                        obj.insert(k.clone(), json!(v));
                     }
                     for (p, h) in &d.platforms {
                         obj.insert(field(p), json!(h));

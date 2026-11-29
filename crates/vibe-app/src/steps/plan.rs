@@ -293,6 +293,11 @@ pub(crate) fn prepare_install(
 ) -> Result<PreparedInstall, AppError> {
     let package = &input.resolved.package;
     let key = package.key();
+    let drops = vibe_core::remap::active().package_drops();
+    let lookup = DropLookup {
+        drops: &drops,
+        package: &key,
+    };
     let option = input.option;
     option
         .validate_step_environment(
@@ -418,45 +423,46 @@ pub(crate) fn prepare_install(
         .flat_map(|dependency| dependency.commands.iter().cloned())
         .collect();
     for step in steps_of(option) {
-        let (run, reason, needed) = match decide(input, &step, &vars, &work, &key, &provided) {
-            Ok(decision) => decision,
-            Err(error) => {
-                if request_node
-                    && input.required_by.is_none()
-                    && input.import_scope.is_none()
-                    && input.option.npm_runtime.is_some()
-                    && let AppError::Step(StepError::UnmetNeed {
-                        key: failed,
-                        step: failed_step,
-                        need,
-                    }) = &error
-                    && failed == &key
-                    && failed_step == &step.id
-                    && let Ok(vibe_core::manifest::Need::Command(command)) =
-                        vibe_core::manifest::Need::try_from(need.clone())
-                    && (command == "npm" || command == "node")
-                    && let Some(witnessed) = witnessed_source.clone()
-                {
-                    return Ok(PreparedInstall::NeedsNode(Box::new(
-                        PreparedSelection::capture(
-                            input,
-                            PreparedAnswers {
-                                profile,
-                                features: resolution.selected,
-                                parameters,
-                                configuration,
-                                secret_origins,
-                                secret_provided,
-                                license,
-                            },
-                            command,
-                            witnessed,
-                        )?,
-                    )));
+        let (run, reason, needed) =
+            match decide(input, &step, &vars, &work, &key, &provided, lookup) {
+                Ok(decision) => decision,
+                Err(error) => {
+                    if request_node
+                        && input.required_by.is_none()
+                        && input.import_scope.is_none()
+                        && input.option.npm_runtime.is_some()
+                        && let AppError::Step(StepError::UnmetNeed {
+                            key: failed,
+                            step: failed_step,
+                            need,
+                        }) = &error
+                        && failed == &key
+                        && failed_step == &step.id
+                        && let Ok(vibe_core::manifest::Need::Command(command)) =
+                            vibe_core::manifest::Need::try_from(need.clone())
+                        && (command == "npm" || command == "node")
+                        && let Some(witnessed) = witnessed_source.clone()
+                    {
+                        return Ok(PreparedInstall::NeedsNode(Box::new(
+                            PreparedSelection::capture(
+                                input,
+                                PreparedAnswers {
+                                    profile,
+                                    features: resolution.selected,
+                                    parameters,
+                                    configuration,
+                                    secret_origins,
+                                    secret_provided,
+                                    license,
+                                },
+                                command,
+                                witnessed,
+                            )?,
+                        )));
+                    }
+                    return Err(error);
                 }
-                return Err(error);
-            }
-        };
+            };
         if run {
             dependencies.extend(needed);
         }
@@ -519,8 +525,7 @@ pub(crate) fn prepare_install(
     }
     // The invocation's one Locator, the same point the fetches ask and
     // `remap_note` already reads — not an environment read of its own.
-    let drops = vibe_core::remap::active().package_drops();
-    let package_key = package.key();
+
     let fetched = downloads(
         steps
             .iter()
@@ -528,10 +533,7 @@ pub(crate) fn prepare_install(
             .map(|planned| &planned.step),
         input.settings,
         &work,
-        DropLookup {
-            drops: &drops,
-            package: &package_key,
-        },
+        lookup,
     );
     Ok(PreparedInstall::Ready(Box::new(Plan {
         source_evidence: input.resolved.source_evidence.clone(),

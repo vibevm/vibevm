@@ -2,7 +2,7 @@
 use super::*;
 use crate::error_lifecycle::LifecycleError;
 use crate::steps::params::{param_equals, param_holds};
-use crate::steps::sizes::{input_local, source_cached};
+use crate::steps::sizes::DropLookup;
 use vibe_core::judgment;
 use vibe_core::manifest::{AgentMode, Condition, Need, RequirementDecl};
 pub(super) const NO_AGENT: &str = "no agent configured";
@@ -53,6 +53,7 @@ pub(super) fn decide(
     work: &Path,
     key: &str,
     provided: &[String],
+    lookup: DropLookup<'_>,
 ) -> Result<Decision, AppError> {
     // `file_present` paths are expanded first, so this plane's typed
     // template refusal still reaches the caller unchanged and the shared
@@ -136,7 +137,7 @@ pub(super) fn decide(
         )
         .collect();
     for need in &step.needs {
-        if need_met(input, need, step, work, &commands) {
+        if need_met(input, need, step, work, &commands, lookup) {
             continue;
         }
         if step.optional {
@@ -182,17 +183,9 @@ fn need_met(
     step: &StepDecl,
     work: &Path,
     provided: &[&str],
+    lookup: DropLookup<'_>,
 ) -> bool {
-    let network = !input.offline
-        || match &step.kind {
-            StepKind::Sources { sources } => sources
-                .iter()
-                .all(|source| source.url.is_none() || source_cached(input.settings, source)),
-            StepKind::Archive { source, sha256, .. } | StepKind::Native { source, sha256, .. } => {
-                input_local(input.settings, work, step, source, sha256)
-            }
-            _ => false,
-        };
+    let network = !input.offline || lookup.satisfies_network(input.settings, work, step);
     judgment::need_met(
         need,
         &judgment::NeedFacts {

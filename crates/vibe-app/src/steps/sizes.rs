@@ -40,6 +40,27 @@ pub(crate) struct DropLookup<'a> {
 }
 
 impl DropLookup<'_> {
+    /// Only captured file acquisition can satisfy a network need offline.
+    pub(crate) fn satisfies_network(
+        self,
+        settings: &SettingsRoot,
+        work: &Path,
+        step: &StepDecl,
+    ) -> bool {
+        match &step.kind {
+            StepKind::Sources { sources } => sources.iter().all(|s| {
+                s.url.as_ref().is_none_or(|url| {
+                    source_cached(settings, s)
+                        || self.serves(&s.sha256, url_file_name(url).as_deref())
+                })
+            }),
+            StepKind::Archive { source, sha256, .. } | StepKind::Native { source, sha256, .. } => {
+                input_local(settings, work, step, source, sha256)
+                    || self.serves(sha256, url_file_name(source).as_deref())
+            }
+            _ => false,
+        }
+    }
     /// Whether a configured drop already holds this input's exact bytes,
     /// so the installer will copy them and contact nothing.
     ///
@@ -48,7 +69,7 @@ impl DropLookup<'_> {
     /// file is verified against the declared digest — a rung holding other
     /// bytes is a refusal the candidate list then falls through, which does
     /// reach the network. So only a matching digest counts as served.
-    fn serves(self, sha256: &str, file_name: Option<&str>) -> bool {
+    pub(crate) fn serves(self, sha256: &str, file_name: Option<&str>) -> bool {
         let digest = sha256.to_ascii_lowercase();
         self.drops.iter().any(|drop| {
             package_lookup(drop, Some(self.package), &digest, file_name)
@@ -296,6 +317,11 @@ mod tests {
             package: "org.vibevm.codkit/codkit@1.0.0",
         };
 
+        assert!(
+            steps
+                .iter()
+                .all(|step| !lookup.satisfies_network(&settings, &work, step))
+        );
         // An empty drop changes nothing: both inputs are downloads.
         assert_eq!(
             downloads(steps.iter(), &settings, &work, lookup),
@@ -311,6 +337,20 @@ mod tests {
         fs::create_dir_all(&rung).unwrap();
         fs::write(rung.join("codkit-1.0.0.zip"), b"payload").unwrap();
         fs::write(rung.join("node-24.zip"), b"node").unwrap();
+        assert!(
+            steps
+                .iter()
+                .all(|step| lookup.satisfies_network(&settings, &work, step))
+        );
+        let recipe = StepDecl::new(
+            "build",
+            "Build",
+            StepKind::Recipe {
+                interpreter: None,
+                script: "build.sh".into(),
+            },
+        );
+        assert!(!lookup.satisfies_network(&settings, &work, &recipe));
         assert_eq!(
             downloads(steps.iter(), &settings, &work, lookup),
             Downloads {
@@ -322,6 +362,7 @@ mod tests {
 
         // Other bytes at the rung are no longer the drop's to serve.
         fs::write(rung.join("node-24.zip"), b"tampered").unwrap();
+        assert!(!lookup.satisfies_network(&settings, &work, &steps[1]));
         assert_eq!(
             downloads(steps.iter(), &settings, &work, lookup),
             Downloads {

@@ -35,6 +35,7 @@ use vibe_registry::templates::snapshot::{
 use vibe_registry::templates::{ActiveTemplate, FullRender, TemplateLayer};
 
 mod npm;
+mod npm_bundle;
 use super::config::VersionList;
 use super::selection::{Selection, TemplateSelection};
 

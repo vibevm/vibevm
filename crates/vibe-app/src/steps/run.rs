@@ -548,10 +548,12 @@ impl<'a> Run<'a> {
             migration: None,
             ecosystem: None,
         };
-        let result = kinds::run(&cx, step);
-        // The candidates that served this step's inputs are part of the
-        // step's record whether it went on to succeed or fail
-        // (`PROP-066#provenance`).
+        let selected = self
+            .resolved
+            .options
+            .iter()
+            .find(|o| o.id == self.plan.option);
+        let result = kinds::run_selected(&cx, step, selected);
         state.served = served.borrow().clone();
         self.settle(state, result.map(|uninstall| (uninstall, None)), task)
     }

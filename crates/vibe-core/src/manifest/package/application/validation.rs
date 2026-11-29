@@ -150,7 +150,7 @@ impl InstallerOptionDecl {
         self.validate_steps(at, template)?;
         if let Some(runtime) = &self.npm_runtime {
             runtime
-                .validate(self)
+                .validate(self, template)
                 .map_err(|reason| FieldError::new(at.field("npm_runtime"), reason))?;
         }
         self.validate_launchers_from(at)?;

@@ -22,6 +22,9 @@ use specmark::spec;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NpmRuntimeDecl {
+    /// Require the authenticated offline dependency bundle descriptor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bundle: bool,
     pub step: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
@@ -58,6 +61,9 @@ impl NpmRuntimeDecl {
     /// Return only the digest already declared by the addressed source owner.
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-065#npm-runtime")]
     pub fn input_digest(&self, option: &InstallerOptionDecl) -> Result<String, String> {
+        self.bound_digest(option, false)
+    }
+    fn bound_digest(&self, option: &InstallerOptionDecl, template: bool) -> Result<String, String> {
         let steps = steps_of(option);
         let step = steps
             .iter()
@@ -81,6 +87,13 @@ impl NpmRuntimeDecl {
             }
             _ => return Err("npm_runtime.step must name a sources or archive step".into()),
         };
+        if template
+            && self.bundle
+            && (digest == "{meta.bundle_sha256}"
+                || digest == &format!("{{meta.bundle_sha256_{}_{}}}", option.platform, option.arch))
+        {
+            return Ok(digest.clone());
+        }
         if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("npm_runtime requires an existing concrete sha256-bound input".into());
         }
@@ -106,7 +119,11 @@ impl NpmRuntimeDecl {
         Ok(())
     }
 
-    pub(super) fn validate(&self, option: &InstallerOptionDecl) -> Result<(), String> {
+    pub(super) fn validate(
+        &self,
+        option: &InstallerOptionDecl,
+        template: bool,
+    ) -> Result<(), String> {
         let valid_piece = |s: &str| {
             !s.is_empty()
                 && s.bytes()
@@ -122,13 +139,15 @@ impl NpmRuntimeDecl {
         if !valid_name || !parts.iter().all(|p| valid_piece(p)) {
             return Err("npm_runtime.package must be an exact npm package name".into());
         }
-        let version = semver::Version::parse(&self.version)
-            .map_err(|_| "npm_runtime.version must be an exact stable version")?;
-        if !version.pre.is_empty() || !version.build.is_empty() {
-            return Err("npm_runtime.version must be stable".into());
+        if !(template && self.bundle && self.version == "{version}") {
+            let version = semver::Version::parse(&self.version)
+                .map_err(|_| "npm_runtime.version must be an exact stable version")?;
+            if !version.pre.is_empty() || !version.build.is_empty() {
+                return Err("npm_runtime.version must be stable".into());
+            }
         }
         self.minimum_node()?;
-        self.input_digest(option)?;
+        self.bound_digest(option, template)?;
         Ok(())
     }
 }
@@ -138,6 +157,7 @@ mod tests {
     use super::*;
     fn binding(range: &str) -> NpmRuntimeDecl {
         NpmRuntimeDecl {
+            bundle: false,
             step: "fetch".into(),
             input: Some("npm".into()),
             package: "@qwen-code/qwen-code".into(),
@@ -154,6 +174,17 @@ mod tests {
             .map_err(|e| e.to_string())
     }
 
+    #[test]
+    fn bundle_placeholders_are_for_raw_templates_only() {
+        let opt:InstallerOptionDecl=toml::from_str("id='main'\nname='Main'\nplatform='linux'\nplatform_name='Linux'\narch='x86_64'\n[npm_runtime]\nstep='npm'\npackage='root-cli'\nversion='{version}'\nnode_range='>=22.0.0'\nbundle=true\n[[steps]]\nid='npm'\ntitle='Install'\nkind='archive'\nformat='tar_gz'\nsource='bundle.tgz'\nsha256='{meta.bundle_sha256_linux_x86_64}'").unwrap();
+        let binding = opt.npm_runtime.as_ref().unwrap();
+        assert!(binding.validate(&opt, true).is_ok());
+        assert!(binding.validate(&opt, false).is_err());
+        assert!(binding.input_digest(&opt).is_err());
+        let mut plain = binding.clone();
+        plain.bundle = false;
+        assert!(plain.validate(&opt, true).is_err());
+    }
     #[test]
     fn runtime_binding_references_exact_existing_input_and_round_trips() {
         let declared = "[installer_options.npm_runtime]\nstep='fetch'\ninput='npm'\npackage='@qwen-code/qwen-code'\nversion='0.28.0'\nnode_range='>=22.0.0'";

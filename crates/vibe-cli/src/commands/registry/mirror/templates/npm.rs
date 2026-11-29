@@ -31,6 +31,15 @@ pub(super) fn merge(hashes: &mut Hashes, v: &semver::Version, d: NpmVersionDiges
         }
         old.root = Some(h);
     }
+    for (k, h) in d.bundles {
+        if old
+            .bundles
+            .insert(k.clone(), h.clone())
+            .is_some_and(|v| v != h)
+        {
+            bail!("digest_mismatch: frozen npm bundle {k} changed for {v}");
+        }
+    }
     for (k, h) in d.platforms {
         if old
             .platforms
@@ -42,7 +51,7 @@ pub(super) fn merge(hashes: &mut Hashes, v: &semver::Version, d: NpmVersionDiges
     }
     Ok(())
 }
-fn verify_sri_sha512(bytes: &[u8], integrity: &str) -> Result<String> {
+pub(super) fn verify_sri_sha512(bytes: &[u8], integrity: &str) -> Result<String> {
     let actual = Sha512::digest(bytes);
     let mut matched = false;
     for encoded in integrity
@@ -62,13 +71,13 @@ fn verify_sri_sha512(bytes: &[u8], integrity: &str) -> Result<String> {
     }
     Ok(format!("{:x}", Sha256::digest(bytes)))
 }
-struct Reader<'a> {
+pub(super) struct Reader<'a> {
     client: &'a vibe_package_source::OperationHttpClient,
     offline: bool,
     coordinate: String,
 }
 impl Reader<'_> {
-    fn get(&self, url: &str, kind: ArtifactKind) -> Result<Vec<u8>> {
+    pub(super) fn get(&self, url: &str, kind: ArtifactKind) -> Result<Vec<u8>> {
         let parsed = reqwest::Url::parse(url)?;
         if parsed.scheme() != "https"
             || !parsed.username().is_empty()
@@ -122,6 +131,7 @@ pub(super) fn measure(
 ) -> Result<Option<NpmVersionDigests>> {
     let VersionSource::Npm {
         registry,
+        package,
         platform_packages,
         ..
     } = &template.section.versions
@@ -133,9 +143,14 @@ pub(super) fn measure(
         .unwrap_or("https://registry.npmjs.org")
         .trim_end_matches('/');
     if !template.template_toml.contains(registry)
-        && !["{meta.vibe_sha256}", "{meta.sha256", "{meta.tarball}"]
-            .iter()
-            .any(|s| template.template_toml.contains(s))
+        && ![
+            "{meta.vibe_sha256}",
+            "{meta.sha256",
+            "{meta.tarball}",
+            "{meta.bundle_sha256",
+        ]
+        .iter()
+        .any(|s| template.template_toml.contains(s))
     {
         return Ok(None);
     }
@@ -168,6 +183,46 @@ pub(super) fn measure(
         let key = format!("{platform}-{arch}");
         let child_key = format!("{{meta.sha256_{}}}", key.replace('-', "_"));
         for (source, digest) in inputs(option) {
+            let field = format!("bundle_sha256_{}", key.replace('-', "_"));
+            if digest == format!("{{meta.{field}}}") || digest == "{meta.bundle_sha256}" {
+                if !selected || !row.payloads {
+                    continue;
+                }
+                let binding = option
+                    .get("npm_runtime")
+                    .context("npm bundle requires runtime binding")?;
+                if binding.get("bundle").and_then(|b| b.as_bool()) != Some(true) {
+                    bail!("expected bundle=true");
+                }
+                let range = binding
+                    .get("node_range")
+                    .and_then(|v| v.as_str())
+                    .context("missing node_range")?;
+                let hash = super::npm_bundle::build(
+                    &reader,
+                    registry,
+                    package,
+                    v,
+                    root,
+                    (platform, arch),
+                    range,
+                    scratch,
+                )?;
+                let key = if digest == "{meta.bundle_sha256}" {
+                    "bundle_sha256".into()
+                } else {
+                    field
+                };
+                if hashes
+                    .bundles
+                    .insert(key, hash.clone())
+                    .is_some_and(|old| old != hash)
+                {
+                    bail!("conflicting npm bundle target hashes");
+                }
+                used = true;
+                continue;
+            }
             let url = source
                 .replace("{version}", &version)
                 .replace("{version_raw}", &version);
