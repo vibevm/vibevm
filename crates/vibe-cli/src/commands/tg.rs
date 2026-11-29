@@ -12,11 +12,14 @@ use vibe_registry::spot::accounts::{
     AccountManager, DeleteDefaultOutcome, LiveSessionState, LoginPrompt, LogoutReport,
     PLAINTEXT_CACHE_NOTICE, RenameReport, SpotAccountError,
 };
+use vibe_registry::spot::manager::{
+    SpotRepoLocalPatch, forget_spot_repo_local, list_spot_repos, update_spot_local_entry,
+};
 use vibe_registry::spot::transport::{
     FileMockTelegramTransport, PeerId, TelegramError, TelegramTransport,
 };
 
-use crate::cli::{TgArgs, TgCacheSubcommand, TgSubcommand};
+use crate::cli::{TgArgs, TgCacheSubcommand, TgSpotSubcommand, TgSubcommand};
 use crate::commands::secrets::admitted_settings;
 use crate::output;
 
@@ -80,6 +83,85 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
                 run_cache_clear(ctx, &manager, account.as_deref(), peer.as_deref())
             }
         },
+        TgSubcommand::Spot(spot) => run_spot_repo_cmd(ctx, &settings, spot.command),
+    }
+}
+
+fn run_spot_repo_cmd(ctx: &output::Context, settings: &Path, cmd: TgSpotSubcommand) -> Result<()> {
+    let reg_path = settings.join("registry.toml");
+    match cmd {
+        TgSpotSubcommand::List => {
+            let repos = list_spot_repos(&reg_path)?;
+            if ctx.is_json() {
+                ctx.emit_json(&repos)?;
+                return Ok(());
+            }
+            if repos.is_empty() {
+                println!("No Spot repositories configured in {}.", reg_path.display());
+                return Ok(());
+            }
+            for repo in &repos {
+                let depth_label = match repo.depth {
+                    None => "20 (default)".to_string(),
+                    Some(0) => "0 (all)".to_string(),
+                    Some(n) => n.to_string(),
+                };
+                println!(
+                    "- {} [enabled={}, depth={}, account={}, supported={}]",
+                    repo.name,
+                    repo.enabled,
+                    depth_label,
+                    repo.account.as_deref().unwrap_or("default"),
+                    repo.route_supported
+                );
+            }
+            Ok(())
+        }
+        TgSpotSubcommand::SetDepth { name, depth } => {
+            let updated = update_spot_local_entry(
+                &reg_path,
+                &name,
+                &SpotRepoLocalPatch {
+                    depth: Some(Some(depth)),
+                    ..Default::default()
+                },
+            )?;
+            if ctx.is_json() {
+                #[derive(Serialize)]
+                struct DepthJson {
+                    name: String,
+                    depth: u32,
+                }
+                ctx.emit_json(&DepthJson {
+                    name: updated.name,
+                    depth,
+                })?;
+                return Ok(());
+            }
+            println!(
+                "Updated Spot repository `{}` depth to {depth}.",
+                updated.name
+            );
+            Ok(())
+        }
+        TgSpotSubcommand::Forget { name } => {
+            let removed = forget_spot_repo_local(&reg_path, &name)?;
+            if ctx.is_json() {
+                #[derive(Serialize)]
+                struct ForgetJson {
+                    name: String,
+                    removed: bool,
+                }
+                ctx.emit_json(&ForgetJson { name, removed })?;
+                return Ok(());
+            }
+            if removed {
+                println!("Forgot local Spot repository `{name}` without contacting Telegram.");
+            } else {
+                println!("Spot repository `{name}` was not found in local configuration.");
+            }
+            Ok(())
+        }
     }
 }
 

@@ -66,6 +66,32 @@ pub enum TgSubcommand {
     },
     /// Manage the disposable plaintext Spot history cache under `$VIBE_SETTINGS/tg/cache`.
     Cache(TgCacheArgs),
+    /// Manage local Spot repository declarations in `registry.toml` (shared with TUI).
+    Spot(TgSpotArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct TgSpotArgs {
+    #[command(subcommand)]
+    pub command: TgSpotSubcommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TgSpotSubcommand {
+    /// List configured Spot repositories and their routes, accounts, and `depth`.
+    List,
+    /// Update `depth` for one named Spot repository without modifying other entries.
+    SetDepth {
+        /// Spot repository name in `registry.toml`.
+        name: String,
+        /// Message window depth (`0` = all accessible history, positive integer = last N messages).
+        depth: u32,
+    },
+    /// Remove a Spot repository locally from `registry.toml` without contacting Telegram.
+    Forget {
+        /// Spot repository name in `registry.toml`.
+        name: String,
+    },
 }
 
 #[derive(Debug, Args)]

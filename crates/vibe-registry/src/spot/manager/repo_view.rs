@@ -119,7 +119,7 @@ impl SpotRepoManagerState {
                 name: "<none>".into(),
             });
         };
-        let result: Result<(), SpotManagerError> = match action {
+        let result: Result<(), SpotManagerError> = (|| match action {
             SpotRepoFormAction::UpdateLocal(patch) => {
                 update_spot_local_entry(&self.registry_toml, &selected.name, &patch)?;
                 self.reload()?;
@@ -182,7 +182,7 @@ impl SpotRepoManagerState {
                 )));
                 Ok(())
             }
-        };
+        })();
         if let Err(ref err) = result {
             self.last_notice = Some(SpotRepoUiNotice::Error(err.to_string()));
         }

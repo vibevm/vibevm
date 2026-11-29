@@ -6,9 +6,20 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO");
 
+mod buffer;
+mod pkg_crud;
 mod repo_ops;
 mod repo_view;
 
+pub use buffer::{
+    BufferRedirectPreview, BufferRowStatus, DiscoveredPackageRow, PackageBufferProjection,
+    inspect_buffer_redirect, project_package_buffer,
+};
+pub use pkg_crud::{
+    PhysicalDeleteOutcome, PhysicalMessageDeletePlan, buffer_publish_package,
+    buffer_remove_from_index, buffer_update_cover, buffer_update_description,
+    execute_physical_message_delete, plan_physical_message_delete,
+};
 pub use repo_ops::{
     DestructiveChatConfirmation, SpotRepoLocalPatch, SpotRepoSummary, SpotRoutePairStatus,
     add_existing_spot_by_link_and_key, create_and_enroll_spot_repo, delete_remote_spot_chat,
