@@ -140,6 +140,12 @@ pub(super) fn decide(
         if need_met(input, need, step, work, &commands, lookup) {
             continue;
         }
+        if input.offline
+            && matches!(need, Need::Network)
+            && let Some(source_ref) = lookup.mismatched_drop(input.settings, work, step)
+        {
+            return Err(crate::error::InstallerError::Digest { source_ref }.into());
+        }
         if step.optional {
             return skip(format!("unmet need `{need}`"));
         }

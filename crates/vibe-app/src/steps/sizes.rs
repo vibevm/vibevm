@@ -61,6 +61,45 @@ impl DropLookup<'_> {
             _ => false,
         }
     }
+    /// First conflicting drop file for an input that no local candidate satisfies.
+    pub(crate) fn mismatched_drop(
+        self,
+        settings: &SettingsRoot,
+        work: &Path,
+        step: &StepDecl,
+    ) -> Option<String> {
+        let mismatch = |url: &str, hash: &str| {
+            let digest = hash.to_ascii_lowercase();
+            let name = url_file_name(url);
+            let mut first = None;
+            for drop in self.drops {
+                if let Some(path) =
+                    package_lookup(drop, Some(self.package), &digest, name.as_deref())
+                        .into_iter()
+                        .find(|rung| rung.is_file())
+                {
+                    if digest_of(&path).is_ok_and(|actual| actual == digest) {
+                        return None;
+                    }
+                    first.get_or_insert_with(|| path.display().to_string());
+                }
+            }
+            first
+        };
+        match &step.kind {
+            StepKind::Sources { sources } => sources
+                .iter()
+                .filter(|s| !source_cached(settings, s))
+                .find_map(|s| mismatch(s.url.as_deref()?, &s.sha256)),
+            StepKind::Archive { source, sha256, .. } | StepKind::Native { source, sha256, .. }
+                if !input_local(settings, work, step, source, sha256) =>
+            {
+                mismatch(source, sha256)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether a configured drop already holds this input's exact bytes,
     /// so the installer will copy them and contact nothing.
     ///
@@ -217,6 +256,39 @@ mod tests {
                 payload_root: None,
             },
         )
+    }
+
+    #[test]
+    fn missing_drop_is_an_unmet_need_but_a_conflicting_file_is_named() {
+        let temp = tempfile::tempdir().unwrap();
+        let settings = SettingsRoot::new(temp.path());
+        let work = temp.path().join("work");
+        let first = temp.path().join("first");
+        let second = temp.path().join("second");
+        let roots = [first.as_path(), second.as_path()];
+        let lookup = DropLookup {
+            drops: &roots,
+            package: "org.example/tool@1.0.0",
+        };
+        let step = archive(
+            "unpack",
+            "https://example.invalid/tool.zip",
+            &tests_digest(b"valid"),
+            None,
+        );
+        assert!(!lookup.satisfies_network(&settings, &work, &step));
+        assert_eq!(lookup.mismatched_drop(&settings, &work, &step), None);
+        fs::create_dir_all(&first).unwrap();
+        let bad = first.join("tool.zip");
+        fs::write(&bad, b"changed").unwrap();
+        assert_eq!(
+            lookup.mismatched_drop(&settings, &work, &step),
+            Some(bad.display().to_string())
+        );
+        fs::create_dir_all(&second).unwrap();
+        fs::write(second.join("tool.zip"), b"valid").unwrap();
+        assert!(lookup.satisfies_network(&settings, &work, &step));
+        assert_eq!(lookup.mismatched_drop(&settings, &work, &step), None);
     }
 
     #[test]

@@ -207,7 +207,7 @@ An **id**, the **`spec://…#ANCHOR`** it came from where one exists, a one-line
 | @fact:B239-ANCHOR **anchor** | проверка `needs` шага установщика (`need_unmet`) в `crates/vibe-app/src/steps` |
 | @fact:B239-LOCATOR **locator** | codkit challenge 2026-11-09: шаг с `needs = ["network"]` (соглашение `org.vibevm.apps/mingw-w64`) отказывает под `--offline` с `need_unmet`, хотя каждый его вход уже лежит в `[artifacts] packages` drop или в кэше и сеть не понадобится; пакет codkit поэтому не объявляет потребность в сети вовсе |
 | @fact:B239-SEVERITY **severity** | P2 — честное объявление потребности в сети ломает офлайн-установку из drop в закрытой сети; авторы пакетов вынуждены её не объявлять |
-| @fact:B239-DISPOSITION **disposition** | `open` — считать `network` выполненной, когда каждый вход шага разрешается локально (drop, кэш, путь пакета), до запуска шага |
+| @fact:B239-DISPOSITION **disposition** | `closed` — по `PROP-065#needs` проверенные локальные входы удовлетворяют `network` для шагов получения файлов. `cli_mirror_npm_bundle` и `cli_corp_npm_drop_acceptance` подтвердили установку из drop без сети; подменённый файл даёт ошибку SHA-256 до регистрации приложения. |
 | @fact:B239-FILED **filed by** | worker, codkit challenge, 2026-11-09 |
 
 ### B-238 — часть тестов vibe-app, vibe-registry и vvm красная на настоящем Windows {#b-238}
