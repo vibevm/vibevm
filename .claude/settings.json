@@ -9,14 +9,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell.exe",
-            "args": [
-              "-NoProfile",
-              "-ExecutionPolicy",
-              "Bypass",
-              "-File",
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/post-compact-reorient.ps1"
-            ],
+            "command": "py=$(command -v python3 || command -v python) && [ -n \"$py\" ] && exec \"$py\" \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/post-compact-reorient.py\" || exit 0",
             "timeout": 60,
             "statusMessage": "Re-orienting after compaction"
           }
@@ -27,14 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell.exe",
-            "args": [
-              "-NoProfile",
-              "-ExecutionPolicy",
-              "Bypass",
-              "-File",
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/post-compact-reorient.ps1"
-            ],
+            "command": "py=$(command -v python3 || command -v python) && [ -n \"$py\" ] && exec \"$py\" \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/post-compact-reorient.py\" || exit 0",
             "timeout": 60,
             "statusMessage": "Re-orienting after resume"
           }
@@ -47,14 +33,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell.exe",
-            "args": [
-              "-NoProfile",
-              "-ExecutionPolicy",
-              "Bypass",
-              "-File",
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/precompact-snapshot.ps1"
-            ],
+            "command": "py=$(command -v python3 || command -v python) && [ -n \"$py\" ] && exec \"$py\" \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/precompact-snapshot.py\" || exit 0",
             "timeout": 30
           }
         ]
@@ -64,14 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "powershell.exe",
-            "args": [
-              "-NoProfile",
-              "-ExecutionPolicy",
-              "Bypass",
-              "-File",
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/precompact-snapshot.ps1"
-            ],
+            "command": "py=$(command -v python3 || command -v python) && [ -n \"$py\" ] && exec \"$py\" \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/precompact-snapshot.py\" || exit 0",
             "timeout": 30
           }
         ]
