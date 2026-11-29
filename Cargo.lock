@@ -4696,6 +4696,7 @@ dependencies = [
  "arboard",
  "assert_cmd",
  "axum",
+ "base64",
  "chromiumoxide",
  "chrono",
  "clap",

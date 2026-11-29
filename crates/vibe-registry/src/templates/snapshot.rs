@@ -29,6 +29,8 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#MIRROR-SNAPSHOT-LAYOUT");
 
+mod filter;
+pub use filter::{NpmVersionDigests, filtered_version_list_for_source, frozen_npm_digests};
 use specmark::spec;
 use std::path::{Path, PathBuf};
 

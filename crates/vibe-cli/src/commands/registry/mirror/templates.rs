@@ -27,12 +27,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use vibe_core::Group;
-use vibe_core::manifest::VersionSource;
+
 use vibe_registry::templates::snapshot::{
-    self, Snapshot, SnapshotRecord, SnapshotVersion, filtered_version_list,
+    self, NpmVersionDigests, Snapshot, SnapshotRecord, SnapshotVersion,
+    filtered_version_list_for_source,
 };
 use vibe_registry::templates::{ActiveTemplate, FullRender, TemplateLayer};
 
+mod npm;
 use super::config::VersionList;
 use super::selection::{Selection, TemplateSelection};
 
@@ -123,6 +125,8 @@ pub(super) fn snapshots(
     target_root: &Path,
     scratch: &Path,
     prune: bool,
+    operation: &vibe_package_source::SourceOperation,
+    offline: bool,
 ) -> Result<Snapshots> {
     if selection.templates().is_empty() {
         return Ok(Snapshots::default());
@@ -144,12 +148,17 @@ pub(super) fn snapshots(
             target_root,
             scratch,
             prune,
+            (
+                &operation.http_client(std::time::Duration::from_secs(600)),
+                offline,
+            ),
             &mut done,
         )?;
     }
     Ok(done)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn snapshot_row(
     layer: &TemplateLayer,
     row: &TemplateSelection,
@@ -157,6 +166,7 @@ fn snapshot_row(
     target_root: &Path,
     scratch: &Path,
     prune: bool,
+    transport: (&vibe_package_source::OperationHttpClient, bool),
     done: &mut Snapshots,
 ) -> Result<()> {
     let package = row.package();
@@ -175,14 +185,6 @@ fn snapshot_row(
         })?;
     let template = &found.template;
     let selected = select_versions(row, &found.domain.all(), found.domain.channels());
-    // The channels are reported over the versions a client behind this
-    // mirror will actually see, so the row's `[lts → 22.23.5]` and the
-    // client's own recomputed `lts` cannot disagree. Channels are not
-    // stored in a snapshot: a client recomputes them from the version
-    // document by the same `[[template.channel]]` rules, so trimming that
-    // document trims the channel table with it — and the report has to
-    // say the trimmed answer, not the source's
-    // (PROP-075 `#MIRROR-CONFIG-SCHEMA`, `#CHANNELS`).
     let channels = resolved_channels(
         row,
         &listed_channels(row.version_list, found.domain.channels(), &selected),
@@ -196,6 +198,13 @@ fn snapshot_row(
     // alarm must stop the run **before anything is written**, as
     // PROP-002 `#MIRROR-RULES` stops on a changed hash of a frozen
     // version.
+    let upstream = layer.version_document(template)?;
+    let prior = existing
+        .as_ref()
+        .map(Snapshot::version_list)
+        .transpose()?
+        .flatten();
+    let mut verified = npm::previous(template, prior.as_ref())?;
     let mut rows = Vec::new();
     let mut unchanged = 0usize;
     let mut dropped = Vec::new();
@@ -207,7 +216,21 @@ fn snapshot_row(
             // rendered at all; it is copied as an ordinary version.
             continue;
         };
-        let render = layer.full(template, version, record)?;
+        let mut record = record.clone();
+        if let Some(d) = npm::measure(
+            template,
+            row,
+            version,
+            upstream.as_ref(),
+            scratch,
+            transport,
+        )? {
+            npm::merge(&mut verified, version, d)?;
+            if let Some(d) = verified.get(&version.to_string()) {
+                d.enrich(&mut record);
+            }
+        }
+        let render = layer.full(template, version, &record)?;
         for drop in &render.dropped {
             dropped.push((version.to_string(), drop.id.clone(), drop.missing.clone()));
         }
@@ -217,6 +240,13 @@ fn snapshot_row(
             renders.push(render.clone());
         }
         if let Some(previous) = existing.as_ref().and_then(|s| s.record.version(version)) {
+            if verified.contains_key(&version.to_string())
+                && previous.rendered_sha256 != render.sha256
+            {
+                bail!(
+                    "digest_mismatch: frozen npm render changed for {package}@{version}; nothing was written"
+                );
+            }
             if previous.digest_sha256 != render.digest_source_sha256 {
                 bail!(
                     "vibe registry mirror: the digest document of `{package}@{version}` has \
@@ -272,7 +302,7 @@ fn snapshot_row(
             package: package.clone(),
             group: group.clone(),
             name: row.name.clone(),
-            versions: stale,
+            versions: stale.clone(),
         });
     }
     if selected.is_empty() {
@@ -285,7 +315,12 @@ fn snapshot_row(
         Some(found) => {
             let mut record = found.record;
             record.sync.vibe = vibe;
-            record.sync.last = now;
+            if !rows.is_empty()
+                || prune && !stale.is_empty()
+                || record.source.revision != template.revision.to_string()
+            {
+                record.sync.last = now;
+            }
             if prune {
                 record.versions.retain(|row| keeping.contains(&row.version));
             }
@@ -294,7 +329,7 @@ fn snapshot_row(
         None => SnapshotRecord::new(
             package.clone(),
             template.revision.to_string(),
-            template.section.version_list_url().map(str::to_owned),
+            template.section.resolved_version_list_url(),
             template.section.digest_url_template().map(str::to_owned),
             vibe,
             now,
@@ -305,6 +340,7 @@ fn snapshot_row(
     // revision wrote it (`#TEMPLATE-LOCK-RECORD`'s "the hash is what
     // binds, not the revision").
     record.source.revision = template.revision.to_string();
+    record.source.version_list_url = template.section.resolved_version_list_url();
     record.merge(rows);
     done.files.extend(stage(
         layer,
@@ -314,6 +350,9 @@ fn snapshot_row(
         Staging {
             record: &record,
             selected: &selected,
+            upstream: upstream.as_ref(),
+            prior: prior.as_ref(),
+            verified: &verified,
             version_list: row.version_list,
         },
         scratch,
@@ -324,6 +363,9 @@ fn snapshot_row(
 /// What one row stages: the record to write, the versions this run
 /// selected, and how much of the version list to publish.
 struct Staging<'a> {
+    upstream: Option<&'a vibe_registry::templates::CachedVersionList>,
+    prior: Option<&'a vibe_registry::templates::CachedVersionList>,
+    verified: &'a BTreeMap<String, NpmVersionDigests>,
     record: &'a SnapshotRecord,
     selected: &'a [semver::Version],
     version_list: VersionList,
@@ -342,6 +384,9 @@ fn stage(
     let Staging {
         record,
         selected,
+        upstream,
+        prior,
+        verified,
         version_list,
     } = staging;
     let dir = scratch.join("templates").join(group.as_str()).join(name);
@@ -356,19 +401,6 @@ fn stage(
         write(dir.join("snapshot.toml"), &record.render()?)?,
     )];
 
-    // `versions.json` — the document a client's whole version domain and
-    // channel table are computed from, so **this** is what decides which
-    // versions a closed network can see and resolve at all
-    // (PROP-075 `#MIRROR-CONFIG-SCHEMA`).
-    //
-    // `version_list = "all"` (the default) restricts it to **every**
-    // version the snapshot now carries, not only the ones this run added:
-    // a client parses one document, so a re-run that narrowed it would
-    // take away versions the record still names. `"selected"` restricts it
-    // to the versions **this row** selects, which is how an operator trims
-    // the list a client resolves within without waiting for a `--prune` —
-    // the document is rewritten in place on every run, never deleted, so
-    // the knob takes effect in both directions by itself.
     let recorded: Vec<semver::Version> = record
         .versions
         .iter()
@@ -378,25 +410,19 @@ fn stage(
         VersionList::All => recorded.clone(),
         VersionList::Selected => selected.to_vec(),
     };
-    if let (
-        Some(upstream),
-        VersionSource::Json {
-            select,
-            version_field,
-            strip_prefix,
-            ..
-        },
-    ) = (
-        layer.version_document(template)?,
-        &template.section.versions,
-    ) {
-        let filtered = filtered_version_list(
-            &upstream,
-            select,
-            version_field,
-            strip_prefix.as_deref(),
+    if let Some(upstream) = upstream {
+        let mut filtered = filtered_version_list_for_source(
+            upstream,
+            &template.section.versions,
             &listed,
+            Some(verified),
         )?;
+        if let Some(old) = prior
+            && old.document == filtered.document
+            && old.source_url == filtered.source_url
+        {
+            filtered.fetched_at.clone_from(&old.fetched_at);
+        }
         files.push((
             snapshot::relative_version_list(group, name),
             write(

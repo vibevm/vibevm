@@ -337,6 +337,7 @@ pub(super) fn fetch(
     projection: &Projection,
     operation: &vibe_package_source::SourceOperation,
     offline: bool,
+    scratch: &Path,
 ) -> Result<usize> {
     let outstanding = projection.to_fetch();
     if outstanding == 0 {
@@ -361,6 +362,25 @@ pub(super) fn fetch(
             // A partial file is never left where the drop lookup reads:
             // the bytes are verified under a scratch name in the same
             // directory and renamed into place.
+            let staged = scratch.join("npm-verified").join(&input.sha256);
+            if staged.is_file() {
+                let mut tmp = tempfile::NamedTempFile::new_in(
+                    input
+                        .destination
+                        .parent()
+                        .context("drop destination without parent")?,
+                )?;
+                let mut file = std::fs::File::open(staged)?;
+                std::io::copy(&mut file, &mut tmp)?;
+                match tmp.persist_noclobber(&input.destination) {
+                    Ok(_) => {}
+                    Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                        present(&input.destination, &input.sha256)?;
+                    }
+                    Err(e) => return Err(e.into()),
+                };
+                return Ok(());
+            }
             let partial = input.destination.with_file_name(format!(
                 ".{}.{}.part",
                 input.file,
@@ -420,3 +440,17 @@ pub(super) use report::{rows, show};
 #[cfg(test)]
 #[path = "payloads/tests.rs"]
 mod tests;
+
+pub(super) fn measure_staged(projection: &mut Projection, scratch: &Path) -> Result<()> {
+    for row in &mut projection.rows {
+        for version in &mut row.versions {
+            for input in &mut version.inputs {
+                let path = scratch.join("npm-verified").join(&input.sha256);
+                if path.is_file() {
+                    input.size = Some(std::fs::metadata(path)?.len());
+                }
+            }
+        }
+    }
+    Ok(())
+}

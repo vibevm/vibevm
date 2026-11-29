@@ -267,6 +267,8 @@ pub(super) fn run_mirror(
                     tree.root(),
                     scratch.path(),
                     args.prune,
+                    &operation,
+                    root_offline,
                 )
             })?
         }
@@ -290,7 +292,8 @@ pub(super) fn run_mirror(
     // so a payload row costs no second render; it is weighed against
     // `[payloads] max_total` before the first byte is written, and the
     // bytes themselves are fetched only after the alarm check below.
-    let projection = payloads::project(&selection, &snapshots.rows)?;
+    let mut projection = payloads::project(&selection, &snapshots.rows)?;
+    payloads::measure_staged(&mut projection, scratch.path())?;
     payloads::show(ctx, &snapshots.rows, &projection);
 
     let unavailable = planned
@@ -361,7 +364,7 @@ pub(super) fn run_mirror(
     // Payloads are projected before the batch: a target must not come to
     // advertise a version whose bytes a closed network cannot get, and the
     // drop is the one place a mirror writes outside the registry target.
-    payloads::fetch(ctx, &projection, &operation, root_offline)?;
+    payloads::fetch(ctx, &projection, &operation, root_offline, scratch.path())?;
     let batch = BatchConfig {
         target: target.layout.clone(),
         registry: LayoutRegistry {

@@ -204,7 +204,23 @@ impl TemplateLayer {
                     reason: e.to_string(),
                 })?;
             domain.skipped.extend(skipped);
-            for record in records {
+            let verified = if document.as_ref().is_some_and(|c| c.frozen_snapshot)
+                && matches!(
+                    template.section.versions,
+                    vibe_core::manifest::VersionSource::Npm { .. }
+                ) {
+                body.and_then(|s| serde_json::from_str(s).ok())
+                    .map(|doc| {
+                        super::snapshot::frozen_npm_digests(&template.section.versions, &doc)
+                    })
+                    .unwrap_or_default()
+            } else {
+                BTreeMap::new()
+            };
+            for mut record in records {
+                if let Some(d) = verified.get(&record.raw) {
+                    d.enrich(&mut record);
+                }
                 for name in &record.channels {
                     domain
                         .channels

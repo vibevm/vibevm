@@ -483,3 +483,76 @@ fn regenerate_the_golden_corpus() {
     use corpus::*;
     write_corpus();
 }
+
+#[test]
+fn dynamic_sources_trim_records_and_preserve_verified_fields() {
+    use serde_json::json;
+    let keep = [semver::Version::new(1, 2, 0)];
+    let make = |d: serde_json::Value| CachedVersionList::of("https://r.example", d.to_string(), 42);
+    let source =
+        |s: &str| vibe_template::template_section(&format!("[template.versions]\n{s}")).unwrap();
+    let npm = source("kind='npm'\npackage='pkg'\nplatform_packages={linux='child'}");
+    let forged = "a".repeat(64);
+    let real = "b".repeat(64);
+    let upstream = make(
+        json!({"versions":{"1.2.0":{"vibe_sha256":forged,"sha256_linux":forged,"sha256_invented":forged,"optionalDependencies":{"child":"1.2.0"}},"2.0.0":{}},"dist-tags":{"stable":"1.2.0","latest":"2.0.0"}}),
+    );
+    let live = vibe_template::parse_version_page(&npm, Some(&upstream.document))
+        .unwrap()
+        .0;
+    assert!(
+        live.iter()
+            .all(|r| !r.meta.contains_key("vibe_sha256") && !r.meta.contains_key("sha256_linux"))
+    );
+    let verified = std::collections::BTreeMap::from([(
+        "1.2.0".into(),
+        NpmVersionDigests {
+            root: None,
+            platforms: std::collections::BTreeMap::from([("linux".into(), real.clone())]),
+        },
+    )]);
+    let envelope =
+        filtered_version_list_for_source(&upstream, &npm.versions, &keep, Some(&verified)).unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&envelope.document).unwrap();
+    assert_eq!(doc["dist-tags"], json!({"stable":"1.2.0"}));
+    assert_eq!(
+        doc["versions"],
+        json!({"1.2.0":{"sha256_linux":real,"optionalDependencies":{"child":"1.2.0"}}})
+    );
+    assert_eq!(upstream.fetched_at, envelope.fetched_at);
+    assert_eq!(envelope.sha256, digest_of(envelope.document.as_bytes()));
+    let python = source("kind='pypi'\npackage='my-dist'");
+    let file = json!({"filename":"my_dist-1.2-py3-none-any.whl","hashes":{"sha256":real},"url":"dist","yanked":false});
+    for (doc, expected) in [
+        (
+            json!({"files":[file,{"filename":"unrelated-1.2.tar.gz"},{"filename":"my_dist-2.tar.gz"}]}),
+            json!({"files":[file]}),
+        ),
+        (
+            json!({"releases":{"1.2":[file],"2":[file]}}),
+            json!({"releases":{"1.2":[file]}}),
+        ),
+    ] {
+        let out =
+            filtered_version_list_for_source(&make(doc), &python.versions, &keep, None).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&out.document).unwrap(),
+            expected
+        );
+    }
+    let github = source("kind='github_releases'\nrepo='o/r'\ntag_prefix='v'");
+    let release = json!({"tag_name":"v1.2.0","assets":[{"digest":real}]});
+    let mut env = make(json!([{"tag_name":"sdk-1.2.0"}]));
+    env.pages = vec![
+        env.document.clone(),
+        json!([release,{"tag_name":"v2.0.0"}]).to_string(),
+    ];
+    let out = filtered_version_list_for_source(&env, &github.versions, &keep, None).unwrap();
+    assert!(out.pages.is_empty() && out.complete);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&out.document).unwrap(),
+        json!([release])
+    );
+    env.complete = false;
+    assert!(filtered_version_list_for_source(&env, &github.versions, &keep, None).is_err());
+}
