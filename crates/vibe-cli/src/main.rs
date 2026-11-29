@@ -385,6 +385,7 @@ fn run() -> ExitCode {
             Command::Show(args) => commands::show::run(&ctx, args, cli.offline),
             Command::Ai(args) => commands::ai::run(&ctx, args, &cancellation),
             Command::Secrets(args) => commands::secrets::run(&ctx, args, &cancellation),
+            Command::Tg(args) => commands::tg::run(&ctx, args, cli.offline),
             Command::Prefs(args) => commands::prefs::run(&ctx, args),
             Command::Tree(args) => commands::tree::run(&ctx, args),
             Command::Registry(args) => commands::registry::run(&ctx, args, cli.offline),

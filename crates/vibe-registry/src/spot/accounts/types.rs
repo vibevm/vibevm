@@ -1,0 +1,180 @@
+//! Public types and error definitions for Spot multi-account management.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use vibe_core::manifest::RegistrySection;
+use vibe_core::spot::SpotSecret;
+
+use crate::spot::transport::{AccountInfo, SessionToken, TelegramError};
+
+/// User-facing notice required by `PROP-080#TG-CACHE`.
+pub const PLAINTEXT_CACHE_NOTICE: &str = "Spot history cache under $VIBE_SETTINGS/tg/cache is stored unencrypted on disk (owner-only permissions) and may be included in local backups; clearing it never logs out or removes keys.";
+
+/// Stable persisted metadata for one logged-in Telegram user account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountProfile {
+    /// Immutable local identifier keying session and cache files; never migrates.
+    pub account_id: String,
+    /// User-facing alias. First account defaults to `"default"`.
+    pub alias: String,
+    /// Telegram-side public user identifier.
+    pub user_id: String,
+    /// Human display label returned by Telegram.
+    pub display_name: String,
+}
+
+/// Account pinned at the start of an operation; immune to concurrent `set_default`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PinnedAccount {
+    pub account_id: String,
+    pub alias: String,
+    pub user_id: String,
+    pub display_name: String,
+    pub session: SessionToken,
+}
+
+impl fmt::Debug for PinnedAccount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PinnedAccount")
+            .field("account_id", &self.account_id)
+            .field("alias", &self.alias)
+            .field("user_id", &self.user_id)
+            .field("display_name", &self.display_name)
+            .field("session", &self.session)
+            .finish()
+    }
+}
+
+/// Private decryption key & optional private invite stored outside disposable cache.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct StoredKeyRecord {
+    pub key_ref: String,
+    pub repo_id: String,
+    pub key_b64: SpotSecret,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invite: Option<SpotSecret>,
+}
+
+impl fmt::Debug for StoredKeyRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StoredKeyRecord")
+            .field("key_ref", &self.key_ref)
+            .field("repo_id", &self.repo_id)
+            .field("key_b64", &self.key_b64)
+            .field("invite", &self.invite.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
+}
+
+/// Read-only view of one account returned by `list` / `status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSummary {
+    pub account_id: String,
+    pub alias: String,
+    pub is_default: bool,
+    pub user_id: String,
+    pub display_name: String,
+    pub session_present: bool,
+    pub cache_bytes: u64,
+}
+
+/// Result of checking live session state on the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LiveSessionState {
+    Active(AccountInfo),
+    Revoked,
+    Offline,
+    Unreachable(String),
+}
+
+/// What happened to the portable `default` binding when deleting an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeleteDefaultOutcome {
+    Unchanged,
+    PromotedToSoleRemaining { account_id: String, alias: String },
+    ReassignedToChosen { account_id: String, alias: String },
+    NoAccountsRemaining,
+}
+
+/// Outcome of `logout_revoke` or `forget_local`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogoutReport {
+    pub account_id: String,
+    pub alias: String,
+    pub revoked_on_server: bool,
+    pub local_removed: bool,
+    pub default_outcome: DeleteDefaultOutcome,
+    pub affected_registries: Vec<String>,
+}
+
+/// Outcome of `rename_account`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenameReport {
+    pub account_id: String,
+    pub old_alias: String,
+    pub new_alias: String,
+    pub affected_registries: Vec<String>,
+}
+
+/// Outcome of importing a `SpotAccessFile`.
+#[derive(Debug, Clone)]
+pub struct ImportedAccess {
+    pub repo_id: String,
+    pub key_ref: String,
+    pub locator_ref: String,
+    pub registry_entry: RegistrySection,
+}
+
+/// Interactive credential prompt abstraction (never passes secrets via CLI arguments).
+pub trait LoginPrompt {
+    fn prompt_phone(&mut self) -> Result<Option<String>, SpotAccountError>;
+    fn prompt_code(&mut self) -> Result<Option<String>, SpotAccountError>;
+    fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError>;
+}
+
+/// Secret-free errors for Spot account and local state management.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SpotAccountError {
+    #[error("{hint}")]
+    LoginRequired { hint: String },
+    #[error("Telegram login cancelled by user")]
+    Cancelled,
+    #[error("Telegram account `{alias}` not found")]
+    AccountNotFound { alias: String },
+    #[error("Telegram account alias `{alias}` already exists")]
+    AliasAlreadyExists { alias: String },
+    #[error("invalid account alias (use 1..=48 ASCII alphanumeric, `-`, or `_`)")]
+    InvalidAlias,
+    #[error("cannot rename an account to reserved alias `default`; use `vibe tg default <name>`")]
+    ReservedDefaultAlias,
+    #[error("invalid identifier in `{field}`")]
+    InvalidIdentifier { field: &'static str },
+    #[error(
+        "removing default account with multiple remaining accounts requires selecting a new default"
+    )]
+    DefaultSelectionRequired { candidates: Vec<String> },
+    #[error("local session file is missing or unreadable for account `{account}`")]
+    SessionMissing { account: String },
+    #[error("stored Spot key `{key_ref}` not found")]
+    KeyNotFound { key_ref: String },
+    #[error("invalid Spot access file: {0}")]
+    InvalidAccessFile(String),
+    #[error("Spot history cache limit exceeded ({projected_bytes} > {limit_bytes} bytes)")]
+    CacheLimitExceeded {
+        projected_bytes: u64,
+        limit_bytes: u64,
+    },
+    #[error(
+        "cannot revoke Telegram session on server while offline; use `vibe tg remove` to forget locally"
+    )]
+    CannotRevokeOffline,
+    #[error("timed out waiting for Spot private state lock")]
+    LockTimeout,
+    #[error("corrupt Spot local state: {0}")]
+    CorruptState(String),
+    #[error("Spot storage error: {0}")]
+    Storage(String),
+    #[error(transparent)]
+    Transport(#[from] TelegramError),
+}

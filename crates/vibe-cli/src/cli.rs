@@ -52,6 +52,7 @@ mod specmap;
 mod storage;
 pub use source_policy::SourcePolicyArgs;
 mod term;
+mod tg;
 mod tool;
 pub use tool::*;
 mod transfers;
@@ -93,6 +94,7 @@ pub use skill::*;
 pub use specmap::*;
 pub use storage::*;
 pub use term::*;
+pub use tg::*;
 pub use transfers::*;
 pub use user::*;
 pub use vars::*;
@@ -289,16 +291,19 @@ impl Cli {
     #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary")]
     pub(crate) fn parse_invocation(terminal_vocabulary: bool) -> (Self, bool) {
         let args: Vec<_> = std::env::args_os().collect();
-        // Clap normally quotes rejected tokens. The secrets surface must never
+        // Clap normally quotes rejected tokens. The secrets and tg surfaces must never
         // reproduce a mistakenly supplied value, including malformed invocations.
         let protected = Self::command()
             .ignore_errors(true)
             .try_get_matches_from(&args)
             .ok()
-            .is_some_and(|matches| matches.subcommand_name() == Some("secrets"));
+            .and_then(|matches| matches.subcommand_name().map(str::to_string))
+            .filter(|name| matches!(name.as_str(), "secrets" | "tg"));
         let matches = Self::command().try_get_matches_from(args.clone()).unwrap_or_else(|error| {
-            if protected && !matches!(error.kind(), clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion) {
-                eprintln!("invalid secrets invocation; use `vibe secrets --help` (values must not be arguments)");
+            if let Some(surface) = protected.as_deref()
+                && !matches!(error.kind(), clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion)
+            {
+                eprintln!("invalid {surface} invocation; use `vibe {surface} --help` (secrets must not be passed as CLI arguments)");
                 std::process::exit(2);
             }
             usage::exit(error, &args, terminal_vocabulary)

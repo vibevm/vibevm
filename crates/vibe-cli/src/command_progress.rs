@@ -387,6 +387,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         // Both remap views read the rows the composition root already
         // loaded and print them; there is no work to show.
         Command::Remap(_) => FastMetadata,
+        Command::Tg(_) => FastMetadata,
         Command::Registry(args) => match &args.command {
             RegistrySubcommand::Sync(_)
             | RegistrySubcommand::Publish(_)
