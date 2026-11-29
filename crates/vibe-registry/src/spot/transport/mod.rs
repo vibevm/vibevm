@@ -1,0 +1,306 @@
+//! Narrow synchronous Telegram transport contract and stateful mock server
+//! (`PROP-078#SPOT-TRANSPORT`, `PROP-080#TG-MOCK-FIRST`).
+//!
+//! Spot protocol, catalog, index, history-window, redirect, and recovery logic
+//! all sit strictly above this trait; both the stateful mock server and the
+//! future live `grammers`/MTProto adapter implement only these Telegram primitives.
+
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT");
+
+mod mock;
+mod mock_file;
+mod mock_ops;
+mod mock_state;
+
+pub use mock::MockTelegramServer;
+pub use mock_file::FileMockTelegramTransport;
+pub use mock_state::{FaultKind, FaultRule, InviteState, MockState, PeerRights, RecordedCall};
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+pub const DEFAULT_ABOUT_LIMIT: usize = 255;
+
+/// Redacted Telegram session token; formatting never leaks secret material.
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SessionToken(pub String);
+
+impl fmt::Debug for SessionToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SessionToken([REDACTED])")
+    }
+}
+
+impl fmt::Display for SessionToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[REDACTED]")
+    }
+}
+
+/// Redacted login challenge handle.
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LoginChallengeId(pub String);
+
+impl fmt::Debug for LoginChallengeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LoginChallengeId([REDACTED])")
+    }
+}
+
+impl fmt::Display for LoginChallengeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[REDACTED]")
+    }
+}
+
+/// Telegram peer kind (`DirectDialog` is explicitly refused for Spot repos).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerKind {
+    PublicChannel,
+    PrivateChannel,
+    Supergroup,
+    BasicGroup,
+    DirectDialog,
+}
+
+impl PeerKind {
+    pub const fn is_supported_for_spot(self) -> bool {
+        !matches!(self, Self::DirectDialog)
+    }
+
+    pub const fn uses_per_account_message_ids(self) -> bool {
+        matches!(self, Self::BasicGroup)
+    }
+}
+
+/// Stable server-side peer identifier (non-secret).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PeerId(pub String);
+
+/// Stable document attachment handle (lossless original file).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DocumentId(pub String);
+
+/// Public identity of an authenticated Telegram user account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountInfo {
+    pub user_id: String,
+    pub display_name: String,
+}
+
+/// Server-observed metadata of a Telegram channel or group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerInfo {
+    pub id: PeerId,
+    pub kind: PeerKind,
+    pub title: String,
+    pub about: String,
+    pub username: Option<String>,
+    pub about_limit: usize,
+}
+
+/// Outcome of inspecting or joining a private invite link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InviteOutcome {
+    AlreadyMember(PeerInfo),
+    Joined(PeerInfo),
+    PendingApproval,
+    NeedsJoinConsent { title: String, kind: PeerKind },
+    ExpiredOrRevoked,
+}
+
+/// Metadata of an original file/document attachment on a Telegram message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentMeta {
+    pub doc_id: DocumentId,
+    pub filename: String,
+    pub mime_type: String,
+    pub size_bytes: usize,
+}
+
+/// One Telegram message as observed by the requesting account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TelegramMessage {
+    /// Account-local message ID (in `BasicGroup`, differs across user accounts!).
+    pub local_msg_id: u64,
+    pub date_unix: i64,
+    pub text: String,
+    pub document: Option<DocumentMeta>,
+}
+
+/// One newest-first page of accessible history for a peer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryPage {
+    pub messages: Vec<TelegramMessage>,
+    pub has_more: bool,
+}
+
+/// Reference to a newly sent message/document as observed by the sender's account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageRef {
+    pub peer_id: PeerId,
+    pub local_msg_id: u64,
+    pub doc_id: Option<DocumentId>,
+}
+
+/// Per-message outcome of a batch deletion request (may be partially refused).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteOutcome {
+    pub deleted: Vec<u64>,
+    pub refused: Vec<u64>,
+}
+
+/// Challenge returned by `start_login`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthChallenge {
+    pub challenge_id: LoginChallengeId,
+    pub requires_2fa: bool,
+}
+
+/// Secret-free errors returned by `TelegramTransport` implementations.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TelegramError {
+    #[error("Telegram session is revoked or invalid")]
+    SessionRevoked,
+    #[error("invalid Telegram login code")]
+    InvalidCode,
+    #[error("Telegram 2FA password required")]
+    Password2faRequired,
+    #[error("invalid Telegram 2FA password")]
+    InvalidPassword,
+    #[error("direct 1:1 Telegram dialogs are not supported as Spot repositories")]
+    UnsupportedDirectDialog,
+    #[error("Telegram denied permission for `{op}`")]
+    PermissionDenied { op: &'static str },
+    #[error("Telegram peer description exceeds limit ({actual} > {limit} characters)")]
+    AboutTooLong { limit: usize, actual: usize },
+    #[error("Telegram target not found")]
+    NotFound,
+    #[error("account is not a member of the requested Telegram peer")]
+    NotMember,
+    #[error("Telegram invite link is expired or revoked")]
+    InviteExpiredOrRevoked,
+    #[error("Telegram join request is still pending approval")]
+    PendingApproval,
+    #[error("Telegram rate limit: FLOOD_WAIT {seconds}s")]
+    FloodWait { seconds: u32 },
+    #[error("Telegram request timed out after remote write may have succeeded")]
+    TimeoutAfterWrite,
+    #[error("Telegram transport disconnected")]
+    Disconnected,
+    #[error("Telegram network access is disabled in offline mode")]
+    Offline,
+    #[error("Telegram transport error: {0}")]
+    Internal(String),
+}
+
+/// Narrow Telegram client primitives shared by mock and live `grammers` backends.
+pub trait TelegramTransport: Send + Sync {
+    fn start_login(&self, phone: &str) -> Result<AuthChallenge, TelegramError>;
+
+    fn complete_login(
+        &self,
+        challenge: &AuthChallenge,
+        code: &str,
+        password_2fa: Option<&str>,
+    ) -> Result<(SessionToken, AccountInfo), TelegramError>;
+
+    fn check_session(&self, session: &SessionToken) -> Result<AccountInfo, TelegramError>;
+
+    fn revoke_session(&self, session: &SessionToken) -> Result<(), TelegramError>;
+
+    fn resolve_public_peer(
+        &self,
+        session: &SessionToken,
+        username: &str,
+    ) -> Result<PeerInfo, TelegramError>;
+
+    fn check_or_join_invite(
+        &self,
+        session: &SessionToken,
+        invite_hash: &str,
+        join: bool,
+    ) -> Result<InviteOutcome, TelegramError>;
+
+    fn create_peer(
+        &self,
+        session: &SessionToken,
+        kind: PeerKind,
+        title: &str,
+        about: &str,
+    ) -> Result<(PeerInfo, String), TelegramError>;
+
+    fn get_peer_info(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+    ) -> Result<PeerInfo, TelegramError>;
+
+    fn edit_peer_about(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        new_about: &str,
+    ) -> Result<(), TelegramError>;
+
+    fn edit_peer_title(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        new_title: &str,
+    ) -> Result<(), TelegramError>;
+
+    fn delete_peer(&self, session: &SessionToken, peer_id: &PeerId) -> Result<(), TelegramError>;
+
+    fn send_document(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        filename: &str,
+        mime_type: &str,
+        bytes: &[u8],
+        caption: &str,
+    ) -> Result<MessageRef, TelegramError>;
+
+    fn send_text(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        text: &str,
+    ) -> Result<MessageRef, TelegramError>;
+
+    fn get_history_page(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        before_local_id: Option<u64>,
+        limit: usize,
+    ) -> Result<HistoryPage, TelegramError>;
+
+    fn get_message_by_id(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        local_msg_id: u64,
+    ) -> Result<Option<TelegramMessage>, TelegramError>;
+
+    fn download_document(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        doc_id: &DocumentId,
+    ) -> Result<Vec<u8>, TelegramError>;
+
+    fn delete_messages(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        local_msg_ids: &[u64],
+    ) -> Result<DeleteOutcome, TelegramError>;
+}
