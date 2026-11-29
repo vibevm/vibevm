@@ -2358,3 +2358,21 @@ foreign_parsers = "many"
 unknown_fields = "allow"
 corpus = "formats/corpora/spot-access/e1"
 sunset = "none"
+
+[format.spot-meta]
+epoch = 1
+schema = "schemas/spot_meta.schema.json"
+recoverable = false
+foreign_parsers = "many"
+unknown_fields = "allow"
+corpus = "formats/corpora/spot-meta/e1"
+sunset = "none"
+
+[format.spot-redirect]
+epoch = 1
+schema = "schemas/spot_redirect.schema.json"
+recoverable = false
+foreign_parsers = "many"
+unknown_fields = "allow"
+corpus = "formats/corpora/spot-redirect/e1"
+sunset = "none"

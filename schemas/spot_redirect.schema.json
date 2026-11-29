@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibevm.org/schemas/spot_redirect.schema.json",
+  "title": "Spot Redirect Payload v1",
+  "description": "Authenticated typed redirect object inside a Spot repository (PROP-079#WIRE-REDIRECT, #WIRE-FREEZE).",
+  "type": "object",
+  "required": [
+    "schema",
+    "protocol",
+    "target_type",
+    "target_locator",
+    "expected_doc_sha256",
+    "expected_content_sha256"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schema": { "type": "integer", "const": 1 },
+    "protocol": { "type": "string", "const": "vibe-spot-redirect/1" },
+    "target_type": { "type": "string", "enum": ["telegram", "torrent"] },
+    "target_locator": { "type": "string", "minLength": 1 },
+    "expected_doc_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "expected_content_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "target_pub_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+    "required_features": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

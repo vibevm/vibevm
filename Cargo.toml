@@ -275,6 +275,12 @@ zip = { version = "4", default-features = false, features = ["deflate-flate2-zli
 tar = "0.4"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 getrandom = "0.3"
+# Spot PNG carrier framing and authenticated encryption (PROP-079 #WIRE-FREEZE).
+# All permissive licenses and already locked in Cargo.lock: ring (ISC/Apache-2.0/OpenSSL),
+# png (MIT/Apache-2.0), crc32fast (MIT/Apache-2.0).
+ring = "0.17"
+png = "0.18"
+crc32fast = "1.5"
 semver = { version = "1", features = ["serde"] }
 indexmap = { version = "2", features = ["serde"] }
 # `preserve_order` keeps a parsed JSON document's existing key order on

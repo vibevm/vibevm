@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "protocol": "vibe-spot-redirect/1",
+  "target_type": "telegram",
+  "target_locator": "pub:synthetic-target-001",
+  "expected_doc_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "expected_content_sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+  "target_pub_id": "synthetic-target-001"
+}

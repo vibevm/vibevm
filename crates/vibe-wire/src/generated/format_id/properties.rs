@@ -229,6 +229,8 @@ impl FormatId {
         FormatId::SlotRecord,
         FormatId::SpecmapAuthority,
         FormatId::SpotAccess,
+        FormatId::SpotMeta,
+        FormatId::SpotRedirect,
         FormatId::StandaloneSkillReceipt,
         FormatId::UserOverrideBindings,
     ];
@@ -462,6 +464,8 @@ impl FormatId {
             FormatId::SlotRecord => "slot-record",
             FormatId::SpecmapAuthority => "specmap-authority",
             FormatId::SpotAccess => "spot-access",
+            FormatId::SpotMeta => "spot-meta",
+            FormatId::SpotRedirect => "spot-redirect",
             FormatId::StandaloneSkillReceipt => "standalone-skill-receipt",
             FormatId::UserOverrideBindings => "user-override-bindings",
         }
@@ -694,6 +698,8 @@ impl FormatId {
             FormatId::SlotRecord => 1,
             FormatId::SpecmapAuthority => 1,
             FormatId::SpotAccess => 1,
+            FormatId::SpotMeta => 1,
+            FormatId::SpotRedirect => 1,
             FormatId::StandaloneSkillReceipt => 1,
             FormatId::UserOverrideBindings => 2,
         }
@@ -926,6 +932,8 @@ impl FormatId {
             FormatId::SlotRecord => true,
             FormatId::SpecmapAuthority => true,
             FormatId::SpotAccess => false,
+            FormatId::SpotMeta => false,
+            FormatId::SpotRedirect => false,
             FormatId::StandaloneSkillReceipt => false,
             FormatId::UserOverrideBindings => false,
         }
@@ -1158,6 +1166,8 @@ impl FormatId {
             FormatId::SlotRecord => ForeignParsers::None,
             FormatId::SpecmapAuthority => ForeignParsers::Ours,
             FormatId::SpotAccess => ForeignParsers::Many,
+            FormatId::SpotMeta => ForeignParsers::Many,
+            FormatId::SpotRedirect => ForeignParsers::Many,
             FormatId::StandaloneSkillReceipt => ForeignParsers::None,
             FormatId::UserOverrideBindings => ForeignParsers::Ours,
         }
@@ -1390,6 +1400,8 @@ impl FormatId {
             FormatId::SlotRecord => UnknownFields::Deny,
             FormatId::SpecmapAuthority => UnknownFields::Deny,
             FormatId::SpotAccess => UnknownFields::Allow,
+            FormatId::SpotMeta => UnknownFields::Allow,
+            FormatId::SpotRedirect => UnknownFields::Allow,
             FormatId::StandaloneSkillReceipt => UnknownFields::Deny,
             FormatId::UserOverrideBindings => UnknownFields::Deny,
         }

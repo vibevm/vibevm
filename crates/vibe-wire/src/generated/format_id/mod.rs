@@ -243,6 +243,8 @@ pub enum FormatId {
     SlotRecord,
     SpecmapAuthority,
     SpotAccess,
+    SpotMeta,
+    SpotRedirect,
     StandaloneSkillReceipt,
     UserOverrideBindings,
 }
