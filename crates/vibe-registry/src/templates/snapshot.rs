@@ -278,7 +278,8 @@ impl Snapshot {
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-075#MIRROR-TEMPLATE-SNAPSHOT")]
     pub fn prime(&self, cache: &TemplateCache) -> Result<usize, TemplateError> {
         let mut placed = 0usize;
-        if let (None, Some(envelope)) = (cache.read_version_list()?, self.version_list()?) {
+        if let (None, Some(mut envelope)) = (cache.read_version_list()?, self.version_list()?) {
+            envelope.frozen_snapshot = true;
             cache.write_version_list(&envelope)?;
             placed += 1;
         }
@@ -402,12 +403,9 @@ pub fn filtered_version_list(
             package: upstream.source_url.clone(),
             reason: format!("re-serialising the filtered version list: {error}"),
         })?;
-    Ok(CachedVersionList {
-        source_url: upstream.source_url.clone(),
-        sha256: digest_of(filtered.as_bytes()),
-        fetched_at: upstream.fetched_at.clone(),
-        document: filtered,
-    })
+    let mut envelope = CachedVersionList::of(&upstream.source_url, filtered, 0);
+    envelope.fetched_at.clone_from(&upstream.fetched_at);
+    Ok(envelope)
 }
 
 /// The array the template's `select` points at, if it points at one. The

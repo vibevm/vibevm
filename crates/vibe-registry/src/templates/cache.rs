@@ -58,9 +58,48 @@ pub struct CachedVersionList {
     pub fetched_at: String,
     /// The fetched document, verbatim.
     pub document: String,
+    /// HTTP entity tag for the first page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    /// HTTP modification date for the first page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_modified: Option<String>,
+    /// Fetched pages in traversal order, including page one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<String>,
+    /// Whether traversal reached the final page.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub complete: bool,
+    /// Why pagination stopped early.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial_reason: Option<String>,
+    /// Next advertised page, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_url: Option<String>,
+    /// Whether this list was primed by a mirror snapshot.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub frozen_snapshot: bool,
 }
 
+fn default_true() -> bool {
+    true
+}
+fn is_true(v: &bool) -> bool {
+    *v
+}
+fn is_false(v: &bool) -> bool {
+    !*v
+}
 impl CachedVersionList {
+    /// Original page bodies, including the single document of legacy caches.
+    pub fn page_documents(&self) -> Vec<&str> {
+        if self.pages.is_empty() {
+            vec![&self.document]
+        } else {
+            self.pages.iter().map(String::as_str).collect()
+        }
+    }
+
     /// Build an envelope around freshly fetched bytes, stamped with
     /// `now` as a UNIX epoch in seconds.
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-CACHE")]
@@ -70,6 +109,13 @@ impl CachedVersionList {
             sha256: digest_of(document.as_bytes()),
             fetched_at: vibe_core::timestamp::format_unix_utc(now),
             document,
+            etag: None,
+            last_modified: None,
+            pages: Vec::new(),
+            complete: true,
+            partial_reason: None,
+            next_url: None,
+            frozen_snapshot: false,
         }
     }
 

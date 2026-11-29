@@ -63,7 +63,7 @@ use location::warn_once_about_a_left_behind_config;
 mod slot;
 pub use slot::{SlotConfig, SlotExtras, read_item_lines};
 mod template;
-pub use template::TemplateConfig;
+pub use template::{TemplateConfig, TemplateRefreshMode};
 mod versions;
 pub use versions::{VersionSelect, VersionsConfig};
 mod tls;

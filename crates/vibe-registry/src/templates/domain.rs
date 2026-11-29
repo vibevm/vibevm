@@ -64,9 +64,39 @@ pub struct VersionDomain {
     records: BTreeMap<semver::Version, VersionRecord>,
     channels: BTreeMap<String, BTreeSet<semver::Version>>,
     skipped: Vec<String>,
+    partial: bool,
+    partial_reason: Option<String>,
+    has_more: bool,
+    fetched_at: Option<String>,
+    from_cache: bool,
 }
 
 impl VersionDomain {
+    /// Whether discovery stopped before the last page.
+    pub fn is_partial(&self) -> bool {
+        self.partial
+    }
+    /// Why this result is partial.
+    pub fn partial_reason(&self) -> Option<&str> {
+        self.partial_reason.as_deref()
+    }
+    /// Whether upstream advertised another page.
+    pub fn has_more(&self) -> bool {
+        self.has_more
+    }
+    /// Time of the last fetch or revalidation.
+    pub fn fetched_at(&self) -> Option<&str> {
+        self.fetched_at.as_deref()
+    }
+    /// Whether discovery reused cached response bodies.
+    pub fn from_cache(&self) -> bool {
+        self.from_cache
+    }
+    /// Known artifact platforms of a produced version.
+    pub fn available_platforms(&self, v: &semver::Version) -> Option<&BTreeSet<String>> {
+        self.record(v)?.available_platforms.as_ref()
+    }
+
     /// Every version, ascending — what [`crate::Registry::list_versions`]
     /// answers.
     ///
@@ -145,23 +175,64 @@ impl TemplateLayer {
     /// template's `[[template.channel]]` rules.
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-CONCRETE-WINS")]
     pub fn domain(&self, template: &ActiveTemplate) -> Result<VersionDomain, TemplateError> {
-        let document = self.version_document(template)?;
-        let (records, skipped) = vibe_template::version_records(
-            &template.section,
-            document.as_ref().map(|e| e.document.as_str()),
-        )
-        .map_err(|error| TemplateError::Declaration {
-            package: template.coordinate(),
-            reason: error.to_string(),
-        })?;
+        self.domain_with(template, super::DomainQuery::default())
+    }
+    /// Discover versions with an explicit page limit or cache-only requirement.
+    pub fn domain_with(
+        &self,
+        template: &ActiveTemplate,
+        query: super::DomainQuery,
+    ) -> Result<VersionDomain, TemplateError> {
+        let (document, from_cache) = self.load_pages(template, query)?;
         let mut domain = VersionDomain {
             published: template.published.iter().cloned().collect(),
-            skipped,
-            ..VersionDomain::default()
+            from_cache,
+            ..Default::default()
         };
-        for record in records {
-            domain.produced.insert(record.version.clone());
-            domain.records.insert(record.version.clone(), record);
+        let mut bodies = vec![None];
+        if let Some(c) = &document {
+            domain.partial = !c.complete;
+            domain.partial_reason.clone_from(&c.partial_reason);
+            domain.has_more = c.next_url.is_some();
+            domain.fetched_at = Some(c.fetched_at.clone());
+            bodies = c.page_documents().into_iter().map(Some).collect();
+        }
+        for body in bodies {
+            let (records, skipped) = vibe_template::parse_version_page(&template.section, body)
+                .map_err(|e| TemplateError::Declaration {
+                    package: template.coordinate(),
+                    reason: e.to_string(),
+                })?;
+            domain.skipped.extend(skipped);
+            for record in records {
+                for name in &record.channels {
+                    domain
+                        .channels
+                        .entry(name.clone())
+                        .or_default()
+                        .insert(record.version.clone());
+                }
+                domain.produced.insert(record.version.clone());
+                domain
+                    .records
+                    .entry(record.version.clone())
+                    .or_insert(record);
+            }
+        }
+        if domain.produced.is_empty() && !domain.partial {
+            return Err(TemplateError::Declaration {
+                package: template.coordinate(),
+                reason: format!(
+                    "the version source yielded no usable version: {}",
+                    domain
+                        .skipped
+                        .iter()
+                        .take(8)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                ),
+            });
         }
         // A template revision is not a produced version: it is the
         // revision of the template itself (PROP-075 `#TEMPLATE-FLAG`),

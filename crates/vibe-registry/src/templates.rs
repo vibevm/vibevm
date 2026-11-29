@@ -43,6 +43,8 @@ mod domain;
 mod error;
 mod fetch;
 mod materialise;
+mod paginate;
+pub use paginate::DomainQuery;
 mod package_repo;
 pub mod snapshot;
 
@@ -52,7 +54,10 @@ pub use directory::DirectoryTemplate;
 pub use discovery::{declared_version, declares_template};
 pub use domain::{Origin, TemplateChannels, VersionDomain};
 pub use error::TemplateError;
-pub use fetch::{Document, Fetched, HttpTransport, TemplateTransport, choose_url, local_file};
+pub use fetch::{
+    ConditionalOutcome, ConditionalRequest, Document, Fetched, FetchedPage, HttpTransport,
+    TemplateTransport, choose_url, local_file, parse_link_next,
+};
 pub use materialise::FullRender;
 pub use package_repo::{RepoReader, RepoTemplate};
 pub use snapshot::Snapshot;
@@ -73,6 +78,8 @@ pub const CACHE_SUBDIR: &str = "cache/templates";
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Posture {
+    /// Revalidate the version list even within its TTL.
+    Online,
     /// Read the cached version list while it is inside the TTL; fetch it
     /// once it is older. A cached digest document is **always** read:
     /// a released version's checksums are immutable.
@@ -338,45 +345,7 @@ impl TemplateLayer {
         &self,
         template: &ActiveTemplate,
     ) -> Result<Option<CachedVersionList>, TemplateError> {
-        let Some(url) = template.section.version_list_url() else {
-            return Ok(None);
-        };
-        let cache = self.cache(&template.group, &template.name);
-        let cached = cache.read_version_list()?;
-        match (&cached, self.posture) {
-            // Offline reads the cache whatever its age, and refuses a
-            // miss by name and by path.
-            (Some(envelope), Posture::Offline) => return Ok(Some(envelope.clone())),
-            (None, Posture::Offline) => {
-                return Err(cache.missing(Document::VersionList.label(), cache.version_list_path()));
-            }
-            (Some(envelope), Posture::Cached) if !envelope.is_stale(self.ttl, self.now) => {
-                return Ok(Some(envelope.clone()));
-            }
-            _ => {}
-        }
-        let coordinate = template.coordinate();
-        let fetched = match self.transport.read(Document::VersionList, &coordinate, url) {
-            Ok(fetched) => fetched,
-            // A fetch that fails over a cache that merely aged is not a
-            // failure a user can act on differently than «use what we
-            // have»: the list is advisory, the digests are what bind.
-            Err(error) => match cached {
-                Some(envelope) => {
-                    tracing::warn!(
-                        target: "vibe_registry::templates",
-                        "{coordinate}: the version list could not be refreshed ({error}); \
-                         using the cached copy from {}",
-                        envelope.fetched_at
-                    );
-                    return Ok(Some(envelope));
-                }
-                None => return Err(error),
-            },
-        };
-        let envelope = CachedVersionList::of(&fetched.chosen_url, fetched.body, self.now);
-        cache.write_version_list(&envelope)?;
-        Ok(Some(envelope))
+        Ok(self.load_pages(template, DomainQuery::default())?.0)
     }
 
     /// One produced version's digest document, through the cache.

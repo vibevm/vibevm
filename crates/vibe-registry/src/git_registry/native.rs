@@ -280,7 +280,7 @@ fn ask(
             tracing::debug!(target: "vibe_registry::monorepo", url = %cache.url(), "the retained snapshot is inside its freshness window");
             return Ok(Endpoint::NotAsked);
         }
-        Posture::Cached | Posture::Refresh => {}
+        Posture::Cached | Posture::Online | Posture::Refresh => {}
     }
     let mut first_error = None;
     for candidate in std::iter::once(cache.url()).chain(candidates.iter().map(String::as_str)) {

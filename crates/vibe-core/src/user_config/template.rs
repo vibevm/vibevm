@@ -5,6 +5,23 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-CACHE")
 
 use serde::{Deserialize, Serialize};
 
+/// Refresh policy for interactive version discovery.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TemplateRefreshMode {
+    /// Revalidate cached lists when online.
+    #[default]
+    Online,
+    /// Use the version-list TTL.
+    Cache,
+}
+impl TemplateRefreshMode {
+    /// Whether a fresh list should still be revalidated.
+    pub fn is_online(self) -> bool {
+        self == Self::Online
+    }
+}
+
 /// `[template]` section — the one knob of the template version-list cache
 /// (PROP-075 `#TEMPLATE-CACHE`, AV-FMT-005).
 ///
@@ -33,6 +50,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateConfig {
+    /// Interactive refresh preference; absent means online.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<TemplateRefreshMode>,
     /// How long a cached version list is used before it is refetched,
     /// written as `<count><s|m|h>`. Absent means the built-in default of
     /// fifteen minutes.
@@ -41,6 +61,11 @@ pub struct TemplateConfig {
 }
 
 impl TemplateConfig {
+    /// Effective interactive refresh preference.
+    pub fn refresh_mode(&self) -> TemplateRefreshMode {
+        self.refresh.unwrap_or_default()
+    }
+
     /// The built-in default the owner chose: fifteen minutes.
     pub const DEFAULT_VERSION_LIST_TTL: std::time::Duration =
         std::time::Duration::from_secs(15 * 60);
@@ -54,5 +79,22 @@ impl TemplateConfig {
     pub fn version_list_ttl(&self) -> std::time::Duration {
         self.version_list_ttl
             .map_or(Self::DEFAULT_VERSION_LIST_TTL, |ttl| ttl.as_duration())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn interactive_refresh_policy() {
+        assert!(TemplateConfig::default().refresh_mode().is_online());
+        for (value, mode) in [
+            ("online", TemplateRefreshMode::Online),
+            ("cache", TemplateRefreshMode::Cache),
+        ] {
+            let cfg: TemplateConfig = toml::from_str(&format!("refresh='{value}'")).unwrap();
+            assert_eq!(cfg.refresh_mode(), mode);
+        }
+        assert!(toml::from_str::<TemplateConfig>("refresh='never'").is_err());
     }
 }
