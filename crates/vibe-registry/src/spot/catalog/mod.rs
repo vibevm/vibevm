@@ -24,9 +24,14 @@ use crate::spot::transport::TelegramError;
 use crate::spot::wire::SpotWireError;
 
 /// Secret-free errors for Spot history scanning and catalog resolution.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-WINDOW"
+)]
 #[derive(Debug, thiserror::Error)]
 pub enum SpotCatalogError {
-    #[error("package `{group}/{name}@{version}` not found in Spot repository `{repo_id}`")]
+    #[error(
+        "package `{group}/{name}@{version}` not found in Spot repository `{repo_id}` (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RESOLVE)"
+    )]
     PackageNotFound {
         repo_id: String,
         group: String,
@@ -34,7 +39,7 @@ pub enum SpotCatalogError {
         version: String,
     },
     #[error(
-        "lock replay mismatch for `{group}/{name}@{version}`: expected `{expected}`, got `{actual}`"
+        "lock replay mismatch for `{group}/{name}@{version}`: expected `{expected}`, got `{actual}` (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RESOLVE)"
     )]
     LockMismatch {
         group: String,
@@ -43,11 +48,17 @@ pub enum SpotCatalogError {
         expected: String,
         actual: String,
     },
-    #[error("Spot registry entry `{name}` is missing required `[spot]` configuration or key_ref")]
+    #[error(
+        "Spot registry entry `{name}` is missing required `[spot]` configuration or key_ref (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ENTRY)"
+    )]
     InvalidRegistryConfig { name: String },
-    #[error("Spot artifact not present in verified offline cache")]
+    #[error(
+        "Spot artifact not present in verified offline cache (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RESOLVE)"
+    )]
     OfflineCacheMiss,
-    #[error("Spot catalog I/O error: {0}")]
+    #[error(
+        "Spot catalog I/O error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-WINDOW)"
+    )]
     Io(String),
     #[error(transparent)]
     Account(#[from] SpotAccountError),

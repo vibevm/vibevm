@@ -6,6 +6,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-CACHE")
 use serde::{Deserialize, Serialize};
 
 /// Refresh policy for interactive version discovery.
+#[specmark::spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-CACHE")]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TemplateRefreshMode {

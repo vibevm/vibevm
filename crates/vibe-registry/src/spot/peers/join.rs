@@ -29,6 +29,21 @@ impl std::fmt::Debug for TelegramTarget {
 }
 
 /// Interactive join-consent callback for private invite links.
+///
+/// ```
+/// use vibe_registry::spot::peers::{JoinConsentPrompt, SpotPeerError};
+/// use vibe_registry::spot::transport::PeerKind;
+///
+/// struct AlwaysApprove;
+/// impl JoinConsentPrompt for AlwaysApprove {
+///     fn confirm_join(&mut self, _title: &str, _kind: PeerKind) -> Result<bool, SpotPeerError> {
+///         Ok(true)
+///     }
+/// }
+///
+/// let mut prompt = AlwaysApprove;
+/// assert!(prompt.confirm_join("demo", PeerKind::PrivateChannel).unwrap());
+/// ```
 pub trait JoinConsentPrompt {
     fn confirm_join(&mut self, title: &str, kind: PeerKind) -> Result<bool, SpotPeerError>;
 }

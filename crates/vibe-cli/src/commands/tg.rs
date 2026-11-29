@@ -27,6 +27,10 @@ use crate::output;
 /// Environment variable pointing to a stateful cross-process mock Telegram state file.
 pub const SPOT_MOCK_STATE_ENV: &str = "VIBE_SPOT_MOCK_STATE";
 
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "ambient-env: `VIBE_SPOT_MOCK_STATE` selects the Stage 1 cross-process mock Telegram state file at the `vibe tg` CLI command composition boundary (PROP-080#TG-MOCK-FIRST)"
+)]
 pub(crate) fn open_spot_transport(
     settings: &Path,
     offline: bool,

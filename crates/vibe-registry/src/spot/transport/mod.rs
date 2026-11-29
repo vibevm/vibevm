@@ -169,43 +169,90 @@ pub struct AuthChallenge {
 }
 
 /// Secret-free errors returned by `TelegramTransport` implementations.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TelegramError {
-    #[error("Telegram session is revoked or invalid")]
+    #[error(
+        "Telegram session is revoked or invalid (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     SessionRevoked,
-    #[error("invalid Telegram login code")]
+    #[error(
+        "invalid Telegram login code (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     InvalidCode,
-    #[error("Telegram 2FA password required")]
+    #[error(
+        "Telegram 2FA password required (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     Password2faRequired,
-    #[error("invalid Telegram 2FA password")]
+    #[error(
+        "invalid Telegram 2FA password (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     InvalidPassword,
-    #[error("direct 1:1 Telegram dialogs are not supported as Spot repositories")]
+    #[error(
+        "direct 1:1 Telegram dialogs are not supported as Spot repositories (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-HEAD)"
+    )]
     UnsupportedDirectDialog,
-    #[error("Telegram denied permission for `{op}`")]
+    #[error(
+        "Telegram denied permission for `{op}` (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RIGHTS)"
+    )]
     PermissionDenied { op: &'static str },
-    #[error("Telegram peer description exceeds limit ({actual} > {limit} characters)")]
+    #[error(
+        "Telegram peer description exceeds limit ({actual} > {limit} characters; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-HEAD)"
+    )]
     AboutTooLong { limit: usize, actual: usize },
-    #[error("Telegram target not found")]
+    #[error(
+        "Telegram target not found (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+    )]
     NotFound,
-    #[error("account is not a member of the requested Telegram peer")]
+    #[error(
+        "account is not a member of the requested Telegram peer (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+    )]
     NotMember,
-    #[error("Telegram invite link is expired or revoked")]
+    #[error(
+        "Telegram invite link is expired or revoked (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-CREATE)"
+    )]
     InviteExpiredOrRevoked,
-    #[error("Telegram join request is still pending approval")]
+    #[error(
+        "Telegram join request is still pending approval (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-CREATE)"
+    )]
     PendingApproval,
-    #[error("Telegram rate limit: FLOOD_WAIT {seconds}s")]
+    #[error(
+        "Telegram rate limit: FLOOD_WAIT {seconds}s (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+    )]
     FloodWait { seconds: u32 },
-    #[error("Telegram request timed out after remote write may have succeeded")]
+    #[error(
+        "Telegram request timed out after remote write may have succeeded (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RECOVERY)"
+    )]
     TimeoutAfterWrite,
-    #[error("Telegram transport disconnected")]
+    #[error(
+        "Telegram transport disconnected (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+    )]
     Disconnected,
-    #[error("Telegram network access is disabled in offline mode")]
+    #[error(
+        "Telegram network access is disabled in offline mode (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+    )]
     Offline,
-    #[error("Telegram transport error: {0}")]
+    #[error(
+        "Telegram transport error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+    )]
     Internal(String),
 }
 
 /// Narrow Telegram client primitives shared by mock and live `grammers` backends.
+///
+/// ```
+/// use vibe_registry::spot::transport::{MockTelegramServer, TelegramTransport};
+///
+/// let server = MockTelegramServer::new();
+/// server.add_user("u1", "+15550001111", "demo_user", "12345", None).unwrap();
+/// let transport: &dyn TelegramTransport = &server;
+/// let challenge = transport.start_login("+15550001111").unwrap();
+/// let (session, account) = transport.complete_login(&challenge, "12345", None).unwrap();
+/// assert_eq!(account.display_name, "demo_user");
+/// assert!(transport.check_session(&session).is_ok());
+/// ```
 pub trait TelegramTransport: Send + Sync {
     fn start_login(&self, phone: &str) -> Result<AuthChallenge, TelegramError>;
 

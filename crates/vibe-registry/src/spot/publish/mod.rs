@@ -23,14 +23,21 @@ use crate::spot::transport::{PeerId, TelegramError};
 use crate::spot::wire::SpotWireError;
 
 /// Secret-free errors for Spot repository creation and publication.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH"
+)]
 #[derive(Debug, thiserror::Error)]
 pub enum SpotPublishError {
-    #[error("remote Spot write operations are forbidden in offline mode")]
+    #[error(
+        "remote Spot write operations are forbidden in offline mode (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH)"
+    )]
     OfflineWriteForbidden,
-    #[error("direct 1:1 Telegram dialogs cannot host a Spot repository")]
+    #[error(
+        "direct 1:1 Telegram dialogs cannot host a Spot repository (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-HEAD)"
+    )]
     DirectDialogUnsupported,
     #[error(
-        "coordinate `{group}/{name}@{version}` already exists with different content hash (publish a new version instead)"
+        "coordinate `{group}/{name}@{version}` already exists with different content hash (publish a new version instead; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH)"
     )]
     CoordinateContentConflict {
         group: String,
@@ -38,21 +45,23 @@ pub enum SpotPublishError {
         version: String,
     },
     #[error(
-        "concurrent publication conflict on `{group}/{name}@{version}` with different content hash"
+        "concurrent publication conflict on `{group}/{name}@{version}` with different content hash (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH)"
     )]
     HeadDivergedConflict {
         group: String,
         name: String,
         version: String,
     },
-    #[error("package `{group}/{name}@{version}` not found in current META snapshot")]
+    #[error(
+        "package `{group}/{name}@{version}` not found in current META snapshot (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH)"
+    )]
     EntryNotFound {
         group: String,
         name: String,
         version: String,
     },
     #[error(
-        "Spot publication `{pub_id}` was sent to Telegram but NOT indexed (failed at `{failed_step}`: {reason})"
+        "Spot publication `{pub_id}` was sent to Telegram but NOT indexed (failed at `{failed_step}`: {reason}; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RECOVERY)"
     )]
     SentNotIndexed {
         pub_id: String,
@@ -62,7 +71,7 @@ pub enum SpotPublishError {
         reason: String,
     },
     #[error(
-        "Telegram peer `{}` was already created before failure at `{failed_step}` ({reason}); resume with the same operation id instead of creating another chat",
+        "Telegram peer `{}` was already created before failure at `{failed_step}` ({reason}); resume with the same operation id instead of creating another chat (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-CREATE)",
         peer_id.0
     )]
     CreateFailedAfterPeer {
@@ -72,7 +81,9 @@ pub enum SpotPublishError {
         failed_step: &'static str,
         reason: String,
     },
-    #[error("Spot publish I/O error: {0}")]
+    #[error(
+        "Spot publish I/O error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH)"
+    )]
     Io(String),
     #[error(transparent)]
     Account(#[from] SpotAccountError),

@@ -34,6 +34,14 @@ impl Default for WalkBudgets {
 }
 
 /// Policy gate evaluated BEFORE fetching each redirect hop.
+///
+/// ```
+/// use vibe_core::spot::SpotTransportKind;
+/// use vibe_registry::spot::resolve::{AllowAllRedirectPolicy, RedirectSourcePolicy};
+///
+/// let policy = AllowAllRedirectPolicy;
+/// assert!(policy.check_target(SpotTransportKind::Telegram, "tg:peer/1", 1).is_ok());
+/// ```
 pub trait RedirectSourcePolicy {
     fn check_target(
         &self,
@@ -93,6 +101,23 @@ pub enum TargetFetchOutcome {
 ///
 /// Adding a future handler (e.g. Torrent) plugs into `SpotRedirectDispatcher`
 /// without modifying META parsing or the Telegram reader core.
+///
+/// ```
+/// use vibe_registry::spot::resolve::{SpotResolveError, SpotTargetHandler, TargetFetchOutcome, TargetFetchRequest};
+///
+/// struct StubHandler;
+/// impl SpotTargetHandler for StubHandler {
+///     fn canonical_target_id(&self, locator: &str, _pub_id: Option<&str>) -> String {
+///         locator.to_owned()
+///     }
+///     fn fetch(&self, req: &TargetFetchRequest<'_>) -> Result<TargetFetchOutcome, SpotResolveError> {
+///         Err(SpotResolveError::UnsupportedTargetType { target_type: req.target_type, hop: req.hop })
+///     }
+/// }
+///
+/// let h = StubHandler;
+/// assert_eq!(h.canonical_target_id("tg:peer", None), "tg:peer");
+/// ```
 pub trait SpotTargetHandler: Send + Sync {
     fn canonical_target_id(&self, locator: &str, target_pub_id: Option<&str>) -> String;
     fn fetch(&self, req: &TargetFetchRequest<'_>) -> Result<TargetFetchOutcome, SpotResolveError>;

@@ -28,27 +28,50 @@ impl fmt::Display for CanonicalPeer {
     }
 }
 /// Redacted route failure; no untrusted locator is carried in errors.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE"
+)]
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SpotRouteError {
-    #[error("opaque Spot URL requires an explicit type (telegram or torrent)")]
+    #[error(
+        "opaque Spot URL requires an explicit type (telegram or torrent; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+    )]
     AmbiguousShortUrl,
-    #[error("unsupported Spot transport pair {registry:?}/{data:?}")]
+    #[error(
+        "unsupported Spot transport pair {registry:?}/{data:?} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+    )]
     UnsupportedPair { registry: Kind, data: Kind },
-    #[error("unsafe Spot redirect destination")]
+    #[error(
+        "unsafe Spot redirect destination (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+    )]
     UnsafeDestination,
-    #[error("Spot transport mismatch")]
+    #[error(
+        "Spot transport mismatch (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+    )]
     TransportMismatch,
-    #[error("Spot routes reach different peers")]
+    #[error(
+        "Spot routes reach different peers (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+    )]
     DifferentPeers,
-    #[error("enrolled Spot peer changed")]
+    #[error(
+        "enrolled Spot peer changed (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-HEAD)"
+    )]
     EnrolledPeerChanged,
-    #[error("Spot redirect cycle")]
+    #[error(
+        "Spot redirect cycle (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+    )]
     Cycle,
-    #[error("Spot redirect hop limit exceeded")]
+    #[error(
+        "Spot redirect hop limit exceeded (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+    )]
     HopLimit,
-    #[error("Spot route deadline expired")]
+    #[error(
+        "Spot route deadline expired (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+    )]
     Timeout,
-    #[error("Spot endpoint resolution failed")]
+    #[error(
+        "Spot endpoint resolution failed (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+    )]
     Fetch,
 }
 /// Limits shared across both endpoints of one route resolution.
@@ -66,6 +89,25 @@ impl Default for RedirectLimits {
     }
 }
 /// Injected DNS and HTTPS I/O. Probes must use only the supplied socket addresses.
+///
+/// ```
+/// use vibe_core::spot::{SpotEndpointDecl, SpotRegistryConfig};
+/// use vibe_registry::spot::{
+///     CanonicalPeer, HttpsRedirectResolver, RedirectLimits, RedirectResolver, resolve_spot_route,
+/// };
+///
+/// let cfg = SpotRegistryConfig {
+///     registry: SpotEndpointDecl { r#type: None, url: Some("https://t.me/demo_spot".into()) },
+///     data: None,
+///     depth: None,
+///     account: None,
+///     repo_id: None,
+///     key_ref: None,
+/// };
+/// let resolver: &dyn RedirectResolver = &HttpsRedirectResolver;
+/// let resolved = resolve_spot_route(&cfg, None, resolver, RedirectLimits::default()).unwrap();
+/// assert_eq!(resolved.peer, CanonicalPeer::PublicUsername("demo_spot".into()));
+/// ```
 pub trait RedirectResolver {
     fn resolve_host(
         &self,

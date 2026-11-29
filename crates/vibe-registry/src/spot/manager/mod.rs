@@ -38,24 +38,35 @@ use crate::spot::transport::TelegramError;
 use crate::spot::wire::SpotWireError;
 
 /// Secret-free errors for Spot repository and package manager operations.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO")]
 #[derive(Debug, thiserror::Error)]
 pub enum SpotManagerError {
-    #[error("Spot repository `{name}` not found in registry configuration")]
+    #[error(
+        "Spot repository `{name}` not found in registry configuration (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO)"
+    )]
     RepoNotFound { name: String },
-    #[error("Spot repository `{name}` already exists in registry configuration")]
+    #[error(
+        "Spot repository `{name}` already exists in registry configuration (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO)"
+    )]
     RepoAlreadyExists { name: String },
-    #[error("remote Spot operation is forbidden in offline mode")]
+    #[error(
+        "remote Spot operation is forbidden in offline mode (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-PACKAGE)"
+    )]
     OfflineWriteForbidden,
     #[error(
-        "destructive Telegram chat deletion requires exact confirmation of peer `{expected_peer_id}`"
+        "destructive Telegram chat deletion requires exact confirmation of peer `{expected_peer_id}` (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO)"
     )]
     ConfirmationMismatch { expected_peer_id: String },
-    #[error("Spot route pair `{registry}/{data}` is not supported in 1.0.14")]
+    #[error(
+        "Spot route pair `{registry}/{data}` is not supported in 1.0.14 (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+    )]
     UnsupportedRoutePair {
         registry: &'static str,
         data: &'static str,
     },
-    #[error("registry configuration error: {0}")]
+    #[error(
+        "registry configuration error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO)"
+    )]
     RegistryConfig(String),
     #[error(transparent)]
     Account(#[from] SpotAccountError),

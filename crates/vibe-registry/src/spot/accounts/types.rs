@@ -127,6 +127,20 @@ pub struct ImportedAccess {
 }
 
 /// Interactive credential prompt abstraction (never passes secrets via CLI arguments).
+///
+/// ```
+/// use vibe_registry::spot::accounts::{LoginPrompt, SpotAccountError};
+///
+/// struct StubPrompt;
+/// impl LoginPrompt for StubPrompt {
+///     fn prompt_phone(&mut self) -> Result<Option<String>, SpotAccountError> { Ok(None) }
+///     fn prompt_code(&mut self) -> Result<Option<String>, SpotAccountError> { Ok(None) }
+///     fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError> { Ok(None) }
+/// }
+///
+/// let mut p = StubPrompt;
+/// assert_eq!(p.prompt_phone().unwrap(), None);
+/// ```
 pub trait LoginPrompt {
     fn prompt_phone(&mut self) -> Result<Option<String>, SpotAccountError>;
     fn prompt_code(&mut self) -> Result<Option<String>, SpotAccountError>;
@@ -134,46 +148,73 @@ pub trait LoginPrompt {
 }
 
 /// Secret-free errors for Spot account and local state management.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT")]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SpotAccountError {
-    #[error("{hint}")]
+    #[error("{hint} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)")]
     LoginRequired { hint: String },
-    #[error("Telegram login cancelled by user")]
+    #[error(
+        "Telegram login cancelled by user (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     Cancelled,
-    #[error("Telegram account `{alias}` not found")]
+    #[error(
+        "Telegram account `{alias}` not found (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     AccountNotFound { alias: String },
-    #[error("Telegram account alias `{alias}` already exists")]
+    #[error(
+        "Telegram account alias `{alias}` already exists (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     AliasAlreadyExists { alias: String },
-    #[error("invalid account alias (use 1..=48 ASCII alphanumeric, `-`, or `_`)")]
+    #[error(
+        "invalid account alias (use 1..=48 ASCII alphanumeric, `-`, or `_`; spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     InvalidAlias,
-    #[error("cannot rename an account to reserved alias `default`; use `vibe tg default <name>`")]
+    #[error(
+        "cannot rename an account to reserved alias `default`; use `vibe tg default <name>` (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-DEFAULT)"
+    )]
     ReservedDefaultAlias,
-    #[error("invalid identifier in `{field}`")]
+    #[error(
+        "invalid identifier in `{field}` (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     InvalidIdentifier { field: &'static str },
     #[error(
-        "removing default account with multiple remaining accounts requires selecting a new default"
+        "removing default account with multiple remaining accounts requires selecting a new default (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-DEFAULT)"
     )]
     DefaultSelectionRequired { candidates: Vec<String> },
-    #[error("local session file is missing or unreadable for account `{account}`")]
+    #[error(
+        "local session file is missing or unreadable for account `{account}` (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     SessionMissing { account: String },
-    #[error("stored Spot key `{key_ref}` not found")]
+    #[error(
+        "stored Spot key `{key_ref}` not found (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ACCESS)"
+    )]
     KeyNotFound { key_ref: String },
-    #[error("invalid Spot access file: {0}")]
+    #[error(
+        "invalid Spot access file: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ACCESS)"
+    )]
     InvalidAccessFile(String),
-    #[error("Spot history cache limit exceeded ({projected_bytes} > {limit_bytes} bytes)")]
+    #[error(
+        "Spot history cache limit exceeded ({projected_bytes} > {limit_bytes} bytes; spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-CACHE)"
+    )]
     CacheLimitExceeded {
         projected_bytes: u64,
         limit_bytes: u64,
     },
     #[error(
-        "cannot revoke Telegram session on server while offline; use `vibe tg remove` to forget locally"
+        "cannot revoke Telegram session on server while offline; use `vibe tg remove` to forget locally (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
     )]
     CannotRevokeOffline,
-    #[error("timed out waiting for Spot private state lock")]
+    #[error(
+        "timed out waiting for Spot private state lock (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     LockTimeout,
-    #[error("corrupt Spot local state: {0}")]
+    #[error(
+        "corrupt Spot local state: {0} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     CorruptState(String),
-    #[error("Spot storage error: {0}")]
+    #[error(
+        "Spot storage error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
     Storage(String),
     #[error(transparent)]
     Transport(#[from] TelegramError),

@@ -57,6 +57,10 @@ struct AppToml {
 impl GrammersApiConfig {
     /// Load `api_id` and `api_hash` strictly from `VIBE_TG_API_ID` / `VIBE_TG_API_HASH`
     /// environment variables or `$VIBE_SETTINGS/tg/private/app.toml`.
+    #[specmark::spec(
+        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+        reason = "ambient-env: `VIBE_TG_API_ID` and `VIBE_TG_API_HASH` are the explicit operator-supplied live Telegram API credentials permitted alongside `$VIBE_SETTINGS/tg/private/app.toml` (PROP-080#TG-ACCOUNT)"
+    )]
     pub fn load(settings_dir: &Path) -> Result<Self, TelegramError> {
         if let (Ok(id_raw), Ok(hash)) = (
             std::env::var("VIBE_TG_API_ID"),

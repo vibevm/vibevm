@@ -1,6 +1,7 @@
 use super::{TemplateSection, VersionSource};
 
 /// How discovery obtains a complete version list.
+#[specmark::spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-DISCOVERY")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaginationMode {
     /// Records are embedded in the manifest.
