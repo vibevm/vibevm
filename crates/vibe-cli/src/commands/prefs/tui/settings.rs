@@ -26,6 +26,9 @@ pub const GROUP_APPEARANCE: &str = "vibe.prefs.appearance";
 /// The "Tree" group — `vibe tree` behaviour keys (mode / sort / shape / order).
 pub const GROUP_TREE: &str = "vibe.prefs.tree";
 
+/// The "Spot" group — Telegram accounts, Spot repositories, and Spot package buffer (`PROP-080`).
+pub const GROUP_SPOT: &str = "vibe.prefs.spot";
+
 // ── the vibe.tree.* key paths (mirrors tree/tui/settings consts) ─────────────
 
 /// The palette key (mirrors `tree::tui::settings::KEY_PALETTE`).
@@ -127,6 +130,37 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_weight(40)
         .with_keys(&[KEY_STATIC_FIRST])
         .with_body(default_body),
+        // ── Spot group (PROP-080) ───────────────────────────────────────────
+        PageDecl::new(
+            GROUP_SPOT,
+            "Spot",
+            "Telegram user accounts, Spot repositories, and package buffer CRUD.",
+        )
+        .with_weight(30),
+        PageDecl::new(
+            "vibe.prefs.spot.accounts",
+            "Telegram accounts",
+            "Manage local Telegram user sessions, portable default, and cache clearing.",
+        )
+        .with_parent(GROUP_SPOT)
+        .with_weight(10)
+        .with_body(default_body),
+        PageDecl::new(
+            "vibe.prefs.spot.repositories",
+            "Spot repositories",
+            "Create, import, edit routes/depth, and remove Spot repositories.",
+        )
+        .with_parent(GROUP_SPOT)
+        .with_weight(20)
+        .with_body(default_body),
+        PageDecl::new(
+            "vibe.prefs.spot.packages",
+            "Spot packages",
+            "Browse discovered window buffer, inspect redirects, and run package CRUD.",
+        )
+        .with_parent(GROUP_SPOT)
+        .with_weight(30)
+        .with_body(default_body),
     ]
 }
 
@@ -136,16 +170,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_registry_has_two_groups_and_six_leaf_pages() {
+    fn builtin_registry_has_three_groups_and_nine_leaf_pages() {
         let r = builtin_registry();
-        // 2 group declarations + 6 leaf pages = 8 declarations.
-        assert_eq!(r.pages().len(), 8);
+        // 3 group declarations (Appearance, Tree, Spot) + 9 leaf pages = 12 declarations.
+        assert_eq!(r.pages().len(), 12);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 6, "six leaf pages under the two groups");
+        assert_eq!(leaves, 9, "nine leaf pages under the three groups");
     }
 
     #[test]
-    fn builtin_tree_resolves_two_groups_with_their_children() {
+    fn builtin_tree_resolves_three_groups_with_their_children() {
         let r = builtin_registry();
         let roots = r.tree(true);
         // No unresolved parents → no synthetic "Other".
@@ -154,12 +188,15 @@ mod tests {
             "built-in pages resolve cleanly, no Other group"
         );
         let group_ids: Vec<&str> = roots.iter().map(|n| n.id.as_str()).collect();
-        assert_eq!(group_ids, [GROUP_APPEARANCE, GROUP_TREE]);
-        // Appearance has palette + tier; Tree has mode + sort + shape + static-first.
+        assert_eq!(group_ids, [GROUP_APPEARANCE, GROUP_TREE, GROUP_SPOT]);
+        // Appearance has palette + tier; Tree has mode + sort + shape + static-first;
+        // Spot has accounts + repositories + packages.
         let appearance = roots.iter().find(|n| n.id == GROUP_APPEARANCE).unwrap();
         assert_eq!(appearance.children.len(), 2);
         let tree = roots.iter().find(|n| n.id == GROUP_TREE).unwrap();
         assert_eq!(tree.children.len(), 4);
+        let spot = roots.iter().find(|n| n.id == GROUP_SPOT).unwrap();
+        assert_eq!(spot.children.len(), 3);
     }
 
     #[test]

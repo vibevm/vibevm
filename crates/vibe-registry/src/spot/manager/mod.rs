@@ -1,0 +1,63 @@
+//! Shared Spot repository manager and package-buffer CRUD library operations
+//! (`PROP-080#UI-REPO`, `#UI-BUFFER`, `#UI-PACKAGE`).
+//!
+//! Both CLI and TUI call these library operations directly — never each other —
+//! guaranteeing identical `registry.toml` handling, secret hygiene, and remote outcomes.
+
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO");
+
+mod repo_ops;
+mod repo_view;
+
+pub use repo_ops::{
+    DestructiveChatConfirmation, SpotRepoLocalPatch, SpotRepoSummary, SpotRoutePairStatus,
+    add_existing_spot_by_link_and_key, create_and_enroll_spot_repo, delete_remote_spot_chat,
+    disable_spot_on_shared_chat, forget_spot_repo_local, import_spot_repo, list_spot_repos,
+    save_new_spot_entry, supported_route_pairs, update_remote_peer_metadata,
+    update_spot_local_entry,
+};
+pub use repo_view::{SpotRepoFormAction, SpotRepoManagerState, SpotRepoUiNotice};
+
+use crate::spot::accounts::SpotAccountError;
+use crate::spot::catalog::SpotCatalogError;
+use crate::spot::peers::SpotPeerError;
+use crate::spot::publish::SpotPublishError;
+use crate::spot::route::SpotRouteError;
+use crate::spot::transport::TelegramError;
+use crate::spot::wire::SpotWireError;
+
+/// Secret-free errors for Spot repository and package manager operations.
+#[derive(Debug, thiserror::Error)]
+pub enum SpotManagerError {
+    #[error("Spot repository `{name}` not found in registry configuration")]
+    RepoNotFound { name: String },
+    #[error("Spot repository `{name}` already exists in registry configuration")]
+    RepoAlreadyExists { name: String },
+    #[error("remote Spot operation is forbidden in offline mode")]
+    OfflineWriteForbidden,
+    #[error(
+        "destructive Telegram chat deletion requires exact confirmation of peer `{expected_peer_id}`"
+    )]
+    ConfirmationMismatch { expected_peer_id: String },
+    #[error("Spot route pair `{registry}/{data}` is not supported in 1.0.14")]
+    UnsupportedRoutePair {
+        registry: &'static str,
+        data: &'static str,
+    },
+    #[error("registry configuration error: {0}")]
+    RegistryConfig(String),
+    #[error(transparent)]
+    Account(#[from] SpotAccountError),
+    #[error(transparent)]
+    Peer(#[from] SpotPeerError),
+    #[error(transparent)]
+    Publish(#[from] SpotPublishError),
+    #[error(transparent)]
+    Catalog(#[from] SpotCatalogError),
+    #[error(transparent)]
+    Route(#[from] SpotRouteError),
+    #[error(transparent)]
+    Wire(#[from] SpotWireError),
+    #[error(transparent)]
+    Transport(#[from] TelegramError),
+}
