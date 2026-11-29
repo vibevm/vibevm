@@ -1,0 +1,64 @@
+//! Spot history-window scanning (`depth` + resumable cursor) and verified
+//! catalog/install/lock-replay backend (`PROP-078#SPOT-WINDOW`, `#SPOT-RESOLVE`,
+//! `PROP-079#WIRE-PACKAGE`).
+
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-WINDOW");
+
+mod backend;
+mod window;
+
+pub use backend::{
+    SpotCatalogClient, SpotFetchedPackage, SpotLockRecord, SpotMaterializedPackage,
+    materialize_verified_package,
+};
+pub use window::{
+    DEFAULT_HISTORY_DEPTH, HistoryCursor, HistoryDepth, HistoryScanStatus, HistoryWindowSnapshot,
+    scan_history_window,
+};
+
+use crate::spot::accounts::SpotAccountError;
+use crate::spot::peers::SpotPeerError;
+use crate::spot::resolve::SpotResolveError;
+use crate::spot::route::SpotRouteError;
+use crate::spot::transport::TelegramError;
+use crate::spot::wire::SpotWireError;
+
+/// Secret-free errors for Spot history scanning and catalog resolution.
+#[derive(Debug, thiserror::Error)]
+pub enum SpotCatalogError {
+    #[error("package `{group}/{name}@{version}` not found in Spot repository `{repo_id}`")]
+    PackageNotFound {
+        repo_id: String,
+        group: String,
+        name: String,
+        version: String,
+    },
+    #[error(
+        "lock replay mismatch for `{group}/{name}@{version}`: expected `{expected}`, got `{actual}`"
+    )]
+    LockMismatch {
+        group: String,
+        name: String,
+        version: String,
+        expected: String,
+        actual: String,
+    },
+    #[error("Spot registry entry `{name}` is missing required `[spot]` configuration or key_ref")]
+    InvalidRegistryConfig { name: String },
+    #[error("Spot artifact not present in verified offline cache")]
+    OfflineCacheMiss,
+    #[error("Spot catalog I/O error: {0}")]
+    Io(String),
+    #[error(transparent)]
+    Account(#[from] SpotAccountError),
+    #[error(transparent)]
+    Peer(#[from] SpotPeerError),
+    #[error(transparent)]
+    Resolve(#[from] SpotResolveError),
+    #[error(transparent)]
+    Route(#[from] SpotRouteError),
+    #[error(transparent)]
+    Wire(#[from] SpotWireError),
+    #[error(transparent)]
+    Transport(#[from] TelegramError),
+}
