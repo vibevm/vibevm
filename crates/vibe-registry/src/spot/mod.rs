@@ -2,6 +2,7 @@
 //! Telegram transport, and multi-account session/state management.
 pub mod accounts;
 pub mod peers;
+pub mod resolve;
 mod route;
 pub mod transport;
 pub mod wire;
