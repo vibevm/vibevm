@@ -178,7 +178,18 @@ fn run() -> ExitCode {
         return ExitCode::FAILURE;
     }
     // PROP-075 `#TEMPLATE-CACHE`, after the Locator it fetches through.
-    composition::templates::install_for(cli.offline, cli.refresh);
+    if let Command::App(app) = &cli.command
+        && let cli::AppCommand::Versions(args) = &app.command
+    {
+        composition::templates::install_for_versions(
+            cli.offline,
+            cli.refresh,
+            args.no_refresh,
+            args.installed,
+        );
+    } else {
+        composition::templates::install_for(cli.offline, cli.refresh);
+    }
 
     // Seed `~/.vibe/registry.toml` with the default pair on registry-needing
     // commands; never overwrites, soft-warns, skipped by VIBE_NO_DEFAULT_REGISTRY.

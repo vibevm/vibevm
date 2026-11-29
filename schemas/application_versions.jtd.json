@@ -78,7 +78,8 @@
           "state",
           "channels",
           "key",
-          "drop"
+          "drop",
+          "platform_available"
         ]
       },
       "properties": {
@@ -116,6 +117,13 @@
           "metadata": {
             "x-empty": "omit",
             "description": "The paths in an [artifacts] packages drop that already hold every input this version's installer option for the running platform downloads, one per input, in the option's declaration order (PROP-066 #drops). Absent when a drop holds none of them, when no drop is configured, and when the file names cannot be known from the skeleton render alone; the digest-keyed <drop>/<sha256>/<file> rung is not searched, because a listing has no digest document."
+          }
+        },
+        "platform_available": {
+          "type": "boolean",
+          "metadata": {
+            "description": "Whether an artifact exists for the current operating system and architecture.",
+            "x-default": null
           }
         }
       }
@@ -176,7 +184,10 @@
           "versions",
           "channels",
           "template",
-          "notices"
+          "notices",
+          "partial",
+          "partial_reason",
+          "has_more"
         ]
       },
       "properties": {
@@ -239,6 +250,27 @@
           "metadata": {
             "x-empty": "omit",
             "description": "What the listing reported and did not fail on: a source record it skipped, a domain it could not read."
+          }
+        },
+        "partial": {
+          "type": "boolean",
+          "metadata": {
+            "description": "Whether discovery stopped before the final page.",
+            "x-default": false
+          }
+        },
+        "partial_reason": {
+          "type": "string",
+          "metadata": {
+            "description": "Why the version list is incomplete.",
+            "x-default": null
+          }
+        },
+        "has_more": {
+          "type": "boolean",
+          "metadata": {
+            "description": "Whether upstream advertised another page.",
+            "x-default": false
           }
         }
       }

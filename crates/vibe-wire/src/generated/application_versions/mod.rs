@@ -83,6 +83,18 @@ pub struct Package {
     /// skipped, a domain it could not read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices: Vec<String>,
+
+    /// Whether discovery stopped before the final page.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
+
+    /// Why the version list is incomplete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial_reason: Option<String>,
+
+    /// Whether upstream advertised another page.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_more: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +122,11 @@ pub struct Row {
     /// no digest document.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drop: Vec<String>,
+
+    /// Whether an artifact exists for the current operating system and
+    /// architecture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform_available: Option<bool>,
 }
 
 /// The version's local state in this home; `available` is a version nothing

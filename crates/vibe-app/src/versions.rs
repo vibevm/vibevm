@@ -48,6 +48,8 @@ pub use vibe_registry::templates::Origin;
 pub struct DomainVersion {
     pub version: semver::Version,
     pub origin: Origin,
+    /// Artifact availability on the current platform, when reported.
+    pub platform_available: Option<bool>,
 }
 
 /// A template's provenance, as the `--json` answer carries it
@@ -71,6 +73,12 @@ pub struct TemplateFacts {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST")]
 pub struct Domain {
+    /// True when upstream discovery stopped before its final page.
+    pub partial: bool,
+    /// Why the listing is incomplete.
+    pub partial_reason: Option<String>,
+    /// Whether the source advertised a continuation.
+    pub has_more: bool,
     /// Every version, in any order; the listing sorts them.
     pub versions: Vec<DomainVersion>,
     /// The resolved channel table: channel name to its members.
@@ -92,6 +100,7 @@ impl Domain {
                 .map(|version| DomainVersion {
                     version,
                     origin: Origin::Published,
+                    platform_available: None,
                 })
                 .collect(),
             ..Domain::default()
@@ -136,6 +145,15 @@ pub trait Domains {
         })
     }
 
+    /// Observe the domain with the requested discovery budget.
+    fn observe_domain_with(
+        &self,
+        group: &str,
+        name: &str,
+        _query: vibe_registry::templates::DomainQuery,
+    ) -> Result<DomainObservation, String> {
+        self.observe_domain(group, name)
+    }
     /// Where an `[artifacts] packages` drop already holds **every** input
     /// the installer option this platform would select for one version
     /// downloads (PROP-066 `#drops`) — the `in drop` mark, which tells a
@@ -481,6 +499,9 @@ fn one_package(
         })
         .collect();
     Ok(wire::Package {
+        partial: domain.partial,
+        partial_reason: domain.partial_reason.clone(),
+        has_more: domain.has_more,
         package: coordinate,
         slot: heading.slot.clone(),
         total: total as u32,
@@ -506,87 +527,8 @@ fn one_package(
     })
 }
 
-/// This home's installations of one package, by parsed version.
-fn installed_of<'i>(
-    index: &'i Index,
-    heading: &Heading,
-) -> BTreeMap<semver::Version, (&'i String, &'i Installation)> {
-    index
-        .installations
-        .iter()
-        .filter(|(_, record)| {
-            record.package.group == heading.group && record.package.name == heading.name
-        })
-        .filter_map(|(key, record)| {
-            semver::Version::parse(&record.package.version)
-                .ok()
-                .map(|version| (version, (key, record)))
-        })
-        .collect()
-}
-
-fn row(
-    heading: &Heading,
-    version: &semver::Version,
-    origin: Origin,
-    domain: &Domain,
-    installed: &BTreeMap<semver::Version, (&String, &Installation)>,
-    index: &Index,
-    drop: Vec<String>,
-) -> wire::Row {
-    let found = installed.get(version);
-    wire::Row {
-        version: version.to_string(),
-        origin: match origin {
-            Origin::Template => wire::Origin::Template,
-            Origin::Published => wire::Origin::Published,
-            Origin::Overrides => wire::Origin::Overrides,
-        },
-        state: match found {
-            None => wire::State::Available,
-            Some((key, record)) => state_of(index, heading, key, record),
-        },
-        channels: domain
-            .channels
-            .iter()
-            .filter(|(_, members)| members.contains(version))
-            .map(|(name, _)| name.clone())
-            .collect(),
-        key: found.map(|(key, _)| (*key).clone()),
-        drop,
-    }
-}
-
-/// One installed version's local state (PROP-075
-/// `#VERSIONS-LIST-OUTPUT`). The slot's default outranks every other
-/// mark, because it is the one a bare command reaches.
-fn state_of(index: &Index, heading: &Heading, key: &str, record: &Installation) -> wire::State {
-    let default = heading
-        .slot
-        .as_deref()
-        .and_then(|slot| index.slots.get(slot))
-        .and_then(|state| state.default.as_deref());
-    if default == Some(key) {
-        return wire::State::InstalledDefault;
-    }
-    if record.lifecycle.hidden {
-        return wire::State::InstalledHidden;
-    }
-    if record.lifecycle.held {
-        return wire::State::InstalledHeld;
-    }
-    wire::State::Installed
-}
-
-fn template_wire(facts: &TemplateFacts) -> wire::Template {
-    wire::Template {
-        coordinate: facts.coordinate.clone(),
-        revision: facts.revision.clone(),
-        version_list_url: facts.version_list_url.clone(),
-        fetched_at: facts.fetched_at.clone(),
-        snapshot_synced: facts.snapshot_synced.clone(),
-    }
-}
+mod rows;
+use rows::{installed_of, row, template_wire};
 
 #[cfg(test)]
 #[path = "versions/tests.rs"]

@@ -52,10 +52,10 @@ pub(super) fn run(
         super::short_name::Inputs {
             registry: args.registry.as_deref(),
             embedded: embedded_root,
-            offline,
+            offline: offline || args.no_refresh || args.installed,
             operation,
         },
-        args.installed,
+        args.installed || args.no_refresh,
     )?;
     let index = vibe_app::Index::load(home)?;
     // Every configured `[artifacts] packages` drop, highest layer first;
@@ -80,7 +80,7 @@ pub(super) fn run(
         // `--installed` answers from this home and the template cache
         // alone, which is what makes it free of a registry and of the
         // network (PROP-075 `#VERSIONS-LIST-OUTPUT`).
-        cache_only: args.installed,
+        cache_only: args.installed || args.no_refresh,
         drops,
         found: RefCell::default(),
     };
@@ -186,6 +186,15 @@ impl Domains for RegistryDomains {
     }
 
     fn observe_domain(&self, group: &str, name: &str) -> Result<DomainObservation, String> {
+        self.observe_domain_with(group, name, Default::default())
+    }
+    fn observe_domain_with(
+        &self,
+        group: &str,
+        name: &str,
+        mut query: vibe_registry::templates::DomainQuery,
+    ) -> Result<DomainObservation, String> {
+        query.force_cache_only |= self.cache_only || self.offline;
         let parsed = Group::parse(group).map_err(|error| error.to_string())?;
         let Some(layer) = vibe_registry::templates::active() else {
             // No layer means no template cache and no template
@@ -193,9 +202,9 @@ impl Domains for RegistryDomains {
             // versions alone.
             return self.published(&parsed, name);
         };
-        if self.cache_only {
+        if self.cache_only || (self.offline && self.registry.is_none()) {
             return Ok(DomainObservation {
-                domain: cached_domain(&layer, &parsed, name),
+                domain: cached_domain(&layer, &parsed, name, query)?,
                 presence: PackagePresence::Indeterminate,
             });
         }
@@ -206,7 +215,7 @@ impl Domains for RegistryDomains {
         let found_roots = self.roots()?;
         let mut hit = None;
         for (at, root) in found_roots.roots().iter().enumerate() {
-            match layer.for_directory(root, &parsed, name) {
+            match layer.for_directory_with_query(root, &parsed, name, query) {
                 Ok(Some(found)) => {
                     hit = Some((at, found));
                     break;
@@ -240,7 +249,7 @@ impl Domains for RegistryDomains {
         // origins and no provenance (`BACKLOG.md#b-269`). The drop probe
         // has no directory template to render here, so such rows carry no
         // `in drop` mark.
-        if let Some(found) = self.repo_template(&parsed, name)? {
+        if let Some(found) = self.repo_template(&parsed, name, query)? {
             let domain = repo_domain(&layer, &found);
             self.keep(
                 group,
@@ -307,16 +316,18 @@ impl RegistryDomains {
         &self,
         group: &Group,
         name: &str,
+        query: vibe_registry::templates::DomainQuery,
     ) -> Result<Option<vibe_registry::templates::RepoTemplate>, String> {
         if self.registry.is_some() {
             return Ok(None);
         }
-        vibe_app::template_from_global_with_operation(
+        vibe_app::template_from_global_with_query(
             self.settings.path(),
             group,
             name,
             self.offline,
             &self.operation,
+            query,
         )
         .map_err(|error| error.to_string())
     }
@@ -361,67 +372,55 @@ fn directory_domain(
     found: &DirectoryTemplate,
     registry_root: Option<&std::path::Path>,
 ) -> Domain {
-    let versions = found
-        .domain
-        .all()
-        .into_iter()
-        .map(|version| DomainVersion {
-            origin: found.domain.origin(&version).unwrap_or(Origin::Published),
-            version,
-        })
-        .collect();
-    Domain {
-        versions,
-        channels: found.domain.channels().clone(),
-        template: Some(template_facts(layer, &found.template, registry_root)),
-        notices: found.domain.skipped().to_vec(),
-    }
+    as_domain(layer, &found.template, &found.domain, registry_root)
 }
-
-/// The domain of a template an indexed per-package registry carries.
-///
-/// The same drawing as [`directory_domain`], and deliberately so: the two
-/// registry shapes differ in how the template is **found**, never in what
-/// a listing says about it. There is no registry root, so no mirror
-/// snapshot is read — a per-package registry carries none.
 fn repo_domain(layer: &TemplateLayer, found: &vibe_registry::templates::RepoTemplate) -> Domain {
-    let versions = found
-        .domain
-        .all()
-        .into_iter()
-        .map(|version| DomainVersion {
-            origin: found.domain.origin(&version).unwrap_or(Origin::Published),
-            version,
-        })
-        .collect();
+    as_domain(layer, &found.template, &found.domain, None)
+}
+fn as_domain(
+    layer: &TemplateLayer,
+    t: &ActiveTemplate,
+    d: &vibe_registry::templates::VersionDomain,
+    root: Option<&Path>,
+) -> Domain {
+    let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
     Domain {
-        versions,
-        channels: found.domain.channels().clone(),
-        template: Some(template_facts(layer, &found.template, None)),
-        notices: found.domain.skipped().to_vec(),
+        versions: d
+            .all()
+            .into_iter()
+            .map(|version| DomainVersion {
+                origin: d.origin(&version).unwrap_or(Origin::Published),
+                platform_available: d
+                    .available_platforms(&version)
+                    .map(|s| s.contains(&platform)),
+                version,
+            })
+            .collect(),
+        channels: d.channels().clone(),
+        template: Some(template_facts(layer, t, root)),
+        notices: d.skipped().to_vec(),
+        partial: d.is_partial(),
+        partial_reason: d.partial_reason().map(str::to_owned),
+        has_more: d.has_more(),
     }
 }
-
-/// The domain read from the template cache alone — no registry root, no
-/// index read, no request (PROP-075 `#ACTIVATION-HOOK`'s budget, which
-/// `--installed` holds itself to as well).
-fn cached_domain(layer: &TemplateLayer, group: &Group, name: &str) -> Domain {
-    let Ok(Some(template)) = layer.cached_template(group, name) else {
-        return Domain::default();
-    };
-    let channels = layer.cached_channels(group, name).unwrap_or_default();
-    Domain {
-        versions: Vec::new(),
-        channels,
-        // Read from the cache alone, so there is no registry to read a
-        // snapshot's sync time out of; the field stays absent rather
-        // than guessing from the primed bytes, which carry upstream's
-        // own `fetched_at` and not the mirror's.
-        template: Some(template_facts(layer, &template, None)),
-        notices: Vec::new(),
-    }
+fn cached_domain(
+    layer: &TemplateLayer,
+    group: &Group,
+    name: &str,
+    query: vibe_registry::templates::DomainQuery,
+) -> Result<Domain, String> {
+    let t = layer
+        .cached_template(group, name)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| {
+            format!(
+                "no cached template declaration for {group}/{name}; run app versions online first"
+            )
+        })?;
+    let d = layer.domain_with(&t, query).map_err(|e| e.to_string())?;
+    Ok(as_domain(layer, &t, &d, None))
 }
-
 fn template_facts(
     layer: &TemplateLayer,
     template: &ActiveTemplate,
@@ -430,7 +429,7 @@ fn template_facts(
     TemplateFacts {
         coordinate: template.coordinate(),
         revision: template.revision.to_string(),
-        version_list_url: template.section.version_list_url().map(str::to_owned),
+        version_list_url: template.section.resolved_version_list_url(),
         fetched_at: layer
             .cache(&template.group, &template.name)
             .read_version_list()
@@ -449,152 +448,5 @@ fn template_facts(
     }
 }
 
-/// The human listing: one block per package, the rows newest first, and
-/// the slot's trailer.
-fn print(
-    listing: &wire::ApplicationVersions,
-    ctx: &output::Context,
-    in_drop: bool,
-    drops: &[PathBuf],
-    policy: vibe_core::version_select::VersionSelect,
-) {
-    if ctx.is_quiet() {
-        let total: u64 = listing
-            .packages
-            .iter()
-            .map(|pkg| u64::from(pkg.total))
-            .sum();
-        let unit = if total == 1 { "version" } else { "versions" };
-        println!(
-            "{}: {total} {unit} · default {} · versions select {}",
-            listing.target,
-            listing.default.as_deref().unwrap_or("none"),
-            policy.as_str(),
-        );
-        return;
-    }
-    use output::language::{Cell, List, Meta, Role, Row, paint, rule};
-    let mut blocks = Vec::new();
-    for package in &listing.packages {
-        let suffix = if in_drop { " in the drop" } else { "" };
-        let count = if package.total == 0 {
-            "0".to_owned()
-        } else {
-            format!("{} · newest first", package.total)
-        };
-        let mut block = rule(
-            &format!("versions of {}{suffix}", package.package),
-            Some(&count),
-        );
-        let rows = package
-            .versions
-            .iter()
-            .map(|row| {
-                let origin = match row.origin {
-                    wire::Origin::Template => "template",
-                    wire::Origin::Published => "published",
-                    wire::Origin::Overrides => "overrides",
-                };
-                let states = state_label(&row.state)
-                    .into_iter()
-                    .chain((!row.drop.is_empty()).then_some("in drop"))
-                    .map(|s| Meta::State(s.to_owned()))
-                    .collect();
-                Row::new(vec![
-                    Cell::text(&row.version),
-                    Cell::text(origin),
-                    Cell::text(row.channels.join(", ")),
-                ])
-                .meta(states)
-            })
-            .collect::<Vec<_>>();
-        if !rows.is_empty() {
-            block.push_str("\n\n");
-            block.push_str(&List::new(rows).render());
-        }
-        if in_drop && package.total == 0 {
-            let locations = drops
-                .iter()
-                .map(|p| p.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            block.push_str(&format!(
-                "\n\n  (the drop {locations} holds no payload of this package for {}/{})",
-                std::env::consts::OS,
-                std::env::consts::ARCH
-            ));
-        }
-        if package.more > 0 {
-            block.push_str(&format!(
-                "\n  {}",
-                paint(
-                    Role::Dim,
-                    &format!("({} more; --all shows every one)", package.more)
-                )
-            ));
-        }
-        for notice in &package.notices {
-            ctx.diagnostic(notice);
-        }
-        blocks.push(block);
-    }
-    blocks.push(paint(Role::Dim, &trailer(listing, policy)));
-    ctx.block(&blocks.join("\n\n"));
-}
-
-fn state_label(state: &wire::State) -> Option<&'static str> {
-    match state {
-        wire::State::Available => None,
-        wire::State::Installed => Some("installed"),
-        wire::State::InstalledDefault => Some("installed (default)"),
-        wire::State::InstalledHidden => Some("installed (hidden)"),
-        wire::State::InstalledHeld => Some("installed (held)"),
-    }
-}
-
-/// The trailer: the slot, the default, the mirror's sync time — and the
-/// version-selection policy, which is the fact that turns this listing
-/// from "what exists" into "what an install here would pick".
-///
-/// Under `drop-only` the rows are **not** filtered. A listing's job is to
-/// show the domain, and `--in-drop` is the flag that narrows it; hiding
-/// the unselectable rows would also hide the version an operator has to
-/// carry into the drop, which is the one thing the policy's own refusal
-/// goes out of its way to name. The trailer says which rows are
-/// selectable instead.
-fn trailer(
-    listing: &wire::ApplicationVersions,
-    policy: vibe_core::version_select::VersionSelect,
-) -> String {
-    let mut parts = Vec::new();
-    match &listing.slot {
-        Some(slot) => parts.push(format!("slot {slot}")),
-        None => parts.push(format!("package {}", listing.target)),
-    }
-    parts.push(format!(
-        "default {}",
-        listing.default.as_deref().unwrap_or("none")
-    ));
-    if listing.off {
-        parts.push(
-            "the slot is off: its commands fall through to the system program, and \
-             `vibe app use <slot> --default` turns it on"
-                .to_owned(),
-        );
-    }
-    if let Some(synced) = &listing.snapshot_synced {
-        parts.push(format!("mirror snapshot synced {synced}"));
-    }
-    parts.push(match policy {
-        vibe_core::version_select::VersionSelect::Newest => "versions select newest".to_owned(),
-        vibe_core::version_select::VersionSelect::PreferDrop => {
-            "versions select prefer-drop: a requirement picks the newest `in drop` row it \
-             matches, else the newest"
-                .to_owned()
-        }
-        vibe_core::version_select::VersionSelect::DropOnly => {
-            "versions select drop-only: only an `in drop` or installed row is selectable".to_owned()
-        }
-    });
-    parts.join(" · ")
-}
+mod render;
+use render::print;

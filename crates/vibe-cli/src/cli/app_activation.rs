@@ -94,6 +94,9 @@ pub struct AppExecArgs {
 /// Flags of `vibe app versions` (PROP-075 `#VERSIONS-LIST-OUTPUT`).
 #[derive(Debug, clap::Args)]
 pub struct AppVersionsArgs {
+    /// Read saved version metadata without contacting the registry.
+    #[arg(long)]
+    pub no_refresh: bool,
     /// The package as `<group>/<name>`, or an application slot id. A slot
     /// with providers from several packages lists each under its own
     /// heading.

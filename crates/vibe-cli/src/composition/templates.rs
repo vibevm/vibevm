@@ -44,6 +44,28 @@ pub fn install(config: &UserConfig, offline: bool, refresh: bool) {
     let _ = vibe_registry::templates::install(Arc::new(layer));
 }
 
+/// Select the listing posture before installing the invocation-wide template layer.
+pub fn install_for_versions(cli_offline: bool, refresh: bool, no_refresh: bool, installed: bool) {
+    let config = UserConfig::load().unwrap_or_default();
+    let Some(settings) = vibe_core::settings::settings_dir() else {
+        return;
+    };
+    let posture = if super::vvm_offline(cli_offline) || no_refresh || installed {
+        Posture::Offline
+    } else if refresh {
+        Posture::Refresh
+    } else if config.template.refresh_mode().is_online() {
+        Posture::Online
+    } else {
+        Posture::Cached
+    };
+    let _ = vibe_registry::templates::install(Arc::new(TemplateLayer::http(
+        &settings,
+        config.template.version_list_ttl(),
+        posture,
+    )));
+}
+
 /// The posture the two flags name, with `offline` outranking `refresh`.
 ///
 /// ```

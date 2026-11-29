@@ -269,6 +269,25 @@ pub fn template_from_global_with_operation(
     offline: bool,
     operation: &vibe_package_source::SourceOperation,
 ) -> Result<Option<vibe_registry::templates::RepoTemplate>, ResolveError> {
+    template_from_global_with_query(
+        settings_root,
+        group,
+        name,
+        offline,
+        operation,
+        Default::default(),
+    )
+}
+
+/// Discover a template with an explicit version-list query.
+pub fn template_from_global_with_query(
+    settings_root: &Path,
+    group: &vibe_core::Group,
+    name: &str,
+    offline: bool,
+    operation: &vibe_package_source::SourceOperation,
+    query: vibe_registry::templates::DomainQuery,
+) -> Result<Option<vibe_registry::templates::RepoTemplate>, ResolveError> {
     let spelling = format!("{group}/{name}");
     let resolver = global_resolver(settings_root, &spelling, offline, operation)?;
     let failed = |reason: String| ResolveError::Registry {
@@ -277,7 +296,7 @@ pub fn template_from_global_with_operation(
     };
     let from_multi = |multi: &vibe_registry::MultiRegistryResolver| {
         multi
-            .active_template(group, name)
+            .active_template_with_query(group, name, query)
             .map_err(|error| failed(error.to_string()))
     };
     match &resolver {

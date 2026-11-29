@@ -43,10 +43,21 @@ impl TemplateLayer {
         group: &Group,
         name: &str,
     ) -> Result<Option<DirectoryTemplate>, TemplateError> {
+        self.for_directory_with_query(registry_root, group, name, Default::default())
+    }
+
+    /// Discover a template with an explicit version-list query.
+    pub fn for_directory_with_query(
+        &self,
+        registry_root: &Path,
+        group: &Group,
+        name: &str,
+        query: crate::templates::DomainQuery,
+    ) -> Result<Option<DirectoryTemplate>, TemplateError> {
         let Some(template) = self.discover_in_directory(registry_root, group, name)? else {
             return Ok(None);
         };
-        let domain = self.domain(&template)?;
+        let domain = self.domain_with(&template, query)?;
         Ok(Some(DirectoryTemplate { template, domain }))
     }
 

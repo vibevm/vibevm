@@ -360,11 +360,21 @@ impl MultiRegistryResolver {
         group: &vibe_core::Group,
         name: &str,
     ) -> Result<Option<crate::templates::RepoTemplate>, RegistryError> {
+        self.active_template_with_query(group, name, Default::default())
+    }
+
+    /// Discover a template with an explicit version-list query.
+    pub fn active_template_with_query(
+        &self,
+        group: &vibe_core::Group,
+        name: &str,
+        query: crate::templates::DomainQuery,
+    ) -> Result<Option<crate::templates::RepoTemplate>, RegistryError> {
         for source in self.sources()? {
             let RegistrySource::Git(registry) = source else {
                 continue;
             };
-            match registry.active_template(group, name) {
+            match registry.active_template_with_query(group, name, query) {
                 Ok(Some(found)) => return Ok(Some(found)),
                 Ok(None) => continue,
                 // A registry that cannot answer is not a reason to fail

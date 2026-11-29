@@ -24,6 +24,7 @@ impl Domains for Stated {
                 .map(|(version, origin)| DomainVersion {
                     version: version.parse().expect("a version"),
                     origin: *origin,
+                    platform_available: None,
                 })
                 .collect(),
             ..Domain::default()

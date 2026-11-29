@@ -54,6 +54,16 @@ impl GitPerPackageRegistry {
         group: &Group,
         name: &str,
     ) -> Result<Option<RepoTemplate>, RegistryError> {
+        self.active_template_with_query(group, name, Default::default())
+    }
+
+    /// Discover a template with an explicit version-list query.
+    pub fn active_template_with_query(
+        &self,
+        group: &Group,
+        name: &str,
+        query: crate::templates::DomainQuery,
+    ) -> Result<Option<RepoTemplate>, RegistryError> {
         let Some(layer) = crate::templates::active() else {
             return Ok(None);
         };
@@ -79,7 +89,7 @@ impl GitPerPackageRegistry {
             tree: self.package_clone_dir(group, name),
         };
         layer
-            .for_package_repo(group, name, &reader)
+            .for_package_repo_with_query(group, name, &reader, query)
             .map_err(RegistryError::from)
     }
 

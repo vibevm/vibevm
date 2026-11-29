@@ -78,6 +78,17 @@ impl TemplateLayer {
         name: &str,
         reader: &RepoReader<'_>,
     ) -> Result<Option<RepoTemplate>, TemplateError> {
+        self.for_package_repo_with_query(group, name, reader, Default::default())
+    }
+
+    /// Discover a template with an explicit version-list query.
+    pub fn for_package_repo_with_query(
+        &self,
+        group: &Group,
+        name: &str,
+        reader: &RepoReader<'_>,
+        query: crate::templates::DomainQuery,
+    ) -> Result<Option<RepoTemplate>, TemplateError> {
         let Some(revision) = reader.revisions.iter().max() else {
             return Ok(None);
         };
@@ -123,7 +134,7 @@ impl TemplateLayer {
             published: reader.published.clone(),
             revisions: reader.revisions.clone(),
         };
-        let domain = self.domain(&template)?;
+        let domain = self.domain_with(&template, query)?;
         Ok(Some(RepoTemplate { template, domain }))
     }
 }

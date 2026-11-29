@@ -41,7 +41,19 @@ pub(super) fn observed_domain(
     }
     let coordinate = heading.coordinate();
     let observation = domains
-        .observe_domain(&heading.group, &heading.name)
+        .observe_domain_with(
+            &heading.group,
+            &heading.name,
+            vibe_registry::templates::DomainQuery {
+                limit: (!request.all
+                    && request.pattern.is_none()
+                    && split_target(request.target).1.is_none()
+                    && request.channel.is_none()
+                    && !request.in_drop)
+                    .then_some(request.limit.unwrap_or(super::DEFAULT_LIMIT)),
+                force_cache_only: request.installed,
+            },
+        )
         .map_err(|reason| VersionsError::Domain {
             package: coordinate.clone(),
             reason,
