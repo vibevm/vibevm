@@ -133,4 +133,50 @@ fn canonical_spot_and_compatible_alias() {
         f.json(&["registry", "spot", "list"]),
         f.json(&["tg", "spot", "list"])
     );
+    let created = f.json(&[
+        "registry",
+        "spot",
+        "create",
+        "plain-pub",
+        "--plain",
+        "--handle",
+        "@plain_pub_demo",
+        "--title",
+        "Plain Public",
+    ]);
+    assert_eq!(created["peer_kind"], "public_channel");
+    let conflict = f.run(
+        &[
+            "registry",
+            "spot",
+            "create",
+            "bad-priv",
+            "--plain",
+            "--kind",
+            "private-channel",
+            "--handle",
+            "plain_priv_demo",
+            "--title",
+            "Bad",
+        ],
+        "",
+    );
+    assert!(!conflict.status.success());
+    let err = String::from_utf8_lossy(&conflict.stderr);
+    assert!(
+        err.contains("--handle") && !err.contains("Подключение к демону"),
+        "{err}"
+    );
+    let alias_ok = f.json(&[
+        "registry",
+        "spot",
+        "create",
+        "plain-alias",
+        "--plain",
+        "--username",
+        "plain_alias_demo",
+        "--title",
+        "Plain Alias",
+    ]);
+    assert_eq!(alias_ok["peer_kind"], "public_channel");
 }

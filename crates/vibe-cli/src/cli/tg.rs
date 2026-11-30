@@ -205,16 +205,17 @@ pub enum TgSpotSubcommand {
     },
     /// Create a new Telegram Spot repository, initialize empty META, enroll it, and optionally export a 0o600 access file.
     #[command(
-        after_help = "Examples:\n  vibe registry spot create demo --title Example --export-access access.json"
+        after_help = "Examples:\n  vibe registry spot create demo --title Example --export-access access.json\n  vibe registry spot create plain-demo --plain --handle my_public_repo --title Example"
     )]
     Create {
-        #[arg(long)]
-        username: Option<String>,
+        /// Public Telegram channel handle (`t.me/<handle>`); implies `--kind public-channel`.
+        #[arg(long, visible_alias = "username")]
+        handle: Option<String>,
         /// Local registry alias to enroll in `registry.toml`.
         name: String,
-        /// Telegram chat kind to create.
-        #[arg(long, value_enum, default_value_t = SpotPeerKindArg::PrivateChannel)]
-        kind: SpotPeerKindArg,
+        /// Telegram chat kind to create (defaults to `public-channel` when `--handle` is set, otherwise `private-channel`).
+        #[arg(long, value_enum)]
+        kind: Option<SpotPeerKindArg>,
         /// Human title of the new Telegram channel/group.
         #[arg(long)]
         title: String,

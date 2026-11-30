@@ -136,7 +136,7 @@ pub(crate) fn run_spot_repo_cmd(
             }
         }
         TgSpotSubcommand::Create {
-            username,
+            handle,
             name,
             kind,
             title,
@@ -151,7 +151,7 @@ pub(crate) fn run_spot_repo_cmd(
             &reg_path,
             name,
             kind,
-            username,
+            handle,
             title,
             about,
             account.as_deref(),
@@ -210,8 +210,8 @@ fn run_create(
     settings: &Path,
     reg_path: &Path,
     name: String,
-    kind: SpotPeerKindArg,
-    username: Option<String>,
+    kind: Option<SpotPeerKindArg>,
+    handle: Option<String>,
     title: String,
     about: String,
     account: Option<&str>,
@@ -220,19 +220,33 @@ fn run_create(
     op_id: Option<String>,
     offline: bool,
 ) -> Result<()> {
-    let transport = open_spot_transport(settings, offline)?;
-    if let Some(u) = &username
-        && (!matches!(kind, SpotPeerKindArg::PublicChannel)
-            || !vibe_registry::spot::transport::valid_channel_username(u))
+    let handle = handle.map(|h| h.trim().trim_start_matches('@').to_owned());
+    let kind = match (kind, handle.as_deref()) {
+        (Some(k), Some(_)) if !matches!(k, SpotPeerKindArg::PublicChannel) => {
+            bail!(
+                "{}",
+                tr(
+                    "--handle creates a public t.me/<handle> link and cannot be combined with private chats; use --kind public-channel or omit --kind",
+                    "--handle задаёт публичную ссылку t.me/<handle> и несовместим с закрытым чатом; укажите --kind public-channel или опустите --kind"
+                )
+            );
+        }
+        (Some(k), _) => k,
+        (None, Some(_)) => SpotPeerKindArg::PublicChannel,
+        (None, None) => SpotPeerKindArg::PrivateChannel,
+    };
+    if let Some(u) = &handle
+        && !vibe_registry::spot::transport::valid_channel_username(u)
     {
         bail!(
             "{}",
             tr(
-                "--username requires --kind public-channel and a valid Telegram username",
-                "Для --username укажите --kind public-channel и допустимое публичное имя Telegram"
+                "invalid --handle: expected 5-32 ASCII letters, digits, or '_', starting with a letter",
+                "Некорректный --handle: нужно 5–32 латинских буквы, цифры или «_», начиная с буквы"
             )
         );
     }
+    let transport = open_spot_transport(settings, offline)?;
     let accounts = crate::commands::tg::account_manager(settings);
     crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
     let mut prompt = StdinLoginPrompt::new();
@@ -260,7 +274,7 @@ fn run_create(
         offline,
         transport.as_ref(),
     )?;
-    if let Some(u) = username {
+    if let Some(u) = handle {
         let pinned = accounts.resolve_account_for_op(account)?;
         report.peer = transport.set_channel_username(&pinned.session, &report.peer.id, &u)?;
         if plain {
@@ -278,8 +292,8 @@ fn run_create(
         }
     } else if req.kind == PeerKind::PublicChannel && !ctx.is_json() {
         ctx.block_err(&crate::output::language::hint(tr(
-            "Telegram channels remain private until a public username is assigned.",
-            "Канал Telegram остаётся закрытым, пока вы не зададите публичное имя.",
+            "Telegram channels remain private until a public --handle is assigned.",
+            "Канал Telegram остаётся закрытым, пока вы не зададите публичный --handle.",
         )));
     }
     if ctx.is_json() {
