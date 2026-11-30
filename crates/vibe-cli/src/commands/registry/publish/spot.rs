@@ -2,7 +2,9 @@
 use super::*;
 use crate::commands::{tg_i18n::tr, tg_ui as ui};
 use vibe_registry::spot::{
-    catalog::SpotCatalogClient, manager::buffer_publish_package, publish::PublishPackageRequest,
+    catalog::SpotCatalogClient,
+    publish::PublishPackageRequest,
+    publish::{package_caption, publish_package_formatted},
 };
 pub(super) fn run(
     ctx: &output::Context,
@@ -51,7 +53,19 @@ pub(super) fn run(
     }
     let man = Manifest::read(source.join(Manifest::FILENAME))?;
     let pkg = man.require_package()?;
+    let note =
+        crate::commands::tg_message::load(args.message.as_deref(), args.message_file.as_deref())?;
+    let description = note
+        .as_ref()
+        .map(|n| n.text.as_str())
+        .or(args.description.as_deref());
+    let entities = note.as_ref().map(|n| n.entities.as_slice());
     if args.dry_run {
+        package_caption(
+            &format!("spot:package {}/{}@{}", pkg.group, pkg.name, pkg.version),
+            description,
+            entities,
+        )?;
         if let Some(path) = &args.cover {
             vibe_registry::spot::wire::validate_custom_png(&std::fs::read(path)?)?;
         }
@@ -75,7 +89,7 @@ pub(super) fn run(
     let t = crate::commands::tg::open_spot_transport(&settings, offline)?;
     crate::commands::tg_auth::ensure_for_command(&settings, spot.account.as_deref(), t.as_ref())?;
     let c = SpotCatalogClient::open(reg, &settings, t.clone(), offline, None)?;
-    let o = buffer_publish_package(
+    let o = publish_package_formatted(
         &c.account,
         &c.storage,
         &c.key,
@@ -84,11 +98,12 @@ pub(super) fn run(
             peer_id: c.peer.id,
             package_dir: source.into(),
             custom_cover_png: args.cover.clone(),
-            description: args.description.clone(),
+            description: description.map(str::to_owned),
             max_chunk_plaintext: 1024 * 1024,
             op_id: None,
             presentation_only_update: false,
         },
+        entities,
         offline,
         t.as_ref(),
     )?;

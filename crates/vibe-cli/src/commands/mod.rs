@@ -89,6 +89,8 @@ mod tg_daemon;
 mod tg_daemon_confirm;
 mod tg_daemon_proc;
 pub(crate) mod tg_i18n;
+mod tg_message;
+pub(crate) mod tg_progress;
 pub mod tg_spot;
 pub(crate) mod tg_ui;
 pub mod tool;

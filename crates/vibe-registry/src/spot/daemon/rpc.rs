@@ -9,7 +9,7 @@ pub(super) fn write_target(
 ) -> Option<(&SessionToken, Option<&PeerId>, WriteOpKind)> {
     use WriteOpKind as K;
     Some(match r {
-        SendDocument(s, p, ..) => (s, Some(p), K::SendDocument),
+        SendDocument(s, p, ..) | SendDocumentFormatted(s, p, ..) => (s, Some(p), K::SendDocument),
         SendText(s, p, ..) => (s, Some(p), K::SendText),
         EditPeerAbout(s, p, ..) => (s, Some(p), K::EditPeerAbout),
         EditPeerTitle(s, p, ..) => (s, Some(p), K::EditPeerTitle),
@@ -63,6 +63,16 @@ pub(super) fn dispatch(
                 .map_err(|_| TelegramError::Internal("cannot encode reply".into()))
         };
     }
+    use crate::spot::progress::{Phase, emit};
+    match &r {
+        ResolveChannelById(..) | ResolvePublicPeer(..) | CheckInvite(..) | JoinInvite(..) => {
+            emit(Phase::Resolve)
+        }
+        GetHistoryPage(..) => emit(Phase::Index),
+        GetMessageById(..) => emit(Phase::Message),
+        DownloadDocument(..) | DownloadDocumentLimited(..) => emit(Phase::Download),
+        _ => {}
+    }
     match r {
         CheckSession(s) => answer!(t.check_session(&s)?),
         ResolvePublicPeer(s, u) => answer!(t.resolve_public_peer(&s, &u)?),
@@ -103,6 +113,19 @@ pub(super) fn dispatch(
                     .decode(b)
                     .map_err(|_| TelegramError::Internal("invalid document".into()))?,
                 &c
+            )?
+        ),
+        SendDocumentFormatted(s, p, n, m, b, c, entities) => answer!(
+            t.send_document_formatted(
+                &s,
+                &p,
+                &n,
+                &m,
+                &STANDARD
+                    .decode(b)
+                    .map_err(|_| TelegramError::Internal("invalid document".into()))?,
+                &c,
+                &entities
             )?
         ),
         SendText(s, p, v) => answer!(t.send_text(&s, &p, &v)?),

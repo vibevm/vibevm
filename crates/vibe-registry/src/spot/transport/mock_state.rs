@@ -119,6 +119,8 @@ pub(crate) struct MockInvite {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct MockLogicalMessage {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entities: Vec<crate::spot::markdown::TelegramEntity>,
     pub seq: u64,
     pub author_user_id: String,
     pub date_unix: i64,

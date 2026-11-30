@@ -289,6 +289,7 @@ impl MockState {
         peer_id: &PeerId,
         text: &str,
         doc: Option<(&str, &str, &[u8])>,
+        entities: &[crate::spot::markdown::TelegramEntity],
     ) -> Result<MessageRef, TelegramError> {
         let op = if doc.is_some() {
             "send_document"
@@ -362,6 +363,7 @@ impl MockState {
         let doc_id = doc_meta.as_ref().map(|d| d.doc_id.clone());
         let peer = self.peers.get_mut(peer_id).ok_or(TelegramError::NotFound)?;
         peer.messages.push(MockLogicalMessage {
+            entities: entities.to_vec(),
             seq,
             author_user_id: user.user_id,
             date_unix,
@@ -433,6 +435,7 @@ impl MockState {
                     return None;
                 }
                 Some(TelegramMessage {
+                    entities: m.entities.clone(),
                     local_msg_id: lid,
                     date_unix: m.date_unix,
                     text: m.text.clone(),
@@ -480,6 +483,7 @@ impl MockState {
             }
             let lid = peer.local_id_for(m, &user.user_id)?;
             (lid == local_msg_id).then(|| TelegramMessage {
+                entities: m.entities.clone(),
                 local_msg_id: lid,
                 date_unix: m.date_unix,
                 text: m.text.clone(),

@@ -459,30 +459,32 @@ fn run_cache_clear(
 }
 
 pub(crate) fn ensure_confirmed(ctx: &output::Context, yes: bool, prompt: &str) -> Result<()> {
-    if yes {
-        return Ok(());
-    }
-    if ctx.is_unattended() || !io::stdin().is_terminal() {
-        bail!(
-            "{}: {prompt}",
-            tr(
-                "confirmation required; pass `--yes` to confirm",
-                "Требуется подтверждение; передайте --yes"
-            )
-        );
-    }
-    eprint!("{prompt} {}", tr("[y/N]: ", "[д/Н]: "));
-    let _ = io::stderr().flush();
-    let mut line = String::new();
-    io::stdin().read_line(&mut line)?;
-    if matches!(
-        line.trim().to_ascii_lowercase().as_str(),
-        "y" | "yes" | "д" | "да"
-    ) {
-        Ok(())
-    } else {
-        bail!("{}", tr("operation cancelled", "Операция отменена"))
-    }
+    crate::commands::tg_progress::input(|| {
+        if yes {
+            return Ok(());
+        }
+        if ctx.is_unattended() || !io::stdin().is_terminal() {
+            bail!(
+                "{}: {prompt}",
+                tr(
+                    "confirmation required; pass `--yes` to confirm",
+                    "Требуется подтверждение; передайте --yes"
+                )
+            );
+        }
+        eprint!("{prompt} {}", tr("[y/N]: ", "[д/Н]: "));
+        let _ = io::stderr().flush();
+        let mut line = String::new();
+        io::stdin().read_line(&mut line)?;
+        if matches!(
+            line.trim().to_ascii_lowercase().as_str(),
+            "y" | "yes" | "д" | "да"
+        ) {
+            Ok(())
+        } else {
+            bail!("{}", tr("operation cancelled", "Операция отменена"))
+        }
+    })
 }
 
 pub(crate) struct StdinLoginPrompt {
@@ -497,18 +499,20 @@ impl StdinLoginPrompt {
     }
 
     pub(super) fn read_secret(&mut self, label: &str) -> Result<Option<String>, SpotAccountError> {
-        if !io::stdin().is_terminal() {
-            return self.read_line_prompt(label);
-        }
-        eprint!("{label}: ");
-        io::stderr()
-            .flush()
-            .map_err(|_| SpotAccountError::Cancelled)?;
-        let value = console::Term::stderr()
-            .read_secure_line()
-            .map_err(|_| SpotAccountError::Cancelled)?;
-        eprintln!();
-        Ok((!value.is_empty()).then_some(value))
+        crate::commands::tg_progress::input(|| {
+            if !io::stdin().is_terminal() {
+                return self.read_line_prompt(label);
+            }
+            eprint!("{label}: ");
+            io::stderr()
+                .flush()
+                .map_err(|_| SpotAccountError::Cancelled)?;
+            let value = console::Term::stderr()
+                .read_secure_line()
+                .map_err(|_| SpotAccountError::Cancelled)?;
+            eprintln!();
+            Ok((!value.is_empty()).then_some(value))
+        })
     }
     fn read_line_prompt(&mut self, label: &str) -> Result<Option<String>, SpotAccountError> {
         eprint!("{label}: ");

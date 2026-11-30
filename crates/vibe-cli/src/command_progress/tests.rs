@@ -275,3 +275,30 @@ fn user_init_is_finite_but_status_is_metadata() {
         CommandPolicy::FastMetadata
     );
 }
+
+#[test]
+fn telegram_policy_separates_remote_operations_from_local_output() {
+    for args in [
+        &["vibe", "tg", "status", "--check"][..],
+        &["vibe", "tg", "spot", "pkg", "list", "repo"],
+        &["vibe", "tg", "spot", "import", "repo", "access.zip"],
+        &[
+            "vibe",
+            "tg",
+            "spot",
+            "export-access",
+            "repo",
+            "--post",
+            "https://t.me/example",
+        ],
+    ] {
+        assert_eq!(parsed_policy(args, true), CommandPolicy::ExistingRoot)
+    }
+    for args in [
+        &["vibe", "tg", "social-link", "https://t.me/example"][..],
+        &["vibe", "tg", "list"],
+        &["vibe", "tg", "spot", "export-access", "repo", "access.zip"],
+    ] {
+        assert_eq!(parsed_policy(args, true), CommandPolicy::FastMetadata)
+    }
+}

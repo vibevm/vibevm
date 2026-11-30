@@ -95,6 +95,7 @@ pub fn scan_history_window(
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<HistoryWindowSnapshot, SpotCatalogError> {
+    crate::spot::progress::emit(crate::spot::progress::Phase::Index);
     let effective = HistoryDepth::from_config(configured_depth);
     let page_size = page_size.max(1);
 

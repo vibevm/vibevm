@@ -338,10 +338,24 @@ impl TelegramTransport for GrammersTransport {
         session: &SessionToken,
         peer_id: &PeerId,
         filename: &str,
-        _mime_type: &str,
+        mime_type: &str,
         bytes: &[u8],
         caption: &str,
     ) -> Result<MessageRef, TelegramError> {
+        self.send_document_formatted(session, peer_id, filename, mime_type, bytes, caption, &[])
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn send_document_formatted(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        filename: &str,
+        _mime_type: &str,
+        bytes: &[u8],
+        caption: &str,
+        entities: &[crate::spot::markdown::TelegramEntity],
+    ) -> Result<MessageRef, TelegramError> {
+        let entities = super::entities::to_wire(caption, entities)?;
         let peer_ref = DecodedLivePeer::parse(peer_id)?.to_peer_ref()?;
         let filename = filename.to_string();
         let data = bytes.to_vec();
@@ -355,7 +369,10 @@ impl TelegramTransport for GrammersTransport {
                 .await
                 .map_err(|e| TelegramError::Internal(format!("uploading document: {e}")))?;
             // ALWAYS send as an original document (NEVER as a recompressed photo)!
-            let input = InputMessage::new().text(caption).document(uploaded);
+            let input = InputMessage::new()
+                .text(caption)
+                .fmt_entities(entities)
+                .document(uploaded);
             let sent = client
                 .send_message(peer_ref, input)
                 .await

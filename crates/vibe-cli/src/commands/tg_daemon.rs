@@ -32,10 +32,13 @@ pub(super) fn open(settings: &Path) -> Result<Arc<dyn TelegramTransport>> {
     let mock = mock_state_path();
     let mut c = if let Some(path) = &mock {
         if direct || !settings.join("tg/private/daemon.json").exists() {
+            vibe_registry::spot::progress::emit(vibe_registry::spot::progress::Phase::Direct);
             return Ok(Arc::new(FileMockTelegramTransport::new(path)));
         }
+        vibe_registry::spot::progress::emit(vibe_registry::spot::progress::Phase::Daemon);
         live(settings)?.with_keyring(Arc::new(FileMockOsKeyring::beside_mock_state(path)))
     } else if direct {
+        vibe_registry::spot::progress::emit(vibe_registry::spot::progress::Phase::Direct);
         return Ok(Arc::new(DaemonTelegramTransport::direct_read_only(
             Arc::new(
                 GrammersTransport::new(GrammersApiConfig::load(settings)?)?
@@ -43,6 +46,7 @@ pub(super) fn open(settings: &Path) -> Result<Arc<dyn TelegramTransport>> {
             ),
         )));
     } else {
+        vibe_registry::spot::progress::emit(vibe_registry::spot::progress::Phase::Daemon);
         proc::start(settings, DaemonMode::Auto)?
     };
     if attended {

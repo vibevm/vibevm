@@ -56,8 +56,10 @@ impl QrLoginPrompt for TerminalQrLoginPrompt {
     ) -> Result<(), SpotAccountError> {
         let code = render_qr_half_blocks(uri)
             .map_err(|_| SpotAccountError::Storage("unable to render login QR".into()))?;
-        let mut err = io::stderr().lock();
-        writeln!(err,"{}{}\n{code}",if refreshed{tr("Updated code. ","Код обновлён. ")}else{""},tr("Open Telegram → Settings → Devices → Link Desktop Device. Scan this code for your own login only. Ctrl-C cancels.","Откройте Telegram → Настройки → Устройства → Подключить устройство. Сканируйте код только для входа в свою учётную запись. Ctrl-C — отмена.")).map_err(|_|SpotAccountError::Cancelled)
+        crate::commands::tg_progress::input(|| {
+            let mut err = io::stderr().lock();
+            writeln!(err,"{}{}\n{code}",if refreshed{tr("Updated code. ","Код обновлён. ")}else{""},tr("Open Telegram → Settings → Devices → Link Desktop Device. Scan this code for your own login only. Ctrl-C cancels.","Откройте Telegram → Настройки → Устройства → Подключить устройство. Сканируйте код только для входа в свою учётную запись. Ctrl-C — отмена.")).map_err(|_|SpotAccountError::Cancelled)
+        })
     }
     fn wait_poll_or_cancelled(&mut self) -> Result<bool, SpotAccountError> {
         for _ in 0..15 {

@@ -243,12 +243,26 @@ impl TelegramTransport for FileMockTelegramTransport {
         bytes: &[u8],
         caption: &str,
     ) -> Result<MessageRef, TelegramError> {
+        self.send_document_formatted(session, peer_id, filename, mime_type, bytes, caption, &[])
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn send_document_formatted(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        filename: &str,
+        mime_type: &str,
+        bytes: &[u8],
+        caption: &str,
+        entities: &[crate::spot::markdown::TelegramEntity],
+    ) -> Result<MessageRef, TelegramError> {
         self.transact(|s| {
             s.op_send_message(
                 session,
                 peer_id,
                 caption,
                 Some((filename, mime_type, bytes)),
+                entities,
             )
         })
     }
@@ -259,7 +273,7 @@ impl TelegramTransport for FileMockTelegramTransport {
         peer_id: &PeerId,
         text: &str,
     ) -> Result<MessageRef, TelegramError> {
-        self.transact(|s| s.op_send_message(session, peer_id, text, None))
+        self.transact(|s| s.op_send_message(session, peer_id, text, None, &[]))
     }
 
     fn get_history_page(

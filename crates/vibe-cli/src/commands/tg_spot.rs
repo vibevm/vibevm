@@ -15,10 +15,10 @@ use vibe_registry::spot::catalog::{
     SpotCatalogClient, materialize_verified_package, scan_history_window,
 };
 use vibe_registry::spot::manager::{
-    DestructiveChatConfirmation, SpotRepoLocalPatch, buffer_publish_package,
-    buffer_remove_from_index, create_and_enroll_spot_repo, delete_remote_spot_chat,
-    disable_spot_on_shared_chat, forget_spot_repo_local, import_spot_repo_from_source,
-    list_spot_repos, project_package_buffer, update_spot_local_entry,
+    DestructiveChatConfirmation, SpotRepoLocalPatch, buffer_remove_from_index,
+    create_and_enroll_spot_repo, delete_remote_spot_chat, disable_spot_on_shared_chat,
+    forget_spot_repo_local, import_spot_repo_from_source, list_spot_repos, project_package_buffer,
+    update_spot_local_entry,
 };
 use vibe_registry::spot::peers::{JoinConsentPrompt, SpotPeerError};
 use vibe_registry::spot::publish::{CreateRepoRequest, PublishPackageRequest};
@@ -43,26 +43,28 @@ struct CliJoinConsent {
 
 impl JoinConsentPrompt for CliJoinConsent {
     fn confirm_join(&mut self, title: &str, kind: PeerKind) -> Result<bool, SpotPeerError> {
-        if self.auto_yes {
-            return Ok(true);
-        }
-        eprint!(
-            "{} {kind:?} `{title}`? {}",
-            tr("Join Telegram", "Вступить в чат Telegram"),
-            tr("[y/N]: ", "[д/Н]: ")
-        );
-        let _ = io::stderr().flush();
-        let mut line = String::new();
-        let n = io::stdin()
-            .read_line(&mut line)
-            .map_err(|_| SpotPeerError::JoinCancelled)?;
-        if n == 0 {
-            return Ok(false);
-        }
-        Ok(matches!(
-            line.trim().to_ascii_lowercase().as_str(),
-            "y" | "yes" | "д" | "да"
-        ))
+        crate::commands::tg_progress::input(|| {
+            if self.auto_yes {
+                return Ok(true);
+            }
+            eprint!(
+                "{} {kind:?} `{title}`? {}",
+                tr("Join Telegram", "Вступить в чат Telegram"),
+                tr("[y/N]: ", "[д/Н]: ")
+            );
+            let _ = io::stderr().flush();
+            let mut line = String::new();
+            let n = io::stdin()
+                .read_line(&mut line)
+                .map_err(|_| SpotPeerError::JoinCancelled)?;
+            if n == 0 {
+                return Ok(false);
+            }
+            Ok(matches!(
+                line.trim().to_ascii_lowercase().as_str(),
+                "y" | "yes" | "д" | "да"
+            ))
+        })
     }
 }
 

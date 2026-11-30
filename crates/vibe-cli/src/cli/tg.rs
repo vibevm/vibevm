@@ -149,6 +149,13 @@ pub enum TgSpotSubcommand {
     /// Explicitly share the repository key (ZIP is packaging, not encryption).
     #[command(after_help = "Examples:\n  vibe tg spot export-access demo access.zip --zip")]
     ExportAccess {
+        /// Markdown caption (up to 1024 UTF-16 units including the package header).
+        #[arg(long,conflicts_with_all=["message_file"],requires="post")]
+        message: Option<String>,
+        /// Read the Markdown caption from a UTF-8 file (at most 64 KiB).
+        #[arg(long, requires = "post")]
+        message_file: Option<PathBuf>,
+
         /// Consent to joining the destination chat, if necessary.
         #[arg(long)]
         yes: bool,
@@ -315,6 +322,13 @@ pub enum TgSpotPkgSubcommand {
     },
     /// Pack and publish a Vibe package directory into the Spot repository and advance META.
     Publish {
+        /// Markdown caption (up to 1024 UTF-16 units including the package header).
+        #[arg(long,conflicts_with_all=["message_file","description"])]
+        message: Option<String>,
+        /// Read the Markdown caption from a UTF-8 file (at most 64 KiB).
+        #[arg(long, conflicts_with = "description")]
+        message_file: Option<PathBuf>,
+
         /// Spot repository name in `registry.toml`.
         repo: String,
         /// Path to the package directory containing `vibe.toml`.

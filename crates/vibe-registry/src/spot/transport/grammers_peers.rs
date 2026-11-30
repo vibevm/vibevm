@@ -41,6 +41,12 @@ pub(crate) fn map_message(msg: &grammers_client::message::Message) -> TelegramMe
         _ => None,
     };
     TelegramMessage {
+        entities: msg
+            .fmt_entities()
+            .into_iter()
+            .flatten()
+            .filter_map(super::entities::from_wire)
+            .collect(),
         local_msg_id: u64::try_from(msg.id()).unwrap_or(0),
         date_unix: msg.date().as_second(),
         text: msg.text().to_string(),
@@ -143,6 +149,7 @@ pub(crate) async fn resolve_channel_id_live(
     if let Some(decoded) = store.cached_channel(channel_id)
         && let Ok(peer) = fetch_joined_channel(client, decoded).await
     {
+        crate::spot::progress::emit(crate::spot::progress::Phase::CacheHit);
         store.remember(&peer)?;
         return Ok(peer);
     }
@@ -163,57 +170,62 @@ pub(crate) async fn resolve_channel_id_live(
         }
     }
     let mut dialogs = client.iter_dialogs();
-    let mut matched = None;
-    while let Some(dialog) = dialogs
-        .next()
-        .await
-        .map_err(|e| map_invocation_error("resolve_channel_by_id", e))?
-    {
-        let channel = match dialog.peer() {
-            Peer::Channel(c) => &c.raw,
-            Peer::Group(g) => match &g.raw {
-                tl::enums::Chat::Channel(c) => c,
-                tl::enums::Chat::Chat(c) => {
-                    store.remember(&PeerInfo {
-                        id: DecodedLivePeer::BasicChat { id: c.id }.to_peer_id(),
-                        title: c.title.clone(),
-                        kind: PeerKind::BasicGroup,
-                        username: None,
-                        about: String::new(),
-                        about_limit: DEFAULT_ABOUT_LIMIT,
-                    })?;
-                    continue;
-                }
-                _ => continue,
-            },
-            _ => continue,
-        };
-        if !channel.left
-            && let Some(access_hash) = channel.access_hash
-        {
-            let decoded = DecodedLivePeer::Channel {
-                id: channel.id,
-                access_hash,
-            };
-            store.remember(&PeerInfo {
-                id: decoded.to_peer_id(),
-                title: channel.title.clone(),
-                username: channel.username.clone(),
-                kind: if channel.megagroup {
-                    PeerKind::Supergroup
-                } else if channel.username.is_some() {
-                    PeerKind::PublicChannel
-                } else {
-                    PeerKind::PrivateChannel
+    let matched = first_dialog_match(
+        async || {
+            dialogs
+                .next()
+                .await
+                .map_err(|e| map_invocation_error("resolve_channel_by_id", e))
+        },
+        |dialog| {
+            let channel = match dialog.peer() {
+                Peer::Channel(c) => &c.raw,
+                Peer::Group(g) => match &g.raw {
+                    tl::enums::Chat::Channel(c) => c,
+                    tl::enums::Chat::Chat(c) => {
+                        store.remember(&PeerInfo {
+                            id: DecodedLivePeer::BasicChat { id: c.id }.to_peer_id(),
+                            title: c.title.clone(),
+                            kind: PeerKind::BasicGroup,
+                            username: None,
+                            about: String::new(),
+                            about_limit: DEFAULT_ABOUT_LIMIT,
+                        })?;
+                        return Ok(None);
+                    }
+                    _ => return Ok(None),
                 },
-                about: String::new(),
-                about_limit: DEFAULT_ABOUT_LIMIT,
-            })?;
-            if channel.id == channel_id {
-                matched = Some(decoded);
+                _ => return Ok(None),
+            };
+            if !channel.left
+                && let Some(access_hash) = channel.access_hash
+            {
+                let decoded = DecodedLivePeer::Channel {
+                    id: channel.id,
+                    access_hash,
+                };
+                store.remember(&PeerInfo {
+                    id: decoded.to_peer_id(),
+                    title: channel.title.clone(),
+                    username: channel.username.clone(),
+                    kind: if channel.megagroup {
+                        PeerKind::Supergroup
+                    } else if channel.username.is_some() {
+                        PeerKind::PublicChannel
+                    } else {
+                        PeerKind::PrivateChannel
+                    },
+                    about: String::new(),
+                    about_limit: DEFAULT_ABOUT_LIMIT,
+                })?;
+                if channel.id == channel_id {
+                    return Ok(Some(decoded));
+                }
             }
-        }
-    }
+            Ok(None)
+        },
+    )
+    .await?;
     fetch_joined_channel(client, matched.ok_or(TelegramError::NotMember)?).await
 }
 
@@ -415,4 +427,43 @@ fn extract_peer_from_updates(
         .iter()
         .find_map(|c| chat_to_decoded_peer(c).ok())
         .ok_or(TelegramError::NotFound)
+}
+
+async fn first_dialog_match<D, T>(
+    mut next: impl AsyncFnMut() -> Result<Option<D>, TelegramError>,
+    mut inspect: impl FnMut(D) -> Result<Option<T>, TelegramError>,
+) -> Result<Option<T>, TelegramError> {
+    let mut scanned = 0u64;
+    while let Some(dialog) = next().await? {
+        scanned += 1;
+        if scanned == 1 || scanned.is_multiple_of(20) {
+            crate::spot::progress::emit(crate::spot::progress::Phase::DialogScan(scanned));
+        }
+        if let Some(hit) = inspect(dialog)? {
+            return Ok(Some(hit));
+        }
+    }
+    Ok(None)
+}
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+    #[test]
+    fn never_requests_a_dialog_after_match() {
+        let mut src = [1, 2, 3].into_iter();
+        let mut seen = vec![];
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let result = rt
+            .block_on(first_dialog_match(
+                async || Ok(src.next()),
+                |n| {
+                    seen.push(n);
+                    Ok((n == 2).then_some(n))
+                },
+            ))
+            .unwrap();
+        assert_eq!(result, Some(2));
+        assert_eq!(seen, [1, 2]);
+        assert_eq!(src.next(), Some(3));
+    }
 }

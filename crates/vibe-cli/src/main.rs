@@ -135,6 +135,7 @@ fn run() -> ExitCode {
         composition::startup_notes::warn_with_command(&ctx, &text, "eval \"$(vibe self env)\"");
     }
     let preview_only = composition::project_preview(&cli.command);
+    let tg_progress = commands::tg_progress::install(&ctx);
     let _tg_attendance = commands::tg_auth::scope(&ctx, cli.offline);
     let ctx = composition::transfers::attach_for_command(ctx, &transfer_config, &cli.command);
     let mut config_notice =
@@ -473,6 +474,7 @@ fn run() -> ExitCode {
 
     stop_input.settle(&ctx, &cancellation);
     composition::network::finish(&ctx, network, result.is_err());
+    tg_progress.complete(result.is_ok());
     command_activity.complete(result.is_ok());
     if config_notice.fatal(&result) {
         return as_exit_code(result.as_ref().expect_err("fatal configuration error"));

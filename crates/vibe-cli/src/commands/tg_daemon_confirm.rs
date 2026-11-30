@@ -112,43 +112,45 @@ impl TtyConfirmHandler for Terminal {
     }
 }
 fn prompt(s: &WriteOpSummary, pin: bool) -> io::Result<Option<Option<String>>> {
-    let (input, output) = if cfg!(windows) {
-        ("CONIN$", "CONOUT$")
-    } else {
-        ("/dev/tty", "/dev/tty")
-    };
-    let input = OpenOptions::new().read(true).open(input)?;
-    let mut out = OpenOptions::new().write(true).open(output)?;
-    write!(
-        out,
-        "\n{}\n{}\n{}",
-        tr(
-            "--- Telegram write confirmation ---",
-            "Подтверждение записи в Telegram"
-        ),
-        describe(s),
-        tr(
-            "Approve this Telegram write operation? [y/N]: ",
-            "Разрешить эту операцию в Telegram? [д/Н]: "
-        )
-    )?;
-    out.flush()?;
-    let mut line = String::new();
-    io::BufReader::new(input).read_line(&mut line)?;
-    if !matches!(line.trim(), "y" | "Y" | "д" | "Д") {
-        return Ok(None);
-    }
-    if pin {
-        #[cfg(unix)]
-        if !foreground_input() {
+    crate::commands::tg_progress::input(|| {
+        let (input, output) = if cfg!(windows) {
+            ("CONIN$", "CONOUT$")
+        } else {
+            ("/dev/tty", "/dev/tty")
+        };
+        let input = OpenOptions::new().read(true).open(input)?;
+        let mut out = OpenOptions::new().write(true).open(output)?;
+        write!(
+            out,
+            "\n{}\n{}\n{}",
+            tr(
+                "--- Telegram write confirmation ---",
+                "Подтверждение записи в Telegram"
+            ),
+            describe(s),
+            tr(
+                "Approve this Telegram write operation? [y/N]: ",
+                "Разрешить эту операцию в Telegram? [д/Н]: "
+            )
+        )?;
+        out.flush()?;
+        let mut line = String::new();
+        io::BufReader::new(input).read_line(&mut line)?;
+        if !matches!(line.trim(), "y" | "Y" | "д" | "Д") {
             return Ok(None);
         }
-        write!(out, "{}", tr("Write-PIN: ", "PIN для записи: "))?;
-        out.flush()?;
-        Ok(super::tg_auth::masked_keys(&mut out)?.map(Some))
-    } else {
-        Ok(Some(None))
-    }
+        if pin {
+            #[cfg(unix)]
+            if !foreground_input() {
+                return Ok(None);
+            }
+            write!(out, "{}", tr("Write-PIN: ", "PIN для записи: "))?;
+            out.flush()?;
+            Ok(super::tg_auth::masked_keys(&mut out)?.map(Some))
+        } else {
+            Ok(Some(None))
+        }
+    })
 }
 
 // console reads keys from stdin when it is a terminal. A different PTY is not the controlling terminal.

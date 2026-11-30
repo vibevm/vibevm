@@ -7,6 +7,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT");
 
+mod entities;
 mod grammers;
 mod grammers_cache;
 pub use grammers_cache::{CachedDialogEntry, PeerCacheStorage, PersistentPeerCache};
@@ -143,6 +144,8 @@ pub struct DocumentMeta {
 /// One Telegram message as observed by the requesting account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TelegramMessage {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entities: Vec<crate::spot::markdown::TelegramEntity>,
     /// Account-local message ID (in `BasicGroup`, differs across user accounts!).
     pub local_msg_id: u64,
     pub date_unix: i64,
@@ -385,6 +388,20 @@ pub trait TelegramTransport: Send + Sync {
         bytes: &[u8],
         caption: &str,
     ) -> Result<MessageRef, TelegramError>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn send_document_formatted(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        filename: &str,
+        mime_type: &str,
+        bytes: &[u8],
+        caption: &str,
+        _entities: &[crate::spot::markdown::TelegramEntity],
+    ) -> Result<MessageRef, TelegramError> {
+        self.send_document(session, peer_id, filename, mime_type, bytes, caption)
+    }
 
     fn send_text(
         &self,

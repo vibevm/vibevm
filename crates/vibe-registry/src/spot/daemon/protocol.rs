@@ -95,6 +95,8 @@ impl fmt::Debug for ChallengeApproval {
 use crate::spot::transport::*;
 #[derive(Serialize, Deserialize)]
 pub struct AuthEnvelope {
+    #[serde(default)]
+    pub report_progress: bool,
     pub schema: u32,
     pub token: String,
     pub request: DaemonRequest,
@@ -121,6 +123,15 @@ pub enum DaemonRequest {
     PollQrLogin(String),
     CompleteQrLogin2fa(String, String),
     CancelQrLogin(String),
+    SendDocumentFormatted(
+        SessionToken,
+        PeerId,
+        String,
+        String,
+        String,
+        String,
+        Vec<crate::spot::markdown::TelegramEntity>,
+    ),
     SendDocument(SessionToken, PeerId, String, String, String, String),
     SendText(SessionToken, PeerId, String),
     EditPeerAbout(SessionToken, PeerId, String),
@@ -141,6 +152,10 @@ pub enum DaemonRequest {
 }
 #[derive(Serialize, Deserialize)]
 pub enum DaemonResponse {
+    Progress {
+        message: crate::spot::progress::Phase,
+        verbose: bool,
+    },
     Ok(serde_json::Value),
     NeedsTtyConfirmation {
         challenge_id: String,

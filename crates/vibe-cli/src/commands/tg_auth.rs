@@ -99,35 +99,37 @@ pub(super) fn login(
     t: &dyn TelegramTransport,
     qr: Option<bool>,
 ) -> Result<PinnedAccount, SpotAccountError> {
-    let qr = match qr {
-        Some(q) => q,
-        None if io::stdin().is_terminal() => {
-            eprint!(
-                "{}",
-                tr(
-                    "Telegram login method: [1] QR code (recommended), [2] Phone number [1]: ",
-                    "Способ входа в Telegram: [1] QR-код (рекомендуется), [2] номер телефона [1]: "
-                )
-            );
-            io::stderr()
-                .flush()
-                .map_err(|_| SpotAccountError::Cancelled)?;
-            let mut line = String::new();
-            if io::stdin()
-                .read_line(&mut line)
-                .map_err(|_| SpotAccountError::Cancelled)?
-                == 0
-            {
-                return Err(SpotAccountError::Cancelled);
+    let qr = crate::commands::tg_progress::input(|| {
+        Ok(match qr {
+            Some(q) => q,
+            None if io::stdin().is_terminal() => {
+                eprint!(
+                    "{}",
+                    tr(
+                        "Telegram login method: [1] QR code (recommended), [2] Phone number [1]: ",
+                        "Способ входа в Telegram: [1] QR-код (рекомендуется), [2] номер телефона [1]: "
+                    )
+                );
+                io::stderr()
+                    .flush()
+                    .map_err(|_| SpotAccountError::Cancelled)?;
+                let mut line = String::new();
+                if io::stdin()
+                    .read_line(&mut line)
+                    .map_err(|_| SpotAccountError::Cancelled)?
+                    == 0
+                {
+                    return Err(SpotAccountError::Cancelled);
+                }
+                match line.trim() {
+                    "" | "1" => true,
+                    "2" => false,
+                    _ => return Err(SpotAccountError::Cancelled),
+                }
             }
-            match line.trim() {
-                "" | "1" => true,
-                "2" => false,
-                _ => return Err(SpotAccountError::Cancelled),
-            }
-        }
-        None => false,
-    };
+            None => false,
+        })
+    })?;
     if qr {
         manager.login_qr_interactive(alias, &mut TerminalQrLoginPrompt::new()?, t)
     } else {
@@ -240,7 +242,7 @@ pub(super) fn set_pin(manager: &AccountManager, account: &str, optional: bool) -
     }
 }
 pub(super) fn offer_optional_pin(manager: &AccountManager, account: &str) {
-    match set_pin(manager, account, true) {
+    crate::commands::tg_progress::input(|| match set_pin(manager, account, true) {
         Ok(true) => eprintln!(
             "{}",
             tr(
@@ -264,7 +266,7 @@ pub(super) fn offer_optional_pin(manager: &AccountManager, account: &str) {
                 )
             )
         }
-    }
+    })
 }
 pub(super) fn protect(
     ctx: &output::Context,
@@ -272,57 +274,59 @@ pub(super) fn protect(
     account: &str,
     clear: bool,
 ) -> CliResult<()> {
-    let p = manager.resolve_account_for_op(Some(account))?;
-    let was_enabled = manager.has_write_pin(&p.account_id)?;
-    let mut cancelled = false;
-    if was_enabled {
-        match masked(
-            &mut StdinLoginPrompt::new(),
-            tr("Current write-protection PIN", "Текущий PIN для записи"),
-        )? {
-            None => cancelled = true,
-            Some(pin) if !manager.verify_write_pin(&p.account_id, &pin)? => {
-                bail!(
-                    "{}",
-                    tr("Incorrect write-protection PIN", "Неверный PIN для записи")
-                )
+    crate::commands::tg_progress::input(|| {
+        let p = manager.resolve_account_for_op(Some(account))?;
+        let was_enabled = manager.has_write_pin(&p.account_id)?;
+        let mut cancelled = false;
+        if was_enabled {
+            match masked(
+                &mut StdinLoginPrompt::new(),
+                tr("Current write-protection PIN", "Текущий PIN для записи"),
+            )? {
+                None => cancelled = true,
+                Some(pin) if !manager.verify_write_pin(&p.account_id, &pin)? => {
+                    bail!(
+                        "{}",
+                        tr("Incorrect write-protection PIN", "Неверный PIN для записи")
+                    )
+                }
+                _ => {}
             }
-            _ => {}
         }
-    }
-    if !cancelled {
-        if clear {
-            manager.clear_write_pin(&p.account_id)?
-        } else {
-            cancelled = !set_pin(manager, &p.account_id, false)?
-        }
-    }
-    let enabled = if cancelled { was_enabled } else { !clear };
-    if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({"write_pin_enabled":enabled,"cancelled":cancelled}))
-    } else {
-        super::tg_ui::done(
-            ctx,
-            if cancelled {
-                tr("PIN change cancelled.", "Изменение PIN отменено.")
+        if !cancelled {
+            if clear {
+                manager.clear_write_pin(&p.account_id)?
             } else {
-                tr("Write protection changed", "Защита записи изменена")
-            },
-            &[
-                (tr("Account", "Учётная запись"), p.identity()),
-                (
-                    tr("Write PIN enabled", "PIN для записи"),
-                    if enabled {
-                        tr("yes", "да")
-                    } else {
-                        tr("no", "нет")
-                    }
-                    .into(),
-                ),
-            ],
-        );
-        Ok(())
-    }
+                cancelled = !set_pin(manager, &p.account_id, false)?
+            }
+        }
+        let enabled = if cancelled { was_enabled } else { !clear };
+        if ctx.is_json() {
+            ctx.emit_json(&serde_json::json!({"write_pin_enabled":enabled,"cancelled":cancelled}))
+        } else {
+            super::tg_ui::done(
+                ctx,
+                if cancelled {
+                    tr("PIN change cancelled.", "Изменение PIN отменено.")
+                } else {
+                    tr("Write protection changed", "Защита записи изменена")
+                },
+                &[
+                    (tr("Account", "Учётная запись"), p.identity()),
+                    (
+                        tr("Write PIN enabled", "PIN для записи"),
+                        if enabled {
+                            tr("yes", "да")
+                        } else {
+                            tr("no", "нет")
+                        }
+                        .into(),
+                    ),
+                ],
+            );
+            Ok(())
+        }
+    })
 }
 
 const FILE_WARNING: &str = "File-only setup is simpler, but your Telegram session and private peer cache are stored unencrypted. Malware that reads them could steal your account session.";
@@ -359,50 +363,52 @@ pub(super) fn choose_storage(
     keyring: bool,
     interactive: bool,
 ) -> CliResult<AccountManager> {
-    if plain {
-        return Ok(manager.with_file_only());
-    }
-    if keyring || !interactive || !io::stdin().is_terminal() {
-        manager.probe_keyring().map_err(|_| {
-            anyhow::anyhow!(
-                "{} {}",
-                tr(
-                    "OS keyring unavailable.",
-                    "Системное хранилище ключей недоступно."
-                ),
-                keyring_hint()
-            )
-        })?;
-        return Ok(manager);
-    }
-    eprintln!(
-        "{}\n{}",
-        tr(
-            "[1] OS Keyring + encrypted session/cache (recommended)\n[2] Plain file, no OS keyring",
-            "[1] Системное хранилище: сеанс и кэш зашифрованы (рекомендуется)\n[2] Файл без шифрования"
-        ),
-        file_warning()
-    );
-    eprint!("{}", tr("Storage choice [1]: ", "Выберите хранилище [1]: "));
-    io::stderr().flush()?;
-    let mut line = String::new();
-    if io::stdin().read_line(&mut line)? == 0 {
-        bail!("{}", tr("login cancelled", "Вход отменён"));
-    }
-    match line.trim() {
-        "1" | "" => {
-            if manager.probe_keyring().is_ok() {
-                Ok(manager.with_file_fallback_consent(confirm_file_fallback))
-            } else {
-                eprintln!("{}", keyring_hint());
-                if confirm_file_fallback() {
-                    Ok(manager.with_file_only())
+    crate::commands::tg_progress::input(|| {
+        if plain {
+            return Ok(manager.with_file_only());
+        }
+        if keyring || !interactive || !io::stdin().is_terminal() {
+            manager.probe_keyring().map_err(|_| {
+                anyhow::anyhow!(
+                    "{} {}",
+                    tr(
+                        "OS keyring unavailable.",
+                        "Системное хранилище ключей недоступно."
+                    ),
+                    keyring_hint()
+                )
+            })?;
+            return Ok(manager);
+        }
+        eprintln!(
+            "{}\n{}",
+            tr(
+                "[1] OS Keyring + encrypted session/cache (recommended)\n[2] Plain file, no OS keyring",
+                "[1] Системное хранилище: сеанс и кэш зашифрованы (рекомендуется)\n[2] Файл без шифрования"
+            ),
+            file_warning()
+        );
+        eprint!("{}", tr("Storage choice [1]: ", "Выберите хранилище [1]: "));
+        io::stderr().flush()?;
+        let mut line = String::new();
+        if io::stdin().read_line(&mut line)? == 0 {
+            bail!("{}", tr("login cancelled", "Вход отменён"));
+        }
+        match line.trim() {
+            "1" | "" => {
+                if manager.probe_keyring().is_ok() {
+                    Ok(manager.with_file_fallback_consent(confirm_file_fallback))
                 } else {
-                    bail!("{}", tr("login cancelled", "Вход отменён"))
+                    eprintln!("{}", keyring_hint());
+                    if confirm_file_fallback() {
+                        Ok(manager.with_file_only())
+                    } else {
+                        bail!("{}", tr("login cancelled", "Вход отменён"))
+                    }
                 }
             }
+            "2" => Ok(manager.with_file_only()),
+            _ => bail!("{}", tr("login cancelled", "Вход отменён")),
         }
-        "2" => Ok(manager.with_file_only()),
-        _ => bail!("{}", tr("login cancelled", "Вход отменён")),
-    }
+    })
 }

@@ -1,0 +1,225 @@
+//! End-to-end caption coordinates and stream separation over an isolated mock service.
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+use tempfile::TempDir;
+use vibe_registry::spot::transport::{FileMockTelegramTransport, PeerId, PeerKind};
+struct Fixture {
+    root: TempDir,
+    mock: FileMockTelegramTransport,
+}
+impl Fixture {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join("cwd")).unwrap();
+        let mock = FileMockTelegramTransport::new(root.path().join("mock"));
+        mock.with_state(|s| {
+            s.add_user("a", "+501", "Example User", "111", None);
+            s.set_account_username("a", Some("example".into())).unwrap();
+            s.configure_qr_login_script("a", 0, false);
+        })
+        .unwrap();
+        Self { root, mock }
+    }
+    fn setup(&self, c: &mut Command) {
+        let r = self.root.path();
+        c.current_dir(r.join("cwd"))
+            .env("HOME", r)
+            .env("VIBE_SETTINGS", r.join("settings"))
+            .env("VIBE_SPOT_MOCK_STATE", r.join("mock"))
+            .env("VIBE_NO_DEFAULT_REGISTRY", "1")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY");
+    }
+    fn run(&self, args: &[&str], input: &str) -> Output {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_vibe"));
+        self.setup(&mut c);
+        let mut child = c
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        child.wait_with_output().unwrap()
+    }
+    fn ok(&self, args: &[&str], input: &str) -> Output {
+        let out = self.run(args, input);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    }
+}
+fn package(path: &Path) {
+    fs::create_dir_all(path.join("vibevm/vibespecs/common")).unwrap();
+    fs::write(path.join("vibevm/vibespecs/common/TEST.xml"), "<spec/>\n").unwrap();
+    fs::write(path.join("vibe.toml"),"[package]\ngroup='org.demo'\nname='fixture'\nkind='flow'\nversion='1.0.0'\nlicense='UPL-1.0'\ndescription='demo'\n").unwrap();
+}
+
+fn messages(f: &Fixture) -> Vec<serde_json::Value> {
+    let raw: serde_json::Value =
+        serde_json::from_slice(&fs::read(f.root.path().join("mock")).unwrap()).unwrap();
+    raw["peers"]
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|p| p["messages"].as_array().unwrap().clone())
+        .collect()
+}
+#[test]
+fn captions_and_progress_survive_cli_publication() {
+    let f = Fixture::new();
+    f.ok(&["tg", "login", "--no-keyring"], "+501\n111\n");
+    f.ok(&["tg", "spot", "create", "demo", "--title", "Demo"], "");
+    f.mock
+        .with_state(|s| {
+            s.seed_peer(
+                PeerId("peer_440".into()),
+                PeerKind::PublicChannel,
+                "Dest",
+                "",
+                Some("destination".into()),
+                "a",
+                true,
+            )
+        })
+        .unwrap();
+    let post = [
+        "tg",
+        "spot",
+        "export-access",
+        "demo",
+        "--post",
+        "https://t.me/destination",
+        "--json",
+    ];
+    let mut args = post.to_vec();
+    args.extend(["--message", "**Key** for _team_"]);
+    f.ok(&args, "");
+    let file = f.root.path().join("notes.md");
+    fs::write(&file, "🚀 **Мир** __ok__ [go](https://example.org)").unwrap();
+    let path = file.to_str().unwrap();
+    let mut args = post.to_vec();
+    args.extend(["--message-file", path]);
+    let out = f.ok(&args, "");
+    let link = serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()["share_url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let out = f.ok(
+        &[
+            "--verbose",
+            "tg",
+            "spot",
+            "import",
+            "mirror",
+            &link,
+            "--yes",
+        ],
+        "",
+    );
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains("Verifying access descriptor") && stderr.contains("Document bytes"),
+        "{stderr}"
+    );
+    assert!(
+        !f.run(
+            &[
+                "tg",
+                "spot",
+                "export-access",
+                "demo",
+                "private.json",
+                "--message",
+                "secret"
+            ],
+            ""
+        )
+        .status
+        .success()
+    );
+    args.extend(["--message", "conflict"]);
+    assert!(!f.run(&args, "").status.success());
+    let pkg = f.root.path().join("pkg");
+    package(&pkg);
+    let dir = pkg.to_str().unwrap();
+    f.ok(
+        &[
+            "registry",
+            "publish",
+            dir,
+            "--registry",
+            "demo",
+            "--message-file",
+            path,
+        ],
+        "",
+    );
+    let man = pkg.join("vibe.toml");
+    fs::write(
+        &man,
+        fs::read_to_string(&man).unwrap().replace("1.0.0", "1.0.1"),
+    )
+    .unwrap();
+    f.ok(
+        &[
+            "tg",
+            "spot",
+            "pkg",
+            "publish",
+            "demo",
+            dir,
+            "--message",
+            "**v1.0.1** _release_",
+        ],
+        "",
+    );
+    let all = messages(&f);
+    for (text, offset, length) in [
+        ("Key for team".to_owned(), 0, 3),
+        ("🚀 Мир ok go".into(), 3, 3),
+        (
+            "spot:package org.demo/fixture@1.0.0\n\n🚀 Мир ok go".into(),
+            "spot:package org.demo/fixture@1.0.0\n\n"
+                .encode_utf16()
+                .count()
+                + 3,
+            3,
+        ),
+        (
+            "spot:package org.demo/fixture@1.0.1\n\nv1.0.1 release".into(),
+            "spot:package org.demo/fixture@1.0.1\n\n".len(),
+            6,
+        ),
+    ] {
+        let m = all.iter().find(|m| m["text"] == text).expect("caption");
+        assert_eq!(
+            m["entities"][0],
+            serde_json::json!({"offset":offset,"length":length,"kind":"bold"})
+        );
+    }
+    let listing = f.ok(
+        &["--verbose", "tg", "spot", "pkg", "list", "demo", "--json"],
+        "",
+    );
+    assert!(serde_json::from_slice::<serde_json::Value>(&listing.stdout).is_ok());
+    let listed = f.ok(&["--verbose", "tg", "spot", "pkg", "list", "demo"], "");
+    assert!(
+        String::from_utf8(listed.stderr)
+            .unwrap()
+            .contains("Scanning Spot index and history")
+    );
+    let link = f.ok(
+        &["--verbose", "tg", "social-link", "https://t.me/example/42"],
+        "",
+    );
+    assert_eq!(link.stdout, b"spot-telegram-example-42\n");
+}

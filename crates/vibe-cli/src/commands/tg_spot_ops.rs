@@ -125,6 +125,8 @@ pub(super) fn run(
         ExportAccess {
             name,
             path: dest,
+            message,
+            message_file,
             zip,
             post,
             yes,
@@ -138,6 +140,8 @@ pub(super) fn run(
                     )
                 );
             }
+            let note =
+                crate::commands::tg_message::load(message.as_deref(), message_file.as_deref())?;
             let reg = load_spot_registry_section(path, &name)?;
             let access = repository_access(&m, &reg)?;
             let mut share = None;
@@ -159,7 +163,7 @@ pub(super) fn run(
                     t.as_ref(),
                 )?;
                 let bytes = access_bytes(&access, &name, zip)?;
-                let msg = t.send_document(
+                let msg = t.send_document_formatted(
                     &a.session,
                     &p.id,
                     if zip {
@@ -173,7 +177,12 @@ pub(super) fn run(
                         "application/json"
                     },
                     &bytes,
-                    "Spot repository access file",
+                    note.as_ref()
+                        .map(|n| n.text.as_str())
+                        .unwrap_or("Spot repository access file"),
+                    note.as_ref()
+                        .map(|n| n.entities.as_slice())
+                        .unwrap_or_default(),
                 )?;
                 let prefix: Option<String> = if let Some(user) = &p.username {
                     Some(format!("https://t.me/{user}"))

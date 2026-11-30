@@ -5,6 +5,12 @@ pub struct RegistryPublishArgs {
     /// Spot package cover PNG.
     #[arg(long, conflicts_with = "repo_url")]
     pub cover: Option<PathBuf>,
+    /// Markdown release notes for a Spot package.
+    #[arg(long,conflicts_with_all=["message_file","description","repo_url"])]
+    pub message: Option<String>,
+    /// Read Spot Markdown release notes from a UTF-8 file (at most 64 KiB).
+    #[arg(long,conflicts_with_all=["description","repo_url"])]
+    pub message_file: Option<PathBuf>,
     /// Spot META description.
     #[arg(long, conflicts_with = "repo_url")]
     pub description: Option<String>,

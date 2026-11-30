@@ -319,3 +319,43 @@ fn unauthenticated_socket_is_closed_before_request_dispatch() {
     assert_eq!(f.client.status().unwrap().reads_served, 0);
     f.stop();
 }
+
+#[test]
+fn formatted_write_and_streamed_progress_over_loopback() {
+    use vibe_registry::spot::{
+        markdown::markdown_to_telegram,
+        progress::{self, Phase},
+    };
+    let mut f = ServerFixture::start(ConfirmMode::Tty, Arc::new(TtyChallengeGate));
+    let data = markdown_to_telegram("🚀 **текст**");
+    let send = |c: &DaemonTelegramTransport| {
+        c.send_document_formatted(
+            &f.account.session,
+            &f.peer,
+            "file",
+            "text/plain",
+            b"fixture",
+            &data.text,
+            &data.entities,
+        )
+    };
+    assert!(matches!(
+        send(&f.client),
+        Err(TelegramError::WriteConfirmationDenied(_))
+    ));
+    let c = DaemonTelegramTransport::connect(f.home.path())
+        .unwrap()
+        .with_handler(Arc::new(Answer(None)));
+    let m = send(&c).unwrap();
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let copy = events.clone();
+    let _scope = progress::scope(Arc::new(move |phase| copy.lock().unwrap().push(phase)));
+    let msg = c
+        .get_message_by_id(&f.account.session, &f.peer, m.local_msg_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(msg.text, data.text);
+    assert_eq!(msg.entities, data.entities);
+    assert_eq!(*events.lock().unwrap(), vec![Phase::Message]);
+    f.stop();
+}

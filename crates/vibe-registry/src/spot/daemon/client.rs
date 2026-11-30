@@ -150,6 +150,7 @@ impl DaemonTelegramTransport {
         frame::write(
             &mut stream,
             &AuthEnvelope {
+                report_progress: crate::spot::progress::enabled(),
                 schema: SCHEMA,
                 token: state.token.clone(),
                 request: r.clone(),
@@ -157,7 +158,12 @@ impl DaemonTelegramTransport {
                 approval,
             },
         )?;
-        frame::read(&mut reader, MAX_FRAME_BYTES)
+        loop {
+            match frame::read(&mut reader, MAX_FRAME_BYTES)? {
+                DaemonResponse::Progress { message, .. } => crate::spot::progress::emit(message),
+                terminal => return Ok(terminal),
+            }
+        }
     }
     fn call<T: DeserializeOwned>(&self, r: R) -> Result<T, TelegramError> {
         if let Backend::DirectReadOnly(t) = &self.backend {
@@ -334,6 +340,30 @@ impl TelegramTransport for DaemonTelegramTransport {
             m.into(),
             STANDARD.encode(b),
             c.into(),
+        ))
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn send_document_formatted(
+        &self,
+        s: &SessionToken,
+        p: &PeerId,
+        n: &str,
+        m: &str,
+        b: &[u8],
+        c: &str,
+        entities: &[crate::spot::markdown::TelegramEntity],
+    ) -> Result<MessageRef, TelegramError> {
+        if entities.is_empty() {
+            return self.send_document(s, p, n, m, b, c);
+        }
+        self.call(R::SendDocumentFormatted(
+            s.clone(),
+            p.clone(),
+            n.into(),
+            m.into(),
+            STANDARD.encode(b),
+            c.into(),
+            entities.to_vec(),
         ))
     }
     fn send_text(

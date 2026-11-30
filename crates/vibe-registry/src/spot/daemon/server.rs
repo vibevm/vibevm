@@ -184,6 +184,20 @@ impl Shared {
         if auth.schema != SCHEMA || self.stop.load(Relaxed) {
             return Err(frame::error());
         }
+        let stream = std::sync::Mutex::new(socket.try_clone().map_err(|_| frame::error())?);
+        let _events = auth.report_progress.then(|| {
+            crate::spot::progress::scope(Arc::new(move |message| {
+                if let Ok(mut w) = stream.lock() {
+                    let _ = frame::write(
+                        &mut *w,
+                        &DaemonResponse::Progress {
+                            message,
+                            verbose: message.verbose(),
+                        },
+                    );
+                }
+            }))
+        });
         let response = self
             .route(auth)
             .unwrap_or_else(|e| DaemonResponse::Error(e.into()));

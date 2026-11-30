@@ -81,6 +81,7 @@ where
             &meta_bytes,
         )?;
 
+        crate::spot::progress::emit(crate::spot::progress::Phase::Meta(next_snap.generation));
         let mut meta_msg_ids = Vec::with_capacity(meta_pngs.len());
         for (idx, png) in meta_pngs.iter().enumerate() {
             match send_document_with_reconcile(
@@ -93,6 +94,7 @@ where
                 &format!("meta-gen-{}-part-{idx}.png", next_snap.generation),
                 png,
                 "spot:meta",
+                &[],
                 transport,
             ) {
                 Ok(mid) => meta_msg_ids.push(mid),
@@ -197,16 +199,18 @@ pub(crate) fn send_document_with_reconcile(
     filename: &str,
     png: &[u8],
     caption: &str,
+    entities: &[crate::spot::markdown::TelegramEntity],
     transport: &dyn TelegramTransport,
 ) -> Result<u64, SpotPublishError> {
     for _ in 0..=MAX_FLOOD_WAIT_RETRIES {
-        match transport.send_document(
+        match transport.send_document_formatted(
             &account.session,
             peer_id,
             filename,
             "image/png",
             png,
             caption,
+            entities,
         ) {
             Ok(mref) => return Ok(mref.local_msg_id),
             Err(TelegramError::FloodWait { .. }) => continue,

@@ -54,6 +54,8 @@ pub(super) fn run_pkg_cmd(
         TgSpotPkgSubcommand::Publish {
             repo,
             package_dir,
+            message,
+            message_file,
             cover,
             description,
         } => {
@@ -65,21 +67,24 @@ pub(super) fn run_pkg_cmd(
                 transport.as_ref(),
             )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
+            let note =
+                crate::commands::tg_message::load(message.as_deref(), message_file.as_deref())?;
             let req = PublishPackageRequest {
                 repo_id: client.repo_id.clone(),
                 peer_id: client.peer.id.clone(),
                 package_dir,
                 custom_cover_png: cover,
-                description,
+                description: note.as_ref().map(|n| n.text.clone()).or(description),
                 max_chunk_plaintext: 1024 * 1024,
                 op_id: None,
                 presentation_only_update: false,
             };
-            let outcome = buffer_publish_package(
+            let outcome = vibe_registry::spot::publish::publish_package_formatted(
                 &client.account,
                 &client.storage,
                 &client.key,
                 &req,
+                note.as_ref().map(|n| n.entities.as_slice()),
                 offline,
                 transport.as_ref(),
             )?;

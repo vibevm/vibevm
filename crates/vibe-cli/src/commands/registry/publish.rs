@@ -149,8 +149,13 @@ pub(super) fn run_publish(
 
     // PROP-002 `#registry-type`: the registry type picks the publish path.
     let kind = registry_section.checked_type()?;
-    if kind != RegistryType::Spot && (args.cover.is_some() || args.description.is_some()) {
-        bail!("--cover and --description require a Spot registry");
+    if kind != RegistryType::Spot
+        && (args.cover.is_some()
+            || args.description.is_some()
+            || args.message.is_some()
+            || args.message_file.is_some())
+    {
+        bail!("cover, description and Markdown caption options require a Spot registry");
     }
     match kind {
         RegistryType::Monorepo => {

@@ -66,6 +66,18 @@ pub fn publish_package(
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<PublishOutcome, SpotPublishError> {
+    publish_package_formatted(account, storage, key, req, None, offline, transport)
+}
+/// Publish release notes whose entity coordinates are relative to the description (without the coordinate header).
+pub fn publish_package_formatted(
+    account: &PinnedAccount,
+    storage: &SpotStorageLayout,
+    key: impl Into<SpotProtection>,
+    req: &PublishPackageRequest,
+    entities: Option<&[crate::spot::markdown::TelegramEntity]>,
+    offline: bool,
+    transport: &dyn TelegramTransport,
+) -> Result<PublishOutcome, SpotPublishError> {
     let key = key.into();
     if offline {
         return Err(SpotPublishError::OfflineWriteForbidden);
@@ -79,6 +91,9 @@ pub fn publish_package(
     let name = stage.name().to_string();
     let version = stage.version().to_string();
 
+    let header = format!("spot:package {group}/{name}@{version}");
+    let rich = entities.is_some();
+    let (caption, entities) = package_caption(&header, req.description.as_deref(), entities)?;
     let cover = match &req.custom_cover_png {
         Some(path) => {
             let png = fs::read(path).map_err(|e| SpotPublishError::Io(e.to_string()))?;
@@ -207,18 +222,12 @@ pub fn publish_package(
         }
         save_publish_receipt(storage, &account.account_id, &receipt)?;
 
-        let caption = format!(
-            "spot:package {group}/{name}@{version}{}",
-            req.description
-                .as_deref()
-                .map(|d| format!(" — {d}"))
-                .unwrap_or_default()
-        );
         for (idx, png) in pngs.iter().enumerate() {
             let part_idx = idx as u16;
             if receipt.uploaded_parts.contains_key(&part_idx) {
                 continue;
             }
+            crate::spot::progress::emit(crate::spot::progress::Phase::Part(idx as u64 + 1));
             let mid = send_document_with_reconcile(
                 account,
                 &req.peer_id,
@@ -228,7 +237,12 @@ pub fn publish_package(
                 part_idx,
                 &format!("{name}-{version}-part-{idx}.png"),
                 png,
-                &caption,
+                if idx == 0 || req.description.is_some() && entities.is_empty() && !rich {
+                    &caption
+                } else {
+                    &header
+                },
+                if idx == 0 { &entities } else { &[] },
                 transport,
             )?;
             receipt.uploaded_parts.insert(part_idx, mid);
@@ -430,4 +444,40 @@ pub fn mutate_meta_update_description(
             Ok(())
         },
     )
+}
+
+/// Construct and validate the first caption before accessing Telegram (also used by dry-run).
+pub fn package_caption(
+    header: &str,
+    description: Option<&str>,
+    entities: Option<&[crate::spot::markdown::TelegramEntity]>,
+) -> Result<(String, Vec<crate::spot::markdown::TelegramEntity>), SpotPublishError> {
+    let caption = match (description, entities) {
+        (Some(d), Some(_)) => format!("{header}\n\n{d}"),
+        (Some(d), None) => format!("{header} — {d}"),
+        _ => header.into(),
+    };
+    crate::spot::markdown::validate_caption(&caption)?;
+    let offset = header.encode_utf16().count() as u32 + 2;
+    let shifted = entities
+        .unwrap_or_default()
+        .iter()
+        .cloned()
+        .map(|mut e| {
+            e.offset = e
+                .offset
+                .checked_add(offset)
+                .ok_or_else(|| SpotPublishError::Io("caption entity outside description".into()))?;
+            if e.offset
+                .checked_add(e.length)
+                .is_none_or(|end| end as usize > caption.encode_utf16().count())
+            {
+                return Err(SpotPublishError::Io(
+                    "caption entity outside description".into(),
+                ));
+            }
+            Ok(e)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((caption, shifted))
 }
