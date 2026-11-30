@@ -22,6 +22,12 @@ pub(super) fn run(
             )
         ),
     };
+    if let UpdateMeta {
+        cover: Some(path), ..
+    } = &cmd
+    {
+        crate::commands::tg_message::validate_image_file(path, false)?;
+    }
     let (c, t) = super::ops::client(settings, path, repo, offline)?;
     let repository = repo.clone();
     let title = match &cmd {

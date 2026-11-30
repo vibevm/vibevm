@@ -238,4 +238,34 @@ fn renamed_packages_and_shares_install_from_independent_settings() {
     ] {
         assert!(help.contains(word), "{word}");
     }
+    let missing_img = tmp.path().join("no-such-cover.jpg");
+    let bad = Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .args([
+            "registry",
+            "spot",
+            "pkg",
+            "publish",
+            "raw-media",
+            pkg.path().to_str().unwrap(),
+            "--image",
+            missing_img.to_str().unwrap(),
+        ])
+        .current_dir(tmp.path())
+        .env("VIBE_SETTINGS", writer.path())
+        .env("HOME", writer.path())
+        .env("VIBE_SPOT_MOCK_STATE", &state)
+        .env("VIBE_NO_DEFAULT_REGISTRY", "1")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+    let err = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        err.contains("Не найден файл изображения (--image)")
+            && err.contains("no-such-cover.jpg")
+            && err.contains("решение")
+            && !err.contains("Подключение к демону")
+            && !err.contains("Поиск чата"),
+        "{err}"
+    );
 }

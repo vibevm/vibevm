@@ -93,11 +93,7 @@ pub(super) fn run(
         .transpose()?
         .unwrap_or_else(|| format!("{}-{}.{format}", p.name, p.version));
     let thumb = image
-        .map(|p| {
-            vibe_registry::spot::wire::make_telegram_thumbnail_jpeg(
-                &vibe_registry::spot::wire::read_cover_image(p)?,
-            )
-        })
+        .map(|p| crate::commands::tg_message::validate_image_file(p, true))
         .transpose()?;
     let t = open_spot_transport(settings, offline)?;
     crate::commands::tg_auth::ensure_for_command(settings, alias, t.as_ref())?;

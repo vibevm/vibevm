@@ -63,6 +63,17 @@ pub(super) fn run_pkg_cmd(
             description,
         } => {
             let reg = load_spot_registry_section(reg_path, &repo)?;
+            let manifest = vibe_core::manifest::Manifest::read(package_dir.join("vibe.toml"))?;
+            let _ = manifest.require_package()?;
+            if let Some(name) = filename.as_deref() {
+                vibe_registry::spot::wire::validate_spot_filename(name)?;
+            }
+            let note =
+                crate::commands::tg_message::load(message.as_deref(), message_file.as_deref())?;
+            if let Some(path) = cover.as_deref() {
+                let is_raw = reg.spot.as_ref().and_then(|s| s.carrier).is_some();
+                crate::commands::tg_message::validate_image_file(path, is_raw)?;
+            }
             let transport = open_spot_transport(settings, offline)?;
             crate::commands::tg_auth::ensure_for_command(
                 settings,
@@ -70,8 +81,6 @@ pub(super) fn run_pkg_cmd(
                 transport.as_ref(),
             )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
-            let note =
-                crate::commands::tg_message::load(message.as_deref(), message_file.as_deref())?;
             let req = PublishPackageRequest {
                 filename,
                 new_meta,

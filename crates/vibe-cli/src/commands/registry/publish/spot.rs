@@ -59,6 +59,9 @@ pub(super) fn run(
     }
     let man = Manifest::read(source.join(Manifest::FILENAME))?;
     let pkg = man.require_package()?;
+    if let Some(name) = args.filename.as_deref() {
+        vibe_registry::spot::wire::validate_spot_filename(name)?;
+    }
     let note =
         crate::commands::tg_message::load(args.message.as_deref(), args.message_file.as_deref())?;
     let description = note
@@ -66,21 +69,15 @@ pub(super) fn run(
         .map(|n| n.text.as_str())
         .or(args.description.as_deref());
     let entities = note.as_ref().map(|n| n.entities.as_slice());
+    if let Some(path) = &args.cover {
+        crate::commands::tg_message::validate_image_file(path, spot.carrier.is_some())?;
+    }
     if args.dry_run {
         package_caption(
             &format!("spot:package {}/{}@{}", pkg.group, pkg.name, pkg.version),
             description,
             entities,
         )?;
-        if let Some(path) = &args.cover {
-            use vibe_registry::spot::wire::*;
-            let bytes = read_cover_image(path)?;
-            if spot.carrier.is_some() {
-                make_telegram_thumbnail_jpeg(&bytes)?;
-            } else {
-                normalize_cover_to_png(&bytes)?;
-            }
-        }
         if ctx.is_json() {
             return ctx.emit_json(&serde_json::json!({"dry_run":true,"registry":reg.name,"repo_id":repo,"group":pkg.group,"name":pkg.name,"version":pkg.version}));
         }
