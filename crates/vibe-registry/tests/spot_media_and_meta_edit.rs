@@ -291,6 +291,29 @@ fn channel(raw: bool) {
             .content_sha256,
         replacement.content_sha256
     );
+    // A forged stale plan must never turn a live post into deletion authority.
+    let gc_client = SpotCatalogClient::open(
+        &repo.registry_entry,
+        root.path(),
+        t.clone(),
+        false,
+        Some(p.clone()),
+    )
+    .unwrap();
+    let mut gc_plan =
+        vibe_registry::spot::manager::plan_channel_gc(&gc_client, t.as_ref()).unwrap();
+    assert!(!gc_plan.orphans.is_empty());
+    gc_plan.orphans[0].msg_id = replacement.part_msg_ids[0];
+    t.clear_calls().unwrap();
+    assert!(
+        vibe_registry::spot::manager::execute_channel_gc(&gc_client, &gc_plan, t.as_ref()).is_err()
+    );
+    assert!(
+        !t.recorded_calls()
+            .unwrap()
+            .iter()
+            .any(|call| call.op == "delete_messages")
+    );
     let old = head();
     fault(FaultKind::TimeoutAfterWrite);
     let err = publish("1.0.4", false).unwrap_err();

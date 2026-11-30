@@ -23,19 +23,21 @@ pub(super) struct LayoutSearch {
     pub issued: Vec<(String, vibe_registry::short_name::AliasTarget)>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn search(
     reg: &RegistrySection,
     mirrors: &[MirrorSection],
     operation: &vibe_package_source::SourceOperation,
+    offline: bool,
     query: &str,
     kind_filter: Option<PackageKind>,
     limit: usize,
     progress: &vibe_core::progress::Progress,
 ) -> Result<LayoutSearch> {
-    let opened = layout_root::open(reg, mirrors, operation, false, progress)?;
+    let opened = layout_root::open(reg, mirrors, operation, offline, progress)?;
     let (index, state) = vibe_index::layout::load_or_project(opened.root(), opened.identity())?;
     let kind = kind_filter.and_then(|k| k.as_str().parse::<vibe_index::types::PackageKind>().ok());
-    let hits = vibe_index::index::search(&index, query, kind)
+    let mut hits: Vec<SearchHit> = vibe_index::index::search(&index, query, kind)
         .into_iter()
         .take(limit)
         .filter_map(|hit| {
@@ -50,6 +52,9 @@ pub(super) fn search(
             })
         })
         .collect();
+    if reg.effective_type() == vibe_core::manifest::RegistryType::Localdir {
+        super::spot_local::supplement_local(&mut hits, &index, query, kind_filter, limit);
+    }
     let stale = match state {
         IndexState::Current => None,
         IndexState::Absent => Some("no index in the registry; computed in memory".to_string()),

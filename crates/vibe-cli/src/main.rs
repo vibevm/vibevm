@@ -310,6 +310,7 @@ fn run() -> ExitCode {
                 // The composition root reads the search command's environment overrides; the
                 // domain never touches the ambient env itself (CONVERT-PLAN v0.1 §1 item 0.4).
                 let search_env = commands::search::SearchEnv {
+                    offline: cli.offline,
                     github_api_base: read_env_opt(commands::search::GITHUB_API_BASE_ENV),
                     cache_dir: read_env_opt(vibe_registry::search::cache::CACHE_ROOT_ENV),
                 };

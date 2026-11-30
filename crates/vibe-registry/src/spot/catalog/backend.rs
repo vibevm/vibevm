@@ -331,21 +331,24 @@ impl SpotCatalogClient {
 
     /// Search all entries in the complete verified META snapshot.
     pub fn search(&self, query: &str) -> Result<Vec<SpotMetaEntry>, SpotCatalogError> {
-        let q = query.trim().to_ascii_lowercase();
         let head = self.resolve_head(None)?;
-        Ok(head
-            .snapshot
-            .entries
+        Ok(Self::search_entries(head.snapshot.entries, query))
+    }
+    /// Match an already verified index without fetching package documents.
+    pub fn search_entries(entries: Vec<SpotMetaEntry>, query: &str) -> Vec<SpotMetaEntry> {
+        let q = query.trim().to_lowercase();
+        entries
             .into_iter()
             .filter(|e| {
                 q.is_empty()
-                    || e.group.to_ascii_lowercase().contains(&q)
-                    || e.name.to_ascii_lowercase().contains(&q)
+                    || format!("{}/{}", e.group, e.name)
+                        .to_lowercase()
+                        .contains(&q)
                     || e.description
-                        .as_deref()
-                        .is_some_and(|d| d.to_ascii_lowercase().contains(&q))
+                        .as_ref()
+                        .is_some_and(|s| s.to_lowercase().contains(&q))
             })
-            .collect())
+            .collect()
     }
 
     /// Resolve and verify one exact `(group, name, version)` coordinate (including older

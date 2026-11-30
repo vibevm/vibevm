@@ -133,6 +133,24 @@ pub enum SpotPeerKindArg {
 
 #[derive(Debug, Subcommand)]
 pub enum TgSpotSubcommand {
+    /// Search verified package indexes across enrolled Spot repositories.
+    Search {
+        #[arg(default_value = "")]
+        query: String,
+        #[arg(long)]
+        repo: Option<String>,
+    },
+    /// Preview or delete verified orphaned repository posts.
+    #[command(visible_alias = "prune")]
+    Gc {
+        repo: String,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        all_archives: bool,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Show repository status and its verified META index.
     Info {
         name: String,

@@ -7,6 +7,11 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-REPO");
 
 mod buffer;
+mod gc;
+pub use gc::{
+    GcPlan, OrphanKind, OrphanPost, execute_channel_gc, plan_channel_gc,
+    plan_channel_gc_with_options,
+};
 mod pkg_crud;
 mod plain;
 pub use plain::{

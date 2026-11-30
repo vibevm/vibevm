@@ -272,6 +272,109 @@ fn renamed_packages_and_shares_install_from_independent_settings() {
             .unwrap()
             .contains("1.0.2")
     );
+    // A verified, previously indexed post can be collected, but unrelated files (even
+    // those named like META or archives), standalone package shares and text cannot.
+    use vibe_registry::spot::{
+        accounts::AccountManager,
+        transport::{PeerId, TelegramTransport},
+    };
+    let mgr = AccountManager::for_transport(writer.path(), &mock);
+    let acct = mgr.resolve_account_for_op(None).unwrap();
+    let peer = PeerId(raw.clone());
+    let mut protected = vec![
+        mock.send_text(&acct.session, &peer, "hello")
+            .unwrap()
+            .local_msg_id,
+    ];
+    for name in [
+        "notes.pdf",
+        "vibe-spot-meta.json",
+        "not-a-package-part-0.png",
+        "notes.zip",
+    ] {
+        protected.push(
+            mock.send_document(
+                &acct.session,
+                &peer,
+                name,
+                "application/octet-stream",
+                b"ordinary human file",
+                "spot:package not proof",
+            )
+            .unwrap()
+            .local_msg_id,
+        );
+    }
+    let original = doc(&raw, "fixture-1.0.0.tar.gz")["shared_msg_id"]
+        .as_u64()
+        .unwrap();
+    let current_index = after["meta_msg_id"].as_u64().unwrap();
+    protected.push(current_index);
+    protected.push(doc(&raw, "Gift.tar.gz")["shared_msg_id"].as_u64().unwrap());
+    w(&[
+        "registry",
+        "spot",
+        "pkg",
+        "remove",
+        "raw-media",
+        "org.demo/fixture@1.0.0",
+    ]);
+    let preview = json(w(&[
+        "registry",
+        "spot",
+        "gc",
+        "raw-media",
+        "--all-archives",
+        "--dry-run",
+        "--json",
+    ]));
+    let selected = preview["orphans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["msg_id"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert!(preview["deleted_msg_ids"].as_array().unwrap().is_empty());
+    assert!(selected.contains(&original));
+    assert!(selected.contains(&before["meta_msg_id"].as_u64().unwrap()));
+    let exists = |id| {
+        mock.get_message_by_id(&acct.session, &peer, id)
+            .unwrap()
+            .is_some()
+    };
+    for id in &selected {
+        assert!(exists(*id));
+    }
+    for id in &protected {
+        assert!(!selected.contains(id));
+    }
+    let deleted = json(w(&[
+        "registry",
+        "spot",
+        "prune",
+        "raw-media",
+        "--all-archives",
+        "--yes",
+        "--json",
+    ]));
+    assert_eq!(deleted["deleted_msg_ids"], serde_json::json!(selected));
+    for id in protected {
+        assert!(exists(id));
+    }
+    for id in selected {
+        assert!(!exists(id));
+    }
+    let dest = tmp.path().join("post-gc-install");
+    w(&[
+        "registry",
+        "spot",
+        "pkg",
+        "install",
+        "raw-media",
+        "org.demo/fixture@1.0.1",
+        "--to",
+        dest.to_str().unwrap(),
+    ]);
     w(&["lang", "ru"]);
     let help = w(&["registry", "spot", "pkg", "publish", "--help"]);
     for word in [

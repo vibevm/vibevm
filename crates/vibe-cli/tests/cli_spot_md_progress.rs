@@ -339,3 +339,114 @@ fn captions_and_progress_survive_cli_publication() {
     );
     assert_eq!(link.stdout, b"spot-telegram-example-42\n");
 }
+
+#[test]
+fn searches_spot_and_local_metadata_outside_project() {
+    let f = Fixture::new();
+    let json = |args: &[&str]| {
+        serde_json::from_slice::<serde_json::Value>(&f.ok(args, "").stdout).unwrap()
+    };
+    let dir = f.root.path().join("pkg");
+    package(&dir);
+    f.ok(&["tg", "login", "--no-keyring"], "+501\n111\n");
+    for (name, mode) in [("one", "--plain"), ("two", "--raw")] {
+        f.ok(
+            &["registry", "spot", "create", name, mode, "--title", name],
+            "",
+        );
+        f.ok(
+            &[
+                "registry",
+                "spot",
+                "pkg",
+                "publish",
+                name,
+                dir.to_str().unwrap(),
+                "--description",
+                "Needle package",
+            ],
+            "",
+        );
+    }
+    f.mock.with_state(|s| s.clear_calls()).unwrap();
+    let rows = json(&["registry", "spot", "search", "needle", "--json"]);
+    assert_eq!(rows["hits"].as_array().unwrap().len(), 2);
+    assert_eq!(rows["hits"][0]["repo"], "one");
+    assert_eq!(rows["hits"][1]["repo"], "two");
+    assert_eq!(rows["errors"], serde_json::json!([]));
+    f.mock
+        .with_state(|s| {
+            assert_eq!(
+                s.recorded_calls()
+                    .iter()
+                    .filter(|c| c.op == "download_document")
+                    .count(),
+                2,
+                "one META per peer, no archives"
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        json(&["registry", "spot", "search", "--repo", "two", "--json"])["hits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let human = f.ok(&["registry", "spot", "search", "fixture"], "");
+    assert!(String::from_utf8_lossy(&human.stdout).contains("org.demo/fixture"));
+    assert!(
+        json(&["registry", "spot", "search", "absent", "--json"])["hits"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let row = json(&["search", "needle", "--registry", "one", "--json"]);
+    assert_eq!(row["hits"][0]["name"], "fixture");
+    assert_eq!(row["hits"][0]["source"], "spot");
+    f.mock.with_state(|s| s.clear_calls()).unwrap();
+    assert_eq!(
+        json(&[
+            "search",
+            "--offline",
+            "fixture",
+            "--registry",
+            "one",
+            "--json"
+        ])["hit_count"],
+        1
+    );
+    f.mock
+        .with_state(|s| assert!(s.recorded_calls().is_empty()))
+        .unwrap();
+    f.ok(&["registry", "spot", "local-disable", "two"], "");
+    assert_eq!(
+        json(&["registry", "spot", "search", "", "--json"])["hits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        json(&["registry", "spot", "search", "", "--repo", "two", "--json"])["hits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let local = f.root.path().join("local");
+    package(&local.join("org.demo/fixture/v1.0.0"));
+    let reg = f.root.path().join("settings/registry.toml");
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(reg)
+        .unwrap()
+        .write_all(format!("\n[[registry]]\nname='disk'\nurl='{}'\n", local.display()).as_bytes())
+        .unwrap();
+    assert_eq!(
+        json(&["search", "ORG.DEM", "--registry", "disk", "--json"])["hits"][0]["name"],
+        "fixture"
+    );
+    let broken = f.run(&["search", "fixture", "--path", "missing-project"], "");
+    assert!(!broken.status.success());
+}

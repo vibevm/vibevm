@@ -66,12 +66,8 @@ pub(super) fn stamp_issued(rows: &mut [HitRow], issued: &BTreeMap<String, BTreeS
     }
 }
 
-pub(super) fn insert_hit_keep_highest(
-    by_pkg: &mut HashMap<(PackageKind, String), HitRow>,
-    row: HitRow,
-) {
-    let kind: PackageKind = row.kind.parse().unwrap_or(PackageKind::Flow);
-    let key = (kind, row.name.clone());
+pub(super) fn insert_hit_keep_highest(by_pkg: &mut HashMap<(String, String), HitRow>, row: HitRow) {
+    let key = (row.kind.clone(), row.name.clone());
     match by_pkg.get_mut(&key) {
         Some(existing) => {
             if row.score > existing.score {

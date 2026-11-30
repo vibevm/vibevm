@@ -98,6 +98,24 @@ pub(crate) fn run_spot_repo_cmd(
     match cmd {
         TgSpotSubcommand::Info { name } => info::info(ctx, settings, &reg_path, &name, offline),
         TgSpotSubcommand::Link { name } => info::link(ctx, &reg_path, &name),
+        TgSpotSubcommand::Search { query, repo } => {
+            search::run(ctx, settings, &reg_path, &query, repo.as_deref(), offline)
+        }
+        TgSpotSubcommand::Gc {
+            repo,
+            dry_run,
+            all_archives,
+            yes,
+        } => gc::run(
+            ctx,
+            settings,
+            &reg_path,
+            &repo,
+            dry_run,
+            all_archives,
+            yes,
+            offline,
+        ),
         TgSpotSubcommand::List => run_list(ctx, &reg_path),
         TgSpotSubcommand::Share {
             image,
@@ -470,3 +488,8 @@ use create::run_create;
 
 #[path = "tg_spot_info.rs"]
 mod info;
+
+#[path = "tg_spot_gc.rs"]
+mod gc;
+#[path = "tg_spot_search.rs"]
+pub(crate) mod search;

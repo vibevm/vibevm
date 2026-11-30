@@ -42,6 +42,7 @@ mod human;
 mod layout;
 mod purl;
 mod report;
+mod spot_local;
 use report::*;
 
 /// Override for the GitHub REST API root used by `--full-scan`. Set
@@ -60,6 +61,7 @@ const GITHUB_API_DEFAULT: &str = "https://api.github.com";
 /// raw override or `None`; the defaults live here in the domain.
 #[derive(Debug, Default)]
 pub struct SearchEnv {
+    pub offline: bool,
     /// `VIBEVM_GITHUB_API_BASE` — GitHub REST root for `--full-scan`.
     pub github_api_base: Option<String>,
     /// `VIBEVM_SEARCH_CACHE_DIR` — overrides `~/.vibe/search-cache/`.
@@ -112,7 +114,7 @@ pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()
     // it is in resolution: left declared, never contacted (PROP-073
     // `#SOURCE-POLICY`). The note is said once, before the search runs, not
     // once per registry asked.
-    let policy = crate::commands::registry::effective_source_policy(Some(&manifest))?;
+    let policy = operation.source_policy()?;
     for row in effective
         .registries
         .iter()
@@ -130,7 +132,7 @@ pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()
             None => effective
                 .registries
                 .iter()
-                .filter(|r| !policy.excludes_endpoint(&r.url))
+                .filter(|r| r.enabled && !policy.excludes_endpoint(&r.url))
                 .collect(),
             Some(name) => match effective.registries.iter().find(|r| r.name == name) {
                 Some(r) if policy.excludes_endpoint(&r.url) => bail!(
@@ -143,6 +145,7 @@ pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()
                         .map(ToString::to_string)
                         .unwrap_or_default(),
                 ),
+                Some(r) if !r.enabled => bail!("registry `{name}` is disabled"),
                 Some(r) => vec![r],
                 None => bail!(
                     "no `[[registry]]` named `{name}` in `vibe.toml`, \
@@ -224,7 +227,7 @@ pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()
     let mut policy_skipped = Vec::new();
     let mut full_scanned: Vec<String> = Vec::new();
     let mut full_scan_unsupported: Vec<UnreachableRegistry> = Vec::new();
-    let mut by_pkg: HashMap<(PackageKind, String), HitRow> = HashMap::new();
+    let mut by_pkg: HashMap<(String, String), HitRow> = HashMap::new();
     // Package name → the short names a consulted registry has ISSUED
     // for it (PROP-008 §2.6). Accumulated across the whole walk and
     // stamped onto the rows at the end, so the de-duplication that
@@ -248,11 +251,39 @@ pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()
         // A directory-layout registry carries its own index in its tree
         // (PROP-002 `#registry-index`): read it there — or compute it in
         // memory when it is absent or stale — instead of probing a URL.
+        if reg.effective_type() == vibe_core::manifest::RegistryType::Spot {
+            match spot_local::spot(reg, &query, kind_filter, args.limit, env.offline) {
+                Ok(rows) => {
+                    searched.push(reg.name.clone());
+                    for row in rows {
+                        insert_hit_keep_highest(&mut by_pkg, row);
+                    }
+                    component.finish();
+                }
+                Err(error) => {
+                    unreachable.push(UnreachableRegistry {
+                        name: reg.name.clone(),
+                        reason: error.to_string(),
+                    });
+                    component.fail("verified Spot index unavailable");
+                    search_failed = true;
+                }
+            }
+            registry_search.set_progress(
+                (registry_index + 1) as u64,
+                Some(target_registries.len() as u64),
+                "registries",
+            );
+            continue;
+        }
+        let local = spot_local::implicit_directory(reg, &project_root);
+        let reg = local.as_ref().unwrap_or(reg);
         if layout::is_layout(reg) {
             match layout::search(
                 reg,
                 &effective.mirrors,
                 &operation,
+                env.offline,
                 &query,
                 kind_filter,
                 args.limit,

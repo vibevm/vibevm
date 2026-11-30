@@ -94,6 +94,7 @@ struct Status {
     index: Option<(u64, Option<u64>, usize)>,
     bytes: Option<u64>,
     account: Option<String>,
+    entries: Vec<vibe_registry::spot::wire::SpotMetaEntry>,
 }
 fn cached(settings: &Path, s: &SpotRegistryConfig) -> Result<Status> {
     let m = crate::commands::tg::account_manager(settings);
@@ -149,6 +150,7 @@ fn cached(settings: &Path, s: &SpotRegistryConfig) -> Result<Status> {
                 .or_else(|| head.part_msg_ids.first().copied()),
             head.snapshot.entries.len(),
         ));
+        status.entries = head.snapshot.entries;
         status.peer = Some(head.peer);
     }
     Ok(status)
@@ -181,6 +183,7 @@ pub(super) fn info(
                 )
             }),
             peer: Some(c.peer),
+            ..Status::default()
         }
     };
     let repo = safe_label(name);
@@ -283,4 +286,21 @@ pub(super) fn info(
         ],
     );
     Ok(())
+}
+
+pub(super) fn cached_catalog(
+    settings: &Path,
+    reg: &RegistrySection,
+) -> Result<(
+    Option<String>,
+    Vec<vibe_registry::spot::wire::SpotMetaEntry>,
+)> {
+    let status = cached(settings, section(reg)?)?;
+    let peer = status
+        .peer
+        .ok_or_else(|| anyhow::anyhow!("no verified offline Spot index"))?;
+    Ok((
+        peer_display_name(&peer.title, peer.username.as_deref()),
+        status.entries,
+    ))
 }
