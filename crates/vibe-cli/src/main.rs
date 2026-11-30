@@ -481,6 +481,7 @@ fn run() -> ExitCode {
     };
 
     stop_input.settle(&ctx, &cancellation);
+    let result = result.map_err(commands::tg_progress::flood_hint);
     composition::network::finish(&ctx, network, result.is_err());
     tg_progress.complete(result.is_ok());
     command_activity.complete(result.is_ok());

@@ -14,7 +14,6 @@ use super::SpotPublishError;
 use super::receipt::{random_id, reconcile_sent_parts};
 
 const MAX_REBASE_ATTEMPTS: usize = 4;
-const MAX_FLOOD_WAIT_RETRIES: usize = 3;
 
 /// Result of a META-only mutation (e.g. removing an entry or updating description).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,7 +266,7 @@ where
                 }
             })?;
 
-        match edit_about_with_retry(account, peer_id, &updated_about, transport) {
+        match transport.edit_peer_about(&account.session, peer_id, &updated_about) {
             Err(_) if reused => return Err(recovery()),
             Ok(()) | Err(TelegramError::TimeoutAfterWrite) => {}
             Err(err) => {
@@ -333,49 +332,27 @@ pub(crate) fn send_document_with_reconcile(
     entities: &[crate::spot::markdown::TelegramEntity],
     transport: &dyn TelegramTransport,
 ) -> Result<u64, SpotPublishError> {
-    for _ in 0..=MAX_FLOOD_WAIT_RETRIES {
-        match transport.send_document_formatted(
-            &account.session,
-            peer_id,
-            filename,
-            "image/png",
-            png,
-            caption,
-            entities,
-        ) {
-            Ok(mref) => return Ok(mref.local_msg_id),
-            Err(TelegramError::FloodWait { .. }) => continue,
-            Err(TelegramError::TimeoutAfterWrite) => {
-                let rec = reconcile_sent_parts(account, peer_id, repo_id, pub_id, kind, transport)?;
-                if let Some(&mid) = rec.get(&part_index) {
-                    return Ok(mid);
-                }
-                return Err(SpotPublishError::Transport(
-                    TelegramError::TimeoutAfterWrite,
-                ));
+    match transport.send_document_formatted(
+        &account.session,
+        peer_id,
+        filename,
+        "image/png",
+        png,
+        caption,
+        entities,
+    ) {
+        Ok(mref) => Ok(mref.local_msg_id),
+        Err(TelegramError::TimeoutAfterWrite) => {
+            let rec = reconcile_sent_parts(account, peer_id, repo_id, pub_id, kind, transport)?;
+            if let Some(&mid) = rec.get(&part_index) {
+                return Ok(mid);
             }
-            Err(other) => return Err(SpotPublishError::Transport(other)),
+            Err(SpotPublishError::Transport(
+                TelegramError::TimeoutAfterWrite,
+            ))
         }
+        Err(other) => Err(SpotPublishError::Transport(other)),
     }
-    Err(SpotPublishError::Transport(TelegramError::FloodWait {
-        seconds: 1,
-    }))
-}
-
-fn edit_about_with_retry(
-    account: &PinnedAccount,
-    peer_id: &PeerId,
-    new_about: &str,
-    transport: &dyn TelegramTransport,
-) -> Result<(), TelegramError> {
-    for _ in 0..=MAX_FLOOD_WAIT_RETRIES {
-        match transport.edit_peer_about(&account.session, peer_id, new_about) {
-            Ok(()) => return Ok(()),
-            Err(TelegramError::FloodWait { .. }) => continue,
-            Err(other) => return Err(other),
-        }
-    }
-    Err(TelegramError::FloodWait { seconds: 1 })
 }
 
 struct MetaScope<'a>(&'a dyn TelegramTransport);

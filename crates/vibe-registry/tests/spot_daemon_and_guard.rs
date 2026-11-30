@@ -429,6 +429,23 @@ fn formatted_write_and_streamed_progress_over_loopback() {
         *events.lock().unwrap(),
         vec![Phase::RpcGetMessage(m.local_msg_id)]
     );
+    let updated = markdown_to_telegram("**Updated** release");
+    c.edit_message_caption(
+        &f.account.session,
+        &f.peer,
+        m.local_msg_id,
+        &updated.text,
+        &updated.entities,
+    )
+    .unwrap();
+    let after = c
+        .get_message_by_id(&f.account.session, &f.peer, m.local_msg_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.document, msg.document);
+    assert_eq!(after.local_msg_id, msg.local_msg_id);
+    assert_eq!(after.text, updated.text);
+    assert_eq!(after.entities, updated.entities);
     f.stop();
 }
 
@@ -497,8 +514,12 @@ fn confirmation_summaries_describe_documents_not_contents() {
             .is_err()
     );
     assert!(c.check_or_join_invite(s, private, true).is_err());
+    assert!(c.edit_message_caption(s, p, 42, private, &[]).is_err());
     let events = capture.0.lock().unwrap();
-    assert_eq!(events.len(), 4);
+    assert_eq!(events[4].peer_label, "Release archive (@release_archive)");
+    assert_eq!(events[4].detail, "Update message #42 caption");
+    assert_eq!(events[4].kind, WriteOpKind::EditMessageCaption);
+    assert_eq!(events.len(), 5);
     assert_eq!(events[0].peer_label, "Release archive (@release_archive)");
     let summaries = serde_json::to_string(&*events).unwrap();
     assert!(!summaries.contains(private));

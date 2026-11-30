@@ -267,6 +267,7 @@ pub fn publish_with_repo_label(
                     .unwrap_or_else(|| format!("{name}-{version}-part-{idx}.png"))
             };
             progress::emit(Phase::UploadPackage {
+                bytes: Some(png.len() as u64),
                 filename: progress::safe_basename(name_on_post.as_ref()),
                 chat: target.and_then(|t| t.chat.clone()),
                 part: idx as u64 + 1,

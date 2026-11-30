@@ -4,8 +4,8 @@
 //! Contains ZERO Spot wire/protocol/catalog/redirect/recovery logic — only the
 //! narrow Telegram primitives shared with `MockTelegramServer`.
 
+use super::flood::retry_flood_wait_async;
 use std::collections::HashMap;
-use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
 use grammers_client::Client;
@@ -214,7 +214,7 @@ impl TelegramTransport for GrammersTransport {
     ) -> Result<PeerInfo, TelegramError> {
         let decoded = DecodedLivePeer::parse(peer_id)?;
         self.with_read_session(session, async |client, _| {
-            fetch_live_peer_info(&client, decoded).await
+            retry_flood_wait_async(async || fetch_live_peer_info(&client, decoded).await).await
         })
     }
 
@@ -234,13 +234,16 @@ impl TelegramTransport for GrammersTransport {
         let decoded = DecodedLivePeer::parse(peer_id)?;
         let about = new_about.to_string();
         self.with_session(session, async |client, _| {
-            client
-                .invoke(&tl::functions::messages::EditChatAbout {
-                    peer: decoded.to_input_peer(),
-                    about,
-                })
-                .await
-                .map_err(|e| map_invocation_error("edit_peer_about", e))?;
+            retry_flood_wait_async(async || {
+                client
+                    .invoke(&tl::functions::messages::EditChatAbout {
+                        peer: decoded.to_input_peer(),
+                        about: about.clone(),
+                    })
+                    .await
+                    .map_err(|e| map_invocation_error("edit_peer_about", e))
+            })
+            .await?;
             Ok(())
         })
     }
@@ -375,6 +378,16 @@ impl TelegramTransport for GrammersTransport {
             session, peer_id, filename, mime_type, bytes, caption, entities, thumb,
         )
     }
+    fn edit_message_caption(
+        &self,
+        s: &SessionToken,
+        p: &PeerId,
+        id: u64,
+        caption: &str,
+        entities: &[crate::spot::markdown::TelegramEntity],
+    ) -> Result<(), TelegramError> {
+        self.replace_caption(s, p, id, caption, entities)
+    }
     #[allow(clippy::too_many_arguments)]
     fn edit_message_document(
         &self,
@@ -447,10 +460,13 @@ impl TelegramTransport for GrammersTransport {
         let peer_ref = DecodedLivePeer::parse(peer_id)?.to_peer_ref()?;
         let id = i32::try_from(local_msg_id).map_err(|_| TelegramError::NotFound)?;
         self.with_read_session(session, async |client, _| {
-            let list = client
-                .get_messages_by_id(peer_ref, &[id])
-                .await
-                .map_err(|e| map_invocation_error("get_message_by_id", e))?;
+            let list = retry_flood_wait_async(async || {
+                client
+                    .get_messages_by_id(peer_ref, &[id])
+                    .await
+                    .map_err(|e| map_invocation_error("get_message_by_id", e))
+            })
+            .await?;
             Ok(list.into_iter().next().flatten().map(|m| map_message(&m)))
         })
     }
@@ -477,30 +493,52 @@ impl TelegramTransport for GrammersTransport {
             .and_then(|s| s.parse::<i32>().ok())
             .ok_or(TelegramError::NotFound)?;
         self.with_read_session(session, async |client, _| {
-            let list = client
-                .get_messages_by_id(peer_ref, &[msg_id])
-                .await
-                .map_err(|e| map_invocation_error("download_document", e))?;
+            let list = retry_flood_wait_async(async || {
+                client
+                    .get_messages_by_id(peer_ref, &[msg_id])
+                    .await
+                    .map_err(|e| map_invocation_error("download_document", e))
+            })
+            .await?;
             let msg = list
                 .into_iter()
                 .next()
                 .flatten()
                 .ok_or(TelegramError::NotFound)?;
             let media = msg.media().ok_or(TelegramError::NotFound)?;
+            let doc = map_message(&msg).document;
+            let mut meter = super::transfer::Meter::new(
+                false,
+                doc.as_ref().map_or("document", |d| d.filename.as_str()),
+                doc.as_ref().map_or(0, |d| d.size_bytes as u64),
+            );
             let mut download = client.iter_download(&media);
+            let mut chunks = 0i32;
             let mut out = Vec::new();
-            while let Some(chunk) = download
-                .next()
-                .await
-                .map_err(|e| map_invocation_error("download_document", e))?
+            while let Some(chunk) = retry_flood_wait_async(async || {
+                match download.next().await {
+                    Ok(chunk) => Ok(chunk),
+                    Err(e) => {
+                        // DownloadIter consumes its request on error; restore the next unread chunk.
+                        download = client.iter_download(&media).skip_chunks(chunks);
+                        Err(map_invocation_error("download_document", e))
+                    }
+                }
+            })
+            .await?
             {
                 if chunk.len() > limit.saturating_sub(out.len()) {
                     return Err(TelegramError::Internal(
                         "document exceeds size limit".into(),
                     ));
                 }
+                chunks = chunks
+                    .checked_add(1)
+                    .ok_or_else(|| TelegramError::Internal("too many download chunks".into()))?;
                 out.extend_from_slice(&chunk);
+                meter.advance(out.len() as u64, false);
             }
+            meter.advance(out.len() as u64, true);
             Ok(out)
         })
     }

@@ -22,6 +22,7 @@ fn describe_in(s: &WriteOpSummary, l: UiLang) -> String {
         WriteOpKind::SendDocument => ("Send document", "Отправить файл"),
         WriteOpKind::SendText => ("Send message", "Отправить сообщение"),
         WriteOpKind::EditPeerAbout => ("Edit chat description", "Изменить описание"),
+        WriteOpKind::EditMessageCaption => ("Edit message caption", "Изменить подпись сообщения"),
         WriteOpKind::EditMessageDocument => ("Replace document", "Заменить документ в сообщении"),
         WriteOpKind::EditPeerTitle => ("Rename chat", "Изменить название"),
         WriteOpKind::SetChannelUsername => ("Set public address", "Изменить публичный адрес"),

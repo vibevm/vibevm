@@ -133,6 +133,7 @@ pub(super) fn run(
         });
     }
     progress::emit(Phase::UploadPackage {
+        bytes: Some(bytes.len() as u64),
         chat: chat.clone(),
         filename: progress::safe_basename(filename.as_ref()),
         part: 1,

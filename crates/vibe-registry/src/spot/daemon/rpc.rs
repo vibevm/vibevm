@@ -9,6 +9,7 @@ pub(super) fn write_target(
 ) -> Option<(&SessionToken, Option<&PeerId>, WriteOpKind)> {
     use WriteOpKind as K;
     Some(match r {
+        EditMessageCaption(s, p, ..) => (s, Some(p), K::EditMessageCaption),
         EditMessageDocument(s, p, ..) => (s, Some(p), K::EditMessageDocument),
         SendDocumentWithThumb(s, p, ..)
         | SendDocument(s, p, ..)
@@ -129,6 +130,10 @@ pub(super) fn dispatch(
             let msg = t.send_document_with_thumb(&s, &p, &n, &m, &data, &c, &e, Some(&thumb))?;
             uploaded(&n, data.len());
             answer!(msg)
+        }
+        EditMessageCaption(s, p, id, c, e) => {
+            t.edit_message_caption(&s, &p, id, &c, &e)?;
+            Ok(Value::Null)
         }
         EditMessageDocument(s, p, id, n, m, b, c) => {
             let data = document_bytes(b)?;

@@ -408,6 +408,10 @@ fn operation_detail(r: &DaemonRequest) -> (String, String) {
                 format!("{ru}; с миниатюрой"),
             )
         }
+        EditMessageCaption(_, _, id, ..) => (
+            format!("Update message #{id} caption"),
+            format!("Изменить подпись сообщения №{id}"),
+        ),
         EditMessageDocument(_, _, id, n, _, b, _) => {
             let (en, ru) = document(n, b);
             (

@@ -18,7 +18,18 @@ pub enum Phase {
     },
     PackPackage(String),
     PrepareImage(String),
+    TransferProgress {
+        upload: bool,
+        filename: String,
+        done: u64,
+        total: u64,
+    },
+    FloodWait {
+        seconds: u32,
+    },
     UploadPackage {
+        #[serde(default)]
+        bytes: Option<u64>,
         filename: String,
         #[serde(default)]
         chat: Option<String>,
@@ -262,7 +273,14 @@ mod tests {
         let old: Phase =
             serde_json::from_str(r#"{"UploadPackage":{"filename":"a","part":1,"total":1}}"#)
                 .unwrap();
-        assert!(matches!(old, Phase::UploadPackage { chat: None, .. }));
+        assert!(matches!(
+            old,
+            Phase::UploadPackage {
+                bytes: None,
+                chat: None,
+                ..
+            }
+        ));
     }
     #[test]
     fn display_context_is_not_a_route_or_a_path() {

@@ -57,7 +57,16 @@ impl GrammersTransport {
             store.hydrate(cache.load(id).map_err(|_| storage_error())?)?;
         }
         let p = self.runtime.block_on(async {
-            let pool = SenderPool::new(store.clone(), self.api.api_id);
+            // Surface rejections to the bounded, observable per-operation retry handler.
+            // In particular, never replay a write merely because its response was lost.
+            let pool = SenderPool::with_configuration(
+                store.clone(),
+                self.api.api_id,
+                grammers_mtsender::ConnectionParams {
+                    retry_policy: Box::new(grammers_mtsender::NoRetries),
+                    ..Default::default()
+                },
+            );
             let client = Client::new(pool.handle);
             let runner = tokio::spawn(async move {
                 let _ = pool.runner.run().await;

@@ -16,6 +16,50 @@ pub fn delete_plan(
     v: &str,
     t: &dyn TelegramTransport,
 ) -> Result<PhysicalMessageDeletePlan, SpotManagerError> {
+    let (entry, ids) = verified_parts(c, g, n, v, t)?;
+    Ok(PhysicalMessageDeletePlan {
+        pub_id: entry.pub_id,
+        peer_id: c.peer.id.clone(),
+        msg_ids: ids,
+    })
+}
+/// Change only the first verified post. Basic groups require account-local message IDs.
+pub fn edit_package_caption(
+    c: &SpotCatalogClient,
+    g: &str,
+    n: &str,
+    v: &str,
+    note: &crate::spot::markdown::FormattedTelegramText,
+    t: &dyn TelegramTransport,
+) -> Result<u64, SpotManagerError> {
+    if c.offline {
+        return Err(SpotManagerError::OfflineWriteForbidden);
+    }
+    crate::spot::markdown::validate_caption(&note.text)?;
+    let (entry, ids) = verified_parts(c, g, n, v, t)?;
+    if entry.kind != SpotEntryKind::Package {
+        return Err(invalid("not a package post"));
+    }
+    let id = ids
+        .first()
+        .copied()
+        .ok_or_else(|| invalid("missing verified package post"))?;
+    t.edit_message_caption(
+        &c.account.session,
+        &c.peer.id,
+        id,
+        &note.text,
+        &note.entities,
+    )?;
+    Ok(id)
+}
+fn verified_parts(
+    c: &SpotCatalogClient,
+    g: &str,
+    n: &str,
+    v: &str,
+    t: &dyn TelegramTransport,
+) -> Result<(SpotMetaEntry, Vec<u64>), SpotManagerError> {
     let head = c.resolve_head_fresh(None)?;
     let e = head
         .snapshot
@@ -25,11 +69,7 @@ pub fn delete_plan(
         .ok_or_else(|| invalid("package coordinate not found in verified META"))?;
     let ids =
         crate::spot::publish::verified_message_ids(&c.account, &c.peer, &c.repo_id, &c.key, e, t)?;
-    Ok(PhysicalMessageDeletePlan {
-        pub_id: e.pub_id.clone(),
-        peer_id: c.peer.id.clone(),
-        msg_ids: ids,
-    })
+    Ok((e.clone(), ids))
 }
 #[allow(clippy::too_many_arguments)]
 pub fn add_package_redirect(

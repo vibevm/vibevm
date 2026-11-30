@@ -39,6 +39,18 @@ fn destination(l: UiLang, chat: Option<String>) -> String {
         (UiLang::Ru, Some(c)) => format!("«{c}»"),
     }
 }
+fn byte_size(l: UiLang, bytes: u64) -> String {
+    for (scale, en, ru) in [
+        (1 << 30, "GiB", "ГиБ"),
+        (1 << 20, "MiB", "МиБ"),
+        (1 << 10, "KiB", "КиБ"),
+    ] {
+        if bytes >= scale {
+            return format!("{:.1} {}", bytes as f64 / scale as f64, l.tr(en, ru));
+        }
+    }
+    format!("{bytes} {}", l.tr("B", "Б"))
+}
 fn label(l: UiLang, p: Phase) -> String {
     match p {
         Phase::Daemon => l
@@ -72,12 +84,21 @@ fn label(l: UiLang, p: Phase) -> String {
             UiLang::En => format!("Preparing image {file}"),
             UiLang::Ru => format!("Подготовка изображения {file}"),
         },
+        Phase::FloodWait { seconds } => match l {
+            UiLang::En => format!("Telegram rate limit: waiting {seconds}s…"),
+            UiLang::Ru => format!("Ограничение Telegram: ожидание {seconds} с…"),
+        },
+        Phase::TransferProgress { filename, .. } => filename,
         Phase::UploadPackage {
+            bytes,
             filename,
             chat,
             part,
             total,
         } => {
+            let size = bytes
+                .map(|b| format!(" ({})", byte_size(l, b)))
+                .unwrap_or_default();
             let dest = destination(l, chat);
             let part = if total <= 1 {
                 String::new()
@@ -85,8 +106,8 @@ fn label(l: UiLang, p: Phase) -> String {
                 format!(" ({} {part}/{total})", l.tr("part", "часть"))
             };
             match l {
-                UiLang::En => format!("Uploading package {filename}{part} to {dest}"),
-                UiLang::Ru => format!("Отправка пакета {filename}{part} в {dest}"),
+                UiLang::En => format!("Uploading package {filename}{size}{part} to {dest}"),
+                UiLang::Ru => format!("Отправка пакета {filename}{size}{part} в {dest}"),
             }
         }
         Phase::UpdateIndex {
@@ -243,11 +264,18 @@ pub(crate) fn install(ctx: &Context) -> Active {
         let t = task.clone();
         let language = std::sync::OnceLock::new();
         Some(progress::scope(Arc::new(move |p| {
+            if let Phase::TransferProgress { done, total, .. } = p {
+                if let Ok(mut step) = t.lock() {
+                    step.get_or_insert_with(|| root.task("Telegram"))
+                        .set_progress(done, (total > 0).then_some(total), "B");
+                }
+                return;
+            }
             let is_verbose = p.verbose();
             if is_verbose && !verbose {
                 return;
             }
-            let is_dialog_scan = matches!(&p, Phase::DialogScan(_));
+            let is_dialog_scan = matches!(&p, Phase::DialogScan(_) | Phase::FloodWait { .. });
             let l = *language.get_or_init(current_lang);
             let text = label(l, p);
             if let Ok(mut step) = t.lock() {
@@ -294,5 +322,82 @@ pub(crate) fn spot_policy(s: &S) -> CommandPolicy {
         CommandPolicy::ExistingRoot
     } else {
         CommandPolicy::FastMetadata
+    }
+}
+
+/// Keep the recovery context of the original error while translating its retry advice.
+pub(crate) fn flood_hint(error: anyhow::Error) -> anyhow::Error {
+    use vibe_registry::spot::transport::TelegramError;
+    // Transparent domain errors can forward Display without exposing their leaf as a source.
+    let seconds = error.chain().find_map(|cause| {
+        if let Some(TelegramError::FloodWait { seconds }) = cause.downcast_ref::<TelegramError>() {
+            return Some(*seconds);
+        }
+        cause
+            .to_string()
+            .split_once("Telegram rate limit: retry after ")
+            .and_then(|(_, s)| s.split_once("s (FLOOD_WAIT)"))
+            .and_then(|(n, _)| n.parse::<u32>().ok())
+    });
+    match seconds {
+        Some(n) if current_lang() == UiLang::Ru => {
+            error.context(format!("Ограничение Telegram: повторите через {n} с"))
+        }
+        _ => error,
+    }
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::*;
+    use vibe_core::progress::{Progress, ProgressEvent, ProgressEventKind as K, ProgressObserver};
+    #[derive(Default)]
+    struct Events(Mutex<Vec<ProgressEvent>>);
+    impl ProgressObserver for Events {
+        fn observe(&self, event: ProgressEvent) {
+            self.0.lock().unwrap().push(event);
+        }
+    }
+    #[test]
+    fn chunks_update_one_task() {
+        let events = Arc::new(Events::default());
+        let ctx = Context::from_flags(false, false, None, false, crate::cli::AgentModeArg::Auto)
+            .with_machine_progress()
+            .with_progress_scope(Progress::new(events.clone()));
+        let active = install(&ctx);
+        progress::emit(Phase::DownloadPackage("demo".into()));
+        for done in [16, 32, 48] {
+            progress::emit(Phase::TransferProgress {
+                upload: false,
+                filename: "demo".into(),
+                done,
+                total: 0,
+            });
+        }
+        active.complete(true);
+        let events = events.0.lock().unwrap();
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e.kind, K::Started { .. }))
+                .count(),
+            1
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e.kind, K::Finished { .. }))
+                .count(),
+            1
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(&e.kind,K::Progress{total:None,unit,..} if unit=="B"))
+                .count(),
+            3
+        );
+        assert_eq!(byte_size(UiLang::En, 14 * 1024), "14.0 KiB");
+        assert_eq!(byte_size(UiLang::Ru, 1536 * 1024), "1.5 МиБ");
     }
 }

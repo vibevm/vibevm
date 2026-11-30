@@ -10,6 +10,43 @@ pub(super) fn run_pkg_cmd(
     offline: bool,
 ) -> Result<()> {
     match cmd {
+        TgSpotPkgSubcommand::EditMessage {
+            repo,
+            coordinate,
+            message,
+            message_file,
+        } => {
+            let (group, name, version) = parse_coordinate(&coordinate)?;
+            let note =
+                crate::commands::tg_message::load(message.as_deref(), message_file.as_deref())?
+                    .ok_or_else(|| anyhow::anyhow!("--message or --message-file required"))?;
+            let (client, t) = super::ops::client(settings, reg_path, &repo, offline)?;
+            let id = vibe_registry::spot::manager::edit_package_caption(
+                &client,
+                group,
+                name,
+                version,
+                &note,
+                t.as_ref(),
+            )?;
+            if ctx.is_json() {
+                return ctx.emit_json(&serde_json::json!({"repo":repo,"group":group,"name":name,"version":version,"message_id":id}));
+            }
+            let mut fields = vec![
+                (tr("Repository", "Репозиторий"), repo),
+                (tr("Package", "Пакет"), format!("{group}/{name}@{version}")),
+                (tr("Message", "Сообщение"), format!("#{id}")),
+            ];
+            if let Some(chat) = client.chat_label() {
+                fields.insert(1, (tr("Channel", "Канал"), chat));
+            }
+            ui::done(
+                ctx,
+                tr("Post caption updated", "Подпись сообщения обновлена"),
+                &fields,
+            );
+            Ok(())
+        }
         cmd @ (TgSpotPkgSubcommand::DeleteMessages { .. }
         | TgSpotPkgSubcommand::UpdateMeta { .. }
         | TgSpotPkgSubcommand::AddRedirect { .. }) => {

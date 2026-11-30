@@ -223,7 +223,10 @@ impl TelegramTransport for MockTelegramServer {
         peer_id: &PeerId,
         new_about: &str,
     ) -> Result<(), TelegramError> {
-        self.lock()?.op_edit_peer_about(session, peer_id, new_about)
+        super::flood::retry_flood_wait(
+            || self.lock()?.op_edit_peer_about(session, peer_id, new_about),
+            std::thread::sleep,
+        )
     }
 
     fn set_channel_username(
@@ -295,6 +298,16 @@ impl TelegramTransport for MockTelegramServer {
         )
     }
 
+    fn edit_message_caption(
+        &self,
+        s: &SessionToken,
+        p: &PeerId,
+        id: u64,
+        caption: &str,
+        entities: &[crate::spot::markdown::TelegramEntity],
+    ) -> Result<(), TelegramError> {
+        self.lock()?.edit_caption(s, p, id, caption, entities)
+    }
     #[allow(clippy::too_many_arguments)]
     fn edit_message_document(
         &self,

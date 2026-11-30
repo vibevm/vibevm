@@ -162,7 +162,7 @@ impl DaemonTelegramTransport {
             // Once dispatched, even a truncated frame or clean socket EOF can mean the
             // edit took effect. Do not treat a missing terminal reply as a refusal.
             let response = frame::read(&mut reader, MAX_FRAME_BYTES).map_err(|e| {
-                if matches!(r, R::EditMessageDocument(..)) {
+                if matches!(r, R::EditMessageDocument(..) | R::EditMessageCaption(..)) {
                     TelegramError::TimeoutAfterWrite
                 } else {
                     e
@@ -408,6 +408,22 @@ impl TelegramTransport for DaemonTelegramTransport {
             c.into(),
             e.into(),
             STANDARD.encode(h),
+        ))
+    }
+    fn edit_message_caption(
+        &self,
+        s: &SessionToken,
+        p: &PeerId,
+        id: u64,
+        caption: &str,
+        entities: &[crate::spot::markdown::TelegramEntity],
+    ) -> Result<(), TelegramError> {
+        self.call(R::EditMessageCaption(
+            s.clone(),
+            p.clone(),
+            id,
+            caption.into(),
+            entities.to_vec(),
         ))
     }
     #[allow(clippy::too_many_arguments)]

@@ -8,8 +8,10 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT");
 
 mod entities;
+pub mod flood;
 mod grammers;
 mod grammers_cache;
+mod transfer;
 pub use grammers_cache::{CachedDialogEntry, PeerCacheStorage, PersistentPeerCache};
 mod qr;
 pub use qr::*;
@@ -241,7 +243,7 @@ pub enum TelegramError {
     )]
     PendingApproval,
     #[error(
-        "Telegram rate limit: FLOOD_WAIT {seconds}s (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT)"
+        "Telegram rate limit: retry after {seconds}s (FLOOD_WAIT) (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT)"
     )]
     FloodWait { seconds: u32 },
     #[error(
@@ -404,6 +406,18 @@ pub trait TelegramTransport: Send + Sync {
         self.send_document(session, peer_id, filename, mime_type, bytes, caption)
     }
 
+    fn edit_message_caption(
+        &self,
+        _s: &SessionToken,
+        _p: &PeerId,
+        _id: u64,
+        _caption: &str,
+        _entities: &[crate::spot::markdown::TelegramEntity],
+    ) -> Result<(), TelegramError> {
+        Err(TelegramError::Internal(
+            "edit_message_caption unsupported".into(),
+        ))
+    }
     #[allow(clippy::too_many_arguments)]
     fn edit_message_document(
         &self,

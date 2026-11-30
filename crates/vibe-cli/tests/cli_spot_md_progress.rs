@@ -268,6 +268,60 @@ fn captions_and_progress_survive_cli_publication() {
             );
         }
     }
+    let index = || {
+        serde_json::from_slice::<serde_json::Value>(
+            &f.ok(&["registry", "spot", "info", "demo", "--json"], "")
+                .stdout,
+        )
+        .unwrap()["meta_generation"]
+            .clone()
+    };
+    let generation = index();
+    let original = all.iter().find(|m| m["text"] == "v1.0.1 release").unwrap();
+    let missing = f.run(
+        &[
+            "registry",
+            "spot",
+            "pkg",
+            "edit-message",
+            "not-enrolled",
+            "org.demo/fixture@1.0.1",
+            "--message-file",
+            "nonexistent-caption-file",
+        ],
+        "",
+    );
+    assert!(!missing.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing.stderr)
+            .contains("Message file (--message-file) not found")
+    );
+    let response = f.ok(
+        &[
+            "registry",
+            "spot",
+            "pkg",
+            "edit-message",
+            "demo",
+            "org.demo/fixture@1.0.1",
+            "--message",
+            "**Updated** release",
+            "--json",
+        ],
+        "",
+    );
+    let report: serde_json::Value = serde_json::from_slice(&response.stdout).unwrap();
+    assert!(report["message_id"].is_u64());
+    assert_eq!(generation, index());
+    let after = messages(&f);
+    assert_eq!(after.len(), all.len());
+    let edited = after
+        .iter()
+        .find(|m| m["text"] == "Updated release")
+        .unwrap();
+    assert_eq!(edited["seq"], original["seq"]);
+    assert_eq!(edited["document"], original["document"]);
+    assert_eq!(edited["entities"][0]["length"], 7);
     let listing = f.ok(
         &["--verbose", "tg", "spot", "pkg", "list", "demo", "--json"],
         "",

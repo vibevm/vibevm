@@ -332,6 +332,23 @@ pub struct TgSpotPkgArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum TgSpotPkgSubcommand {
+    /// Update the first package post's Markdown caption without changing the index.
+    #[command(
+        after_help = "Examples:\n  vibe registry spot pkg edit-message demo org.example/tool@1.0.0 --message-file release.md"
+    )]
+    EditMessage {
+        repo: String,
+        #[arg(required=true,num_args=1..=3)]
+        coordinate: Vec<String>,
+        #[arg(
+            long,
+            conflicts_with = "message_file",
+            required_unless_present = "message_file"
+        )]
+        message: Option<String>,
+        #[arg(long, required_unless_present = "message")]
+        message_file: Option<PathBuf>,
+    },
     DeleteMessages {
         repo: String,
         /// group/name@version or group name version.
