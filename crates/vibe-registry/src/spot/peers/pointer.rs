@@ -41,7 +41,7 @@ impl SpotHeadPointer {
             first_msg_id
         };
         Self {
-            peer_id: peer.id.0.clone(),
+            peer_id: stable_pointer_id(&peer.id.0),
             pub_id: pub_id.into(),
             doc_sha256_prefix: prefix,
             part_count,
@@ -118,7 +118,7 @@ pub fn parse_head_pointer(
             {
                 return Err(SpotPeerError::HeadPointerMalformed);
             }
-            if peer_id != expected_peer_id.0 {
+            if stable_pointer_id(&peer_id) != stable_pointer_id(&expected_peer_id.0) {
                 return Err(SpotPeerError::HeadPointerForeignPeer);
             }
             Ok(SpotHeadPointer {
@@ -202,4 +202,15 @@ fn find_pointer_spans(about: &str) -> Result<Vec<(usize, usize)>, SpotPeerError>
         cursor = end;
     }
     Ok(spans)
+}
+
+// Access hashes are account-local capabilities, never a cross-reader identity.
+fn stable_pointer_id(raw: &str) -> String {
+    if let Ok(crate::spot::transport::DecodedLivePeer::Channel { id, .. }) =
+        crate::spot::transport::DecodedLivePeer::parse(&PeerId(raw.into()))
+    {
+        format!("tg_channel_{id}")
+    } else {
+        raw.to_owned()
+    }
 }

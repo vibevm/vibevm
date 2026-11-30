@@ -13,6 +13,7 @@ pub enum CanonicalPeer {
     PublicUsername(String),
     PrivateInviteHash(String),
     LocalLocatorRef(String),
+    PrivateChannelId(i64),
 }
 impl fmt::Debug for CanonicalPeer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -22,6 +23,7 @@ impl fmt::Debug for CanonicalPeer {
 impl fmt::Display for CanonicalPeer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::PrivateChannelId(id) => write!(f, "c/{id}"),
             Self::PublicUsername(s) | Self::LocalLocatorRef(s) => f.write_str(s),
             Self::PrivateInviteHash(_) => f.write_str("[REDACTED]"),
         }
@@ -228,6 +230,23 @@ fn token(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
+/// Telegram internal share links may append a topic and message number.
+pub(crate) fn channel_id_path(path: &str) -> Option<i64> {
+    let mut segments = path.trim_end_matches('/').strip_prefix("c/")?.split('/');
+    let number = |s: &str| {
+        (!s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))
+            .then(|| s.parse::<i64>().ok())
+            .flatten()
+            .filter(|id| *id > 0)
+    };
+    let id = number(segments.next()?)?;
+    for (i, segment) in segments.enumerate() {
+        if i >= 2 || number(segment).is_none() {
+            return None;
+        }
+    }
+    Some(id)
+}
 fn peer(u: &Url) -> Option<CanonicalPeer> {
     if !u.username().is_empty() || u.password().is_some() || u.port().is_some() {
         return None;
@@ -246,7 +265,9 @@ fn peer(u: &Url) -> Option<CanonicalPeer> {
             {
                 private(hash)
             } else {
-                public(path)
+                channel_id_path(path)
+                    .map(CanonicalPeer::PrivateChannelId)
+                    .or_else(|| public(path))
             }
         }
         ("tg", Some("resolve")) => u

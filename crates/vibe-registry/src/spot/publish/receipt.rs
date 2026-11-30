@@ -16,6 +16,8 @@ const RECONCILE_SCAN_LIMIT: usize = 64;
 /// Secret-free local receipt for resuming remote repo creation without creating a second chat.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateRepoReceipt {
+    #[serde(default)]
+    pub plain: bool,
     pub op_id: String,
     pub alias: String,
     pub repo_id: String,
@@ -30,6 +32,8 @@ pub struct CreateRepoReceipt {
 /// Secret-free local receipt for reconciling package upload & indexing across timeouts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PublishReceipt {
+    #[serde(default)]
+    pub plain: bool,
     pub op_id: String,
     pub repo_id: String,
     pub peer_id: PeerId,

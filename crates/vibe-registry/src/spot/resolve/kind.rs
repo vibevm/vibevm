@@ -4,7 +4,7 @@
 //! inner `SpotDocumentKind` is authoritative, and any disagreement is a hard error.
 
 use crate::spot::wire::{
-    DecodedPartSummary, SpotDocumentKind, SpotEntryKind, SpotKey, SpotMetaSnapshot,
+    DecodedPartSummary, SpotDocumentKind, SpotEntryKind, SpotMetaSnapshot, SpotProtection,
     SpotRedirectPayload, decode_document_parts, inspect_png_header,
 };
 
@@ -85,7 +85,7 @@ pub fn scan_message_png(png_bytes: &[u8]) -> Option<DecodedPartSummary> {
 /// - Unrelated/missing `vbSp` PNG -> hard `SpotWireError::MissingPayloadChunk`.
 pub fn decode_and_classify_publication(
     png_parts: &[&[u8]],
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     expected_repo_id: &str,
     expected_pub_id: Option<&str>,
     caption_hint: Option<SpotDocumentKind>,

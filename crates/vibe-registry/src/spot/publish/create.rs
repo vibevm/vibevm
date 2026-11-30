@@ -18,7 +18,8 @@ use crate::spot::accounts::{AccountManager, PinnedAccount};
 use crate::spot::peers::{SpotHeadPointer, resolve_head, splice_head_pointer};
 use crate::spot::transport::{PeerInfo, PeerKind, TelegramError, TelegramTransport};
 use crate::spot::wire::{
-    CoverSpec, EncodeOptions, SpotDocumentKind, SpotKey, SpotMetaSnapshot, encode_document_parts,
+    CoverSpec, EncodeOptions, SpotDocumentKind, SpotKey, SpotMetaSnapshot, SpotProtection,
+    encode_document_parts,
 };
 
 use super::SpotPublishError;
@@ -61,6 +62,32 @@ pub fn create_spot_repo(
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<CreateRepoReport, SpotPublishError> {
+    create_with_mode(accounts, account, req, false, offline, transport)
+}
+impl CreateRepoRequest {
+    pub(crate) fn create_plain(
+        &self,
+        accounts: &AccountManager,
+        account: &PinnedAccount,
+        offline: bool,
+        transport: &dyn TelegramTransport,
+    ) -> Result<CreateRepoReport, SpotPublishError> {
+        create_with_mode(accounts, account, self, true, offline, transport)
+    }
+}
+fn create_with_mode(
+    accounts: &AccountManager,
+    account: &PinnedAccount,
+    req: &CreateRepoRequest,
+    plain: bool,
+    offline: bool,
+    transport: &dyn TelegramTransport,
+) -> Result<CreateRepoReport, SpotPublishError> {
+    if plain && req.export_access_to.is_some() {
+        return Err(SpotPublishError::Io(
+            "plain repositories have no access file; share the chat link instead".into(),
+        ));
+    }
     if offline {
         return Err(SpotPublishError::OfflineWriteForbidden);
     }
@@ -77,8 +104,14 @@ pub fn create_spot_repo(
     let resumed_existing_peer = existing.as_ref().is_some_and(|r| r.peer_id.is_some());
 
     let mut receipt = match existing {
+        Some(r) if r.plain != plain || r.alias != req.alias => {
+            return Err(SpotPublishError::Io(
+                "create receipt does not match alias or protection".into(),
+            ));
+        }
         Some(r) => r,
         None => CreateRepoReceipt {
+            plain,
             op_id: op_id.clone(),
             alias: req.alias.clone(),
             repo_id: match &req.repo_id {
@@ -103,22 +136,42 @@ pub fn create_spot_repo(
         let (peer_info, invite_hash) =
             transport.create_peer(&account.session, req.kind, &req.title, &req.initial_about)?;
         let invite_url = format!("https://t.me/+{invite_hash}");
-        let key_record =
-            accounts.create_repo_key(&receipt.repo_id, Some(SpotSecret(invite_url)))?;
         receipt.peer_id = Some(peer_info.id.clone());
-        receipt.key_ref = Some(key_record.key_ref);
+        if plain {
+            if peer_info.username.is_none() {
+                accounts
+                    .layout()
+                    .store_plain_invite(&req.alias, &receipt.repo_id, &invite_url)?;
+            }
+        } else {
+            receipt.key_ref = Some(
+                accounts
+                    .create_repo_key(&receipt.repo_id, Some(SpotSecret(invite_url)))?
+                    .key_ref,
+            );
+        }
         save_create_receipt(accounts.layout(), &account.account_id, &receipt)?;
         completed_steps.push("created_peer_and_key".into());
         peer_info
     };
 
-    let key_ref = receipt
+    let record = receipt
         .key_ref
-        .clone()
-        .ok_or_else(|| SpotPublishError::Io("create receipt missing key_ref".into()))?;
-    let key_record = accounts.load_repo_key(&key_ref)?;
-    let key = SpotKey::from_base64(&key_record.key_b64.0)?;
-
+        .as_deref()
+        .map(|r| accounts.load_repo_key(r))
+        .transpose()?;
+    let (key, key_ref) = match (plain, record.as_ref()) {
+        (true, None) => (SpotProtection::Plain, String::new()),
+        (false, Some(record)) => (
+            SpotProtection::Encrypted(SpotKey::from_base64(&record.key_b64.0)?),
+            record.key_ref.clone(),
+        ),
+        _ => {
+            return Err(SpotPublishError::Io(
+                "invalid protection state in create receipt".into(),
+            ));
+        }
+    };
     // Step 2: Publish & verify initial empty META snapshot (reconciling on timeout!).
     let meta_pub_id = receipt
         .initial_meta_pub_id
@@ -268,36 +321,64 @@ pub fn create_spot_repo(
     completed_steps.push("verified_initial_head".into());
 
     // Step 4: Build secret-free RegistrySection and optionally export private 0o600 SpotAccessFile.
-    let public_or_invite_url = match (&verified_head.peer.username, &key_record.invite) {
-        (Some(user), _) => format!("https://t.me/{user}"),
-        (None, Some(inv)) => inv.0.clone(),
-        (None, None) => format!("spot-ref://telegram/{}", receipt.repo_id),
-    };
-    let access = SpotAccessFile {
-        schema: 1,
-        protocol: "vibe-spot-access/1".into(),
-        repo_id: receipt.repo_id.clone(),
-        registry: SpotEndpointDecl {
-            r#type: Some(SpotTransportKind::Telegram),
-            url: Some(public_or_invite_url),
-        },
-        key_b64: key_record.key_b64.clone(),
-        name: Some(req.alias.clone()),
-        data: None,
-        invite: key_record.invite.clone(),
-        depth: None,
-        required_features: vec![],
-    };
     let locator_ref = format!("spot-ref://telegram/{}", receipt.repo_id);
-    let registry_entry = access.to_registry_entry(&req.alias, &key_ref, &locator_ref);
+    let (registry_entry, exported_access_path) = if let Some(key_record) = record {
+        let public_or_invite_url = match (&verified_head.peer.username, &key_record.invite) {
+            (Some(user), _) => format!("https://t.me/{user}"),
+            (None, Some(inv)) => inv.0.clone(),
+            (None, None) => format!("spot-ref://telegram/{}", receipt.repo_id),
+        };
+        let access = SpotAccessFile {
+            schema: 1,
+            protocol: "vibe-spot-access/1".into(),
+            repo_id: receipt.repo_id.clone(),
+            registry: SpotEndpointDecl {
+                r#type: Some(SpotTransportKind::Telegram),
+                url: Some(public_or_invite_url),
+            },
+            key_b64: key_record.key_b64.clone(),
+            name: Some(req.alias.clone()),
+            data: None,
+            invite: key_record.invite.clone(),
+            depth: None,
+            required_features: vec![],
+        };
 
-    let mut exported_access_path = None;
-    if let Some(dest) = &req.export_access_to {
-        accounts.export_access_file(&access, dest)?;
-        exported_access_path = Some(dest.clone());
-        completed_steps.push("exported_access_file".into());
-    }
+        let registry_entry = access.to_registry_entry(&req.alias, &key_ref, &locator_ref);
 
+        let mut exported_access_path = None;
+        if let Some(dest) = &req.export_access_to {
+            accounts.export_access_file(&access, dest)?;
+            exported_access_path = Some(dest.clone());
+            completed_steps.push("exported_access_file".into());
+        }
+
+        (registry_entry, exported_access_path)
+    } else {
+        let url = verified_head
+            .peer
+            .username
+            .as_ref()
+            .map(|u| format!("https://t.me/{u}"))
+            .unwrap_or_else(|| locator_ref.clone());
+        (
+            RegistrySection::new_spot(
+                &req.alias,
+                vibe_core::spot::SpotRegistryConfig {
+                    registry: SpotEndpointDecl {
+                        r#type: Some(SpotTransportKind::Telegram),
+                        url: Some(url),
+                    },
+                    repo_id: Some(receipt.repo_id.clone()),
+                    key_ref: None,
+                    depth: None,
+                    data: None,
+                    account: None,
+                },
+            ),
+            None,
+        )
+    };
     Ok(CreateRepoReport {
         repo_id: receipt.repo_id,
         peer: verified_head.peer,

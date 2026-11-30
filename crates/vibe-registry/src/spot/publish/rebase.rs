@@ -5,7 +5,8 @@ use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
 use crate::spot::peers::{SpotHeadPointer, VerifiedHead, resolve_head, splice_head_pointer};
 use crate::spot::transport::{PeerId, TelegramError, TelegramTransport};
 use crate::spot::wire::{
-    CoverSpec, EncodeOptions, SpotDocumentKind, SpotKey, SpotMetaEntry, encode_document_parts,
+    CoverSpec, EncodeOptions, SpotDocumentKind, SpotMetaEntry, SpotProtection,
+    encode_document_parts,
 };
 
 use super::SpotPublishError;
@@ -29,7 +30,7 @@ pub(crate) fn apply_meta_mutation_with_rebase<F>(
     storage: &SpotStorageLayout,
     peer_id: &PeerId,
     repo_id: &str,
-    key: &SpotKey,
+    key: &SpotProtection,
     baseline_head: Option<&VerifiedHead>,
     subject_pub_id: &str,
     sent_part_msg_ids: &[u64],

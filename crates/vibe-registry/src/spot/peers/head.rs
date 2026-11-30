@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
 use crate::spot::transport::{PeerId, PeerInfo, TelegramError, TelegramMessage, TelegramTransport};
 use crate::spot::wire::{
-    SpotDocumentKind, SpotKey, SpotMetaSnapshot, decode_document_parts, inspect_png_header,
+    SpotDocumentKind, SpotMetaSnapshot, SpotProtection, decode_document_parts, inspect_png_header,
 };
 
 use super::SpotPeerError;
@@ -58,14 +58,15 @@ pub fn resolve_head(
     account: &PinnedAccount,
     peer_id: &PeerId,
     expected_repo_id: &str,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     storage: Option<&SpotStorageLayout>,
     known_min_generation: Option<u64>,
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<VerifiedHead, SpotPeerError> {
+    let key = key.into();
     if offline {
-        let cached = load_cached_head(storage, &account.account_id, peer_id)?
+        let cached = load_cached_head(storage, &account.account_id, peer_id, &key)?
             .ok_or(SpotPeerError::OfflineCacheMiss)?;
         cached.snapshot.validate(Some(expected_repo_id))?;
         check_rollback(known_min_generation, cached.snapshot.generation)?;
@@ -86,11 +87,11 @@ pub fn resolve_head(
     let pointer = parse_head_pointer(&peer.about, peer_id)?;
 
     let (png_parts, part_msg_ids) =
-        collect_meta_parts(account, &peer, &pointer, expected_repo_id, transport)?;
+        collect_meta_parts(account, &peer, &pointer, Some(expected_repo_id), transport)?;
     let part_slices: Vec<&[u8]> = png_parts.iter().map(Vec::as_slice).collect();
     let decoded = decode_document_parts(
         &part_slices,
-        key,
+        &key,
         Some(expected_repo_id),
         Some(&pointer.pub_id),
         Some(SpotDocumentKind::Meta),
@@ -115,6 +116,7 @@ pub fn resolve_head(
         storage,
         &account.account_id,
         peer_id,
+        &key,
         &CachedHead {
             peer,
             pointer,
@@ -133,17 +135,18 @@ pub fn resolve_head_with_stale_fallback(
     account: &PinnedAccount,
     peer_id: &PeerId,
     expected_repo_id: &str,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     storage: Option<&SpotStorageLayout>,
     known_min_generation: Option<u64>,
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<HeadResolution, SpotPeerError> {
+    let key = key.into();
     match resolve_head(
         account,
         peer_id,
         expected_repo_id,
-        key,
+        &key,
         storage,
         known_min_generation,
         offline,
@@ -151,7 +154,7 @@ pub fn resolve_head_with_stale_fallback(
     ) {
         Ok(head) => Ok(HeadResolution::Current(head)),
         Err(err) if !offline => {
-            if let Some(cached) = load_cached_head(storage, &account.account_id, peer_id)? {
+            if let Some(cached) = load_cached_head(storage, &account.account_id, peer_id, &key)? {
                 cached.snapshot.validate(Some(expected_repo_id))?;
                 return Ok(HeadResolution::StaleCache {
                     head: VerifiedHead {
@@ -222,7 +225,7 @@ pub fn fetch_publication_parts(
     scan_history_for_publication(
         account,
         &peer.id,
-        expected_repo_id,
+        Some(expected_repo_id),
         pub_id,
         expected_part_count,
         None,
@@ -230,11 +233,39 @@ pub fn fetch_publication_parts(
     )
 }
 
+/// Bootstrap only from the META identified by the current peer description.
+/// The repo ID is read from the checksummed multipart envelope, never from a caption.
+pub fn discover_plain_head(
+    account: &PinnedAccount,
+    peer: &PeerInfo,
+    transport: &dyn TelegramTransport,
+) -> Result<SpotMetaSnapshot, SpotPeerError> {
+    let pointer = parse_head_pointer(&peer.about, &peer.id)?;
+    let (pngs, _) = collect_meta_parts(account, peer, &pointer, None, transport)?;
+    let slices: Vec<_> = pngs.iter().map(Vec::as_slice).collect();
+    let decoded = decode_document_parts(
+        &slices,
+        SpotProtection::Plain,
+        None,
+        Some(&pointer.pub_id),
+        Some(SpotDocumentKind::Meta),
+    )?;
+    if !decoded.doc_sha256.starts_with(&pointer.doc_sha256_prefix)
+        || decoded.part_count != pointer.part_count
+    {
+        return Err(SpotPeerError::HeadDigestMismatch);
+    }
+    Ok(SpotMetaSnapshot::from_json_bytes(
+        &decoded.plaintext,
+        Some(&decoded.repo_id),
+    )?)
+}
+
 fn collect_meta_parts(
     account: &PinnedAccount,
     peer: &PeerInfo,
     pointer: &SpotHeadPointer,
-    expected_repo_id: &str,
+    expected_repo_id: Option<&str>,
     transport: &dyn TelegramTransport,
 ) -> Result<(Vec<Vec<u8>>, Vec<u64>), SpotPeerError> {
     if !peer.kind.uses_per_account_message_ids()
@@ -249,7 +280,7 @@ fn collect_meta_parts(
         };
         let bytes = transport.download_document(&account.session, &peer.id, &doc.doc_id)?;
         let summary = inspect_png_header(&bytes)?;
-        if summary.header.repo_id != expected_repo_id
+        if expected_repo_id.is_some_and(|id| summary.header.repo_id != id)
             || summary.header.pub_id != pointer.pub_id
             || summary.header.kind != SpotDocumentKind::Meta
         {
@@ -271,7 +302,7 @@ fn collect_meta_parts(
 fn scan_history_for_publication(
     account: &PinnedAccount,
     peer_id: &PeerId,
-    expected_repo_id: &str,
+    expected_repo_id: Option<&str>,
     pub_id: &str,
     expected_part_count: u16,
     expected_kind: Option<SpotDocumentKind>,
@@ -339,7 +370,7 @@ fn try_collect_part(
     account: &PinnedAccount,
     peer_id: &PeerId,
     msg: &TelegramMessage,
-    expected_repo_id: &str,
+    expected_repo_id: Option<&str>,
     pub_id: &str,
     expected_part_count: u16,
     expected_kind: Option<SpotDocumentKind>,
@@ -357,7 +388,7 @@ fn try_collect_part(
     let Ok(summary) = inspect_png_header(&bytes) else {
         return Ok(());
     };
-    if summary.header.repo_id != expected_repo_id
+    if expected_repo_id.is_some_and(|id| summary.header.repo_id != id)
         || summary.header.pub_id != pub_id
         || summary.header.part_count != expected_part_count
     {
@@ -390,11 +421,13 @@ fn load_cached_head(
     storage: Option<&SpotStorageLayout>,
     account_id: &str,
     peer_id: &PeerId,
+    key: &SpotProtection,
 ) -> Result<Option<CachedHead>, SpotPeerError> {
     let Some(layout) = storage else {
         return Ok(None);
     };
-    let Some(bytes) = layout.read_peer_cache_file(account_id, peer_id, HEAD_CACHE_FILE)? else {
+    let Some(bytes) = layout.read_peer_cache_file(account_id, peer_id, head_cache_file(key))?
+    else {
         return Ok(None);
     };
     let cached: CachedHead =
@@ -406,12 +439,20 @@ fn save_cached_head(
     storage: Option<&SpotStorageLayout>,
     account_id: &str,
     peer_id: &PeerId,
+    key: &SpotProtection,
     cached: &CachedHead,
 ) -> Result<(), SpotPeerError> {
     let Some(layout) = storage else {
         return Ok(());
     };
     let bytes = serde_json::to_vec(cached).map_err(|_| SpotPeerError::HeadPointerMalformed)?;
-    layout.write_peer_cache_file(account_id, peer_id, HEAD_CACHE_FILE, &bytes)?;
+    layout.write_peer_cache_file(account_id, peer_id, head_cache_file(key), &bytes)?;
     Ok(())
+}
+
+fn head_cache_file(key: &SpotProtection) -> &'static str {
+    match key {
+        SpotProtection::Encrypted(_) => HEAD_CACHE_FILE,
+        SpotProtection::Plain => "plain-head.json",
+    }
 }

@@ -13,6 +13,38 @@ use super::{
 };
 
 impl MockState {
+    pub(crate) fn op_resolve_channel_by_id(
+        &mut self,
+        session: &SessionToken,
+        channel_id: i64,
+    ) -> Result<PeerInfo, TelegramError> {
+        let user = self.auth_user(session)?;
+        self.record("resolve_channel_by_id", Some(&user.user_id), None);
+        self.check_pre_fault("resolve_channel_by_id", Some(&user.user_id))?;
+        let peer = self
+            .peers
+            .iter()
+            .find(|(id, p)| {
+                !p.deleted
+                    && matches!(
+                        p.kind,
+                        PeerKind::PrivateChannel | PeerKind::Supergroup | PeerKind::PublicChannel
+                    )
+                    && channel_id > 0
+                    && id
+                        .0
+                        .strip_prefix("ch:")
+                        .or_else(|| id.0.strip_prefix("peer_"))
+                        .and_then(|v| v.parse::<i64>().ok())
+                        == Some(channel_id)
+            })
+            .map(|(_, p)| p)
+            .ok_or(TelegramError::NotFound)?;
+        if !peer.members.contains_key(&user.user_id) {
+            return Err(TelegramError::NotMember);
+        }
+        Ok(peer.to_info())
+    }
     pub(crate) fn op_resolve_public_peer(
         &mut self,
         session: &SessionToken,

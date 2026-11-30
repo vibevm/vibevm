@@ -237,6 +237,16 @@ impl TelegramTransport for GrammersTransport {
         })
     }
 
+    fn resolve_channel_by_id(
+        &self,
+        session: &SessionToken,
+        channel_id: i64,
+    ) -> Result<PeerInfo, TelegramError> {
+        self.with_session(session, async |client, store| {
+            super::grammers_peers::resolve_channel_id_live(&client, &store, channel_id).await
+        })
+    }
+
     fn resolve_public_peer(
         &self,
         session: &SessionToken,

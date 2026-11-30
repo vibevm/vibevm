@@ -94,6 +94,15 @@ pub enum SpotPeerKindArg {
 pub enum TgSpotSubcommand {
     /// List configured Spot repositories and their routes, accounts, and `depth`.
     List,
+    /// Enroll a plain repository by its ordinary Telegram chat share link.
+    Add {
+        name: String,
+        chat_link: String,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Create a new Telegram Spot repository, initialize empty META, enroll it, and optionally export a 0o600 access file.
     Create {
         /// Local registry alias to enroll in `registry.toml`.
@@ -110,6 +119,9 @@ pub enum TgSpotSubcommand {
         /// Optional local Telegram account alias to use (defaults to `default`).
         #[arg(long)]
         account: Option<String>,
+        /// Publish checksummed plaintext instead of encrypted documents.
+        #[arg(long, conflicts_with = "export_access")]
+        plain: bool,
         /// Optional path to write a `0o600` `vibe-spot-access/1` file for sharing with readers.
         #[arg(long = "export-access")]
         export_access: Option<PathBuf>,

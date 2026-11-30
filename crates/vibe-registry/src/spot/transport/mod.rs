@@ -270,6 +270,15 @@ pub trait TelegramTransport: Send + Sync {
 
     fn revoke_session(&self, session: &SessionToken) -> Result<(), TelegramError>;
 
+    /// Transports without a membership lookup fail closed.
+    fn resolve_channel_by_id(
+        &self,
+        _session: &SessionToken,
+        _channel_id: i64,
+    ) -> Result<PeerInfo, TelegramError> {
+        Err(TelegramError::NotMember)
+    }
+
     fn resolve_public_peer(
         &self,
         session: &SessionToken,

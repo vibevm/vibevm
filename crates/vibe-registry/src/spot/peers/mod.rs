@@ -8,8 +8,8 @@ mod join;
 mod pointer;
 
 pub use head::{
-    CachedHead, HeadResolution, VerifiedHead, fetch_publication_parts, resolve_head,
-    resolve_head_with_stale_fallback,
+    CachedHead, HeadResolution, VerifiedHead, discover_plain_head, fetch_publication_parts,
+    resolve_head, resolve_head_with_stale_fallback,
 };
 pub use join::{
     JoinConsentPrompt, PeerConnectOptions, PeerConnectOutcome, TelegramTarget, connect_peer,

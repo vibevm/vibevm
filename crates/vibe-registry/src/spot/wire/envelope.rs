@@ -4,7 +4,7 @@ use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
 use sha2::{Digest, Sha256};
 
 use super::{
-    MAX_PART_PNG_BYTES, MAX_PARTS_PER_PUBLICATION, SpotDocumentKind, SpotKey, SpotWireError,
+    MAX_PART_PNG_BYTES, MAX_PARTS_PER_PUBLICATION, SpotDocumentKind, SpotProtection, SpotWireError,
     is_valid_id,
 };
 
@@ -12,6 +12,7 @@ pub const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x
 pub const VBSP_CHUNK_TYPE: [u8; 4] = *b"vbSp";
 pub const VBSP_MAGIC: [u8; 4] = *b"VBSP";
 pub const VBSP_VERSION_1: u8 = 1;
+pub const VBSP_SUITE_PLAIN: u8 = 0;
 pub const VBSP_SUITE_CHACHA20_POLY1305: u8 = 1;
 pub const NONCE_LEN: usize = 12;
 pub const TAG_LEN: usize = 16;
@@ -34,7 +35,7 @@ impl VbspHeader {
         if self.version != VBSP_VERSION_1 {
             return Err(SpotWireError::UnsupportedVersion(self.version));
         }
-        if self.suite != VBSP_SUITE_CHACHA20_POLY1305 {
+        if !matches!(self.suite, VBSP_SUITE_PLAIN | VBSP_SUITE_CHACHA20_POLY1305) {
             return Err(SpotWireError::UnsupportedSuite(self.suite));
         }
         if self.flags != 0 {
@@ -91,7 +92,7 @@ pub fn parse_vbsp_header(chunk: &[u8]) -> Result<(VbspHeader, usize), SpotWireEr
         return Err(SpotWireError::UnsupportedVersion(version));
     }
     let suite = chunk[5];
-    if suite != VBSP_SUITE_CHACHA20_POLY1305 {
+    if !matches!(suite, VBSP_SUITE_PLAIN | VBSP_SUITE_CHACHA20_POLY1305) {
         return Err(SpotWireError::UnsupportedSuite(suite));
     }
     let kind = SpotDocumentKind::from_u8(chunk[6])?;
@@ -107,7 +108,12 @@ pub fn parse_vbsp_header(chunk: &[u8]) -> Result<(VbspHeader, usize), SpotWireEr
         .checked_add(repo_len)
         .and_then(|v| v.checked_add(pub_len))
         .ok_or(SpotWireError::InvalidEnvelope("header length overflow"))?;
-    if chunk.len() < header_end + NONCE_LEN + TAG_LEN {
+    let overhead = if suite == VBSP_SUITE_PLAIN {
+        32
+    } else {
+        NONCE_LEN + TAG_LEN
+    };
+    if chunk.len() < header_end + overhead {
         return Err(SpotWireError::InvalidEnvelope("truncated envelope"));
     }
     let repo_id = std::str::from_utf8(&chunk[16..16 + repo_len])
@@ -133,11 +139,23 @@ pub fn parse_vbsp_header(chunk: &[u8]) -> Result<(VbspHeader, usize), SpotWireEr
 /// Seal one plaintext slice into a `vbSp` chunk payload using ChaCha20-Poly1305.
 pub(crate) fn seal_vbsp_chunk(
     header: &VbspHeader,
-    key: &SpotKey,
+    key: &SpotProtection,
     nonce_bytes: [u8; NONCE_LEN],
     plaintext: &[u8],
 ) -> Result<Vec<u8>, SpotWireError> {
-    let prefix = header.encode_prefix()?;
+    let mut prefix = header.encode_prefix()?;
+    if key.suite() != header.suite {
+        return Err(SpotWireError::UnsupportedSuite(header.suite));
+    }
+    let SpotProtection::Encrypted(key) = key else {
+        let tag = Sha256::new()
+            .chain_update(&prefix)
+            .chain_update(plaintext)
+            .finalize();
+        prefix.extend_from_slice(&tag);
+        prefix.extend_from_slice(plaintext);
+        return Ok(prefix);
+    };
     let unbound = UnboundKey::new(&CHACHA20_POLY1305, key.as_bytes())
         .map_err(|_| SpotWireError::InvalidKey)?;
     let aead = LessSafeKey::new(unbound);
@@ -158,9 +176,23 @@ pub(crate) fn seal_vbsp_chunk(
 /// Authenticate and decrypt one `vbSp` chunk payload.
 pub(crate) fn open_vbsp_chunk(
     chunk: &[u8],
-    key: &SpotKey,
+    key: &SpotProtection,
 ) -> Result<(VbspHeader, Vec<u8>), SpotWireError> {
     let (header, header_end) = parse_vbsp_header(chunk)?;
+    if key.suite() != header.suite {
+        return Err(SpotWireError::UnsupportedSuite(header.suite));
+    }
+    let SpotProtection::Encrypted(key) = key else {
+        let (tag, plaintext) = chunk[header_end..].split_at(32);
+        let computed = Sha256::new()
+            .chain_update(&chunk[..header_end])
+            .chain_update(plaintext)
+            .finalize();
+        if tag != &computed[..] {
+            return Err(SpotWireError::AuthenticationFailed);
+        }
+        return Ok((header, plaintext.to_vec()));
+    };
     let nonce_arr: [u8; NONCE_LEN] = chunk[header_end..header_end + NONCE_LEN]
         .try_into()
         .map_err(|_| SpotWireError::InvalidEnvelope("bad nonce slice"))?;

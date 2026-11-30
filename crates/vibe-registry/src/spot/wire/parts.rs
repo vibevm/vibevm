@@ -10,7 +10,7 @@ use super::envelope::{
 };
 use super::{
     MAX_ENCRYPTED_TOTAL_BYTES, MAX_PART_PNG_BYTES, MAX_PARTS_PER_PUBLICATION, SpotDocumentKind,
-    SpotKey, SpotWireError, is_valid_id,
+    SpotProtection, SpotWireError, is_valid_id,
 };
 
 /// Options for encoding a Spot document into one or more standalone PNG parts.
@@ -55,34 +55,38 @@ pub fn inspect_png_header(png_bytes: &[u8]) -> Result<DecodedPartSummary, SpotWi
 /// Encode plaintext into one or more standalone authenticated PNG documents using CSPRNG nonces.
 pub fn encode_document_parts(
     options: &EncodeOptions,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     plaintext: &[u8],
 ) -> Result<(Vec<Vec<u8>>, String), SpotWireError> {
+    let key = key.into();
     let slices = split_plaintext(options, plaintext)?;
     let mut nonces = Vec::with_capacity(slices.len());
     for _ in 0..slices.len() {
         let mut nonce = [0u8; NONCE_LEN];
-        getrandom::fill(&mut nonce)
-            .map_err(|_| SpotWireError::InvalidEnvelope("CSPRNG nonce generation failed"))?;
+        if matches!(key, SpotProtection::Encrypted(_)) {
+            getrandom::fill(&mut nonce)
+                .map_err(|_| SpotWireError::InvalidEnvelope("CSPRNG nonce generation failed"))?;
+        }
         nonces.push(nonce);
     }
-    encode_parts_inner(options, key, &slices, &nonces)
+    encode_parts_inner(options, &key, &slices, &nonces)
 }
 
 /// Deterministic-nonce encoder intended for synthetic interoperability vectors and unit tests.
 pub fn encode_document_parts_with_nonces(
     options: &EncodeOptions,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     plaintext: &[u8],
     nonces: &[[u8; NONCE_LEN]],
 ) -> Result<(Vec<Vec<u8>>, String), SpotWireError> {
+    let key = key.into();
     let slices = split_plaintext(options, plaintext)?;
     if nonces.len() != slices.len() {
         return Err(SpotWireError::InvalidEnvelope(
             "nonce count must match part count",
         ));
     }
-    encode_parts_inner(options, key, &slices, nonces)
+    encode_parts_inner(options, &key, &slices, nonces)
 }
 
 fn split_plaintext<'a>(
@@ -117,7 +121,7 @@ fn split_plaintext<'a>(
 
 fn encode_parts_inner(
     options: &EncodeOptions,
-    key: &SpotKey,
+    key: &SpotProtection,
     slices: &[&[u8]],
     nonces: &[[u8; NONCE_LEN]],
 ) -> Result<(Vec<Vec<u8>>, String), SpotWireError> {
@@ -132,7 +136,7 @@ fn encode_parts_inner(
             u16::try_from(idx).map_err(|_| SpotWireError::LimitExceeded("part_index overflow"))?;
         let header = VbspHeader {
             version: super::VBSP_VERSION_1,
-            suite: super::VBSP_SUITE_CHACHA20_POLY1305,
+            suite: key.suite(),
             kind: options.kind,
             flags: 0,
             part_index,
@@ -171,11 +175,12 @@ fn encode_parts_inner(
 /// fail closed without returning partial plaintext.
 pub fn decode_document_parts(
     png_parts: &[&[u8]],
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     expected_repo_id: Option<&str>,
     expected_pub_id: Option<&str>,
     expected_kind: Option<SpotDocumentKind>,
 ) -> Result<DecodedDocument, SpotWireError> {
+    let key = key.into();
     if png_parts.is_empty() {
         return Err(SpotWireError::Multipart("no parts provided"));
     }
@@ -185,7 +190,7 @@ pub fn decode_document_parts(
 
     for raw_png in png_parts {
         let vbsp = extract_vbsp_chunk(raw_png)?;
-        let (header, plain) = open_vbsp_chunk(&vbsp, key)?;
+        let (header, plain) = open_vbsp_chunk(&vbsp, &key)?;
         if let Some(want_repo) = expected_repo_id
             && header.repo_id != want_repo
         {

@@ -13,7 +13,7 @@ use crate::spot::publish::{
     mutate_meta_update_description, publish_package,
 };
 use crate::spot::transport::{PeerId, TelegramTransport};
-use crate::spot::wire::SpotKey;
+use crate::spot::wire::SpotProtection;
 
 use super::SpotManagerError;
 use super::buffer::DiscoveredPackageRow;
@@ -39,7 +39,7 @@ pub struct PhysicalDeleteOutcome {
 pub fn buffer_publish_package(
     account: &PinnedAccount,
     storage: &SpotStorageLayout,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     req: &PublishPackageRequest,
     offline: bool,
     transport: &dyn TelegramTransport,
@@ -56,7 +56,7 @@ pub fn buffer_update_cover(
     storage: &SpotStorageLayout,
     peer_id: &PeerId,
     repo_id: &str,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     package_dir: PathBuf,
     custom_cover_png: Option<PathBuf>,
     description: Option<String>,
@@ -85,7 +85,7 @@ pub fn buffer_update_description(
     storage: &SpotStorageLayout,
     peer_id: &PeerId,
     repo_id: &str,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     group: &str,
     name: &str,
     version: &str,
@@ -119,7 +119,7 @@ pub fn buffer_remove_from_index(
     storage: &SpotStorageLayout,
     peer_id: &PeerId,
     repo_id: &str,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     group: &str,
     name: &str,
     version: &str,

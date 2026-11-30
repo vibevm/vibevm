@@ -8,6 +8,8 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REP
 
 mod buffer;
 mod pkg_crud;
+mod plain;
+pub use plain::{add_plain_spot_repo_by_link, create_plain_spot_repo};
 mod repo_ops;
 mod repo_view;
 

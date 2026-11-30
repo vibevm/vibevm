@@ -51,6 +51,19 @@ pub(crate) async fn fetch_live_peer_info(
     client: &Client,
     decoded: DecodedLivePeer,
 ) -> Result<PeerInfo, TelegramError> {
+    fetch_live_peer_info_inner(client, decoded, false).await
+}
+async fn fetch_joined_channel(
+    client: &Client,
+    decoded: DecodedLivePeer,
+) -> Result<PeerInfo, TelegramError> {
+    fetch_live_peer_info_inner(client, decoded, true).await
+}
+async fn fetch_live_peer_info_inner(
+    client: &Client,
+    decoded: DecodedLivePeer,
+    joined_only: bool,
+) -> Result<PeerInfo, TelegramError> {
     match decoded {
         DecodedLivePeer::Channel { id, access_hash } => {
             let full = client
@@ -68,7 +81,7 @@ pub(crate) async fn fetch_live_peer_info(
                 .chats
                 .into_iter()
                 .find_map(|c| match c {
-                    tl::enums::Chat::Channel(ch) if ch.id == id => {
+                    tl::enums::Chat::Channel(ch) if ch.id == id && (!joined_only || !ch.left) => {
                         Some((ch.title, ch.username, ch.megagroup))
                     }
                     _ => None,
@@ -115,6 +128,61 @@ pub(crate) async fn fetch_live_peer_info(
             })
         }
     }
+}
+
+pub(crate) async fn resolve_channel_id_live(
+    client: &Client,
+    store: &super::GrammersSessionStore,
+    channel_id: i64,
+) -> Result<PeerInfo, TelegramError> {
+    if channel_id <= 0 {
+        return Err(TelegramError::NotFound);
+    }
+    use grammers_session::{Session, types::PeerId as GPeerId};
+    let id = GPeerId::channel(channel_id).ok_or(TelegramError::NotFound)?;
+    if let Some(info) = store
+        .peer(id)
+        .await
+        .map_err(|_| TelegramError::Disconnected)?
+        && let Some(auth) = info.auth()
+    {
+        let decoded = DecodedLivePeer::Channel {
+            id: channel_id,
+            access_hash: auth.hash(),
+        };
+        if let Ok(peer) = fetch_joined_channel(client, decoded).await {
+            return Ok(peer);
+        }
+    }
+    let mut dialogs = client.iter_dialogs();
+    while let Some(dialog) = dialogs
+        .next()
+        .await
+        .map_err(|e| map_invocation_error("resolve_channel_by_id", e))?
+    {
+        let channel = match dialog.peer() {
+            Peer::Channel(c) => &c.raw,
+            Peer::Group(g) => match &g.raw {
+                tl::enums::Chat::Channel(c) => c,
+                _ => continue,
+            },
+            _ => continue,
+        };
+        if channel.id == channel_id
+            && !channel.left
+            && let Some(access_hash) = channel.access_hash
+        {
+            return fetch_joined_channel(
+                client,
+                DecodedLivePeer::Channel {
+                    id: channel_id,
+                    access_hash,
+                },
+            )
+            .await;
+        }
+    }
+    Err(TelegramError::NotMember)
 }
 
 pub(crate) async fn resolve_public_peer_live(

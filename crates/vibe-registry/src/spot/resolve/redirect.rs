@@ -10,7 +10,9 @@ use vibe_core::spot::SpotTransportKind;
 use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
 use crate::spot::peers::fetch_publication_parts;
 use crate::spot::transport::{PeerInfo, TelegramTransport};
-use crate::spot::wire::{SpotKey, SpotMetaEntry, SpotRedirectPayload, extract_verified_package};
+use crate::spot::wire::{
+    SpotKey, SpotMetaEntry, SpotProtection, SpotRedirectPayload, extract_verified_package,
+};
 
 use super::SpotResolveError;
 use super::kind::{DecodedSpotMessage, decode_and_classify_publication};
@@ -155,16 +157,16 @@ impl SpotTargetHandler for UnsupportedTorrentHandler {
 ///
 /// Refuses foreign Telegram peers so the source repo's key and Telegram account
 /// are never forwarded to an unrelated destination.
-pub struct SameRepoTelegramHandler<'a> {
+pub struct SameRepoTelegramHandler<'a, K = SpotKey> {
     pub account: &'a PinnedAccount,
     pub peer: &'a PeerInfo,
     pub repo_id: &'a str,
-    pub key: &'a SpotKey,
+    pub key: &'a K,
     pub storage: Option<&'a SpotStorageLayout>,
     pub transport: &'a dyn TelegramTransport,
 }
 
-impl<'a> SameRepoTelegramHandler<'a> {
+impl<'a, K> SameRepoTelegramHandler<'a, K> {
     fn parse_same_repo_target(
         &self,
         locator: &str,
@@ -225,7 +227,10 @@ impl<'a> SameRepoTelegramHandler<'a> {
     }
 }
 
-impl SpotTargetHandler for SameRepoTelegramHandler<'_> {
+impl<K: Sync> SpotTargetHandler for SameRepoTelegramHandler<'_, K>
+where
+    for<'b> &'b K: Into<SpotProtection>,
+{
     fn canonical_target_id(&self, locator: &str, target_pub_id: Option<&str>) -> String {
         if let Ok((pub_id, _, _)) = self.parse_same_repo_target(locator, target_pub_id, 0) {
             return format!("telegram:{}:{pub_id}", self.peer.id.0);
@@ -236,7 +241,11 @@ impl SpotTargetHandler for SameRepoTelegramHandler<'_> {
     fn fetch(&self, req: &TargetFetchRequest<'_>) -> Result<TargetFetchOutcome, SpotResolveError> {
         let (pub_id, part_count, locators) =
             self.parse_same_repo_target(req.locator, req.target_pub_id, req.hop)?;
-        let cache_name = Self::cache_key(&pub_id);
+        let base = Self::cache_key(&pub_id);
+        let cache_name = match self.key.into() {
+            SpotProtection::Plain => format!("plain-{base}"),
+            SpotProtection::Encrypted(_) => base,
+        };
         let pngs = if req.offline {
             let cached = self
                 .storage
@@ -350,7 +359,7 @@ impl<'a> SpotRedirectDispatcher<'a> {
         entry: &SpotMetaEntry,
         initial_png_parts: &[&[u8]],
         repo_id: &str,
-        key: &SpotKey,
+        key: impl Into<SpotProtection>,
         initial_canonical_id: String,
         budgets: &WalkBudgets,
         policy: &dyn RedirectSourcePolicy,

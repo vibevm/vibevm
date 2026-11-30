@@ -132,6 +132,14 @@ impl TelegramTransport for FileMockTelegramTransport {
         self.transact(|s| s.op_revoke_session(session))
     }
 
+    fn resolve_channel_by_id(
+        &self,
+        session: &SessionToken,
+        channel_id: i64,
+    ) -> Result<PeerInfo, TelegramError> {
+        self.transact(|s| s.op_resolve_channel_by_id(session, channel_id))
+    }
+
     fn resolve_public_peer(
         &self,
         session: &SessionToken,

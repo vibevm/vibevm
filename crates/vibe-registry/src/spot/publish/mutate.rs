@@ -10,7 +10,7 @@ use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
 use crate::spot::peers::{fetch_publication_parts, resolve_head};
 use crate::spot::transport::{PeerId, TelegramTransport};
 use crate::spot::wire::{
-    CoverSpec, EncodeOptions, SpotDocumentKind, SpotEntryKind, SpotKey, SpotMetaEntry,
+    CoverSpec, EncodeOptions, SpotDocumentKind, SpotEntryKind, SpotMetaEntry, SpotProtection,
     decode_document_parts, encode_document_parts, extract_verified_package, pack_package_dir,
     validate_custom_png,
 };
@@ -61,11 +61,12 @@ pub struct PublishOutcome {
 pub fn publish_package(
     account: &PinnedAccount,
     storage: &SpotStorageLayout,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     req: &PublishPackageRequest,
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<PublishOutcome, SpotPublishError> {
+    let key = key.into();
     if offline {
         return Err(SpotPublishError::OfflineWriteForbidden);
     }
@@ -96,7 +97,7 @@ pub fn publish_package(
         account,
         &req.peer_id,
         &req.repo_id,
-        key,
+        &key,
         Some(storage),
         None,
         false,
@@ -140,10 +141,16 @@ pub fn publish_package(
     };
     let mut receipt =
         match load_publish_receipt(storage, &account.account_id, &req.peer_id, &op_id)? {
+            Some(existing) if existing.plain != matches!(key, SpotProtection::Plain) => {
+                return Err(SpotPublishError::Io(
+                    "publication receipt protection differs from enrollment".into(),
+                ));
+            }
             Some(existing) if existing.content_sha256 == content_sha256 => existing,
             _ => {
                 let pub_id = random_id("pkg")?;
                 PublishReceipt {
+                    plain: matches!(key, SpotProtection::Plain),
                     op_id: op_id.clone(),
                     repo_id: req.repo_id.clone(),
                     peer_id: req.peer_id.clone(),
@@ -191,7 +198,7 @@ pub fn publish_package(
                 max_chunk_plaintext: max_chunk,
                 cover,
             },
-            key,
+            &key,
             &archive_bytes,
         )?;
         receipt.part_count = pngs.len() as u16;
@@ -256,7 +263,7 @@ pub fn publish_package(
     let rb_slices: Vec<&[u8]> = readback_pngs.iter().map(Vec::as_slice).collect();
     let decoded_rb = decode_document_parts(
         &rb_slices,
-        key,
+        &key,
         Some(&req.repo_id),
         Some(&receipt.pub_id),
         Some(SpotDocumentKind::Package),
@@ -285,7 +292,7 @@ pub fn publish_package(
         storage,
         &req.peer_id,
         &req.repo_id,
-        key,
+        &key,
         Some(&initial_head),
         &receipt.pub_id,
         &part_msg_ids,
@@ -342,13 +349,14 @@ pub fn mutate_meta_remove_entry(
     storage: &SpotStorageLayout,
     peer_id: &PeerId,
     repo_id: &str,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     group: &str,
     name: &str,
     version: &str,
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<MetaMutationReport, SpotPublishError> {
+    let key = key.into();
     if offline {
         return Err(SpotPublishError::OfflineWriteForbidden);
     }
@@ -357,7 +365,7 @@ pub fn mutate_meta_remove_entry(
         storage,
         peer_id,
         repo_id,
-        key,
+        &key,
         None,
         "meta-remove",
         &[],
@@ -385,7 +393,7 @@ pub fn mutate_meta_update_description(
     storage: &SpotStorageLayout,
     peer_id: &PeerId,
     repo_id: &str,
-    key: &SpotKey,
+    key: impl Into<SpotProtection>,
     group: &str,
     name: &str,
     version: &str,
@@ -393,6 +401,7 @@ pub fn mutate_meta_update_description(
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<MetaMutationReport, SpotPublishError> {
+    let key = key.into();
     if offline {
         return Err(SpotPublishError::OfflineWriteForbidden);
     }
@@ -401,7 +410,7 @@ pub fn mutate_meta_update_description(
         storage,
         peer_id,
         repo_id,
-        key,
+        &key,
         None,
         "meta-update-desc",
         &[],

@@ -202,6 +202,29 @@ impl SpotStorageLayout {
         Ok(())
     }
 
+    /// Private locator for a plain invite-based enrollment. Never a decryption key.
+    fn plain_locator_path(&self, alias: &str, repo_id: &str) -> Result<PathBuf, SpotAccountError> {
+        validate_alias(alias)?;
+        validate_id_component(repo_id, "repo_id")?;
+        Ok(self
+            .private_dir()
+            .join("locators")
+            .join(alias)
+            .join(repo_id))
+    }
+    pub(crate) fn store_plain_invite(
+        &self,
+        alias: &str,
+        repo: &str,
+        invite: &str,
+    ) -> Result<(), SpotAccountError> {
+        let path = self.plain_locator_path(alias, repo)?;
+        write_private_atomic(&path, invite.as_bytes())
+    }
+    pub(crate) fn plain_invite(&self, alias: &str, repo: &str) -> Result<String, SpotAccountError> {
+        fs::read_to_string(self.plain_locator_path(alias, repo)?)
+            .map_err(|_| SpotAccountError::CorruptState("private chat locator unavailable".into()))
+    }
     pub fn write_key_record(&self, record: &StoredKeyRecord) -> Result<(), SpotAccountError> {
         ensure_private_dir(&self.root)?;
         ensure_private_dir(&self.private_dir())?;

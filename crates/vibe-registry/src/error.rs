@@ -154,7 +154,6 @@ pub enum RegistryError {
     /// A `[[registry]]` whose declared `type` contradicts its url.
     #[error(transparent)]
     RegistryType {
-        #[from]
         source: vibe_core::manifest::RegistryTypeError,
     },
 
@@ -440,5 +439,11 @@ impl From<crate::IndexError> for RegistryError {
             crate::IndexError::ContactRefused(refusal) => Self::ContactRefused(refusal),
             other => Self::Index(other),
         }
+    }
+}
+
+impl From<vibe_core::manifest::RegistryTypeError> for RegistryError {
+    fn from(source: vibe_core::manifest::RegistryTypeError) -> Self {
+        Self::RegistryType { source }
     }
 }

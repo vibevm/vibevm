@@ -16,6 +16,7 @@ pub enum TelegramTarget {
     PublicUsername(String),
     PrivateInviteHash(String),
     KnownPeerId(PeerId),
+    PrivateChannelId(i64),
 }
 
 impl std::fmt::Debug for TelegramTarget {
@@ -23,6 +24,7 @@ impl std::fmt::Debug for TelegramTarget {
         match self {
             Self::PublicUsername(u) => f.debug_tuple("PublicUsername").field(u).finish(),
             Self::PrivateInviteHash(_) => f.write_str("PrivateInviteHash([REDACTED])"),
+            Self::PrivateChannelId(id) => f.debug_tuple("PrivateChannelId").field(id).finish(),
             Self::KnownPeerId(id) => f.debug_tuple("KnownPeerId").field(id).finish(),
         }
     }
@@ -84,6 +86,13 @@ pub fn parse_telegram_target(raw: &str) -> Result<TelegramTarget, SpotPeerError>
         .or_else(|| trimmed.strip_prefix("https://telegram.me/"))
         .or_else(|| trimmed.strip_prefix("tg://resolve?domain="))
     {
+        if rest.starts_with("c/") {
+            return crate::spot::route::channel_id_path(
+                rest.split(['?', '#']).next().unwrap_or(rest),
+            )
+            .map(TelegramTarget::PrivateChannelId)
+            .ok_or(SpotPeerError::InvalidTelegramTarget);
+        }
         let username = rest
             .split(['?', '#', '/'])
             .next()
@@ -121,6 +130,16 @@ pub fn connect_peer(
         return Err(SpotPeerError::Transport(TelegramError::Offline));
     }
     match target {
+        TelegramTarget::PrivateChannelId(id) => {
+            let peer = transport
+                .resolve_channel_by_id(&account.session, *id)
+                .map_err(map_transport_err)?;
+            validate_peer(&peer, opts.expected_peer_id.as_ref())?;
+            Ok(PeerConnectOutcome::Connected {
+                peer,
+                joined_now: false,
+            })
+        }
         TelegramTarget::KnownPeerId(peer_id) => {
             let peer = transport
                 .get_peer_info(&account.session, peer_id)

@@ -16,8 +16,9 @@ pub use archive::{
 };
 pub use cover::{CoverSpec, DEFAULT_COVER_SIZE, render_default_cover, validate_custom_png};
 pub use envelope::{
-    PNG_SIGNATURE, VBSP_CHUNK_TYPE, VBSP_MAGIC, VBSP_SUITE_CHACHA20_POLY1305, VBSP_VERSION_1,
-    VbspHeader, doc_sha256, extract_vbsp_chunk, inject_vbsp_chunk, parse_vbsp_header,
+    PNG_SIGNATURE, VBSP_CHUNK_TYPE, VBSP_MAGIC, VBSP_SUITE_CHACHA20_POLY1305, VBSP_SUITE_PLAIN,
+    VBSP_VERSION_1, VbspHeader, doc_sha256, extract_vbsp_chunk, inject_vbsp_chunk,
+    parse_vbsp_header,
 };
 pub use parts::{
     DecodedDocument, DecodedPartSummary, EncodeOptions, decode_document_parts,
@@ -42,6 +43,31 @@ pub const MAX_ARCHIVE_MEMBER_BYTES: u64 = 64 * 1024 * 1024;
 /// 32-byte symmetric repository decryption key; formatting never reveals bytes.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SpotKey([u8; 32]);
+
+/// Expected protection selected by local enrollment, never by a received header.
+#[derive(Clone, Debug)]
+pub enum SpotProtection {
+    Encrypted(SpotKey),
+    Plain,
+}
+impl SpotProtection {
+    pub(crate) fn suite(&self) -> u8 {
+        match self {
+            Self::Encrypted(_) => VBSP_SUITE_CHACHA20_POLY1305,
+            Self::Plain => VBSP_SUITE_PLAIN,
+        }
+    }
+}
+impl From<&SpotKey> for SpotProtection {
+    fn from(key: &SpotKey) -> Self {
+        Self::Encrypted(key.clone())
+    }
+}
+impl From<&SpotProtection> for SpotProtection {
+    fn from(p: &SpotProtection) -> Self {
+        p.clone()
+    }
+}
 
 impl SpotKey {
     pub fn from_bytes(bytes: [u8; 32]) -> Self {

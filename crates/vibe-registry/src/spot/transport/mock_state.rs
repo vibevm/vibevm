@@ -340,14 +340,12 @@ impl MockState {
         if !is_basic {
             return;
         }
-        let msg_count = self.peers.get(peer_id).map_or(0, |p| p.messages.len());
         let mut next_id = self
             .users
             .get(user_id)
             .map_or(9000, |u| u.next_local_msg_id);
         if let Some(peer) = self.peers.get_mut(peer_id) {
-            for idx in 0..msg_count {
-                let msg = &mut peer.messages[idx];
+            for msg in &mut peer.messages {
                 if msg.seq >= visible_from && !msg.per_account_msg_ids.contains_key(user_id) {
                     msg.per_account_msg_ids.insert(user_id.to_owned(), next_id);
                     next_id += 1;

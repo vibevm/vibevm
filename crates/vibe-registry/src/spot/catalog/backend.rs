@@ -25,7 +25,7 @@ use crate::spot::resolve::{
 };
 use crate::spot::route::{RedirectLimits, RedirectResolver, SpotRouteError, resolve_spot_route};
 use crate::spot::transport::{PeerId, PeerInfo, PeerKind, TelegramTransport};
-use crate::spot::wire::{SpotKey, SpotMetaEntry, extract_verified_package};
+use crate::spot::wire::{SpotKey, SpotMetaEntry, SpotProtection, extract_verified_package};
 
 use super::SpotCatalogError;
 
@@ -92,7 +92,7 @@ pub struct SpotCatalogClient {
     pub configured_depth: Option<u32>,
     pub account: PinnedAccount,
     pub peer: PeerInfo,
-    pub key: SpotKey,
+    pub key: SpotProtection,
     pub storage: SpotStorageLayout,
     pub offline: bool,
     transport: Arc<dyn TelegramTransport>,
@@ -154,38 +154,57 @@ impl SpotCatalogClient {
             .ok_or_else(|| SpotCatalogError::InvalidRegistryConfig {
                 name: reg.name.clone(),
             })?;
-        let key_ref =
-            spot.key_ref
-                .as_deref()
-                .ok_or_else(|| SpotCatalogError::InvalidRegistryConfig {
-                    name: reg.name.clone(),
-                })?;
-
         let accounts = AccountManager::from_settings_dir(settings_dir);
-        let key_record = accounts.load_repo_key(key_ref)?;
-        let repo_id = spot
-            .repo_id
-            .clone()
-            .unwrap_or_else(|| key_record.repo_id.clone());
-        let key = SpotKey::from_base64(&key_record.key_b64.0)?;
-
-        // Resolve endpoint matrix (reject unsupported pairs BEFORE login/network!).
+        let invalid = || SpotCatalogError::InvalidRegistryConfig {
+            name: reg.name.clone(),
+        };
+        let (repo_id, key, invite) = if let Some(reference) = spot.key_ref.as_deref() {
+            let record = accounts.load_repo_key(reference)?;
+            if spot
+                .repo_id
+                .as_ref()
+                .is_some_and(|id| id != &record.repo_id)
+            {
+                return Err(invalid());
+            }
+            (
+                record.repo_id,
+                SpotProtection::Encrypted(SpotKey::from_base64(&record.key_b64.0)?),
+                record.invite.map(|i| i.0),
+            )
+        } else {
+            let id = spot.repo_id.clone().ok_or_else(invalid)?;
+            let locator = spot
+                .registry
+                .url
+                .as_deref()
+                .filter(|url| url.starts_with("spot-ref://"));
+            let invite = if let Some(locator) = locator {
+                if locator != format!("spot-ref://telegram/{id}") {
+                    return Err(invalid());
+                }
+                Some(accounts.layout().plain_invite(&reg.name, &id)?)
+            } else {
+                None
+            };
+            (id, SpotProtection::Plain, invite)
+        };
         let mut effective_spot = spot.clone();
-        if let Some(invite) = &key_record.invite
+        if let Some(invite) = invite
             && effective_spot
                 .registry
                 .url
                 .as_deref()
                 .is_some_and(|u| u.starts_with("spot-ref://"))
         {
-            effective_spot.registry.url = Some(invite.0.clone());
+            effective_spot.registry.url = Some(invite.clone());
             if let Some(data) = &mut effective_spot.data
                 && data
                     .url
                     .as_deref()
                     .is_some_and(|u| u.starts_with("spot-ref://"))
             {
-                data.url = Some(invite.0.clone());
+                data.url = Some(invite.clone());
             }
         }
         let _resolved_route = resolve_spot_route(
@@ -360,7 +379,11 @@ impl SpotCatalogClient {
         }
 
         // Check verified package cache first (serves offline replay with 0 network calls!).
-        let pkg_cache_file = format!("pkg_{}.tar.gz", entry.content_sha256);
+        let prefix = match &self.key {
+            SpotProtection::Plain => "plain_pkg",
+            SpotProtection::Encrypted(_) => "pkg",
+        };
+        let pkg_cache_file = format!("{prefix}_{}.tar.gz", entry.content_sha256);
         if let Some(cached_archive) = self.storage.read_peer_cache_file(
             &self.account.account_id,
             &self.peer.id,
