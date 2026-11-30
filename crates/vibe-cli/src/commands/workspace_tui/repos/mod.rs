@@ -10,6 +10,7 @@ mod input;
 mod menu;
 mod modal;
 mod preview;
+mod preview_data;
 mod render;
 
 use std::collections::{HashMap, HashSet};
@@ -56,6 +57,7 @@ pub(crate) struct ReposState {
     menu_selection: Option<usize>,
     form: Option<forms::Form>,
     action: Option<actions::PendingAction>,
+    preview: preview::PreviewState,
     has_project: bool,
     repo_error: bool,
     repo_generation: u64,
@@ -86,6 +88,7 @@ impl ReposState {
             menu_selection: None,
             form: None,
             action: None,
+            preview: preview::PreviewState::default(),
             has_project: false,
             repo_error: false,
             repo_generation: 0,
@@ -164,7 +167,7 @@ impl ReposState {
     }
 
     pub(super) fn poll(&mut self) -> bool {
-        let mut arrived = false;
+        let mut arrived = self.preview.poll();
         while let Ok(result) = self.rx.try_recv() {
             arrived = true;
             match result {
@@ -285,6 +288,7 @@ impl ReposState {
     }
 
     pub(crate) fn resume_after_action(&mut self, preferred_alias: Option<String>) {
+        self.preview.clear();
         self.initial = preferred_alias.or_else(|| self.selected_repo().map(|r| r.name.clone()));
         self.repo_generation = self.repo_generation.wrapping_add(1);
         self.repo_loading = false;
@@ -501,3 +505,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "preview_flow_tests.rs"]
+mod preview_flow_tests;

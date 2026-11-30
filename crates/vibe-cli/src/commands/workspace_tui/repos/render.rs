@@ -144,6 +144,15 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
         menu::draw(state, area, buf, theme, lang);
     }
     if let Some(form) = &state.form {
-        form.draw(area, buf, theme, lang);
+        form.draw(
+            area,
+            buf,
+            theme,
+            lang,
+            &state.preview.view,
+            state
+                .selected_repo()
+                .is_some_and(|r| r.kind == super::data::RepoKind::SpotRaw),
+        );
     }
 }

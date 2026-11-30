@@ -135,6 +135,8 @@ fn channel(raw: bool) {
     let p = &repo.peer.id;
     t.add_member_with_rights(p, "reader", PeerRights::reader_only())
         .unwrap();
+    let preview_cover = root.path().join("preview-cover.png");
+    fs::write(&preview_cover, picture(ImageFormat::Png, 64, 32)).unwrap();
     let publish_opts = |version: &str, new_meta, replace, delete_old| {
         fs::write(
             pkg.path().join("vibe.toml"),
@@ -158,7 +160,7 @@ fn channel(raw: bool) {
                 repo_id: repo.repo_id.clone(),
                 peer_id: p.clone(),
                 package_dir: pkg.path().into(),
-                custom_cover_png: None,
+                custom_cover_png: Some(preview_cover.clone()),
                 description: None,
                 max_chunk_plaintext: 1 << 20,
                 op_id: None,
@@ -262,6 +264,52 @@ fn channel(raw: bool) {
         );
     }
     let calls = t.recorded_calls().unwrap();
+    let entry = cached
+        .resolve_head(None)
+        .unwrap()
+        .snapshot
+        .entries
+        .into_iter()
+        .find(|entry| entry.version == fresh.version)
+        .unwrap();
+    t.clear_calls().unwrap();
+    let preview = cached
+        .load_package_cover_preview(&entry, true, 64, 64)
+        .unwrap()
+        .unwrap();
+    assert_eq!((preview.width, preview.height), (64, 32));
+    assert_eq!(preview.format, if raw { "JPEG" } else { "PNG" });
+    let preview_calls = t.recorded_calls().unwrap();
+    if raw {
+        assert!(
+            !preview_calls
+                .iter()
+                .any(|call| call.op == "download_document")
+        );
+    }
+    t.clear_calls().unwrap();
+    assert_eq!(
+        cached
+            .load_package_cover_preview(&entry, true, 64, 64)
+            .unwrap()
+            .unwrap(),
+        preview
+    );
+    assert!(t.recorded_calls().unwrap().is_empty());
+    let mut changed_entry = entry.clone();
+    changed_entry.part_locators[0].push('0');
+    assert!(
+        vibe_registry::spot::catalog::cached_package_cover_preview(
+            &cached.storage,
+            &cached.account.account_id,
+            p,
+            &changed_entry,
+            64,
+            64
+        )
+        .unwrap()
+        .is_none()
+    );
     for op in ["get_peer_info", "get_message_by_id"] {
         assert_eq!(calls.iter().filter(|c| c.op == op).count(), 1, "{op}");
     }

@@ -6,7 +6,10 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#S
 
 mod backend;
 mod head_cache;
+mod preview;
 mod window;
+
+pub use preview::cached_package_cover_preview;
 
 pub use backend::{
     SpotCatalogClient, SpotFetchedPackage, SpotLockRecord, SpotMaterializedPackage,

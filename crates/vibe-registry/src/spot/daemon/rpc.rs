@@ -47,6 +47,7 @@ pub(super) fn write_target(
         | GetPeerInfo(..)
         | GetHistoryPage(..)
         | GetMessageById(..)
+        | DownloadMessageThumbnail(..)
         | DownloadDocument(..)
         | DownloadDocumentLimited(..)
         | StartLogin(_)
@@ -84,6 +85,11 @@ pub(super) fn dispatch(
         GetPeerInfo(s, p) => answer!(t.get_peer_info(&s, &p)?),
         GetHistoryPage(s, p, b, l) => answer!(t.get_history_page(&s, &p, b, l.min(100))?),
         GetMessageById(s, p, id) => answer!(t.get_message_by_id(&s, &p, id)?),
+        DownloadMessageThumbnail(s, p, id, l) => {
+            let data =
+                t.download_message_thumbnail(&s, &p, id, l.min(MAX_FRAME_BYTES / 4 * 3 - 1024))?;
+            answer!(data.map(|b| STANDARD.encode(b)))
+        }
         DownloadDocument(s, p, d) => dispatch(
             t,
             DownloadDocumentLimited(s, p, d, MAX_FRAME_BYTES / 4 * 3 - 1024),

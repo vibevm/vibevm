@@ -122,6 +122,8 @@ pub(crate) struct MockInvite {
 pub(crate) struct MockLogicalMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumbnail_bytes_len: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_b64: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entities: Vec<crate::spot::markdown::TelegramEntity>,
     pub seq: u64,

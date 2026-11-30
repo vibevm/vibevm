@@ -119,6 +119,7 @@ pub enum DaemonRequest {
     GetPeerInfo(SessionToken, PeerId),
     GetHistoryPage(SessionToken, PeerId, Option<u64>, usize),
     GetMessageById(SessionToken, PeerId, u64),
+    DownloadMessageThumbnail(SessionToken, PeerId, u64, usize),
     DownloadDocument(SessionToken, PeerId, DocumentId),
     DownloadDocumentLimited(SessionToken, PeerId, DocumentId, usize),
     StartLogin(String),

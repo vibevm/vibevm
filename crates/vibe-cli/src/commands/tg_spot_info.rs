@@ -94,6 +94,7 @@ struct Status {
     index: Option<(u64, Option<u64>, usize)>,
     bytes: Option<u64>,
     account: Option<String>,
+    account_id: Option<String>,
     entries: Vec<vibe_registry::spot::wire::SpotMetaEntry>,
 }
 fn cached(settings: &Path, s: &SpotRegistryConfig) -> Result<Status> {
@@ -110,6 +111,7 @@ fn cached(settings: &Path, s: &SpotRegistryConfig) -> Result<Status> {
         return Ok(status);
     };
     status.account = Some(safe_label(&a.alias));
+    status.account_id = Some(a.account_id.clone());
     let dir = m.layout().account_cache_dir(&a.account_id)?;
     let Ok(children) = std::fs::read_dir(dir) else {
         return Ok(status);
@@ -302,6 +304,24 @@ pub(crate) fn cached_peer(
         peer_display_name(&peer.title, peer.username.as_deref()),
         peer.id.0,
     ))
+}
+/// Keep the account, peer and entry bound to the same locally verified head.
+pub(crate) fn cached_preview_entry(
+    settings: &Path,
+    reg: &RegistrySection,
+    accept: impl Fn(&vibe_registry::spot::wire::SpotMetaEntry) -> bool,
+) -> Result<Option<(String, PeerId, vibe_registry::spot::wire::SpotMetaEntry)>> {
+    let status = cached(settings, section(reg)?)?;
+    Ok(
+        match (
+            status.account_id,
+            status.peer,
+            status.entries.into_iter().find(accept),
+        ) {
+            (Some(account), Some(peer), Some(entry)) => Some((account, peer.id, entry)),
+            _ => None,
+        },
+    )
 }
 pub(crate) fn cached_catalog(
     settings: &Path,

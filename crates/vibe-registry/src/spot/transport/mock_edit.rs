@@ -90,6 +90,7 @@ impl MockState {
         msg.text = c.into();
         msg.entities.clear();
         msg.thumbnail_bytes_len = None;
+        msg.thumbnail_b64 = None;
         if matches!(fault, Some(FaultKind::TimeoutAfterWrite)) {
             return Err(TelegramError::TimeoutAfterWrite);
         }

@@ -472,6 +472,23 @@ impl TelegramTransport for DaemonTelegramTransport {
     ) -> Result<Option<TelegramMessage>, TelegramError> {
         self.call(R::GetMessageById(s.clone(), p.clone(), id))
     }
+    fn download_message_thumbnail(
+        &self,
+        s: &SessionToken,
+        p: &PeerId,
+        id: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, TelegramError> {
+        let encoded: Option<String> =
+            self.call(R::DownloadMessageThumbnail(s.clone(), p.clone(), id, limit))?;
+        encoded
+            .map(|s| {
+                STANDARD
+                    .decode(s)
+                    .map_err(|_| TelegramError::Internal("invalid thumbnail".into()))
+            })
+            .transpose()
+    }
     fn download_document(
         &self,
         s: &SessionToken,

@@ -19,6 +19,21 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
     ) else {
         return;
     };
+    if state.preview.full {
+        let inner = Window::centered(
+            area,
+            buf,
+            Line::styled(
+                lang.tr(" Full preview · Esc ", " Полное превью · Esc "),
+                theme.title(),
+            ),
+            area.width.saturating_sub(2),
+            area.height.saturating_sub(2),
+            theme,
+        );
+        super::preview::panel(inner, &state.preview.view, true, false, buf, theme, lang);
+        return;
+    }
     let inner = Window::centered(
         area,
         buf,
@@ -26,7 +41,7 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
             lang.tr(" Package details ", " Сведения о пакете "),
             theme.title(),
         ),
-        area.width.min(76),
+        area.width.min(if area.width >= 76 { 110 } else { 76 }),
         area.height.min(16),
         theme,
     );
@@ -68,9 +83,9 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
         card.push(lang.tr("Repository ID", "ID репозитория"), safe(id));
     }
     card.push(lang.tr("Close", "Закрыть"), "Esc / Enter");
-    card.render(
-        super::preview::body(inner, Some(super::preview::Source::Package(package))),
-        buf,
-        theme,
-    );
+    let (body, panel) = super::preview::split(inner);
+    card.render(body, buf, theme);
+    if let Some(panel) = panel {
+        super::preview::panel(panel, &state.preview.view, true, false, buf, theme, lang);
+    }
 }

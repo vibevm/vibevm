@@ -471,6 +471,15 @@ impl TelegramTransport for GrammersTransport {
         })
     }
 
+    fn download_message_thumbnail(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        local_msg_id: u64,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, TelegramError> {
+        self.read_thumbnail(session, peer_id, local_msg_id, max_bytes)
+    }
     fn download_document(
         &self,
         session: &SessionToken,
@@ -586,3 +595,6 @@ impl TelegramTransport for GrammersTransport {
 
 #[path = "grammers_media.rs"]
 mod media;
+
+#[path = "grammers_thumbnail.rs"]
+mod thumbnail;

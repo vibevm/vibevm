@@ -204,8 +204,16 @@ impl Form {
         FormEvent::Submit(self.kind.pending(self.target.clone(), values))
     }
 
-    pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-        forms_render::draw(self, area, buf, theme, lang);
+    pub(super) fn draw(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        preview: &super::preview::View,
+        raw: bool,
+    ) {
+        forms_render::draw(self, area, buf, theme, lang, preview, raw);
     }
 }
 

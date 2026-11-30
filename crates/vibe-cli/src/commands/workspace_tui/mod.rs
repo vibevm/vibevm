@@ -1,5 +1,6 @@
 //! Shared rat-salsa shell for the project tree and repository browser.
 
+mod image_view;
 pub(crate) mod repos;
 mod shell;
 

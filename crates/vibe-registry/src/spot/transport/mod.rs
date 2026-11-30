@@ -23,6 +23,7 @@ mod mock_file;
 mod mock_ops;
 mod mock_qr;
 mod mock_state;
+mod thumbnail;
 
 pub use grammers::GrammersTransport;
 pub use grammers_session::{
@@ -477,6 +478,16 @@ pub trait TelegramTransport: Send + Sync {
         peer_id: &PeerId,
         local_msg_id: u64,
     ) -> Result<Option<TelegramMessage>, TelegramError>;
+
+    fn download_message_thumbnail(
+        &self,
+        _session: &SessionToken,
+        _peer_id: &PeerId,
+        _local_msg_id: u64,
+        _max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, TelegramError> {
+        Ok(None)
+    }
 
     fn download_document(
         &self,

@@ -365,6 +365,7 @@ impl MockState {
         let peer = self.peers.get_mut(peer_id).ok_or(TelegramError::NotFound)?;
         peer.messages.push(MockLogicalMessage {
             thumbnail_bytes_len: thumb.map(<[u8]>::len),
+            thumbnail_b64: thumb.map(|b| STANDARD.encode(b)),
             entities: entities.to_vec(),
             seq,
             author_user_id: user.user_id,

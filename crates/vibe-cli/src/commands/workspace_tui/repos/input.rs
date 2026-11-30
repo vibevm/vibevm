@@ -16,6 +16,12 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
                 state.action = Some(action);
             }
         }
+        let path = state
+            .form
+            .as_ref()
+            .and_then(|f| f.image_preview_path())
+            .map(str::to_owned);
+        state.preview.form(&state.root, path.as_deref());
         return false;
     }
     if state.menu_selection.is_some() {
@@ -23,8 +29,27 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
         return false;
     }
     if state.detail {
-        if matches!(key.code, KeyCode::Esc | KeyCode::Enter) {
-            state.detail = false;
+        match key.code {
+            KeyCode::Esc if state.preview.full => state.preview.full = false,
+            KeyCode::Esc | KeyCode::Enter => {
+                state.detail = false;
+                state.preview.clear();
+            }
+            KeyCode::Char('v') if matches!(state.preview.view, super::preview::View::Image(_)) => {
+                state.preview.full = true
+            }
+            KeyCode::Char('v') if !state.offline => {
+                let selected = state.selected_repo().cloned().zip(
+                    state
+                        .visible_packages()
+                        .get(state.package_selection)
+                        .map(|p| (*p).clone()),
+                );
+                if let Some((repo, row)) = selected {
+                    state.preview.package(&repo, &row, state.offline, true);
+                }
+            }
+            _ => {}
         }
         return false;
     }
@@ -116,7 +141,16 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
                     .get(state.package_selection)
                     .is_some() =>
         {
-            state.detail = true
+            state.detail = true;
+            let selected = state.selected_repo().cloned().zip(
+                state
+                    .visible_packages()
+                    .get(state.package_selection)
+                    .map(|p| (*p).clone()),
+            );
+            if let Some((repo, row)) = selected {
+                state.preview.package(&repo, &row, state.offline, false);
+            }
         }
         KeyCode::Char('r') => {
             state.reload_repos();

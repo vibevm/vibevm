@@ -169,21 +169,7 @@ pub(super) fn load_packages(
             let cached = || {
                 crate::commands::tg_spot::info::cached_catalog(&settings, reg).map(|(_, rows)| rows)
             };
-            let project = read_project(&repo.root)?;
-            let policy = crate::commands::registry::effective_source_policy(project.as_ref())?;
-            let endpoints_allowed = !policy.excludes_endpoint(&reg.url)
-                && reg.spot.as_ref().is_none_or(|spot| {
-                    spot.registry
-                        .url
-                        .as_deref()
-                        .is_none_or(|url| !policy.excludes_endpoint(url))
-                        && spot
-                            .data
-                            .as_ref()
-                            .and_then(|data| data.url.as_deref())
-                            .is_none_or(|url| !policy.excludes_endpoint(url))
-                });
-            let can_live = !offline && repo.enabled && endpoints_allowed;
+            let can_live = !offline && repo.enabled && contact_allowed(repo, reg)?;
             let entries = if !can_live || !refresh {
                 match cached() {
                     Ok(rows) if rows.is_empty() && can_live => live_catalog(&settings, reg)?,
@@ -223,6 +209,23 @@ pub(super) fn load_packages(
         }
         RepoKind::Git => locked_inventory(repo), // No remote or Git process.
     }
+}
+
+pub(super) fn contact_allowed(repo: &RepoEntry, reg: &RegistrySection) -> Result<bool> {
+    let project = read_project(&repo.root)?;
+    let policy = crate::commands::registry::effective_source_policy(project.as_ref())?;
+    Ok(!policy.excludes_endpoint(&reg.url)
+        && reg.spot.as_ref().is_none_or(|spot| {
+            spot.registry
+                .url
+                .as_deref()
+                .is_none_or(|url| !policy.excludes_endpoint(url))
+                && spot
+                    .data
+                    .as_ref()
+                    .and_then(|data| data.url.as_deref())
+                    .is_none_or(|url| !policy.excludes_endpoint(url))
+        }))
 }
 
 fn live_catalog(

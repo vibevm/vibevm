@@ -216,6 +216,40 @@ impl Drop for ServerFixture {
     }
 }
 #[test]
+fn thumbnail_is_bounded_read_only_and_persisted_by_file_mock() {
+    let mut f = ServerFixture::start(ConfirmMode::DenyAll, Arc::new(DenyAllWriteGate));
+    let s = &f.account.session;
+    let p = &f.peer;
+    let msg = f
+        .mock
+        .send_document_with_thumb(
+            s,
+            p,
+            "raw",
+            "application/octet-stream",
+            b"archive",
+            "",
+            &[],
+            Some(b"thumbnail"),
+        )
+        .unwrap();
+    let id = msg.local_msg_id;
+    assert_eq!(
+        f.client.download_message_thumbnail(s, p, id, 9).unwrap(),
+        Some(b"thumbnail".to_vec())
+    );
+    assert!(f.client.download_message_thumbnail(s, p, id, 8).is_err());
+    let file = FileMockTelegramTransport::new(f.home.path().join("mock.json"));
+    let snapshot = f.mock.with_state(|s| s.clone()).unwrap();
+    file.init_state(&snapshot).unwrap();
+    assert_eq!(
+        file.download_message_thumbnail(s, p, id, 9).unwrap(),
+        Some(b"thumbnail".to_vec())
+    );
+    assert!(file.download_message_thumbnail(s, p, id, 8).is_err());
+    f.stop();
+}
+#[test]
 fn loopback_reads_and_denied_writes() {
     let mut f = ServerFixture::start(ConfirmMode::DenyAll, Arc::new(DenyAllWriteGate));
     let c = &f.client;

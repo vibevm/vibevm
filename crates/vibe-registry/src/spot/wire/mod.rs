@@ -21,6 +21,8 @@ mod envelope;
 mod font;
 mod parts;
 mod payload;
+pub mod preview;
+pub use preview::{PreviewRgba, decode_preview_file, decode_preview_rgba};
 
 pub use archive::{
     VerifiedPackageStage, canonical_package_content_sha256, extract_verified_package,
