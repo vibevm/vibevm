@@ -83,3 +83,51 @@ fn json_and_verbose_text_keep_package_and_upstream_authors_separate() {
     );
     assert!(text.contains("upstream authors:  GitHub, Inc."), "{text}");
 }
+
+#[test]
+fn list_language_changes_only_human_text() {
+    let project = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    fixture(project.path());
+    let run = |args: &[&str]| {
+        let out = vibe_test_support::vibe()
+            .env("VIBE_SETTINGS", home.path())
+            .current_dir(project.path())
+            .args(args)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).unwrap()
+    };
+    let en_json = run(&["--json", "list"]);
+    assert!(run(&["list", "--verbose"]).contains("1 package installed."));
+    run(&["prefs", "set", "vibe.ui.language", "ru"]);
+    let ru = run(&["list", "--verbose"]);
+    for s in [
+        "ВЕРСИЯ",
+        "авторы пакета: Bridge Maintainer",
+        "хэш содержимого:",
+        "Установлено: 1 пакет.",
+    ] {
+        assert!(ru.contains(s), "{ru}");
+    }
+    assert_eq!(en_json, run(&["--json", "list"]));
+    std::fs::remove_file(project.path().join("vibe.lock")).unwrap();
+    let out = vibe_test_support::vibe()
+        .env("VIBE_SETTINGS", home.path())
+        .current_dir(project.path())
+        .arg("list")
+        .assert()
+        .success();
+    let o = out.get_output();
+    assert!(
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        )
+        .contains("Нет установленных пакетов")
+    );
+}

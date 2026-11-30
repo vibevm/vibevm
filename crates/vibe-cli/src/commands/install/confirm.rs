@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use vibe_orchestrator::ports::ConfirmGate;
 
+use crate::commands::tg_i18n::{UiLang, current_lang, ru_plural};
 use crate::exit_code::InstallError;
 use crate::output;
 
@@ -69,6 +70,16 @@ impl<'a> CliConfirmGate<'a> {
     }
 
     fn project_prompt(&self, packages: usize) -> String {
+        self.project_prompt_in(packages, current_lang())
+    }
+    fn project_prompt_in(&self, packages: usize, lang: UiLang) -> String {
+        if lang == UiLang::Ru {
+            return format!(
+                "Установить {packages} {} в {}?",
+                ru_plural(packages, "пакет", "пакета", "пакетов"),
+                self.destination.display()
+            );
+        }
         format!(
             "Install {packages} package{} into {}?",
             if packages == 1 { "" } else { "s" },
@@ -77,6 +88,20 @@ impl<'a> CliConfirmGate<'a> {
     }
 
     fn user_notice(&self, packages: usize, action: UserProjectAction) -> String {
+        self.user_notice_in(packages, action, current_lang())
+    }
+    fn user_notice_in(&self, packages: usize, action: UserProjectAction, lang: UiLang) -> String {
+        if lang == UiLang::Ru {
+            let verb = match action {
+                UserProjectAction::Install => "Установка",
+                UserProjectAction::Update => "Обновление",
+            };
+            return format!(
+                "{verb} для текущего пользователя: {packages} {} в {}",
+                ru_plural(packages, "пакет", "пакета", "пакетов"),
+                self.destination.display()
+            );
+        }
         let verb = match action {
             UserProjectAction::Install => "Installing",
             UserProjectAction::Update => "Updating",
@@ -200,7 +225,24 @@ impl CliConfirmGate<'_> {
     /// reach the question.
     #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-067#question")]
     fn ask_apply(&self, packages: usize) -> dialoguer::Result<bool> {
-        self.ask_apply_with(packages, crate::output::prompts::confirm)
+        if current_lang() == UiLang::Ru {
+            self.ask_apply_with(packages, |prompt, default| {
+                let rows = ["Да, установить", "Нет, отменить"].map(|s| vibe_app::Choice {
+                    name: s.into(),
+                    ..Default::default()
+                });
+                match crate::output::prompts::choose_opt_interruptible(
+                    prompt,
+                    &rows,
+                    usize::from(!default),
+                )? {
+                    Some(i) => Ok(i == 0),
+                    None => Err(std::io::Error::from(std::io::ErrorKind::Interrupted).into()),
+                }
+            })
+        } else {
+            self.ask_apply_with(packages, crate::output::prompts::confirm)
+        }
     }
 
     /// [`Self::ask_apply`] over an injected question, the seam its test uses;
@@ -223,6 +265,33 @@ mod tests {
     use crate::cli::AgentModeArg;
     use rust_ai_native_env_audit::EnvGuard;
 
+    #[test]
+    fn russian_package_counts_and_english_default() {
+        let root = tempfile::tempdir().unwrap();
+        let ctx = output::Context::from_flags(false, false, None, false, AgentModeArg::Cli);
+        let gate = CliConfirmGate::new(&ctx, false, root.path());
+        for (n, noun) in [
+            (0, "пакетов"),
+            (1, "пакет"),
+            (3, "пакета"),
+            (11, "пакетов"),
+            (21, "пакет"),
+            (112, "пакетов"),
+        ] {
+            assert!(
+                gate.project_prompt_in(n, UiLang::Ru)
+                    .starts_with(&format!("Установить {n} {noun} в "))
+            );
+        }
+        assert!(
+            gate.user_notice_in(2, UserProjectAction::Update, UiLang::Ru)
+                .contains("Обновление для текущего пользователя: 2 пакета в ")
+        );
+        assert!(
+            gate.project_prompt_in(1, UiLang::En)
+                .starts_with("Install 1 package into ")
+        );
+    }
     #[test]
     fn no_terminal_refusal_is_confirmation_required() {
         let refusal = crate::output::refusal_of(&no_terminal_refusal());

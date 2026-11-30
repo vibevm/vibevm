@@ -79,6 +79,47 @@ fn help_examples_and_language_setting() {
     assert!(f.ok(&["tg", "list"]).contains("No Telegram accounts"));
 }
 #[test]
+fn package_help_follows_persisted_language() {
+    let f = World::new();
+    let cases: &[(&[&str], &str, &str)] = &[
+        (&["--help"], "Search", "Искать пакеты"),
+        (
+            &["registry", "spot", "--help"],
+            "orphaned",
+            "осиротевшие публикации",
+        ),
+        (
+            &["registry", "spot", "pkg", "--help"],
+            "caption",
+            "Изменить подпись",
+        ),
+        (
+            &["registry", "spot", "pkg", "publish", "--help"],
+            "--delete-old",
+            "Удалить проверенные прежние сообщения",
+        ),
+        (
+            &["update", "--help"],
+            "--refresh",
+            "Повторно получить изменённую версию",
+        ),
+        (
+            &["install", "--help"],
+            "--refresh",
+            "Повторно получить изменённую версию",
+        ),
+    ];
+    for (args, en, _) in cases {
+        assert!(f.ok(args).contains(en));
+    }
+    f.ok(&["prefs", "set", "vibe.ui.language", "ru"]);
+    for (args, _, ru) in cases {
+        let output = f.ok(args);
+        assert!(output.contains(ru), "missing {ru:?}: {output}");
+    }
+}
+
+#[test]
 fn structured_human_reports_do_not_change_wire_output() {
     let f = World::new();
     FileMockTelegramTransport::new(f.0.path().join("mock"))

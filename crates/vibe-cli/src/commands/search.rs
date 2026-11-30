@@ -560,6 +560,14 @@ pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()
     }
 
     if ctx.is_quiet() {
+        if super::tg_i18n::current_lang() == super::tg_i18n::UiLang::Ru {
+            ctx.summary(&format!(
+                "Результаты поиска: {} · проверено реестров: {}",
+                hits.len(),
+                searched.len()
+            ));
+            return Ok(());
+        }
         ctx.summary(&format!(
             "vibe search: {} hit{} across {} registr{}",
             hits.len(),

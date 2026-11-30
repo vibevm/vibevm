@@ -16,6 +16,7 @@ use vibe_wire::generated::application_report::{
     RecommendationOutcome as WireOutcome,
 };
 
+use crate::commands::tg_i18n::{UiLang, current_lang};
 use crate::output;
 use crate::output::language::{Cell, List, Role, Row, paint, rule};
 
@@ -70,10 +71,12 @@ pub(crate) fn render_written(
             }),
         });
     }
-    ctx.trailer(&prose(&outcome.message));
+    let lang = current_lang();
+    ctx.trailer(&human_message(&outcome.message, lang));
     if let Some(work) = &outcome.work {
         ctx.summary(&format!(
-            "  work directory kept {}",
+            "  {} {}",
+            lang.tr("work directory kept", "рабочая директория сохранена"),
             paint(Role::Accent, &work.display().to_string())
         ));
     }
@@ -86,27 +89,36 @@ pub(crate) fn render_written(
     // (`#SUGGESTS-UNCHANGED`).
     for line in &outcome.recommended {
         let name = if line.package.is_empty() {
-            "recommendations".to_owned()
+            lang.tr("recommendations", "рекомендации").to_owned()
         } else {
             line.package.clone()
         };
         let state = match (&line.key, line.outcome) {
-            (Some(key), RecommendationOutcome::Installed) => format!("installed {key}"),
-            (Some(key), RecommendationOutcome::Satisfied) => format!("already installed {key}"),
-            _ => "skipped".to_owned(),
+            (Some(key), RecommendationOutcome::Installed) => {
+                format!("{} {key}", lang.tr("installed", "установлено"))
+            }
+            (Some(key), RecommendationOutcome::Satisfied) => {
+                format!("{} {key}", lang.tr("already installed", "уже установлено"))
+            }
+            _ => lang.tr("skipped", "пропущено").to_owned(),
         };
         let because = match &line.reason {
             Some(reason) => format!(" — {}", prose(reason)),
             None => String::new(),
         };
         ctx.summary(&format!(
-            "  recommended {} · {state}{because}",
+            "  {} {} · {state}{because}",
+            lang.tr("recommended", "рекомендуется"),
             paint(Role::Accent, &name)
         ));
     }
     if !outcome.suggested.is_empty() {
         ctx.summary(&format!(
-            "  suggested (never installed) {}",
+            "  {} {}",
+            lang.tr(
+                "suggested (never installed)",
+                "предлагается (не устанавливается)"
+            ),
             outcome.suggested.join(", ")
         ));
     }
@@ -148,7 +160,11 @@ pub(crate) fn render_change(ctx: &output::Context, change: &Change) -> Result<()
             suggested: Vec::new(),
         });
     }
-    ctx.trailer(&format!("{} · {}", change.slot, prose(&change.message)));
+    ctx.trailer(&format!(
+        "{} · {}",
+        change.slot,
+        human_message(&change.message, current_lang())
+    ));
     Ok(())
 }
 
@@ -163,12 +179,17 @@ pub(crate) fn render_removal(ctx: &output::Context, removal: &Removal) -> Result
     if ctx.is_json() {
         return ctx.emit_json(report);
     }
+    let lang = current_lang();
     let heading = if report.plan_only {
-        "removal plan"
+        lang.tr("removal plan", "план удаления")
     } else {
-        "removed"
+        lang.tr("removed", "удалено")
     };
-    println!("{heading}: {} installation(s)", report.installations.len());
+    println!(
+        "{heading}: {} {}",
+        report.installations.len(),
+        lang.tr("installation(s)", "установок")
+    );
     for (index, installation) in report.installations.iter().enumerate() {
         let reason = serde_json::to_value(&installation.reason)
             .ok()
@@ -191,8 +212,13 @@ pub(crate) fn render_removal(ctx: &output::Context, removal: &Removal) -> Result
     }
     if !report.orphans.is_empty() {
         println!(
-            "orphans nothing requires any more: {} (remove them with --autoremove or `vibe app autoremove`)",
-            report.orphans.join(", ")
+            "{} {} {}",
+            lang.tr("orphans nothing requires any more:", "больше не требуются:"),
+            report.orphans.join(", "),
+            lang.tr(
+                "(remove them with --autoremove or `vibe app autoremove`)",
+                "(удалите их с помощью --autoremove или `vibe app autoremove`)"
+            ),
         );
     }
     Ok(())
@@ -209,21 +235,32 @@ pub(crate) fn render_outdated(ctx: &output::Context, report: &ApplicationOutdate
 }
 
 fn outdated_text(report: &ApplicationOutdated) -> String {
+    outdated_text_in(report, current_lang())
+}
+
+fn outdated_text_in(report: &ApplicationOutdated, lang: UiLang) -> String {
+    if report.installations.is_empty() && lang == UiLang::Ru {
+        return "Приложения не установлены.".to_owned();
+    }
     let outdated = report
         .installations
         .iter()
         .filter(|row| row.status == Status::Outdated)
         .count();
     let heading = rule(
-        "outdated",
-        Some(&format!("{outdated} of {}", report.installations.len())),
+        lang.tr("outdated", "устарело"),
+        Some(&format!(
+            "{outdated} {} {}",
+            lang.tr("of", "из"),
+            report.installations.len()
+        )),
     );
     let rows = report.installations.iter().map(|row| {
         let status = match row.status {
-            Status::Current => "current",
-            Status::Outdated => "outdated",
-            Status::Held => "held",
-            Status::Unknown => "unknown",
+            Status::Current => lang.tr("current", "актуально"),
+            Status::Outdated => lang.tr("outdated", "устарело"),
+            Status::Held => lang.tr("held", "отложено"),
+            Status::Unknown => lang.tr("unknown", "неизвестно"),
         };
         let latest = row.latest.as_deref().unwrap_or("?");
         let mut cells = vec![
@@ -232,15 +269,56 @@ fn outdated_text(report: &ApplicationOutdated) -> String {
             Cell::text(format!("[{status}]")),
         ];
         if row.hidden {
-            cells.push(Cell::new("[hidden]", Role::Dim));
+            cells.push(Cell::new(lang.tr("[hidden]", "[скрыто]"), Role::Dim));
         }
         let mut rendered = Row::new(cells);
         if let Some(reason) = &row.reason {
-            rendered = rendered.child(prose(reason));
+            rendered = rendered.child(outdated_reason(reason, lang));
         }
         rendered
     });
     format!("{heading}\n{}", List::new(rows.collect()).render())
+}
+
+fn outdated_reason(reason: &str, lang: UiLang) -> String {
+    if lang == UiLang::Ru
+        && reason.to_lowercase().contains("content hash changed")
+        && reason.contains('→')
+        && reason.contains("--refresh")
+    {
+        return prose(reason)
+            .replace("Content hash changed", "Хэш содержимого изменился")
+            .replace("content hash changed", "хэш содержимого изменился")
+            .replace("; run ", "; выполните ");
+    }
+    prose(reason)
+}
+
+fn human_message(message: &str, lang: UiLang) -> String {
+    let message = prose(message);
+    if lang == UiLang::En {
+        return message;
+    }
+    let mut translated = message;
+    for (en, ru) in [
+        ("installed ", "Установлено "),
+        ("updated ", "Обновлено "),
+        ("removed ", "Удалено "),
+        ("modified ", "Изменено "),
+        ("replaced ", "Заменено "),
+        ("exposed ", "Открыто "),
+        ("hidden ", "Скрыто "),
+        ("marked ", "Отмечено "),
+        ("held ", "Отложено "),
+        ("rolled back ", "Откат "),
+        ("released the hold on ", "Снята отсрочка с "),
+    ] {
+        if let Some(rest) = translated.strip_prefix(en) {
+            translated = format!("{ru}{rest}");
+            break;
+        }
+    }
+    translated
 }
 
 /// One recommendation as the report carries it (`PROP-077#APP-RECOMMENDS`).
@@ -262,6 +340,74 @@ fn recommendation(line: &vibe_app::Recommendation) -> Recommendation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn russian_outdated_and_english_keep_wire_values() {
+        let installations = ["current", "outdated", "held", "unknown"].iter().map(|status| serde_json::json!({
+                "key": status, "slot": status,
+                "package": {"group": "org.example", "name": "app", "version": "1.0.0"},
+                "held": *status == "held", "installed": "1.0.0", "latest": "1.0.0",
+                "status": status, "hidden": *status == "held",
+                "reason": if *status == "outdated" { Some("Content hash changed: abc → def; run `vibe install -g org.example/app@=1.0.0 --refresh`") } else { None }
+            })).collect::<Vec<_>>();
+        let report: ApplicationOutdated = serde_json::from_value(
+            serde_json::json!({"protocol":"vibe-app-outdated/1","installations":installations}),
+        )
+        .expect("report");
+        let json = serde_json::to_value(&report).expect("wire");
+        let ru = outdated_text_in(&report, UiLang::Ru);
+        for text in [
+            "1 из 4",
+            "[актуально]",
+            "[устарело]",
+            "[отложено]",
+            "[неизвестно]",
+            "[скрыто]",
+            "Хэш содержимого изменился: abc → def",
+            "vibe install -g org.example/app@=1.0.0 --refresh",
+        ] {
+            assert!(ru.contains(text), "{ru}");
+        }
+        let en = outdated_text_in(&report, UiLang::En);
+        assert!(
+            en.contains("1 of 4")
+                && en.contains("[outdated]")
+                && en.contains("Content hash changed")
+        );
+        assert_eq!(json, serde_json::to_value(&report).expect("wire"));
+        let empty = ApplicationOutdated {
+            protocol: "vibe-app-outdated/1".into(),
+            installations: vec![],
+        };
+        assert_eq!(
+            outdated_text_in(&empty, UiLang::Ru),
+            "Приложения не установлены."
+        );
+    }
+
+    #[test]
+    fn report_messages_use_explicit_language() {
+        assert_eq!(
+            human_message("installed `org/app`", UiLang::En),
+            "installed org/app"
+        );
+        assert_eq!(
+            human_message("installed `org/app`", UiLang::Ru),
+            "Установлено org/app"
+        );
+        assert_eq!(
+            human_message("updated `org/app`", UiLang::Ru),
+            "Обновлено org/app"
+        );
+        assert_eq!(
+            human_message("removed `org/app`", UiLang::Ru),
+            "Удалено org/app"
+        );
+        assert_eq!(
+            human_message("modified `org/app`", UiLang::Ru),
+            "Изменено org/app"
+        );
+    }
 
     #[test]
     fn outdated_rows_show_state() {
@@ -301,7 +447,7 @@ mod tests {
             ]
         }))
         .expect("synthetic outdated report");
-        let rendered = outdated_text(&report);
+        let rendered = outdated_text_in(&report, UiLang::En);
         let text = console::strip_ansi_codes(&rendered);
         let mut lines = text.lines();
         let heading = lines.next().expect("outdated rule");

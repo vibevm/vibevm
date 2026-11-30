@@ -282,6 +282,78 @@ fn the_user_namespace_has_exactly_two_verbs() {
 }
 
 #[test]
+fn package_help_localizes_new_commands_and_flags() {
+    use crate::commands::tg_i18n::UiLang;
+    use clap::CommandFactory;
+    let cases: &[(&[&str], &[&str])] = &[
+        (
+            &[],
+            &[
+                "Искать пакеты",
+                "Установить пакеты",
+                "Обновить установленные",
+            ],
+        ),
+        (
+            &["registry", "spot"],
+            &[
+                "Показать состояние репозитория",
+                "безопасную команду",
+                "Искать пакеты по индексам",
+                "осиротевшие публикации",
+            ],
+        ),
+        (
+            &["registry", "spot", "pkg"],
+            &["Изменить подпись сообщения"],
+        ),
+        (
+            &["registry", "spot", "pkg", "publish"],
+            &[
+                "Заменить существующую публикацию",
+                "Удалить проверенные прежние сообщения",
+            ],
+        ),
+        (
+            &["registry", "spot", "gc"],
+            &["Включить все проверенные осиротевшие архивы"],
+        ),
+        (&["install"], &["Повторно получить изменённую версию"]),
+        (
+            &["update"],
+            &[
+                "Повторно получить изменённую версию",
+                "Обновить глобальное приложение",
+            ],
+        ),
+    ];
+    for (path, expected) in cases {
+        let render = |mut command: clap::Command| {
+            command.build(); // Propagate global arguments before rendering a child in isolation.
+            let mut selected = &mut command;
+            for name in *path {
+                selected = selected.find_subcommand_mut(name).unwrap();
+            }
+            selected.render_long_help().to_string()
+        };
+        assert_eq!(
+            render(super::Cli::command()),
+            render(super::help_i18n::localize(
+                super::Cli::command(),
+                UiLang::En
+            ))
+        );
+        let ru = render(super::help_i18n::localize(
+            super::Cli::command(),
+            UiLang::Ru,
+        ));
+        for text in *expected {
+            assert!(ru.contains(text), "missing {text:?} in {path:?}: {ru}");
+        }
+    }
+}
+
+#[test]
 fn telegram_help_localizes_without_changing_english_grammar() {
     use crate::commands::tg_i18n::UiLang;
     use clap::CommandFactory;

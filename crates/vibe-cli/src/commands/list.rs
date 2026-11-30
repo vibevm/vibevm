@@ -13,6 +13,7 @@ use serde::Serialize;
 use vibe_core::manifest::{LockedPackage, Lockfile};
 use vibe_core::{PackageKind, machine_json_path};
 
+use super::tg_i18n::{UiLang, current_lang, ru_plural};
 use crate::cli::ListArgs;
 use crate::output;
 
@@ -168,8 +169,9 @@ pub fn run(ctx: &output::Context, args: ListArgs) -> Result<()> {
         return Ok(());
     }
 
+    let l = current_lang();
     if filtered.is_empty() {
-        ctx.summary("(no packages installed)");
+        ctx.summary(l.tr("(no packages installed)", "Нет установленных пакетов"));
         return Ok(());
     }
 
@@ -183,23 +185,29 @@ pub fn run(ctx: &output::Context, args: ListArgs) -> Result<()> {
     }
 
     // Pretty table.
-    let mut k_w = "KIND".len();
-    let mut n_w = "NAME".len();
-    let mut v_w = "VERSION".len();
-    let mut r_w = "ROLE".len();
+    let labels = [
+        l.tr("KIND", "ТИП"),
+        l.tr("NAME", "ИМЯ"),
+        l.tr("VERSION", "ВЕРСИЯ"),
+        l.tr("ROLE", "РОЛЬ"),
+        l.tr("BOOT SNIPPET", "ЗАГРУЗОЧНЫЙ ФРАГМЕНТ"),
+    ];
+    let [mut k_w, mut n_w, mut v_w, mut r_w, _] = labels.map(|s| s.chars().count());
+    let bridge = l.tr("BRIDGE", "МОСТ");
+    let package = l.tr("package", "пакет");
     for p in &filtered {
         k_w = k_w.max(p.kind.as_str().len());
         n_w = n_w.max(p.name.len());
         v_w = v_w.max(p.version.to_string().len());
         r_w = r_w.max(if p.bridge {
-            "BRIDGE".len()
+            bridge.chars().count()
         } else {
-            "package".len()
+            package.chars().count()
         });
     }
     println!(
-        "{:<k_w$}  {:<n_w$}  {:<v_w$}  {:<r_w$}  BOOT SNIPPET",
-        "KIND", "NAME", "VERSION", "ROLE"
+        "{:<k_w$}  {:<n_w$}  {:<v_w$}  {:<r_w$}  {}",
+        labels[0], labels[1], labels[2], labels[3], labels[4]
     );
     for p in &filtered {
         println!(
@@ -207,15 +215,23 @@ pub fn run(ctx: &output::Context, args: ListArgs) -> Result<()> {
             p.kind.as_str(),
             p.name,
             p.version.to_string(),
-            if p.bridge { "BRIDGE" } else { "package" },
+            if p.bridge { bridge } else { package },
             p.boot_snippet.as_deref().unwrap_or("—"),
         );
         if args.verbose {
             if !p.authors.is_empty() {
-                println!("    package authors: {}", p.authors.join(", "));
+                println!(
+                    "    {} {}",
+                    l.tr("package authors:", "авторы пакета:"),
+                    p.authors.join(", ")
+                );
             }
             if !p.features.is_empty() {
-                println!("    features:  {}", p.features.join(", "));
+                println!(
+                    "    {} {}",
+                    l.tr("features: ", "возможности: "),
+                    p.features.join(", ")
+                );
             }
             if !p.subskills_active.is_empty() {
                 let subs: Vec<String> = p
@@ -223,39 +239,91 @@ pub fn run(ctx: &output::Context, args: ListArgs) -> Result<()> {
                     .iter()
                     .map(|s| format!("{} ({})", s.path, s.delivery))
                     .collect();
-                println!("    subskills: {}", subs.join(", "));
+                println!(
+                    "    {} {}",
+                    l.tr("subskills:", "вложенные навыки:"),
+                    subs.join(", ")
+                );
             }
             if let Some(d) = &p.describes {
-                println!("    describes: {d}");
+                println!("    {} {d}", l.tr("describes:", "описывает:"));
             }
-            if let Some(l) = &p.language {
-                println!("    language:  {l}");
+            if let Some(language) = &p.language {
+                println!("    {} {language}", l.tr("language: ", "язык: "));
             }
             for source in &p.embedded_sources {
-                println!("    embedded source {} (git):", source.name);
-                println!("      url:              {}", source.source_url);
-                if let Some(reference) = &source.source_ref {
-                    println!("      ref hint:         {reference}");
-                }
-                println!("      resolved commit:  {}", source.resolved_commit);
-                println!("      tree oid:         {}", source.tree_oid);
-                println!("      content hash:     {}", source.content_hash);
                 println!(
-                    "      upstream authors:  {}",
+                    "    {} {} (git):",
+                    l.tr("embedded source", "встроенный источник"),
+                    source.name
+                );
+                println!(
+                    "      {} {}",
+                    l.tr("url:             ", "адрес:           "),
+                    source.source_url
+                );
+                if let Some(reference) = &source.source_ref {
+                    println!(
+                        "      {} {reference}",
+                        l.tr("ref hint:        ", "ссылка Git:      ")
+                    );
+                }
+                println!(
+                    "      {} {}",
+                    l.tr("resolved commit: ", "коммит:          "),
+                    source.resolved_commit
+                );
+                println!(
+                    "      {} {}",
+                    l.tr("tree oid:        ", "OID дерева:      "),
+                    source.tree_oid
+                );
+                println!(
+                    "      {} {}",
+                    l.tr("content hash:    ", "хэш содержимого: "),
+                    source.content_hash
+                );
+                println!(
+                    "      {} {}",
+                    l.tr("upstream authors: ", "авторы источника: "),
                     source.upstream_authors.join(", ")
                 );
-                println!("      upstream license: {}", source.upstream_license);
-                println!("      license path:     {}", source.license_path.display());
-                println!("      license url:      {}", source.license_url);
-                println!("      license hash:     {}", source.license_file_sha256);
+                println!(
+                    "      {} {}",
+                    l.tr("upstream license:", "лицензия источника:"),
+                    source.upstream_license
+                );
+                println!(
+                    "      {} {}",
+                    l.tr("license path:    ", "путь к лицензии: "),
+                    source.license_path.display()
+                );
+                println!(
+                    "      {} {}",
+                    l.tr("license url:     ", "адрес лицензии:  "),
+                    source.license_url
+                );
+                println!(
+                    "      {} {}",
+                    l.tr("license hash:    ", "хэш лицензии:    "),
+                    source.license_file_sha256
+                );
             }
         }
     }
-    println!(
-        "\n{} package{} installed.",
-        filtered.len(),
-        if filtered.len() == 1 { "" } else { "s" }
-    );
+    if l == UiLang::Ru {
+        println!(
+            "\nУстановлено: {} {}.",
+            filtered.len(),
+            ru_plural(filtered.len(), "пакет", "пакета", "пакетов")
+        );
+    } else {
+        println!(
+            "\n{} package{} installed.",
+            filtered.len(),
+            if filtered.len() == 1 { "" } else { "s" }
+        );
+    }
     Ok(())
 }
 

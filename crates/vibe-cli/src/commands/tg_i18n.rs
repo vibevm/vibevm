@@ -13,6 +13,20 @@ impl UiLang {
         }
     }
 }
+/// Russian noun form following a cardinal number (1, 2–4, 5–20).
+pub(crate) fn ru_plural(
+    n: usize,
+    one: &'static str,
+    few: &'static str,
+    many: &'static str,
+) -> &'static str {
+    match (n % 100, n % 10) {
+        (11..=14, _) => many,
+        (_, 1) => one,
+        (_, 2..=4) => few,
+        _ => many,
+    }
+}
 pub(crate) fn from_path(path: &Path) -> UiLang {
     let raw = vibe_settings::loader::load_layer(path).ok();
     if raw

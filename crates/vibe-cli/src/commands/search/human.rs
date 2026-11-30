@@ -4,6 +4,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-index/PROP-005#root
 use anyhow::Result;
 
 use super::report::{HitRow, SearchReport};
+use crate::commands::tg_i18n::{UiLang, current_lang};
 use crate::output;
 use crate::output::language::{
     Block, Cell, Glyph, List, Meta, Role, Row, cut, hint, rule_at, rule_width, viewport,
@@ -11,21 +12,21 @@ use crate::output::language::{
 
 /// Print the human answer without changing the indexless install guidance.
 pub(super) fn render(ctx: &output::Context, report: &SearchReport) -> Result<()> {
+    let l = current_lang();
     if report.hits.is_empty() && report.registries_searched.is_empty() {
-        let registries = registries(report, viewport(), rule_width());
+        let registries = registries(report, viewport(), rule_width(), l);
         if !registries.is_empty() {
             ctx.block(&registries);
         }
-        ctx.summary(
+        ctx.summary(l.tr(
             "(no registry has VIBEVM_INDEX_URL_<R> configured; search returns empty.\n\
              To install a known package, run `vibe install <group>/<name>` directly —\n\
              install resolves through `[[registry]]` over git and does not need an\n\
              index. The index is a discovery optimisation, not a runtime dependency.\n\
-             See docs/commands/search.md for setting up an index server.)",
-        );
+             See docs/commands/search.md for setting up an index server.)", "Ничего не найдено. Проверьте настройки реестров и доступность индекса. Известный пакет можно установить напрямую: `vibe install <group>/<name>`. Настройка сервера индекса описана в docs/commands/search.md."));
         return Ok(());
     }
-    ctx.block(&view(report, viewport(), rule_width()));
+    ctx.block(&view_in(report, viewport(), rule_width(), l));
     Ok(())
 }
 
@@ -35,17 +36,22 @@ pub(super) fn render(ctx: &output::Context, report: &SearchReport) -> Result<()>
 /// Separate measured sections explain issued short names and registry failures;
 /// descriptions and remedies remain child rows under the corresponding result.
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-067#list")]
-fn view(report: &SearchReport, width: usize, rule: usize) -> String {
+fn view_in(report: &SearchReport, width: usize, rule: usize, l: UiLang) -> String {
     let mut parts = Vec::new();
     if report.hits.is_empty() {
         if !report.registries_searched.is_empty() {
             parts.push(
                 Block::new(
                     Glyph::Skipped,
-                    format!("no package matches {}", report.query),
+                    format!(
+                        "{} {}",
+                        l.tr("no package matches", "Ничего не найдено по запросу"),
+                        report.query
+                    ),
                 )
                 .with_meta(vec![Meta::note(format!(
-                    "searched {}",
+                    "{} {}",
+                    l.tr("searched", "Проверены реестры:"),
                     report.registries_searched.join(" · ")
                 ))])
                 .render_at(width),
@@ -55,10 +61,20 @@ fn view(report: &SearchReport, width: usize, rule: usize) -> String {
         let rows = report.hits.iter().map(|hit| {
             let mut meta = vec![
                 Meta::note(&hit.registry),
-                Meta::note(format!("score {}", hit.score)),
+                Meta::note(format!("{} {}", l.tr("score", "совпадений:"), hit.score)),
             ];
             if hit.source != "index" {
-                meta.push(Meta::State("full-scan".into()));
+                meta.push(Meta::State(
+                    l.tr(
+                        "full-scan",
+                        if hit.source == "spot" {
+                            "Spot"
+                        } else {
+                            "полный поиск"
+                        },
+                    )
+                    .into(),
+                ));
             }
             let mut row = Row::new(vec![
                 Cell::text(&hit.kind),
@@ -71,15 +87,23 @@ fn view(report: &SearchReport, width: usize, rule: usize) -> String {
             }
             row
         });
-        let right = format!(
-            "{} · {} searched",
-            count(report.hits.len(), "hit", "hits"),
-            count(report.registries_searched.len(), "registry", "registries")
-        );
+        let right = if l == UiLang::Ru {
+            format!(
+                "Найдено: {} · реестров: {}",
+                report.hits.len(),
+                report.registries_searched.len()
+            )
+        } else {
+            format!(
+                "{} · {} searched",
+                count(report.hits.len(), "hit", "hits"),
+                count(report.registries_searched.len(), "registry", "registries")
+            )
+        };
         let mut hits = format!(
             "{}\n{}\n{}",
             heading(
-                &format!("search {}", report.query),
+                &format!("{} {}", l.tr("search", "Результаты поиска:"), report.query),
                 Some(&right),
                 width,
                 rule
@@ -89,7 +113,11 @@ fn view(report: &SearchReport, width: usize, rule: usize) -> String {
                 .children_under(1)
                 .render_at(width),
             hint_line(
-                &format!("searched {}", report.registries_searched.join(" · ")),
+                &format!(
+                    "{} {}",
+                    l.tr("searched", "Проверены реестры:"),
+                    report.registries_searched.join(" · ")
+                ),
                 width
             )
         );
@@ -97,7 +125,8 @@ fn view(report: &SearchReport, width: usize, rule: usize) -> String {
             hits.push('\n');
             hits.push_str(&hint_line(
                 &format!(
-                    "full-scanned {}",
+                    "{} {}",
+                    l.tr("full-scanned", "Полный поиск:"),
                     report.registries_full_scanned.join(" · ")
                 ),
                 width,
@@ -120,35 +149,44 @@ fn view(report: &SearchReport, width: usize, rule: usize) -> String {
     if !rows.is_empty() {
         parts.push(format!(
             "{}\n{}\n{}",
-            heading("short names", None, width, rule),
+            heading(l.tr("short names", "Короткие имена"), None, width, rule),
             List::new(rows).render_at(width),
             hint_line(
-                "type these bare; every other hit needs its group/name",
+                l.tr(
+                    "type these bare; every other hit needs its group/name",
+                    "Эти имена можно вводить без группы; для остальных укажите group/name"
+                ),
                 width
             )
         ));
     }
-    let registries = registries(report, width, rule);
+    let registries = registries(report, width, rule, l);
     if !registries.is_empty() {
         parts.push(registries);
     }
     bounded(&parts.join("\n\n"), width)
 }
 
-fn registries(report: &SearchReport, width: usize, rule: usize) -> String {
+fn registries(report: &SearchReport, width: usize, rule: usize, l: UiLang) -> String {
     let mut rows = Vec::new();
     for registry in &report.registries_unreachable {
         rows.push(
-            Row::new(vec![Cell::text(&registry.name), Cell::text("unreachable")])
-                .glyph(Glyph::Failed, Role::Alert)
-                .child(cut(&registry.reason, width.saturating_sub(6))),
+            Row::new(vec![
+                Cell::text(&registry.name),
+                Cell::text(l.tr("unreachable", "недоступен")),
+            ])
+            .glyph(Glyph::Failed, Role::Alert)
+            .child(cut(&registry.reason, width.saturating_sub(6))),
         );
     }
     for registry in &report.registries_policy_skipped {
         rows.push(
             Row::new(vec![
                 Cell::text(&registry.name),
-                Cell::text("skipped by source policy"),
+                Cell::text(l.tr(
+                    "skipped by source policy",
+                    "пропущен по политике источников",
+                )),
             ])
             .glyph(Glyph::Skipped, Role::Dim)
             .child(cut(&registry.reason, width.saturating_sub(6))),
@@ -158,7 +196,7 @@ fn registries(report: &SearchReport, width: usize, rule: usize) -> String {
         rows.push(
             Row::new(vec![
                 Cell::text(&registry.name),
-                Cell::text("full scan unsupported"),
+                Cell::text(l.tr("full scan unsupported", "полный поиск не поддерживается")),
             ])
             .glyph(Glyph::Skipped, Role::Dim)
             .child(cut(&registry.reason, width.saturating_sub(6))),
@@ -166,12 +204,18 @@ fn registries(report: &SearchReport, width: usize, rule: usize) -> String {
     }
     for name in &report.registries_unconfigured {
         rows.push(
-            Row::new(vec![Cell::text(name), Cell::text("no index URL")])
-                .glyph(Glyph::Skipped, Role::Dim)
-                .child(cut(
+            Row::new(vec![
+                Cell::text(name),
+                Cell::text(l.tr("no index URL", "не задан адрес индекса")),
+            ])
+            .glyph(Glyph::Skipped, Role::Dim)
+            .child(cut(
+                l.tr(
                     "set VIBEVM_INDEX_URL_<R> to search it",
-                    width.saturating_sub(6),
-                )),
+                    "для поиска задайте VIBEVM_INDEX_URL_<R>",
+                ),
+                width.saturating_sub(6),
+            )),
         );
     }
     if rows.is_empty() {
@@ -180,7 +224,7 @@ fn registries(report: &SearchReport, width: usize, rule: usize) -> String {
     bounded(
         &format!(
             "{}\n{}",
-            heading("registries", None, width, rule),
+            heading(l.tr("registries", "Реестры"), None, width, rule),
             List::new(rows).render_at(width)
         ),
         width,

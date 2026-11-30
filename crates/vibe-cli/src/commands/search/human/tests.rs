@@ -3,6 +3,20 @@
 use super::super::report::{HitRow, UnreachableRegistry};
 use super::*;
 
+fn view(report: &SearchReport, width: usize, rule: usize) -> String {
+    view_in(report, width, rule, UiLang::En)
+}
+#[test]
+fn russian_search_preserves_coordinates() {
+    let report = report();
+    let ru = view_in(&report, 100, 100, UiLang::Ru);
+    assert!(ru.contains("Результаты поиска"));
+    assert!(ru.contains("Короткие имена"));
+    assert!(ru.contains(&qualified(&report.hits[0])));
+    let mut empty = report;
+    empty.hits.clear();
+    assert!(view_in(&empty, 100, 100, UiLang::Ru).contains("Ничего не найдено"));
+}
 fn report() -> SearchReport {
     SearchReport {
         ok: true,

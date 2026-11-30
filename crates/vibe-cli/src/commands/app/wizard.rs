@@ -13,6 +13,7 @@ use vibe_app::Choice;
 use vibe_core::manifest::{ParameterDecl, ParameterType};
 
 use super::display::asking;
+use crate::commands::tg_i18n::{UiLang, current_lang};
 use crate::output;
 use crate::output::prompts;
 
@@ -20,7 +21,8 @@ pub(super) fn chooser(
     prompt: &str,
     items: &[Choice],
 ) -> std::result::Result<Option<usize>, String> {
-    asking(|| prompts::choose_opt(prompt, items, 0).map_err(|error| error.to_string()))
+    let prompt = localized_prompt(prompt, current_lang());
+    asking(|| prompts::choose_opt(&prompt, items, 0).map_err(|error| error.to_string()))
 }
 
 pub(super) fn feature_chooser(
@@ -28,7 +30,47 @@ pub(super) fn feature_chooser(
     items: &[Choice],
     defaults: &[bool],
 ) -> std::result::Result<Option<Vec<usize>>, String> {
-    asking(|| prompts::choose_many(prompt, items, defaults).map_err(|error| error.to_string()))
+    let prompt = localized_prompt(prompt, current_lang());
+    asking(|| prompts::choose_many(&prompt, items, defaults).map_err(|error| error.to_string()))
+}
+
+fn localized_prompt(prompt: &str, lang: UiLang) -> String {
+    if lang == UiLang::En {
+        return prompt.to_owned();
+    }
+    for (en, ru) in [
+        ("Setup type of installer ", "Тип установки для установщика "),
+        (
+            "Select features of installer ",
+            "Выберите компоненты установщика ",
+        ),
+        ("Architecture (", "Архитектура ("),
+        ("Installer (", "Установщик ("),
+    ] {
+        if let Some(rest) = prompt.strip_prefix(en) {
+            return format!("{ru}{rest}");
+        }
+    }
+    match prompt {
+        "Platform" => "Платформа",
+        "Configuration profile" => "Профиль конфигурации",
+        "Select features" => "Выберите компоненты",
+        "This installation has only legacy effective values" => {
+            "Для этой установки доступны только прежние значения"
+        }
+        "The automatic configuration basis changed" => {
+            "Основа автоматической конфигурации изменилась"
+        }
+        _ => prompt,
+    }
+    .to_owned()
+}
+
+fn license_question(name: &str, lang: UiLang) -> String {
+    match lang {
+        UiLang::En => format!("Accept the license `{name}`?"),
+        UiLang::Ru => format!("Принять лицензию «{name}»?"),
+    }
 }
 
 /// A typed parameter question (PROP-065 `#parameters`): hidden input for
@@ -101,7 +143,40 @@ pub(super) fn license_prompt(name: &str, text: &str) -> std::result::Result<bool
     asking(|| {
         prompts::space_before_question();
         eprintln!("{text}");
-        prompts::confirm(&format!("Accept the license `{name}`?"), false)
+        prompts::confirm(&license_question(name, current_lang()), false)
             .map_err(|error| error.to_string())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn questions_use_explicit_language() {
+        assert_eq!(
+            license_question("MIT", UiLang::En),
+            "Accept the license `MIT`?"
+        );
+        assert_eq!(
+            license_question("MIT", UiLang::Ru),
+            "Принять лицензию «MIT»?"
+        );
+        assert_eq!(
+            localized_prompt("Select features", UiLang::En),
+            "Select features"
+        );
+        assert_eq!(
+            localized_prompt("Select features", UiLang::Ru),
+            "Выберите компоненты"
+        );
+        assert_eq!(
+            localized_prompt("Installer (linux/x64)", UiLang::Ru),
+            "Установщик (linux/x64)"
+        );
+        assert_eq!(
+            localized_prompt("custom prompt", UiLang::Ru),
+            "custom prompt"
+        );
+    }
 }
