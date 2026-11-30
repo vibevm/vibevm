@@ -37,6 +37,7 @@ pub(crate) fn source_operation_for_project(
         project_root.unwrap_or(&cwd),
         vibe_package_source::deferred_user_registry(crate::output::seeds_default_registry()),
     )
+    .map(|op| crate::commands::tg_auth::bind(op, false))
 }
 
 /// Resolve `spelling` through this run's source chain, with

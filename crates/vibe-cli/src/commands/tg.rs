@@ -47,6 +47,9 @@ pub(crate) fn open_spot_transport(
 }
 
 pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
+    if let Some(TgSubcommand::SocialLink { url }) = &args.command {
+        return social_link(ctx, url);
+    }
     let settings = admitted_settings()?;
     let manager = AccountManager::from_settings_dir(&settings);
     let registries = load_global_registries(&settings);
@@ -56,9 +59,21 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
         TgSubcommand::Status { account, check } => {
             run_status(ctx, &settings, &manager, account.as_deref(), check, offline)
         }
-        TgSubcommand::Login { name } => {
-            run_login(ctx, &settings, &manager, name.as_deref(), offline)
-        }
+        TgSubcommand::SocialLink { url } => social_link(ctx, &url),
+        TgSubcommand::Login { name, qr, phone } => run_login(
+            ctx,
+            &settings,
+            &manager,
+            name.as_deref(),
+            offline,
+            if qr {
+                Some(true)
+            } else if phone {
+                Some(false)
+            } else {
+                None
+            },
+        ),
         TgSubcommand::Rename { old, new } => run_rename(ctx, &manager, &old, &new, &registries),
         TgSubcommand::Default { name } => run_default(ctx, &manager, &name),
         TgSubcommand::Logout {
@@ -194,6 +209,7 @@ fn run_login(
     manager: &AccountManager,
     name: Option<&str>,
     offline: bool,
+    qr: Option<bool>,
 ) -> Result<()> {
     if offline {
         bail!("{}", TelegramError::Offline);
@@ -204,8 +220,7 @@ fn run_login(
         );
     }
     let transport = open_spot_transport(settings, false)?;
-    let mut prompt = StdinLoginPrompt::new();
-    let pinned = manager.login_interactive(name, &mut prompt, transport.as_ref())?;
+    let pinned = super::tg_auth::login(manager, name, transport.as_ref(), qr)?;
     if ctx.is_json() {
         #[derive(Serialize)]
         struct LoginJson {
@@ -407,6 +422,20 @@ impl StdinLoginPrompt {
         }
     }
 
+    fn read_secret(&mut self, label: &str) -> Result<Option<String>, SpotAccountError> {
+        if !io::stdin().is_terminal() {
+            return self.read_line_prompt(label);
+        }
+        eprint!("{label}: ");
+        io::stderr()
+            .flush()
+            .map_err(|_| SpotAccountError::Cancelled)?;
+        let value = console::Term::stderr()
+            .read_secure_line()
+            .map_err(|_| SpotAccountError::Cancelled)?;
+        eprintln!();
+        Ok((!value.is_empty()).then_some(value))
+    }
     fn read_line_prompt(&mut self, label: &str) -> Result<Option<String>, SpotAccountError> {
         eprint!("{label}: ");
         let _ = io::stderr().flush();
@@ -428,14 +457,44 @@ impl StdinLoginPrompt {
 
 impl LoginPrompt for StdinLoginPrompt {
     fn prompt_phone(&mut self) -> Result<Option<String>, SpotAccountError> {
-        self.read_line_prompt("Telegram phone number")
+        self.read_secret("Telegram phone number")
     }
 
     fn prompt_code(&mut self) -> Result<Option<String>, SpotAccountError> {
-        self.read_line_prompt("Telegram login code")
+        self.read_secret("Telegram login code")
     }
 
     fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError> {
-        self.read_line_prompt("Telegram 2FA password")
+        self.read_secret("Telegram 2FA password")
+    }
+}
+
+fn social_link(ctx: &output::Context, url: &str) -> Result<()> {
+    use vibe_registry::spot::social::{SocialLinkKind, convert_to_social_telegram_link};
+    let result = convert_to_social_telegram_link(url).ok_or_else(|| {
+        anyhow::anyhow!("expected a Telegram username, chat, private invite, or message link")
+    })?;
+    let command = if result.kind == SocialLinkKind::Message {
+        "vibe install"
+    } else {
+        "vibe tg spot add <name>"
+    };
+    let example = format!(
+        "{command} {}",
+        if result.private_invite {
+            "<private-invite>"
+        } else {
+            &result.social_link
+        }
+    );
+    if ctx.is_json() {
+        ctx.emit_json(&serde_json::json!({"kind":result.kind,"private_invite":result.private_invite,"social_link":result.social_link,"example":example}))
+    } else {
+        println!("{}", result.social_link);
+        eprintln!("Use with: {example}");
+        if result.private_invite {
+            eprintln!("Private invite: share only with intended recipients.");
+        }
+        Ok(())
     }
 }

@@ -92,6 +92,11 @@ pub(crate) fn run_spot_repo_cmd(
             yes,
         } => {
             let transport = open_spot_transport(settings, offline)?;
+            crate::commands::tg_auth::ensure_for_command(
+                settings,
+                account.as_deref(),
+                transport.as_ref(),
+            )?;
             let entry = vibe_registry::spot::manager::add_plain_spot_repo_by_link(
                 &AccountManager::from_settings_dir(settings),
                 &reg_path,
@@ -206,6 +211,7 @@ fn run_create(
 ) -> Result<()> {
     let transport = open_spot_transport(settings, offline)?;
     let accounts = AccountManager::from_settings_dir(settings);
+    crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
     let mut prompt = StdinLoginPrompt::new();
     let req = CreateRepoRequest {
         alias: name,
@@ -272,6 +278,7 @@ fn run_import(
 ) -> Result<()> {
     let transport = open_spot_transport(settings, offline)?;
     let accounts = AccountManager::from_settings_dir(settings);
+    crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
     let mut login_prompt = StdinLoginPrompt::new();
     let mut consent = CliJoinConsent { auto_yes: yes };
     let summary = import_spot_repo_from_source(
@@ -369,6 +376,11 @@ fn run_disable(
     )?;
     let reg = load_spot_registry_section(reg_path, name)?;
     let transport = open_spot_transport(settings, offline)?;
+    crate::commands::tg_auth::ensure_for_command(
+        settings,
+        reg.spot.as_ref().and_then(|s| s.account.as_deref()),
+        transport.as_ref(),
+    )?;
     let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
     let updated = disable_spot_on_shared_chat(
         &client.account,
@@ -407,6 +419,11 @@ fn run_delete_remote(
 ) -> Result<()> {
     let reg = load_spot_registry_section(reg_path, name)?;
     let transport = open_spot_transport(settings, offline)?;
+    crate::commands::tg_auth::ensure_for_command(
+        settings,
+        reg.spot.as_ref().and_then(|s| s.account.as_deref()),
+        transport.as_ref(),
+    )?;
     let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
     let confirmation = DestructiveChatConfirmation {
         target_peer_id: PeerId(confirm_peer.to_string()),

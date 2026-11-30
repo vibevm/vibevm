@@ -95,6 +95,7 @@ arboard.workspace = true
 chrono.workspace = true
 clap.workspace = true
 console.workspace = true
+qrcode.workspace = true
 indicatif.workspace = true
 dialoguer.workspace = true
 dirs.workspace = true

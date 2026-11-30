@@ -68,14 +68,17 @@ pub(crate) fn build_install_resolver(
     offline: bool,
     locked: &[LockedPackage],
 ) -> Result<InstallResolver> {
-    vibe_package_source::build_install_resolver(
-        &package_source_options(args),
-        manifest,
-        embedded_root,
-        project_root,
-        global,
-        offline,
-        locked,
+    build_with_login(
+        vibe_package_source::InstallResolverRequest {
+            options: &package_source_options(args),
+            manifest,
+            embedded_root,
+            project_root,
+            offline,
+            locked,
+            progress: &vibe_core::progress::Progress::default(),
+        },
+        vibe_core::GlobalRegistrySource::ready(global.clone()),
     )
 }
 
@@ -118,7 +121,7 @@ pub(crate) fn build_install_resolver_deferred(
     offline: bool,
     locked: &[LockedPackage],
 ) -> Result<InstallResolver> {
-    vibe_package_source::build_install_resolver_with_sources(
+    build_with_login(
         vibe_package_source::InstallResolverRequest {
             options: &package_source_options(args),
             manifest,
@@ -130,4 +133,18 @@ pub(crate) fn build_install_resolver_deferred(
         },
         vibe_package_source::deferred_user_registry(crate::output::seeds_default_registry()),
     )
+}
+
+pub(super) fn build_with_login(
+    request: vibe_package_source::InstallResolverRequest<'_>,
+    global: vibe_core::GlobalRegistrySource,
+) -> Result<InstallResolver> {
+    let operation = vibe_package_source::source_operation(
+        request.options,
+        request.manifest,
+        request.project_root,
+        global,
+    )?;
+    let operation = crate::commands::tg_auth::bind(operation, request.offline);
+    vibe_package_source::build_install_resolver_with_operation(request, &operation)
 }

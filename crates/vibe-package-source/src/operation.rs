@@ -117,6 +117,7 @@ impl SourcePolicyProvider for Policy {
 /// ```
 #[derive(Clone)]
 pub struct SourceOperation {
+    pub(crate) spot_login_hook: Option<Arc<dyn vibe_registry::spot::accounts::SpotLoginHook>>,
     pub(crate) policy: Arc<Policy>,
     pub(crate) transport: Arc<TransportInputs>,
     pub(crate) storage: Option<SourceStorage>,
@@ -129,6 +130,15 @@ impl std::fmt::Debug for SourceOperation {
     }
 }
 impl SourceOperation {
+    /// Optional interactive capability for this source operation only.
+    pub fn with_spot_login_hook(
+        mut self,
+        hook: Arc<dyn vibe_registry::spot::accounts::SpotLoginHook>,
+    ) -> Self {
+        self.spot_login_hook = Some(hook);
+        self
+    }
+
     pub(crate) fn new(
         global: GlobalRegistrySource,
         project: SourcePolicyDecl,
@@ -140,6 +150,7 @@ impl SourceOperation {
         let ssh = Arc::new(crate::transport::SelectedSsh::new(transport.clone()));
         let tls = Arc::new(crate::transport::SelectedPem::new(transport.clone()));
         Ok(Self {
+            spot_login_hook: None,
             ssh,
             tls,
             policy: Arc::new(Policy::new(global, project, invocation)?),

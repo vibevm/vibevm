@@ -26,8 +26,15 @@ pub enum TgSubcommand {
         #[arg(long)]
         check: bool,
     },
-    /// Log in to a Telegram user account locally (interactive prompt for phone, code, and 2FA).
+    /// Convert a Telegram chat, invite, or message URL to its text form without going online.
+    #[command(visible_alias = "link")]
+    SocialLink { url: String },
+    /// Log in with Telegram using a QR code or a phone number.
     Login {
+        #[arg(long, conflicts_with = "phone")]
+        qr: bool,
+        #[arg(long, conflicts_with = "qr")]
+        phone: bool,
         /// Optional alias for this account (first account automatically becomes `default`).
         #[arg(long)]
         name: Option<String>,

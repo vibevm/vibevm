@@ -111,6 +111,27 @@ impl FileMockTelegramTransport {
 }
 
 impl TelegramTransport for FileMockTelegramTransport {
+    fn start_qr_login(
+        &self,
+    ) -> Result<(super::QrLoginChallengeId, super::QrLoginState), TelegramError> {
+        self.with_state(|s| s.qr_start())?
+    }
+    fn poll_qr_login(
+        &self,
+        id: &super::QrLoginChallengeId,
+    ) -> Result<super::QrLoginState, TelegramError> {
+        self.with_state(|s| s.qr_poll(id))?
+    }
+    fn complete_qr_login_2fa(
+        &self,
+        id: &super::QrLoginChallengeId,
+        pw: &str,
+    ) -> Result<(SessionToken, AccountInfo), TelegramError> {
+        self.with_state(|s| s.qr_password(id, pw))?
+    }
+    fn cancel_qr_login(&self, id: &super::QrLoginChallengeId) {
+        let _ = self.with_state(|s| s.qr_cancel(id));
+    }
     fn start_login(&self, phone: &str) -> Result<AuthChallenge, TelegramError> {
         self.transact(|s| s.op_start_login(phone))
     }

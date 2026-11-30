@@ -170,6 +170,12 @@ impl MockPeer {
 /// Complete serializable state of the mock Telegram server.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct MockState {
+    #[serde(default)]
+    pub(crate) qr_script: Option<super::mock_qr::Script>,
+    #[serde(default)]
+    pub(crate) qr_pending: BTreeMap<String, super::mock_qr::Script>,
+    #[serde(default)]
+    pub late_phone_2fa: bool,
     pub(crate) next_seq: u64,
     pub(crate) clock_unix: i64,
     pub(crate) users: BTreeMap<String, MockUser>,
@@ -424,7 +430,7 @@ impl MockState {
         );
         Ok(AuthChallenge {
             challenge_id: LoginChallengeId(cid),
-            requires_2fa,
+            requires_2fa: requires_2fa && !self.late_phone_2fa,
         })
     }
 

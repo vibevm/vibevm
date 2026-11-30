@@ -51,6 +51,7 @@ pub(super) fn run(
 ) -> Result<()> {
     let settings = super::secrets::admitted_settings()?;
     let transport = open_spot_transport(&settings, offline || args.offline)?;
+    super::tg_auth::ensure_for_command(&settings, args.tg_account.as_deref(), transport.as_ref())?;
     let fetched = fetch_package_with_access_source(
         link,
         &settings,

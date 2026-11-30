@@ -50,6 +50,7 @@ pub struct SpotRegistrySource {
     reg: RegistrySection,
     settings_dir: PathBuf,
     offline: bool,
+    login_hook: Option<Arc<dyn SpotLoginHook>>,
     transport: Option<Arc<dyn TelegramTransport>>,
     opened: OnceLock<Arc<SpotCatalogClient>>,
     gate: Mutex<()>,
@@ -85,6 +86,7 @@ impl SpotRegistrySource {
                 .or_else(|| resolver.cache_root.parent().map(Path::to_path_buf))
                 .ok_or_else(|| invalid("Spot settings directory unavailable"))?,
             offline: resolver.offline,
+            login_hook: resolver.spot_login_hook.clone(),
             transport: resolver.spot_transport.clone(),
             opened: OnceLock::new(),
             gate: Mutex::new(()),
@@ -116,7 +118,15 @@ impl SpotRegistrySource {
                     .map_err(|_| invalid("cannot initialize Telegram transport"))?,
                 ),
             };
-            let client = SpotCatalogClient::open(&self.reg, &self.settings_dir, transport, self.offline,None).map_err(|_|invalid(format!("cannot open Spot repository `{}`; check the configured Telegram account and repository access",self.name)))?;
+            if let Some(hook) = &self.login_hook {
+                hook.ensure_logged_in(
+                    &self.settings_dir,
+                    self.reg.spot.as_ref().and_then(|s| s.account.as_deref()),
+                    transport.as_ref(),
+                )
+                .map_err(|e| invalid(e.to_string()))?;
+            }
+            let client = SpotCatalogClient::open(&self.reg, &self.settings_dir, transport, self.offline,None).map_err(|error|match error{crate::spot::catalog::SpotCatalogError::Account(crate::spot::accounts::SpotAccountError::LoginRequired{hint})=>invalid(hint),_=>invalid(format!("cannot open Spot repository `{}`; check the configured Telegram account and repository access",self.name))})?;
             let _ = self.opened.set(Arc::new(client));
         }
         self.opened
@@ -234,6 +244,12 @@ impl SpotRegistrySource {
     }
 }
 impl MultiRegistryResolver {
+    /// Bind a login prompt to this operation, without opening a session or contacting Telegram.
+    pub fn with_spot_login_hook(mut self, hook: Arc<dyn SpotLoginHook>) -> Self {
+        self.spot_login_hook = Some(hook);
+        self
+    }
+
     /// Bind the operation's Spot account settings without opening them.
     /// ```
     /// # fn bind(r:vibe_registry::MultiRegistryResolver) {

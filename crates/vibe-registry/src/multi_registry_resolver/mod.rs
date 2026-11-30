@@ -79,6 +79,7 @@ mod resolution;
 mod source;
 mod source_candidates;
 mod spot_source;
+pub use crate::spot::accounts::SpotLoginHook;
 pub use spot_source::SpotRegistrySource;
 mod sources;
 mod walk;
@@ -140,6 +141,7 @@ pub struct MultiRegistryResolver {
     /// Toggled by [`MultiRegistryResolver::with_offline`].
     offline: bool,
     spot_settings_dir: Option<PathBuf>,
+    spot_login_hook: Option<Arc<dyn SpotLoginHook>>,
     spot_transport: Option<Arc<dyn crate::spot::transport::TelegramTransport>>,
     /// The machine store root this resolver reads (PROP-010 §2.7) —
     /// handed in as a builder parameter (not resolved in place) so
@@ -207,6 +209,7 @@ impl MultiRegistryResolver {
             offline: false,
             spot_settings_dir: None,
             spot_transport: None,
+            spot_login_hook: None,
             store_root: None,
             candidate_owner: Arc::new(()),
             locked: HashMap::new(),

@@ -62,3 +62,86 @@ pub fn format_social_telegram_url(canonical_url: &str) -> Option<String> {
         && !token.starts_with("spot-telegram-i-"))
     .then_some(token)
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SocialLinkKind {
+    PublicChat,
+    PrivateChannel,
+    PrivateInvite,
+    Message,
+}
+/// Explicit conversion result; diagnostic formatting intentionally omits the output token.
+pub struct SocialLinkConversion {
+    pub kind: SocialLinkKind,
+    pub social_link: String,
+    pub private_invite: bool,
+}
+impl std::fmt::Debug for SocialLinkConversion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SocialLinkConversion")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+pub fn convert_to_social_telegram_link(raw: &str) -> Option<SocialLinkConversion> {
+    if raw
+        .bytes()
+        .any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b == b'\\')
+    {
+        return None;
+    }
+    let normalized = normalize_social_spot_url(raw);
+    let raw = normalized.as_deref().unwrap_or(raw);
+    let canonical = if let Some(user) = raw
+        .strip_prefix('@')
+        .or_else(|| raw.strip_prefix("tg://resolve?domain="))
+    {
+        if !user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return None;
+        }
+        format!("https://t.me/{user}")
+    } else if let Some(hash) = raw.strip_prefix("tg://join?invite=") {
+        format!("https://t.me/+{hash}")
+    } else {
+        let (host, path) = raw
+            .strip_prefix("https://")
+            .unwrap_or(raw)
+            .split_once('/')?;
+        if !host.eq_ignore_ascii_case("t.me") && !host.eq_ignore_ascii_case("telegram.me") {
+            return None;
+        }
+        format!("https://t.me/{}", path.split(['?', '#']).next()?)
+    };
+    let path = canonical.strip_prefix("https://t.me/")?;
+    let (token, kind) = if let Some(hash) = path
+        .strip_prefix('+')
+        .or_else(|| path.strip_prefix("joinchat/"))
+    {
+        (format!("{PREFIX}i-{hash}"), SocialLinkKind::PrivateInvite)
+    } else {
+        if path.contains('-') || path.is_empty() {
+            return None;
+        }
+        let path = path.to_ascii_lowercase();
+        let token = format!("{PREFIX}{}", path.replace('/', "-"));
+        let validated = normalize_social_spot_url(&token)?;
+        if validated.strip_prefix("https://t.me/") != Some(path.as_str()) {
+            return None;
+        }
+        let kind = if path.starts_with("c/") && path.matches('/').count() == 1 {
+            SocialLinkKind::PrivateChannel
+        } else if path.contains('/') {
+            SocialLinkKind::Message
+        } else {
+            SocialLinkKind::PublicChat
+        };
+        (token, kind)
+    };
+    normalize_social_spot_url(&token)?;
+    Some(SocialLinkConversion {
+        kind,
+        private_invite: kind == SocialLinkKind::PrivateInvite,
+        social_link: token,
+    })
+}

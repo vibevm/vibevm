@@ -101,3 +101,6 @@ pub mod why;
 pub mod workspace;
 
 mod tg_share_install;
+
+pub(crate) mod tg_auth;
+mod tg_qr;

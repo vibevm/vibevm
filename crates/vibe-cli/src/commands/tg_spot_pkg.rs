@@ -11,6 +11,11 @@ pub(super) fn run_pkg_cmd(
         TgSpotPkgSubcommand::List { repo } => {
             let reg = load_spot_registry_section(reg_path, &repo)?;
             let transport = open_spot_transport(settings, offline)?;
+            crate::commands::tg_auth::ensure_for_command(
+                settings,
+                reg.spot.as_ref().and_then(|s| s.account.as_deref()),
+                transport.as_ref(),
+            )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
             let head = client.resolve_head(None).ok();
             let window = scan_history_window(
@@ -74,6 +79,11 @@ pub(super) fn run_pkg_cmd(
         } => {
             let reg = load_spot_registry_section(reg_path, &repo)?;
             let transport = open_spot_transport(settings, offline)?;
+            crate::commands::tg_auth::ensure_for_command(
+                settings,
+                reg.spot.as_ref().and_then(|s| s.account.as_deref()),
+                transport.as_ref(),
+            )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
             let req = PublishPackageRequest {
                 repo_id: client.repo_id.clone(),
@@ -126,6 +136,11 @@ pub(super) fn run_pkg_cmd(
         } => {
             let reg = load_spot_registry_section(reg_path, &repo)?;
             let transport = open_spot_transport(settings, offline)?;
+            crate::commands::tg_auth::ensure_for_command(
+                settings,
+                reg.spot.as_ref().and_then(|s| s.account.as_deref()),
+                transport.as_ref(),
+            )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
             let report = buffer_remove_from_index(
                 &client.account,
@@ -166,6 +181,11 @@ pub(super) fn run_pkg_cmd(
         } => {
             let reg = load_spot_registry_section(reg_path, &repo)?;
             let transport = open_spot_transport(settings, offline)?;
+            crate::commands::tg_auth::ensure_for_command(
+                settings,
+                reg.spot.as_ref().and_then(|s| s.account.as_deref()),
+                transport.as_ref(),
+            )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
             let fetched = client.fetch_package_default(&group, &name, &version, None)?;
             let materialized = materialize_verified_package(&fetched, &dest_dir)?;

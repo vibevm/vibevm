@@ -58,6 +58,9 @@ fn with_spot(
     mut resolver: MultiRegistryResolver,
     operation: &SourceOperation,
 ) -> MultiRegistryResolver {
+    if let Some(h) = &operation.spot_login_hook {
+        resolver = resolver.with_spot_login_hook(h.clone());
+    }
     let path = |key: &str| {
         operation
             .transport

@@ -8,11 +8,14 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT");
 
 mod grammers;
+mod qr;
+pub use qr::*;
 mod grammers_peers;
 mod grammers_session;
 mod mock;
 mod mock_file;
 mod mock_ops;
+mod mock_qr;
 mod mock_state;
 
 pub use grammers::GrammersTransport;
@@ -257,6 +260,20 @@ pub enum TelegramError {
 /// assert!(transport.check_session(&session).is_ok());
 /// ```
 pub trait TelegramTransport: Send + Sync {
+    fn start_qr_login(&self) -> Result<(QrLoginChallengeId, QrLoginState), TelegramError> {
+        Err(TelegramError::Internal("QR login unavailable".into()))
+    }
+    fn poll_qr_login(&self, _id: &QrLoginChallengeId) -> Result<QrLoginState, TelegramError> {
+        Err(TelegramError::InvalidCode)
+    }
+    fn complete_qr_login_2fa(
+        &self,
+        _id: &QrLoginChallengeId,
+        _pw: &str,
+    ) -> Result<(SessionToken, AccountInfo), TelegramError> {
+        Err(TelegramError::InvalidCode)
+    }
+    fn cancel_qr_login(&self, _id: &QrLoginChallengeId) {}
     fn start_login(&self, phone: &str) -> Result<AuthChallenge, TelegramError>;
 
     fn complete_login(

@@ -163,7 +163,10 @@ fn prepare(
     });
     // One pure operation context serves packages and remap metadata. Creating
     // it reads no global catalog, SSH file or Git executable.
-    let operation = vibe_package_source::source_operation(&options, &manifest, &root, global)?;
+    let operation = crate::commands::tg_auth::bind(
+        vibe_package_source::source_operation(&options, &manifest, &root, global)?,
+        policy.offline,
+    );
     let lock_path = workspace.root.join(Lockfile::FILENAME);
     let locked = match std::fs::symlink_metadata(&lock_path) {
         Ok(metadata) if metadata.file_type().is_file() => Lockfile::read(&lock_path)?,

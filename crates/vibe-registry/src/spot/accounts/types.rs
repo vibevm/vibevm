@@ -219,3 +219,47 @@ pub enum SpotAccountError {
     #[error(transparent)]
     Transport(#[from] TelegramError),
 }
+
+/// Interaction provided by the initiating terminal, never by a transport.
+/// ```
+/// use vibe_registry::spot::accounts::{QrLoginPrompt, SpotAccountError};
+/// struct Cancel;
+/// impl QrLoginPrompt for Cancel {
+///     fn show_qr_code(&mut self, _: &str, _: i64, _: bool) -> Result<(), SpotAccountError> { Ok(()) }
+///     fn wait_poll_or_cancelled(&mut self) -> Result<bool, SpotAccountError> { Ok(false) }
+///     fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError> { Ok(None) }
+/// }
+/// assert!(!Cancel.wait_poll_or_cancelled()?);
+/// # Ok::<(), SpotAccountError>(())
+/// ```
+pub trait QrLoginPrompt {
+    fn show_qr_code(
+        &mut self,
+        uri: &str,
+        expires_unix: i64,
+        refreshed: bool,
+    ) -> Result<(), SpotAccountError>;
+    fn wait_poll_or_cancelled(&mut self) -> Result<bool, SpotAccountError>;
+    fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError>;
+}
+/// Operation-scoped account presence check, invoked only on a Spot query.
+/// ```
+/// use vibe_registry::spot::{accounts::{AccountManager, SpotAccountError, SpotLoginHook}, transport::TelegramTransport};
+/// struct RequireExisting;
+/// impl SpotLoginHook for RequireExisting {
+///     fn ensure_logged_in(&self, root: &std::path::Path, alias: Option<&str>, _: &dyn TelegramTransport) -> Result<(), SpotAccountError> {
+///         AccountManager::from_settings_dir(root).resolve_account_for_op(alias).map(|_| ())
+///     }
+/// }
+/// # fn configure(r: vibe_registry::MultiRegistryResolver) {
+/// let _resolver = r.with_spot_login_hook(std::sync::Arc::new(RequireExisting));
+/// # }
+/// ```
+pub trait SpotLoginHook: Send + Sync {
+    fn ensure_logged_in(
+        &self,
+        settings_dir: &std::path::Path,
+        requested_account: Option<&str>,
+        transport: &dyn crate::spot::transport::TelegramTransport,
+    ) -> Result<(), SpotAccountError>;
+}

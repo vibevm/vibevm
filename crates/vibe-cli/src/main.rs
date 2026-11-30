@@ -135,6 +135,7 @@ fn run() -> ExitCode {
         composition::startup_notes::warn_with_command(&ctx, &text, "eval \"$(vibe self env)\"");
     }
     let preview_only = composition::project_preview(&cli.command);
+    let _tg_attendance = commands::tg_auth::scope(&ctx, cli.offline);
     let ctx = composition::transfers::attach_for_command(ctx, &transfer_config, &cli.command);
     let mut config_notice =
         composition::startup_notes::PendingConfig::new(&ctx, composition::config_problem());

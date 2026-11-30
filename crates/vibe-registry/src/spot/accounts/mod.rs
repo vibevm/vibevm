@@ -5,6 +5,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT");
 
 mod access_ops;
+mod qr;
 mod store;
 mod types;
 
@@ -77,7 +78,16 @@ impl AccountManager {
             None
         };
         let (session, info) =
-            transport.complete_login(&challenge, code.trim(), password.as_deref())?;
+            match transport.complete_login(&challenge, code.trim(), password.as_deref()) {
+                Err(TelegramError::Password2faRequired) if password.is_none() => {
+                    let pw = prompt
+                        .prompt_2fa_password()?
+                        .filter(|p| !p.is_empty())
+                        .ok_or(SpotAccountError::Cancelled)?;
+                    transport.complete_login(&challenge, code.trim(), Some(&pw))?
+                }
+                other => other?,
+            };
         // Verify session is active before persisting anything locally.
         let verified = transport.check_session(&session)?;
         self.register_logged_in_account(requested_alias, session, verified.max_display(info))

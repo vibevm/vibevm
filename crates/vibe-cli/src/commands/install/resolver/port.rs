@@ -151,7 +151,7 @@ impl CliPackageSourceFactory<'_> {
             held.push(pin.clone());
         }
         let options = package_source_options(self.args);
-        let resolver = vibe_package_source::build_install_resolver_with_sources(
+        let resolver = super::build_with_login(
             vibe_package_source::InstallResolverRequest {
                 options: &options,
                 manifest: input.manifest,
