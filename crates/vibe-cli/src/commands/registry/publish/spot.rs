@@ -4,7 +4,7 @@ use crate::commands::{tg_i18n::tr, tg_ui as ui};
 use vibe_registry::spot::{
     catalog::SpotCatalogClient,
     publish::PublishPackageRequest,
-    publish::{package_caption, publish_package_formatted},
+    publish::{package_caption, publish_with_repo_label},
 };
 pub(super) fn run(
     ctx: &output::Context,
@@ -98,7 +98,7 @@ pub(super) fn run(
     let t = crate::commands::tg::open_spot_transport(&settings, offline)?;
     crate::commands::tg_auth::ensure_for_command(&settings, spot.account.as_deref(), t.as_ref())?;
     let c = SpotCatalogClient::open(reg, &settings, t.clone(), offline, None)?;
-    let o = publish_package_formatted(
+    let o = publish_with_repo_label(
         &c.account,
         &c.storage,
         &c.key,
@@ -118,6 +118,7 @@ pub(super) fn run(
         entities,
         offline,
         t.as_ref(),
+        Some(&reg.name),
     )?;
     if ctx.is_json() {
         ctx.emit_json(&serde_json::json!({"dry_run":false,"registry":reg.name,"group":o.group,"name":o.name,"version":o.version,"content_sha256":o.content_sha256,"generation":o.meta_generation,"meta_reused":o.meta_reused,"meta_msg_id":o.meta_msg_id}))

@@ -1,5 +1,6 @@
 //! Explicit initialization, access export, and verified head recovery.
 use super::{SpotManagerError, save_new_spot_entry};
+use crate::spot::progress::{self, Phase};
 use crate::spot::{
     accounts::{AccountManager, PinnedAccount},
     catalog::SpotCatalogClient,
@@ -293,6 +294,7 @@ pub fn recover_head_pointer(
     if c.offline {
         return Err(SpotManagerError::OfflineWriteForbidden);
     }
+    progress::emit(Phase::RecoverIndex(progress::safe_label(&c.registry_name)));
     let original = t.get_peer_info(&c.account.session, &c.peer.id)?;
     let mut before = None;
     let mut seen = HashSet::new();

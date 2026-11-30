@@ -33,7 +33,9 @@ pub(super) fn open(settings: &Path) -> Result<Arc<dyn TelegramTransport>> {
     let mut c = if let Some(path) = &mock {
         if direct || !settings.join("tg/private/daemon.json").exists() {
             vibe_registry::spot::progress::emit(vibe_registry::spot::progress::Phase::Direct);
-            return Ok(Arc::new(FileMockTelegramTransport::new(path)));
+            return Ok(Arc::new(
+                FileMockTelegramTransport::new(path).with_direct_progress(),
+            ));
         }
         vibe_registry::spot::progress::emit(vibe_registry::spot::progress::Phase::Daemon);
         live(settings)?.with_keyring(Arc::new(FileMockOsKeyring::beside_mock_state(path)))

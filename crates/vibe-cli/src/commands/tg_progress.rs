@@ -7,6 +7,7 @@ use crate::{
 };
 use std::{
     cell::RefCell,
+    path::Path,
     sync::{Arc, Mutex},
 };
 use vibe_core::progress::ProgressTask;
@@ -32,12 +33,91 @@ fn label(l: UiLang, p: Phase) -> String {
                 "Подключение к демону Telegram",
             )
             .into(),
-        Phase::Direct => l
-            .tr("Direct Telegram transport", "Прямой транспорт Telegram")
+        Phase::OpenRepo(repo) => match l {
+            UiLang::En => format!("Opening repository \"{repo}\""),
+            UiLang::Ru => format!("Открытие репозитория «{repo}»"),
+        },
+        Phase::ReadIndex(repo) => match l {
+            UiLang::En => format!("Reading repository index for \"{repo}\""),
+            UiLang::Ru => format!("Чтение индекса репозитория «{repo}»"),
+        },
+        Phase::PackPackage(pkg) => match l {
+            UiLang::En => format!("Packing package {pkg}"),
+            UiLang::Ru => format!("Упаковка пакета {pkg}"),
+        },
+        Phase::PrepareImage(file) => match l {
+            UiLang::En => format!("Preparing image {file}"),
+            UiLang::Ru => format!("Подготовка изображения {file}"),
+        },
+        Phase::UploadPackage {
+            filename,
+            part,
+            total,
+        } => match (l, total <= 1) {
+            (UiLang::En, true) => format!("Uploading package {filename} to Telegram"),
+            (UiLang::Ru, true) => format!("Отправка пакета {filename} в Telegram"),
+            (UiLang::En, false) => {
+                format!("Uploading package {filename} (part {part}/{total}) to Telegram")
+            }
+            (UiLang::Ru, false) => {
+                format!("Отправка пакета {filename} (часть {part}/{total}) в Telegram")
+            }
+        },
+        Phase::UpdateIndex {
+            filename,
+            generation,
+            reuse,
+        } => match (l, reuse) {
+            (UiLang::En, true) => {
+                format!("Updating index {filename} (generation {generation}, existing post)")
+            }
+            (UiLang::Ru, true) => {
+                format!("Обновление индекса {filename} (поколение {generation}, в текущем посте)")
+            }
+            (UiLang::En, false) => {
+                format!("Publishing index {filename} (generation {generation}, new post)")
+            }
+            (UiLang::Ru, false) => {
+                format!("Публикация индекса {filename} (поколение {generation}, новым постом)")
+            }
+        },
+        Phase::VerifyIndex(file) => match l {
+            UiLang::En => format!("Verifying saved index {file}"),
+            UiLang::Ru => format!("Проверка сохранённого индекса {file}"),
+        },
+        Phase::CreateChat(title) => match l {
+            UiLang::En => format!("Creating Telegram chat \"{title}\""),
+            UiLang::Ru => format!("Создание чата Telegram «{title}»"),
+        },
+        Phase::ChannelHandle(handle) => match l {
+            UiLang::En => format!("Assigning public address @{handle}"),
+            UiLang::Ru => format!("Назначение публичного адреса @{handle}"),
+        },
+        Phase::DownloadPackage(name) => match l {
+            UiLang::En => format!("Downloading package {name} from Telegram"),
+            UiLang::Ru => format!("Скачивание пакета {name} из Telegram"),
+        },
+        Phase::DownloadAccess => l
+            .tr(
+                "Downloading access file from Telegram",
+                "Загрузка файла доступа из Telegram",
+            )
             .into(),
-        Phase::Resolve => l
-            .tr("Resolving Telegram chat", "Поиск чата Telegram")
+        Phase::VerifyAccess => l
+            .tr("Verifying access descriptor", "Проверка файла доступа")
             .into(),
+        Phase::PostAccess(file) => match l {
+            UiLang::En => format!("Posting access file {file} to Telegram"),
+            UiLang::Ru => format!("Отправка файла доступа {file} в Telegram"),
+        },
+        Phase::ScanHistory(repo) => match l {
+            UiLang::En => format!("Scanning package history for \"{repo}\""),
+            UiLang::Ru => format!("Сканирование истории пакетов «{repo}»"),
+        },
+        Phase::RecoverIndex(repo) => match l {
+            UiLang::En => format!("Recovering index pointer for \"{repo}\""),
+            UiLang::Ru => format!("Восстановление указателя индекса «{repo}»"),
+        },
         Phase::DialogScan(n) => format!(
             "{} · {n}",
             l.tr(
@@ -45,47 +125,49 @@ fn label(l: UiLang, p: Phase) -> String {
                 "Поиск чата в диалогах Telegram"
             )
         ),
-        Phase::CacheHit => l.tr("Peer cache hit", "Чат найден в кэше").into(),
-        Phase::Message => l
-            .tr("Fetching Telegram message", "Чтение сообщения Telegram")
+        Phase::Direct => l
+            .tr("Direct Telegram transport", "Прямой транспорт Telegram")
             .into(),
-        Phase::Download => l
+        Phase::CacheHit => l
             .tr(
-                "Downloading Telegram document",
-                "Загрузка документа из Telegram",
+                "Chat found in local peer cache",
+                "Чат найден в локальном кэше",
             )
             .into(),
-        Phase::DocumentBytes(n) => format!(
-            "{}: {n}",
-            l.tr("Document bytes", "Размер документа в байтах")
-        ),
-        Phase::Access => l
-            .tr("Verifying access descriptor", "Проверка файла доступа")
+        Phase::RpcResolve => l
+            .tr("Resolving Telegram chat", "Запрос данных чата в Telegram")
             .into(),
-        Phase::Index => l
+        Phase::RpcGetMessage(id) => match l {
+            UiLang::En => format!("Reading Telegram message #{id}"),
+            UiLang::Ru => format!("Чтение сообщения Telegram #{id}"),
+        },
+        Phase::RpcDownloadDoc { bytes } => match l {
+            UiLang::En => format!("Downloaded document ({bytes} B)"),
+            UiLang::Ru => format!("Загружен документ ({bytes} Б)"),
+        },
+        Phase::RpcUploadDoc { filename, bytes } => match l {
+            UiLang::En => format!("Uploaded {filename} ({bytes} B)"),
+            UiLang::Ru => format!("Отправлен файл {filename} ({bytes} Б)"),
+        },
+        Phase::RpcEditDoc {
+            msg_id,
+            filename,
+            bytes,
+        } => match l {
+            UiLang::En => format!("Replaced {filename} in message #{msg_id} ({bytes} B)"),
+            UiLang::Ru => format!("Заменён файл {filename} в сообщении #{msg_id} ({bytes} Б)"),
+        },
+        Phase::RpcEditAbout => l
             .tr(
-                "Scanning Spot index and history",
-                "Чтение индекса и истории Spot",
-            )
-            .into(),
-        Phase::Part(n) => format!(
-            "{} · {n}",
-            l.tr(
-                "Publishing package to Telegram",
-                "Публикация пакета в Telegram"
-            )
-        ),
-        Phase::Meta(n) => format!(
-            "{} · {n}",
-            l.tr("Updating Spot META", "Обновление META Spot")
-        ),
-        Phase::ChannelHandle => l
-            .tr(
-                "Assigning public channel handle",
-                "Назначение публичного адреса канала",
+                "Updated chat description (index pointer)",
+                "Обновлено описание чата (указатель индекса)",
             )
             .into(),
     }
+}
+
+pub(crate) fn safe_basename(path: &Path) -> String {
+    progress::safe_basename(path)
 }
 thread_local! {static OUTPUT:RefCell<Option<Context>>=const{RefCell::new(None)};}
 pub(crate) struct Active {
@@ -126,13 +208,15 @@ pub(crate) fn install(ctx: &Context) -> Active {
         let t = task.clone();
         let language = std::sync::OnceLock::new();
         Some(progress::scope(Arc::new(move |p| {
-            if p.verbose() && !verbose {
+            let is_verbose = p.verbose();
+            if is_verbose && !verbose {
                 return;
             }
+            let is_dialog_scan = matches!(&p, Phase::DialogScan(_));
             let l = *language.get_or_init(current_lang);
             let text = label(l, p);
             if let Ok(mut step) = t.lock() {
-                if p.verbose() {
+                if is_verbose || is_dialog_scan {
                     step.get_or_insert_with(|| root.task("Telegram"))
                         .detail(text)
                 } else {

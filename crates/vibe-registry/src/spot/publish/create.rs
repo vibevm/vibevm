@@ -9,6 +9,7 @@
 //! the existing `peer_id` and `key_ref` so retrying with the same `op_id` resumes on that
 //! exact chat instead of creating a duplicate chat!
 
+use crate::spot::progress::{self, Phase};
 use std::path::PathBuf;
 
 use vibe_core::manifest::RegistrySection;
@@ -136,6 +137,7 @@ fn create_with_mode(
         completed_steps.push("resumed_existing_peer".into());
         info
     } else {
+        progress::emit(Phase::CreateChat(progress::safe_label(&req.title)));
         let (peer_info, invite_hash) =
             transport.create_peer(&account.session, req.kind, &req.title, &req.initial_about)?;
         let invite_url = format!("https://t.me/+{invite_hash}");
@@ -241,6 +243,11 @@ fn create_with_mode(
                     format!("meta-init-{idx}.png")
                 };
 
+                progress::emit(Phase::UpdateIndex {
+                    filename: filename.clone(),
+                    generation: 0,
+                    reuse: false,
+                });
                 match transport.send_document(
                     &account.session,
                     &peer.id,
@@ -320,6 +327,11 @@ fn create_with_mode(
     }
 
     // Verify head actually reads back identically!
+    progress::emit(Phase::VerifyIndex(if raw {
+        crate::spot::wire::raw::META_NAME.into()
+    } else {
+        "meta-init-0.png".into()
+    }));
     let verified_head = resolve_head(
         account,
         &peer.id,

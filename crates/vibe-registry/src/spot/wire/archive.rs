@@ -58,11 +58,32 @@ pub fn canonical_package_content_sha256(root: &Path) -> Result<String, SpotWireE
 /// Deterministically pack a package directory into a gzip-compressed tar archive
 /// and return `(tar_gz_bytes, content_sha256)`.
 pub fn pack_package_dir(root: &Path) -> Result<(Vec<u8>, String), SpotWireError> {
+    pack(root, false)
+}
+pub(crate) fn pack_for_publication(root: &Path) -> Result<(Vec<u8>, String), SpotWireError> {
+    pack(root, true)
+}
+fn pack(root: &Path, report: bool) -> Result<(Vec<u8>, String), SpotWireError> {
     let entries = collect_package_files(root)?;
     if !entries.contains_key("vibe.toml") {
         return Err(SpotWireError::UnsafeArchive(
             "package directory lacks vibe.toml".into(),
         ));
+    }
+    if report
+        && crate::spot::progress::enabled()
+        && let Some((bytes, _)) = entries.get("vibe.toml")
+        && let Some(pkg) = std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|s| Manifest::parse_str(s).ok())
+            .and_then(|m| m.package)
+    {
+        use crate::spot::progress::*;
+        emit(Phase::PackPackage(coordinate(
+            pkg.group.as_str(),
+            &pkg.name,
+            &pkg.version.to_string(),
+        )));
     }
     let content_sha = hash_entries(&entries);
     let gz = GzBuilder::new()

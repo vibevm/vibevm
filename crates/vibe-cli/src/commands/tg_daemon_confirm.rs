@@ -13,39 +13,33 @@ pub(super) struct Presentation {
     pub mock: bool,
 }
 fn describe(s: &WriteOpSummary) -> String {
-    let l = current_lang();
-    let kind = match s.kind {
-        WriteOpKind::CreatePeer => "создать чат",
-        WriteOpKind::JoinInvite => "вступить по приглашению",
-        WriteOpKind::SendDocument => "отправить файл",
-        WriteOpKind::SendText => "отправить сообщение",
-        WriteOpKind::EditPeerAbout => "изменить описание",
-        WriteOpKind::EditMessageDocument => "заменить документ в сообщении",
-        WriteOpKind::EditPeerTitle => "изменить название",
-        WriteOpKind::SetChannelUsername => "изменить публичное имя",
-        WriteOpKind::DeletePeer => "удалить чат",
-        WriteOpKind::DeleteMessages => "удалить сообщения",
-        WriteOpKind::RevokeSession => "отозвать сеанс",
+    describe_in(s, current_lang())
+}
+fn describe_in(s: &WriteOpSummary, l: UiLang) -> String {
+    let (en, ru) = match s.kind {
+        WriteOpKind::CreatePeer => ("Create chat", "Создать чат"),
+        WriteOpKind::JoinInvite => ("Join private chat", "Вступить по приглашению"),
+        WriteOpKind::SendDocument => ("Send document", "Отправить файл"),
+        WriteOpKind::SendText => ("Send message", "Отправить сообщение"),
+        WriteOpKind::EditPeerAbout => ("Edit chat description", "Изменить описание"),
+        WriteOpKind::EditMessageDocument => ("Replace document", "Заменить документ в сообщении"),
+        WriteOpKind::EditPeerTitle => ("Rename chat", "Изменить название"),
+        WriteOpKind::SetChannelUsername => ("Set public address", "Изменить публичный адрес"),
+        WriteOpKind::DeletePeer => ("Delete chat", "Удалить чат"),
+        WriteOpKind::DeleteMessages => ("Delete messages", "Удалить сообщения"),
+        WriteOpKind::RevokeSession => ("Revoke session", "Отозвать сеанс"),
     };
-    let op = if l == UiLang::Ru {
-        kind.into()
+    let op = l.tr(en, ru);
+    let detail = if l == UiLang::Ru {
+        s.detail_ru.as_deref().unwrap_or(&s.detail)
     } else {
-        format!("{:?}", s.kind)
+        &s.detail
     };
-    let detail = if l == UiLang::En {
-        s.detail.clone()
-    } else if let Some(rest) = s
-        .detail
-        .strip_prefix("Up to ")
-        .and_then(|v| v.strip_suffix(" seconds"))
-        .and_then(|v| v.split_once(" non-destructive writes for "))
-    {
-        format!(
-            "До {} неразрушительных операций в течение {} с",
-            rest.0, rest.1
-        )
-    } else {
-        format!("Одна операция: {kind}")
+    let target = match s.peer_label.as_str() {
+        "new chat" => l.tr("new chat", "новый чат"),
+        "private chat" => l.tr("private chat", "закрытый чат"),
+        "account" => l.tr("account", "учётная запись"),
+        other => other,
     };
     format!(
         "{}{op}\n{}: {}\n{}: {}\n{detail}",
@@ -57,7 +51,7 @@ fn describe(s: &WriteOpSummary) -> String {
         l.tr("Account", "Учётная запись"),
         s.account_alias.as_deref().unwrap_or("—"),
         l.tr("Target", "Назначение"),
-        s.peer_label
+        target
     )
 }
 #[specmark::spec(
@@ -164,4 +158,31 @@ fn prompt(s: &WriteOpSummary, pin: bool) -> io::Result<Option<Option<String>>> {
 fn foreground_input() -> bool {
     // SAFETY: neither POSIX query takes pointers or changes terminal settings.
     unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) == libc::getpgrp() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn localized_descriptions_preserve_specifics() {
+        let summary = WriteOpSummary {
+            kind: WriteOpKind::SendDocument,
+            account_id: None,
+            account_alias: Some("work".into()),
+            peer_label: "Archives (@archive)".into(),
+            detail: "SpotDemo-1.0.0.tar.gz (14 KiB)".into(),
+            detail_ru: Some("SpotDemo-1.0.0.tar.gz (14 КиБ)".into()),
+        };
+        for lang in [UiLang::En, UiLang::Ru] {
+            let text = describe_in(&summary, lang);
+            for expected in [
+                "work",
+                "Archives (@archive)",
+                "SpotDemo-1.0.0.tar.gz",
+                lang.tr("14 KiB", "14 КиБ"),
+            ] {
+                assert!(text.contains(expected), "{text}");
+            }
+        }
+    }
 }

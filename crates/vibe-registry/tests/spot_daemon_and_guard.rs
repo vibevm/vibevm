@@ -425,6 +425,89 @@ fn formatted_write_and_streamed_progress_over_loopback() {
         .unwrap();
     assert_eq!(msg.text, data.text);
     assert_eq!(msg.entities, data.entities);
-    assert_eq!(*events.lock().unwrap(), vec![Phase::Message]);
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec![Phase::RpcGetMessage(m.local_msg_id)]
+    );
+    f.stop();
+}
+
+#[test]
+fn confirmation_summaries_describe_documents_not_contents() {
+    #[derive(Default)]
+    struct Capture(std::sync::Mutex<Vec<WriteOpSummary>>);
+    impl TtyConfirmHandler for Capture {
+        fn confirm_challenge(
+            &self,
+            s: &WriteOpSummary,
+            _: bool,
+        ) -> Result<Option<Option<String>>, TelegramError> {
+            self.0.lock().unwrap().push(s.clone());
+            Ok(None)
+        }
+    }
+    let mut f = ServerFixture::start(ConfirmMode::Tty, Arc::new(TtyChallengeGate));
+    let accounts = AccountManager::for_transport(f.home.path(), f.mock.as_ref());
+    let mut cache = PersistentPeerCache::default();
+    cache.dialogs.insert(
+        42,
+        CachedDialogEntry {
+            channel_id: 42,
+            access_hash: None,
+            peer_id: f.peer.clone(),
+            kind: PeerKind::PublicChannel,
+            title: "Release archive".into(),
+            username: Some("release_archive".into()),
+            updated_unix: 0,
+        },
+    );
+    PeerCacheStorage::save(&accounts, &f.account.account_id, &cache).unwrap();
+    let capture = Arc::new(Capture::default());
+    let c = DaemonTelegramTransport::connect(f.home.path())
+        .unwrap()
+        .with_handler(capture.clone());
+    let (s, p) = (&f.account.session, &f.peer);
+    let private = "not-for-display-fixture";
+    assert!(
+        c.send_document_formatted(
+            s,
+            p,
+            "/fixture/private/SpotDemo-1.0.0.tar.gz",
+            "application/gzip",
+            &vec![0; 14 * 1024],
+            private,
+            &[]
+        )
+        .is_err()
+    );
+    assert!(
+        c.edit_message_document(
+            s,
+            p,
+            42,
+            "vibe-spot-meta.json",
+            "application/json",
+            b"{}",
+            private
+        )
+        .is_err()
+    );
+    assert!(
+        c.create_peer(s, PeerKind::PrivateChannel, "Release channel", private)
+            .is_err()
+    );
+    assert!(c.check_or_join_invite(s, private, true).is_err());
+    let events = capture.0.lock().unwrap();
+    assert_eq!(events.len(), 4);
+    assert_eq!(events[0].peer_label, "Release archive (@release_archive)");
+    let summaries = serde_json::to_string(&*events).unwrap();
+    assert!(!summaries.contains(private));
+    assert!(!summaries.contains("/fixture/"));
+    assert!(
+        events[0].detail.contains("SpotDemo-1.0.0.tar.gz") && events[0].detail.contains("14336 B")
+    );
+    assert!(events[1].detail.contains("vibe-spot-meta.json") && events[1].detail.contains("#42"));
+    assert!(events[2].detail.contains("Release channel"));
+    assert_eq!(events[3].peer_label, "private chat");
     f.stop();
 }

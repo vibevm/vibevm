@@ -22,7 +22,7 @@ fn candidate(bytes: &[u8]) -> Option<SpotAccessFile> {
 }
 /// Accept one validated JSON access document, optionally packaged inside a ZIP.
 pub fn extract_access_file_from_bytes(bytes: &[u8]) -> Result<SpotAccessFile, SpotAccountError> {
-    crate::spot::progress::emit(crate::spot::progress::Phase::Access);
+    crate::spot::progress::emit(crate::spot::progress::Phase::VerifyAccess);
     if bytes.is_empty() || bytes.len() > LIMIT {
         return Err(invalid("empty or oversized access file (limit 2 MiB)"));
     }
@@ -106,7 +106,7 @@ pub fn fetch_access_file_from_message_link(
     if parse_telegram_message_link(&link.canonical_url).as_ref() != Some(link) {
         return Err(invalid("invalid access message link").into());
     }
-    crate::spot::progress::emit(crate::spot::progress::Phase::Resolve);
+    crate::spot::progress::emit(crate::spot::progress::Phase::DownloadAccess);
     let peer = match &link.target {
         TelegramTarget::PublicUsername(name) => t.resolve_public_peer(session, name)?,
         TelegramTarget::PrivateChannelId(id) => t.resolve_channel_by_id(session, *id)?,
@@ -115,7 +115,6 @@ pub fn fetch_access_file_from_message_link(
     if !peer.kind.is_supported_for_spot() {
         return Err(invalid("unsupported access message peer").into());
     }
-    crate::spot::progress::emit(crate::spot::progress::Phase::Message);
     let doc = t
         .get_message_by_id(session, &peer.id, link.msg_id)?
         .filter(|m| m.local_msg_id == link.msg_id)
@@ -124,11 +123,7 @@ pub fn fetch_access_file_from_message_link(
     if !(1..=LIMIT).contains(&doc.size_bytes) {
         return Err(invalid("empty or oversized access attachment (limit 2 MiB)").into());
     }
-    crate::spot::progress::emit(crate::spot::progress::Phase::Download);
     let bytes = t.download_document_limited(session, &peer.id, &doc.doc_id, LIMIT)?;
-    crate::spot::progress::emit(crate::spot::progress::Phase::DocumentBytes(
-        bytes.len() as u64
-    ));
     if bytes.len() != doc.size_bytes {
         return Err(invalid("access attachment size changed").into());
     }

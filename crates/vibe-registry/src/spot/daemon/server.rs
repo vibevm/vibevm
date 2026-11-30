@@ -191,8 +191,8 @@ impl Shared {
                     let _ = frame::write(
                         &mut *w,
                         &DaemonResponse::Progress {
-                            message,
                             verbose: message.verbose(),
+                            message,
                         },
                     );
                 }
@@ -279,23 +279,47 @@ impl Shared {
             self.ledger.use_scope(scope, &binding, peer, kind)?;
             return Ok(None);
         }
-        let detail = match r {
-            DaemonRequest::RequestWriteScope {
-                max_writes,
-                ttl_secs,
-                ..
-            } => format!("Up to {max_writes} non-destructive writes for {ttl_secs} seconds"),
-            _ => format!("One {kind:?} operation"),
-        };
+        let (detail, detail_ru) = operation_detail(r);
         let peer_label = peer
-            .map(|p| format!("peer {:x}", Sha256::digest(p.0.as_bytes()))[..21].to_owned())
-            .unwrap_or_else(|| "account or new chat".into());
+            .and_then(|p| {
+                self.accounts
+                    .load_peer_metadata(&account)
+                    .ok()
+                    .and_then(|cache| {
+                        cache
+                            .dialogs
+                            .values()
+                            .chain(cache.usernames.values())
+                            .find(|entry| &entry.peer_id == p)
+                            .map(|entry| {
+                                let title = label(&entry.title, 96);
+                                let username = entry.username.as_deref().filter(|u| {
+                                    !u.is_empty()
+                                        && u.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                                });
+                                match username {
+                                    Some(u) => label(&format!("{title} (@{u})"), 96),
+                                    None => title,
+                                }
+                            })
+                    })
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| match r {
+                DaemonRequest::CreatePeer(..) => "new chat".into(),
+                DaemonRequest::JoinInvite(..) => "private chat".into(),
+                _ if peer.is_some() => peer
+                    .map(|p| format!("#{:.12}", format!("{:x}", Sha256::digest(p.0.as_bytes()))))
+                    .unwrap_or_default(),
+                _ => "account".into(),
+            });
         let summary = WriteOpSummary {
             kind,
             account_id: Some(account),
-            account_alias: Some(alias),
+            account_alias: Some(crate::spot::progress::safe_label(&alias)),
             peer_label,
             detail,
+            detail_ru: Some(detail_ru),
         };
         if let Some(a) = approval {
             self.ledger
@@ -342,5 +366,106 @@ impl Shared {
             return Ok(Some(DaemonResponse::Ok(Value::String(id))));
         }
         Ok(None)
+    }
+}
+
+fn label(value: &str, limit: usize) -> String {
+    crate::spot::progress::safe_label(value)
+        .chars()
+        .take(limit)
+        .collect()
+}
+
+// Only non-secret fields of a typed operation enter the presentation. The ledger still
+// binds approval to the complete original request, including fields not displayed here.
+fn operation_detail(r: &DaemonRequest) -> (String, String) {
+    use DaemonRequest::*;
+    let both = |s: String| (s.clone(), s);
+    let document = |name: &str, encoded: &str| {
+        let name = crate::spot::progress::safe_basename(Path::new(name));
+        // IPC uses padded STANDARD base64. Do not allocate another copy of the attachment.
+        let size = (encoded.len() / 4 * 3).saturating_sub(
+            encoded
+                .as_bytes()
+                .iter()
+                .rev()
+                .take(2)
+                .take_while(|&&c| c == b'=')
+                .count(),
+        );
+        if size >= 1024 {
+            (
+                format!("{name} ({:.1} KiB, {size} B)", size as f64 / 1024.),
+                format!("{name} ({:.1} КиБ, {size} Б)", size as f64 / 1024.),
+            )
+        } else {
+            (format!("{name} ({size} B)"), format!("{name} ({size} Б)"))
+        }
+    };
+    match r {
+        SendDocument(_, _, n, _, b, _) | SendDocumentFormatted(_, _, n, _, b, _, _) => {
+            document(n, b)
+        }
+        SendDocumentWithThumb(_, _, n, _, b, _, _, _) => {
+            let (en, ru) = document(n, b);
+            (
+                format!("{en}; thumbnail attached"),
+                format!("{ru}; с миниатюрой"),
+            )
+        }
+        EditMessageDocument(_, _, id, n, _, b, _) => {
+            let (en, ru) = document(n, b);
+            (
+                format!("{en}; message #{id}"),
+                format!("{ru}; сообщение №{id}"),
+            )
+        }
+        CreatePeer(_, kind, title, _) => {
+            use crate::spot::transport::PeerKind::*;
+            let (en, ru) = match kind {
+                PublicChannel => ("public channel", "публичный канал"),
+                PrivateChannel => ("private channel", "закрытый канал"),
+                Supergroup => ("supergroup", "супергруппа"),
+                BasicGroup => ("group", "группа"),
+                DirectDialog => ("direct dialog", "личный чат"),
+            };
+            let title = label(title, 96);
+            (format!("{title} ({en})"), format!("{title} ({ru})"))
+        }
+        SetChannelUsername(_, _, handle)
+            if !handle.is_empty()
+                && handle.len() <= 32
+                && handle
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'_') =>
+        {
+            both(format!("@{handle}"))
+        }
+        EditPeerTitle(_, _, title) => both(label(title, 96)),
+        EditPeerAbout(..) => (
+            "Update chat description / Spot index pointer".into(),
+            "Изменить описание чата / указатель индекса Spot".into(),
+        ),
+        DeleteMessages(_, _, ids) => (
+            format!("Delete {} messages", ids.len()),
+            format!("Удалить сообщения: {}", ids.len()),
+        ),
+        DeletePeer(..) => (
+            "Permanently delete chat".into(),
+            "Удалить чат без возможности восстановления".into(),
+        ),
+        JoinInvite(..) => (
+            "Join private chat by invite".into(),
+            "Вступить в закрытый чат по приглашению".into(),
+        ),
+        RequestWriteScope {
+            max_writes,
+            ttl_secs,
+            ..
+        } => (
+            format!("Up to {max_writes} non-destructive writes for {ttl_secs} seconds"),
+            format!("До {max_writes} неразрушительных операций в течение {ttl_secs} с"),
+        ),
+        _ => ("One operation".into(), "Одна операция".into()),
     }
 }

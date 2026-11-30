@@ -1,5 +1,6 @@
 //! Spot package commands.
 use super::*;
+use vibe_registry::spot::progress::{self, Phase};
 
 pub(super) fn run_pkg_cmd(
     ctx: &output::Context,
@@ -24,6 +25,9 @@ pub(super) fn run_pkg_cmd(
             )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
             let head = client.resolve_head(None).ok();
+            if !offline {
+                progress::emit(Phase::ScanHistory(progress::safe_label(&reg.name)));
+            }
             let window = scan_history_window(
                 &client.account,
                 &client.peer.id,
@@ -94,7 +98,7 @@ pub(super) fn run_pkg_cmd(
                 op_id: None,
                 presentation_only_update: false,
             };
-            let outcome = vibe_registry::spot::publish::publish_package_formatted(
+            let outcome = vibe_registry::spot::publish::publish_with_repo_label(
                 &client.account,
                 &client.storage,
                 &client.key,
@@ -102,6 +106,7 @@ pub(super) fn run_pkg_cmd(
                 note.as_ref().map(|n| n.entities.as_slice()),
                 offline,
                 transport.as_ref(),
+                Some(&reg.name),
             )?;
             if ctx.is_json() {
                 ctx.emit_json(&serde_json::json!({

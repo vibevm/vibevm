@@ -15,6 +15,9 @@ impl SpotCatalogClient {
             Some(b) => b,
             None if self.offline => return Err(SpotCatalogError::OfflineCacheMiss),
             None => {
+                progress::emit(Phase::DownloadPackage(progress::coordinate(
+                    &e.group, &e.name, &e.version,
+                )));
                 crate::spot::peers::raw::archive(
                     &self.account,
                     &self.peer,

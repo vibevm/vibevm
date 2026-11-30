@@ -17,6 +17,7 @@ use super::{
 #[derive(Clone, Debug)]
 pub struct FileMockTelegramTransport {
     state_path: PathBuf,
+    direct_progress: bool,
 }
 
 struct LockGuard(PathBuf);
@@ -31,9 +32,14 @@ impl FileMockTelegramTransport {
     pub fn new(state_path: impl Into<PathBuf>) -> Self {
         Self {
             state_path: state_path.into(),
+            direct_progress: false,
         }
     }
 
+    pub fn with_direct_progress(mut self) -> Self {
+        self.direct_progress = true;
+        self
+    }
     pub fn path(&self) -> &Path {
         &self.state_path
     }
@@ -322,6 +328,9 @@ impl TelegramTransport for FileMockTelegramTransport {
         peer_id: &PeerId,
         local_msg_id: u64,
     ) -> Result<Option<TelegramMessage>, TelegramError> {
+        if self.direct_progress {
+            crate::spot::progress::emit(crate::spot::progress::Phase::RpcGetMessage(local_msg_id));
+        }
         self.transact(|s| s.op_get_message_by_id(session, peer_id, local_msg_id))
     }
 
@@ -331,7 +340,13 @@ impl TelegramTransport for FileMockTelegramTransport {
         peer_id: &PeerId,
         doc_id: &DocumentId,
     ) -> Result<Vec<u8>, TelegramError> {
-        self.transact(|s| s.op_download_document(session, peer_id, doc_id))
+        let data = self.transact(|s| s.op_download_document(session, peer_id, doc_id))?;
+        if self.direct_progress {
+            crate::spot::progress::emit(crate::spot::progress::Phase::RpcDownloadDoc {
+                bytes: data.len() as u64,
+            });
+        }
+        Ok(data)
     }
 
     fn delete_messages(

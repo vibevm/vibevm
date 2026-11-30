@@ -13,6 +13,7 @@ pub use create::{CreateRepoReport, CreateRepoRequest, create_spot_repo};
 pub use mutate::{
     PublishOutcome, PublishPackageRequest, mutate_meta_remove_entry,
     mutate_meta_update_description, package_caption, publish_package, publish_package_formatted,
+    publish_with_repo_label,
 };
 pub use rebase::MetaMutationReport;
 pub use receipt::{CreateRepoReceipt, PublishReceipt};

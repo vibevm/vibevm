@@ -251,7 +251,6 @@ impl TelegramTransport for GrammersTransport {
         id: &PeerId,
         name: &str,
     ) -> Result<PeerInfo, TelegramError> {
-        crate::spot::progress::emit(crate::spot::progress::Phase::ChannelHandle);
         if !super::valid_channel_username(name) {
             return Err(TelegramError::Internal("invalid Telegram username".into()));
         }

@@ -69,11 +69,9 @@ pub(super) fn dispatch(
     use crate::spot::progress::{Phase, emit};
     match &r {
         ResolveChannelById(..) | ResolvePublicPeer(..) | CheckInvite(..) | JoinInvite(..) => {
-            emit(Phase::Resolve)
+            emit(Phase::RpcResolve)
         }
-        GetHistoryPage(..) => emit(Phase::Index),
-        GetMessageById(..) => emit(Phase::Message),
-        DownloadDocument(..) | DownloadDocumentLimited(..) => emit(Phase::Download),
+        GetMessageById(_, _, id) => emit(Phase::RpcGetMessage(*id)),
         _ => {}
     }
     match r {
@@ -85,15 +83,18 @@ pub(super) fn dispatch(
         GetPeerInfo(s, p) => answer!(t.get_peer_info(&s, &p)?),
         GetHistoryPage(s, p, b, l) => answer!(t.get_history_page(&s, &p, b, l.min(100))?),
         GetMessageById(s, p, id) => answer!(t.get_message_by_id(&s, &p, id)?),
-        DownloadDocument(s, p, d) => answer!(STANDARD.encode(t.download_document_limited(
-            &s,
-            &p,
-            &d,
-            MAX_FRAME_BYTES / 4 * 3 - 1024
-        )?)),
-        DownloadDocumentLimited(s, p, d, l) => answer!(STANDARD.encode(
-            t.download_document_limited(&s, &p, &d, l.min(MAX_FRAME_BYTES / 4 * 3 - 1024))?
-        )),
+        DownloadDocument(s, p, d) => dispatch(
+            t,
+            DownloadDocumentLimited(s, p, d, MAX_FRAME_BYTES / 4 * 3 - 1024),
+        ),
+        DownloadDocumentLimited(s, p, d, l) => {
+            let data =
+                t.download_document_limited(&s, &p, &d, l.min(MAX_FRAME_BYTES / 4 * 3 - 1024))?;
+            emit(Phase::RpcDownloadDoc {
+                bytes: data.len() as u64,
+            });
+            answer!(STANDARD.encode(data))
+        }
         StartLogin(p) => answer!(t.start_login(&p)?),
         CompleteLogin(c, code, p) => answer!(t.complete_login(&c, &code, p.as_deref())?),
         StartQrLogin => {
@@ -106,31 +107,15 @@ pub(super) fn dispatch(
             t.cancel_qr_login(&QrLoginChallengeId(i));
             Ok(Value::Null)
         }
-        SendDocument(s, p, n, m, b, c) => answer!(
-            t.send_document(
-                &s,
-                &p,
-                &n,
-                &m,
-                &STANDARD
-                    .decode(b)
-                    .map_err(|_| TelegramError::Internal("invalid document".into()))?,
-                &c
-            )?
-        ),
-        SendDocumentFormatted(s, p, n, m, b, c, entities) => answer!(
-            t.send_document_formatted(
-                &s,
-                &p,
-                &n,
-                &m,
-                &STANDARD
-                    .decode(b)
-                    .map_err(|_| TelegramError::Internal("invalid document".into()))?,
-                &c,
-                &entities
-            )?
-        ),
+        SendDocument(s, p, n, m, b, c) => {
+            dispatch(t, SendDocumentFormatted(s, p, n, m, b, c, vec![]))
+        }
+        SendDocumentFormatted(s, p, n, m, b, c, e) => {
+            let data = document_bytes(b)?;
+            let msg = t.send_document_formatted(&s, &p, &n, &m, &data, &c, &e)?;
+            uploaded(&n, data.len());
+            answer!(msg)
+        }
         SendDocumentWithThumb(s, p, n, m, b, c, e, h) => {
             if h.len() > 256 * 1024 {
                 return Err(TelegramError::Internal(
@@ -140,37 +125,25 @@ pub(super) fn dispatch(
             let thumb = STANDARD
                 .decode(h)
                 .map_err(|_| TelegramError::Internal("invalid thumbnail".into()))?;
-            answer!(
-                t.send_document_with_thumb(
-                    &s,
-                    &p,
-                    &n,
-                    &m,
-                    &STANDARD
-                        .decode(b)
-                        .map_err(|_| TelegramError::Internal("invalid document".into()))?,
-                    &c,
-                    &e,
-                    Some(&thumb)
-                )?
-            )
+            let data = document_bytes(b)?;
+            let msg = t.send_document_with_thumb(&s, &p, &n, &m, &data, &c, &e, Some(&thumb))?;
+            uploaded(&n, data.len());
+            answer!(msg)
         }
-        EditMessageDocument(s, p, id, n, m, b, c) => answer!(
-            t.edit_message_document(
-                &s,
-                &p,
-                id,
-                &n,
-                &m,
-                &STANDARD
-                    .decode(b)
-                    .map_err(|_| TelegramError::Internal("invalid document".into()))?,
-                &c
-            )?
-        ),
+        EditMessageDocument(s, p, id, n, m, b, c) => {
+            let data = document_bytes(b)?;
+            let msg = t.edit_message_document(&s, &p, id, &n, &m, &data, &c)?;
+            emit(Phase::RpcEditDoc {
+                msg_id: id,
+                filename: crate::spot::progress::safe_basename(n.as_ref()),
+                bytes: data.len() as u64,
+            });
+            answer!(msg)
+        }
         SendText(s, p, v) => answer!(t.send_text(&s, &p, &v)?),
         EditPeerAbout(s, p, v) => {
             t.edit_peer_about(&s, &p, &v)?;
+            emit(Phase::RpcEditAbout);
             Ok(Value::Null)
         }
         EditPeerTitle(s, p, v) => {
@@ -178,7 +151,6 @@ pub(super) fn dispatch(
             Ok(Value::Null)
         }
         SetChannelUsername(s, p, v) => {
-            crate::spot::progress::emit(crate::spot::progress::Phase::ChannelHandle);
             answer!(t.set_channel_username(&s, &p, &v)?)
         }
         CreatePeer(s, k, n, a) => answer!(t.create_peer(&s, k, &n, &a)?),
@@ -195,4 +167,17 @@ pub(super) fn dispatch(
             TelegramError::Internal("management dispatch mismatch".into()),
         ),
     }
+}
+
+fn document_bytes(b: String) -> Result<Vec<u8>, TelegramError> {
+    STANDARD
+        .decode(b)
+        .map_err(|_| TelegramError::Internal("invalid document".into()))
+}
+fn uploaded(n: &str, len: usize) {
+    use crate::spot::progress::*;
+    emit(Phase::RpcUploadDoc {
+        filename: safe_basename(n.as_ref()),
+        bytes: len as u64,
+    });
 }

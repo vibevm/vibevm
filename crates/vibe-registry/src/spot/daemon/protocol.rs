@@ -80,6 +80,8 @@ pub struct WriteOpSummary {
     pub account_alias: Option<String>,
     pub peer_label: String,
     pub detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_ru: Option<String>,
 }
 /// Approval data is secret even if the optional PIN is absent.
 #[derive(Serialize, Deserialize)]

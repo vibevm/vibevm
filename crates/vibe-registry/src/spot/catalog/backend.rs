@@ -6,6 +6,7 @@
 //! `content_sha256`, supports immutable non-secret lockfile replay, and keeps offline
 //! replay strictly local with zero login or network calls.
 
+use crate::spot::progress::{self, Phase};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -148,6 +149,7 @@ impl SpotCatalogClient {
                 name: reg.name.clone(),
             });
         }
+        progress::emit(Phase::OpenRepo(progress::safe_label(&reg.name)));
         let spot = reg
             .spot
             .as_ref()
@@ -296,6 +298,9 @@ impl SpotCatalogClient {
         &self,
         known_min_generation: Option<u64>,
     ) -> Result<VerifiedHead, SpotCatalogError> {
+        if !self.offline {
+            progress::emit(Phase::ReadIndex(progress::safe_label(&self.registry_name)));
+        }
         let head = resolve_head(
             &self.account,
             &self.peer.id,
@@ -440,6 +445,9 @@ impl SpotCatalogClient {
             return Err(SpotCatalogError::OfflineCacheMiss);
         }
 
+        progress::emit(Phase::DownloadPackage(progress::coordinate(
+            group, name, version,
+        )));
         let (initial_pngs, _) = fetch_publication_parts(
             &self.account,
             &self.peer,

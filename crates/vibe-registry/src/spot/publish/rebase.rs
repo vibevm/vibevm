@@ -3,6 +3,7 @@
 
 use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
 use crate::spot::peers::{SpotHeadPointer, VerifiedHead, resolve_head, splice_head_pointer};
+use crate::spot::progress::{self, Phase};
 use crate::spot::transport::{PeerId, TelegramError, TelegramTransport};
 use crate::spot::wire::{
     CoverSpec, EncodeOptions, SpotDocumentKind, SpotMetaEntry, SpotProtection,
@@ -88,7 +89,22 @@ where
             )?
         };
 
-        crate::spot::progress::emit(crate::spot::progress::Phase::Meta(next_snap.generation));
+        let index_name = |idx, reuse| {
+            if key.is_raw() {
+                crate::spot::wire::raw::META_NAME.into()
+            } else if reuse {
+                format!("meta-gen-{}.png", next_snap.generation)
+            } else {
+                format!("meta-gen-{}-part-{idx}.png", next_snap.generation)
+            }
+        };
+        let update = |idx, reuse| {
+            progress::emit(Phase::UpdateIndex {
+                filename: index_name(idx, reuse),
+                generation: next_snap.generation,
+                reuse,
+            })
+        };
         let mut meta_msg_ids = Vec::with_capacity(meta_pngs.len());
         // Telegram cannot atomically change a document and its about pointer. Acquire consent
         // for both writes first. A crash between them leaves a digest mismatch until recover.
@@ -128,6 +144,7 @@ where
                     "image/png",
                 )
             };
+            update(0, true);
             match transport.edit_message_document(
                 &account.session,
                 peer_id,
@@ -165,6 +182,7 @@ where
         let _scope = scope;
         if !reused {
             for (idx, png) in meta_pngs.iter().enumerate() {
+                update(idx, false);
                 let result = if key.is_raw() {
                     transport
                         .send_document(
@@ -264,6 +282,7 @@ where
         }
 
         // Read back observed head: only the head Telegram actually holds indexes this mutation!
+        progress::emit(Phase::VerifyIndex(index_name(0, reused)));
         let post_edit = resolve_head(
             account,
             peer_id,

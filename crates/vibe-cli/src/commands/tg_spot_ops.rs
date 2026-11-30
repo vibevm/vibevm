@@ -1,6 +1,7 @@
 //! Explicit local and remote repository operations.
 use super::*;
 use std::sync::Arc;
+use vibe_registry::spot::progress::{self, Phase};
 use vibe_registry::spot::{manager::*, transport::TelegramTransport};
 pub(super) fn client(
     settings: &Path,
@@ -162,14 +163,16 @@ pub(super) fn run(
                     t.as_ref(),
                 )?;
                 let bytes = access_bytes(&access, &name, zip)?;
+                let filename = if zip {
+                    "spot-access.zip"
+                } else {
+                    "spot-access.json"
+                };
+                progress::emit(Phase::PostAccess(filename.into()));
                 let msg = t.send_document_formatted(
                     &a.session,
                     &p.id,
-                    if zip {
-                        "spot-access.zip"
-                    } else {
-                        "spot-access.json"
-                    },
+                    filename,
                     if zip {
                         "application/zip"
                     } else {

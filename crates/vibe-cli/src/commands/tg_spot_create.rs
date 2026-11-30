@@ -1,5 +1,6 @@
 //! Repository creation and public handle assignment.
 use super::*;
+use vibe_registry::spot::progress::{self, Phase};
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_create(
     ctx: &output::Context,
@@ -81,6 +82,7 @@ pub(super) fn run_create(
         )?
     };
     if let Some(u) = handle {
+        progress::emit(Phase::ChannelHandle(progress::safe_label(&u)));
         let pinned = accounts.resolve_account_for_op(account)?;
         report.peer = transport
             .set_channel_username(&pinned.session, &report.peer.id, &u)

@@ -15,6 +15,7 @@ pub use raw::{
 };
 /// Human-facing label only; readers identify META by its verified document.
 pub const META_CAPTION: &str = "Vibe repository index";
+pub(crate) use archive::pack_for_publication;
 mod cover;
 mod envelope;
 mod font;

@@ -127,7 +127,7 @@ fn captions_and_progress_survive_cli_publication() {
     );
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
-        stderr.contains("Verifying access descriptor") && stderr.contains("Document bytes"),
+        stderr.contains("Verifying access descriptor") && stderr.contains("Downloaded document ("),
         "{stderr}"
     );
     assert!(
@@ -151,8 +151,9 @@ fn captions_and_progress_survive_cli_publication() {
     let pkg = f.root.path().join("pkg");
     package(&pkg);
     let dir = pkg.to_str().unwrap();
-    f.ok(
+    let normal = f.ok(
         &[
+            "--plain",
             "registry",
             "publish",
             dir,
@@ -163,14 +164,39 @@ fn captions_and_progress_survive_cli_publication() {
         ],
         "",
     );
+    let normal = String::from_utf8(normal.stderr).unwrap();
+    assert!(normal.contains("demo"), "{normal}");
+    assert!(
+        normal.contains("Packing package org.demo/fixture@1.0.0"),
+        "{normal}"
+    );
+    assert!(normal.contains("Uploading package "), "{normal}");
+    assert!(
+        normal.contains("vibe-spot-meta.json") || normal.contains("meta-gen-"),
+        "{normal}"
+    );
+    assert!(!normal.contains("Reading Telegram message"), "{normal}");
+    assert!(!normal.contains("Чтение сообщения Telegram"), "{normal}");
+    assert!(
+        !normal.contains("Downloading Telegram document"),
+        "{normal}"
+    );
+    assert!(
+        !normal.contains("Загрузка документа из Telegram"),
+        "{normal}"
+    );
+    assert!(!normal.contains(dir) && !normal.contains(path), "{normal}");
+    assert!(!normal.contains("Key for team"), "{normal}");
     let man = pkg.join("vibe.toml");
     fs::write(
         &man,
         fs::read_to_string(&man).unwrap().replace("1.0.0", "1.0.1"),
     )
     .unwrap();
-    f.ok(
+    let verbose = f.ok(
         &[
+            "--plain",
+            "--verbose",
             "tg",
             "spot",
             "pkg",
@@ -182,6 +208,18 @@ fn captions_and_progress_survive_cli_publication() {
         ],
         "",
     );
+    let verbose = String::from_utf8(verbose.stderr).unwrap();
+    assert!(
+        verbose.contains("Reading Telegram message #")
+            || verbose.contains("Downloaded document (")
+            || verbose.contains("Chat found in local peer cache"),
+        "{verbose}"
+    );
+    assert!(
+        !verbose.contains(dir) && !verbose.contains(path),
+        "{verbose}"
+    );
+    assert!(!verbose.contains("v1.0.1 release"), "{verbose}");
     let all = messages(&f);
     for (text, offset, length, count) in [
         ("Key for team", 0, 3, 1),
@@ -206,7 +244,7 @@ fn captions_and_progress_survive_cli_publication() {
     assert!(
         String::from_utf8(listed.stderr)
             .unwrap()
-            .contains("Scanning Spot index and history")
+            .contains("Reading repository index for \"demo\"")
     );
     let link = f.ok(
         &["--verbose", "tg", "social-link", "https://t.me/example/42"],

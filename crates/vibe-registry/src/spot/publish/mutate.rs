@@ -2,6 +2,7 @@
 //! and fresh-full-META rebasing (`PROP-086#SPOT-RIGHTS`, `#SPOT-PUBLISH`,
 //! `#SPOT-RECOVERY`, `PROP-088#UI-PACKAGE`).
 
+use crate::spot::progress::{self, Phase};
 use std::collections::BTreeMap;
 
 use std::path::PathBuf;
@@ -11,7 +12,7 @@ use crate::spot::peers::{fetch_publication_parts, resolve_head};
 use crate::spot::transport::{PeerId, TelegramTransport};
 use crate::spot::wire::{
     CoverSpec, EncodeOptions, SpotDocumentKind, SpotEntryKind, SpotMetaEntry, SpotProtection,
-    decode_document_parts, encode_document_parts, extract_verified_package, pack_package_dir,
+    decode_document_parts, encode_document_parts, extract_verified_package,
 };
 
 use super::SpotPublishError;
@@ -82,6 +83,22 @@ pub fn publish_package_formatted(
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<PublishOutcome, SpotPublishError> {
+    publish_with_repo_label(
+        account, storage, key, req, entities, offline, transport, None,
+    )
+}
+/// Publish with the configured, local repository alias for human progress.
+#[allow(clippy::too_many_arguments)]
+pub fn publish_with_repo_label(
+    account: &PinnedAccount,
+    storage: &SpotStorageLayout,
+    key: impl Into<SpotProtection>,
+    req: &PublishPackageRequest,
+    entities: Option<&[crate::spot::markdown::TelegramEntity]>,
+    offline: bool,
+    transport: &dyn TelegramTransport,
+    alias: Option<&str>,
+) -> Result<PublishOutcome, SpotPublishError> {
     let key = key.into();
     let filename = req
         .filename
@@ -97,7 +114,8 @@ pub fn publish_package_formatted(
     let mut completed_steps = Vec::new();
 
     // Pack & verify in private staging before any network call.
-    let (archive_bytes, content_sha256) = pack_package_dir(&req.package_dir)?;
+    let (archive_bytes, content_sha256) =
+        crate::spot::wire::pack_for_publication(&req.package_dir)?;
     let stage = extract_verified_package(&archive_bytes, None, None, None, Some(&content_sha256))?;
     let group = stage.group().to_string();
     let name = stage.name().to_string();
@@ -109,6 +127,7 @@ pub fn publish_package_formatted(
     let mut thumb = None;
     let cover = match &req.custom_cover_png {
         Some(path) => {
+            progress::emit(Phase::PrepareImage(progress::safe_basename(path)));
             let data = crate::spot::wire::read_cover_image(path)?;
             if key.is_raw() {
                 thumb = Some(crate::spot::wire::make_telegram_thumbnail_jpeg(&data)?);
@@ -125,6 +144,9 @@ pub fn publish_package_formatted(
     completed_steps.push("packed_and_verified_archive".into());
 
     // Step 1: Read current verified head to check idempotency / coordinate conflict.
+    if let Some(alias) = alias {
+        progress::emit(Phase::ReadIndex(progress::safe_label(alias)));
+    }
     let initial_head = resolve_head(
         account,
         &req.peer_id,
@@ -263,20 +285,32 @@ pub fn publish_package_formatted(
             if receipt.uploaded_parts.contains_key(&part_idx) {
                 continue;
             }
-            crate::spot::progress::emit(crate::spot::progress::Phase::Part(idx as u64 + 1));
+            let (ext, mime) = if req.zip {
+                ("zip", "application/zip")
+            } else {
+                ("tar.gz", "application/gzip")
+            };
+            let name_on_post = if key.is_raw() {
+                filename
+                    .clone()
+                    .unwrap_or_else(|| format!("{name}-{version}.{ext}"))
+            } else {
+                filename
+                    .as_ref()
+                    .map(|f| crate::spot::wire::part_filename(f, idx, pngs.len()))
+                    .unwrap_or_else(|| format!("{name}-{version}-part-{idx}.png"))
+            };
+            progress::emit(Phase::UploadPackage {
+                filename: progress::safe_basename(name_on_post.as_ref()),
+                part: idx as u64 + 1,
+                total: pngs.len() as u64,
+            });
             let mid = if key.is_raw() {
-                let (ext, mime) = if req.zip {
-                    ("zip", "application/zip")
-                } else {
-                    ("tar.gz", "application/gzip")
-                };
                 transport
                     .send_document_with_thumb(
                         &account.session,
                         &req.peer_id,
-                        &filename
-                            .clone()
-                            .unwrap_or_else(|| format!("{name}-{version}.{ext}")),
+                        &name_on_post,
                         mime,
                         png,
                         &caption,
@@ -292,10 +326,7 @@ pub fn publish_package_formatted(
                     &receipt.pub_id,
                     SpotDocumentKind::Package,
                     part_idx,
-                    &filename
-                        .as_ref()
-                        .map(|f| crate::spot::wire::part_filename(f, idx, pngs.len()))
-                        .unwrap_or_else(|| format!("{name}-{version}-part-{idx}.png")),
+                    &name_on_post,
                     png,
                     if idx == 0 || req.description.is_some() && entities.is_empty() && !rich {
                         &caption

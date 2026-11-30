@@ -1,5 +1,6 @@
 //! One-off bare archive post; no repository enrollment, index or head mutation.
 use super::*;
+use vibe_registry::spot::progress::{self, Phase};
 use vibe_registry::spot::{
     manager::connect_chat,
     transport::{DecodedLivePeer, PeerInfo},
@@ -82,6 +83,11 @@ pub(super) fn run(
         .as_ref()
         .map(|n| n.entities.as_slice())
         .unwrap_or_default();
+    progress::emit(Phase::PackPackage(progress::coordinate(
+        p.group.as_str(),
+        &p.name,
+        &p.version.to_string(),
+    )));
     let (bytes, sha) = if zip {
         pack_package_dir_zip(dir)?
     } else {
@@ -92,6 +98,11 @@ pub(super) fn run(
         .map(vibe_registry::spot::wire::validate_spot_filename)
         .transpose()?
         .unwrap_or_else(|| format!("{}-{}.{format}", p.name, p.version));
+    if let Some(path) = image {
+        progress::emit(Phase::PrepareImage(
+            crate::commands::tg_progress::safe_basename(path),
+        ));
+    }
     let thumb = image
         .map(|p| crate::commands::tg_message::validate_image_file(p, true))
         .transpose()?;
@@ -114,7 +125,11 @@ pub(super) fn run(
         },
         t.as_ref(),
     )?;
-    vibe_registry::spot::progress::emit(vibe_registry::spot::progress::Phase::Part(1));
+    progress::emit(Phase::UploadPackage {
+        filename: progress::safe_basename(filename.as_ref()),
+        part: 1,
+        total: 1,
+    });
     let msg = t.send_document_with_thumb(
         &acct.session,
         &peer.id,
