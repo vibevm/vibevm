@@ -17,6 +17,9 @@ impl AccountManager {
             None => m,
         }
     }
+    pub fn probe_keyring(&self) -> Result<(), SpotAccountError> {
+        self.keyring.probe()
+    }
     pub fn with_keyring(mut self, k: Arc<dyn OsKeyringStore>) -> Self {
         self.keyring = k;
         self

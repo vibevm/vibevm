@@ -103,6 +103,9 @@ pub struct DocumentId(pub String);
 /// Public identity of an authenticated Telegram user account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+
     pub user_id: String,
     pub display_name: String,
 }
@@ -172,6 +175,9 @@ pub struct DeleteOutcome {
 /// Challenge returned by `start_login`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthChallenge {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery_hint: Option<String>,
+
     pub challenge_id: LoginChallengeId,
     pub requires_2fa: bool,
 }

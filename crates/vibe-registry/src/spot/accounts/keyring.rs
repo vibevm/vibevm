@@ -26,6 +26,9 @@ fn invalid() -> SpotAccountError {
 /// # Ok::<(),vibe_registry::spot::accounts::SpotAccountError>(())
 /// ```
 pub trait OsKeyringStore: Send + Sync {
+    fn probe(&self) -> Result<(), SpotAccountError> {
+        self.get_secret("availability-probe").map(|_| ())
+    }
     fn get_secret(&self, key: &str) -> Result<Option<String>, SpotAccountError>;
     fn set_secret(&self, key: &str, value: &str) -> Result<(), SpotAccountError>;
     fn delete_secret(&self, key: &str) -> Result<(), SpotAccountError>;
@@ -47,6 +50,11 @@ fn system<T: Send>(
     .map_err(|_| unavailable())
 }
 impl OsKeyringStore for SystemOsKeyring {
+    fn probe(&self) -> Result<(), SpotAccountError> {
+        let id = format!("availability-probe-{}", STANDARD.encode(random::<16>()?));
+        self.set_secret(&id, "probe")?;
+        self.delete_secret(&id)
+    }
     fn get_secret(&self, k: &str) -> Result<Option<String>, SpotAccountError> {
         system(k, |e| match e.get_password() {
             Ok(s) => Ok(Some(s)),
@@ -271,4 +279,16 @@ pub(super) fn verify_pin(value: &str, pin: &str) -> Result<bool, SpotAccountErro
         &tag,
     )
     .is_ok())
+}
+
+pub fn keyring_install_hint() -> &'static str {
+    if cfg!(target_os = "linux") {
+        "Install and run a Secret Service provider (gnome-keyring: sudo apt install gnome-keyring, sudo dnf install gnome-keyring, or sudo pacman -S gnome-keyring; alternatively KWallet or KeePassXC with Secret Service enabled). On headless Linux use dbus-run-session with a running provider, or choose --no-keyring."
+    } else if cfg!(target_os = "macos") {
+        "Unlock the login Keychain with security unlock-keychain and allow Keychain access when prompted."
+    } else if cfg!(windows) {
+        "Check that Windows Credential Manager is running and accessible from this user profile."
+    } else {
+        "Use an available credential store or explicitly select --no-keyring."
+    }
 }

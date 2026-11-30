@@ -68,14 +68,13 @@ pub(super) fn run_publish(
 ) -> Result<()> {
     let project_root = resolve_project_root(&args.path)?;
     let manifest_path = project_root.join(Manifest::FILENAME);
-    if !manifest_path.exists() {
-        bail!(
-            "no `vibe.toml` in `{}`; run `vibe init` first",
-            project_root.display()
-        );
-    }
-    let manifest = Manifest::read(&manifest_path)
-        .with_context(|| format!("reading `{}`", manifest_path.display()))?;
+    let manifest = manifest_path
+        .try_exists()?
+        .then(|| {
+            Manifest::read(&manifest_path)
+                .with_context(|| format!("reading `{}`", manifest_path.display()))
+        })
+        .transpose()?;
     // Read before anything is pushed, so a malformed user registry file
     // stops the run while there is still nothing to undo.
     let index_checkout = index_step::configured_checkout(args.index_checkout.as_deref())?;
@@ -85,8 +84,7 @@ pub(super) fn run_publish(
     // already-provisioned repo; we just push the package contents +
     // tag. Local git resolves credentials however it normally does
     // (SSH agent / credential.helper / netrc). No `[[registry]]` entry
-    // is consulted; `vibe.toml` need only exist (asserted above so the
-    // command behaves consistently w.r.t. project-root lookup).
+    // is consulted.
     if let Some(direct_url) = args.repo_url.as_deref() {
         return run_publish_direct(ctx, &args, direct_url, index_checkout);
     }
@@ -103,10 +101,13 @@ pub(super) fn run_publish(
     let site = vibe_core::site_profile::installed()
         .context("reading the applied site profile")?
         .map(|site| site.profile.registry_layer());
-    let local = vibe_core::GlobalRegistryConfig::load_project_local(&project_root)?;
+    let local = manifest
+        .as_ref()
+        .map(|_| vibe_core::GlobalRegistryConfig::load_project_local(&project_root))
+        .transpose()?;
     let effective = vibe_core::RegistryLayers {
-        local: Some(&local),
-        project: Some(&manifest),
+        local: local.as_ref(),
+        project: manifest.as_ref(),
         user: &user,
         site: site.as_ref(),
     }

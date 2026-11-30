@@ -299,15 +299,26 @@ impl Cli {
             .ok()
             .and_then(|matches| matches.subcommand_name().map(str::to_string))
             .filter(|name| matches!(name.as_str(), "secrets" | "tg"));
-        let matches = Self::command().try_get_matches_from(args.clone()).unwrap_or_else(|error| {
-            if let Some(surface) = protected.as_deref()
-                && !matches!(error.kind(), clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion)
-            {
-                eprintln!("invalid {surface} invocation; use `vibe {surface} --help` (secrets must not be passed as CLI arguments)");
-                std::process::exit(2);
-            }
-            usage::exit(error, &args, terminal_vocabulary)
-        });
+        let matches = Self::command()
+            .try_get_matches_from(args.clone())
+            .unwrap_or_else(|error| {
+                if let Some(surface) = protected.as_deref()
+                    && !matches!(
+                        error.kind(),
+                        clap::error::ErrorKind::DisplayHelp
+                            | clap::error::ErrorKind::DisplayVersion
+                    )
+                {
+                    eprintln!(
+                        "{}",
+                        usage::redacted_usage_refusal(&error, surface)
+                            .block()
+                            .render()
+                    );
+                    std::process::exit(2);
+                }
+                usage::exit(error, &args, terminal_vocabulary)
+            });
         let explicit_path = matches.subcommand().is_some_and(|(_, sub)| {
             sub.try_contains_id("path").unwrap_or(false)
                 && sub.value_source("path") == Some(clap::parser::ValueSource::CommandLine)

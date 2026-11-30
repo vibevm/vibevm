@@ -88,6 +88,9 @@ pub struct RecordedCall {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct MockUser {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+
     pub user_id: String,
     pub phone: String,
     pub display_name: String,
@@ -204,6 +207,17 @@ impl MockState {
         s
     }
 
+    pub fn set_account_username(
+        &mut self,
+        id: &str,
+        username: Option<String>,
+    ) -> Result<(), TelegramError> {
+        self.users
+            .get_mut(id)
+            .ok_or(TelegramError::NotFound)?
+            .username = username;
+        Ok(())
+    }
     pub fn add_user(
         &mut self,
         user_id: impl Into<String>,
@@ -217,6 +231,7 @@ impl MockState {
         self.users.insert(
             user_id.clone(),
             MockUser {
+                username: None,
                 user_id,
                 phone: phone.into(),
                 display_name: display_name.into(),
@@ -405,6 +420,7 @@ impl MockState {
             .ok_or(TelegramError::SessionRevoked)?;
         Ok(AccountInfo {
             user_id: u.user_id.clone(),
+            username: u.username.clone(),
             display_name: u.display_name.clone(),
         })
     }
@@ -429,6 +445,7 @@ impl MockState {
             },
         );
         Ok(AuthChallenge {
+            delivery_hint: Some("Telegram app".into()),
             challenge_id: LoginChallengeId(cid),
             requires_2fa: requires_2fa && !self.late_phone_2fa,
         })
@@ -476,6 +493,7 @@ impl MockState {
             SessionToken(tok),
             AccountInfo {
                 user_id: user.user_id,
+                username: user.username,
                 display_name: user.display_name,
             },
         ))

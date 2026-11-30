@@ -113,6 +113,7 @@ impl MockState {
         Ok((
             token,
             AccountInfo {
+                username: self.users.get(user).and_then(|u| u.username.clone()),
                 user_id: user.into(),
                 display_name,
             },

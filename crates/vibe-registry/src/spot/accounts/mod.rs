@@ -74,6 +74,9 @@ impl AccountManager {
             return Err(SpotAccountError::Cancelled);
         }
         let challenge = transport.start_login(phone.trim())?;
+        if let Some(hint) = challenge.delivery_hint.as_deref() {
+            prompt.code_delivery(hint);
+        }
         let Some(code) = prompt.prompt_code()? else {
             return Err(SpotAccountError::Cancelled);
         };
@@ -128,12 +131,14 @@ impl AccountManager {
                 }
                 explicit.to_string()
             }
+            None if let Some(alias) = username_alias(info.username.as_deref(), &manifest) => alias,
             None if is_first => "default".to_string(),
             None => next_auto_alias(&manifest),
         };
         let account_id = generate_random_id("acct")?;
         let protection = self.enroll_session(&account_id, &session)?;
         let profile = AccountProfile {
+            username: info.username.clone(),
             protection,
             write_pin_enabled: false,
             account_id: account_id.clone(),
@@ -155,6 +160,7 @@ impl AccountManager {
             return Err(err);
         }
         Ok(PinnedAccount {
+            username: info.username,
             account_id,
             alias,
             user_id: info.user_id,
@@ -172,6 +178,7 @@ impl AccountManager {
             let session_present = self.layout.session_path(&acct.account_id)?.is_file();
             let cache_bytes = self.layout.account_cache_bytes(&acct.account_id)?;
             out.push(AccountSummary {
+                username: acct.username.clone(),
                 protection: acct.protection,
                 write_pin_enabled: acct.write_pin_enabled,
                 account_id: acct.account_id.clone(),
@@ -220,6 +227,7 @@ impl AccountManager {
         };
         let session = self.open_session(profile)?;
         Ok(PinnedAccount {
+            username: profile.username.clone(),
             account_id: profile.account_id.clone(),
             alias: profile.alias.clone(),
             user_id: profile.user_id.clone(),
@@ -283,6 +291,8 @@ impl AccountManager {
         self.layout.write_manifest(&manifest)?;
         let affected_registries = find_explicit_registry_refs(&old_alias, registries);
         Ok(RenameReport {
+            username: manifest.accounts[idx].username.clone(),
+            display_name: manifest.accounts[idx].display_name.clone(),
             account_id,
             old_alias,
             new_alias: new_alias.to_string(),
@@ -393,6 +403,8 @@ impl AccountManager {
         self.layout.write_manifest(&manifest)?;
         let affected_registries = find_explicit_registry_refs(&removed.alias, registries);
         Ok(LogoutReport {
+            username: removed.username,
+            display_name: removed.display_name,
             account_id: removed.account_id,
             alias: removed.alias,
             revoked_on_server,
@@ -430,6 +442,7 @@ trait AccountInfoExt {
 
 impl AccountInfoExt for AccountInfo {
     fn max_display(mut self, fallback: AccountInfo) -> AccountInfo {
+        self.username = self.username.or(fallback.username);
         if self.display_name.is_empty() {
             self.display_name = fallback.display_name;
         }
@@ -504,6 +517,29 @@ fn validate_removal_default_plan(
     }
 }
 
+fn username_alias(username: Option<&str>, manifest: &AccountsManifest) -> Option<String> {
+    let base: String = username?
+        .trim_start_matches('@')
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    if base == "default" || validate_alias(&base).is_err() {
+        return None;
+    }
+    if !manifest.accounts.iter().any(|a| a.alias == base) {
+        return Some(base);
+    }
+    for n in 2..=manifest.accounts.len() + 1 {
+        let suffix = format!("-{n}");
+        let prefix = &base[..base.len().min(48 - suffix.len())];
+        let name = format!("{prefix}{suffix}");
+        if !manifest.accounts.iter().any(|a| a.alias == name) {
+            return Some(name);
+        }
+    }
+    None
+}
 fn next_auto_alias(manifest: &AccountsManifest) -> String {
     for n in 1u32.. {
         let candidate = format!("account-{n}");

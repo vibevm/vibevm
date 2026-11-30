@@ -92,14 +92,26 @@ fn prompt(s: &WriteOpSummary, pin: bool) -> io::Result<Option<Option<String>>> {
         return Ok(None);
     }
     if pin {
-        write!(out, "Write-PIN: ")?;
-        out.flush()?;
-        let value = console::Term::stderr().read_secure_line()?;
-        if value.is_empty() {
+        #[cfg(unix)]
+        if !foreground_input() {
             return Ok(None);
         }
-        Ok(Some(Some(value)))
+        write!(out, "Write-PIN: ")?;
+        out.flush()?;
+        Ok(super::tg_auth::masked_keys(&mut out)?.map(Some))
     } else {
         Ok(Some(None))
     }
+}
+
+// console reads keys from stdin when it is a terminal. A different PTY is not the controlling terminal.
+#[cfg(unix)]
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "unsafe-gate: tcgetpgrp only queries the open stdin descriptor; match the current foreground process group before accepting PIN keystrokes (PROP-080#TG-ACCOUNT)"
+)]
+#[allow(unsafe_code)]
+fn foreground_input() -> bool {
+    // SAFETY: neither POSIX query takes pointers or changes terminal settings.
+    unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) == libc::getpgrp() }
 }

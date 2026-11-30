@@ -21,6 +21,7 @@ pub(crate) fn user_to_account_info(user: &grammers_client::peer::User) -> Accoun
         name
     };
     AccountInfo {
+        username: user.username().map(str::to_owned),
         user_id: user.id().bare_id_unchecked().to_string(),
         display_name,
     }

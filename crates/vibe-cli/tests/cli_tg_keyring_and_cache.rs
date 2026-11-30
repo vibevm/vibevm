@@ -89,7 +89,7 @@ fn tty_storage_choices_and_unavailable_fallback() {
 pid,fd=pty.fork()
 if pid==0:os.execv(sys.argv[1],[sys.argv[1],'tg','login','--qr'])
 mode=sys.argv[2]; steps=[(b'Storage choice [1]',b'2' if mode=='plain' else b'')]
-if mode=='protected':steps.append((b'Enter to skip)',b''))
+if mode=='protected':steps.append((b'Enter or Esc to skip)',b''))
 if mode in ('accept','cancel'):steps.append((b'instead? [y/N]',b'y' if mode=='accept' else b''))
 out=b'';end=time.monotonic()+25
 try:

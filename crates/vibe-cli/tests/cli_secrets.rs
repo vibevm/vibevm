@@ -270,7 +270,7 @@ fn parser_redaction_follows_root_command_not_global_operand_or_other_position() 
         .unwrap();
     assert!(!output.status.success());
     assert!(!String::from_utf8_lossy(&output.stderr).contains(SENTINEL));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("invalid secrets invocation"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown argument: [REDACTED]"));
 }
 
 #[cfg(unix)]

@@ -9,7 +9,7 @@ use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
 use grammers_client::Client;
-use grammers_client::client::{LoginToken, PasswordToken, SignInError};
+use grammers_client::client::{PasswordToken, SignInError};
 use grammers_client::message::InputMessage;
 use grammers_mtsender::SenderPool;
 use grammers_tl_types as tl;
@@ -40,7 +40,8 @@ struct PendingLogin {
     store: Arc<GrammersSessionStore>,
     client: Client,
     runner: JoinHandle<()>,
-    login_token: LoginToken,
+    phone: String,
+    code_hash: String,
     password_token: Option<PasswordToken>,
 }
 

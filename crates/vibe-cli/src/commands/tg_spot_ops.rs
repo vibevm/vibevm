@@ -101,6 +101,7 @@ pub(super) fn run(
             path: dest,
             zip,
             post,
+            yes,
         } => {
             if dest.is_none() && post.is_none() {
                 bail!("specify an output path or --post <chat-link>");
@@ -117,31 +118,14 @@ pub(super) fn run(
                 let (_, p) = connect_chat(
                     &a,
                     &link,
-                    &mut CliJoinConsent { auto_yes: false },
+                    &mut PostConsent {
+                        yes,
+                        attended: !ctx.is_json()
+                            && !ctx.is_unattended()
+                            && std::io::IsTerminal::is_terminal(&std::io::stdin()),
+                    },
                     t.as_ref(),
                 )?;
-                let prefix = if let Some(user) = &p.username {
-                    format!("https://t.me/{user}")
-                } else {
-                    if !matches!(
-                        p.kind,
-                        PeerKind::Supergroup | PeerKind::PrivateChannel | PeerKind::PublicChannel
-                    ) {
-                        bail!("this destination does not support shareable Telegram message links");
-                    }
-                    let id = match DecodedLivePeer::parse(&p.id) {
-                        Ok(DecodedLivePeer::Channel { id, .. }) => Some(id),
-                        _ => {
-                            p.id.0
-                                .strip_prefix("peer_")
-                                .or_else(|| p.id.0.strip_prefix("ch:"))
-                                .and_then(|x| x.parse::<i64>().ok())
-                        }
-                    }
-                    .filter(|x| *x > 0)
-                    .ok_or_else(|| anyhow::anyhow!("no shareable channel ID for destination"))?;
-                    format!("https://t.me/c/{id}")
-                };
                 let bytes = access_bytes(&access, &name, zip)?;
                 let msg = t.send_document(
                     &a.session,
@@ -159,9 +143,37 @@ pub(super) fn run(
                     &bytes,
                     "Spot repository access file",
                 )?;
-                let url = format!("{prefix}/{}", msg.local_msg_id);
-                social = vibe_registry::spot::format_social_telegram_url(&url);
-                share = Some(url);
+                let prefix: Option<String> = if let Some(user) = &p.username {
+                    Some(format!("https://t.me/{user}"))
+                } else {
+                    if !matches!(
+                        p.kind,
+                        PeerKind::Supergroup | PeerKind::PrivateChannel | PeerKind::PublicChannel
+                    ) {
+                        None
+                    } else {
+                        let id = match DecodedLivePeer::parse(&p.id) {
+                            Ok(DecodedLivePeer::Channel { id, .. }) => Some(id),
+                            _ => {
+                                p.id.0
+                                    .strip_prefix("peer_")
+                                    .or_else(|| p.id.0.strip_prefix("ch:"))
+                                    .and_then(|x| x.parse::<i64>().ok())
+                            }
+                        }
+                        .filter(|x| *x > 0);
+                        id.map(|id| format!("https://t.me/c/{id}"))
+                    }
+                };
+                if let Some(prefix) = prefix {
+                    let url = format!("{prefix}/{}", msg.local_msg_id);
+                    social = vibe_registry::spot::format_social_telegram_url(&url);
+                    share = Some(url);
+                } else {
+                    eprintln!(
+                        "Access file sent. This destination has no shareable message URL. Telegram Basic Groups do not support t.me/c links; use a Channel or Supergroup for a direct link."
+                    );
+                }
             }
             if let Some(dest) = &dest {
                 write_access(&access, &name, dest, zip)?;
@@ -188,4 +200,17 @@ fn enabled(path: &Path, name: &str, value: bool) -> Result<serde_json::Value> {
         },
     )?;
     Ok(serde_json::json!({"registry":name,"enabled":value}))
+}
+
+struct PostConsent {
+    yes: bool,
+    attended: bool,
+}
+impl JoinConsentPrompt for PostConsent {
+    fn confirm_join(&mut self, title: &str, kind: PeerKind) -> Result<bool, SpotPeerError> {
+        if !self.yes && !self.attended {
+            return Ok(false);
+        }
+        CliJoinConsent { auto_yes: self.yes }.confirm_join(title, kind)
+    }
 }

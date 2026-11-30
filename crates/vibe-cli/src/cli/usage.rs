@@ -112,3 +112,43 @@ pub(crate) fn exit(error: clap::Error, args: &[OsString], vocabulary: bool) -> !
     );
     std::process::exit(error.exit_code());
 }
+
+/// Use only schema-derived contexts. Never render the original error, rejected value or suggestions.
+pub(crate) fn redacted_usage_refusal(error: &clap::Error, surface: &str) -> Refusal {
+    use clap::error::{ContextKind as C, ErrorKind as K};
+    let context = |k| error.get(k).map(|v| v.to_string());
+    let usage = context(C::Usage).unwrap_or_else(|| format!("Usage: vibe {surface}"));
+    let command = usage
+        .trim()
+        .trim_start_matches("Usage: ")
+        .split_whitespace()
+        .take_while(|w| !w.starts_with(['-', '[', '<']))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let arg = || context(C::InvalidArg).unwrap_or_else(|| "argument".into());
+    let headline = match error.kind() {
+        K::MissingRequiredArgument => format!("missing required argument(s): {}", arg()),
+        K::MissingSubcommand => "missing required subcommand".into(),
+        K::UnknownArgument => "unknown argument: [REDACTED]".into(),
+        K::InvalidSubcommand => "invalid subcommand: [REDACTED]".into(),
+        K::ArgumentConflict => format!(
+            "argument conflict: {} with {}",
+            arg(),
+            context(C::PriorArg).unwrap_or_else(|| "another argument".into())
+        ),
+        K::InvalidValue | K::ValueValidation => format!("invalid value [REDACTED] for {}", arg()),
+        K::TooManyValues => format!("too many values for {}: [REDACTED]", arg()),
+        other => format!("{other}: [REDACTED]"),
+    };
+    let why = match context(C::ValidValue) {
+        Some(values) => format!("{usage}\nExpected: {values}"),
+        None => usage,
+    };
+    Refusal {
+        code: Some("usage".into()),
+        headline,
+        why: Some(why),
+        fix: vec![format!("{command} --help")],
+        see: None,
+    }
+}

@@ -14,6 +14,9 @@ pub const PLAINTEXT_CACHE_NOTICE: &str = "Spot history cache under $VIBE_SETTING
 /// Stable persisted metadata for one logged-in Telegram user account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountProfile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+
     #[serde(default)]
     pub protection: AccountProtection,
     #[serde(default)]
@@ -31,6 +34,8 @@ pub struct AccountProfile {
 /// Account pinned at the start of an operation; immune to concurrent `set_default`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PinnedAccount {
+    pub username: Option<String>,
+
     pub account_id: String,
     pub alias: String,
     pub user_id: String,
@@ -74,6 +79,9 @@ impl fmt::Debug for StoredKeyRecord {
 /// Read-only view of one account returned by `list` / `status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+
     pub protection: AccountProtection,
     pub write_pin_enabled: bool,
     pub account_id: String,
@@ -106,6 +114,11 @@ pub enum DeleteDefaultOutcome {
 /// Outcome of `logout_revoke` or `forget_local`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogoutReport {
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+
     pub account_id: String,
     pub alias: String,
     pub revoked_on_server: bool,
@@ -117,6 +130,11 @@ pub struct LogoutReport {
 /// Outcome of `rename_account`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenameReport {
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+
     pub account_id: String,
     pub old_alias: String,
     pub new_alias: String,
@@ -148,6 +166,7 @@ pub struct ImportedAccess {
 /// assert_eq!(p.prompt_phone().unwrap(), None);
 /// ```
 pub trait LoginPrompt {
+    fn code_delivery(&mut self, _hint: &str) {}
     fn prompt_phone(&mut self) -> Result<Option<String>, SpotAccountError>;
     fn prompt_code(&mut self) -> Result<Option<String>, SpotAccountError>;
     fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError>;
@@ -288,5 +307,73 @@ impl AccountProtection {
             Self::OsKeyring => "os_keyring",
             Self::FileOnly => "file_only",
         }
+    }
+}
+
+/// Human-readable identity; local aliases and Telegram handles are distinct names.
+pub fn format_account_identity(
+    alias: &str,
+    display_name: &str,
+    username: Option<&str>,
+    account_id: &str,
+) -> String {
+    let handle = username
+        .map(|u| format!(", @{}", u.trim_start_matches('@')))
+        .unwrap_or_default();
+    format!("{alias} ({display_name}{handle}, account={alias}, id={account_id})")
+}
+
+impl PinnedAccount {
+    pub fn identity(&self) -> String {
+        format_account_identity(
+            &self.alias,
+            &self.display_name,
+            self.username.as_deref(),
+            &self.account_id,
+        )
+    }
+}
+
+impl AccountSummary {
+    pub fn identity(&self) -> String {
+        format_account_identity(
+            &self.alias,
+            &self.display_name,
+            self.username.as_deref(),
+            &self.account_id,
+        )
+    }
+}
+
+impl AccountProfile {
+    pub fn identity(&self) -> String {
+        format_account_identity(
+            &self.alias,
+            &self.display_name,
+            self.username.as_deref(),
+            &self.account_id,
+        )
+    }
+}
+
+impl LogoutReport {
+    pub fn identity(&self) -> String {
+        format_account_identity(
+            &self.alias,
+            &self.display_name,
+            self.username.as_deref(),
+            &self.account_id,
+        )
+    }
+}
+
+impl RenameReport {
+    pub fn identity(&self) -> String {
+        format_account_identity(
+            &self.new_alias,
+            &self.display_name,
+            self.username.as_deref(),
+            &self.account_id,
+        )
     }
 }

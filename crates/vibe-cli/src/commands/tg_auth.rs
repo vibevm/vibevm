@@ -121,24 +121,94 @@ pub(super) fn login(
 }
 
 use anyhow::{Result as CliResult, bail};
-pub(super) fn set_pin(manager: &AccountManager, account: &str, optional: bool) -> CliResult<()> {
-    let mut prompt = StdinLoginPrompt::new();
-    let first = prompt.read_secret(if optional {
-        "Optional: set write-protection PIN (Enter to skip)"
-    } else {
-        "New write-protection PIN"
-    })?;
-    let Some(pin) = first else {
-        if optional {
-            return Ok(());
-        }
-        bail!("PIN required")
-    };
-    if prompt.read_secret("Confirm PIN")?.as_deref() != Some(&pin) {
-        bail!("PINs do not match");
+/// Interactive only: mask each character and erase a mask on Backspace. Never read a redirected terminal.
+pub(super) fn masked_keys(out: &mut impl Write) -> io::Result<Option<String>> {
+    use console::Key;
+    let term = console::Term::stderr();
+    if !term.is_term() {
+        return Ok(None);
     }
-    manager.set_write_pin(account, &pin)?;
-    Ok(())
+    let mut value = String::new();
+    loop {
+        match term.read_key_raw() {
+            Ok(Key::Enter) => {
+                writeln!(out)?;
+                return Ok((!value.is_empty()).then_some(value));
+            }
+            Ok(Key::CtrlC | Key::Escape | Key::Char('\x03' | '\x04')) | Err(_) => {
+                writeln!(out)?;
+                return Ok(None);
+            }
+            Ok(Key::Backspace) => {
+                if value.pop().is_some() {
+                    write!(out, "\x08 \x08")?;
+                }
+            }
+            Ok(Key::Char(c)) if !c.is_control() => {
+                value.push(c);
+                write!(out, "*")?;
+            }
+            _ => {}
+        }
+        out.flush()?;
+    }
+}
+fn masked(prompt: &mut StdinLoginPrompt, label: &str) -> CliResult<Option<String>> {
+    if !io::stdin().is_terminal() {
+        return Ok(prompt.read_secret(label)?);
+    }
+    eprint!("{label}: ");
+    io::stderr().flush()?;
+    Ok(masked_keys(&mut io::stderr())?)
+}
+pub(super) fn set_pin(manager: &AccountManager, account: &str, optional: bool) -> CliResult<bool> {
+    let mut prompt = StdinLoginPrompt::new();
+    loop {
+        let label = if optional {
+            "Optional: set write-protection PIN (Enter or Esc to skip)"
+        } else {
+            "New write-protection PIN (Enter or Esc to cancel)"
+        };
+        let Some(pin) = masked(&mut prompt, label)? else {
+            return Ok(false);
+        };
+        if pin.chars().count() < 4 {
+            if optional {
+                eprintln!(
+                    "PIN must contain at least four characters. Try again, or press Enter/Esc to skip."
+                );
+                continue;
+            }
+            bail!("PIN must contain at least four characters")
+        }
+        let Some(confirm) = masked(
+            &mut prompt,
+            "Confirm write-protection PIN (Enter or Esc to skip)",
+        )?
+        else {
+            return Ok(false);
+        };
+        if confirm != pin {
+            if optional {
+                eprintln!("PINs did not match. Try again, or press Enter/Esc to skip.");
+                continue;
+            }
+            bail!("PINs did not match")
+        }
+        manager.set_write_pin(account, &pin)?;
+        return Ok(true);
+    }
+}
+pub(super) fn offer_optional_pin(manager: &AccountManager, account: &str) {
+    match set_pin(manager, account, true) {
+        Ok(true) => eprintln!("Write-protection PIN enabled."),
+        Ok(false) => eprintln!(
+            "Skipped write-protection PIN (you can set one later with `vibe tg protect`)."
+        ),
+        Err(_) => {
+            eprintln!("Account linked; PIN setup was unsuccessful. Use `vibe tg protect` to retry.")
+        }
+    }
 }
 pub(super) fn protect(
     ctx: &output::Context,
@@ -147,27 +217,32 @@ pub(super) fn protect(
     clear: bool,
 ) -> CliResult<()> {
     let p = manager.resolve_account_for_op(Some(account))?;
-    if manager
-        .list_accounts()?
-        .iter()
-        .any(|a| a.account_id == p.account_id && a.write_pin_enabled)
-    {
-        let pin = StdinLoginPrompt::new()
-            .read_secret("Current write-protection PIN")?
-            .ok_or_else(|| anyhow::anyhow!("PIN required"))?;
-        if !manager.verify_write_pin(&p.account_id, &pin)? {
-            bail!("Incorrect write-protection PIN");
+    let was_enabled = manager.has_write_pin(&p.account_id)?;
+    let mut cancelled = false;
+    if was_enabled {
+        match masked(&mut StdinLoginPrompt::new(), "Current write-protection PIN")? {
+            None => cancelled = true,
+            Some(pin) if !manager.verify_write_pin(&p.account_id, &pin)? => {
+                bail!("Incorrect write-protection PIN")
+            }
+            _ => {}
         }
     }
-    if clear {
-        manager.clear_write_pin(account)?;
-    } else {
-        set_pin(manager, account, false)?;
+    if !cancelled {
+        if clear {
+            manager.clear_write_pin(&p.account_id)?
+        } else {
+            cancelled = !set_pin(manager, &p.account_id, false)?
+        }
     }
+    let enabled = if cancelled { was_enabled } else { !clear };
     if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({"write_pin_enabled":!clear}))
+        ctx.emit_json(&serde_json::json!({"write_pin_enabled":enabled,"cancelled":cancelled}))
     } else {
-        println!("Write PIN enabled: {}", !clear);
+        if cancelled {
+            println!("PIN change cancelled.");
+        }
+        println!("{}: write PIN enabled: {enabled}", p.identity());
         Ok(())
     }
 }
@@ -190,6 +265,12 @@ pub(super) fn choose_storage(
         return Ok(manager.with_file_only());
     }
     if keyring || !interactive || !io::stdin().is_terminal() {
+        manager.probe_keyring().map_err(|_| {
+            anyhow::anyhow!(
+                "OS keyring unavailable. {}",
+                vibe_registry::spot::accounts::keyring_install_hint()
+            )
+        })?;
         return Ok(manager);
     }
     eprintln!(
@@ -202,7 +283,18 @@ pub(super) fn choose_storage(
         bail!("login cancelled");
     }
     match line.trim() {
-        "1" | "" => Ok(manager.with_file_fallback_consent(confirm_file_fallback)),
+        "1" | "" => {
+            if manager.probe_keyring().is_ok() {
+                Ok(manager.with_file_fallback_consent(confirm_file_fallback))
+            } else {
+                eprintln!("{}", vibe_registry::spot::accounts::keyring_install_hint());
+                if confirm_file_fallback() {
+                    Ok(manager.with_file_only())
+                } else {
+                    bail!("login cancelled")
+                }
+            }
+        }
         "2" => Ok(manager.with_file_only()),
         _ => bail!("login cancelled"),
     }

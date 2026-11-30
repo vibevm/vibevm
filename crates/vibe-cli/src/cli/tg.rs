@@ -131,6 +131,9 @@ pub enum TgSpotSubcommand {
     },
     /// Explicitly share the repository key (ZIP is packaging, not encryption).
     ExportAccess {
+        /// Consent to joining the destination chat, if necessary.
+        #[arg(long)]
+        yes: bool,
         name: String,
         path: Option<PathBuf>,
         #[arg(long)]
