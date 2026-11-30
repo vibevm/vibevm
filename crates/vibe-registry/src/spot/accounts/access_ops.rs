@@ -2,7 +2,6 @@
 //! interactive/non-interactive login onboarding helpers (`PROP-078#SPOT-ACCESS`,
 //! `PROP-080#TG-DEFAULT`).
 
-use std::fs;
 use std::path::Path;
 
 use vibe_core::manifest::{RegistrySection, RegistryType};
@@ -117,13 +116,36 @@ impl AccountManager {
         path: &Path,
         alias: &str,
     ) -> Result<ImportedAccess, SpotAccountError> {
-        let raw = fs::read_to_string(path).map_err(|e| SpotAccountError::Storage(e.to_string()))?;
-        let access: SpotAccessFile = serde_json::from_str(&raw).map_err(|_| {
-            SpotAccountError::InvalidAccessFile("invalid or unsupported Spot access file".into())
-        })?;
+        let access = crate::spot::access_source::read_local(path)?;
+        self.import_access_file_data(&access, alias)
+    }
+    /// Persist the very same access document that passed peer and head checks.
+    pub fn import_access_file_data(
+        &self,
+        access: &SpotAccessFile,
+        alias: &str,
+    ) -> Result<ImportedAccess, SpotAccountError> {
+        let mut access = access.clone();
+        for endpoint in std::iter::once(&mut access.registry).chain(access.data.iter_mut()) {
+            if let Some(raw) = endpoint.url.as_deref()
+                && raw.starts_with("spot-telegram-")
+            {
+                endpoint.url =
+                    Some(crate::spot::normalize_social_spot_url(raw).ok_or_else(|| {
+                        SpotAccountError::InvalidAccessFile("invalid Telegram endpoint".into())
+                    })?);
+            }
+            if let Some(url) = endpoint.url.as_deref()
+                && let Ok(crate::spot::peers::TelegramTarget::PrivateInviteHash(h)) =
+                    crate::spot::peers::parse_telegram_target(url)
+                && access.invite.is_none()
+            {
+                access.invite = Some(SpotSecret(format!("https://t.me/+{h}")));
+            }
+        }
         access
             .validate()
-            .map_err(|e| SpotAccountError::InvalidAccessFile(e.to_string()))?;
+            .map_err(|_| SpotAccountError::InvalidAccessFile("invalid access document".into()))?;
         let key_record = self.store_repo_key(
             &access.repo_id,
             access.key_b64.clone(),

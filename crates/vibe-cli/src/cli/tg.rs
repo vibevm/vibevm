@@ -133,8 +133,8 @@ pub enum TgSpotSubcommand {
     Import {
         /// Local registry alias to enroll in `registry.toml`.
         name: String,
-        /// Path to the `vibe-spot-access/1` JSON access file.
-        access_file: PathBuf,
+        /// Local JSON/ZIP access file or Telegram message link (including spot-telegram- tokens).
+        access_file: String,
         /// Optional local Telegram account alias to pin (omit to follow `default`).
         #[arg(long)]
         account: Option<String>,

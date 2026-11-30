@@ -10,7 +10,9 @@ mod buffer;
 mod pkg_crud;
 mod plain;
 pub use plain::{add_plain_spot_repo_by_link, create_plain_spot_repo};
+mod import;
 mod repo_ops;
+pub use import::{import_spot_repo, import_spot_repo_from_source};
 mod repo_view;
 
 pub use buffer::{
@@ -25,9 +27,8 @@ pub use pkg_crud::{
 pub use repo_ops::{
     DestructiveChatConfirmation, SpotRepoLocalPatch, SpotRepoSummary, SpotRoutePairStatus,
     add_existing_spot_by_link_and_key, create_and_enroll_spot_repo, delete_remote_spot_chat,
-    disable_spot_on_shared_chat, forget_spot_repo_local, import_spot_repo, list_spot_repos,
-    save_new_spot_entry, supported_route_pairs, update_remote_peer_metadata,
-    update_spot_local_entry,
+    disable_spot_on_shared_chat, forget_spot_repo_local, list_spot_repos, save_new_spot_entry,
+    supported_route_pairs, update_remote_peer_metadata, update_spot_local_entry,
 };
 pub use repo_view::{SpotRepoFormAction, SpotRepoManagerState, SpotRepoUiNotice};
 

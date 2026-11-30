@@ -361,6 +361,22 @@ pub trait TelegramTransport: Send + Sync {
         doc_id: &DocumentId,
     ) -> Result<Vec<u8>, TelegramError>;
 
+    /// Hard byte ceiling for sensitive, small metadata attachments.
+    fn download_document_limited(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        doc_id: &DocumentId,
+        limit: usize,
+    ) -> Result<Vec<u8>, TelegramError> {
+        let bytes = self.download_document(session, peer_id, doc_id)?;
+        if bytes.len() > limit {
+            return Err(TelegramError::Internal(
+                "document exceeds size limit".into(),
+            ));
+        }
+        Ok(bytes)
+    }
     fn delete_messages(
         &self,
         session: &SessionToken,

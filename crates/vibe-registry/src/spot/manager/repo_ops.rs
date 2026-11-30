@@ -149,6 +149,18 @@ fn summarize_entry(order_index: usize, reg: &RegistrySection) -> Option<SpotRepo
             Some(SpotTransportKind::Telegram)
         )
     );
+    let display_endpoint = |mut endpoint: SpotEndpointDecl| {
+        if endpoint.url.as_deref().is_some_and(|url| {
+            url.starts_with("spot-telegram-i-")
+                || matches!(
+                    parse_telegram_target(url),
+                    Ok(crate::spot::peers::TelegramTarget::PrivateInviteHash(_))
+                )
+        }) {
+            endpoint.url = Some("[REDACTED]".into());
+        }
+        endpoint
+    };
     Some(SpotRepoSummary {
         name: reg.name.clone(),
         enabled: reg.enabled,
@@ -157,8 +169,8 @@ fn summarize_entry(order_index: usize, reg: &RegistrySection) -> Option<SpotRepo
         key_ref: spot.key_ref.clone(),
         account: spot.account.clone(),
         depth: spot.depth,
-        registry: spot.registry.clone(),
-        data: spot.data.clone(),
+        registry: display_endpoint(spot.registry.clone()),
+        data: spot.data.clone().map(display_endpoint),
         inferred_registry_type: reg_kind,
         inferred_data_type: data_kind,
         route_supported,
@@ -307,6 +319,8 @@ pub fn add_existing_spot_by_link_and_key(
         transport,
     )?;
     let key = SpotKey::from_base64(&key_b64.0)?;
+    let normalized = crate::spot::normalize_social_spot_url(telegram_url);
+    let telegram_url = normalized.as_deref().unwrap_or(telegram_url);
     let target = parse_telegram_target(telegram_url)?;
     let peer = match connect_peer(
         &pinned,
@@ -366,91 +380,6 @@ pub fn add_existing_spot_by_link_and_key(
         },
     );
     save_new_spot_entry(registry_toml, entry)?;
-    list_spot_repos(registry_toml)?
-        .into_iter()
-        .find(|r| r.name == alias)
-        .ok_or_else(|| SpotManagerError::RepoNotFound {
-            name: alias.to_string(),
-        })
-}
-
-/// Import a `SpotAccessFile`, connect (joining with consent if needed), verify existing head,
-/// and enroll into `registry.toml`. NEVER creates a chat, key, or META.
-#[allow(clippy::too_many_arguments)]
-pub fn import_spot_repo(
-    accounts: &AccountManager,
-    registry_toml: &Path,
-    alias: &str,
-    access_file: &Path,
-    requested_account: Option<&str>,
-    interactive: bool,
-    login_prompt: &mut dyn LoginPrompt,
-    consent_prompt: &mut dyn JoinConsentPrompt,
-    offline: bool,
-    transport: &dyn TelegramTransport,
-) -> Result<SpotRepoSummary, SpotManagerError> {
-    if offline {
-        return Err(SpotManagerError::OfflineWriteForbidden);
-    }
-    let pinned = accounts.ensure_account_or_login(
-        requested_account,
-        interactive,
-        login_prompt,
-        transport,
-    )?;
-    // Validate access file strictly before writing key or registry entry!
-    let raw = std::fs::read_to_string(access_file)
-        .map_err(|e| SpotManagerError::RegistryConfig(e.to_string()))?;
-    let access: vibe_core::spot::SpotAccessFile = serde_json::from_str(&raw).map_err(|_| {
-        SpotManagerError::Account(crate::spot::accounts::SpotAccountError::InvalidAccessFile(
-            "invalid or unsupported Spot access file".into(),
-        ))
-    })?;
-    let connect_url = access
-        .invite
-        .as_ref()
-        .map(|s| s.0.as_str())
-        .or(access.registry.url.as_deref())
-        .ok_or_else(|| SpotManagerError::RegistryConfig("missing endpoint URL".into()))?;
-    let target = parse_telegram_target(connect_url)?;
-    let key = SpotKey::from_base64(&access.key_b64.0)?;
-    let peer = match connect_peer(
-        &pinned,
-        &target,
-        &PeerConnectOptions {
-            expected_peer_id: None,
-            interactive,
-            offline: false,
-        },
-        consent_prompt,
-        transport,
-    )? {
-        PeerConnectOutcome::Connected { peer, .. } => peer,
-        PeerConnectOutcome::PendingApproval => {
-            return Err(SpotManagerError::Peer(
-                crate::spot::peers::SpotPeerError::InvitePendingApproval,
-            ));
-        }
-    };
-    let _head = resolve_head(
-        &pinned,
-        &peer.id,
-        &access.repo_id,
-        &key,
-        Some(accounts.layout()),
-        None,
-        false,
-        transport,
-    )?;
-
-    let mut imported = accounts.import_access_file(access_file, alias)?;
-    if let Some(explicit) = requested_account
-        && explicit != "default"
-        && let Some(spot) = imported.registry_entry.spot.as_mut()
-    {
-        spot.account = Some(explicit.to_string());
-    }
-    save_new_spot_entry(registry_toml, imported.registry_entry)?;
     list_spot_repos(registry_toml)?
         .into_iter()
         .find(|r| r.name == alias)

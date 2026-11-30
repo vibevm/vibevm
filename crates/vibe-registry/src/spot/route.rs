@@ -286,6 +286,8 @@ fn peer(u: &Url) -> Option<CanonicalPeer> {
 }
 /// Infer only recognized direct locators; generic shorteners need an explicit type.
 pub fn infer_transport_kind(raw: &str) -> Option<Kind> {
+    let normalized = crate::spot::normalize_social_spot_url(raw);
+    let raw = normalized.as_deref().unwrap_or(raw);
     let u = Url::parse(raw).ok()?;
     if peer(&u).is_some() {
         Some(Kind::Telegram)
@@ -356,7 +358,9 @@ pub fn resolve_spot_route(
     };
     let mut hops = 0;
     let mut resolve = |raw: &str| {
-        let mut url = Url::parse(raw).map_err(|_| SpotRouteError::UnsafeDestination)?;
+        let normalized = super::normalize_social_spot_url(raw);
+        let mut url = Url::parse(normalized.as_deref().unwrap_or(raw))
+            .map_err(|_| SpotRouteError::UnsafeDestination)?;
         let mut seen = HashSet::new();
         loop {
             remaining()?;

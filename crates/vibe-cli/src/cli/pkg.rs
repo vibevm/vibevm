@@ -87,9 +87,9 @@ impl InstallArgs {
 pub struct InstallArgs {
     #[arg(skip)]
     pub(crate) message_pin: Option<Box<vibe_core::manifest::LockedPackage>>,
-    /// Read this Spot access file for an encrypted Telegram message package.
-    #[arg(long, value_name = "PATH")]
-    pub access_file: Option<PathBuf>,
+    /// Local JSON/ZIP access file or Telegram message link (including spot-telegram- tokens).
+    #[arg(long, value_name = "SOURCE")]
+    pub access_file: Option<String>,
     /// Select the local Telegram account for a message share link.
     #[arg(long, value_name = "ALIAS")]
     pub tg_account: Option<String>,

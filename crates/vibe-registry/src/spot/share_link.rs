@@ -18,6 +18,8 @@ pub struct TelegramMessageLink {
 /// assert!(parse_telegram_message_link("https://t.me/+invite").is_none());
 /// ```
 pub fn parse_telegram_message_link(raw: &str) -> Option<TelegramMessageLink> {
+    let normalized = crate::spot::normalize_social_spot_url(raw);
+    let raw = normalized.as_deref().unwrap_or(raw);
     // Do not let URL normalization erase explicit default ports, userinfo,
     // backslashes, or dot-segments before authority/path validation.
     if raw
@@ -228,6 +230,30 @@ pub fn fetch_package_from_message_link(
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<FetchedMessagePackage, SpotCatalogError> {
+    let source = access_file
+        .map(|p| {
+            p.to_str()
+                .ok_or(SpotWireError::InvalidPayload("invalid access source"))
+        })
+        .transpose()?;
+    fetch_package_with_access_source(
+        link,
+        settings_dir,
+        requested_account,
+        source,
+        offline,
+        transport,
+    )
+}
+/// Fetch with either a local access file or a linked access document.
+pub fn fetch_package_with_access_source(
+    link: &TelegramMessageLink,
+    settings_dir: &Path,
+    requested_account: Option<&str>,
+    access_file: Option<&str>,
+    offline: bool,
+    transport: &dyn TelegramTransport,
+) -> Result<FetchedMessagePackage, SpotCatalogError> {
     if offline {
         return Err(SpotCatalogError::OfflineCacheMiss);
     }
@@ -271,13 +297,9 @@ pub fn fetch_package_from_message_link(
             .into());
         }
         let explicit = if let Some(path) = access_file {
-            let input = std::fs::read(path)
-                .map_err(|_| SpotWireError::InvalidPayload("cannot read Spot access file"))?;
-            let access: vibe_core::spot::SpotAccessFile = serde_json::from_slice(&input)
-                .map_err(|_| SpotWireError::InvalidPayload("invalid Spot access file"))?;
-            access
-                .validate()
-                .map_err(|_| SpotWireError::InvalidPayload("invalid Spot access file"))?;
+            let access = super::access_source::load_access_file_from_source(
+                path, session, offline, transport,
+            )?;
             if access.repo_id != h.repo_id {
                 return Err(SpotWireError::InvalidPayload(
                     "access file belongs to a different Spot repository",

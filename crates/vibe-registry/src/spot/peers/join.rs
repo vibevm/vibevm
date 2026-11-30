@@ -67,6 +67,8 @@ pub enum PeerConnectOutcome {
 
 /// Parse a Telegram peer or invite URL without echoing private invite hashes in errors.
 pub fn parse_telegram_target(raw: &str) -> Result<TelegramTarget, SpotPeerError> {
+    let normalized = crate::spot::normalize_social_spot_url(raw);
+    let raw = normalized.as_deref().unwrap_or(raw);
     let trimmed = raw.trim();
     if let Some(rest) = trimmed
         .strip_prefix("https://t.me/+")

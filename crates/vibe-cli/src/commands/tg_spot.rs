@@ -17,8 +17,8 @@ use vibe_registry::spot::catalog::{
 use vibe_registry::spot::manager::{
     DestructiveChatConfirmation, SpotRepoLocalPatch, buffer_publish_package,
     buffer_remove_from_index, create_and_enroll_spot_repo, delete_remote_spot_chat,
-    disable_spot_on_shared_chat, forget_spot_repo_local, import_spot_repo, list_spot_repos,
-    project_package_buffer, update_spot_local_entry,
+    disable_spot_on_shared_chat, forget_spot_repo_local, import_spot_repo_from_source,
+    list_spot_repos, project_package_buffer, update_spot_local_entry,
 };
 use vibe_registry::spot::peers::{JoinConsentPrompt, SpotPeerError};
 use vibe_registry::spot::publish::{CreateRepoRequest, PublishPackageRequest};
@@ -265,7 +265,7 @@ fn run_import(
     settings: &Path,
     reg_path: &Path,
     name: &str,
-    access_file: &Path,
+    access_file: &str,
     account: Option<&str>,
     yes: bool,
     offline: bool,
@@ -274,7 +274,7 @@ fn run_import(
     let accounts = AccountManager::from_settings_dir(settings);
     let mut login_prompt = StdinLoginPrompt::new();
     let mut consent = CliJoinConsent { auto_yes: yes };
-    let summary = import_spot_repo(
+    let summary = import_spot_repo_from_source(
         &accounts,
         reg_path,
         name,

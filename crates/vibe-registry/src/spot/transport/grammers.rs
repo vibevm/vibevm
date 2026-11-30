@@ -493,6 +493,15 @@ impl TelegramTransport for GrammersTransport {
         peer_id: &PeerId,
         doc_id: &DocumentId,
     ) -> Result<Vec<u8>, TelegramError> {
+        self.download_document_limited(session, peer_id, doc_id, usize::MAX)
+    }
+    fn download_document_limited(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        doc_id: &DocumentId,
+        limit: usize,
+    ) -> Result<Vec<u8>, TelegramError> {
         let peer_ref = DecodedLivePeer::parse(peer_id)?.to_peer_ref()?;
         let msg_id = doc_id
             .0
@@ -517,6 +526,11 @@ impl TelegramTransport for GrammersTransport {
                 .await
                 .map_err(|e| map_invocation_error("download_document", e))?
             {
+                if chunk.len() > limit.saturating_sub(out.len()) {
+                    return Err(TelegramError::Internal(
+                        "document exceeds size limit".into(),
+                    ));
+                }
                 out.extend_from_slice(&chunk);
             }
             Ok(out)

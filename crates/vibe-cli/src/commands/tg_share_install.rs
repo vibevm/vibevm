@@ -4,10 +4,17 @@ use crate::{cli::InstallArgs, output};
 use anyhow::{Result, bail};
 use std::path::PathBuf;
 use vibe_registry::spot::share_link::{
-    TelegramMessageLink, fetch_package_from_message_link, parse_telegram_message_link,
+    TelegramMessageLink, fetch_package_with_access_source, parse_telegram_message_link,
 };
 
 pub(super) fn select(args: &InstallArgs) -> Result<Option<TelegramMessageLink>> {
+    if args
+        .packages
+        .iter()
+        .any(|s| s.starts_with("spot-telegram-i-"))
+    {
+        bail!("a private chat invite is not a package message link");
+    }
     let link = args
         .packages
         .iter()
@@ -44,7 +51,7 @@ pub(super) fn run(
 ) -> Result<()> {
     let settings = super::secrets::admitted_settings()?;
     let transport = open_spot_transport(&settings, offline || args.offline)?;
-    let fetched = fetch_package_from_message_link(
+    let fetched = fetch_package_with_access_source(
         link,
         &settings,
         args.tg_account.as_deref(),
