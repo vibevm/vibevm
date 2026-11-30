@@ -1,5 +1,5 @@
 //! Default black-square PNG cover generator and external custom PNG validator
-//! (`PROP-079#WIRE-PNG`).
+//! (`PROP-087#WIRE-PNG`).
 
 use std::io::Cursor;
 

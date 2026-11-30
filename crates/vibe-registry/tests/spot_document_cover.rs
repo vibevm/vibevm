@@ -1,5 +1,5 @@
 //! Default black-square PNG cover rendering and external custom PNG cover tests
-//! (`PROP-079#WIRE-PNG`).
+//! (`PROP-087#WIRE-PNG`).
 
 use std::fs;
 use std::io::Cursor;

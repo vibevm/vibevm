@@ -1,6 +1,6 @@
 //! Package publication and META entry mutations using secret-free receipts
-//! and fresh-full-META rebasing (`PROP-078#SPOT-RIGHTS`, `#SPOT-PUBLISH`,
-//! `#SPOT-RECOVERY`, `PROP-080#UI-PACKAGE`).
+//! and fresh-full-META rebasing (`PROP-086#SPOT-RIGHTS`, `#SPOT-PUBLISH`,
+//! `#SPOT-RECOVERY`, `PROP-088#UI-PACKAGE`).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -34,7 +34,7 @@ pub struct PublishPackageRequest {
     pub max_chunk_plaintext: usize,
     pub op_id: Option<String>,
     /// When true, allows updating cover/description for an identical `content_sha256`
-    /// while preserving the exact package identity (`PROP-079#WIRE-PNG`, `PROP-080#UI-PACKAGE`).
+    /// while preserving the exact package identity (`PROP-087#WIRE-PNG`, `PROP-088#UI-PACKAGE`).
     pub presentation_only_update: bool,
 }
 

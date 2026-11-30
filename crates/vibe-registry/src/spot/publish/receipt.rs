@@ -1,5 +1,5 @@
 //! Secret-free local operation receipts and Telegram write reconciliation after
-//! `TimeoutAfterWrite` (`PROP-078#SPOT-RECOVERY`).
+//! `TimeoutAfterWrite` (`PROP-086#SPOT-RECOVERY`).
 
 use std::collections::BTreeMap;
 

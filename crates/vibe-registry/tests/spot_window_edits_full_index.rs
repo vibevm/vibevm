@@ -1,5 +1,5 @@
-//! Integration tests for `SPOT14-PACKAGE-MANAGER` / S19 (`PROP-080#UI-PACKAGE`,
-//! `PROP-078#SPOT-RECOVERY`).
+//! Integration tests for `SPOT14-PACKAGE-MANAGER` / S19 (`PROP-088#UI-PACKAGE`,
+//! `PROP-086#SPOT-RECOVERY`).
 
 use std::sync::Arc;
 

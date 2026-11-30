@@ -1,8 +1,8 @@
 //! Spot remote repository creation, package publication, receipt-based timeout
 //! reconciliation, and two-writer divergence rebasing
-//! (`PROP-078#SPOT-RIGHTS`, `#SPOT-PUBLISH`, `#SPOT-RECOVERY`, `PROP-080#UI-CREATE`).
+//! (`PROP-086#SPOT-RIGHTS`, `#SPOT-PUBLISH`, `#SPOT-RECOVERY`, `PROP-088#UI-CREATE`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH");
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
 
 mod create;
 mod mutate;
@@ -24,20 +24,20 @@ use crate::spot::wire::SpotWireError;
 
 /// Secret-free errors for Spot repository creation and publication.
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH"
+    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH"
 )]
 #[derive(Debug, thiserror::Error)]
 pub enum SpotPublishError {
     #[error(
-        "remote Spot write operations are forbidden in offline mode (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH)"
+        "remote Spot write operations are forbidden in offline mode (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH)"
     )]
     OfflineWriteForbidden,
     #[error(
-        "direct 1:1 Telegram dialogs cannot host a Spot repository (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-HEAD)"
+        "direct 1:1 Telegram dialogs cannot host a Spot repository (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-HEAD)"
     )]
     DirectDialogUnsupported,
     #[error(
-        "coordinate `{group}/{name}@{version}` already exists with different content hash (publish a new version instead; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH)"
+        "coordinate `{group}/{name}@{version}` already exists with different content hash (publish a new version instead; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH)"
     )]
     CoordinateContentConflict {
         group: String,
@@ -45,7 +45,7 @@ pub enum SpotPublishError {
         version: String,
     },
     #[error(
-        "concurrent publication conflict on `{group}/{name}@{version}` with different content hash (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH)"
+        "concurrent publication conflict on `{group}/{name}@{version}` with different content hash (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH)"
     )]
     HeadDivergedConflict {
         group: String,
@@ -53,7 +53,7 @@ pub enum SpotPublishError {
         version: String,
     },
     #[error(
-        "package `{group}/{name}@{version}` not found in current META snapshot (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH)"
+        "package `{group}/{name}@{version}` not found in current META snapshot (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH)"
     )]
     EntryNotFound {
         group: String,
@@ -61,7 +61,7 @@ pub enum SpotPublishError {
         version: String,
     },
     #[error(
-        "Spot publication `{pub_id}` was sent to Telegram but NOT indexed (failed at `{failed_step}`: {reason}; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RECOVERY)"
+        "Spot publication `{pub_id}` was sent to Telegram but NOT indexed (failed at `{failed_step}`: {reason}; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RECOVERY)"
     )]
     SentNotIndexed {
         pub_id: String,
@@ -71,7 +71,7 @@ pub enum SpotPublishError {
         reason: String,
     },
     #[error(
-        "Telegram peer `{}` was already created before failure at `{failed_step}` ({reason}); resume with the same operation id instead of creating another chat (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-CREATE)",
+        "Telegram peer `{}` was already created before failure at `{failed_step}` ({reason}); resume with the same operation id instead of creating another chat (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-CREATE)",
         peer_id.0
     )]
     CreateFailedAfterPeer {
@@ -82,7 +82,7 @@ pub enum SpotPublishError {
         reason: String,
     },
     #[error(
-        "Spot publish I/O error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-PUBLISH)"
+        "Spot publish I/O error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH)"
     )]
     Io(String),
     #[error(transparent)]

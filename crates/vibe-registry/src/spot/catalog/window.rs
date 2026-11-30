@@ -1,6 +1,6 @@
 //! Configurable per-entry Telegram history window scanner with pinned high-water
 //! mark, backwards paging, deduplication, and resumable account+peer cursors
-//! (`PROP-078#SPOT-WINDOW`).
+//! (`PROP-086#SPOT-WINDOW`).
 //!
 //! Never downloads package PNG payloads merely to enumerate chat history.
 

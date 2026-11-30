@@ -1,6 +1,6 @@
 //! Live `grammers`/MTProto API configuration, serializable `Session` storage,
-//! peer-ID encoding, and secret-free RPC error mapping (`PROP-078#SPOT-TRANSPORT`,
-//! `PROP-080#TG-ACCOUNT`).
+//! peer-ID encoding, and secret-free RPC error mapping (`PROP-086#SPOT-TRANSPORT`,
+//! `PROP-088#TG-ACCOUNT`).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -75,7 +75,7 @@ impl GrammersApiConfig {
     /// 3. built-in defaults (`DEFAULT_TG_API_ID` / `DEFAULT_TG_API_HASH`).
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-        reason = "ambient-env: `VIBE_TG_API_ID` and `VIBE_TG_API_HASH` are the explicit operator-supplied live Telegram API credentials permitted alongside `$VIBE_SETTINGS/tg/private/app.toml` (PROP-080#TG-ACCOUNT)"
+        reason = "ambient-env: `VIBE_TG_API_ID` and `VIBE_TG_API_HASH` are the explicit operator-supplied live Telegram API credentials permitted alongside `$VIBE_SETTINGS/tg/private/app.toml` (PROP-088#TG-ACCOUNT)"
     )]
     pub fn load(settings_dir: &Path) -> Result<Self, TelegramError> {
         if let (Ok(id_raw), Ok(hash)) = (

@@ -1,7 +1,7 @@
 //! Frozen v1 Spot wire container, covers, payloads, and staged archive checks
-//! (`PROP-079#WIRE-FREEZE`, `#WIRE-PNG`, `#WIRE-PROTECTION`, `#WIRE-PACKAGE`).
+//! (`PROP-087#WIRE-FREEZE`, `#WIRE-PNG`, `#WIRE-PROTECTION`, `#WIRE-PACKAGE`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-FREEZE");
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-FREEZE");
 
 mod archive;
 mod cover;
@@ -100,7 +100,7 @@ impl fmt::Display for SpotKey {
     }
 }
 
-/// Authenticated document discriminant (`PROP-079#WIRE-KIND`).
+/// Authenticated document discriminant (`PROP-087#WIRE-KIND`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum SpotDocumentKind {
@@ -130,84 +130,84 @@ impl SpotDocumentKind {
 
 /// Redacted, secret-free errors across Spot PNG wire operations.
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PNG"
+    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG"
 )]
 #[derive(Debug, thiserror::Error)]
 pub enum SpotWireError {
     #[error(
-        "invalid Spot decryption key (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PROTECTION)"
+        "invalid Spot decryption key (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PROTECTION)"
     )]
     InvalidKey,
     #[error(
-        "invalid PNG container: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PNG)"
+        "invalid PNG container: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG)"
     )]
     InvalidPng(&'static str),
     #[error(
-        "PNG cover exceeds dimension or byte limits (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PNG)"
+        "PNG cover exceeds dimension or byte limits (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG)"
     )]
     CoverLimitExceeded,
     #[error(
-        "missing Spot payload chunk in PNG (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PNG)"
+        "missing Spot payload chunk in PNG (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG)"
     )]
     MissingPayloadChunk,
     #[error(
-        "duplicate Spot payload chunk in PNG (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PNG)"
+        "duplicate Spot payload chunk in PNG (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG)"
     )]
     DuplicatePayloadChunk,
     #[error(
-        "invalid PNG chunk CRC-32 (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PNG)"
+        "invalid PNG chunk CRC-32 (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG)"
     )]
     InvalidChunkCrc,
     #[error(
-        "invalid Spot envelope: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PROTECTION)"
+        "invalid Spot envelope: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PROTECTION)"
     )]
     InvalidEnvelope(&'static str),
     #[error(
-        "unsupported Spot wire version {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PROTECTION)"
+        "unsupported Spot wire version {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PROTECTION)"
     )]
     UnsupportedVersion(u8),
     #[error(
-        "unsupported Spot crypto suite {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PROTECTION)"
+        "unsupported Spot crypto suite {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PROTECTION)"
     )]
     UnsupportedSuite(u8),
     #[error(
-        "unsupported Spot document kind {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-KIND)"
+        "unsupported Spot document kind {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-KIND)"
     )]
     UnsupportedKind(u8),
     #[error(
-        "unsupported required Spot wire flags 0x{0:02x} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PROTECTION)"
+        "unsupported required Spot wire flags 0x{0:02x} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PROTECTION)"
     )]
     UnsupportedFlags(u8),
     #[error(
-        "Spot authentication failed (wrong key or tampered bytes; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PROTECTION)"
+        "Spot authentication failed (wrong key or tampered bytes; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PROTECTION)"
     )]
     AuthenticationFailed,
     #[error(
-        "Spot multipart inconsistency: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PACKAGE)"
+        "Spot multipart inconsistency: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PACKAGE)"
     )]
     Multipart(&'static str),
     #[error(
-        "Spot wire budget exceeded: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PNG)"
+        "Spot wire budget exceeded: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG)"
     )]
     LimitExceeded(&'static str),
     #[error(
-        "invalid Spot payload: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-INDEX)"
+        "invalid Spot payload: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-INDEX)"
     )]
     InvalidPayload(&'static str),
     #[error(
-        "unsafe or invalid Spot package archive: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PACKAGE)"
+        "unsafe or invalid Spot package archive: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PACKAGE)"
     )]
     UnsafeArchive(String),
     #[error(
-        "Spot digest mismatch: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PACKAGE)"
+        "Spot digest mismatch: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PACKAGE)"
     )]
     DigestMismatch(&'static str),
     #[error(
-        "Spot coordinate mismatch in package manifest (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PACKAGE)"
+        "Spot coordinate mismatch in package manifest (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PACKAGE)"
     )]
     CoordinateMismatch,
     #[error(
-        "Spot I/O error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#WIRE-PNG)"
+        "Spot I/O error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG)"
     )]
     Io(#[from] std::io::Error),
 }

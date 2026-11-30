@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-REDIRECT` / S13 (`PROP-079#WIRE-REDIRECT`, `#WIRE-WALK`).
+//! Integration tests for `SPOT14-REDIRECT` / S13 (`PROP-087#WIRE-REDIRECT`, `#WIRE-WALK`).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;

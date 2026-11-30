@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-PUBLISH` / S16 (`PROP-078#SPOT-RIGHTS`,
+//! Integration tests for `SPOT14-PUBLISH` / S16 (`PROP-086#SPOT-RIGHTS`,
 //! `#SPOT-PUBLISH`, `#SPOT-RECOVERY`).
 
 use std::sync::atomic::{AtomicBool, Ordering};

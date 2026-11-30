@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vibevm.org/schemas/spot_meta.schema.json",
   "title": "Spot META Snapshot v1",
-  "description": "Authenticated full catalog snapshot for a Spot repository (PROP-079#WIRE-INDEX, #WIRE-FREEZE).",
+  "description": "Authenticated full catalog snapshot for a Spot repository (PROP-087#WIRE-INDEX, #WIRE-FREEZE).",
   "type": "object",
   "required": ["schema", "protocol", "repo_id", "generation", "entries"],
   "additionalProperties": true,

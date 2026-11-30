@@ -277,7 +277,7 @@ zip = { version = "4", default-features = false, features = ["deflate-flate2-zli
 tar = "0.4"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 getrandom = "0.3"
-# Spot PNG carrier framing and authenticated encryption (PROP-079 #WIRE-FREEZE).
+# Spot PNG carrier framing and authenticated encryption (PROP-087 #WIRE-FREEZE).
 # All permissive licenses and already locked in Cargo.lock: ring (ISC/Apache-2.0/OpenSSL),
 # png (MIT/Apache-2.0), crc32fast (MIT/Apache-2.0).
 ring = "0.17"
@@ -328,7 +328,7 @@ chromiumoxide = "0.9"
 futures = "0.3"
 
 # Live Telegram MTProto user-client adapter for Spot repositories
-# (PROP-078#SPOT-TRANSPORT, PROP-080#TG-ACCOUNT). All MIT OR Apache-2.0,
+# (PROP-086#SPOT-TRANSPORT, PROP-088#TG-ACCOUNT). All MIT OR Apache-2.0,
 # pure Rust with `sqlite-storage` disabled so sessions stay in Vibe's
 # owner-only `$VIBE_SETTINGS/tg/private/sessions/` files.
 grammers-client = { version = "0.12.0", default-features = false }

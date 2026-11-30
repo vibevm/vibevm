@@ -1,5 +1,5 @@
 //! Full hermetic end-to-end Stage 1 acceptance gate on `MockTelegramServer`
-//! (`SPOT14-ACCEPT-MOCK` / S23, `PROP-080#TG-MOCK-FIRST`).
+//! (`SPOT14-ACCEPT-MOCK` / S23, `PROP-088#TG-MOCK-FIRST`).
 
 use std::sync::Arc;
 

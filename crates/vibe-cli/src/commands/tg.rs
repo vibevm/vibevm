@@ -1,6 +1,6 @@
-//! `vibe tg` account manager command (`PROP-080#TG-ACCOUNT`, `#TG-DEFAULT`, `#TG-CACHE`).
+//! `vibe tg` account manager command (`PROP-088#TG-ACCOUNT`, `#TG-DEFAULT`, `#TG-CACHE`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT");
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT");
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
@@ -25,7 +25,7 @@ pub const SPOT_MOCK_STATE_ENV: &str = "VIBE_SPOT_MOCK_STATE";
 
 #[specmark::spec(
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "ambient-env: `VIBE_SPOT_MOCK_STATE` selects the Stage 1 cross-process mock Telegram state file at the `vibe tg` CLI command composition boundary (PROP-080#TG-MOCK-FIRST)"
+    reason = "ambient-env: `VIBE_SPOT_MOCK_STATE` selects the Stage 1 cross-process mock Telegram state file at the `vibe tg` CLI command composition boundary (PROP-088#TG-MOCK-FIRST)"
 )]
 pub(super) fn mock_state_path() -> Option<std::path::PathBuf> {
     std::env::var_os(SPOT_MOCK_STATE_ENV)

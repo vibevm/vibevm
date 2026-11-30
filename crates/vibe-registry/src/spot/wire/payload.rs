@@ -1,5 +1,5 @@
 //! Authenticated JSON payloads for `meta` and `redirect` Spot documents
-//! (`PROP-079#WIRE-INDEX`, `#WIRE-REDIRECT`, `#WIRE-FREEZE`).
+//! (`PROP-087#WIRE-INDEX`, `#WIRE-REDIRECT`, `#WIRE-FREEZE`).
 
 use std::collections::BTreeSet;
 

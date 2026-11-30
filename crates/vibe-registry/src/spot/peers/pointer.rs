@@ -1,5 +1,5 @@
 //! Portable chat-description head pointer formatting, parsing, splicing, and
-//! stripping (`PROP-078#SPOT-HEAD`).
+//! stripping (`PROP-086#SPOT-HEAD`).
 
 use serde::{Deserialize, Serialize};
 

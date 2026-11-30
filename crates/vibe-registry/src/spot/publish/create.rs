@@ -1,4 +1,4 @@
-//! Resumable remote Spot repository creation (`PROP-080#UI-CREATE`, `PROP-078#SPOT-RIGHTS`).
+//! Resumable remote Spot repository creation (`PROP-088#UI-CREATE`, `PROP-086#SPOT-RIGHTS`).
 //!
 //! Creates the Telegram channel/group, generates repo ID and 32-byte key, publishes &
 //! verifies the initial empty META snapshot, writes the head pointer to `about` (preserving

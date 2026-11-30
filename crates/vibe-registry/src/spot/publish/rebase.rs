@@ -1,5 +1,5 @@
 //! Fresh-full-META rebase loop and bounded FLOOD_WAIT/TimeoutAfterWrite retry helpers
-//! (`PROP-078#SPOT-PUBLISH`, `#SPOT-RECOVERY`).
+//! (`PROP-086#SPOT-PUBLISH`, `#SPOT-RECOVERY`).
 
 use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
 use crate::spot::peers::{SpotHeadPointer, VerifiedHead, resolve_head, splice_head_pointer};

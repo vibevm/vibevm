@@ -1,5 +1,5 @@
 //! Deterministic package archive packing, canonical content hashing, and
-//! fail-closed staged extraction (`PROP-079#WIRE-PACKAGE`).
+//! fail-closed staged extraction (`PROP-087#WIRE-PACKAGE`).
 
 use std::collections::BTreeMap;
 use std::fs;

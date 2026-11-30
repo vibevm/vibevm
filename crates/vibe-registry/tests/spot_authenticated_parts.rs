@@ -1,5 +1,5 @@
 //! Authenticated multipart Spot PNG container, archive safety, and independent
-//! foreign reader tests (`PROP-079#WIRE-FREEZE`, `#WIRE-PROTECTION`, `#WIRE-PACKAGE`).
+//! foreign reader tests (`PROP-087#WIRE-FREEZE`, `#WIRE-PROTECTION`, `#WIRE-PACKAGE`).
 
 use std::fs;
 use std::path::Path;

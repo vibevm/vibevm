@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-TUI` / S17 (`PROP-080#UI-REPO`, `#UI-CREATE`, `#TG-DEFAULT`).
+//! Integration tests for `SPOT14-TUI` / S17 (`PROP-088#UI-REPO`, `#UI-CREATE`, `#TG-DEFAULT`).
 
 use tempfile::TempDir;
 use vibe_core::GlobalRegistryConfig;

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vibevm.org/schemas/spot_redirect.schema.json",
   "title": "Spot Redirect Payload v1",
-  "description": "Authenticated typed redirect object inside a Spot repository (PROP-079#WIRE-REDIRECT, #WIRE-FREEZE).",
+  "description": "Authenticated typed redirect object inside a Spot repository (PROP-087#WIRE-REDIRECT, #WIRE-FREEZE).",
   "type": "object",
   "required": [
     "schema",

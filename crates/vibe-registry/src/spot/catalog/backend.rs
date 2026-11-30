@@ -1,5 +1,5 @@
-//! Shared Spot catalog/resolve/install/lock-replay backend (`PROP-078#SPOT-RESOLVE`,
-//! `PROP-079#WIRE-PACKAGE`).
+//! Shared Spot catalog/resolve/install/lock-replay backend (`PROP-086#SPOT-RESOLVE`,
+//! `PROP-087#WIRE-PACKAGE`).
 //!
 //! Resolves packages against the complete verified META snapshot (including older
 //! versions outside the configured `depth` history window), verifies staging & canonical

@@ -1,4 +1,4 @@
-//! Headless-drivable TUI state model for the Spot Repository Manager (`PROP-080#UI-REPO`).
+//! Headless-drivable TUI state model for the Spot Repository Manager (`PROP-088#UI-REPO`).
 //!
 //! Calls the exact same `repo_ops` library operations as CLI, keeps all 4 route pairs
 //! visible (with the 3 unsupported pairs explicitly non-submittable), and surfaces

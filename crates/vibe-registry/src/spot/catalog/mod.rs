@@ -1,8 +1,8 @@
 //! Spot history-window scanning (`depth` + resumable cursor) and verified
-//! catalog/install/lock-replay backend (`PROP-078#SPOT-WINDOW`, `#SPOT-RESOLVE`,
-//! `PROP-079#WIRE-PACKAGE`).
+//! catalog/install/lock-replay backend (`PROP-086#SPOT-WINDOW`, `#SPOT-RESOLVE`,
+//! `PROP-087#WIRE-PACKAGE`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-WINDOW");
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-WINDOW");
 
 mod backend;
 mod window;
@@ -25,12 +25,12 @@ use crate::spot::wire::SpotWireError;
 
 /// Secret-free errors for Spot history scanning and catalog resolution.
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-WINDOW"
+    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-WINDOW"
 )]
 #[derive(Debug, thiserror::Error)]
 pub enum SpotCatalogError {
     #[error(
-        "package `{group}/{name}@{version}` not found in Spot repository `{repo_id}` (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RESOLVE)"
+        "package `{group}/{name}@{version}` not found in Spot repository `{repo_id}` (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RESOLVE)"
     )]
     PackageNotFound {
         repo_id: String,
@@ -39,7 +39,7 @@ pub enum SpotCatalogError {
         version: String,
     },
     #[error(
-        "lock replay mismatch for `{group}/{name}@{version}`: expected `{expected}`, got `{actual}` (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RESOLVE)"
+        "lock replay mismatch for `{group}/{name}@{version}`: expected `{expected}`, got `{actual}` (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RESOLVE)"
     )]
     LockMismatch {
         group: String,
@@ -49,15 +49,15 @@ pub enum SpotCatalogError {
         actual: String,
     },
     #[error(
-        "Spot registry entry `{name}` is missing required `[spot]` configuration or key_ref (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ENTRY)"
+        "Spot registry entry `{name}` is missing required `[spot]` configuration or key_ref (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ENTRY)"
     )]
     InvalidRegistryConfig { name: String },
     #[error(
-        "Spot artifact not present in verified offline cache (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RESOLVE)"
+        "Spot artifact not present in verified offline cache (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RESOLVE)"
     )]
     OfflineCacheMiss,
     #[error(
-        "Spot catalog I/O error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-WINDOW)"
+        "Spot catalog I/O error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-WINDOW)"
     )]
     Io(String),
     #[error(transparent)]

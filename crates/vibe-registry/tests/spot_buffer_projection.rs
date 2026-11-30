@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-PACKAGE-MANAGER` / S18 (`PROP-080#UI-BUFFER`).
+//! Integration tests for `SPOT14-PACKAGE-MANAGER` / S18 (`PROP-088#UI-BUFFER`).
 
 use tempfile::TempDir;
 use vibe_core::spot::SpotTransportKind;

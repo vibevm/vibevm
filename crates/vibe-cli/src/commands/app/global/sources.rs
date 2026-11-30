@@ -156,7 +156,7 @@ pub(crate) fn resolve_installed_update(
     };
     let Some(multi) = multi else {
         anyhow::bail!(
-            "Spot repository {} ({locator}) required to update {key} is not configured or is disabled; re-import it or re-enable it in registry.toml; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RESOLVE",
+            "Spot repository {} ({locator}) required to update {key} is not configured or is disabled; re-import it or re-enable it in registry.toml; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RESOLVE",
             alias.unwrap_or("<unnamed>")
         );
     };

@@ -1,5 +1,5 @@
 //! On-disk private account/session/key storage and isolated disposable history cache
-//! under `<settings_dir>/tg/` (`PROP-080#TG-CACHE`, `PROP-078#SPOT-ACCESS`).
+//! under `<settings_dir>/tg/` (`PROP-088#TG-CACHE`, `PROP-086#SPOT-ACCESS`).
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;

@@ -1,4 +1,4 @@
-//! Shared Spot repository CRUD library operations (`PROP-080#UI-REPO`, `#UI-CREATE`).
+//! Shared Spot repository CRUD library operations (`PROP-088#UI-REPO`, `#UI-CREATE`).
 
 use std::path::Path;
 

@@ -1,4 +1,4 @@
-//! Command-line surface for `vibe tg` (`PROP-080#TG-ACCOUNT`, `#TG-DEFAULT`, `#TG-CACHE`).
+//! Command-line surface for `vibe tg` (`PROP-088#TG-ACCOUNT`, `#TG-DEFAULT`, `#TG-CACHE`).
 //!
 //! Secrets (phone number, OTP login code, 2FA password) are NEVER accepted as
 //! CLI arguments; they are collected interactively through local stdin/TTY only.

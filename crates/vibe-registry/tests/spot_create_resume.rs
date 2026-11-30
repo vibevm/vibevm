@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-PUBLISH` / S15 (`PROP-080#UI-CREATE`, `PROP-078#SPOT-RIGHTS`).
+//! Integration tests for `SPOT14-PUBLISH` / S15 (`PROP-088#UI-CREATE`, `PROP-086#SPOT-RIGHTS`).
 
 use tempfile::TempDir;
 use vibe_registry::spot::accounts::{AccountManager, LoginPrompt, SpotAccountError};

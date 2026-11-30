@@ -1,6 +1,6 @@
 //! Two-reader authenticated META head resolution and portable publication part
 //! fetching across channels, supergroups, and basic groups
-//! (`PROP-078#SPOT-HEAD`, `PROP-079#WIRE-INDEX`).
+//! (`PROP-086#SPOT-HEAD`, `PROP-087#WIRE-INDEX`).
 
 use std::collections::BTreeMap;
 

@@ -1,4 +1,4 @@
-//! Thread-safe in-memory stateful mock Telegram server (`PROP-078#SPOT-TRANSPORT`).
+//! Thread-safe in-memory stateful mock Telegram server (`PROP-086#SPOT-TRANSPORT`).
 
 use std::sync::{Arc, Mutex, MutexGuard};
 

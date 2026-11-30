@@ -1,5 +1,5 @@
 //! Stateful mock Telegram server and TelegramTransport contract tests
-//! (`PROP-078#SPOT-TRANSPORT`, `PROP-080#TG-MOCK-FIRST`).
+//! (`PROP-086#SPOT-TRANSPORT`, `PROP-088#TG-MOCK-FIRST`).
 
 use vibe_registry::spot::transport::{
     DEFAULT_ABOUT_LIMIT, FaultKind, FaultRule, FileMockTelegramTransport, InviteOutcome,

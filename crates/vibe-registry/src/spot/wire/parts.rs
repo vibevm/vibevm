@@ -1,5 +1,5 @@
 //! Multipart Spot document splitting and authenticated reassembly
-//! (`PROP-079#WIRE-PROTECTION`).
+//! (`PROP-087#WIRE-PROTECTION`).
 
 use std::collections::BTreeMap;
 

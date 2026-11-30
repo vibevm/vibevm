@@ -61,7 +61,7 @@ fn describe(s: &WriteOpSummary) -> String {
 }
 #[specmark::spec(
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "ambient-env: select a local presentation surface for Telegram write approval (PROP-080#TG-ACCOUNT)"
+    reason = "ambient-env: select a local presentation surface for Telegram write approval (PROP-088#TG-ACCOUNT)"
 )]
 fn desktop() -> bool {
     let set = |k| std::env::var_os(k).is_some_and(|v| !v.is_empty());
@@ -157,7 +157,7 @@ fn prompt(s: &WriteOpSummary, pin: bool) -> io::Result<Option<Option<String>>> {
 #[cfg(unix)]
 #[specmark::spec(
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "unsafe-gate: tcgetpgrp only queries the open stdin descriptor; match the current foreground process group before accepting PIN keystrokes (PROP-080#TG-ACCOUNT)"
+    reason = "unsafe-gate: tcgetpgrp only queries the open stdin descriptor; match the current foreground process group before accepting PIN keystrokes (PROP-088#TG-ACCOUNT)"
 )]
 #[allow(unsafe_code)]
 fn foreground_input() -> bool {

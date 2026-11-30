@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-CATALOG` / S11 (`PROP-078#SPOT-WINDOW`).
+//! Integration tests for `SPOT14-CATALOG` / S11 (`PROP-086#SPOT-WINDOW`).
 
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicBool;

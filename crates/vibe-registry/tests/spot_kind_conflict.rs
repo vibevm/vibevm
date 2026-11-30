@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-REDIRECT` / S12 (`PROP-079#WIRE-KIND`, `#WIRE-INDEX`).
+//! Integration tests for `SPOT14-REDIRECT` / S12 (`PROP-087#WIRE-KIND`, `#WIRE-INDEX`).
 
 use vibe_core::spot::SpotTransportKind;
 use vibe_registry::spot::resolve::{

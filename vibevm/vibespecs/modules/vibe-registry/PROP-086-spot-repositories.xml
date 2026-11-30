@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <spec xmlns="https://vibevm.org/spec/1">
-  <title id="root">PROP-078 — Spot repositories: sources, catalog and publication</title>
+  <title id="root">PROP-086 — Spot repositories: sources, catalog and publication</title>
   <status stage="spec" state="plan"/>
-  <p>Release target 1.0.14, 2026-11-28. Module contract, not implemented. Wire contract: spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#root. User operations: spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#root. Delivery route: campaigns/spot-repos-1.0.14/PLAN.md.</p>
+  <p>Release target 1.0.14, 2026-11-28. Module contract, not implemented. Wire contract: spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#root. User operations: spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#root. Delivery route: campaigns/spot-repos-1.0.14/PLAN.md.</p>
   <configuration title="Source selection">
     <p><SPOT-ENTRY fact="true" status="spec/plan">Add type = "spot" to the ordered [[registry]] model in spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#REGISTRY-TYPE-FIELD. It is neither a mirror nor an installable package kind. Keep the existing name, enabled, order and layer precedence. In a spot entry registry.url is required; data.url defaults to registry.url. Each endpoint independently admits an optional type. Use the nested fields below rather than overloading Git ref, auth, index_url or the legacy top-level url. Reject contradictory source shapes. An imported entry is written as spot. Existing flat declarations and their inference are unchanged.</SPOT-ENTRY></p>
     <fence lang="toml">[[registry]]

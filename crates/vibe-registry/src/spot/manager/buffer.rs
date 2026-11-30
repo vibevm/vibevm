@@ -1,5 +1,5 @@
 //! Package buffer projection strictly over publications evidenced inside the
-//! loaded Telegram history window (`PROP-080#UI-BUFFER`).
+//! loaded Telegram history window (`PROP-088#UI-BUFFER`).
 //!
 //! Guarantees:
 //! - Only publications evidenced inside `window.messages` appear as rows;
@@ -36,7 +36,7 @@ pub enum BufferRowStatus {
     Unindexed { reason: String },
 }
 
-/// Non-following inspection preview of a redirect publication (`PROP-080#UI-BUFFER`).
+/// Non-following inspection preview of a redirect publication (`PROP-088#UI-BUFFER`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BufferRedirectPreview {
     pub target_type: SpotTransportKind,

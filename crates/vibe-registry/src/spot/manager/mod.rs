@@ -1,10 +1,10 @@
 //! Shared Spot repository manager and package-buffer CRUD library operations
-//! (`PROP-080#UI-REPO`, `#UI-BUFFER`, `#UI-PACKAGE`).
+//! (`PROP-088#UI-REPO`, `#UI-BUFFER`, `#UI-PACKAGE`).
 //!
 //! Both CLI and TUI call these library operations directly — never each other —
 //! guaranteeing identical `registry.toml` handling, secret hygiene, and remote outcomes.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO");
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-REPO");
 
 mod buffer;
 mod pkg_crud;
@@ -41,34 +41,34 @@ use crate::spot::transport::TelegramError;
 use crate::spot::wire::SpotWireError;
 
 /// Secret-free errors for Spot repository and package manager operations.
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO")]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-REPO")]
 #[derive(Debug, thiserror::Error)]
 pub enum SpotManagerError {
     #[error(
-        "Spot repository `{name}` not found in registry configuration (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO)"
+        "Spot repository `{name}` not found in registry configuration (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-REPO)"
     )]
     RepoNotFound { name: String },
     #[error(
-        "Spot repository `{name}` already exists in registry configuration (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO)"
+        "Spot repository `{name}` already exists in registry configuration (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-REPO)"
     )]
     RepoAlreadyExists { name: String },
     #[error(
-        "remote Spot operation is forbidden in offline mode (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-PACKAGE)"
+        "remote Spot operation is forbidden in offline mode (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-PACKAGE)"
     )]
     OfflineWriteForbidden,
     #[error(
-        "destructive Telegram chat deletion requires exact confirmation of peer `{expected_peer_id}` (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO)"
+        "destructive Telegram chat deletion requires exact confirmation of peer `{expected_peer_id}` (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-REPO)"
     )]
     ConfirmationMismatch { expected_peer_id: String },
     #[error(
-        "Spot route pair `{registry}/{data}` is not supported in 1.0.14 (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+        "Spot route pair `{registry}/{data}` is not supported in 1.0.14 (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE)"
     )]
     UnsupportedRoutePair {
         registry: &'static str,
         data: &'static str,
     },
     #[error(
-        "registry configuration error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO)"
+        "registry configuration error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-REPO)"
     )]
     RegistryConfig(String),
     #[error(transparent)]

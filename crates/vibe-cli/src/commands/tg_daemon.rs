@@ -1,4 +1,4 @@
-//! Resident Telegram service composition (PROP-080#TG-ACCOUNT).
+//! Resident Telegram service composition (PROP-088#TG-ACCOUNT).
 use super::{
     tg::mock_state_path,
     tg_daemon_confirm::{Presentation, Terminal},

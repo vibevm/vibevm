@@ -4,9 +4,9 @@
 
 ## Откуда начинать
 
-- [PROP-078 — spot как источник пакетов](../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml): `spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#root`.
-- [PROP-079 — формат документов и переходы](../../vibevm/vibespecs/modules/vibe-registry/PROP-079-spot-wire.xml): `spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-079#root`.
-- [PROP-080 — операции пользователя](../../vibevm/vibespecs/modules/vibe-cli/PROP-080-spot-managers.xml): `spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#root`.
+- [PROP-086 — spot как источник пакетов](../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml): `spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#root`.
+- [PROP-087 — формат документов и переходы](../../vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml): `spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#root`.
+- [PROP-088 — операции пользователя](../../vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml): `spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#root`.
 
 База `e8bcda91a`: `RegistrySection` в `crates/vibe-core/src/manifest/project.rs` требует top-level `url` и отклоняет неизвестные поля; `project/registry_type.rs` содержит пять типов. Нельзя сделать `url` необязательным для старых записей ради нового варианта. Использовать существующие слои `crates/vibe-core/src/global_registry/`, библиотечный resolver `crates/vibe-registry/src/multi_registry_resolver/`, команды `crates/vibe-cli/src/commands/registry/{config,publish}/` и настройки `crates/vibe-cli/src/commands/prefs/tui/`. `formats/REGISTRY.toml` — инвентарь форматов продукта, **не** пользовательский `registry.toml`. Регистрировать wire-форматы вместе со схемами и читателями, не на этапе планирования. Не менять общий Git backend и не вводить новый installable kind.
 
@@ -49,32 +49,32 @@ S07–S20 наращивают один сервер S06B: S07–S11 добав�
 
 Для Rust-атома: `bash tools/cargo-test-ran.sh -p <owning-crate> --test <target> <filter>` (нулевая выборка не проходит). Для финальной проверки: `bash tools/self-check.sh` плюс ручной сценарий S24. Целевые crate/target фиксируются при выдаче задачи: wire — у границы формата, registry — у источника, CLI — только у поверхности. До запуска S01 не зафиксированы криптографический suite, byte layout, числовые защитные бюджеты и portable basic-group pointer; отсутствие любого из них блокирует выпуск несовместимого writer, не даёт права угадать значение. При отрицательном эксперименте меняется конкретный контракт до реализации, не ослабляется тест. Torrent peer discovery, torrent downloader, torrent-hosted registry и смешанные repository pairs отложены; имитация обработчика в S13 не реализует ни один из них.
 
-[entry]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml#SPOT-ENTRY
-[route]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml#SPOT-ROUTE
-[access]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml#SPOT-ACCESS
-[head]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml#SPOT-HEAD
-[window]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml#SPOT-WINDOW
-[resolve]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml#SPOT-RESOLVE
-[rights]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml#SPOT-RIGHTS
-[publish]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml#SPOT-PUBLISH
-[recovery]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml#SPOT-RECOVERY
-[kind]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-079-spot-wire.xml#WIRE-KIND
-[png]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-079-spot-wire.xml#WIRE-PNG
-[protection]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-079-spot-wire.xml#WIRE-PROTECTION
-[index]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-079-spot-wire.xml#WIRE-INDEX
-[package]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-079-spot-wire.xml#WIRE-PACKAGE
-[redirect]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-079-spot-wire.xml#WIRE-REDIRECT
-[walk]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-079-spot-wire.xml#WIRE-WALK
-[freeze]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-079-spot-wire.xml#WIRE-FREEZE
-[account]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-080-spot-managers.xml#TG-ACCOUNT
-[default]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-080-spot-managers.xml#TG-DEFAULT
-[cache]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-080-spot-managers.xml#TG-CACHE
-[create]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-080-spot-managers.xml#UI-CREATE
-[repo]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-080-spot-managers.xml#UI-REPO
-[buffer]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-080-spot-managers.xml#UI-BUFFER
-[crud]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-080-spot-managers.xml#UI-PACKAGE
-[accept]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-080-spot-managers.xml#UI-ACCEPT
+[entry]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml#SPOT-ENTRY
+[route]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml#SPOT-ROUTE
+[access]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml#SPOT-ACCESS
+[head]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml#SPOT-HEAD
+[window]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml#SPOT-WINDOW
+[resolve]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml#SPOT-RESOLVE
+[rights]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml#SPOT-RIGHTS
+[publish]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml#SPOT-PUBLISH
+[recovery]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml#SPOT-RECOVERY
+[kind]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml#WIRE-KIND
+[png]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml#WIRE-PNG
+[protection]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml#WIRE-PROTECTION
+[index]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml#WIRE-INDEX
+[package]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml#WIRE-PACKAGE
+[redirect]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml#WIRE-REDIRECT
+[walk]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml#WIRE-WALK
+[freeze]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml#WIRE-FREEZE
+[account]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml#TG-ACCOUNT
+[default]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml#TG-DEFAULT
+[cache]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml#TG-CACHE
+[create]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml#UI-CREATE
+[repo]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml#UI-REPO
+[buffer]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml#UI-BUFFER
+[crud]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml#UI-PACKAGE
+[accept]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml#UI-ACCEPT
 
-[transport]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-078-spot-repositories.xml#SPOT-TRANSPORT
-[mock-wire]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-079-spot-wire.xml#WIRE-MOCK-VERIFY
-[mock-first]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-080-spot-managers.xml#TG-MOCK-FIRST
+[transport]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml#SPOT-TRANSPORT
+[mock-wire]: ../../vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml#WIRE-MOCK-VERIFY
+[mock-first]: ../../vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml#TG-MOCK-FIRST

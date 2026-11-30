@@ -1,5 +1,5 @@
-//! Integration tests for `SPOT14-CATALOG` / S14 (`PROP-078#SPOT-RESOLVE`,
-//! `PROP-079#WIRE-PACKAGE`).
+//! Integration tests for `SPOT14-CATALOG` / S14 (`PROP-086#SPOT-RESOLVE`,
+//! `PROP-087#WIRE-PACKAGE`).
 
 use std::sync::Arc;
 

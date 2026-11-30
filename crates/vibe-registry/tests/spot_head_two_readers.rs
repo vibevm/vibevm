@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-PEERS` / S10 (`PROP-078#SPOT-HEAD`, `PROP-079#WIRE-INDEX`).
+//! Integration tests for `SPOT14-PEERS` / S10 (`PROP-086#SPOT-HEAD`, `PROP-087#WIRE-INDEX`).
 //!
 //! Covers ALL FOUR supported peer kinds (`PublicChannel`, `PrivateChannel`, `Supergroup`,
 //! and `BasicGroup` with genuinely distinct per-account `local_msg_id`s), multipart META

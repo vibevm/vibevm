@@ -1,11 +1,11 @@
 //! Narrow synchronous Telegram transport contract and stateful mock server
-//! (`PROP-078#SPOT-TRANSPORT`, `PROP-080#TG-MOCK-FIRST`).
+//! (`PROP-086#SPOT-TRANSPORT`, `PROP-088#TG-MOCK-FIRST`).
 //!
 //! Spot protocol, catalog, index, history-window, redirect, and recovery logic
 //! all sit strictly above this trait; both the stateful mock server and the
 //! future live `grammers`/MTProto adapter implement only these Telegram primitives.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT");
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT");
 
 mod entities;
 mod grammers;
@@ -187,76 +187,76 @@ pub struct AuthChallenge {
 
 /// Secret-free errors returned by `TelegramTransport` implementations.
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT"
+    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT"
 )]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TelegramError {
     #[error(
-        "Telegram write confirmation denied: {0} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+        "Telegram write confirmation denied: {0} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT)"
     )]
     WriteConfirmationDenied(String),
     #[error(
-        "Telegram session is revoked or invalid (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+        "Telegram session is revoked or invalid (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT)"
     )]
     SessionRevoked,
     #[error(
-        "invalid Telegram login code (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+        "invalid Telegram login code (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT)"
     )]
     InvalidCode,
     #[error(
-        "Telegram 2FA password required (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+        "Telegram 2FA password required (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT)"
     )]
     Password2faRequired,
     #[error(
-        "invalid Telegram 2FA password (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+        "invalid Telegram 2FA password (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT)"
     )]
     InvalidPassword,
     #[error(
-        "direct 1:1 Telegram dialogs are not supported as Spot repositories (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-HEAD)"
+        "direct 1:1 Telegram dialogs are not supported as Spot repositories (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-HEAD)"
     )]
     UnsupportedDirectDialog,
     #[error(
-        "Telegram denied permission for `{op}` (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RIGHTS)"
+        "Telegram denied permission for `{op}` (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RIGHTS)"
     )]
     PermissionDenied { op: &'static str },
     #[error(
-        "Telegram peer description exceeds limit ({actual} > {limit} characters; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-HEAD)"
+        "Telegram peer description exceeds limit ({actual} > {limit} characters; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-HEAD)"
     )]
     AboutTooLong { limit: usize, actual: usize },
     #[error(
-        "Telegram target not found (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+        "Telegram target not found (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT)"
     )]
     NotFound,
     #[error(
-        "account is not a member of the requested Telegram peer (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+        "account is not a member of the requested Telegram peer (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT)"
     )]
     NotMember,
     #[error(
-        "Telegram invite link is expired or revoked (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-CREATE)"
+        "Telegram invite link is expired or revoked (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-CREATE)"
     )]
     InviteExpiredOrRevoked,
     #[error(
-        "Telegram join request is still pending approval (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-CREATE)"
+        "Telegram join request is still pending approval (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-CREATE)"
     )]
     PendingApproval,
     #[error(
-        "Telegram rate limit: FLOOD_WAIT {seconds}s (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+        "Telegram rate limit: FLOOD_WAIT {seconds}s (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT)"
     )]
     FloodWait { seconds: u32 },
     #[error(
-        "Telegram request timed out after remote write may have succeeded (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RECOVERY)"
+        "Telegram request timed out after remote write may have succeeded (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RECOVERY)"
     )]
     TimeoutAfterWrite,
     #[error(
-        "Telegram transport disconnected (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+        "Telegram transport disconnected (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT)"
     )]
     Disconnected,
     #[error(
-        "Telegram network access is disabled in offline mode (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+        "Telegram network access is disabled in offline mode (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT)"
     )]
     Offline,
     #[error(
-        "Telegram transport error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT)"
+        "Telegram transport error: {0} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT)"
     )]
     Internal(String),
 }

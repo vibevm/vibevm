@@ -1,6 +1,6 @@
 //! Typed redirect-chain dispatcher with cycle detection, hop/byte/time budgets,
 //! source policy, offline cache-only traversal, and credential isolation
-//! (`PROP-079#WIRE-REDIRECT`, `#WIRE-WALK`).
+//! (`PROP-087#WIRE-REDIRECT`, `#WIRE-WALK`).
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};

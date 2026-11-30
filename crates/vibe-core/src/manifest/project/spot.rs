@@ -58,12 +58,12 @@ impl TryFrom<Raw> for RegistrySection {
                 || r.token_env.is_some()
                 || r.index_url.is_some()
             {
-                return Err("Spot rejects legacy registry fields (PROP-078#SPOT-ENTRY)");
+                return Err("Spot rejects legacy registry fields (PROP-086#SPOT-ENTRY)");
             }
             let registry = r
                 .registry
                 .filter(|e| e.url.as_deref().is_some_and(|s| !s.trim().is_empty()))
-                .ok_or("Spot requires registry.url (PROP-078#SPOT-ENTRY)")?;
+                .ok_or("Spot requires registry.url (PROP-086#SPOT-ENTRY)")?;
             Some(SpotRegistryConfig {
                 registry,
                 data: r.data,
@@ -80,10 +80,10 @@ impl TryFrom<Raw> for RegistrySection {
                 || r.repo_id.is_some()
                 || r.key_ref.is_some()
             {
-                return Err("nested Spot fields require type=spot (PROP-078#SPOT-ENTRY)");
+                return Err("nested Spot fields require type=spot (PROP-086#SPOT-ENTRY)");
             }
             if r.url.as_deref().is_none_or(|v| v.trim().is_empty()) {
-                return Err("registry requires a nonempty url (PROP-078#SPOT-ENTRY)");
+                return Err("registry requires a nonempty url (PROP-086#SPOT-ENTRY)");
             }
             None
         };

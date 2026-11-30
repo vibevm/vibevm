@@ -1,4 +1,4 @@
-//! Authenticated Spot document-kind classification (`PROP-079#WIRE-KIND`).
+//! Authenticated Spot document-kind classification (`PROP-087#WIRE-KIND`).
 //!
 //! Telegram captions and META rows are discovery hints only; the authenticated
 //! inner `SpotDocumentKind` is authoritative, and any disagreement is a hard error.

@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-PACKAGE-MANAGER` / S20 (`PROP-080#UI-BUFFER`, `#UI-PACKAGE`).
+//! Integration tests for `SPOT14-PACKAGE-MANAGER` / S20 (`PROP-088#UI-BUFFER`, `#UI-PACKAGE`).
 //!
 //! Verifies strict CLI / TUI parity over one shared `registry.toml`:
 //! - Editing `depth` on one Spot entry modifies ONLY that entry;

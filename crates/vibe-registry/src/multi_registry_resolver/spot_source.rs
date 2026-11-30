@@ -1,5 +1,5 @@
-//! Spot source identity and verified local replay (PROP-078).
-specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RESOLVE");
+//! Spot source identity and verified local replay (PROP-086).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RESOLVE");
 use super::*;
 use crate::spot::wire::canonical_package_content_sha256;
 
@@ -13,7 +13,7 @@ pub(super) fn verify_spot_tree(
     let digest =
         canonical_package_content_sha256(directory).map_err(|_| RegistryError::MalformedMeta {
             path: directory.into(),
-            reason: "cannot verify the cached Spot package tree (PROP-078#SPOT-RESOLVE)".into(),
+            reason: "cannot verify the cached Spot package tree (PROP-086#SPOT-RESOLVE)".into(),
         })?;
     let actual = format!("sha256:{digest}");
     if let Some(expected) = expected.filter(|expected| *expected != actual) {
@@ -59,7 +59,7 @@ fn invalid(reason: impl Into<String>) -> RegistryError {
     RegistryError::MalformedMeta {
         path: "registry.toml".into(),
         reason: format!(
-            "{}; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RESOLVE",
+            "{}; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RESOLVE",
             reason.into()
         ),
     }

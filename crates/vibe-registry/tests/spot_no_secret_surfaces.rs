@@ -1,5 +1,5 @@
 //! Privacy & offline surface audit (`SPOT14-ACCEPT-MOCK` / S21,
-//! `PROP-078#SPOT-ACCESS`, `PROP-080#TG-CACHE`, `PROP-079#WIRE-WALK`).
+//! `PROP-086#SPOT-ACCESS`, `PROP-088#TG-CACHE`, `PROP-087#WIRE-WALK`).
 
 use std::sync::Arc;
 

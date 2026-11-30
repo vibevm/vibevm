@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-ACCOUNTS` / S07 (`PROP-080#TG-ACCOUNT`, `#TG-DEFAULT`).
+//! Integration tests for `SPOT14-ACCOUNTS` / S07 (`PROP-088#TG-ACCOUNT`, `#TG-DEFAULT`).
 
 use std::collections::VecDeque;
 

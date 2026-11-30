@@ -26,7 +26,7 @@ pub const GROUP_APPEARANCE: &str = "vibe.prefs.appearance";
 /// The "Tree" group — `vibe tree` behaviour keys (mode / sort / shape / order).
 pub const GROUP_TREE: &str = "vibe.prefs.tree";
 
-/// The "Spot" group — Telegram accounts, Spot repositories, and Spot package buffer (`PROP-080`).
+/// The "Spot" group — Telegram accounts, Spot repositories, and Spot package buffer (`PROP-088`).
 pub const GROUP_SPOT: &str = "vibe.prefs.spot";
 
 // ── the vibe.tree.* key paths (mirrors tree/tui/settings consts) ─────────────
@@ -144,7 +144,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_weight(40)
         .with_keys(&[KEY_STATIC_FIRST])
         .with_body(default_body),
-        // ── Spot group (PROP-080) ───────────────────────────────────────────
+        // ── Spot group (PROP-088) ───────────────────────────────────────────
         PageDecl::new(
             GROUP_SPOT,
             "Spot",

@@ -1,7 +1,7 @@
 //! Implementation of `vibe tg spot` repository and package-buffer CLI commands
-//! (`PROP-080#UI-CREATE`, `#UI-REPO`, `#UI-BUFFER`, `#UI-PACKAGE`).
+//! (`PROP-088#UI-CREATE`, `#UI-REPO`, `#UI-BUFFER`, `#UI-PACKAGE`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO");
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-REPO");
 
 use crate::commands::{tg_i18n::tr, tg_ui as ui};
 use std::io::{self, Write};

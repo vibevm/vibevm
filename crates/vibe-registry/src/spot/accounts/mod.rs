@@ -1,8 +1,8 @@
 //! Multi-account Telegram user session management, atomic portable `default`,
 //! local vs server-revoked logout, and isolated private/cache storage
-//! (`PROP-080#TG-ACCOUNT`, `PROP-080#TG-DEFAULT`, `PROP-080#TG-CACHE`).
+//! (`PROP-088#TG-ACCOUNT`, `PROP-088#TG-DEFAULT`, `PROP-088#TG-CACHE`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT");
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT");
 
 mod access_ops;
 mod keyring;

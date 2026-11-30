@@ -1,5 +1,5 @@
 //! Peer resolution, invite handling, chat creation, and peer/message helpers
-//! for `GrammersTransport` (`PROP-078#SPOT-TRANSPORT`).
+//! for `GrammersTransport` (`PROP-086#SPOT-TRANSPORT`).
 
 use grammers_client::Client;
 use grammers_client::media::Media;

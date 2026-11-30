@@ -1,7 +1,7 @@
 //! Package-manager CRUD operations over a discovered buffer row, always mutating
 //! a fresh complete META snapshot so out-of-window packages survive, and separating
 //! catalog unindexing from explicit physical Telegram message deletion
-//! (`PROP-080#UI-PACKAGE`).
+//! (`PROP-088#UI-PACKAGE`).
 
 use std::path::PathBuf;
 

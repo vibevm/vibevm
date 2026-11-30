@@ -1,5 +1,5 @@
 //! Bidirectional independent foreign reader & writer over `MockTelegramServer`
-//! (`SPOT14-ACCEPT-MOCK` / S22, `PROP-079#WIRE-FREEZE`, `#WIRE-MOCK-VERIFY`).
+//! (`SPOT14-ACCEPT-MOCK` / S22, `PROP-087#WIRE-FREEZE`, `#WIRE-MOCK-VERIFY`).
 //!
 //! Uses ZERO production encoder/decoder functions in the foreign implementation:
 //! parses raw PNG chunks, verifies CRC-32, authenticates `VBSP` v1 `ChaCha20-Poly1305`

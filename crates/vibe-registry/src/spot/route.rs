@@ -31,48 +31,48 @@ impl fmt::Display for CanonicalPeer {
 }
 /// Redacted route failure; no untrusted locator is carried in errors.
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE"
+    implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE"
 )]
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SpotRouteError {
     #[error(
-        "opaque Spot URL requires an explicit type (telegram or torrent; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+        "opaque Spot URL requires an explicit type (telegram or torrent; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE)"
     )]
     AmbiguousShortUrl,
     #[error(
-        "unsupported Spot transport pair {registry:?}/{data:?} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+        "unsupported Spot transport pair {registry:?}/{data:?} (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE)"
     )]
     UnsupportedPair { registry: Kind, data: Kind },
     #[error(
-        "unsafe Spot redirect destination (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+        "unsafe Spot redirect destination (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE)"
     )]
     UnsafeDestination,
     #[error(
-        "Spot transport mismatch (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+        "Spot transport mismatch (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE)"
     )]
     TransportMismatch,
     #[error(
-        "Spot routes reach different peers (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+        "Spot routes reach different peers (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE)"
     )]
     DifferentPeers,
     #[error(
-        "enrolled Spot peer changed (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-HEAD)"
+        "enrolled Spot peer changed (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-HEAD)"
     )]
     EnrolledPeerChanged,
     #[error(
-        "Spot redirect cycle (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+        "Spot redirect cycle (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE)"
     )]
     Cycle,
     #[error(
-        "Spot redirect hop limit exceeded (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+        "Spot redirect hop limit exceeded (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE)"
     )]
     HopLimit,
     #[error(
-        "Spot route deadline expired (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+        "Spot route deadline expired (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE)"
     )]
     Timeout,
     #[error(
-        "Spot endpoint resolution failed (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ROUTE)"
+        "Spot endpoint resolution failed (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE)"
     )]
     Fetch,
 }

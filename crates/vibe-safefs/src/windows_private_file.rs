@@ -34,7 +34,7 @@ struct Allocation(*mut core::ffi::c_void);
 impl Drop for Allocation {
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-        reason = "unsafe-gate: release one Windows local allocation returned by a security API (PROP-080#TG-ACCOUNT)"
+        reason = "unsafe-gate: release one Windows local allocation returned by a security API (PROP-088#TG-ACCOUNT)"
     )]
     #[allow(unsafe_code)]
     fn drop(&mut self) {
@@ -50,7 +50,7 @@ struct User {
 impl User {
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-        reason = "unsafe-gate: retain aligned length-checked token storage for the SID (PROP-080#TG-ACCOUNT)"
+        reason = "unsafe-gate: retain aligned length-checked token storage for the SID (PROP-088#TG-ACCOUNT)"
     )]
     #[allow(unsafe_code)]
     fn current() -> io::Result<Self> {
@@ -82,7 +82,7 @@ impl User {
     }
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-        reason = "unsafe-gate: borrow the SID from the live TokenUser buffer (PROP-080#TG-ACCOUNT)"
+        reason = "unsafe-gate: borrow the SID from the live TokenUser buffer (PROP-088#TG-ACCOUNT)"
     )]
     #[allow(unsafe_code)]
     fn sid(&self) -> PSID {
@@ -91,7 +91,7 @@ impl User {
     }
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-        reason = "unsafe-gate: convert owned Windows SID and security descriptor allocations (PROP-080#TG-ACCOUNT)"
+        reason = "unsafe-gate: convert owned Windows SID and security descriptor allocations (PROP-088#TG-ACCOUNT)"
     )]
     #[allow(unsafe_code)]
     fn descriptor(&self) -> io::Result<Allocation> {
@@ -124,7 +124,7 @@ impl User {
     }
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-        reason = "unsafe-gate: validate the owner and sole ACE from a held descriptor on the open file handle (PROP-080#TG-ACCOUNT)"
+        reason = "unsafe-gate: validate the owner and sole ACE from a held descriptor on the open file handle (PROP-088#TG-ACCOUNT)"
     )]
     #[allow(unsafe_code)]
     fn verify(&self, f: &File) -> io::Result<()> {
@@ -181,7 +181,7 @@ impl User {
 }
 #[specmark::spec(
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "unsafe-gate: transfer ownership of a successful CreateFileW handle to File (PROP-080#TG-ACCOUNT)"
+    reason = "unsafe-gate: transfer ownership of a successful CreateFileW handle to File (PROP-088#TG-ACCOUNT)"
 )]
 #[allow(unsafe_code)]
 fn open(
@@ -253,7 +253,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 #[specmark::spec(
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "unsafe-gate: rename a held private file using an aligned length-checked FILE_RENAME_INFO buffer (PROP-080#TG-ACCOUNT)"
+    reason = "unsafe-gate: rename a held private file using an aligned length-checked FILE_RENAME_INFO buffer (PROP-088#TG-ACCOUNT)"
 )]
 #[allow(unsafe_code)]
 fn rename(f: &File, path: &Path) -> io::Result<()> {

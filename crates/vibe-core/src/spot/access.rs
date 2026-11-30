@@ -9,7 +9,7 @@ use std::{
 
 /// Explicit access-file secret. Formatting never discloses its bytes.
 #[specmark::spec(
-    documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ACCESS"
+    documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ACCESS"
 )]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -26,7 +26,7 @@ impl fmt::Debug for SpotSecret {
 }
 /// Portable decryption access, separate from Telegram login and publication rights.
 #[specmark::spec(
-    documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ACCESS"
+    documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ACCESS"
 )]
 #[derive(Clone, Serialize)]
 pub struct SpotAccessFile {

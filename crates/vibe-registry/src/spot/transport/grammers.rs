@@ -1,5 +1,5 @@
 //! Live Telegram MTProto user-client adapter implementing `TelegramTransport`
-//! over `grammers-client` 0.12 (`PROP-078#SPOT-TRANSPORT`, `PROP-080#TG-ACCOUNT`).
+//! over `grammers-client` 0.12 (`PROP-086#SPOT-TRANSPORT`, `PROP-088#TG-ACCOUNT`).
 //!
 //! Contains ZERO Spot wire/protocol/catalog/redirect/recovery logic — only the
 //! narrow Telegram primitives shared with `MockTelegramServer`.

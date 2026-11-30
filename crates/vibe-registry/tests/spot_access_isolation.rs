@@ -1,4 +1,4 @@
-//! Integration tests for `SPOT14-ACCOUNTS` / S08 (`PROP-078#SPOT-ACCESS`, `PROP-080#TG-CACHE`).
+//! Integration tests for `SPOT14-ACCOUNTS` / S08 (`PROP-086#SPOT-ACCESS`, `PROP-088#TG-CACHE`).
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use tempfile::TempDir;

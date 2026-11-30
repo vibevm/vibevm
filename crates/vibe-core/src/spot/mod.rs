@@ -6,7 +6,7 @@ use std::fmt;
 
 /// Registry or data transport, independent of the other endpoint.
 #[specmark::spec(
-    documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ENTRY"
+    documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ENTRY"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -25,7 +25,7 @@ impl<'de> Deserialize<'de> for SpotTransportKind {
 }
 /// An endpoint can inherit the registry URL when used for data.
 #[specmark::spec(
-    documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ENTRY"
+    documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ENTRY"
 )]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -45,7 +45,7 @@ impl fmt::Debug for SpotEndpointDecl {
 }
 /// Nested Spot configuration; absent depth and account remain absent on disk.
 #[specmark::spec(
-    documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-ENTRY"
+    documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ENTRY"
 )]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpotRegistryConfig {

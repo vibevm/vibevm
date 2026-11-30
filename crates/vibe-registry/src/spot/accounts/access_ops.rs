@@ -1,6 +1,6 @@
 //! Access-file export/import, registry explicit-reference inspection, and
-//! interactive/non-interactive login onboarding helpers (`PROP-078#SPOT-ACCESS`,
-//! `PROP-080#TG-DEFAULT`).
+//! interactive/non-interactive login onboarding helpers (`PROP-086#SPOT-ACCESS`,
+//! `PROP-088#TG-DEFAULT`).
 
 use std::path::Path;
 
@@ -162,7 +162,7 @@ impl AccountManager {
     }
 
     /// Resolve the requested Telegram account, or — if interactive and missing — prompt
-    /// the user to log in and immediately continue the operation (`PROP-080#TG-DEFAULT`).
+    /// the user to log in and immediately continue the operation (`PROP-088#TG-DEFAULT`).
     ///
     /// Never substitutes a different account when an explicit alias is missing, and never
     /// prompts in non-interactive mode.

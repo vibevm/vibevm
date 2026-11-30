@@ -1,5 +1,5 @@
 //! Connecting a logged-in Telegram account to an existing Spot peer via public
-//! username, private invite link, or enrolled peer ID (`PROP-080#UI-CREATE`).
+//! username, private invite link, or enrolled peer ID (`PROP-088#UI-CREATE`).
 //!
 //! Adding/importing NEVER creates a chat, key, or META snapshot.
 

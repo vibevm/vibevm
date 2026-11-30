@@ -135,7 +135,7 @@ pub(super) fn start(root: &Path, mode: DaemonMode) -> Result<DaemonTelegramTrans
 #[cfg(unix)]
 #[specmark::spec(
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "unsafe-gate: pre_exec calls only async-signal-safe setsid with no pointers or retained state (PROP-080#TG-ACCOUNT)"
+    reason = "unsafe-gate: pre_exec calls only async-signal-safe setsid with no pointers or retained state (PROP-088#TG-ACCOUNT)"
 )]
 #[allow(unsafe_code)]
 fn detach(cmd: &mut Command) {
@@ -229,7 +229,7 @@ pub(super) fn all(root: &Path, force: bool) -> Result<()> {
 #[cfg(target_os = "linux")]
 #[specmark::spec(
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "unsafe-gate: pidfd_open returns an owned descriptor; signal and poll use that retained descriptor, a null siginfo and one stack-owned pollfd (PROP-080#TG-ACCOUNT)"
+    reason = "unsafe-gate: pidfd_open returns an owned descriptor; signal and poll use that retained descriptor, a null siginfo and one stack-owned pollfd (PROP-088#TG-ACCOUNT)"
 )]
 #[allow(unsafe_code)]
 fn kill_verified(s: &DaemonStateFile) -> Result<()> {
@@ -287,7 +287,7 @@ fn kill_verified(_: &DaemonStateFile) -> Result<()> {
 #[cfg(windows)]
 #[specmark::spec(
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "unsafe-gate: image and command line are read from the same retained process handle used for termination; bounds are checked before decoding (PROP-080#TG-ACCOUNT)"
+    reason = "unsafe-gate: image and command line are read from the same retained process handle used for termination; bounds are checked before decoding (PROP-088#TG-ACCOUNT)"
 )]
 #[allow(unsafe_code)]
 fn kill_verified(s: &DaemonStateFile) -> Result<()> {
@@ -382,7 +382,7 @@ fn kill_verified(s: &DaemonStateFile) -> Result<()> {
 #[cfg(target_os = "macos")]
 #[specmark::spec(
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "unsafe-gate: retain a Mach task right before checking image and bounded KERN_PROCARGS2; terminate the verified task port, never a recycled PID (PROP-080#TG-ACCOUNT)"
+    reason = "unsafe-gate: retain a Mach task right before checking image and bounded KERN_PROCARGS2; terminate the verified task port, never a recycled PID (PROP-088#TG-ACCOUNT)"
 )]
 #[allow(unsafe_code, deprecated)]
 fn kill_verified(s: &DaemonStateFile) -> Result<()> {
