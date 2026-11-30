@@ -183,6 +183,10 @@ pub struct AuthChallenge {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TelegramError {
     #[error(
+        "Telegram write confirmation denied: {0} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
+    WriteConfirmationDenied(String),
+    #[error(
         "Telegram session is revoked or invalid (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
     )]
     SessionRevoked,

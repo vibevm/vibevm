@@ -11,6 +11,8 @@ mod qr;
 pub use keyring::*;
 use std::sync::Arc;
 mod store;
+#[cfg(not(windows))]
+pub(crate) use store::write_private_atomic;
 mod types;
 
 pub use access_ops::{find_explicit_registry_refs, format_login_instructions};

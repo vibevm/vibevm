@@ -6376,6 +6376,7 @@ dependencies = [
  "unicode-casefold",
  "vibe-core",
  "winapi-util",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -13,10 +13,7 @@ use vibe_registry::spot::accounts::{
     AccountManager, DeleteDefaultOutcome, LiveSessionState, LoginPrompt, LogoutReport,
     PLAINTEXT_CACHE_NOTICE, RenameReport, SpotAccountError,
 };
-use vibe_registry::spot::transport::{
-    FileMockTelegramTransport, GrammersApiConfig, GrammersTransport, PeerId, TelegramError,
-    TelegramTransport,
-};
+use vibe_registry::spot::transport::{PeerId, TelegramError, TelegramTransport};
 
 use crate::cli::{TgArgs, TgCacheSubcommand, TgSubcommand};
 use crate::commands::secrets::admitted_settings;
@@ -30,7 +27,7 @@ pub const SPOT_MOCK_STATE_ENV: &str = "VIBE_SPOT_MOCK_STATE";
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
     reason = "ambient-env: `VIBE_SPOT_MOCK_STATE` selects the Stage 1 cross-process mock Telegram state file at the `vibe tg` CLI command composition boundary (PROP-080#TG-MOCK-FIRST)"
 )]
-fn mock_state_path() -> Option<std::path::PathBuf> {
+pub(super) fn mock_state_path() -> Option<std::path::PathBuf> {
     std::env::var_os(SPOT_MOCK_STATE_ENV)
         .filter(|p| !p.is_empty())
         .map(Into::into)
@@ -52,13 +49,7 @@ pub(crate) fn open_spot_transport(
     if offline {
         return Err(anyhow::anyhow!("{}", TelegramError::Offline));
     }
-    if let Some(path) = mock_state_path() {
-        return Ok(Arc::new(FileMockTelegramTransport::new(path)));
-    }
-    let api = GrammersApiConfig::load(settings)?;
-    Ok(Arc::new(
-        GrammersTransport::new(api)?.with_persistent_cache(settings),
-    ))
+    super::tg_daemon::open(settings)
 }
 
 pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
@@ -66,10 +57,13 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
         return social_link(ctx, url);
     }
     let settings = admitted_settings()?;
+    let _options =
+        super::tg_daemon::options(args.no_daemon, !ctx.is_unattended() && !ctx.is_json());
     let manager = account_manager(&settings);
     let registries = load_global_registries(&settings);
 
     match args.command.unwrap_or(TgSubcommand::List) {
+        TgSubcommand::Daemon(args) => super::tg_daemon::run(ctx, &settings, args.command, offline),
         TgSubcommand::List => run_list(ctx, &manager),
         TgSubcommand::Status { account, check } => {
             run_status(ctx, &settings, &manager, account.as_deref(), check, offline)

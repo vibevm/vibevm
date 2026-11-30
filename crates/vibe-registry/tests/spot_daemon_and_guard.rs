@@ -1,0 +1,321 @@
+//! Approval rules and real loopback IPC using isolated settings and a synthetic keyring.
+use std::{sync::Arc, time::Duration};
+use vibe_registry::spot::{
+    daemon::{
+        guard::{ApprovalLedger, WriteBinding},
+        protocol::WriteOpKind,
+    },
+    transport::PeerId,
+};
+fn binding() -> WriteBinding {
+    WriteBinding {
+        account: "fixture".into(),
+        session_digest: [1; 32],
+        request_digest: [2; 32],
+        requires_pin: false,
+    }
+}
+#[test]
+fn approval_is_single_use_even_under_concurrency() {
+    let guard = Arc::new(ApprovalLedger::default());
+    let b = binding();
+    let token = guard.challenge(b.clone()).unwrap();
+    let barrier = std::sync::Barrier::new(8);
+    std::thread::scope(|s| {
+        let mut threads = Vec::new();
+        for _ in 0..8 {
+            threads.push(s.spawn(|| {
+                barrier.wait();
+                guard
+                    .consume(&token, &b, None, |_, _| panic!("PIN not required"))
+                    .is_ok()
+            }));
+        }
+        let successes = threads
+            .into_iter()
+            .map(|t| usize::from(t.join().unwrap()))
+            .sum::<usize>();
+        assert_eq!(successes, 1);
+    });
+}
+#[test]
+fn mismatch_or_wrong_pin_burns_challenge() {
+    let guard = ApprovalLedger::default();
+    let b = WriteBinding {
+        requires_pin: true,
+        ..binding()
+    };
+    for changed in [
+        WriteBinding {
+            request_digest: [3; 32],
+            ..b.clone()
+        },
+        WriteBinding {
+            account: "another".into(),
+            ..b.clone()
+        },
+        WriteBinding {
+            session_digest: [4; 32],
+            ..b.clone()
+        },
+        WriteBinding {
+            requires_pin: false,
+            ..b.clone()
+        },
+    ] {
+        let id = guard.challenge(b.clone()).unwrap();
+        assert!(
+            guard
+                .consume(&id, &changed, Some("fixture"), |_, _| true)
+                .is_err()
+        );
+        assert!(
+            guard
+                .consume(&id, &b, Some("fixture"), |_, _| true)
+                .is_err()
+        );
+    }
+    for pw in [None, Some("incorrect")] {
+        let id = guard.challenge(b.clone()).unwrap();
+        assert!(guard.consume(&id, &b, pw, |_, p| p == "fixture").is_err());
+        assert!(
+            guard
+                .consume(&id, &b, Some("fixture"), |_, _| true)
+                .is_err()
+        );
+    }
+    let id = guard.challenge(b.clone()).unwrap();
+    guard
+        .consume(&id, &b, Some("fixture"), |id, p| {
+            id == "fixture" && p == "fixture"
+        })
+        .unwrap();
+}
+#[test]
+fn scope_never_authorizes_destructive_or_unbound_operations() {
+    use WriteOpKind::*;
+    let guard = ApprovalLedger::default();
+    let b = binding();
+    let peer = PeerId("fixture-peer".into());
+    let scope = guard
+        .grant_scope(&b, Some(peer.clone()), false, 2, Duration::from_secs(60))
+        .unwrap();
+    for kind in [DeletePeer, DeleteMessages, RevokeSession, CreatePeer] {
+        assert!(guard.use_scope(&scope, &b, Some(&peer), kind).is_err());
+    }
+    assert!(guard.use_scope(&scope, &b, None, SendText).is_err());
+    assert!(
+        guard
+            .use_scope(
+                &scope,
+                &WriteBinding {
+                    requires_pin: true,
+                    ..b.clone()
+                },
+                Some(&peer),
+                SendText
+            )
+            .is_err()
+    );
+    guard.use_scope(&scope, &b, Some(&peer), SendText).unwrap();
+    guard
+        .use_scope(&scope, &b, Some(&peer), EditPeerAbout)
+        .unwrap();
+    assert!(
+        guard
+            .use_scope(&scope, &b, Some(&peer), SendDocument)
+            .is_err()
+    );
+    for (count, ttl) in [(0, 1), (17, 1), (1, 0), (1, 61)] {
+        assert!(
+            guard
+                .grant_scope(
+                    &b,
+                    Some(peer.clone()),
+                    false,
+                    count,
+                    Duration::from_secs(ttl)
+                )
+                .is_err()
+        );
+    }
+}
+
+use vibe_registry::spot::{
+    accounts::*,
+    daemon::{
+        ConfirmMode, DaemonServer, DaemonTelegramTransport, DenyAllWriteGate, TtyChallengeGate,
+        TtyConfirmHandler, WriteConfirmGate, WriteOpSummary,
+    },
+    transport::*,
+};
+struct Prompt;
+impl LoginPrompt for Prompt {
+    fn prompt_phone(&mut self) -> Result<Option<String>, SpotAccountError> {
+        Ok(Some("+501".into()))
+    }
+    fn prompt_code(&mut self) -> Result<Option<String>, SpotAccountError> {
+        Ok(Some("111".into()))
+    }
+    fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError> {
+        Ok(None)
+    }
+}
+struct ServerFixture {
+    home: tempfile::TempDir,
+    worker: Option<std::thread::JoinHandle<Result<(), TelegramError>>>,
+    mock: Arc<MockTelegramServer>,
+    account: PinnedAccount,
+    peer: PeerId,
+    client: DaemonTelegramTransport,
+}
+impl ServerFixture {
+    fn start(mode: ConfirmMode, gate: Arc<dyn WriteConfirmGate>) -> Self {
+        let home = tempfile::tempdir().unwrap();
+        let mock = Arc::new(MockTelegramServer::new());
+        mock.add_user("u", "+501", "User", "111", None).unwrap();
+        let account = AccountManager::for_transport(home.path(), mock.as_ref())
+            .login_interactive(None, &mut Prompt, mock.as_ref())
+            .unwrap();
+        let peer = PeerId("ch:42".into());
+        mock.seed_peer(
+            peer.clone(),
+            PeerKind::PublicChannel,
+            "Fixture",
+            "",
+            Some("fixture".into()),
+            "u",
+            true,
+        )
+        .unwrap();
+        let server = DaemonServer::bind(home.path(), mock.clone(), mode, gate).unwrap();
+        let client = DaemonTelegramTransport::connect(home.path()).unwrap();
+        let worker = Some(std::thread::spawn(move || server.serve()));
+        Self {
+            home,
+            worker,
+            mock,
+            account,
+            peer,
+            client,
+        }
+    }
+    fn stop(&mut self) {
+        self.client.shutdown_daemon().unwrap();
+        self.worker.take().unwrap().join().unwrap().unwrap();
+        assert!(!self.home.path().join("tg/private/daemon.json").exists());
+    }
+}
+impl Drop for ServerFixture {
+    fn drop(&mut self) {
+        if let Some(t) = self.worker.take()
+            && self.client.shutdown_daemon().is_ok()
+        {
+            let _ = t.join();
+        }
+    }
+}
+#[test]
+fn loopback_reads_and_denied_writes() {
+    let mut f = ServerFixture::start(ConfirmMode::DenyAll, Arc::new(DenyAllWriteGate));
+    let c = &f.client;
+    let s = &f.account.session;
+    let p = &f.peer;
+    let d = f
+        .mock
+        .send_document(s, p, "fixture", "text/plain", b"bytes", "")
+        .unwrap();
+    c.check_session(s).unwrap();
+    c.resolve_public_peer(s, "fixture").unwrap();
+    c.resolve_channel_by_id(s, 42).unwrap();
+    c.get_peer_info(s, p).unwrap();
+    c.get_history_page(s, p, None, 2).unwrap();
+    assert_eq!(
+        c.download_document(s, p, &d.doc_id.unwrap()).unwrap(),
+        b"bytes"
+    );
+    assert_eq!(c.status().unwrap().reads_served, 6);
+    f.mock.clear_calls().unwrap();
+    macro_rules! denied {
+        ($e:expr) => {
+            assert!(matches!($e, Err(TelegramError::WriteConfirmationDenied(_))))
+        };
+    }
+    denied!(c.send_text(s, p, "fixture"));
+    denied!(c.send_document(s, p, "fixture", "text/plain", b"bytes", ""));
+    denied!(c.create_peer(s, PeerKind::PublicChannel, "fixture", ""));
+    denied!(c.edit_peer_about(s, p, "new"));
+    denied!(c.edit_peer_title(s, p, "new"));
+    denied!(c.set_channel_username(s, p, "new"));
+    denied!(c.delete_peer(s, p));
+    denied!(c.delete_messages(s, p, &[1]));
+    denied!(c.check_or_join_invite(s, "fixture", true));
+    denied!(c.revoke_session(s));
+    assert!(f.mock.recorded_calls().unwrap().is_empty());
+    assert_eq!(c.status().unwrap().writes_denied, 10);
+    f.stop();
+}
+struct Answer(Option<&'static str>);
+impl TtyConfirmHandler for Answer {
+    fn confirm_challenge(
+        &self,
+        _: &WriteOpSummary,
+        _: bool,
+    ) -> Result<Option<Option<String>>, TelegramError> {
+        Ok(Some(self.0.map(str::to_owned)))
+    }
+}
+#[test]
+fn loopback_pin_and_scopes() {
+    let mut f = ServerFixture::start(ConfirmMode::Tty, Arc::new(TtyChallengeGate));
+    let path = f.home.path();
+    let s = &f.account.session;
+    let p = &f.peer;
+    let manager = AccountManager::for_transport(path, f.mock.as_ref());
+    manager
+        .set_write_pin(&f.account.account_id, "1234")
+        .unwrap();
+    assert!(f.client.send_text(s, p, "no handler").is_err());
+    let client = |pin| {
+        DaemonTelegramTransport::connect(path)
+            .unwrap()
+            .with_handler(Arc::new(Answer(pin)))
+    };
+    assert!(client(Some("1111")).send_text(s, p, "wrong PIN").is_err());
+    let c = client(Some("1234"));
+    c.begin_write_scope(s, Some(p.clone()), 2, 60, false)
+        .unwrap();
+    c.send_text(s, p, "first").unwrap();
+    c.edit_peer_about(s, p, "second").unwrap();
+    assert!(c.send_text(s, p, "third").is_err());
+    assert!(c.bind_account_session(s, "unrelated").is_err());
+    f.stop();
+}
+
+#[test]
+fn unauthenticated_socket_is_closed_before_request_dispatch() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpStream,
+    };
+    let mut f = ServerFixture::start(ConfirmMode::DenyAll, Arc::new(DenyAllWriteGate));
+    for invalid in ["null", "[0,0,0]"] {
+        let mut socket = TcpStream::connect((
+            std::net::Ipv4Addr::LOCALHOST,
+            f.client.status().unwrap().port,
+        ))
+        .unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        writeln!(socket, "\"{}\"", "0".repeat(64)).unwrap();
+        let mut reader = BufReader::new(socket.try_clone().unwrap());
+        let mut line = String::new();
+        assert!(reader.read_line(&mut line).unwrap() > 0);
+        writeln!(socket, "{invalid}").unwrap();
+        line.clear();
+        assert_eq!(reader.read_line(&mut line).unwrap(), 0);
+    }
+    assert_eq!(f.client.status().unwrap().reads_served, 0);
+    f.stop();
+}

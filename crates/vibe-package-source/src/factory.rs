@@ -52,11 +52,12 @@ pub(super) fn open_multi_from(
     if let Some(store) = read_store {
         resolver = resolver.with_store_root(store);
     }
-    Ok(with_spot(resolver, operation))
+    Ok(with_spot(resolver, operation, offline))
 }
 fn with_spot(
     mut resolver: MultiRegistryResolver,
     operation: &SourceOperation,
+    offline: bool,
 ) -> MultiRegistryResolver {
     if let Some(h) = &operation.spot_login_hook {
         resolver = resolver.with_spot_login_hook(h.clone());
@@ -71,13 +72,25 @@ fn with_spot(
             .filter(|v| !v.is_empty())
             .map(std::path::PathBuf::from)
     };
-    if let Some(root) = path("VIBE_SETTINGS").or_else(vibe_core::settings::settings_dir) {
-        resolver = resolver.with_spot_settings_dir(root);
+    let settings = path("VIBE_SETTINGS").or_else(vibe_core::settings::settings_dir);
+    if let Some(root) = &settings {
+        resolver = resolver.with_spot_settings_dir(root.clone());
     }
     if let Some(path) = path("VIBE_SPOT_MOCK_STATE") {
-        resolver = resolver.with_spot_transport(Arc::new(
-            vibe_registry::spot::transport::FileMockTelegramTransport::new(path),
-        ));
+        use vibe_registry::spot::{
+            accounts::FileMockOsKeyring, daemon::DaemonTelegramTransport,
+            transport::FileMockTelegramTransport,
+        };
+        if !offline
+            && let Some(c) = settings
+                .as_deref()
+                .and_then(|root| DaemonTelegramTransport::connect(root).ok())
+        {
+            return resolver.with_spot_transport(Arc::new(
+                c.with_keyring(Arc::new(FileMockOsKeyring::beside_mock_state(&path))),
+            ));
+        }
+        resolver = resolver.with_spot_transport(Arc::new(FileMockTelegramTransport::new(path)));
     }
     resolver
 }
@@ -230,6 +243,7 @@ pub fn registry_resolver(
             .with_offline(offline)
             .with_progress(progress.clone()),
         operation,
+        offline,
     ))
 }
 

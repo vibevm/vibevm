@@ -101,6 +101,25 @@ impl AccountManager {
                 .ok_or_else(corrupt)
         })
     }
+    /// Resolve a bearer to exactly one enrolled profile under the same lock as PIN updates.
+    pub(crate) fn session_policy(
+        &self,
+        session: &SessionToken,
+    ) -> Result<(String, String, bool), SpotAccountError> {
+        let invalid =
+            || SpotAccountError::CorruptState("unverified Telegram account binding".into());
+        let _lock = self.layout.lock_private()?;
+        let mut found = None;
+        for profile in self.layout.read_manifest()?.accounts {
+            if self.open_session(&profile)? == *session {
+                if found.is_some() {
+                    return Err(invalid());
+                }
+                found = Some((profile.account_id, profile.alias, profile.write_pin_enabled));
+            }
+        }
+        found.ok_or_else(invalid)
+    }
     pub fn set_write_pin(&self, account: &str, pin: &str) -> Result<(), SpotAccountError> {
         let v = keyring::pin_value(pin)?;
         self.update_pin(account, Some(v))

@@ -16,12 +16,11 @@
 //! — and a third (deploy) will. Two copies of a containment law is exactly how
 //! the weaker copy becomes the one an attacker reaches.
 //!
-//! The public API is safe Rust over `cap-std`. One reviewed cfg-Windows
-//! boundary uses a narrow hand-written NT ABI where the safe libraries cannot
-//! preserve the retained-handle, no-follow and no-replace contract.
+//! The public API is safe Rust. Narrow Windows ABI boundaries handle retained-file
+//! transactions and current-user DACL checks that require native handles.
 
 // Safe Rust remains the crate-wide default. `deny` lets only the reviewed
-// function-grain Windows boundary in `transaction::platform` opt in locally;
+// Windows functions in `transaction::platform` and `windows_private_file` opt in locally;
 // every other function still rejects unsafe code.
 #![deny(unsafe_code)]
 
@@ -80,3 +79,6 @@ pub use transaction::{
     arm_before_owned_tree_publish, arm_before_rename_noreplace, arm_between_manifest_passes,
     arm_during_manifest_lease, arm_during_native_mutation, arm_same_filesystem_check,
 };
+
+#[cfg(windows)]
+pub mod windows_private_file;

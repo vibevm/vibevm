@@ -32,7 +32,7 @@ pub(super) fn verify_spot_tree(
 
 use crate::spot::{
     catalog::{SpotCatalogClient, SpotFetchedPackage, materialize_verified_package},
-    transport::{GrammersApiConfig, GrammersTransport, TelegramTransport},
+    transport::TelegramTransport,
     wire::extract_verified_package,
 };
 use std::sync::{Mutex, OnceLock};
@@ -111,12 +111,8 @@ impl SpotRegistrySource {
             let transport: Arc<dyn TelegramTransport> = match &self.transport {
                 Some(t) => t.clone(),
                 None => Arc::new(
-                    GrammersTransport::new(
-                        GrammersApiConfig::load(&self.settings_dir)
-                            .map_err(|_| invalid("cannot load Telegram client configuration"))?,
-                    )
-                    .map_err(|_| invalid("cannot initialize Telegram transport"))?
-                    .with_persistent_cache(&self.settings_dir),
+                    crate::spot::daemon::DaemonTelegramTransport::open_for_read(&self.settings_dir)
+                        .map_err(|_| invalid("cannot connect to the resident Telegram daemon"))?,
                 ),
             };
             if let Some(hook) = &self.login_hook {

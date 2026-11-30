@@ -27,6 +27,7 @@ specmark.workspace = true
 vibe-core.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 winapi-util.workspace = true
 
 [features]

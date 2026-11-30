@@ -136,7 +136,7 @@ futures.workspace = true
 wayland-backend.workspace = true
 
 # `vibe shell` reads the parent shell image through libproc's proc_pidpath.
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 # `HKCU\Environment` read and written through the registry API, and the
@@ -145,6 +145,9 @@ libc.workspace = true
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Wdk_System_Threading",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
