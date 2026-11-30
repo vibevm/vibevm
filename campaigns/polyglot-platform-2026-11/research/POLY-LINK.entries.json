@@ -1,0 +1,242 @@
+[
+  {
+    "id": "POLY-LINK-STATE-1",
+    "group": "POLY-LINK-STATE",
+    "group_title": "vibe units shows each relation as resolved, missing or void with the heir.",
+    "title": "vibe_facts::collect_units and vibe_facts::authored_facts mark every section and every fact whose status state is void as a tombstone (tombstone: Some(Tombstone { heir }), heir being the full address the status ref names when it has one: a #<id> ref resolved against the document of the tombstone's own address, a spec:// ref as written), and every other unit and fact with tombstone: None.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --lib tombstone_tests::",
+    "write": [
+      "crates/vibe-facts/src/units.rs",
+      "crates/vibe-facts/src/report.rs",
+      "crates/vibe-facts/src/lib.rs",
+      "crates/vibe-facts/src/scan.rs",
+      "crates/vibe-facts/src/scan_tests.rs",
+      "crates/vibe-facts/src/tombstone_tests.rs"
+    ],
+    "depends_on": [
+      "POLY-MODEL-UNITS",
+      "POLY-MODEL-ROWS",
+      "POLY-DIALECT-SCAN"
+    ],
+    "order": 10,
+    "facts": []
+  },
+  {
+    "id": "POLY-LINK-STATE-2",
+    "group": "POLY-LINK-STATE",
+    "group_title": "vibe units shows each relation as resolved, missing or void with the heir.",
+    "title": "In the vibe-units-report/1 document every relation has the state resolved when its target is a live unit or fact of an available source, void with the member heir (the full address the tombstone's status ref names, in either form #<id> or spec://) when the target is a section or fact whose status state is void, void without heir when that status has no ref, and missing otherwise, for targets in the project and in installed packages.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib units::links_tests::",
+    "write": [
+      "crates/vibe-requirements/src/units/links.rs",
+      "crates/vibe-requirements/src/units/links_tests.rs",
+      "crates/vibe-requirements/src/units/mod.rs",
+      "crates/vibe-requirements/src/units/query.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-LINK-STATE-1",
+      "POLY-MODEL-UNITS"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-078#UNITS-REPORT-RELATION-STATE"
+    ]
+  },
+  {
+    "id": "POLY-LINK-CHECK-1",
+    "group": "POLY-LINK-CHECK",
+    "group_title": "vibe check reports link-missing as an Error and link-void as a Warning.",
+    "title": "vibe_requirements::units::unit_links(selected_root, materialized_format) lists, without a limit, every relation stated by a unit of the selected project that is not in space closed (kinded units and plain units alike), each with the unit's address, the file that holds the unit (for a unit of a dialect source its dialect file and first line), the verb, the target and the state resolved, missing or void with its heir, resolved over the project and every package its lock selects; relations stated by units of packages are not listed.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib units::unit_links_tests::",
+    "write": [
+      "crates/vibe-requirements/src/units/links.rs",
+      "crates/vibe-requirements/src/units/mod.rs",
+      "crates/vibe-requirements/src/units/unit_links_tests.rs"
+    ],
+    "depends_on": [
+      "POLY-LINK-STATE-2",
+      "POLY-OPENSPEC-BASELINE"
+    ],
+    "order": 30,
+    "facts": []
+  },
+  {
+    "id": "POLY-LINK-CHECK-2",
+    "group": "POLY-LINK-CHECK",
+    "group_title": "vibe check reports link-missing as an Error and link-void as a Warning.",
+    "title": "vibe check runs the new cell unit_links, which reports every relation of the project's own units whose target is missing as an Error with a message starting link-missing:  and every relation whose target is a tombstone as a Warning with a message starting link-void:  that names the heir when there is one, each with the project-relative path of the file that holds the unit (for a unit of a dialect source its dialect file and the unit's first line, for a native unit its document and no line); a ref that does not parse is left to the unit_model cell.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-check --lib checks::unit_links::tests::",
+    "write": [
+      "crates/vibe-check/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-check/src/checks/unit_links.rs",
+      "crates/vibe-check/src/checks/unit_links/tests.rs",
+      "crates/vibe-check/src/checks/mod.rs",
+      "crates/vibe-check/src/lib.rs",
+      "crates/vibe-check/src/lib_tests.rs",
+      "crates/vibe-check/tests/check_cells_oracle.rs"
+    ],
+    "depends_on": [
+      "POLY-LINK-CHECK-1"
+    ],
+    "order": 40,
+    "facts": []
+  },
+  {
+    "id": "POLY-LINK-CHANGES-1",
+    "group": "POLY-LINK-CHANGES",
+    "group_title": "vibe change list|show|check include the changes a dialect recipe found, with freshness from their pins.",
+    "title": "vibe_requirements::change::read_dialect_changes(selected) lowers every dialect row of the selected node in memory and returns each open change in the change model (the change name as id, operations with full spec:// addresses and the pins of vibe-change.toml as base, payload units, the diagnostics of the change directory) with the baseline documents its operations target, and dialect_operation_states gives each operation fresh, stale or unknown and its already-applied mark by the native rules, a rename taking the id encode_title(to_key).",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::dialect_change_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/model.rs",
+      "crates/vibe-requirements/src/change/model/dialect.rs",
+      "crates/vibe-requirements/src/change/freshness.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/change/dialect_change_cases.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PINS",
+      "POLY-OPENSPEC-CHANGE",
+      "POLY-SPECKIT-SPEC",
+      "POLY-DIALECT-SCAN",
+      "POLY-DIALECT-ROW",
+      "POLY-NAMES-CODEC",
+      "POLY-MODEL-UNITS"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-080#CHANGE-MODEL-STORAGE-FORMS",
+      "PROP-078#UNIT-DIGEST-USE"
+    ]
+  },
+  {
+    "id": "POLY-LINK-CHANGES-2",
+    "group": "POLY-LINK-CHANGES",
+    "group_title": "vibe change list|show|check include the changes a dialect recipe found, with freshness from their pins.",
+    "title": "list_changes lists every open dialect change after the native ones with its mount and valid false when the lowering reported an Error for it; show_change returns the vibe-change-report/1 of a native change or the new vibe-dialect-change-report/1 of a dialect change named by its name, <mount>:<name> or native:<id>, refusing an unknown or ambiguous name; and check_changes checks dialect changes too, with the freshness of their pins, their diagnostics, and failure on stale or on an Error diagnostic.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::dialect_list_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/report.rs",
+      "crates/vibe-requirements/src/change/check.rs",
+      "crates/vibe-requirements/src/change/model.rs",
+      "crates/vibe-requirements/src/change/model/dialect.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/change/dialect_list_cases.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-LINK-CHANGES-1",
+      "ADV-SDD-CHANGE-READ-2"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-080#DIALECT-CHANGE-REPORT"
+    ]
+  },
+  {
+    "id": "POLY-LINK-CHANGES-3",
+    "group": "POLY-LINK-CHANGES",
+    "group_title": "vibe change list|show|check include the changes a dialect recipe found, with freshness from their pins.",
+    "title": "vibe change list prints an open dialect change as <mount>:<name>, vibe change show <name>|<mount>:<name> prints the vibe-dialect-change-report/1 document under --json and its text form otherwise, and vibe change check prints each dialect change under <mount>:<name> with its operation lines and one line per diagnostic, exits 1 when a dialect change is stale or has an Error diagnostic and 0 when it is fresh or unknown, and writes nothing.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_dialect",
+    "write": [
+      "crates/vibe-cli/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-cli/src/commands/change/mod.rs",
+      "crates/vibe-cli/src/commands/change/dialect.rs",
+      "crates/vibe-cli/tests/cli_change_dialect.rs",
+      "vibevm/vibespecs/common/PROP-071-change-bindings-and-closure.xml"
+    ],
+    "depends_on": [
+      "POLY-LINK-CHANGES-2",
+      "ADV-SDD-CHANGE-READ-3"
+    ],
+    "order": 70,
+    "facts": []
+  },
+  {
+    "id": "POLY-LINK-CHANGES-4",
+    "group": "POLY-LINK-CHANGES",
+    "group_title": "vibe change list|show|check include the changes a dialect recipe found, with freshness from their pins.",
+    "title": "The MCP tool change_query in mode show returns for a dialect change, named by its name or <mount>:<name>, the same vibe-dialect-change-report/1 document that vibe change show --json prints, refuses an unknown or ambiguous name with NotFound, and its modes list and check return the documents with the dialect rows, as the CLI does.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-mcp --test change_query_dialect",
+    "write": [
+      "crates/vibe-mcp/src/tools/change_query.rs",
+      "crates/vibe-mcp/tests/change_query_dialect.rs",
+      "vibevm/vibespecs/common/PROP-071-change-bindings-and-closure.xml"
+    ],
+    "depends_on": [
+      "POLY-LINK-CHANGES-2",
+      "ADV-SDD-CHANGE-READ-4"
+    ],
+    "order": 80,
+    "facts": []
+  },
+  {
+    "id": "POLY-LINK-TRIALS-1",
+    "group": "POLY-LINK-TRIALS",
+    "group_title": "Acceptance trials 1, 2 and 7.",
+    "title": "Acceptance trial 1 passes: a Spec Kit project installs offline, from a local registry directory, one native package, one OpenSpec package and one Spec Kit package, and vibe units --json lists the units of the three packages and of the project with their kind, key, label, parent, space, source and origin (dialect, edition, file and lines), while vibe requirements --json lists their req and principle units and no scenario.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test trial_1_three_dialects",
+    "write": [
+      "crates/vibe-cli/tests/polyglot_support/mod.rs",
+      "crates/vibe-cli/tests/trial_1_three_dialects.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-LINK-STATE",
+      "POLY-DIALECT-SCAN",
+      "POLY-DIALECT-SLOT",
+      "POLY-OPENSPEC-BASELINE",
+      "POLY-SPECKIT-SPEC",
+      "POLY-SPECKIT-CONSTITUTION",
+      "POLY-SPECKIT-RULES",
+      "POLY-MODEL-CHECK"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-078#KIND-REQ",
+      "PROP-078#KIND-SCENARIO",
+      "PROP-078#KIND-PRINCIPLE"
+    ]
+  },
+  {
+    "id": "POLY-LINK-TRIALS-2",
+    "group": "POLY-LINK-TRIALS",
+    "group_title": "Acceptance trials 1, 2 and 7.",
+    "title": "Acceptance trial 2 passes: a Spec Kit requirement of the project refines an OpenSpec requirement of an installed package and vibe units --json shows the relation resolved; after vibe install moves the package to a version whose archived change renamed that requirement, the relation is void with the heir spec://org.acme/auth/openspec/session#Session_timeout, the tombstone is no unit, and the units of the package are in space baseline or closed and the units of the project's feature in space change.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test trial_2_renamed_dependency",
+    "write": [
+      "crates/vibe-cli/tests/trial_2_renamed_dependency.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-LINK-TRIALS-1",
+      "POLY-OPENSPEC-ARCHIVE"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-078#UNIT-SPACES"
+    ]
+  },
+  {
+    "id": "POLY-LINK-TRIALS-3",
+    "group": "POLY-LINK-TRIALS",
+    "group_title": "Acceptance trials 1, 2 and 7.",
+    "title": "Acceptance trial 7 passes: in an OpenSpec project whose capability spec holds the heading ### Notes after its requirement, vibe units --json lists one req unit and its two scenarios, no unit for the heading, and the Warning unsupported-construct on lines 23 to 25 of openspec/specs/session/spec.md; vibe requirements --json lists exactly one row, the requirement; and vibe dialect check --json reports the same Warning and exits 0.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test trial_7_stray_heading",
+    "write": [
+      "crates/vibe-cli/tests/trial_7_stray_heading.rs"
+    ],
+    "depends_on": [
+      "POLY-LINK-TRIALS-1",
+      "POLY-DIALECT-CLI"
+    ],
+    "order": 110,
+    "facts": []
+  }
+]

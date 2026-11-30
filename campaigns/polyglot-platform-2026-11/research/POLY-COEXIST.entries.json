@@ -1,0 +1,87 @@
+[
+  {
+    "id": "POLY-COEXIST-LOST-BLOCK-1",
+    "group": "POLY-COEXIST-LOST-BLOCK",
+    "group_title": "vibe check reports an Error when a harness file has no <vibevm> marker and the project has a compiled static lane.",
+    "title": "vibe check reports one Error from the cell redirect_block for every existing CLAUDE.md, AGENTS.md or GEMINI.md at the project root that has no <vibevm> marker line while the boot directory holds exactly one of STATIC.md and STATIC.xml, with the exact PROP-085 message and the fix \"run vibe reinstall\".",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-check --lib redirect_block::lost_block::",
+    "write": [
+      "crates/vibe-check/src/checks/redirect_block.rs",
+      "crates/vibe-check/src/checks/redirect_block/lost_block.rs",
+      "vibevm/vibespecs/common/PROP-085-guest-coexistence.xml"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-085#LOST-BLOCK-CONDITION",
+      "PROP-085#COMPILED-LANE-TEST",
+      "PROP-085#LOST-BLOCK-FINDING",
+      "PROP-085#LOST-BLOCK-NOT-REPORTED-WITHOUT-A-LANE"
+    ]
+  },
+  {
+    "id": "POLY-COEXIST-NEIGHBOUR-1",
+    "group": "POLY-COEXIST-NEIGHBOUR",
+    "group_title": "vibe check reports a Warning for an unpaired marker of a known neighbour tool.",
+    "title": "vibe check reports one Warning from the cell redirect_block for every known neighbour marker pair (SPECKIT START/END, OPENSPEC:START/END) that is unpaired in an existing CLAUDE.md, AGENTS.md or GEMINI.md, naming the marker and its first marker line, with or without a compiled lane and whatever the state of the <vibevm> block.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-check --lib redirect_block::neighbours::",
+    "write": [
+      "crates/vibe-check/src/checks/redirect_block.rs",
+      "crates/vibe-check/src/checks/redirect_block/neighbours.rs",
+      "vibevm/vibespecs/common/PROP-085-guest-coexistence.xml"
+    ],
+    "depends_on": [],
+    "order": 20,
+    "facts": [
+      "PROP-085#KNOWN-NEIGHBOUR-MARKERS",
+      "PROP-085#NEIGHBOUR-MATCHING-RULE",
+      "PROP-085#NEIGHBOUR-UNPAIRED-CONDITION",
+      "PROP-085#NEIGHBOUR-UNPAIRED-FINDING"
+    ]
+  },
+  {
+    "id": "POLY-COEXIST-VIBEDIR-1",
+    "group": "POLY-COEXIST-VIBEDIR",
+    "group_title": "vibe init stops ignoring .vibe/skills/; vibe check warns in a project that still ignores it.",
+    "title": "vibe init writes a new project's root .gitignore with /.vibe/* and !/.vibe/skills/ in place of /.vibe/, writes .vibe/.gitignore as the three lines *, !skills/, !skills/**, and leaves an existing .gitignore in either place untouched apart from the existing PROP-040 append of the two *.local.toml lines.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_init init_gitignore::",
+    "write": [
+      "crates/vibe-cli/templates/root-gitignore",
+      "crates/vibe-cli/src/commands/init/helpers.rs",
+      "crates/vibe-cli/src/commands/init/mod.rs",
+      "crates/vibe-cli/tests/cli_init.rs",
+      "crates/vibe-cli/tests/cli_init/init_gitignore.rs",
+      "crates/vibe-cli/tests/cli_registry_types.rs",
+      "vibevm/vibespecs/common/PROP-085-guest-coexistence.xml"
+    ],
+    "depends_on": [],
+    "order": 30,
+    "facts": [
+      "PROP-085#INIT-GITIGNORE-ROOT",
+      "PROP-085#INIT-GITIGNORE-INNER"
+    ]
+  },
+  {
+    "id": "POLY-COEXIST-VIBEDIR-2",
+    "group": "POLY-COEXIST-VIBEDIR",
+    "group_title": "vibe init stops ignoring .vibe/skills/; vibe check warns in a project that still ignores it.",
+    "title": "vibe check has a new cell vibe_directory that, when .vibe/skills/ is a directory with at least one entry, reports a Warning at the first root .gitignore line whose trimmed text is /.vibe/ and, independently, a Warning at the first line of .vibe/.gitignore whose trimmed text is * when no line of that file is !skills/, each with the exact PROP-085 message.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-check --test vibe_directory_cell",
+    "write": [
+      "crates/vibe-check/src/checks/vibe_directory.rs",
+      "crates/vibe-check/src/checks/mod.rs",
+      "crates/vibe-check/src/lib.rs",
+      "crates/vibe-check/src/lib_tests.rs",
+      "crates/vibe-check/tests/check_cells_oracle.rs",
+      "crates/vibe-check/tests/vibe_directory_cell.rs",
+      "vibevm/vibespecs/common/PROP-085-guest-coexistence.xml"
+    ],
+    "depends_on": [],
+    "order": 40,
+    "facts": [
+      "PROP-085#EXISTING-PROJECT-IGNORED-SKILLS-FINDING",
+      "PROP-085#EXISTING-PROJECT-INNER-GITIGNORE-FINDING",
+      "PROP-085#INIT-NEVER-REWRITES-AN-EXISTING-GITIGNORE"
+    ]
+  }
+]

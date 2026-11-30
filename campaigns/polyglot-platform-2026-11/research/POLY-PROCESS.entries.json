@@ -1,0 +1,109 @@
+[
+  {
+    "id": "POLY-PROCESS-DATA-1",
+    "group": "POLY-PROCESS-DATA",
+    "group_title": "The three standard processes are data of vibe-dialect.",
+    "title": "vibe_dialect::edition_process(\"openspec\", \"2.2\") gives the process spec-driven (proposal; specs needing proposal; design needing proposal; tasks needing specs and design), edition_process(\"speckit\", \"1.4\") gives core (spec; plan needing spec; tasks needing plan), vibe_dialect::native_process(documents) gives native (intent, acceptance, delta, work) with the literal patterns of the change.toml rows of each role, and FilePattern::matches tells whether a path of a change directory matches a literal or a tree pattern.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test standard_processes",
+    "write": [
+      "crates/vibe-dialect/src/process.rs",
+      "crates/vibe-dialect/src/lib.rs",
+      "crates/vibe-dialect/tests/standard_processes.rs",
+      "vibevm/vibespecs/common/PROP-084-process-status.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-084#PROCESS-DEFINITION",
+      "PROP-084#PROCESS-IS-EDITION-DATA",
+      "PROP-084#NATIVE-STANDARD-PROCESS",
+      "PROP-084#OPENSPEC-STANDARD-PROCESS",
+      "PROP-084#SPECKIT-STANDARD-PROCESS"
+    ]
+  },
+  {
+    "id": "POLY-PROCESS-STATUS-1",
+    "group": "POLY-PROCESS-STATUS",
+    "group_title": "vibe process status --change <id> prints the artifact states of a change as vibe-process-status/1.",
+    "title": "vibe_requirements::process::process_status(project, change) selects one open change (native, OpenSpec or Spec Kit, native:<id> and <mount>:<name> qualifiers, no change and ambiguous refusals), finds the files of each artifact of its standard process without following links or entering dot directories, and returns the vibe-process-status/1 document with each artifact done, ready or waiting and its missing needs; render_text gives its text form; an OpenSpec change of another schema is refused and skip_specs: true makes specs done and skipped.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib process::tests::",
+    "write": [
+      "crates/vibe-requirements/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-requirements/src/lib.rs",
+      "crates/vibe-requirements/src/process.rs",
+      "crates/vibe-requirements/src/process/tests.rs",
+      "vibevm/vibespecs/common/PROP-084-process-status.xml"
+    ],
+    "depends_on": [
+      "POLY-PROCESS-DATA-1",
+      "POLY-DIALECT-ROW"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-084#PATTERN-FORMS",
+      "PROP-084#CHANGE-DIRECTORY",
+      "PROP-084#NATIVE-READS-ONLY-THE-MANIFEST",
+      "PROP-084#OPENSPEC-SCHEMA-SELECTION",
+      "PROP-084#OPENSPEC-SKIP-SPECS",
+      "PROP-084#ARTIFACT-STATES",
+      "PROP-084#STATUS-CHANGE-SELECTION",
+      "PROP-084#STATUS-IS-NOT-A-VERDICT",
+      "PROP-084#OPEN-QUESTIONS-DO-NOT-CHANGE-STATE"
+    ]
+  },
+  {
+    "id": "POLY-PROCESS-STATUS-2",
+    "group": "POLY-PROCESS-STATUS",
+    "group_title": "vibe process status --change <id> prints the artifact states of a change as vibe-process-status/1.",
+    "title": "vibe process status --change <id> [--json] [--path <project>] prints the vibe-process-status/1 document alone on stdout with --json, the text form otherwise and only its header line with --quiet, exits 0 after a report whatever the states, exits 1 with one error and no report on a refusal, exits 2 without --change, and writes no file.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_process_status",
+    "write": [
+      "crates/vibe-cli/src/cli/process.rs",
+      "crates/vibe-cli/src/cli.rs",
+      "crates/vibe-cli/src/cli/command.rs",
+      "crates/vibe-cli/src/commands/process.rs",
+      "crates/vibe-cli/src/commands/mod.rs",
+      "crates/vibe-cli/src/main.rs",
+      "crates/vibe-cli/src/command_progress.rs",
+      "crates/vibe-cli/tests/cli_process_status.rs",
+      "vibevm/vibespecs/common/PROP-084-process-status.xml"
+    ],
+    "depends_on": [
+      "POLY-PROCESS-STATUS-1"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-084#STATUS-COMMAND",
+      "PROP-084#STATUS-IS-READ-ONLY",
+      "PROP-084#STATUS-REPORT",
+      "PROP-084#STATUS-TEXT-FORM"
+    ]
+  },
+  {
+    "id": "POLY-PROCESS-TRIAL-1",
+    "group": "POLY-PROCESS-TRIAL",
+    "group_title": "Acceptance trial 8: vibe process status on an OpenSpec change and on a Spec Kit feature.",
+    "title": "Acceptance trial 8 passes: in a project with an OpenSpec source and a Spec Kit source, vibe process status --change <id> gives the artifact states of spec-driven for an OpenSpec change and of core for a Spec Kit feature (an unfilled template and an open question count as written files, a feature name the recipe refuses still answers), every change that vibe change list names answers under the same id, and a change whose only spec file is misplaced has specs done while vibe change check shows it has no operation and fails on its Error.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test trial_8_process_status",
+    "write": [
+      "crates/vibe-cli/tests/trial_8_process_status.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-PROCESS-STATUS-2",
+      "POLY-LINK-CHANGES",
+      "POLY-OPENSPEC-CHANGE",
+      "POLY-SPECKIT-SPEC"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-082#STANDARD-PROCESS",
+      "PROP-082#PROCESS-STATES-ARE-NOT-OPERATIONS",
+      "PROP-083#STANDARD-PROCESS"
+    ]
+  }
+]

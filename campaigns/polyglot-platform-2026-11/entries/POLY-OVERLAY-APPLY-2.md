@@ -1,0 +1,38 @@
+# POLY-OVERLAY-APPLY-2
+
+Planned at commit `3bf4a7285`. Line numbers below are hints from that commit; find each place by the quoted text or the item name.
+
+**Outcome.** `vibe change apply <id>` folds a native change into its documents and prints `vibe-fold-result/1`: exit 0 when it applied (or nothing was left to apply), exit 1 with nothing written on a lost update (`stale-base`) or a dropped scenario (`child-unaccounted`), exit 2 on a usage error.
+
+**Write.** `crates/vibe-cli/src/cli/change/write.rs`, `crates/vibe-cli/src/commands/change/apply.rs`, `crates/vibe-cli/tests/cli_change_apply.rs`, `vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml`
+
+**Check.** `bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_apply`
+
+**Depends on.** POLY-OVERLAY-APPLY-1, POLY-OVERLAY-PLAN-5
+
+**Read first.**
+- `crates/vibe-cli/src/commands/change/apply.rs` and `crates/vibe-cli/src/cli/change/write.rs` (from POLY-OVERLAY-PLAN-5: `run(ctx, args) -> anyhow::Result<Option<u8>>`, dispatched as `ChangeSubcommand::Apply(args) => apply::run(ctx, args),`; the plan printing with `println!`; `Ok(Some(crate::exit_code::GENERAL))` for a refused plan; `ChangeApplyArgs` with `#[arg(long, required = true)] pub plan_only: bool`)
+- `crates/vibe-requirements/src/change/fold/apply.rs` (from POLY-OVERLAY-APPLY-1: `apply_fold`, `FoldResult`, `FoldOutcome`, `ResultOperation`)
+- `crates/vibe-cli/tests/overlay_support/mod.rs` (from POLY-OVERLAY-PINS-3: `Overlay`, `SESSION`, `REPLACE_15`, `ID`, `ADDR`) and `crates/vibe-cli/tests/cli_change_apply_plan.rs` (from POLY-OVERLAY-PLAN-5: `replace_delta`, `session_digest`)
+- `vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml` (facts FOLD-COMMAND, FOLD-EXIT-CODES, EXAMPLE-LOST-UPDATE)
+
+**Spec.** spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND, #FOLD-EXIT-CODES, #EXAMPLE-LOST-UPDATE (all under spec://org.vibevm.core/vibevm/common/PROP-080). Status: FOLD-COMMAND and EXAMPLE-LOST-UPDATE become impl/done in this entry. FOLD-EXIT-CODES stays spec/done: its clause "the change is refused as a whole, even when it has no operation" becomes true with the dialect fold, and POLY-WRITEBACK-APPLY-6 flips it (planner decision of 2026-11-30 moved the flip there).
+
+**Decisions already made.**
+- In `write.rs` the `plan_only` field becomes `#[arg(long)] pub plan_only: bool` (only `required = true` is removed; its doc line stays).
+- In `apply.rs`, after `plan_fold`: with `--plan-only` everything stays as POLY-OVERLAY-PLAN-5 made it. Without it: `let result = vibe_requirements::change::apply_fold(&selected, &model, &docs, evaluation)?;`, print the result, then return `Ok(None)` when `result.outcome == FoldOutcome::Applied`, otherwise `Ok(Some(crate::exit_code::GENERAL))` (a refused or restored fold is not an error: the document is printed and the exit code is 1, with no error message; never `bail!` after printing). So: applied, all already applied or no operation → exit 0; any refusal or restore → exit 1 with the document; a delta that cannot be read → exit 1 through the error path; clap usage errors → exit 2. The signature and the dispatcher arm stay as POLY-OVERLAY-PLAN-5 made them.
+- Printing the result: under `ctx.is_json()` `println!("{}", serde_json::to_string_pretty(&result)?);` — the document alone on stdout, as for the plan (not `ctx.emit_json`, which stamps `invoked_by` and `unattended` members onto it); otherwise, each line ending in `\n`: header `change <id>: <outcome>`; per operation `  <id> <outcome>` followed by ` <code>` when the code is not null; per written file `  wrote <path>`.
+- `--allow-unpinned` passes to `plan_fold` exactly as in plan-only mode.
+- No `unwrap`/`expect` in `apply.rs`; it stays under 600 lines (`wc -l`). clippy `-D warnings`.
+
+**Tests and steps.**
+1. Remove `required = true`; add the write path and the result printing to `apply.rs`.
+2. Create `cli_change_apply.rs` with `mod overlay_support;`, `use overlay_support::*;`, and the helpers `replace_delta(base)` and `session_digest(id)` copied from `cli_change_apply_plan.rs` (test binaries do not share code).
+3. Test `apply_folds_a_fresh_change_and_writes_the_expected_bytes` with `#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND")]`: `Overlay::new(&replace_delta(&session_digest("IDLE-TIMEOUT")), &[("op-1.xml", REPLACE_15)])`; keep the bytes of every file except `SESSION.xml` from `snapshot()`; `vibe(&["--json", "change", "apply", ID])` exits 0; its JSON has `protocol == "vibe-fold-result/1"`, `outcome == "applied"`, `files == ["vibevm/vibespecs/common/SESSION.xml"]`, `operations[0]["outcome"] == "applied"` and `operations[0]["result"]` equal to `o.digest("IDLE-TIMEOUT")` after the run; `SESSION.xml` equals `SESSION.replace("30 minutes", "15 minutes")`; every other file is byte-identical. Running the same command again exits 0 with `operations[0]["outcome"] == "already-applied"`, `files == []`, and `SESSION.xml` unchanged.
+4. Test `a_lost_update_is_refused_then_applies_after_refresh` with `#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-080#EXAMPLE-LOST-UPDATE")]`: let `d1 = session_digest("IDLE-TIMEOUT")`; `Overlay::new(&replace_delta(&d1), &[("op-1.xml", &REPLACE_15.replace("15 minutes", "20 minutes"))])`; then, as if another change had been folded first, write `SESSION.replace("30 minutes", "15 minutes")` into `SESSION.xml` and let `d2 = o.digest("IDLE-TIMEOUT")`. `vibe(&["--json", "change", "apply", ID])` exits 1 and its JSON has `outcome == "refused"`, `operations[0]["outcome"] == "refused"`, `operations[0]["code"] == "stale-base"`, `files == []`; `vibe(&["--json", "change", "apply", ID, "--plan-only"])` shows `base == d1` and `current == d2`; `SESSION.xml` still equals the 15-minute text. Then `vibe(&["change", "pin", ID, "--refresh"])` succeeds, and `vibe(&["change", "apply", ID])` exits 0 and `SESSION.xml` equals `SESSION.replace("30 minutes", "20 minutes")`.
+5. Test `a_dropped_scenario_and_a_usage_error_are_refused` with `#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-EXIT-CODES")]`: `Overlay::new(&replace_delta(&session_digest("IDLE-TIMEOUT")), &[("op-1.xml", &REPLACE_15.replace("    <ACTIVE-SESSION-IS-KEPT title=\"Active session is kept\" kind=\"scenario\" key=\"Active session is kept\">\n      <p>WHEN a request arrives within 15 minutes THEN the session stays open.</p>\n    </ACTIVE-SESSION-IS-KEPT>\n", ""))])`; take `snapshot()`; `vibe(&["--json", "change", "apply", ID])` exits 1 with `operations[0]["code"] == "child-unaccounted"`; the `--plan-only` JSON has `would_drop[0]["missing"] == ["Active session is kept"]`; `snapshot()` is unchanged. Finally `o.user.vibe().args(["change", "apply"]).arg("--path").arg(o.root.path()).output().unwrap().status.code() == Some(2)` (the id is missing).
+6. In `PROP-080-overlay-operations-and-fold.xml` replace `<FOLD-COMMAND fact="true" status="spec/done">` and `<EXAMPLE-LOST-UPDATE fact="true" status="spec/done">` with the same text ending in `status="impl/done">` (not FOLD-EXIT-CODES: POLY-WRITEBACK-APPLY-6 flips it). Run the check, then `cargo test -p vibe-cli --test cli_change_apply_plan` (stays green), `cargo fmt -p vibe-cli` and `cargo clippy -p vibe-cli --all-targets -- -D warnings`.
+
+**Not in this entry.** Closing a change (POLY-OVERLAY-CLOSE), folding a dialect change (POLY-WRITEBACK-APPLY), writing pins as a side effect, and an MCP tool.
+
+Entries that write `crates/vibe-cli/src/cli/change/write.rs`, `crates/vibe-cli/src/commands/change/apply.rs` or `PROP-080-overlay-operations-and-fold.xml` run one after another.

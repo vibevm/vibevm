@@ -1,0 +1,193 @@
+# POLY-DIALECT-SCAN-3
+
+Planned at commit `3bf4a7285`. Line numbers below are hints from that commit; find each place by the quoted text or the item name.
+
+**Outcome.** `PreparedInstalledSource::from_host_checked` accepts, for a declared package with a dialect row, a row inside a mount directory exactly when it is a lowered row (source path equal to output path; a `.xml` lowered document with interpretation `vibe-spec`, media `application/xml` and the native address `canonical_doc_path(path)`; or `<mount directory>/LOWERED.toml` with no interpretation, media `application/toml` and no native address), refuses any other row there, and the resolver then finds the lowered document at `spec://<group>/<name>/<mount>/<document path>`.
+
+**Write.** `crates/vibe-spec/src/resolver/declared/validate.rs`, `crates/vibe-spec/src/resolver/declared.rs`, `crates/vibe-spec/src/resolver/declared/lowered_tests.rs` (new)
+
+**Check.** `bash tools/cargo-test-ran.sh -p vibe-spec --lib resolver::declared::lowered_tests`
+
+**Depends on.** POLY-DIALECT-ROW-2
+
+**Read first.**
+- `crates/vibe-spec/src/resolver/declared/validate.rs`: `prepared` (the `for row in rows` loop: path checks, the `physical`/`originals` uniqueness, the SHA-256 form, then `package.select_source(&row.source_path)`, the native branch with the `native` set, the raw branch).
+- `crates/vibe-spec/src/resolver/declared.rs`: `PreparedOutputRow`, `PreparedInstalledSource::from_host_checked`, `#[cfg(test)] mod tests;` near the end.
+- `crates/vibe-spec/src/resolver/declared/tests.rs`: `fixture()` (the model for the new test: a slot directory, `observe_package_policy_in`, `from_host_checked`, `FileResolver::with_selected_world(…).with_installed_source_bindings(…)`, `FsSectionSource::section_text`).
+- `crates/vibe-core/src/manifest/source_descriptor/mod.rs`: `in_mount_directory`, `mount_directory`, `SourceDescriptor::dialect`.
+- `vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml`: SLOT-LOWERED-READ.
+
+**Spec.** In part `spec://org.vibevm.core/vibevm/common/PROP-081#SLOT-LOWERED-READ` (the validator half; the slot reader and the status edit are POLY-DIALECT-SCAN-4).
+
+**Decisions already made.**
+- The check before and after the work: no module `resolver::declared::lowered_tests` exists today, so the wrapper exits 1. After the work two tests run and pass.
+- In `prepared`, inside `for row in rows`, directly after the SHA-256 form check and before `let descriptor = match package.select_source(&row.source_path)`, add
+  ```rust
+          if vibe_core::manifest::in_mount_directory(package.sources.as_deref().unwrap_or(&[]), &row.output_path) {
+              lowered_row(package, row, &mut native)?;
+              continue;
+          }
+  ```
+  and the private function, in the same file:
+  ```rust
+  /// A row inside a mount directory is a lowered row (PROP-081 #SLOT-LOWERED-READ):
+  /// one path, and either a lowered document read as native XML or the manifest
+  /// of the tree. `select_source_rows` gives no descriptor there, so these values
+  /// are checked instead of a descriptor's.
+  fn lowered_row(
+      package: &vibe_core::manifest::PackageMeta,
+      row: &PreparedOutputRow,
+      native: &mut BTreeSet<String>,
+  ) -> Result<(), ResolveError> {
+      if row.source_path != row.output_path {
+          return Err(fail(&row.output_path, "a lowered row names one path"));
+      }
+      let manifest = package
+          .sources
+          .as_deref()
+          .unwrap_or(&[])
+          .iter()
+          .filter_map(|descriptor| descriptor.dialect())
+          .any(|source| {
+              row.output_path
+                  == format!("{}/LOWERED.toml", vibe_core::manifest::mount_directory(&source.mount))
+          });
+      if manifest {
+          if row.interpretation.is_some() || row.media != "application/toml" || row.native_address.is_some() {
+              return Err(fail(&row.output_path, "the manifest row of a lowered tree is inconsistent"));
+          }
+          return Ok(());
+      }
+      let address = canonical_doc_path(&row.output_path);
+      if !row.output_path.ends_with(".xml")
+          || row.interpretation != Some(SourceInterpretation::VibeSpec)
+          || row.media != "application/xml"
+          || row.native_address.as_deref() != Some(address.as_str())
+          || !native.insert(address)
+      {
+          return Err(fail(&row.output_path, "a lowered document row is inconsistent or ambiguous"));
+      }
+      Ok(())
+  }
+  ```
+  Every check that runs before the new block (paths, uniqueness, SHA-256) still applies to lowered rows, and a native address stays unique across all rows.
+- `declared.rs` gains `#[cfg(test)] mod lowered_tests;` after `mod tests;` (the file has 476 lines). `vibe-spec` is not gated; budgets: `validate.rs` 183 lines (+~45).
+- Run `cargo test -p vibe-spec --lib resolver`, `cargo fmt --all`, `cargo clippy -p vibe-spec --all-targets -- -D warnings`. `specmap.json` is regenerated by the lead.
+
+**Tests and steps.**
+1. Add the block and `lowered_row` to `validate.rs`; register `lowered_tests`.
+2. Create `crates/vibe-spec/src/resolver/declared/lowered_tests.rs` exactly:
+   ```rust
+   //! Lowered rows of a declared slot (PROP-081 #SLOT-LOWERED-READ).
+
+   specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-081#SLOT-LOWERED-READ");
+
+   use super::*;
+   use crate::source_policy::observe_package_policy_in;
+   use crate::{FsSectionSource, SectionSource};
+   use sha2::{Digest, Sha256};
+   use std::fs;
+
+   const MANIFEST: &str = "[package]\nname='native'\ngroup='org.example'\nkind='flow'\nversion='1.0.0'\n[[package.sources]]\nfile='vibevm/vibespecs/start.md'\nmedia='application/xml'\ninterpretation='vibe-spec'\nrole='spec'\nloading='scan'\n[[package.sources]]\ndirectory='openspec'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='openspec'\nedition='2.2'\nmount='openspec'\n";
+   const START: &[u8] = b"<spec xmlns=\"https://vibevm.org/spec/1\"><title id=\"root\">Hello</title><p>body</p></spec>";
+   const LOWERED: &[u8] = b"<spec xmlns=\"https://vibevm.org/spec/1\"><title id=\"root\">Session</title><p>lowered body</p></spec>";
+   const TREE: &[u8] = b"schema = 1\n";
+   const RELATIVE: &str = "vibevm/vibedeps/org.example.native/1.0.0";
+
+   fn row(path: &str, interpretation: Option<SourceInterpretation>, media: &str, bytes: &[u8], native: Option<&str>) -> PreparedOutputRow {
+       PreparedOutputRow {
+           source_path: path.into(),
+           output_path: path.into(),
+           interpretation,
+           media: media.into(),
+           sha256: format!("{:x}", Sha256::digest(bytes)),
+           native_address: native.map(Into::into),
+       }
+   }
+
+   fn good_rows() -> Vec<PreparedOutputRow> {
+       vec![
+           row("vibevm/vibespecs/start.md", Some(SourceInterpretation::VibeSpec), "application/xml", START, Some("start")),
+           row("vibevm/vibespecs/openspec/LOWERED.toml", None, "application/toml", TREE, None),
+           row("vibevm/vibespecs/openspec/session.xml", Some(SourceInterpretation::VibeSpec), "application/xml", LOWERED, Some("openspec/session")),
+       ]
+   }
+
+   /// The slot on disk, its project and its held root.
+   fn slot() -> (tempfile::TempDir, Arc<Project>, PathBuf) {
+       let tmp = tempfile::tempdir().unwrap();
+       let project = Arc::new(Project::open(tmp.path()).unwrap());
+       let root = tmp.path().join(RELATIVE);
+       fs::create_dir_all(root.join("vibevm/vibespecs/openspec")).unwrap();
+       fs::write(root.join("vibe.toml"), MANIFEST).unwrap();
+       fs::write(root.join("record.bytes"), "opaque host validated metadata").unwrap();
+       fs::write(root.join("vibevm/vibespecs/start.md"), START).unwrap();
+       fs::write(root.join("vibevm/vibespecs/openspec/LOWERED.toml"), TREE).unwrap();
+       fs::write(root.join("vibevm/vibespecs/openspec/session.xml"), LOWERED).unwrap();
+       (tmp, project, root)
+   }
+
+   fn bind(project: &Project, rows: Vec<PreparedOutputRow>) -> Result<PreparedInstalledSource, ResolveError> {
+       let held = project.dir(&RELATIVE.split('/').collect::<Vec<_>>(), false).unwrap();
+       let policy = observe_package_policy_in(project, &held).unwrap();
+       PreparedInstalledSource::from_host_checked(
+           RELATIVE.into(),
+           InstalledSourceExpectation {
+               kind: PackageKind::Flow,
+               group: Group::parse("org.example").unwrap(),
+               name: "native".into(),
+               version: "1.0.0".into(),
+               source_hash: ContentHash::parse(&format!("sha256:{}", "a".repeat(64))).unwrap(),
+               materialized_format: SpecFormat::Mixed,
+           },
+           policy,
+           "record.bytes".into(),
+           Arc::from(b"opaque host validated metadata".as_slice()),
+           rows,
+       )
+   }
+
+   #[test]
+   fn lowered_rows_bind_and_resolve_at_their_address() {
+       let (tmp, project, root) = slot();
+       let binding = bind(&project, good_rows()).unwrap();
+       let selected = BTreeMap::from([(
+           ("org.example".into(), "native".into()),
+           SelectedPackage::new("1.0.0", &root),
+       )]);
+       let resolver = FileResolver::with_selected_world(
+           tmp.path(),
+           tmp.path(),
+           selected,
+           SelfCoordinate::new(Some("org.example".into()), "host".into()),
+       )
+       .with_installed_source_bindings(project, vec![binding], None)
+       .unwrap();
+       let source = FsSectionSource::new(resolver);
+       let address = SpecAddress::parse("spec://org.example/native@1.0.0/openspec/session#root").unwrap();
+       assert!(source.section_text(&address).unwrap().contains("Session"));
+   }
+
+   #[test]
+   fn any_other_row_inside_a_mount_directory_is_refused() {
+       let (_tmp, project, _root) = slot();
+       let cases: Vec<Box<dyn Fn(&mut Vec<PreparedOutputRow>)>> = vec![
+           Box::new(|rows| rows[2].interpretation = None),
+           Box::new(|rows| rows[2].native_address = Some("other".into())),
+           Box::new(|rows| rows[2].source_path = "openspec/specs/session/spec.md".into()),
+           Box::new(|rows| rows[1].media = "application/octet-stream".into()),
+           Box::new(|rows| rows[1].interpretation = Some(SourceInterpretation::VibeSpec)),
+       ];
+       for (index, change) in cases.iter().enumerate() {
+           let mut rows = good_rows();
+           change(&mut rows);
+           assert!(bind(&project, rows).is_err(), "case {index}");
+       }
+   }
+   ```
+   (`super::*` brings `Arc`, `PathBuf`, `BTreeMap`, `Project`, `PackageKind`, `Group`, `ContentHash`, `SpecFormat`, `SourceInterpretation`, `SpecAddress`, `FileResolver`, `SelectedPackage`, `SelfCoordinate` as it does for `tests.rs`; add a `use` line for any of them the compiler reports missing.)
+3. Run the check (2 passed), then `cargo test -p vibe-spec --lib resolver`, `cargo fmt --all`, `cargo clippy -p vibe-spec --all-targets -- -D warnings`. Commit the Write list together.
+
+**Not in this entry.** The slot reader that produces these rows (POLY-DIALECT-SCAN-4); parsing `LOWERED.toml`; any change to the raw or native branches for rows outside mount directories.
+
+Entries that write `crates/vibe-spec/src/resolver/declared.rs` or `crates/vibe-spec/src/resolver/declared/validate.rs` run one after another.

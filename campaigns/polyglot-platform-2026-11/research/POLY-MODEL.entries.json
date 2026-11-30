@@ -1,0 +1,403 @@
+[
+  {
+    "id": "POLY-MODEL-ATTRS-1",
+    "group": "POLY-MODEL-ATTRS",
+    "group_title": "A section reads and writes kind, key and label in XML, and Markdown output of such a document refuses.",
+    "title": "vibe_specdoc::from_xml reads the attributes kind, key and label of a section into new Section fields, refuses a wrong value or a section without an id with the PROP-078 messages, and to_xml writes them back byte for byte in the order id, title, kind, key, label, when.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib xml_model_tests::",
+    "write": [
+      "crates/vibe-specdoc/src/doc.rs",
+      "crates/vibe-specdoc/src/doc/unit.rs",
+      "crates/vibe-specdoc/src/lib.rs",
+      "crates/vibe-specdoc/src/xml_support.rs",
+      "crates/vibe-specdoc/src/xml_in_descent.rs",
+      "crates/vibe-specdoc/src/xml_out.rs",
+      "crates/vibe-specdoc/src/md_in.rs",
+      "crates/vibe-specdoc/src/xml_model_tests.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-078#SECTION-FIELDS",
+      "PROP-078#UNIT-KINDS",
+      "PROP-078#UNIT-KEY",
+      "PROP-078#SECTION-ATTRIBUTES-XML",
+      "PROP-078#SECTION-ATTRIBUTE-ORDER"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-ATTRS-2",
+    "group": "POLY-MODEL-ATTRS",
+    "group_title": "A section reads and writes kind, key and label in XML, and Markdown output of such a document refuses.",
+    "title": "vibe_specdoc::has_model_attributes tells whether any section of a document has a kind, a key, a label or a relation, and converting such an XML document to Markdown (vibe_specdoc::convert / convert_with, hence vibe refactor convert-source --to markdown) returns Conversion::IrDivergent whose detail starts with unsupported-target-format:.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib unit_model_tests::",
+    "write": [
+      "crates/vibe-specdoc/src/unit_model.rs",
+      "crates/vibe-specdoc/src/unit_model_tests.rs",
+      "crates/vibe-specdoc/src/convert.rs",
+      "crates/vibe-specdoc/src/lib.rs"
+    ],
+    "depends_on": [
+      "POLY-MODEL-ATTRS-1"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-078#MARKDOWN-FORM-UNSUPPORTED"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-RELATES-1",
+    "group": "POLY-MODEL-RELATES",
+    "group_title": "A section reads and writes <relates verb=\"..\" ref=\"..\"/> relations to other units.",
+    "title": "vibe_specdoc::from_xml reads each <relates verb=\"..\" ref=\"..\"/> child of a unit into Section.relations in written order, refuses a misplaced or malformed one with the PROP-078 messages, and to_xml writes the relations back byte for byte after the section's <status>; the Markdown projection of such a document equals the projection of the same document without the model.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib xml_relates_tests::",
+    "write": [
+      "crates/vibe-specdoc/src/xml_in_descent.rs",
+      "crates/vibe-specdoc/src/xml_support.rs",
+      "crates/vibe-specdoc/src/xml_out.rs",
+      "crates/vibe-specdoc/src/lib.rs",
+      "crates/vibe-specdoc/src/xml_relates_tests.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-ATTRS-1"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-078#RELATES-ELEMENT-XML",
+      "PROP-078#UNIT-RELATIONS",
+      "PROP-078#RELATION-VERBS",
+      "PROP-078#MODEL-ATTRIBUTES-NEED-AN-ID",
+      "PROP-078#MODEL-READER-ERRORS",
+      "PROP-078#ABSENT-ATTRIBUTES-COMPATIBLE",
+      "PROP-078#PROJECTION-READ-KEEPS-WORKING"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-ATTRS-3",
+    "group": "POLY-MODEL-ATTRS",
+    "group_title": "A section reads and writes kind, key and label in XML, and Markdown output of such a document refuses.",
+    "title": "Materialising a package into a slot whose spec_format is markdown refuses with a WorkspaceError::SpecMaterialization whose message contains unsupported-target-format when one of its XML spec documents has a kind, a key, a label or a relation, on both the legacy walk and the declared-source walk; the same package materialises into an xml slot unchanged.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib vibedeps::tests_unit_model::",
+    "write": [
+      "crates/vibe-workspace/src/vibedeps/derived.rs",
+      "crates/vibe-workspace/src/vibedeps/derived/declared.rs",
+      "crates/vibe-workspace/src/vibedeps.rs",
+      "crates/vibe-workspace/src/vibedeps/tests_unit_model.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-ATTRS-2",
+      "POLY-MODEL-RELATES-1"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-078#MARKDOWN-FORM-UNSUPPORTED"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-ENGINE-1",
+    "group": "POLY-MODEL-ENGINE",
+    "group_title": "The vendored specmap engine reads documents that carry the unit model and keeps their units.",
+    "title": "cargo xtask sync-engines --check exits 0: the root sync-engines.toml mirrors the authored crates into the six v1.0.13 packages the workspace builds and records the six v1.0.12 crates/vendor dirs as frozen slots.",
+    "check": "cargo xtask sync-engines --check",
+    "write": [
+      "sync-engines.toml",
+      "vibevm/vibepacks/org.vibevm.ai-native/*/v1.0.13/crates/vendor/core-ai-native-specmap/src/generated/mod.rs"
+    ],
+    "depends_on": [],
+    "order": 15,
+    "facts": []
+  },
+  {
+    "id": "POLY-MODEL-ENGINE-2",
+    "group": "POLY-MODEL-ENGINE",
+    "group_title": "The vendored specmap engine reads documents that carry the unit model and keeps their units.",
+    "title": "The specmap engine's XML reader (core_ai_native_specmap::xmlspec::parse_units) accepts kind, key and label on a section and a <relates verb=\"..\" ref=\"..\"/> child of a section, and gives exactly the units and warnings it gives for the same document without them, instead of dropping the document with an xml-dialect warning.",
+    "check": "bash tools/cargo-test-ran.sh --manifest-path vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/Cargo.toml -p core-ai-native-specmap --lib xmlspec::model_tests::",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/xmlspec.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/xmlspec/doc.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/xmlspec/model_tests.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/*/v1.0.13/crates/vendor/core-ai-native-specmap/src/xmlspec.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/*/v1.0.13/crates/vendor/core-ai-native-specmap/src/xmlspec/doc.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/*/v1.0.13/crates/vendor/core-ai-native-specmap/src/xmlspec/model_tests.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-ENGINE-1"
+    ],
+    "order": 16,
+    "facts": [
+      "PROP-078#ENGINE-TOLERANCE"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-DIGEST-1",
+    "group": "POLY-MODEL-DIGEST",
+    "group_title": "vibe_specdoc::unit_digest gives the digest of one section.",
+    "title": "vibe_specdoc::unit_digest(&section) returns sha256: plus 64 lowercase hex digits over vibe-unit-digest-v1, one NUL byte and the writer's XML of that section alone at depth 0, matching the two test vectors, and the digest changes when the id, title, kind, key, label, status, a relation, a block or a child changes.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib unit_digest_tests::",
+    "write": [
+      "crates/vibe-specdoc/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-specdoc/src/unit_digest.rs",
+      "crates/vibe-specdoc/src/unit_digest_tests.rs",
+      "crates/vibe-specdoc/src/xml_out.rs",
+      "crates/vibe-specdoc/src/lib.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-RELATES-1"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-078#UNIT-DIGEST"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-ROWS-1",
+    "group": "POLY-MODEL-ROWS",
+    "group_title": "vibe requirements lists sections of kind req and principle.",
+    "title": "vibe_facts::authored_facts, and therefore the source scan behind vibe requirements and vibe facts, emits one row for every section of kind req or principle that has an id (address <prefix><id>, status from the section's <status> or none), read from the XML itself on the legacy route and on the declared route, while fact rows stay exactly as today.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --lib kinded_rows_tests::",
+    "write": [
+      "crates/vibe-facts/src/report.rs",
+      "crates/vibe-facts/src/scan.rs",
+      "crates/vibe-facts/src/lib.rs",
+      "crates/vibe-facts/src/kinded_rows_tests.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-ATTRS-1"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-078#REQUIREMENT-ROWS-FOR-KINDED-SECTIONS",
+      "PROP-078#KINDED-ROWS-ARE-ADOPTABLE"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-UNITS-1",
+    "group": "POLY-MODEL-UNITS",
+    "group_title": "vibe units and MCP units_query list kinded units with kind, key, label, parent, space and digest.",
+    "title": "vibe_facts::collect_units lists every section with an id of a SpecDoc as an AuthoredUnit (address, document, kind, key, label, nearest kinded parent, unit digest, relations) in document order, and vibe_facts::native_unit_space gives change or closed for a document under <specs root>/changes/<change>/ and baseline for every other document.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --lib units_tests::",
+    "write": [
+      "crates/vibe-facts/src/units.rs",
+      "crates/vibe-facts/src/units_tests.rs",
+      "crates/vibe-facts/src/lib.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-DIGEST-1"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-078#UNIT-DEFINITION"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-UNITS-2",
+    "group": "POLY-MODEL-UNITS",
+    "group_title": "vibe units and MCP units_query list kinded units with kind, key, label, parent, space and digest.",
+    "title": "vibe_facts::observe_authored_source and observe_installed_source return, beside the facts, every unit of the observed documents (AuthoredSourceObservation::Available { units, .. }), read from each XML document directly, sorted by address and carrying its native space, on the legacy, declared-host, declared-package and installed routes.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --lib scan_units_tests::",
+    "write": [
+      "crates/vibe-facts/src/scan.rs",
+      "crates/vibe-facts/src/scan/declared.rs",
+      "crates/vibe-facts/src/scan/declared/walk.rs",
+      "crates/vibe-facts/src/scan/declared_capture.rs",
+      "crates/vibe-facts/src/scan/host.rs",
+      "crates/vibe-facts/src/scan/installed.rs",
+      "crates/vibe-facts/src/scan_witness_tests.rs",
+      "crates/vibe-facts/src/scan_units_tests.rs",
+      "crates/vibe-facts/src/lib.rs",
+      "crates/vibe-requirements/src/sources.rs",
+      "crates/vibe-workspace/src/migration_planning/source_apply_tests.rs",
+      "crates/vibe-cli/tests/source_migration.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-ROWS-1",
+      "POLY-MODEL-UNITS-1"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-078#KINDED-SECTIONS-READ-XML-DIRECTLY",
+      "PROP-078#NATIVE-UNIT-SPACE"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-UNITS-3",
+    "group": "POLY-MODEL-UNITS",
+    "group_title": "vibe units and MCP units_query list kinded units with kind, key, label, parent, space and digest.",
+    "title": "vibe_requirements::units::UnitsQuery::try_new refuses a prefix that does not start with spec://, a kind or a space outside the PROP-078 spellings and a limit outside 1..=256 with UnitsQueryError::InvalidQuery naming the member and citing PROP-078#UNITS-QUERY-SURFACES, and a vibe-units-report/1 document (UnitsReport) serialises its root members and its unit members in the PROP-078 order, with origin null and no heir member when there is none.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib units::tests::",
+    "write": [
+      "crates/vibe-requirements/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-requirements/src/lib.rs",
+      "crates/vibe-requirements/src/units/mod.rs",
+      "crates/vibe-requirements/src/units/query.rs",
+      "crates/vibe-requirements/src/units/report.rs",
+      "crates/vibe-requirements/src/units/tests.rs"
+    ],
+    "depends_on": [
+      "POLY-MODEL-UNITS-1",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-078#UNITS-REPORT",
+      "PROP-078#UNITS-REPORT-UNIT-MEMBERS",
+      "PROP-078#UNITS-QUERY-SURFACES",
+      "PROP-081#DIAGNOSTIC-JSON"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-UNITS-7",
+    "group": "POLY-MODEL-UNITS",
+    "group_title": "vibe units and MCP units_query list kinded units with kind, key, label, parent, space and digest.",
+    "title": "vibe_requirements::units::units_query answers a vibe-units-report/1 document over the same sources as the requirements query: every unit that has a kind, sorted by address, with kind, key, label, parent, space, digest, source, origin null and relations whose state is resolved or missing, filtered by address prefix, kind, space and key, cut at the limit with truncated, the units of an installed package read through its installed binding, one source-unavailable warning per source that is not available, and an observation whose source_digest equals the requirements query's.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib units::query::tests::",
+    "write": [
+      "crates/vibe-requirements/src/units/mod.rs",
+      "crates/vibe-requirements/src/units/query.rs",
+      "crates/vibe-requirements/src/units/query/tests.rs",
+      "crates/vibe-requirements/src/digest.rs",
+      "crates/vibe-requirements/src/sources.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-UNITS-2",
+      "POLY-MODEL-UNITS-3",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 95,
+    "facts": [
+      "PROP-078#UNITS-REPORT",
+      "PROP-078#UNITS-REPORT-UNIT-MEMBERS",
+      "PROP-078#UNITS-SOURCES",
+      "PROP-078#NO-VERDICT-FIELDS",
+      "PROP-078#UNIT-LABEL"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-UNITS-4",
+    "group": "POLY-MODEL-UNITS",
+    "group_title": "vibe units and MCP units_query list kinded units with kind, key, label, parent, space and digest.",
+    "title": "vibe_requirements::units::text::render(&report) gives the text form of a units report: the line units 1: units=<count> truncated=<true|false>, the line observation_id=<id> source_digest=<digest>, then one line <address> kind=<kind> space=<space> per unit, ending in key=<key> when the unit has a key.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib units::text::tests::",
+    "write": [
+      "crates/vibe-requirements/src/units/text.rs",
+      "crates/vibe-requirements/src/units/text/tests.rs",
+      "crates/vibe-requirements/src/units/mod.rs"
+    ],
+    "depends_on": [
+      "POLY-MODEL-UNITS-3"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-078#UNITS-TEXT-FORM"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-UNITS-5",
+    "group": "POLY-MODEL-UNITS",
+    "group_title": "vibe units and MCP units_query list kinded units with kind, key, label, parent, space and digest.",
+    "title": "vibe units [--address-prefix P] [--kind K] [--space S] [--key T] [--limit N] [--json] [--path P] prints the vibe-units-report/1 document with --json, its text form otherwise and only the first line with --quiet; an unknown kind or space or a limit outside 1..=256 is a usage error (exit 2), and a prefix that does not start with spec:// is refused before anything is read.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_units",
+    "write": [
+      "crates/vibe-cli/src/cli/units.rs",
+      "crates/vibe-cli/src/cli.rs",
+      "crates/vibe-cli/src/cli/command.rs",
+      "crates/vibe-cli/src/commands/units.rs",
+      "crates/vibe-cli/src/commands/mod.rs",
+      "crates/vibe-cli/src/main.rs",
+      "crates/vibe-cli/src/command_progress.rs",
+      "crates/vibe-cli/tests/cli_units.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-UNITS-4",
+      "POLY-MODEL-UNITS-7"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-078#UNITS-TEXT-FORM",
+      "PROP-078#ONLY-BASELINE-IS-IN-FORCE",
+      "PROP-078#UNITS-QUERY-SURFACES"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-UNITS-6",
+    "group": "POLY-MODEL-UNITS",
+    "group_title": "vibe units and MCP units_query list kinded units with kind, key, label, parent, space and digest.",
+    "title": "The MCP tool units_query (optional address_prefix, kind, space, key, limit; no path) returns the vibe-units-report/1 document as structuredContent and its text form as text, through the same vibe_requirements::units::units_query the command uses, refuses an unknown member or a bad value before reading anything, and is served by default_tools() and taught by the skill template.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-mcp --test tools_oracle units_query",
+    "write": [
+      "crates/vibe-mcp/src/tools/units_query.rs",
+      "crates/vibe-mcp/src/tools.rs",
+      "crates/vibe-mcp/src/skill_template.md",
+      "crates/vibe-mcp/tests/tools_oracle.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-UNITS-5"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-078#UNITS-QUERY-SURFACES"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-CHECK-1",
+    "group": "POLY-MODEL-CHECK",
+    "group_title": "vibe check cell unit_model reports the five structural errors of kinded units.",
+    "title": "vibe_specdoc::unit_rule_violations(&doc) returns every violation of the four structural unit rules (a scenario not directly in a req, a kinded unit inside a scenario, a principle inside a req, two siblings with one key) as UnitRuleViolation { rule, section_id, message } with the exact PROP-078 messages, ordered by the document order of the unit named, then by rule order.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib unit_rules_tests::",
+    "write": [
+      "crates/vibe-specdoc/src/unit_model.rs",
+      "crates/vibe-specdoc/src/unit_rules_tests.rs",
+      "crates/vibe-specdoc/src/lib.rs"
+    ],
+    "depends_on": [
+      "POLY-MODEL-ATTRS-2"
+    ],
+    "order": 35,
+    "facts": [
+      "PROP-078#UNIT-RULES-FUNCTION"
+    ]
+  },
+  {
+    "id": "POLY-MODEL-CHECK-2",
+    "group": "POLY-MODEL-CHECK",
+    "group_title": "vibe check cell unit_model reports the five structural errors of kinded units.",
+    "title": "vibe check runs the new cell unit_model, which reads every XML spec document of the project's specs root and reports, as Error findings with the project-relative path, no line and no fix, the four structural violations from vibe_specdoc::unit_rule_violations and every relation whose ref vibe_spec::SpecAddress::parse refuses or leaves without an anchor, ordered by the unit they name and then by condition.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-check --lib checks::unit_model::tests::",
+    "write": [
+      "crates/vibe-check/src/checks/unit_model.rs",
+      "crates/vibe-check/src/checks/unit_model/tests.rs",
+      "crates/vibe-check/src/checks/mod.rs",
+      "crates/vibe-check/src/lib.rs",
+      "crates/vibe-check/src/lib_tests.rs",
+      "crates/vibe-check/tests/check_cells_oracle.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-MODEL-CHECK-1",
+      "POLY-MODEL-RELATES-1"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-078#UNIT-MODEL-CHECK",
+      "PROP-078#CHECK-SCENARIO-PARENT",
+      "PROP-078#CHECK-SCENARIO-HAS-NO-KINDED-UNIT",
+      "PROP-078#CHECK-PRINCIPLE-NOT-IN-REQ",
+      "PROP-078#CHECK-SIBLING-KEYS-DIFFER",
+      "PROP-078#CHECK-RELATION-REF-PARSES"
+    ]
+  }
+]

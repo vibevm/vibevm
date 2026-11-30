@@ -1,5 +1,7 @@
 # ADV-SDD-SUBJECT-4
 
+**Superseded 2026-11-29.** The owner moved this work to the campaign POLYGLOT-PLATFORM (`campaigns/polyglot-platform-2026-11/`): OpenSpec and Spec Kit are read there by kernel recipes into ordinary addressed units. Do not execute this brief. It is kept as history.
+
 Planning only; source baseline `aafb35ded`. One vertical shared passive consumer, not a transport rollout or full ecosystem parity.
 
 **Outcome.** A common passive consumer reports refusal for an OpenSpec MODIFIED proposal that drops the existing Finished-job scenario, reports the corrected proposal as passing only the named preservation check, and records absent test evidence for both while retaining both origins.

@@ -1,0 +1,524 @@
+[
+  {
+    "id": "POLY-OVERLAY-DELTA-1",
+    "group": "POLY-OVERLAY-DELTA",
+    "group_title": "delta.toml is parsed, validated, registered as format change-delta, and has its identity digest.",
+    "title": "vibe_core::manifest::change::ChangeDelta::parse_str reads a delta.toml into operations in file order and refuses every broken field rule with a DeltaError that names its kind, the operation and the key.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib manifest::change::delta_cases",
+    "write": [
+      "crates/vibe-core/src/manifest/change/delta.rs",
+      "crates/vibe-core/src/manifest/change/delta_cases.rs",
+      "crates/vibe-core/src/manifest/change/mod.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-080#DELTA-DOCUMENT",
+      "PROP-080#DELTA-FIELD-RULES",
+      "PROP-080#OPERATION-TARGET-FORM"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-DELTA-2",
+    "group": "POLY-OVERLAY-DELTA",
+    "group_title": "delta.toml is parsed, validated, registered as format change-delta, and has its identity digest.",
+    "title": "ChangeDelta::identity returns the sha256:vibe-change-delta-v1 digest of a delta and its payload bytes, equal to a fixed test vector, unchanged by comments and blank lines and changed by one payload byte or one pin.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib manifest::change::delta_cases::delta_identity",
+    "write": [
+      "crates/vibe-core/src/manifest/change/delta.rs",
+      "crates/vibe-core/src/manifest/change/identity.rs",
+      "crates/vibe-core/src/manifest/change/delta_cases.rs",
+      "crates/vibe-core/src/manifest/change/mod.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-DELTA-1"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-080#DELTA-IDENTITY"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-DELTA-3",
+    "group": "POLY-OVERLAY-DELTA",
+    "group_title": "delta.toml is parsed, validated, registered as format change-delta, and has its identity digest.",
+    "title": "delta.toml is the registered format change-delta (epoch 1, schema none, unknown_fields deny) with a corpus under formats/corpora/change-delta/e1/ that a test reads through the real ChangeDelta::parse_str, and the generated FormatId gains ChangeDelta.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib manifest::change::delta_cases::registered_delta_corpus",
+    "write": [
+      "formats/REGISTRY.toml",
+      "formats/corpora/change-delta/e1/**",
+      "crates/vibe-wire/src/generated/format_id/**",
+      "crates/vibe-core/src/manifest/change/delta_cases.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-DELTA-1"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-080#DELTA-FORMAT-REGISTRATION"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-WORK-1",
+    "group": "POLY-OVERLAY-WORK",
+    "group_title": "Work items accept group, parallel and serves.",
+    "title": "A change-work item accepts group, parallel and serves, WorkGraph exposes them, bad values refuse with ChangeErrorKind::Work, and the work and contribution identities do not change when the three keys are added.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib manifest::change::work_cases",
+    "write": [
+      "crates/vibe-core/src/manifest/change/work.rs",
+      "crates/vibe-core/src/manifest/change/work_cases.rs",
+      "crates/vibe-core/src/manifest/change/mod.rs",
+      "formats/corpora/change-work/e1/valid/extensions.toml",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [],
+    "order": 40,
+    "facts": [
+      "PROP-080#WORK-ITEM-EXTENSIONS"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-MODEL-1",
+    "group": "POLY-OVERLAY-MODEL",
+    "group_title": "A native change with a delta and payload files is read into the change model, with the current documents of its targets.",
+    "title": "vibe_requirements::change::read_change_model reads a native change with delta.toml and payload/*.xml into a ChangeModel (operations, payload sections parsed with vibe_specdoc::from_xml, the delta identity over the retained payload bytes) and refuses a broken payload file with a payload refusal naming the operation.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::model_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/model.rs",
+      "crates/vibe-requirements/src/change/model_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/Cargo.toml",
+      "Cargo.lock",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-DELTA-2",
+      "POLY-OVERLAY-DELTA-3",
+      "ADV-SDD-CHANGE-READ-1",
+      "POLY-MODEL-ATTRS",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-080#CHANGE-MODEL",
+      "PROP-080#DELTA-PAYLOAD",
+      "PROP-080#DELTA-READ-REFUSALS",
+      "PROP-080#OPERATION-FIELDS"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-MODEL-2",
+    "group": "POLY-OVERLAY-MODEL",
+    "group_title": "A native change with a delta and payload files is read into the change model, with the current documents of its targets.",
+    "title": "vibe_requirements::change::read_documents reads, once each, the current XML or Markdown document of every target and parent of a change model, refuses a document that exists in both forms, and answers which ids are live units, tombstones, facts or absent.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::documents_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/model.rs",
+      "crates/vibe-requirements/src/change/model/documents.rs",
+      "crates/vibe-requirements/src/change/documents_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-MODEL-1"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-080#FOLD-STEPS",
+      "PROP-080#LIVE-UNIT"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PINS-1",
+    "group": "POLY-OVERLAY-PINS",
+    "group_title": "Freshness per operation and per change; vibe change pin; vibe change check prints freshness and exits 1 on stale.",
+    "title": "vibe_requirements::change::operation_states gives each operation its freshness, whether it is already applied and the current state of its target; change_freshness folds them into the freshness of the change; and plan_pins computes the vibe-change-pin/1 report of the pins vibe change pin would write.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::freshness_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/freshness.rs",
+      "crates/vibe-requirements/src/change/freshness_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-MODEL-2",
+      "POLY-MODEL-DIGEST",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-080#BASE-PIN",
+      "PROP-080#FRESHNESS-OF-AN-OPERATION",
+      "PROP-080#FRESHNESS-OF-A-CHANGE",
+      "PROP-080#ALREADY-APPLIED"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PINS-2",
+    "group": "POLY-OVERLAY-PINS",
+    "group_title": "Freshness per operation and per change; vibe change pin; vibe change check prints freshness and exits 1 on stale.",
+    "title": "vibe_core::manifest::change::plan_delta_pins rewrites only the base values of named operations in a delta.toml text, an existing value in place and a missing one as a new line directly after the target line with that line's indentation and line ending, and keeps every other byte, comments included.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib manifest::change::delta_pin_cases",
+    "write": [
+      "crates/vibe-core/src/manifest/change/delta.rs",
+      "crates/vibe-core/src/manifest/change/delta/pin.rs",
+      "crates/vibe-core/src/manifest/change/delta_pin_cases.rs",
+      "crates/vibe-core/src/manifest/change/mod.rs"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-DELTA-1"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-080#PIN-COMMAND"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PINS-3",
+    "group": "POLY-OVERLAY-PINS",
+    "group_title": "Freshness per operation and per change; vibe change pin; vibe change check prints freshness and exits 1 on stale.",
+    "title": "vibe change pin <id> [--refresh] [--path <project>] writes the current unit digests (or absent for an add) into the pins of the change's delta.toml, changes no other byte, leaves the file untouched when nothing is to be written, prints vibe-change-pin/1 under --json, and exits 1 when the delta cannot be read.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_pin",
+    "write": [
+      "crates/vibe-cli/src/cli/change.rs",
+      "crates/vibe-cli/src/cli/change/write.rs",
+      "crates/vibe-cli/src/commands/change/mod.rs",
+      "crates/vibe-cli/src/commands/change/pin.rs",
+      "crates/vibe-cli/tests/overlay_support/mod.rs",
+      "crates/vibe-cli/tests/cli_change_pin.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PINS-1",
+      "POLY-OVERLAY-PINS-2",
+      "ADV-SDD-CHANGE-WRITE-3",
+      "ADV-SDD-CHANGE-READ-3"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-080#PIN-COMMAND",
+      "PROP-080#PIN-REPORT"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PINS-4",
+    "group": "POLY-OVERLAY-PINS",
+    "group_title": "Freshness per operation and per change; vibe change pin; vibe change check prints freshness and exits 1 on stale.",
+    "title": "Each change row of the vibe-change-check/1 document gains freshness (null without operations) and operations (id, class, target, freshness, already_applied), and a change whose freshness is stale or whose delta cannot be read does not pass.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::check_freshness_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/check.rs",
+      "crates/vibe-requirements/src/change/check_freshness_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PINS-1",
+      "ADV-SDD-CHANGE-READ-2"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-080#CHANGE-CHECK-SHOWS-FRESHNESS"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PINS-5",
+    "group": "POLY-OVERLAY-PINS",
+    "group_title": "Freshness per operation and per change; vibe change pin; vibe change check prints freshness and exits 1 on stale.",
+    "title": "vibe change check prints one line per operation with its id, class, target and freshness, marks an already applied operation, exits 1 when a change is stale and 0 when it is unknown or fresh, and writes nothing.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_check_freshness",
+    "write": [
+      "crates/vibe-cli/src/commands/change/mod.rs",
+      "crates/vibe-cli/tests/cli_change_check_freshness.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PINS-4",
+      "POLY-OVERLAY-PINS-3",
+      "ADV-SDD-CHANGE-READ-3"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-080#CHANGE-CHECK-SHOWS-FRESHNESS"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PLAN-1",
+    "group": "POLY-OVERLAY-PLAN",
+    "group_title": "vibe change apply --plan-only prints the fold plan with every refusal code.",
+    "title": "vibe_requirements::change::plan_fold returns a vibe-fold-plan/1 document that lists the operations in fold order, skips already applied ones, refuses stale ones with stale-base, unpinned ones with unpinned-base unless unpinned operations are allowed, and refuses bad targets with target-exists, target-missing or invalid-key, each with an error diagnostic.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold_plan_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/fold/plan.rs",
+      "crates/vibe-requirements/src/change/fold/report.rs",
+      "crates/vibe-requirements/src/change/fold_plan_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PINS-1",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-080#FOLD-ORDER",
+      "PROP-080#FOLD-FRESHNESS-GATE",
+      "PROP-080#FOLD-TARGET-STATE",
+      "PROP-080#LIVE-UNIT",
+      "PROP-080#ALREADY-APPLIED"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PLAN-2",
+    "group": "POLY-OVERLAY-PLAN",
+    "group_title": "vibe change apply --plan-only prints the fold plan with every refusal code.",
+    "title": "plan_fold refuses with conflicting-operations every operation that takes part in a contradiction: two operations on one target, an add of a rename's new address, a change to or under a unit the same change removes, and a move into the moved unit itself.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold_conflict_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/fold/plan.rs",
+      "crates/vibe-requirements/src/change/fold/conflicts.rs",
+      "crates/vibe-requirements/src/change/fold_conflict_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PLAN-1"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-080#FOLD-CONFLICTS",
+      "PROP-080#OPERATION-CLASSES"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PLAN-3",
+    "group": "POLY-OVERLAY-PLAN",
+    "group_title": "vibe change apply --plan-only prints the fold plan with every refusal code.",
+    "title": "plan_fold applies the operations that pass every check to an in-memory copy of their documents (add, replace, retext, remove with tombstones in place, rename with a tombstone after the unit, move), fills each row's planned digest and the list of touched units, and the result documents written with vibe_specdoc::to_xml equal fixed expected bytes.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold_effect_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/fold/plan.rs",
+      "crates/vibe-requirements/src/change/fold/effect.rs",
+      "crates/vibe-requirements/src/change/fold_effect_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PLAN-2",
+      "POLY-MODEL-RELATES"
+    ],
+    "order": 140,
+    "facts": [
+      "PROP-080#OPERATION-ADD",
+      "PROP-080#OPERATION-RETEXT",
+      "PROP-080#OPERATION-REMOVE",
+      "PROP-080#OPERATION-MOVE",
+      "PROP-080#OPERATION-RENAME"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PLAN-4",
+    "group": "POLY-OVERLAY-PLAN",
+    "group_title": "vibe change apply --plan-only prints the fold plan with every refusal code.",
+    "title": "plan_fold refuses a replace that drops a live child unit (at any depth) not removed by the same change with child-unaccounted and a would_drop entry naming the missing keys, and refuses an operation whose result breaks a unit rule with duplicate-key or unit-rule-violated (a diagnostic naming the rule).",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold_rule_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/fold/plan.rs",
+      "crates/vibe-requirements/src/change/fold/invariants.rs",
+      "crates/vibe-requirements/src/change/fold_rule_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PLAN-3",
+      "POLY-MODEL-ATTRS",
+      "POLY-MODEL-CHECK"
+    ],
+    "order": 150,
+    "facts": [
+      "PROP-080#CHILD-ACCOUNTING",
+      "PROP-080#EXAMPLE-DROPPED-CHILD",
+      "PROP-080#FOLD-UNIT-RULES",
+      "PROP-080#OPERATION-REPLACE",
+      "PROP-080#FOLD-PLAN-REPORT"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PLAN-5",
+    "group": "POLY-OVERLAY-PLAN",
+    "group_title": "vibe change apply --plan-only prints the fold plan with every refusal code.",
+    "title": "vibe change apply <id> --plan-only [--allow-unpinned] [--path <project>] prints the fold plan (vibe-fold-plan/1 alone on stdout under --json, one header line and one line per operation otherwise), writes nothing, and exits 0 when no operation is refused and 1 when one is.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_apply_plan",
+    "write": [
+      "crates/vibe-cli/src/cli/change.rs",
+      "crates/vibe-cli/src/cli/change/write.rs",
+      "crates/vibe-cli/src/commands/change/mod.rs",
+      "crates/vibe-cli/src/commands/change/apply.rs",
+      "crates/vibe-cli/tests/cli_change_apply_plan.rs"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PLAN-4",
+      "POLY-OVERLAY-PINS-3"
+    ],
+    "order": 160,
+    "facts": [
+      "PROP-080#FOLD-COMMAND",
+      "PROP-080#REPORTS-PRINTED-EXACTLY"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-PLAN-6",
+    "group": "POLY-OVERLAY-PLAN",
+    "group_title": "vibe change apply --plan-only prints the fold plan with every refusal code.",
+    "title": "plan_fold refuses with unsupported-target-format and a diagnostic naming the dialect source, before it marks anything already applied or gates freshness, every operation of a native change whose target or parent address has as first document-path segment the mount of a dialect row of the selected node, whether or not the mirror file exists, while the operations of the same change on native documents still pass.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold_mount_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/model/documents.rs",
+      "crates/vibe-requirements/src/change/fold/plan.rs",
+      "crates/vibe-requirements/src/change/fold_mount_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PLAN-1",
+      "POLY-DIALECT-ROW"
+    ],
+    "order": 165,
+    "facts": [
+      "PROP-080#FOLD-NATIVE-CHANGE-TARGETS-NATIVE-DOCUMENTS"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-APPLY-1",
+    "group": "POLY-OVERLAY-APPLY",
+    "group_title": "vibe change apply writes native documents, verifies the result and restores on mismatch.",
+    "title": "vibe_requirements::change::apply_fold writes the planned native documents in path order only when every check passed, refuses a document that is not byte-stable (fold-would-reformat), a Markdown result with model attributes (unsupported-target-format) and a file that changed since it was read (stale-base), reads every written file back, and restores all of them on a digest mismatch (post-verify-mismatch), returning a vibe-fold-result/1 document.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold_apply_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/fold/apply.rs",
+      "crates/vibe-requirements/src/change/fold_apply_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/lib.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-PLAN-4",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 170,
+    "facts": [
+      "PROP-080#FOLD-WRITE-NATIVE",
+      "PROP-080#FOLD-INPUT-DRIFT",
+      "PROP-080#FOLD-NOTHING-WRITTEN-BEFORE-CHECKS",
+      "PROP-080#FOLD-WRITE-ORDER",
+      "PROP-080#FOLD-POST-VERIFY",
+      "PROP-080#FOLD-RESULT-REPORT",
+      "PROP-080#FOLD-OUTCOME-WORDS"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-APPLY-2",
+    "group": "POLY-OVERLAY-APPLY",
+    "group_title": "vibe change apply writes native documents, verifies the result and restores on mismatch.",
+    "title": "vibe change apply <id> folds a native change into its documents and prints vibe-fold-result/1: exit 0 when it applied (or nothing was left to apply), exit 1 with nothing written on a lost update (stale-base) or a dropped scenario (child-unaccounted), exit 2 on a usage error.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_apply",
+    "write": [
+      "crates/vibe-cli/src/cli/change/write.rs",
+      "crates/vibe-cli/src/commands/change/apply.rs",
+      "crates/vibe-cli/tests/cli_change_apply.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-APPLY-1",
+      "POLY-OVERLAY-PLAN-5"
+    ],
+    "order": 180,
+    "facts": [
+      "PROP-080#FOLD-COMMAND",
+      "PROP-080#EXAMPLE-LOST-UPDATE"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-CLOSE-1",
+    "group": "POLY-OVERLAY-CLOSE",
+    "group_title": "vibe change close writes closure.toml, a registered format, when every operation is applied.",
+    "title": "vibe_core::manifest::change::ClosureRecord renders closure.toml deterministically (byte-identical to the PROP-080 example, operations in ascending id order) and reads it back strictly, and closure.toml is the registered format change-closure with a corpus read by that reader.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib manifest::change::closure_cases",
+    "write": [
+      "crates/vibe-core/src/manifest/change/closure.rs",
+      "crates/vibe-core/src/manifest/change/closure_cases.rs",
+      "crates/vibe-core/src/manifest/change/mod.rs",
+      "formats/REGISTRY.toml",
+      "formats/corpora/change-closure/e1/**",
+      "crates/vibe-wire/src/generated/format_id/**",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-DELTA-3"
+    ],
+    "order": 190,
+    "facts": [
+      "PROP-080#CLOSURE-FORMAT-REGISTRATION",
+      "PROP-080#CLOSURE-RECORD"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-CLOSE-2",
+    "group": "POLY-OVERLAY-CLOSE",
+    "group_title": "vibe change close writes closure.toml, a registered format, when every operation is applied.",
+    "title": "vibe_requirements::change::close_change writes closure.toml (schema, change id, delta identity, and per operation its target, pin and result digest) into the change directory when every operation is already applied, replaces an existing one with identical bytes for identical inputs, and otherwise writes nothing and reports each unapplied operation with not-applied.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::close_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/close.rs",
+      "crates/vibe-requirements/src/change/close_cases.rs",
+      "crates/vibe-requirements/src/change/mod.rs"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-CLOSE-1",
+      "POLY-OVERLAY-PINS-1",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 200,
+    "facts": [
+      "PROP-080#CLOSURE-RECORD",
+      "PROP-080#CLOSURE-REPORT"
+    ]
+  },
+  {
+    "id": "POLY-OVERLAY-CLOSE-3",
+    "group": "POLY-OVERLAY-CLOSE",
+    "group_title": "vibe change close writes closure.toml, a registered format, when every operation is applied.",
+    "title": "vibe change close <id> [--path <project>] writes closure.toml after a fold and prints vibe-change-close/1 (alone on stdout under --json), refuses with not-applied and exit 1 before the fold, exits 2 on a usage error, and across pin, check, apply and close the change's change.toml keeps every byte and delta.toml changes only through vibe change pin.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_close",
+    "write": [
+      "crates/vibe-cli/src/cli/change.rs",
+      "crates/vibe-cli/src/cli/change/write.rs",
+      "crates/vibe-cli/src/commands/change/mod.rs",
+      "crates/vibe-cli/src/commands/change/close.rs",
+      "crates/vibe-cli/tests/cli_change_close.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-CLOSE-2",
+      "POLY-OVERLAY-APPLY-2",
+      "POLY-OVERLAY-PINS-5"
+    ],
+    "order": 210,
+    "facts": [
+      "PROP-080#CLOSURE-RECORD",
+      "PROP-080#CLOSURE-REPORT",
+      "PROP-080#REPORTS-PRINTED-EXACTLY",
+      "PROP-080#NO-VERDICT",
+      "PROP-080#CHANGE-MANIFEST-UNTOUCHED",
+      "PROP-080#FRESHNESS-DEFAULT-IS-NOT-FRESH",
+      "PROP-080#REFUSAL-CODES",
+      "PROP-080#REFUSALS-CITE-THIS-DOCUMENT"
+    ]
+  }
+]

@@ -1,0 +1,449 @@
+[
+  {
+    "id": "POLY-OPENSPEC-LEX-1",
+    "group": "POLY-OPENSPEC-LEX",
+    "group_title": "The edition openspec/2.2 owns its lexer: normalised lines, masked fences and headings with line numbers.",
+    "title": "vibe_dialect::openspec::lex::lex turns the bytes of an OpenSpec Markdown file into numbered, normalised lines with their fence masks, its helpers recognise headings, section boundaries, requirement headers and scenario headers with the titles PROP-082 defines, and lines_to_blocks turns a range of lines into pivot blocks, carrying chosen lines verbatim as text fences.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --lib openspec::lex_tests::",
+    "write": [
+      "crates/vibe-dialect/src/lib.rs",
+      "crates/vibe-dialect/src/openspec/mod.rs",
+      "crates/vibe-dialect/src/openspec/lex.rs",
+      "crates/vibe-dialect/src/openspec/lex_tests.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-CRATE",
+      "POLY-DIALECT-BLOCKS"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-082#HEADING-LINE",
+      "PROP-082#HEADING-CLOSING-SEQUENCE",
+      "PROP-082#LEXING-NORMALISATION",
+      "PROP-082#FENCE-MASKING",
+      "PROP-082#PATTERN-MEANING",
+      "PROP-082#LINES-TO-BLOCKS"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-BASELINE-1",
+    "group": "POLY-OPENSPEC-BASELINE",
+    "group_title": "A capability spec becomes a lowered baseline document with req and scenario units, a purpose section, relations and unit origins, read by the registered recipe openspec/2.2#1.",
+    "title": "vibe_dialect::openspec::baseline::requirement::read_requirement reads one OpenSpec requirement block into a req section with its body blocks, relations, extra text and scenario child units (ids <requirement id>-s-<encoded key>), their unit origins and diagnostics, so that the opening example of PROP-082 gives the requirement Idle_timeout with two scenarios on lines 9 to 21.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --lib openspec::baseline::requirement_tests::",
+    "write": [
+      "crates/vibe-dialect/src/openspec/mod.rs",
+      "crates/vibe-dialect/src/openspec/baseline.rs",
+      "crates/vibe-dialect/src/openspec/baseline/requirement.rs",
+      "crates/vibe-dialect/src/openspec/baseline/requirement_tests.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml",
+      "vibevm/vibespecs/common/PROP-079-dialect-names-and-addresses.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-LEX-1",
+      "POLY-NAMES-CODEC",
+      "POLY-MODEL-ATTRS",
+      "POLY-MODEL-RELATES"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-082#REQUIREMENT-BODY",
+      "PROP-082#SCENARIO-HEADER",
+      "PROP-082#SCENARIO-KEY",
+      "PROP-082#SCENARIO-NEEDS-A-BODY",
+      "PROP-082#REQUIREMENT-EXTRA-TEXT",
+      "PROP-082#METADATA-LINES",
+      "PROP-082#RELATION-LINES",
+      "PROP-079#CHILD-UNIT-ID"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-BASELINE-2",
+    "group": "POLY-OPENSPEC-BASELINE",
+    "group_title": "A capability spec becomes a lowered baseline document with req and scenario units, a purpose section, relations and unit origins, read by the registered recipe openspec/2.2#1.",
+    "title": "vibe_dialect::openspec::baseline::lower_capability_spec turns one capability spec into a SpecDoc with its title, preamble, Purpose section (label openspec:purpose), Requirements section with its requirement units and plain other sections, plus unit origins, the facts the rules need and the diagnostics of PROP-082 section 3, so the opening example gives exactly the document PROP-082 shows.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --lib openspec::baseline::capability_tests::",
+    "write": [
+      "crates/vibe-dialect/src/openspec/baseline.rs",
+      "crates/vibe-dialect/src/openspec/baseline/capability_tests.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-BASELINE-1"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-082#BASELINE-TITLE",
+      "PROP-082#BASELINE-PREAMBLE",
+      "PROP-082#PURPOSE-SECTION",
+      "PROP-082#OTHER-SECTIONS",
+      "PROP-082#REQUIREMENT-HEADER",
+      "PROP-082#REQUIREMENT-KEY",
+      "PROP-082#REQUIREMENT-TEXT-WITHOUT-UNIT",
+      "PROP-082#NON-REQUIREMENT-HEADING",
+      "PROP-082#REQUIREMENT-OUTSIDE-SECTION",
+      "PROP-082#UNIT-ORIGIN-LINES",
+      "PROP-082#LINES-TO-BLOCKS"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-BASELINE-3",
+    "group": "POLY-OPENSPEC-BASELINE",
+    "group_title": "A capability spec becomes a lowered baseline document with req and scenario units, a purpose section, relations and unit origins, read by the registered recipe openspec/2.2#1.",
+    "title": "vibe_dialect::recipe(\"openspec\", \"2.2\") returns the recipe openspec/2.2#1, whose lower finds every capability spec specs/<capability path>/spec.md of an in-memory source tree and returns one baseline document per capability path, sorted by path, with an Error for a refused document path, a file that is not UTF-8 and a document path that collides when letter case is ignored.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_baseline",
+    "write": [
+      "crates/vibe-dialect/src/openspec/mod.rs",
+      "crates/vibe-dialect/src/openspec/baseline.rs",
+      "crates/vibe-dialect/src/registry.rs",
+      "crates/vibe-dialect/tests/openspec_baseline.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-BASELINE-2",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-082#BASELINE-DISCOVERY",
+      "PROP-082#BASELINE-DOCUMENT-PATH",
+      "PROP-082#LEXING-NORMALISATION",
+      "PROP-082#EDITION-IDENTITY",
+      "PROP-082#DOCUMENT-PATH-COLLISION"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-RULES-1",
+    "group": "POLY-OPENSPEC-RULES",
+    "group_title": "The edition openspec/2.2 reports the rules of PROP-082 section 8 for capability specs, with their codes and severities.",
+    "title": "Lowering capability specs with the recipe openspec/2.2 reports the baseline rules of PROP-082 section 8 with their codes and severities: a missing or empty Purpose, a missing Requirements section or one without requirements, and a requirement without text (unsupported-construct, Error); a Purpose under 50 characters (short-purpose, Warning); a requirement without SHALL or MUST (no-modal-word, Warning); a requirement without scenario (no-scenario, Error).",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_rules",
+    "write": [
+      "crates/vibe-dialect/src/openspec/mod.rs",
+      "crates/vibe-dialect/src/openspec/rules.rs",
+      "crates/vibe-dialect/tests/openspec_rules.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-BASELINE-3"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-082#RULE-MISSING-SECTIONS",
+      "PROP-082#RULE-PURPOSE-LENGTH",
+      "PROP-082#RULE-NO-MODAL-WORD",
+      "PROP-082#RULE-EMPTY-BODY",
+      "PROP-082#RULE-NO-SCENARIO"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-CHANGE-1",
+    "group": "POLY-OPENSPEC-CHANGE",
+    "group_title": "An OpenSpec change directory becomes a lowered change: discovery and roles, operations from the delta sections with deterministic ids, payload units, work items from tasks.md, and base pins from vibe-change.toml.",
+    "title": "vibe_core::manifest::change::ChangePins::parse_str reads a vibe-change.toml (the pins of an OpenSpec change) into its recipe id and its pins, refuses every broken rule of PROP-082 PINS-READ-REFUSALS with a PinsError that names its kind, the pin and the key, and the file is the registered format change-pins with a corpus that a test reads through this reader.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib manifest::change::pins_cases",
+    "write": [
+      "crates/vibe-core/src/manifest/change/pins.rs",
+      "crates/vibe-core/src/manifest/change/pins_cases.rs",
+      "crates/vibe-core/src/manifest/change/mod.rs",
+      "formats/REGISTRY.toml",
+      "formats/corpora/change-pins/e1/**",
+      "crates/vibe-wire/src/generated/format_id/**",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OVERLAY-DELTA"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-082#PINS-FILE",
+      "PROP-082#PINS-READ-REFUSALS",
+      "PROP-082#PINS-FILE-FORMAT-REGISTRATION"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-CHANGE-2",
+    "group": "POLY-OPENSPEC-CHANGE",
+    "group_title": "An OpenSpec change directory becomes a lowered change: discovery and roles, operations from the delta sections with deterministic ids, payload units, work items from tasks.md, and base pins from vibe-change.toml.",
+    "title": "The recipe openspec/2.2 returns one LoweredChange (space Change, directory changes/<name>) per open change directory, with its role files proposal.md, design.md, tasks.md and the work items work-t1, work-t2, ... of the task lines of tasks.md (with their group and their checked mark), and reports refused change names, folders of nested changes, custom schemas, retire_capabilities and config.yaml stores with the codes and severities of PROP-082.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_changes",
+    "write": [
+      "crates/vibe-dialect/src/openspec/mod.rs",
+      "crates/vibe-dialect/src/openspec/change.rs",
+      "crates/vibe-dialect/src/openspec/change/tasks.rs",
+      "crates/vibe-dialect/tests/openspec_changes.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-BASELINE-3",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-082#CHANGE-NAME",
+      "PROP-082#CHANGE-NAMESPACE-FOLDER",
+      "PROP-082#CHANGE-DOCUMENT-ROLES",
+      "PROP-082#CHANGE-METADATA-FILE",
+      "PROP-082#TASK-LINES",
+      "PROP-082#TASK-TEXT-AND-MARKS",
+      "PROP-082#UNSUPPORTED-STORES",
+      "PROP-082#UNSUPPORTED-CUSTOM-SCHEMAS",
+      "PROP-082#UNSUPPORTED-RETIRE-CAPABILITIES",
+      "PROP-082#CHANGE-DISCOVERY"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-CHANGE-3",
+    "group": "POLY-OPENSPEC-CHANGE",
+    "group_title": "An OpenSpec change directory becomes a lowered change: discovery and roles, operations from the delta sections with deterministic ids, payload units, work items from tasks.md, and base pins from vibe-change.toml.",
+    "title": "Every requirement block of an ADDED or MODIFIED section of a delta spec changes/<name>/specs/<capability path>/spec.md becomes one LoweredOperation of class add or replace of its change, with the id op-<class>-<first 12 hex digits of SHA-256(capability path, NUL, key)> (the opening example gives op-replace-617b4267f15a), its target id, its payload unit and the lines of the block; the payload units get the rules of their requirement, and duplicate or refused names give no operation.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_deltas",
+    "write": [
+      "crates/vibe-dialect/src/openspec/change.rs",
+      "crates/vibe-dialect/src/openspec/change/delta.rs",
+      "crates/vibe-dialect/tests/openspec_deltas.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-CHANGE-2",
+      "POLY-OPENSPEC-RULES-1",
+      "POLY-OVERLAY-DELTA",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-082#DELTA-FRONTMATTER",
+      "PROP-082#DELTA-REQUIREMENT-BLOCK",
+      "PROP-082#DELTA-TARGET-ADDRESSES",
+      "PROP-082#CHANGE-DISCOVERY",
+      "PROP-082#RULE-AMBIGUOUS-SCENARIO",
+      "PROP-082#RULE-NO-MODAL-WORD",
+      "PROP-082#RULE-EMPTY-BODY",
+      "PROP-082#RULE-NO-SCENARIO",
+      "PROP-082#DELTA-ADDED",
+      "PROP-082#DELTA-MODIFIED",
+      "PROP-082#DELTA-OPERATION-IDS",
+      "PROP-082#DELTA-OPERATION-ORDER",
+      "PROP-082#RULE-DUPLICATE-KEY",
+      "PROP-082#LEXING-NORMALISATION"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-CHANGE-4",
+    "group": "POLY-OPENSPEC-CHANGE",
+    "group_title": "An OpenSpec change directory becomes a lowered change: discovery and roles, operations from the delta sections with deterministic ids, payload units, work items from tasks.md, and base pins from vibe-change.toml.",
+    "title": "Every entry of a REMOVED section (a requirement header or a bullet naming one, with its optional **Reason**: line) becomes a remove operation and every FROM/TO pair of a RENAMED section becomes a rename operation with its to_key, in the source order of the entries and ordered by capability path across delta specs; an unpaired FROM or TO line is an Error unsupported-construct, and a name repeated within REMOVED, FROM or TO names is an Error duplicate-key that gives no operation.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_removals",
+    "write": [
+      "crates/vibe-dialect/src/openspec/change/delta.rs",
+      "crates/vibe-dialect/tests/openspec_removals.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-CHANGE-3"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-082#DELTA-REMOVED",
+      "PROP-082#DELTA-RENAMED",
+      "PROP-082#DELTA-OPERATION-IDS",
+      "PROP-082#DELTA-OPERATION-ORDER",
+      "PROP-082#RULE-UNPAIRED-RENAME",
+      "PROP-082#RULE-DUPLICATE-KEY"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-CHANGE-5",
+    "group": "POLY-OPENSPEC-CHANGE",
+    "group_title": "An OpenSpec change directory becomes a lowered change: discovery and roles, operations from the delta sections with deterministic ids, payload units, work items from tasks.md, and base pins from vibe-change.toml.",
+    "title": "Every delta spec of an open change is also lowered to a document changes/<name>/<capability path> in space change holding its ADDED and then MODIFIED payload units (the opening example gives changes/shorten-idle-timeout/session with Idle_timeout), and the recipe reports text of a delta spec that no entry carries, an unusable Purpose for a new capability, requirements under an unknown section, misplaced delta files and delta specs without any entry, with the codes and severities of PROP-082.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_delta_documents",
+    "write": [
+      "crates/vibe-dialect/src/openspec/mod.rs",
+      "crates/vibe-dialect/src/openspec/change.rs",
+      "crates/vibe-dialect/src/openspec/change/delta.rs",
+      "crates/vibe-dialect/src/openspec/change/document.rs",
+      "crates/vibe-dialect/tests/openspec_delta_documents.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-CHANGE-4"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-082#DELTA-DOCUMENT",
+      "PROP-082#DOCUMENT-PATH-COLLISION",
+      "PROP-082#DELTA-SECTIONS",
+      "PROP-082#DELTA-DISCOVERY",
+      "PROP-082#DELTA-PURPOSE-FOR-NEW-CAPABILITY",
+      "PROP-082#UNAPPLIED-CONTENT",
+      "PROP-082#RULE-UNKNOWN-REQUIREMENTS-SECTION",
+      "PROP-082#RULE-MISPLACED-DELTA",
+      "PROP-082#RULE-DELTA-WITHOUT-OPERATIONS"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-CHANGE-6",
+    "group": "POLY-OPENSPEC-CHANGE",
+    "group_title": "An OpenSpec change directory becomes a lowered change: discovery and roles, operations from the delta sections with deterministic ids, payload units, work items from tasks.md, and base pins from vibe-change.toml.",
+    "title": "The recipe openspec/2.2 fills the base of each operation of an open change from the pin in changes/<name>/vibe-change.toml with the same capability, class and key (absent, or sha256: and 64 hex digits), leaves it empty when the file is absent, refused or computed by another recipe, and reports unmatched pins, near-miss names, contradictory entries of one delta spec, legacy bullet deltas and skip_specs beside delta specs with the codes and severities of PROP-082.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_pins_and_conflicts",
+    "write": [
+      "crates/vibe-dialect/src/openspec/mod.rs",
+      "crates/vibe-dialect/src/openspec/change.rs",
+      "crates/vibe-dialect/src/openspec/change/pins.rs",
+      "crates/vibe-dialect/src/openspec/rules.rs",
+      "crates/vibe-dialect/tests/openspec_pins_and_conflicts.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-CHANGE-5",
+      "POLY-OPENSPEC-CHANGE-1"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-082#PIN-MATCHING",
+      "PROP-082#PINS-RECIPE",
+      "PROP-082#PINS-READ-REFUSALS",
+      "PROP-082#RULE-NEAR-MISS-KEY",
+      "PROP-082#RULE-DELTA-CONFLICTS",
+      "PROP-082#UNSUPPORTED-LEGACY-DELTAS",
+      "PROP-082#UNSUPPORTED-SKIP-SPECS",
+      "PROP-082#UNSUPPORTED-LIST",
+      "PROP-082#DELTA-ADDED",
+      "PROP-082#DELTA-MODIFIED",
+      "PROP-082#OPERATION-FIELDS-OF-THIS-EDITION",
+      "PROP-082#CHANGE-OTHER-FILES",
+      "PROP-082#FENCE-MASKING",
+      "PROP-082#PATTERN-MEANING",
+      "PROP-082#CHANGE-METADATA-FILE"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-ARCHIVE-1",
+    "group": "POLY-OPENSPEC-ARCHIVE",
+    "group_title": "Archived OpenSpec changes give closed documents and changes, and the tombstones of renamed and removed requirements in the baseline.",
+    "title": "The recipe openspec/2.2 returns one LoweredChange in space Closed (directory changes/archive/<archive name>, with its operations) and one document changes/archive/<archive name>/<capability path> in space closed per delta spec of every archived change, and every diagnostic about a file of an archived change has severity Info, with no near-miss check.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_archive",
+    "write": [
+      "crates/vibe-dialect/src/openspec/mod.rs",
+      "crates/vibe-dialect/src/openspec/archive.rs",
+      "crates/vibe-dialect/tests/openspec_archive.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-CHANGE-6"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-082#ARCHIVE-DISCOVERY",
+      "PROP-082#ARCHIVE-DOCUMENTS",
+      "PROP-082#ARCHIVE-DIAGNOSTICS",
+      "PROP-082#EDITION-OUTPUTS",
+      "PROP-082#DECLARED-DIRECTORY-LAYOUT"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-ARCHIVE-2",
+    "group": "POLY-OPENSPEC-ARCHIVE",
+    "group_title": "Archived OpenSpec changes give closed documents and changes, and the tombstones of renamed and removed requirements in the baseline.",
+    "title": "Lowering a capability spec with the recipe openspec/2.2 appends, last in its Requirements section (or last at the top level when it has none) and sorted by id, one tombstone per old requirement name that the archived changes renamed or removed, replayed in archive order: a section with the old id, key and title, no kind, whose only child is a void status naming the new id (#<id>) for a rename or carrying the reason for a removal; a name whose id a live section has gets none.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_tombstones",
+    "write": [
+      "crates/vibe-dialect/src/openspec/mod.rs",
+      "crates/vibe-dialect/src/openspec/archive.rs",
+      "crates/vibe-dialect/tests/openspec_tombstones.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml",
+      "vibevm/vibespecs/common/PROP-079-dialect-names-and-addresses.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-ARCHIVE-1"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-082#ARCHIVE-ORDER",
+      "PROP-082#TOMBSTONES-FROM-ARCHIVE",
+      "PROP-082#REQUIREMENTS-SECTION",
+      "PROP-082#TOMBSTONE-SECTIONS",
+      "PROP-079#TOMBSTONE-FORM",
+      "PROP-079#TOMBSTONE-RENAME-THEN-REMOVAL",
+      "PROP-079#TOMBSTONE-LIVE-UNIT-WINS",
+      "PROP-079#TOMBSTONE-PLACEMENT",
+      "PROP-079#TOMBSTONE-CHILDREN-NOT-COVERED",
+      "PROP-079#TOMBSTONE-IS-DERIVED"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-CORPUS-1",
+    "group": "POLY-OPENSPEC-CORPUS",
+    "group_title": "The conformance corpus of openspec/2.2 holds the cases of PROP-082 with their expected lowering, and the tests read it.",
+    "title": "crates/vibe-dialect/tests/openspec_corpus.rs lowers the input/ of the corpus cases scenario-loss, lost-update, validate-green-not-applicable and new-capability with the recipe openspec/2.2, and finds byte for byte the committed expected/lowered/ tree (rendered by render_tree with the source directory input) and the committed expected/diagnostics.json, and every lowered document reads back equal.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_corpus",
+    "write": [
+      "crates/vibe-dialect/tests/openspec_corpus.rs",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/scenario-loss/**",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/lost-update/**",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/validate-green-not-applicable/**",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/new-capability/**"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-ARCHIVE-2",
+      "POLY-DIALECT-TREE"
+    ],
+    "order": 140,
+    "facts": [
+      "PROP-082#CONFORMANCE-CASES",
+      "PROP-082#CASE-SCENARIO-LOSS",
+      "PROP-082#CASE-LOST-UPDATE",
+      "PROP-082#CASE-VALIDATE-GREEN-NOT-APPLICABLE",
+      "PROP-082#CASE-NEW-CAPABILITY",
+      "PROP-081#CORPUS-TESTS"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-CORPUS-2",
+    "group": "POLY-OPENSPEC-CORPUS",
+    "group_title": "The conformance corpus of openspec/2.2 holds the cases of PROP-082 with their expected lowering, and the tests read it.",
+    "title": "crates/vibe-dialect/tests/openspec_corpus.rs also lowers the corpus cases rename-then-modify, rename-and-modify-in-one-change (whose lowering reports conflicting-operations with severity Error) and non-requirement-heading (exactly one req unit Idle_timeout whose blocks hold the ### Notes heading as a text fence and its paragraph, and one Warning unsupported-construct starting at that line) and finds their committed expected/ files byte for byte.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_corpus -- rename_then_modify rename_and_modify_in_one_change non_requirement_heading",
+    "write": [
+      "crates/vibe-dialect/tests/openspec_corpus.rs",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/rename-then-modify/**",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/rename-and-modify-in-one-change/**",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/non-requirement-heading/**",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-CORPUS-1"
+    ],
+    "order": 150,
+    "facts": [
+      "PROP-082#CASE-NON-REQUIREMENT-HEADING",
+      "PROP-082#CASE-RENAME-THEN-MODIFY",
+      "PROP-082#CASE-RENAME-AND-MODIFY-IN-ONE-CHANGE"
+    ]
+  },
+  {
+    "id": "POLY-OPENSPEC-CORPUS-3",
+    "group": "POLY-OPENSPEC-CORPUS",
+    "group_title": "The conformance corpus of openspec/2.2 holds the cases of PROP-082 with their expected lowering, and the tests read it.",
+    "title": "crates/vibe-dialect/tests/openspec_upstream.rs reads the recorded upstream/ directories of the six corpus cases that have one and finds each UPSTREAM.toml well formed (tool @fission-ai/openspec, version 2.2.0), the refusal of scenario-loss leaving the files of input/ unchanged, and the capability specs that upstream wrote for rename-then-modify and new-capability byte for byte equal to the patched specs the edition defines in expected/after-<n>/specs/.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_upstream",
+    "write": [
+      "crates/vibe-dialect/tests/openspec_upstream.rs",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/rename-then-modify/expected/after-4/specs/session/spec.md",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/new-capability/expected/after-1/specs/session/spec.md",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/new-capability/expected/after-1/specs/notifications/spec.md",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-OPENSPEC-CORPUS-2",
+      "POLY-GATE-UPSTREAM-CORPUS"
+    ],
+    "order": 160,
+    "facts": [
+      "PROP-082#CORPUS-UPSTREAM-COMPARISON"
+    ]
+  }
+]

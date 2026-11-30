@@ -1,5 +1,7 @@
 # ADV-SDD-SUBJECT-3
 
+**Superseded 2026-11-29.** The owner moved this work to the campaign POLYGLOT-PLATFORM (`campaigns/polyglot-platform-2026-11/`): OpenSpec and Spec Kit are read there by kernel recipes into ordinary addressed units. Do not execute this brief. It is kept as history.
+
 Planning only; source baseline `aafb35ded`. Bounded OpenSpec MODIFIED scenario-name preservation, not full delta validation or archive parity.
 
 **Outcome.** An OpenSpec provider returns current or proposed requirement material and, for the known MODIFIED case, a structured rule refusal when the proposal omits an existing scenario name, retaining both observed origins; a corrected proposal passes only this bounded check.

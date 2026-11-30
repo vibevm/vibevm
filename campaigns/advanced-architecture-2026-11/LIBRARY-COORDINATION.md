@@ -62,11 +62,11 @@ written against recordings of 1.0.11.
 
 Three questions stay distinct for the Library: does the binary understand a
 verb, does the selected profile expose the operation, and can it act on this
-subject and revision with the caller's authority? An installed profile is not
-a write grant. A native section result means a package/self section; a foreign
-feature or proposal is not fabricated as an installed package. The base tests
-the subject contract with an independent reader before promising client UI or
-full upstream parity. A bounded rename states its census and any partial
+subject and revision with the caller's authority? An installed dialect is not
+a write grant. A native section result means a package/self section. Units read
+from OpenSpec or Spec Kit sources have ordinary addresses and arrive with the
+campaign POLYGLOT-PLATFORM (`vibe units`, `PROP-078`, `PROP-081`); the Library
+does not promise them before that campaign's trials pass. A bounded rename states its census and any partial
 outcome; the Library must not interpret it as proof about uninspected files.
 No Library-side implementation or coordination transfer is started by this plan.
 

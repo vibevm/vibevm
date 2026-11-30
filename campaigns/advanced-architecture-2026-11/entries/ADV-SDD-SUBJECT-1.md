@@ -1,5 +1,7 @@
 # ADV-SDD-SUBJECT-1
 
+**Superseded 2026-11-29.** The owner moved this work to the campaign POLYGLOT-PLATFORM (`campaigns/polyglot-platform-2026-11/`): OpenSpec and Spec Kit are read there by kernel recipes into ordinary addressed units. Do not execute this brief. It is kept as history.
+
 Planning only. Source baseline `aafb35ded`; locate symbols by name. All paths below are repository-relative future implementation writes, not changes made by this planning task.
 
 **Outcome.** A typed provider binding reads a real native Vibe section through one shared owner contract, reporting native source metadata without reopening its file or inventing full-file provenance.

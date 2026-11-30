@@ -1,0 +1,324 @@
+[
+  {
+    "id": "POLY-WRITEBACK-PATCH-1",
+    "group": "POLY-WRITEBACK-PATCH",
+    "group_title": "Text edits are applied to a source tree and verified by lowering again.",
+    "title": "vibe_dialect::apply_edits applies text edits to an in-memory source tree or refuses a set that breaks a rule of PROP-081 TEXT-EDIT-RULES with one invalid-text-edit diagnostic per broken rule and nothing applied, and vibe_dialect::verify_patch lowers the edited tree and reports, as post-verify-mismatch, every planned unit without its planned digest, every removed or renamed id that is still live and every unaffected unit whose digest changed.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test patch_edits",
+    "write": [
+      "crates/vibe-dialect/src/patch.rs",
+      "crates/vibe-dialect/src/registry.rs",
+      "crates/vibe-dialect/src/lib.rs",
+      "crates/vibe-dialect/tests/patch_edits.rs"
+    ],
+    "depends_on": ["POLY-DIALECT-CRATE", "POLY-OVERLAY-DELTA", "POLY-MODEL-DIGEST"],
+    "order": 10,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-OPENSPEC-1",
+    "group": "POLY-WRITEBACK-OPENSPEC",
+    "group_title": "The OpenSpec patch backend plans edits for add, replace, remove, rename and a new capability, with the edition's normalisation.",
+    "title": "vibe_dialect::patch_backend(\"openspec\", \"2.2\") returns the backend of the edition, whose plan rewrites each existing capability spec that has operations as one whole-file TextEdit (a replace puts the raw MODIFIED block in place, a rename changes only the header line, a remove drops the block, adds are appended after the last requirement block in the order of their entries, and the whole file is normalised as PROP-082 PATCH-NORMALISATION says, CR LF kept), and refuses retext and move with unsupported-target-format.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_patch",
+    "write": [
+      "crates/vibe-dialect/src/openspec/patch.rs",
+      "crates/vibe-dialect/src/openspec/mod.rs",
+      "crates/vibe-dialect/src/registry.rs",
+      "crates/vibe-dialect/tests/openspec_patch.rs"
+    ],
+    "depends_on": ["POLY-WRITEBACK-PATCH-1", "POLY-OPENSPEC-BASELINE", "POLY-NAMES-CODEC"],
+    "order": 20,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-OPENSPEC-2",
+    "group": "POLY-WRITEBACK-OPENSPEC",
+    "group_title": "The OpenSpec patch backend plans edits for add, replace, remove, rename and a new capability, with the edition's normalisation.",
+    "title": "For a capability path that has no capability spec, the OpenSpec backend returns one TextEdit with start and end 0 that creates specs/<capability path>/spec.md from the skeleton # <capability path> Specification with the delta spec's usable Purpose as new_capability_purpose (POLY-OPENSPEC-CHANGE) reads it (or the placeholder TBD - created by archiving change <name>. Update Purpose after archive.) and the ADDED blocks, refuses every other class there with target-missing, and vibe_dialect::openspec::patch::new_capability_text gives that skeleton to the fold.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test openspec_new_capability",
+    "write": [
+      "crates/vibe-dialect/src/openspec/patch.rs",
+      "crates/vibe-dialect/tests/openspec_new_capability.rs"
+    ],
+    "depends_on": ["POLY-WRITEBACK-OPENSPEC-1", "POLY-OPENSPEC-CHANGE"],
+    "order": 30,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-PINS-1",
+    "group": "POLY-WRITEBACK-PINS",
+    "group_title": "vibe change pin writes vibe-change.toml for an OpenSpec change.",
+    "title": "vibe_core::manifest::change::ChangePins::render writes a vibe-change.toml in the canonical form of PROP-082 PIN-COMMAND-FOR-OPENSPEC (schema, recipe, then one [[pin]] table per pin sorted by capability, class word and key, \\ and \" escaped, one LF at the end), so the corpus file formats/corpora/change-pins/e1/valid/representative.toml renders back byte for byte whatever the order of its pins.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib manifest::change::pins_render_cases",
+    "write": [
+      "crates/vibe-core/src/manifest/change/pins.rs",
+      "crates/vibe-core/src/manifest/change/pins_render_cases.rs",
+      "crates/vibe-core/src/manifest/change/mod.rs"
+    ],
+    "depends_on": ["POLY-OPENSPEC-CHANGE"],
+    "order": 40,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-PINS-2",
+    "group": "POLY-WRITEBACK-PINS",
+    "group_title": "vibe change pin writes vibe-change.toml for an OpenSpec change.",
+    "title": "vibe_requirements::change::plan_dialect_pins(read, change, refresh) gives, for an open OpenSpec change, the vibe-change-pin/1 report (the change's own diagnostics first), the node path of its vibe-change.toml and the canonical text to write (none when the bytes would not change), keeping existing pins without refresh, recomputing all with it, dropping pins of no operation, and marking the plan refused when the file is refused or was computed by another recipe and refresh is false.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::dialect_pin_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/model/dialect.rs",
+      "crates/vibe-requirements/src/change/model.rs",
+      "crates/vibe-requirements/src/change/freshness.rs",
+      "crates/vibe-requirements/src/change/pin_dialect.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/change/dialect_pin_cases.rs"
+    ],
+    "depends_on": ["POLY-WRITEBACK-PINS-1", "POLY-LINK-CHANGES-2"],
+    "order": 50,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-PINS-3",
+    "group": "POLY-WRITEBACK-PINS",
+    "group_title": "vibe change pin writes vibe-change.toml for an OpenSpec change.",
+    "title": "vibe change pin <id> [--refresh], where <id> names an open OpenSpec change by the rule of vibe change show (POLY-LINK-CHANGES-2 resolve, for example openspec:shorten), writes the change's openspec/changes/<name>/vibe-change.toml in canonical form and no other file, leaves it untouched when its bytes would not change, prints vibe-change-pin/1 under --json, and exits 1 without writing when the file is refused or was computed by another recipe and --refresh is not given, or when the id names no change.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_pin_openspec",
+    "write": [
+      "crates/vibe-cli/src/commands/change/pin.rs",
+      "crates/vibe-cli/src/commands/change/mod.rs",
+      "crates/vibe-cli/tests/cli_change_pin_openspec.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": ["POLY-WRITEBACK-PINS-2", "POLY-OVERLAY-PINS", "POLY-LINK-CHANGES-2", "POLY-LINK-CHANGES-3"],
+    "order": 60,
+    "facts": ["PROP-082#PIN-COMMAND-FOR-OPENSPEC", "PROP-080#PIN-DIALECT-STORAGE"]
+  },
+  {
+    "id": "POLY-WRITEBACK-APPLY-1",
+    "group": "POLY-WRITEBACK-APPLY",
+    "group_title": "vibe change apply folds an OpenSpec change, moves it to the archive and writes the closure.",
+    "title": "vibe_requirements::change::plan_input(FoldInput::dialect(change), docs, allow_unpinned) plans a dialect change with the native fold rules under the title policy: a rename to Session timeout gets the id Session_timeout, that title and key and the scenario ids Session_timeout-s-Active_session_is_kept and Session_timeout-s-Session_ends_when_idle, a new name encode_title refuses is invalid-key, a taken one target-exists, and an add of the renamed address conflicting-operations, while plan_fold of a native change keeps every result it had; a finish hook of the input runs on the planned documents before the plan takes the digests it returns.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold_title_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/input.rs",
+      "crates/vibe-requirements/src/change/fold/plan.rs",
+      "crates/vibe-requirements/src/change/fold/conflicts.rs",
+      "crates/vibe-requirements/src/change/fold/effect.rs",
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/change/fold_title_cases.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": ["POLY-LINK-CHANGES", "POLY-OVERLAY-PLAN", "POLY-NAMES-CODEC"],
+    "order": 70,
+    "facts": ["PROP-080#OPERATION-RENAME"]
+  },
+  {
+    "id": "POLY-WRITEBACK-APPLY-2",
+    "group": "POLY-WRITEBACK-APPLY",
+    "group_title": "vibe change apply folds an OpenSpec change, moves it to the archive and writes the closure.",
+    "title": "vibe_requirements::change::plan_dialect_fold(read, change, allow_unpinned, today) plans an open OpenSpec change, named by resolve (POLY-LINK-CHANGES-2), on its current documents with a skeleton document for every capability that has no capability spec, replaces the tombstones of each planned document by those the archive gives once the change lies in it (so a planned tombstone has the digest the recipe derives), names the archive directory <today>-<name>, and stops with no operation when the change directory holds an Error or the edition has no patch backend.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold_dialect_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/dialect.rs",
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/change/fold_dialect_cases.rs"
+    ],
+    "depends_on": ["POLY-WRITEBACK-APPLY-1", "POLY-WRITEBACK-PINS-2", "POLY-WRITEBACK-OPENSPEC-2", "POLY-OPENSPEC-ARCHIVE", "POLY-LINK-CHANGES-2"],
+    "order": 80,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-APPLY-3",
+    "group": "POLY-WRITEBACK-APPLY",
+    "group_title": "vibe change apply folds an OpenSpec change, moves it to the archive and writes the closure.",
+    "title": "When nothing in its plan is refused, plan_dialect_fold also runs the patch backend of the change's edition on the operations it applies, applies the edits in memory, lowers the result and keeps the edits and the edited tree only when every check holds; otherwise it refuses the apply rows of the capability spec concerned with post-verify-mismatch, with duplicate-key or unit-rule-violated when the recipe reports an Error for the planned text (removing the last requirement), with invalid-text-edit, or with unsupported-target-format when the backend cannot express an operation.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold_dialect_patch_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/dialect_patch.rs",
+      "crates/vibe-requirements/src/change/fold/dialect.rs",
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/change/fold_dialect_patch_cases.rs"
+    ],
+    "depends_on": ["POLY-WRITEBACK-APPLY-2", "POLY-WRITEBACK-OPENSPEC-1", "POLY-WRITEBACK-PATCH-1", "POLY-OPENSPEC-RULES", "POLY-LINK-CHANGES-2"],
+    "order": 90,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-APPLY-4",
+    "group": "POLY-WRITEBACK-APPLY",
+    "group_title": "vibe change apply folds an OpenSpec change, moves it to the archive and writes the closure.",
+    "title": "vibe_core::manifest::change::dialect_delta_identity(change, coordinate, node, operations) returns the sha256:vibe-change-delta-v1 identity of a dialect change with the framing of PROP-080 DELTA-IDENTITY and the values of PROP-082 OPENSPEC-DELTA-IDENTITY (operations in ascending byte order of id, an empty value for every field an operation lacks, the raw block text as payload), equal to fixed test vectors, and to the native vector for an empty change.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib manifest::change::dialect_identity_cases",
+    "write": [
+      "crates/vibe-core/src/manifest/change/pins.rs",
+      "crates/vibe-core/src/manifest/change/dialect_identity_cases.rs",
+      "crates/vibe-core/src/manifest/change/mod.rs"
+    ],
+    "depends_on": ["POLY-WRITEBACK-PINS-1", "POLY-OVERLAY-DELTA"],
+    "order": 100,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-APPLY-10",
+    "group": "POLY-WRITEBACK-APPLY",
+    "group_title": "vibe change apply folds an OpenSpec change, moves it to the archive and writes the closure.",
+    "title": "The write half of every fold is one set of crate helpers in crates/vibe-requirements/src/change/fold/write.rs (the result as the plan leaves it, the drift check, the ordered write with its restore, the comparison after writing, the rows of an applied fold), which apply_fold calls with every native result unchanged and which also handle a file that the fold creates: it counts as changed when it appeared after the read, and the restore removes it.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold::write_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/write.rs",
+      "crates/vibe-requirements/src/change/fold/write_cases.rs",
+      "crates/vibe-requirements/src/change/fold/apply.rs",
+      "crates/vibe-requirements/src/change/fold/mod.rs"
+    ],
+    "depends_on": ["POLY-OVERLAY-APPLY"],
+    "order": 105,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-APPLY-5",
+    "group": "POLY-WRITEBACK-APPLY",
+    "group_title": "vibe change apply folds an OpenSpec change, moves it to the archive and writes the closure.",
+    "title": "vibe_requirements::change::apply_dialect_fold(selected, read, change, fold) writes the patched capability specs of an OpenSpec change in path order (creating a new capability with its directories), then closure.toml with the change's delta identity and planned digests, then moves the change directory to changes/archive/<archive name>/, lowers the files again and compares every touched unit; it refuses before any write when the archive directory exists (target-exists) or a file changed since it was read (stale-base), and puts every file and the directory back (restored) when a write, the move or the comparison fails.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::fold_dialect_apply_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/dialect_apply.rs",
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/change/fold_dialect_apply_cases.rs"
+    ],
+    "depends_on": ["POLY-WRITEBACK-APPLY-10", "POLY-WRITEBACK-APPLY-3", "POLY-WRITEBACK-APPLY-4", "POLY-OVERLAY-APPLY", "POLY-OVERLAY-CLOSE", "POLY-LINK-CHANGES-2"],
+    "order": 110,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-APPLY-6",
+    "group": "POLY-WRITEBACK-APPLY",
+    "group_title": "vibe change apply folds an OpenSpec change, moves it to the archive and writes the closure.",
+    "title": "vibe change apply <id> [--plan-only] [--allow-unpinned] [--json], where <id> names an open OpenSpec change by the rule of vibe change show (for example openspec:shorten), prints the vibe-fold-plan/1 plan or folds the change (capability specs, closure.toml, the move to changes/archive/<UTC date>-<name>/) and prints vibe-fold-result/1, exiting 0 only when the plan refuses nothing or the fold applied, and 1 when the change cannot be folded (an Error in its files, or an edition without a patch backend such as a Spec Kit feature), when an operation is refused, or when the archive directory exists.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_apply_openspec",
+    "write": [
+      "crates/vibe-cli/src/commands/change/apply.rs",
+      "crates/vibe-cli/tests/cli_change_apply_openspec.rs",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": ["POLY-WRITEBACK-APPLY-5", "POLY-WRITEBACK-PINS-3", "POLY-OVERLAY-APPLY", "POLY-LINK-CHANGES-2", "POLY-LINK-CHANGES-3"],
+    "order": 120,
+    "facts": ["PROP-082#FOLD-CLOSURE-FOR-OPENSPEC", "PROP-082#ARCHIVE-MOVE", "PROP-082#CHANGE-ERRORS-STOP-THE-FOLD", "PROP-082#PINS-FILE", "PROP-081#PATCH-BACKEND", "PROP-081#PLANNED-OPERATION", "PROP-081#TEXT-EDIT-RULES", "PROP-081#PATCH-POST-VERIFY", "PROP-080#FOLD-WRITE-DIALECT", "PROP-080#FOLD-STEPS", "PROP-080#FOLD-EXIT-CODES"]
+  },
+  {
+    "id": "POLY-WRITEBACK-APPLY-7",
+    "group": "POLY-WRITEBACK-APPLY",
+    "group_title": "vibe change apply folds an OpenSpec change, moves it to the archive and writes the closure.",
+    "title": "Run through vibe change apply, an OpenSpec change that renames, removes, replaces and adds rewrites its capability spec to exactly the bytes the edition defines (CR LF kept), and the capability spec lowered again holds every unit and tombstone with the digest the plan gave it; a new nested capability is created from its skeleton; removing the last requirement, dropping a scenario, adding or renaming onto a tombstone id and adding to a capability spec without a Requirements section are refused with nothing written; and a change whose result the files already hold is folded as already applied without rewriting the capability spec.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_apply_openspec_text",
+    "write": [
+      "crates/vibe-cli/tests/cli_change_apply_openspec_text.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": ["POLY-WRITEBACK-APPLY-6"],
+    "order": 130,
+    "facts": ["PROP-082#FOLD-CURRENT-DOCUMENTS", "PROP-082#FOLD-WHOLE-UNIT-REPLACE", "PROP-082#FOLD-ALREADY-APPLIED", "PROP-082#FOLD-PLACEMENT", "PROP-082#FOLD-TOMBSTONE-IDS-ARE-TAKEN", "PROP-082#FOLD-PLANNED-DOCUMENTS", "PROP-082#FOLD-PLANNED-RULES", "PROP-082#PATCH-BACKEND-OUTPUT", "PROP-082#PATCH-BLOCK-BOUNDARIES", "PROP-082#PATCH-EDITS", "PROP-082#PATCH-NORMALISATION", "PROP-082#PATCH-NEW-CAPABILITY"]
+  },
+  {
+    "id": "POLY-WRITEBACK-APPLY-8",
+    "group": "POLY-WRITEBACK-APPLY",
+    "group_title": "vibe change apply folds an OpenSpec change, moves it to the archive and writes the closure.",
+    "title": "vibe_requirements::change::close_dialect_change(selected, read, change, today) closes an open OpenSpec change whose every operation is already applied (for example merged into the capability specs by hand) by writing closure.toml, with the change's delta identity and the digests the sections have once the change is archived, and moving the change to changes/archive/<today>-<name>/ exactly as the fold does; it refuses with one not-applied diagnostic per operation that is not applied, with the change's own Error diagnostics, or with target-exists, and then writes nothing.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib change::close_dialect_cases",
+    "write": [
+      "crates/vibe-requirements/src/change/close.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/change/close_dialect_cases.rs"
+    ],
+    "depends_on": ["POLY-WRITEBACK-APPLY-5", "POLY-OVERLAY-CLOSE", "POLY-LINK-CHANGES-2"],
+    "order": 140,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-APPLY-9",
+    "group": "POLY-WRITEBACK-APPLY",
+    "group_title": "vibe change apply folds an OpenSpec change, moves it to the archive and writes the closure.",
+    "title": "vibe change close <id> [--json], where <id> names an open OpenSpec change by the rule of vibe change show, prints vibe-change-close/1 and, when every operation is already applied, writes closure.toml and moves the change to changes/archive/<UTC date>-<name>/ (exit 0), with the same delta identity and result digests as vibe change apply records for the same change; otherwise it writes nothing and exits 1.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_close_openspec",
+    "write": [
+      "crates/vibe-cli/src/commands/change/close.rs",
+      "crates/vibe-cli/tests/cli_change_close_openspec.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml"
+    ],
+    "depends_on": ["POLY-WRITEBACK-APPLY-8", "POLY-WRITEBACK-APPLY-6", "POLY-OVERLAY-CLOSE", "POLY-LINK-CHANGES-2", "POLY-LINK-CHANGES-3"],
+    "order": 150,
+    "facts": ["PROP-082#CLOSE-FOR-OPENSPEC", "PROP-082#OPENSPEC-DELTA-IDENTITY", "PROP-080#CHANGE-MODEL"]
+  },
+  {
+    "id": "POLY-WRITEBACK-TRIALS-1",
+    "group": "POLY-WRITEBACK-TRIALS",
+    "group_title": "The fold is proven end to end: the corpus steps of the OpenSpec edition, the acceptance trials 4, 5 and 6, and trial 3 against the recorded upstream result.",
+    "title": "crates/vibe-cli/tests/openspec_corpus_fold.rs copies the input/ of the corpus cases scenario-loss, lost-update, validate-green-not-applicable and rename-and-modify-in-one-change into scratch projects, runs their steps with the real vibe commands exactly as the case facts write them, finds child-unaccounted, stale-base, unpinned-base, target-missing and the refused fold of a change with an Error as the facts say, and compares every step document with the committed expected/step-<n>.json and the declared directory after the one writing step with expected/after-1/ (acceptance trial 6 of the campaign, OpenSpec half).",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test openspec_corpus_fold",
+    "write": [
+      "crates/vibe-cli/tests/openspec_corpus_fold.rs",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/scenario-loss/expected/step-*.json",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/lost-update/expected/step-*.json",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/lost-update/expected/after-1/**",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/validate-green-not-applicable/expected/step-*.json",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/rename-and-modify-in-one-change/expected/step-1.json",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": ["POLY-WRITEBACK-APPLY-7", "POLY-WRITEBACK-PINS-3", "POLY-OPENSPEC-CORPUS", "POLY-LINK-CHANGES-2"],
+    "order": 160,
+    "facts": ["PROP-082#CASE-LOST-UPDATE", "PROP-082#CASE-VALIDATE-GREEN-NOT-APPLICABLE", "PROP-082#CASE-RENAME-AND-MODIFY-IN-ONE-CHANGE"]
+  },
+  {
+    "id": "POLY-WRITEBACK-TRIALS-2",
+    "group": "POLY-WRITEBACK-TRIALS",
+    "group_title": "The fold is proven end to end: the corpus steps of the OpenSpec edition, the acceptance trials 4, 5 and 6, and trial 3 against the recorded upstream result.",
+    "title": "crates/vibe-cli/tests/openspec_corpus_fold.rs also runs the four steps of the corpus case rename-then-modify and the step of new-capability with the real vibe commands: the written capability specs equal the expected bytes, the capability spec lowered again holds each unit with exactly the digest the fold reported (the renamed requirement, its tombstone Idle_timeout with ref #Session_timeout, the new capability's Daily_digest), and every step document and every declared directory after a writing step equal the committed expected/step-<n>.json and expected/after-<n>/ (acceptance trial 4 of the campaign).",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test openspec_corpus_fold -- rename_then_modify new_capability",
+    "write": [
+      "crates/vibe-cli/tests/openspec_corpus_fold.rs",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/rename-then-modify/expected/step-*.json",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/rename-then-modify/expected/after-*/**",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/new-capability/expected/step-1.json",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/new-capability/expected/after-1/**",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": ["POLY-WRITEBACK-TRIALS-1"],
+    "order": 170,
+    "facts": ["PROP-082#CORPUS-FOLD-FILES"]
+  },
+  {
+    "id": "POLY-WRITEBACK-TRIALS-3",
+    "group": "POLY-WRITEBACK-TRIALS",
+    "group_title": "The fold is proven end to end: the corpus steps of the OpenSpec edition, the acceptance trials 4, 5 and 6, and trial 3 against the recorded upstream result.",
+    "title": "crates/vibe-cli/tests/trial_fold.rs holds acceptance trials 5 and 6 of the campaign: in a project without any dialect file a native change is checked, pinned, folded and closed through the same vibe change commands that now also read dialect sources; and two changes from one base give stale-base and a replacement that drops a scenario gives child-unaccounted, both for a native change and for an OpenSpec change, with nothing written.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test trial_fold",
+    "write": [
+      "crates/vibe-cli/tests/trial_fold.rs"
+    ],
+    "depends_on": ["POLY-WRITEBACK-APPLY-9", "POLY-OPENSPEC-CORPUS"],
+    "order": 180,
+    "facts": []
+  },
+  {
+    "id": "POLY-WRITEBACK-TRIALS-4",
+    "group": "POLY-WRITEBACK-TRIALS",
+    "group_title": "The fold is proven end to end: the corpus steps of the OpenSpec edition, the acceptance trials 4, 5 and 6, and trial 3 against the recorded upstream result.",
+    "title": "crates/vibe-cli/tests/openspec_upstream_fold.rs folds the corpus cases rename-then-modify and new-capability with the real vibe commands and no upstream tool present, and finds every capability spec it wrote byte for byte equal to the one that @fission-ai/openspec 2.2.0 wrote in the recorded upstream/after/specs/; and it refuses scenario-loss leaving the declared directory equal to the recorded upstream/after/ (acceptance trial 3 of the campaign).",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test openspec_upstream_fold",
+    "write": [
+      "crates/vibe-cli/tests/openspec_upstream_fold.rs",
+      "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml"
+    ],
+    "depends_on": ["POLY-WRITEBACK-TRIALS-2", "POLY-OPENSPEC-CORPUS", "POLY-GATE-UPSTREAM-CORPUS"],
+    "order": 190,
+    "facts": ["PROP-082#CASE-SCENARIO-LOSS", "PROP-082#CASE-RENAME-THEN-MODIFY", "PROP-082#CASE-NEW-CAPABILITY", "PROP-082#CONFORMANCE-CASES"]
+  }
+]

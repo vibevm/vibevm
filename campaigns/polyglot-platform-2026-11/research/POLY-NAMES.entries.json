@@ -1,0 +1,72 @@
+[
+  {
+    "id": "POLY-NAMES-CODEC-1",
+    "group": "POLY-NAMES-CODEC",
+    "group_title": "A dialect key becomes an ordinary anchor through one reversible title codec, with ids for child units.",
+    "title": "vibe_specdoc::names::encode_title turns each of the sixteen keys of PROP-079 into its listed id and refuses an empty key with NameError::Empty, a key with whitespace at either end with NameError::SurroundingWhitespace and a key holding a control character with NameError::ControlCharacter, in that order.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --test names_codec encode_",
+    "write": [
+      "crates/vibe-specdoc/src/names.rs",
+      "crates/vibe-specdoc/src/lib.rs",
+      "crates/vibe-specdoc/tests/names_codec.rs",
+      "vibevm/vibespecs/common/PROP-079-dialect-names-and-addresses.xml"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-079#TITLE-CODEC-INPUT",
+      "PROP-079#TITLE-CODEC-ENCODE-REFUSALS",
+      "PROP-079#TITLE-CODEC-FIRST-CHARACTER",
+      "PROP-079#TITLE-CODEC-LATER-CHARACTERS",
+      "PROP-079#NON-ASCII-TITLES-ARE-ESCAPED"
+    ]
+  },
+  {
+    "id": "POLY-NAMES-CODEC-2",
+    "group": "POLY-NAMES-CODEC",
+    "group_title": "A dialect key becomes an ordinary anchor through one reversible title codec, with ids for child units.",
+    "title": "vibe_specdoc::names::decode_title gives back the key of each of the sixteen vector ids of PROP-079, round-trips every vector key through encode_title, and refuses each of the twenty-one ids PROP-079 lists with the exact NameError it names.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --test names_codec decode_",
+    "write": [
+      "crates/vibe-specdoc/src/names.rs",
+      "crates/vibe-specdoc/tests/names_codec.rs",
+      "vibevm/vibespecs/common/PROP-079-dialect-names-and-addresses.xml"
+    ],
+    "depends_on": [
+      "POLY-NAMES-CODEC-1"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-079#TITLE-CODEC-OWNER",
+      "PROP-079#TITLE-CODEC-ERROR-TYPE",
+      "PROP-079#TITLE-CODEC-HEX-DIGITS",
+      "PROP-079#TITLE-CODEC-DECODE",
+      "PROP-079#TITLE-CODEC-REFUSALS",
+      "PROP-079#TITLE-CODEC-OUTPUT-PROPERTIES",
+      "PROP-079#TITLE-CODEC-VECTORS",
+      "PROP-079#TITLE-CODEC-REFUSED-IDS",
+      "PROP-079#TITLE-CODEC-MORE-REFUSED-IDS"
+    ]
+  },
+  {
+    "id": "POLY-NAMES-CODEC-3",
+    "group": "POLY-NAMES-CODEC",
+    "group_title": "A dialect key becomes an ordinary anchor through one reversible title codec, with ids for child units.",
+    "title": "vibe_specdoc::names::child_id(\"Idle_timeout\", \"Active session is kept\") returns Idle_timeout-s-Active_session_is_kept at any depth, returning the refusal of encode_title for a bad child key, and a composite id splits at -s- into parts that each decode with decode_title, while decode_title of the whole composite id is NameError::BadEscape.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --test names_ids",
+    "write": [
+      "crates/vibe-specdoc/src/names.rs",
+      "crates/vibe-specdoc/tests/names_ids.rs",
+      "vibevm/vibespecs/common/PROP-079-dialect-names-and-addresses.xml"
+    ],
+    "depends_on": [
+      "POLY-NAMES-CODEC-2"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-079#CHILD-UNIT-ID",
+      "PROP-079#CHILD-ID-REASON",
+      "PROP-079#CHILD-ID-JOINER-IS-UNAMBIGUOUS"
+    ]
+  }
+]

@@ -1,0 +1,642 @@
+[
+  {
+    "id": "POLY-DIALECT-ROW-1",
+    "group": "POLY-DIALECT-ROW",
+    "group_title": "A source row declares a directory written in a dialect edition, with a checked mount, and classifies no file.",
+    "title": "A source row with interpretation dialect parses with dialect, edition and mount and writes its eight keys in order; directory = \".\" is admitted for it only; every wrong row, shared mount or row inside a mount directory is refused with the exact PROP-081 message; check_mount_name refuses grammar breaks and the seven reserved names.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib source_descriptor::dialect_tests",
+    "write": [
+      "crates/vibe-core/src/manifest/source_descriptor/mount.rs",
+      "crates/vibe-core/src/manifest/source_descriptor/mod.rs",
+      "crates/vibe-core/src/manifest/source_descriptor/dialect_tests.rs",
+      "crates/vibe-core/src/manifest/mod.rs",
+      "crates/vibe-facts/src/scan/declared.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
+      "vibevm/vibespecs/common/PROP-079-dialect-names-and-addresses.xml",
+      "vibevm/vibespecs/common/PROP-072-boot-observability.xml"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-081#DIALECT-ROW-TYPES",
+      "PROP-081#DIALECT-ROW-FIELD-RULES",
+      "PROP-081#MOUNTS-ARE-UNIQUE",
+      "PROP-081#AMEND-PROP-072-SOURCE-DESCRIPTOR-GRAMMAR",
+      "PROP-079#MOUNT-NAME",
+      "PROP-079#MOUNT-IS-UNIQUE-IN-A-MANIFEST"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-ROW-2",
+    "group": "POLY-DIALECT-ROW",
+    "group_title": "A source row declares a directory written in a dialect edition, with a checked mount, and classifies no file.",
+    "title": "select_source_rows ignores dialect rows and answers Unclassified for every file inside the mount directory of a dialect row; has_explicit_source_policy is false for a package whose sources hold dialect rows only; dialect_rows lists the dialect rows of a node manifest in manifest order.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib source_descriptor::classify_tests",
+    "write": [
+      "crates/vibe-core/src/manifest/source_descriptor/mod.rs",
+      "crates/vibe-core/src/manifest/source_descriptor/classify_tests.rs",
+      "crates/vibe-core/src/manifest/package/meta.rs",
+      "crates/vibe-core/src/manifest/mod.rs"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-ROW-1"
+    ],
+    "order": 20,
+    "facts": []
+  },
+  {
+    "id": "POLY-DIALECT-ROW-3",
+    "group": "POLY-DIALECT-ROW",
+    "group_title": "A source row declares a directory written in a dialect edition, with a checked mount, and classifies no file.",
+    "title": "PackageSourceMode is Legacy for a node whose source rows are all dialect rows and counts only the other rows otherwise, and capture_host_inventory of a project with a dialect row directory = \".\" captures its native files without entering the dialect directory or a mount directory.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-spec --lib source_policy::dialect_mode_tests",
+    "write": [
+      "crates/vibe-spec/src/source_policy.rs",
+      "crates/vibe-spec/src/source_policy/inventory.rs",
+      "crates/vibe-spec/src/source_policy/host.rs",
+      "crates/vibe-spec/src/source_policy/dialect_mode_tests.rs"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-ROW-2"
+    ],
+    "order": 30,
+    "facts": []
+  },
+  {
+    "id": "POLY-DIALECT-ROW-4",
+    "group": "POLY-DIALECT-ROW",
+    "group_title": "A source row declares a directory written in a dialect edition, with a checked mount, and classifies no file.",
+    "title": "A package whose sources hold a dialect row beside exact native file rows is observed by exact_declared_files and observe_declared_source exactly as without the dialect row: the native file is listed, its facts are read and the observation is complete.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --lib scan::declared::dialect_walk_tests",
+    "write": [
+      "crates/vibe-facts/src/scan/declared/walk.rs",
+      "crates/vibe-facts/src/scan/declared.rs",
+      "crates/vibe-facts/src/scan/declared/dialect_walk_tests.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
+      "vibevm/vibespecs/common/PROP-072-boot-observability.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-ROW-3"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-081#DIALECT-ROW-DOES-NOT-CLASSIFY",
+      "PROP-081#DIALECT-SOURCE-ROW",
+      "PROP-081#DIALECT-ADMITTED-PAIR",
+      "PROP-081#AMEND-PROP-072-SOURCE-PACKAGE-OPT-IN"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-ROW-5",
+    "group": "POLY-DIALECT-ROW",
+    "group_title": "A source row declares a directory written in a dialect edition, with a checked mount, and classifies no file.",
+    "title": "vibe check reports in the cell manifest_validity one Warning on vibe.toml (field compatibility.min_vibe_version, the exact PROP-081 message and fix) when the selected node is a package with a dialect row or with spec XML documents carrying unit attributes, and min_vibe_version is absent.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-check --test polyglot_min_version",
+    "write": [
+      "crates/vibe-check/src/checks/manifest_validity.rs",
+      "crates/vibe-check/src/checks/manifest_validity/polyglot.rs",
+      "crates/vibe-check/tests/polyglot_min_version.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-ROW-2",
+      "POLY-MODEL-ATTRS"
+    ],
+    "order": 45,
+    "facts": [
+      "PROP-081#POLYGLOT-PACKAGES-DECLARE-MIN-VERSION"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-CRATE-1",
+    "group": "POLY-DIALECT-CRATE",
+    "group_title": "The crate vibe-dialect exists with the recipe contract, the diagnostic envelope, the area of an edition and an empty registry.",
+    "title": "The workspace has the gated crate vibe-dialect whose Diagnostic serialises to the eight-member JSON object of PROP-081, whose Severity spells error, warning, info, whose ALL_CODES holds the 28 codes of the closed list in byte order, and whose sort_diagnostics orders by file, lines, code and message and drops repeats.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --lib diagnostic::tests",
+    "write": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "conform.toml",
+      "crates/vibe-dialect/Cargo.toml",
+      "crates/vibe-dialect/src/lib.rs",
+      "crates/vibe-dialect/src/diagnostic.rs",
+      "crates/vibe-dialect/src/diagnostic/tests.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [],
+    "order": 50,
+    "facts": [
+      "PROP-081#DIAGNOSTIC-ENVELOPE",
+      "PROP-081#DIAGNOSTIC-JSON",
+      "PROP-081#DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-CRATE-2",
+    "group": "POLY-DIALECT-CRATE",
+    "group_title": "The crate vibe-dialect exists with the recipe contract, the diagnostic envelope, the area of an edition and an empty registry.",
+    "title": "vibe_dialect exports the recipe contract (LoweringRecipe, RecipeId displayed as openspec/2.2#1, Space, SourceTree, SourceFile, Lowered, LoweredDocument, UnitOrigin) and every change type exactly as PROP-081 RECIPE-TYPES and PROP-083 LOWERED-CHANGE-FIELDS give them (LoweredChange with operations, questions, work_items and roles; LoweredOperation, LoweredQuestion, QuestionState, LoweredWorkItem, UnitRef, RoleFile), the area of an edition (AreaPath, SKIPPED_DIRECTORY_NAMES, in_area, may_enter), source_tree, and the fixed, still empty registry recipe, recipes, area.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test recipe_contract",
+    "write": [
+      "crates/vibe-dialect/src/lib.rs",
+      "crates/vibe-dialect/src/recipe.rs",
+      "crates/vibe-dialect/src/registry.rs",
+      "crates/vibe-dialect/tests/recipe_contract.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-CRATE-1",
+      "POLY-DIALECT-ROW-2",
+      "POLY-OVERLAY-DELTA"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-081#RECIPE-CONTRACT",
+      "PROP-081#RECIPE-TYPES"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-BLOCKS-1",
+    "group": "POLY-DIALECT-BLOCKS",
+    "group_title": "lower_blocks turns the CommonMark body of a unit into pivot blocks and carries every other block verbatim as a text fence with a diagnostic.",
+    "title": "lower_blocks maps paragraphs and fenced code blocks to pivot blocks and carries every HTML block, heading, indented code block, thematic break and paragraph that begins like a Vibe fact as a verbatim text fence with one opaque-block Info diagnostic naming the file, the lines and the exact message.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test blocks_lowering",
+    "write": [
+      "crates/vibe-dialect/src/blocks.rs",
+      "crates/vibe-dialect/src/lib.rs",
+      "crates/vibe-dialect/tests/blocks_lowering.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
+      "vibevm/vibespecs/common/PROP-045-xml-spec-sources.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-CRATE-1"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-081#BLOCK-LOWERING",
+      "PROP-081#AMEND-PROP-045-ORDINARY-COMMONMARK-LAW"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-BLOCKS-2",
+    "group": "POLY-DIALECT-BLOCKS",
+    "group_title": "lower_blocks turns the CommonMark body of a unit into pivot blocks and carries every other block verbatim as a text fence with a diagnostic.",
+    "title": "lower_blocks maps one-paragraph-per-item lists (ordered ones starting at 1), tables and one-paragraph block quotes to pivot blocks, and carries every container that breaks these rules, has a cell holding |, or has a text that begins like a Vibe fact as a verbatim text fence with its opaque-block diagnostic.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test blocks_containers",
+    "write": [
+      "crates/vibe-dialect/src/blocks.rs",
+      "crates/vibe-dialect/tests/blocks_containers.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-BLOCKS-1"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-081#BLOCK-MAPPING",
+      "PROP-081#OPAQUE-BLOCKS"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-MANIFEST-1",
+    "group": "POLY-DIALECT-MANIFEST",
+    "group_title": "LOWERED.toml is read, written in one byte layout and registered as format lowered-manifest.",
+    "title": "LoweredManifest::to_toml writes LOWERED.toml in the one byte layout of PROP-081, and LoweredManifest::parse reads any TOML layout of the same keys back into an equal value while refusing every broken manifest with a typed ManifestError that names the key.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --lib manifest::tests",
+    "write": [
+      "crates/vibe-dialect/src/manifest.rs",
+      "crates/vibe-dialect/src/manifest/tests.rs",
+      "crates/vibe-dialect/src/lib.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-CRATE-2"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-081#LOWERED-MANIFEST-LAYOUT",
+      "PROP-081#LOWERED-MANIFEST-READER"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-MANIFEST-2",
+    "group": "POLY-DIALECT-MANIFEST",
+    "group_title": "LOWERED.toml is read, written in one byte layout and registered as format lowered-manifest.",
+    "title": "LOWERED.toml is the registered format lowered-manifest with its generated FormatId variant, and the corpus files valid, structural-invalid and semantic-gap are read by LoweredManifest::parse with the expected result.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test lowered_manifest_corpus",
+    "write": [
+      "formats/REGISTRY.toml",
+      "formats/corpora/lowered-manifest/e1/valid/representative.toml",
+      "formats/corpora/lowered-manifest/e1/structural-invalid/unknown-key.toml",
+      "formats/corpora/lowered-manifest/e1/semantic-gap/change-on-baseline.toml",
+      "formats/corpora/lowered-manifest/e1/semantic-gap/unsorted-documents.toml",
+      "crates/vibe-wire/src/generated/**",
+      "crates/vibe-dialect/tests/lowered_manifest_corpus.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-MANIFEST-1"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-081#LOWERED-MANIFEST-FORMAT-REGISTRATION"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-TREE-1",
+    "group": "POLY-DIALECT-TREE",
+    "group_title": "A lowering result is rendered to the files of a lowered tree, deterministically.",
+    "title": "render_tree returns the files of a lowered tree sorted by path: LOWERED.toml with the recipe id, the converter recipe, the source directory and one sorted document row per lowered document with source and output hashes and unit rows, and one <document path>.xml per document; two renderings of equal inputs are byte-identical.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test render_tree",
+    "write": [
+      "crates/vibe-dialect/src/tree.rs",
+      "crates/vibe-dialect/src/lib.rs",
+      "crates/vibe-dialect/tests/render_tree.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-MANIFEST-1"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-081#RECIPE-ID",
+      "PROP-081#LOWERED-MANIFEST-UNIT-ATTRS"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-SCAN-1",
+    "group": "POLY-DIALECT-SCAN",
+    "group_title": "The source scan gives rows and units for dialect rows: lowered in memory for the host, read from the slot for a dependency.",
+    "title": "capture_dialect_tree walks the declared directory of one dialect row of a node through the held source read of the node (vibe_safefs listing and no-follow reads, never plain std::fs for a listing or a byte), entering only the directories may_enter allows and never a mount directory, leaving every symbolic link out of the tree, reads every regular file of the area once and no other file, and returns the sorted source tree that source_tree keeps; an absent declared directory gives an empty tree.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --test dialect_tree",
+    "write": [
+      "crates/vibe-facts/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-facts/src/scan/dialect.rs",
+      "crates/vibe-facts/src/scan.rs",
+      "crates/vibe-facts/src/lib.rs",
+      "crates/vibe-facts/tests/dialect_tree.rs"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-CRATE-2"
+    ],
+    "order": 120,
+    "facts": []
+  },
+  {
+    "id": "POLY-DIALECT-CLI-1",
+    "group": "POLY-DIALECT-CLI",
+    "group_title": "vibe dialect list prints the editions this vibe reads and vibe dialect check lowers a project's dialect sources and prints their diagnostics.",
+    "title": "vibe dialect list prints the recipe ids of the registry one per line in the order of recipes() (a JSON array of strings under --json), exits 0 and refuses an argument with exit 2; dialect is a top-level command of the policy inventory.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_dialect",
+    "write": [
+      "crates/vibe-cli/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-cli/src/commands/dialect.rs",
+      "crates/vibe-cli/src/commands/mod.rs",
+      "crates/vibe-cli/src/cli/command.rs",
+      "crates/vibe-cli/src/main.rs",
+      "crates/vibe-cli/src/command_progress.rs",
+      "crates/vibe-cli/tests/cli_dialect.rs"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-CRATE-2"
+    ],
+    "order": 130,
+    "facts": []
+  },
+  {
+    "id": "POLY-DIALECT-CLI-2",
+    "group": "POLY-DIALECT-CLI",
+    "group_title": "vibe dialect list prints the editions this vibe reads and vibe dialect check lowers a project's dialect sources and prints their diagnostics.",
+    "title": "vibe dialect check lowers every dialect row of the selected node in memory and prints the vibe-dialect-check/1 document under --json or its text form, reports an edition no recipe reads as an unsupported-edition Error with recipe null, exits 1 with an Error diagnostic and 0 otherwise, and refuses a path that is no project with one stderr line and no report.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_dialect dialect_check",
+    "write": [
+      "crates/vibe-cli/src/commands/dialect.rs",
+      "crates/vibe-cli/tests/cli_dialect.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-CLI-1",
+      "POLY-DIALECT-SCAN-1",
+      "POLY-DIALECT-ROW-2"
+    ],
+    "order": 140,
+    "facts": [
+      "PROP-081#DIALECT-COMMANDS",
+      "PROP-081#DIALECT-CHECK-REPORT",
+      "PROP-081#DIALECT-CHECK-TEXT"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-SLOT-1",
+    "group": "POLY-DIALECT-SLOT",
+    "group_title": "Materialising a package with a dialect row writes the lowered tree into the slot; a recipe change makes the slot stale; a carried mirror that differs refuses; the Markdown target refuses.",
+    "title": "lower_slot returns, for every dialect row of a package, the files render_tree gives for its source tree at <mount directory>/<path> with the source of their record rows and the set of carried paths, and refuses an unread edition, a markdown slot, a carried mount directory without LOWERED.toml and a current carried mirror that differs, naming the first differing path.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib vibedeps::derived::dialect_tests",
+    "write": [
+      "crates/vibe-workspace/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-workspace/src/vibedeps/derived/dialect.rs",
+      "crates/vibe-workspace/src/vibedeps/derived/dialect_tests.rs",
+      "crates/vibe-workspace/src/vibedeps/derived.rs"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-TREE-1",
+      "POLY-DIALECT-ROW-2",
+      "POLY-OPENSPEC-BASELINE"
+    ],
+    "order": 150,
+    "facts": []
+  },
+  {
+    "id": "POLY-DIALECT-SLOT-2",
+    "group": "POLY-DIALECT-SLOT",
+    "group_title": "Materialising a package with a dialect row writes the lowered tree into the slot; a recipe change makes the slot stale; a carried mirror that differs refuses; the Markdown target refuses.",
+    "title": "Materialising a package with a dialect row writes its lowered tree into the slot on the mixed, transformed and declared routes, byte-equal to render_tree and recorded as converted rows with a source in mixed and transformed records alike, never copies a carried mirror, and refuses a markdown slot before anything is written.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib vibedeps::tests_dialect",
+    "write": [
+      "crates/vibe-workspace/src/vibedeps/derived.rs",
+      "crates/vibe-workspace/src/vibedeps/derived/declared.rs",
+      "crates/vibe-workspace/src/vibedeps/derived/materialise.rs",
+      "crates/vibe-workspace/src/vibedeps.rs",
+      "crates/vibe-workspace/src/vibedeps/source_policy.rs",
+      "crates/vibe-workspace/src/vibedeps/slot_record.rs",
+      "crates/vibe-workspace/src/vibedeps/tests_dialect.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
+      "vibevm/vibespecs/common/PROP-072-boot-observability.xml",
+      "vibevm/vibespecs/common/PROP-054-lifecycle-and-extensions.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-SLOT-1"
+    ],
+    "order": 160,
+    "facts": [
+      "PROP-081#SLOT-LOWERING",
+      "PROP-081#SLOT-RECORD-ROWS",
+      "PROP-081#CARRIED-MIRROR-UNTRUSTED",
+      "PROP-081#MARKDOWN-TARGET-REFUSES",
+      "PROP-081#AMEND-PROP-072-SOURCE-DECLARED-MATERIALIZATION-LAW",
+      "PROP-081#AMEND-PROP-054-SLOT-RECORD"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-SLOT-3",
+    "group": "POLY-DIALECT-SLOT",
+    "group_title": "Materialising a package with a dialect row writes the lowered tree into the slot; a recipe change makes the slot stale; a carried mirror that differs refuses; the Markdown target refuses.",
+    "title": "lowered_trees_are_current is true for a slot without dialect rows and for a slot whose every dialect row has a parsing LOWERED.toml naming this vibe's recipe id, converter recipe and the row's directory, and false otherwise; format_is_current is false for every spec format when it is false.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib vibedeps::tests_dialect::currency_",
+    "write": [
+      "crates/vibe-workspace/src/vibedeps/derived/dialect.rs",
+      "crates/vibe-workspace/src/vibedeps/derived.rs",
+      "crates/vibe-workspace/src/vibedeps.rs",
+      "crates/vibe-workspace/src/vibedeps/tests_dialect.rs"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-SLOT-2"
+    ],
+    "order": 170,
+    "facts": []
+  },
+  {
+    "id": "POLY-DIALECT-SLOT-4",
+    "group": "POLY-DIALECT-SLOT",
+    "group_title": "Materialising a package with a dialect row writes the lowered tree into the slot; a recipe change makes the slot stale; a carried mirror that differs refuses; the Markdown target refuses.",
+    "title": "Under the verify integrity strategy a slot whose lowered tree is not current is answered DivergedDetail with the reason \"lowered tree is not current for this vibe\", so resolution_slots_verified is false for a byte-consistent slot whose LOWERED.toml names another recipe revision.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-install --test slot_verify_lowered",
+    "write": [
+      "crates/vibe-install/src/slot_verify.rs",
+      "crates/vibe-install/tests/slot_verify_lowered.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-SLOT-3"
+    ],
+    "order": 180,
+    "facts": [
+      "PROP-081#SLOT-CURRENCY"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-SCAN-2",
+    "group": "POLY-DIALECT-SCAN",
+    "group_title": "The source scan gives rows and units for dialect rows: lowered in memory for the host, read from the slot for a dependency.",
+    "title": "observe_authored_source lowers every dialect row of the selected node in memory on the legacy and the declared host route: requirement rows and units appear at the lowered addresses, the dialect files join the witnesses, no mount-directory file is read, an edition no recipe reads fails with an unsupported-edition refusal and a repeated address makes the observation Invalid; a package root is never lowered.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --test dialect_scan",
+    "write": [
+      "crates/vibe-facts/src/scan.rs",
+      "crates/vibe-facts/src/scan/dialect.rs",
+      "crates/vibe-facts/tests/dialect_scan.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
+      "vibevm/vibespecs/common/PROP-072-boot-observability.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-SCAN-1",
+      "POLY-DIALECT-ROW-3",
+      "POLY-MODEL-ROWS",
+      "POLY-MODEL-UNITS",
+      "POLY-OPENSPEC-BASELINE"
+    ],
+    "order": 190,
+    "facts": [
+      "PROP-081#MOUNT-IS-NOT-A-SOURCE",
+      "PROP-081#AMEND-PROP-072-SOURCE-OBSERVATION-LAW"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-SCAN-3",
+    "group": "POLY-DIALECT-SCAN",
+    "group_title": "The source scan gives rows and units for dialect rows: lowered in memory for the host, read from the slot for a dependency.",
+    "title": "PreparedInstalledSource::from_host_checked accepts a row inside a mount directory exactly when it is a lowered row (one path; a .xml document read as vibe-spec application/xml at canonical_doc_path of its path, or the tree's LOWERED.toml with no interpretation, media application/toml and no address), refuses any other row there, and the resolver answers the lowered document at its address.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-spec --lib resolver::declared::lowered_tests",
+    "write": [
+      "crates/vibe-spec/src/resolver/declared/validate.rs",
+      "crates/vibe-spec/src/resolver/declared.rs",
+      "crates/vibe-spec/src/resolver/declared/lowered_tests.rs"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-ROW-2"
+    ],
+    "order": 200,
+    "facts": []
+  },
+  {
+    "id": "POLY-DIALECT-SCAN-4",
+    "group": "POLY-DIALECT-SCAN",
+    "group_title": "The source scan gives rows and units for dialect rows: lowered in memory for the host, read from the slot for a dependency.",
+    "title": "prepare_declared_query_read of a declared mixed or xml slot holding a lowered tree binds each lowered document with one path, interpretation vibe-spec, media application/xml and the address <mount>/<document path>, binds LOWERED.toml as an application/toml row without interpretation, and refuses any other record row inside a mount directory and any mixed row outside them that carries a source.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib vibedeps::declared_read::lowered_tests",
+    "write": [
+      "crates/vibe-workspace/src/vibedeps/declared_read.rs",
+      "crates/vibe-workspace/src/vibedeps/declared_read/lowered_tests.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
+      "vibevm/vibespecs/common/PROP-072-boot-observability.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-SCAN-3",
+      "POLY-DIALECT-SLOT-2",
+      "POLY-DIALECT-SCAN-2"
+    ],
+    "order": 210,
+    "facts": [
+      "PROP-081#SLOT-LOWERED-READ",
+      "PROP-081#SOURCE-SCAN-DIALECT-BRANCH",
+      "PROP-081#AMEND-PROP-072-SOURCE-QUERY-READ-LAW"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-SCAN-5",
+    "group": "POLY-DIALECT-SCAN",
+    "group_title": "The source scan gives rows and units for dialect rows: lowered in memory for the host, read from the slot for a dependency.",
+    "title": "The host observation gives every unit of a lowered document its origin (dialect, edition, node path of the dialect file, the lines of its UnitOrigin) and carries the recipe diagnostics of the node's dialect rows with node paths, row after row in manifest order; native units have no origin.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --test dialect_origins",
+    "write": [
+      "crates/vibe-facts/src/units.rs",
+      "crates/vibe-facts/src/lib.rs",
+      "crates/vibe-facts/src/scan.rs",
+      "crates/vibe-facts/src/scan/declared_capture.rs",
+      "crates/vibe-facts/src/scan/host.rs",
+      "crates/vibe-facts/src/scan/installed.rs",
+      "crates/vibe-facts/src/scan/dialect.rs",
+      "crates/vibe-facts/tests/dialect_scan.rs",
+      "crates/vibe-facts/tests/dialect_origins.rs",
+      "crates/vibe-requirements/src/sources.rs"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-SCAN-2",
+      "POLY-MODEL-UNITS",
+      "POLY-OPENSPEC-BASELINE",
+      "POLY-OPENSPEC-RULES"
+    ],
+    "order": 220,
+    "facts": []
+  },
+  {
+    "id": "POLY-DIALECT-SCAN-6",
+    "group": "POLY-DIALECT-SCAN",
+    "group_title": "The source scan gives rows and units for dialect rows: lowered in memory for the host, read from the slot for a dependency.",
+    "title": "Observing a package slot, on the legacy and the installed route, reads each dialect row's LOWERED.toml once as a witness, gives every lowered unit the space of its document row and the origin of its unit row, and adds one lowered-stale Warning with the exact PROP-081 message for a tree of another recipe or converter recipe; the tree is read as it is.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --test dialect_slot_origins",
+    "write": [
+      "crates/vibe-facts/src/scan.rs",
+      "crates/vibe-facts/src/scan/dialect.rs",
+      "crates/vibe-facts/src/scan/installed.rs",
+      "crates/vibe-facts/tests/dialect_slot_origins.rs"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-SCAN-5",
+      "POLY-DIALECT-TREE-1",
+      "POLY-DIALECT-SCAN-4"
+    ],
+    "order": 230,
+    "facts": []
+  },
+  {
+    "id": "POLY-DIALECT-SCAN-7",
+    "group": "POLY-DIALECT-SCAN",
+    "group_title": "The source scan gives rows and units for dialect rows: lowered in memory for the host, read from the slot for a dependency.",
+    "title": "units_query writes the origin of every unit read from a dialect file (host lowering or slot LOWERED.toml) and fills diagnostics in source order: the selected node's recipe diagnostics with node paths, one lowered-stale warning per stale slot tree, one source-unavailable warning per unavailable source; a dependency's lowering diagnostics are not repeated.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib units::query::dialect_tests::",
+    "write": [
+      "crates/vibe-requirements/src/sources.rs",
+      "crates/vibe-requirements/src/units/query.rs",
+      "crates/vibe-requirements/src/units/query/dialect_tests.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-SCAN-6",
+      "POLY-DIALECT-SLOT-2",
+      "POLY-MODEL-UNITS"
+    ],
+    "order": 240,
+    "facts": [
+      "PROP-081#UNITS-FROM-DIALECT-SOURCES",
+      "PROP-081#LOWERED-MANIFEST",
+      "PROP-078#UNITS-REPORT-ORIGIN",
+      "PROP-078#UNITS-REPORT-ROOT-MEMBERS"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-MIRROR-1",
+    "group": "POLY-DIALECT-MIRROR",
+    "group_title": "vibe install and vibe reinstall write the host mirror; vibe check cell lowered_mirror warns when it is stale.",
+    "title": "Every boot regeneration first writes the host mirror of every dialect row of every node: all rows are checked and rendered before any write (an unread edition or a mount directory without LOWERED.toml refuses), then each mount directory holds exactly the render_tree files, stray files and emptied directories are deleted, and a row with Error diagnostics prints one stderr line.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib install::dialect_mirror::tests",
+    "write": [
+      "crates/vibe-workspace/src/install/dialect_mirror.rs",
+      "crates/vibe-workspace/src/install/dialect_mirror/tests.rs",
+      "crates/vibe-workspace/src/install.rs",
+      "crates/vibe-workspace/src/install/bootgen.rs",
+      "crates/vibe-workspace/src/install/bootgen/native_managed.rs"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-SLOT-1",
+      "POLY-DIALECT-SCAN-1",
+      "POLY-DIALECT-TREE-1",
+      "POLY-OPENSPEC-BASELINE"
+    ],
+    "order": 250,
+    "facts": []
+  },
+  {
+    "id": "POLY-DIALECT-MIRROR-2",
+    "group": "POLY-DIALECT-MIRROR",
+    "group_title": "vibe install and vibe reinstall write the host mirror; vibe check cell lowered_mirror warns when it is stale.",
+    "title": "The real binary: vibe install writes the mirror byte-equal to render_tree and prints the error-diagnostics line, vibe reinstall restores a hand-edited mirror, vibe install refuses an unread edition and an authored mount directory before writing a mirror or INDEX.md, a project without a dialect row is never lowered, no ignore rule names the mirror, and vibe dialect check --json reports the real openspec/2.2 lowering.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_dialect_mirror",
+    "write": [
+      "crates/vibe-cli/tests/cli_dialect_mirror.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
+      "vibevm/vibespecs/common/PROP-079-dialect-names-and-addresses.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-MIRROR-1",
+      "POLY-DIALECT-CLI-2",
+      "POLY-DIALECT-SLOT-2",
+      "POLY-OPENSPEC-BASELINE",
+      "POLY-OPENSPEC-RULES"
+    ],
+    "order": 260,
+    "facts": [
+      "PROP-081#HOST-MIRROR-WRITE",
+      "PROP-081#HOST-MIRROR-IS-TRACKED",
+      "PROP-079#MOUNT-DIRECTORY-IS-GENERATED"
+    ]
+  },
+  {
+    "id": "POLY-DIALECT-MIRROR-3",
+    "group": "POLY-DIALECT-MIRROR",
+    "group_title": "vibe install and vibe reinstall write the host mirror; vibe check cell lowered_mirror warns when it is stale.",
+    "title": "vibe check gains the cell lowered_mirror (appended last): per dialect row of the selected node a missing, extra or different mirror file gives one Warning 'stale lowered mirror `{mount}`; run `vibe reinstall`' with fix 'run vibe reinstall', a mount directory without LOWERED.toml and an unread edition give Errors with the PROP-081 messages, and the cell writes nothing.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-check --lib checks::lowered_mirror::tests",
+    "write": [
+      "crates/vibe-check/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-check/src/checks/lowered_mirror.rs",
+      "crates/vibe-check/src/checks/lowered_mirror/tests.rs",
+      "crates/vibe-check/src/checks/mod.rs",
+      "crates/vibe-check/src/lib.rs",
+      "crates/vibe-check/src/lib_tests.rs",
+      "crates/vibe-check/tests/check_cells_oracle.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-MIRROR-2",
+      "POLY-DIALECT-SCAN-2",
+      "POLY-DIALECT-CLI-2",
+      "POLY-DIALECT-SLOT-2",
+      "POLY-DIALECT-ROW-5",
+      "POLY-OPENSPEC-BASELINE"
+    ],
+    "order": 270,
+    "facts": [
+      "PROP-081#MIRROR-CHECK",
+      "PROP-081#UNSUPPORTED-EDITION-REFUSES",
+      "PROP-081#EDITION-AREA",
+      "PROP-081#LOWERED-TREE",
+      "PROP-081#DIALECT-AND-EDITION",
+      "PROP-081#DIALECT-NEVER-GUESSED"
+    ]
+  }
+]

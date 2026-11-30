@@ -1,0 +1,391 @@
+[
+  {
+    "id": "POLY-SPECKIT-LEX-1",
+    "group": "POLY-SPECKIT-LEX",
+    "group_title": "The edition speckit/1.4 has its own lexer: normalised lines, masked fences, HTML comments and front matter, separator lines and the heading outline with line numbers.",
+    "title": "vibe_dialect::speckit::lex::lex turns the text of a Spec Kit file into numbered, normalised lines, masks fences, HTML comments and a front matter, marks separator lines, finds the title line and the heading lines (## and ### for spec.md and the constitution, ## to ###### otherwise) with their levels, parents and section ends, and reports an unclosed fence or comment with an unsupported-construct warning.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --lib speckit::lex_tests::",
+    "write": [
+      "crates/vibe-dialect/src/lib.rs",
+      "crates/vibe-dialect/src/speckit/mod.rs",
+      "crates/vibe-dialect/src/speckit/lex.rs",
+      "crates/vibe-dialect/src/speckit/rules.rs",
+      "crates/vibe-dialect/src/speckit/lex_tests.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-083#LEXING-NORMALISATION"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-SPEC-1",
+    "group": "POLY-SPECKIT-SPEC",
+    "group_title": "spec.md of a Spec Kit feature becomes a lowered document with user stories, acceptance scenarios, functional requirements, success criteria and plain units, and the recipe speckit/1.4 is registered.",
+    "title": "vibe_dialect::recipe(\"speckit\", \"1.4\") returns the recipe speckit/1.4#1 with the area specs/ plus .specify/memory/constitution.md; lowering a source tree with it gives one change per feature directory with a valid name, sorted, in space change, and reports every file of the area it does not lower: a stray file in specs/, a non-Markdown file, a file that is not UTF-8, every file of a refused feature name, a refused document path and a document path equal to an earlier one without regard to letter case.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_discovery",
+    "write": [
+      "crates/vibe-dialect/src/speckit/mod.rs",
+      "crates/vibe-dialect/src/speckit/rules.rs",
+      "crates/vibe-dialect/src/registry.rs",
+      "crates/vibe-dialect/tests/speckit_discovery.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-LEX-1",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-083#EDITION-IDENTITY",
+      "PROP-083#FEATURE-DISCOVERY",
+      "PROP-083#FEATURE-NAME",
+      "PROP-083#FEATURE-POINTER-IGNORED",
+      "PROP-083#RULE-NOT-UTF8",
+      "PROP-083#RULE-STRAY-FILE",
+      "PROP-083#RULE-NON-MARKDOWN-FILE",
+      "PROP-083#RULE-FEATURE-NAME-REFUSED"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-SPEC-2",
+    "group": "POLY-SPECKIT-SPEC",
+    "group_title": "spec.md of a Spec Kit feature becomes a lowered document with user stories, acceptance scenarios, functional requirements, success criteria and plain units, and the recipe speckit/1.4 is registered.",
+    "title": "Lowering a Spec Kit tree gives, for every admitted specs/<feature>/spec.md, the document <feature>/spec in space change with its title (prefix Feature Specification: removed, the feature name when there is no title line), its preamble (front matter as a yaml fence, header lines as text), one section without an id per ##/### heading with its body lowered by lower_blocks, separator lines consumed, and an unclosed fence or comment reported.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_spec_outline",
+    "write": [
+      "crates/vibe-dialect/src/speckit/mod.rs",
+      "crates/vibe-dialect/src/speckit/body.rs",
+      "crates/vibe-dialect/src/speckit/spec.rs",
+      "crates/vibe-dialect/tests/speckit_spec_outline.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-SPEC-1",
+      "POLY-DIALECT-BLOCKS",
+      "POLY-MODEL-ATTRS"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-083#SPEC-DOCUMENT-PATH",
+      "PROP-083#SPEC-TITLE",
+      "PROP-083#SPEC-HEADER-LINES",
+      "PROP-083#SEPARATOR-LINE",
+      "PROP-083#RULE-UNCLOSED-REGION"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-SPEC-5",
+    "group": "POLY-SPECKIT-SPEC",
+    "group_title": "spec.md of a Spec Kit feature becomes a lowered document with user stories, acceptance scenarios, functional requirements, success criteria and plain units, and the recipe speckit/1.4 is registered.",
+    "title": "In a lowered spec.md the headings ### Edge Cases and ### Key Entities (each with an optional note) and ## Assumptions open the plain units Edge_Cases, Key_Entities and Assumptions with a key, an id by the title policy, a label, the heading text as title, no kind and the line range of their section; a second heading of the same form in one file opens a section without an id and gives duplicate-key.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_plain_units",
+    "write": [
+      "crates/vibe-dialect/src/speckit/lex.rs",
+      "crates/vibe-dialect/src/speckit/rules.rs",
+      "crates/vibe-dialect/src/speckit/spec.rs",
+      "crates/vibe-dialect/tests/speckit_plain_units.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-SPEC-2",
+      "POLY-NAMES-CODEC"
+    ],
+    "order": 35,
+    "facts": [
+      "PROP-083#KEY-ENTITIES-EDGE-CASES-ASSUMPTIONS"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-SPEC-3",
+    "group": "POLY-SPECKIT-SPEC",
+    "group_title": "spec.md of a Spec Kit feature becomes a lowered document with user stories, acceptance scenarios, functional requirements, success criteria and plain units, and the recipe speckit/1.4 is registered.",
+    "title": "In a lowered spec.md every header ### User Story <N> - <title> (Priority: P<k>) becomes the unit US<N> of kind req with the label speckit:user-story, the story title and attrs priority = P<k>, and every numbered item after **Acceptance Scenarios**: in its body becomes its child unit US<N>-AC<M> of kind scenario with its indented continuation lines; a leading-zero story number gives invalid-key, a repeated number ambiguous-key, and a level-3 heading that only starts like a story an unsupported-construct warning, each leaving a section without an id.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_stories",
+    "write": [
+      "crates/vibe-dialect/src/speckit/lex.rs",
+      "crates/vibe-dialect/src/speckit/body.rs",
+      "crates/vibe-dialect/src/speckit/spec.rs",
+      "crates/vibe-dialect/src/speckit/spec/scan.rs",
+      "crates/vibe-dialect/src/speckit/rules.rs",
+      "crates/vibe-dialect/tests/speckit_stories.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-SPEC-5"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-083#USER-STORY-HEADER",
+      "PROP-083#USER-STORY-KEY",
+      "PROP-083#USER-STORY-PRIORITY",
+      "PROP-083#ACCEPTANCE-SCENARIO-ITEM",
+      "PROP-083#ACCEPTANCE-SCENARIO-KEY",
+      "PROP-083#RULE-AMBIGUOUS-STORY-NUMBER",
+      "PROP-083#RULE-STORY-HEADER-NEAR-MISS"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-SPEC-4",
+    "group": "POLY-SPECKIT-SPEC",
+    "group_title": "spec.md of a Spec Kit feature becomes a lowered document with user stories, acceptance scenarios, functional requirements, success criteria and plain units, and the recipe speckit/1.4 is registered.",
+    "title": "In a lowered spec.md every item - **FR-<digits>**: <text> of a ### Functional Requirements body and every item - **SC-<digits>**: <text> of a ## Success Criteria body (or of a level-3 non-unit section inside it) becomes a child unit of kind req with its label, key, id, continuation lines, line range and one relation per trailer [<verb> spec://...#...] whose address has the address form, taken off its last line; text between items stays a block before the units; a repeated id gives duplicate-key and an id of the wrong form invalid-key, both leaving the line as text.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_requirements",
+    "write": [
+      "crates/vibe-dialect/src/speckit/spec.rs",
+      "crates/vibe-dialect/src/speckit/spec/scan.rs",
+      "crates/vibe-dialect/tests/speckit_requirements.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-SPEC-3",
+      "POLY-MODEL-RELATES"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-083#FUNCTIONAL-REQUIREMENTS-SECTION",
+      "PROP-083#FUNCTIONAL-REQUIREMENT-ITEM",
+      "PROP-083#SUCCESS-CRITERIA-SECTION",
+      "PROP-083#SUCCESS-CRITERION-ITEM",
+      "PROP-083#BLOCKS-BEFORE-CHILDREN",
+      "PROP-083#UNIT-LINE-RANGES"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-OTHER-1",
+    "group": "POLY-SPECKIT-OTHER",
+    "group_title": "Plan, research, data model, quickstart, contracts, checklists, tasks and every other Markdown file of a feature become plain lowered documents.",
+    "title": "Lowering a Spec Kit tree gives, for every admitted Markdown file of a feature other than spec.md, a plain document <feature>/<path without .md> in space change with change <feature>: title from the title line (else the last segment of its document path), front matter as a yaml fence, one section without an id per heading of level 2 to 6 nested by level, bodies lowered by lower_blocks, separator lines consumed, and no unit.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_plain",
+    "write": [
+      "crates/vibe-dialect/src/speckit/mod.rs",
+      "crates/vibe-dialect/src/speckit/other.rs",
+      "crates/vibe-dialect/tests/speckit_plain.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-SPEC-2"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-083#PLAN-AND-OTHER-DOCUMENTS",
+      "PROP-083#PLAIN-DOCUMENT-FORM",
+      "PROP-083#OUTLINE-HEADINGS",
+      "PROP-083#FEATURE-DOCUMENT-PATHS",
+      "PROP-083#FRONT-MATTER"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-QUESTIONS-1",
+    "group": "POLY-SPECKIT-QUESTIONS",
+    "group_title": "Clarification markers and the clarifications section of spec.md become the questions of the feature's change.",
+    "title": "The change of a Spec Kit feature carries questions: one open question per [NEEDS CLARIFICATION: <text>] marker of its spec.md (about the innermost unit holding it, else the document) and one answered question per - Q: <question> → A: <answer> line under ## Clarifications (with its session date), ids q-1, q-2, ... in source order; an incomplete marker and a - Q: line of another form each give an unsupported-construct warning, and markers in masked lines or other files give nothing.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_questions",
+    "write": [
+      "crates/vibe-dialect/src/speckit/mod.rs",
+      "crates/vibe-dialect/src/speckit/spec.rs",
+      "crates/vibe-dialect/src/speckit/questions.rs",
+      "crates/vibe-dialect/src/speckit/rules.rs",
+      "crates/vibe-dialect/tests/speckit_questions.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-SPEC-4",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-083#NEEDS-CLARIFICATION-MARKER",
+      "PROP-083#CLARIFICATIONS-SECTION",
+      "PROP-083#QUESTIONS-OF-THE-FEATURE",
+      "PROP-083#RULE-INCOMPLETE-MARKER",
+      "PROP-083#RULE-CLARIFICATION-NEAR-MISS"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-TASKS-1",
+    "group": "POLY-SPECKIT-TASKS",
+    "group_title": "tasks.md of a feature gives the work items of its change with group, parallel, serves and the check mark as an observation.",
+    "title": "The change of a Spec Kit feature carries work_items: every task line - [ ] T<digits> [P] [US<N>] <text> of its tasks.md gives work-t<digits> with group (nearest ## heading), parallel ([P]), serves (US<N> of <feature>/spec) and checked (x/X, an observation), in source order; a story the feature's spec.md lacks gives link-missing, a repeated task id duplicate-key, a malformed id invalid-key, and every other checkbox line an unsupported-construct warning.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_tasks",
+    "write": [
+      "crates/vibe-dialect/src/speckit/mod.rs",
+      "crates/vibe-dialect/src/speckit/tasks.rs",
+      "crates/vibe-dialect/src/speckit/rules.rs",
+      "crates/vibe-dialect/tests/speckit_tasks.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-QUESTIONS-1",
+      "POLY-SPECKIT-OTHER-1",
+      "POLY-DIALECT-CRATE"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-083#TASKS-DOCUMENT",
+      "PROP-083#TASK-LINE",
+      "PROP-083#TASK-ID-TO-WORK-ITEM",
+      "PROP-083#TASK-PARALLEL-MARKER",
+      "PROP-083#TASK-STORY-LABEL",
+      "PROP-083#TASK-PHASE-GROUP",
+      "PROP-083#TASK-COMPLETION-MARK-IS-NOT-STATE",
+      "PROP-083#RULE-TASK-NEAR-MISS",
+      "PROP-083#RULE-TASK-UNKNOWN-STORY",
+      "PROP-083#FEATURE-IS-A-CHANGE-SPACE",
+      "PROP-083#FEATURE-FILES"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-CONSTITUTION-1",
+    "group": "POLY-SPECKIT-CONSTITUTION",
+    "group_title": "The constitution of a Spec Kit project becomes a baseline document whose core principles are units of kind principle.",
+    "title": "Lowering a tree that holds .specify/memory/constitution.md gives the document constitution in space baseline without a change, titled by its title line (else Constitution), whose every ### heading inside ## Core Principles is a unit of kind principle with the key of its heading text without a leading Roman numeral, the id encode_title(key) and the heading text as title; a refused key gives invalid-key, a repeated key duplicate-key, and the version line stays text.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_constitution",
+    "write": [
+      "crates/vibe-dialect/src/speckit/mod.rs",
+      "crates/vibe-dialect/src/speckit/constitution.rs",
+      "crates/vibe-dialect/tests/speckit_constitution.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-SPEC-3",
+      "POLY-NAMES-CODEC"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-083#CONSTITUTION-DOCUMENT",
+      "PROP-083#PRINCIPLE-HEADER",
+      "PROP-083#PRINCIPLE-KEY",
+      "PROP-083#CONSTITUTION-VERSION-LINE"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-RULES-1",
+    "group": "POLY-SPECKIT-RULES",
+    "group_title": "The edition speckit/1.4 reports the rules of PROP-083 section 10 that the reading of spec.md does not report itself: construct lines, the modal word and invalid trailers.",
+    "title": "In a lowered spec.md every construct line (an item near miss, an FR or SC item outside its section, an unindented line directly after an item, an **Acceptance Scenarios**: line outside a story or without a following numbered item) stays in the section or unit whose body holds it as a text fence between the blocks lowered from the lines before and after it, and gets an unsupported-construct warning naming its line.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_constructs",
+    "write": [
+      "crates/vibe-dialect/src/speckit/body.rs",
+      "crates/vibe-dialect/src/speckit/spec/scan.rs",
+      "crates/vibe-dialect/src/speckit/rules.rs",
+      "crates/vibe-dialect/tests/speckit_constructs.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-SPEC-4"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-083#CONSTRUCT-LINES",
+      "PROP-083#RULE-ITEM-NEAR-MISS",
+      "PROP-083#RULE-ITEM-OUTSIDE-SECTION",
+      "PROP-083#RULE-LAZY-CONTINUATION",
+      "PROP-083#RULE-SCENARIO-OUTSIDE-STORY",
+      "PROP-083#RULE-EMPTY-SCENARIO-BLOCK",
+      "PROP-083#ACCEPTANCE-SCENARIOS-BLOCK",
+      "PROP-083#FUNCTIONAL-REQUIREMENT-CONTINUATION",
+      "PROP-083#BODY-TEXT",
+      "PROP-083#STRUCTURE-IS-CONSUMED"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-RULES-2",
+    "group": "POLY-SPECKIT-RULES",
+    "group_title": "The edition speckit/1.4 reports the rules of PROP-083 section 10 that the reading of spec.md does not report itself: construct lines, the modal word and invalid trailers.",
+    "title": "Lowering spec.md reports a functional requirement unit whose body text, without its trailers, holds neither MUST nor SHALL as whole words with a no-modal-word warning over the unit's lines, and a requirement or criterion unit whose last line still ends with a trailer-like [refines ...] (or references, supersedes, serves) without a spec:// address with an anchor with an unsupported-construct warning naming that trailer; text and other relations stay as they are.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_rules",
+    "write": [
+      "crates/vibe-dialect/src/speckit/spec/scan.rs",
+      "crates/vibe-dialect/src/speckit/rules.rs",
+      "crates/vibe-dialect/tests/speckit_rules.rs",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-RULES-1"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-083#RULE-REQUIREMENT-WITHOUT-MODAL-WORD",
+      "PROP-083#RULE-INVALID-TRAILER",
+      "PROP-083#RELATION-TRAILERS"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-CORPUS-1",
+    "group": "POLY-SPECKIT-CORPUS",
+    "group_title": "The conformance corpus of speckit/1.4 holds the six named cases of PROP-083 and its tests read them.",
+    "title": "crates/vibe-dialect/tests/speckit_corpus.rs lowers the three cases two-stories, two-features-same-fr and continuation-lines of crates/vibe-dialect/tests/corpus/speckit/1.4/, and for each the rendered lowered tree equals expected/lowered/ byte for byte, the diagnostics equal expected/diagnostics.json, every document reads back equal, and the changes carry the names, units and addresses of PROP-083.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_corpus",
+    "write": [
+      "crates/vibe-dialect/tests/speckit_corpus.rs",
+      "crates/vibe-dialect/tests/corpus/speckit/1.4/two-stories/**",
+      "crates/vibe-dialect/tests/corpus/speckit/1.4/two-features-same-fr/**",
+      "crates/vibe-dialect/tests/corpus/speckit/1.4/continuation-lines/**",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-RULES-2",
+      "POLY-SPECKIT-TASKS-1",
+      "POLY-SPECKIT-CONSTITUTION-1",
+      "POLY-DIALECT-TREE",
+      "POLY-DIALECT-MANIFEST"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-083#CASE-TWO-STORIES",
+      "PROP-083#CASE-TWO-FEATURES-SAME-FR",
+      "PROP-083#CASE-CONTINUATION-LINES",
+      "PROP-083#RULE-DUPLICATE-ID",
+      "PROP-083#RULE-MALFORMED-ID",
+      "PROP-083#DECLARED-DIRECTORY-LAYOUT",
+      "PROP-083#DIAGNOSTIC-FORM"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-CORPUS-3",
+    "group": "POLY-SPECKIT-CORPUS",
+    "group_title": "The conformance corpus of speckit/1.4 holds the six named cases of PROP-083 and its tests read them.",
+    "title": "The corpus cases fenced-decoy and task-story-label of crates/vibe-dialect/tests/corpus/speckit/1.4/ render exactly their expected/lowered/ files and expected/diagnostics.json, their documents read back equal, fenced-decoy has the one unit FR-001 and no question, and the change of task-story-label carries the four work items of PROP-083 CASE-TASK-STORY-LABEL; the tests fenced_decoy and task_story_label check them.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_corpus -- fenced_decoy task_story_label",
+    "write": [
+      "crates/vibe-dialect/tests/speckit_corpus.rs",
+      "crates/vibe-dialect/tests/corpus/speckit/1.4/fenced-decoy/**",
+      "crates/vibe-dialect/tests/corpus/speckit/1.4/task-story-label/**",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-CORPUS-1"
+    ],
+    "order": 125,
+    "facts": [
+      "PROP-083#CASE-FENCED-DECOY",
+      "PROP-083#CASE-TASK-STORY-LABEL",
+      "PROP-083#FENCE-MASKING",
+      "PROP-083#HTML-COMMENT-MASKING"
+    ]
+  },
+  {
+    "id": "POLY-SPECKIT-CORPUS-2",
+    "group": "POLY-SPECKIT-CORPUS",
+    "group_title": "The conformance corpus of speckit/1.4 holds the six named cases of PROP-083 and its tests read them.",
+    "title": "The corpus case unfilled-template, whose input specs/001-template/spec.md is the unfilled templates/spec-template.md of Spec Kit 1.4.5 embedded verbatim (with its MIT licence beside the case), renders exactly its committed expected/lowered/ files and expected/diagnostics.json (one document 001-template/spec titled [FEATURE NAME] with the 21 units and line ranges of PROP-083 CASE-UNFILLED-TEMPLATE and one opaque-block diagnostic per HTML comment), and its change carries the open questions q-1 about FR-006 and q-2 about FR-007; the test unfilled_template checks both.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test speckit_corpus unfilled_template",
+    "write": [
+      "crates/vibe-dialect/tests/speckit_corpus.rs",
+      "crates/vibe-dialect/tests/corpus/speckit/1.4/unfilled-template/**",
+      "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml"
+    ],
+    "depends_on": [
+      "POLY-SPECKIT-CORPUS-3"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-083#CASE-UNFILLED-TEMPLATE",
+      "PROP-083#CONFORMANCE-CASES"
+    ]
+  }
+]

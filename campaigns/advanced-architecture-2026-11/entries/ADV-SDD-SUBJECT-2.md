@@ -1,5 +1,7 @@
 # ADV-SDD-SUBJECT-2
 
+**Superseded 2026-11-29.** The owner moved this work to the campaign POLYGLOT-PLATFORM (`campaigns/polyglot-platform-2026-11/`): OpenSpec and Spec Kit are read there by kernel recipes into ordinary addressed units. Do not execute this brief. It is kept as history.
+
 Planning only; source baseline `aafb35ded`. This profile reads selected SpecKit feature material, not current accepted system truth.
 
 **Outcome.** An explicitly scoped SpecKit provider reads one selected FR from feature material, or returns typed candidate ambiguity when its fixed feature scope contains multiple matches, without guessing a feature or fabricating a current view.

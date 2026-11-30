@@ -66,6 +66,11 @@ contract is in this file's Git history.
   is not permission to repeat it. The finite cases and exclusions are in
   `PLAN.md`. This is planning authority, not authority to start execution,
   publish, or implement full upstream parity.
+  Amended 2026-11-29 (owner): reading and changing sources of other spec
+  methods is the sibling campaign POLYGLOT-PLATFORM
+  (`campaigns/polyglot-platform-2026-11/`). Of this amendment only the
+  refactoring census and the operation-history rules remain here; the group
+  `ADV-SDD-SUBJECT` is superseded and is not executed.
 - **What is planned.** The original capabilities in `PLAN.md` were derived from
   the 222 historical task IDs (`research/inventory.json`,
   `research/capabilities.json`). Each ID has exactly one disposition there.
@@ -84,6 +89,7 @@ contract is in this file's Git history.
   and ADV-TARGETS (product direction B-233) wait for the owner's word.
   Publishing a release is never part of an entry.
 - **Done.** Close each milestone's list as accepted, dropped or deferred with
-  reasons. The handoff to VIBEVM-IDE-MVP states which of the mixed-profile
-  read, bounded rename and operation-recovery cases actually passed. A waived
+  reasons. The handoff to VIBEVM-IDE-MVP states which of the bounded rename
+  and operation-recovery cases actually passed; reading several spec methods
+  together is qualified by POLYGLOT-PLATFORM. A waived
   entry closes its obligation but does not qualify an untested capability.
