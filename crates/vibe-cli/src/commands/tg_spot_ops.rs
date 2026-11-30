@@ -32,6 +32,29 @@ pub(super) fn run(
 ) -> Result<()> {
     use TgSpotSubcommand::*;
     let m = crate::commands::tg::account_manager(settings);
+    let title = match &cmd {
+        Enable { .. } => tr("Repository enabled", "Репозиторий включён"),
+        LocalDisable { .. } => tr(
+            "Repository disabled locally",
+            "Репозиторий отключён локально",
+        ),
+        SetAccount { .. } => tr(
+            "Repository account changed",
+            "Учётная запись репозитория изменена",
+        ),
+        Init { .. } => tr("Repository initialized", "Репозиторий инициализирован"),
+        SetMeta { .. } => tr("Chat metadata updated", "Описание чата обновлено"),
+        Recover { .. } => tr("Head pointer recovered", "Указатель на META восстановлен"),
+        _ => tr(
+            "Repository access exported",
+            "Доступ к репозиторию экспортирован",
+        ),
+    };
+    let file = if let ExportAccess { path, .. } = &cmd {
+        path.clone()
+    } else {
+        None
+    };
     let result = match cmd {
         Enable { name } => enabled(path, &name, true)?,
         LocalDisable { name } => enabled(path, &name, false)?,
@@ -78,7 +101,10 @@ pub(super) fn run(
         }
         SetMeta { name, title, about } => {
             if title.is_none() && about.is_none() {
-                bail!("supply --title or --about");
+                bail!(
+                    "{}",
+                    tr("supply --title or --about", "Укажите --title или --about")
+                );
             }
             let (c, t) = client(settings, path, &name, offline)?;
             update_remote_peer_metadata(
@@ -104,7 +130,13 @@ pub(super) fn run(
             yes,
         } => {
             if dest.is_none() && post.is_none() {
-                bail!("specify an output path or --post <chat-link>");
+                bail!(
+                    "{}",
+                    tr(
+                        "specify an output path or --post <chat-link>",
+                        "Укажите путь для файла или --post <ссылка-на-чат>"
+                    )
+                );
             }
             let reg = load_spot_registry_section(path, &name)?;
             let access = repository_access(&m, &reg)?;
@@ -171,7 +203,11 @@ pub(super) fn run(
                     share = Some(url);
                 } else {
                     eprintln!(
-                        "Access file sent. This destination has no shareable message URL. Telegram Basic Groups do not support t.me/c links; use a Channel or Supergroup for a direct link."
+                        "{}",
+                        crate::output::language::warning(tr(
+                            "Access file sent. This destination has no shareable message URL. Telegram Basic Groups do not support t.me/c links; use a Channel or Supergroup for a direct link.",
+                            "Файл доступа отправлен. В обычных группах Telegram нет ссылок t.me/c на сообщения. Для прямой ссылки используйте канал или супергруппу."
+                        ))
                     );
                 }
             }
@@ -180,12 +216,37 @@ pub(super) fn run(
             }
             serde_json::json!({"registry":name,"exported":dest.is_some(),"share_url":share,"social_link":social})
         }
-        _ => bail!("unsupported repository operation"),
+        _ => bail!(
+            "{}",
+            tr(
+                "unsupported repository operation",
+                "Операция с репозиторием не поддерживается"
+            )
+        ),
     };
     if ctx.is_json() {
         ctx.emit_json(&result)
     } else {
-        println!("{result}");
+        let mut fields = vec![(
+            tr("Repository", "Репозиторий"),
+            result["registry"].as_str().unwrap_or("—").to_owned(),
+        )];
+        for (key, label) in [
+            ("repo_id", "ID"),
+            ("share_url", tr("Share URL", "Ссылка")),
+            ("social_link", tr("Social link", "Текстовая ссылка")),
+        ] {
+            if let Some(v) = result[key].as_str() {
+                fields.push((label, v.into()));
+            }
+        }
+        if let Some(n) = result["generation"].as_u64() {
+            fields.push((tr("Generation", "Поколение META"), n.to_string()))
+        }
+        if let Some(path) = file {
+            fields.push((tr("File", "Файл"), path.display().to_string()))
+        }
+        ui::done(ctx, title, &fields);
         Ok(())
     }
 }

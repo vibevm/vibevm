@@ -1,5 +1,8 @@
 //! Independent native approval, or a controlling-terminal challenge for attended commands.
-use crate::cli::DaemonMode;
+use crate::{
+    cli::DaemonMode,
+    commands::tg_i18n::{UiLang, current_lang, tr},
+};
 use std::{
     fs::OpenOptions,
     io::{self, BufRead, IsTerminal, Write},
@@ -10,17 +13,50 @@ pub(super) struct Presentation {
     pub mock: bool,
 }
 fn describe(s: &WriteOpSummary) -> String {
+    let l = current_lang();
+    let kind = match s.kind {
+        WriteOpKind::CreatePeer => "создать чат",
+        WriteOpKind::JoinInvite => "вступить по приглашению",
+        WriteOpKind::SendDocument => "отправить файл",
+        WriteOpKind::SendText => "отправить сообщение",
+        WriteOpKind::EditPeerAbout => "изменить описание",
+        WriteOpKind::EditPeerTitle => "изменить название",
+        WriteOpKind::SetChannelUsername => "изменить публичное имя",
+        WriteOpKind::DeletePeer => "удалить чат",
+        WriteOpKind::DeleteMessages => "удалить сообщения",
+        WriteOpKind::RevokeSession => "отозвать сеанс",
+    };
+    let op = if l == UiLang::Ru {
+        kind.into()
+    } else {
+        format!("{:?}", s.kind)
+    };
+    let detail = if l == UiLang::En {
+        s.detail.clone()
+    } else if let Some(rest) = s
+        .detail
+        .strip_prefix("Up to ")
+        .and_then(|v| v.strip_suffix(" seconds"))
+        .and_then(|v| v.split_once(" non-destructive writes for "))
+    {
+        format!(
+            "До {} неразрушительных операций в течение {} с",
+            rest.0, rest.1
+        )
+    } else {
+        format!("Одна операция: {kind}")
+    };
     format!(
-        "{}{:?}\nAccount: {}\nTarget: {}\n{}",
+        "{}{op}\n{}: {}\n{}: {}\n{detail}",
         if s.kind.destructive() {
-            "HIGH-RISK DESTRUCTIVE: "
+            l.tr("HIGH-RISK DESTRUCTIVE: ", "НЕОБРАТИМОЕ ДЕЙСТВИЕ: ")
         } else {
             ""
         },
-        s.kind,
-        s.account_alias.as_deref().unwrap_or("unknown"),
-        s.peer_label,
-        s.detail
+        l.tr("Account", "Учётная запись"),
+        s.account_alias.as_deref().unwrap_or("—"),
+        l.tr("Target", "Назначение"),
+        s.peer_label
     )
 }
 #[specmark::spec(
@@ -47,7 +83,10 @@ impl WriteConfirmGate for Presentation {
             return GateDecision::Denied("no trusted dialog".into());
         }
         if rfd::MessageDialog::new()
-            .set_title("Approve Telegram write?")
+            .set_title(tr(
+                "Approve Telegram write?",
+                "Разрешить запись в Telegram?",
+            ))
             .set_description(describe(s))
             .set_buttons(rfd::MessageButtons::YesNo)
             .show()
@@ -82,13 +121,21 @@ fn prompt(s: &WriteOpSummary, pin: bool) -> io::Result<Option<Option<String>>> {
     let mut out = OpenOptions::new().write(true).open(output)?;
     write!(
         out,
-        "\n--- Telegram write confirmation ---\n{}\nApprove this Telegram write operation? [y/N]: ",
-        describe(s)
+        "\n{}\n{}\n{}",
+        tr(
+            "--- Telegram write confirmation ---",
+            "Подтверждение записи в Telegram"
+        ),
+        describe(s),
+        tr(
+            "Approve this Telegram write operation? [y/N]: ",
+            "Разрешить эту операцию в Telegram? [д/Н]: "
+        )
     )?;
     out.flush()?;
     let mut line = String::new();
     io::BufReader::new(input).read_line(&mut line)?;
-    if !matches!(line.trim(), "y" | "Y") {
+    if !matches!(line.trim(), "y" | "Y" | "д" | "Д") {
         return Ok(None);
     }
     if pin {
@@ -96,7 +143,7 @@ fn prompt(s: &WriteOpSummary, pin: bool) -> io::Result<Option<Option<String>>> {
         if !foreground_input() {
             return Ok(None);
         }
-        write!(out, "Write-PIN: ")?;
+        write!(out, "{}", tr("Write-PIN: ", "PIN для записи: "))?;
         out.flush()?;
         Ok(super::tg_auth::masked_keys(&mut out)?.map(Some))
     } else {

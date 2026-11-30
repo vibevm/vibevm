@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn app_schema_declares_the_tree_keys_with_their_defaults() {
         let schema = app_schema();
-        assert_eq!(schema.len(), 8, "the eight vibe.tree.* keys");
+        assert_eq!(schema.len(), 9, "tree and UI preferences");
         let palette = schema.get("vibe.tree.palette").expect("palette declared");
         assert_eq!(
             palette.default.as_ref().and_then(toml::Value::as_str),
@@ -288,11 +288,7 @@ mod tests {
             _ => panic!("run_prefs(List) returns Keys"),
         };
         let paths: Vec<&str> = keys.iter().map(|k| k.path.as_str()).collect();
-        assert_eq!(
-            paths.len(),
-            6,
-            "six of the eight keys carry a default: {paths:?}"
-        );
+        assert_eq!(paths.len(), 7, "seven keys carry a default: {paths:?}");
         let palette = keys
             .iter()
             .find(|k| k.path == "vibe.tree.palette")

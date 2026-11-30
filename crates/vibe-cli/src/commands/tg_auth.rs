@@ -1,6 +1,9 @@
 //! Attendance is captured by the CLI, then injected into a particular source operation.
 use super::{tg::StdinLoginPrompt, tg_qr::TerminalQrLoginPrompt};
-use crate::output;
+use crate::{
+    commands::tg_i18n::{keyring_hint, tr},
+    output,
+};
 use std::{
     cell::Cell,
     io::{self, IsTerminal, Write},
@@ -77,7 +80,13 @@ fn ensure(
             hint: format_login_instructions(alias),
         });
     }
-    eprintln!("Telegram login is required for this operation.");
+    eprintln!(
+        "{}",
+        tr(
+            "Telegram login is required for this operation.",
+            "Для этой операции нужен вход в Telegram."
+        )
+    );
     let manager =
         choose_storage(manager, false, false, true).map_err(|_| SpotAccountError::Cancelled)?;
     let p = login(&manager, alias.filter(|a| *a != "default"), t, None)?;
@@ -93,7 +102,13 @@ pub(super) fn login(
     let qr = match qr {
         Some(q) => q,
         None if io::stdin().is_terminal() => {
-            eprint!("Telegram login method: [1] QR code (recommended), [2] Phone number [1]: ");
+            eprint!(
+                "{}",
+                tr(
+                    "Telegram login method: [1] QR code (recommended), [2] Phone number [1]: ",
+                    "Способ входа в Telegram: [1] QR-код (рекомендуется), [2] номер телефона [1]: "
+                )
+            );
             io::stderr()
                 .flush()
                 .map_err(|_| SpotAccountError::Cancelled)?;
@@ -165,9 +180,15 @@ pub(super) fn set_pin(manager: &AccountManager, account: &str, optional: bool) -
     let mut prompt = StdinLoginPrompt::new();
     loop {
         let label = if optional {
-            "Optional: set write-protection PIN (Enter or Esc to skip)"
+            tr(
+                "Optional: set write-protection PIN (Enter or Esc to skip)",
+                "Необязательно: задайте PIN для записи (Enter или Esc — пропустить)",
+            )
         } else {
-            "New write-protection PIN (Enter or Esc to cancel)"
+            tr(
+                "New write-protection PIN (Enter or Esc to cancel)",
+                "Новый PIN для записи (Enter или Esc — отмена)",
+            )
         };
         let Some(pin) = masked(&mut prompt, label)? else {
             return Ok(false);
@@ -175,25 +196,44 @@ pub(super) fn set_pin(manager: &AccountManager, account: &str, optional: bool) -
         if pin.chars().count() < 4 {
             if optional {
                 eprintln!(
-                    "PIN must contain at least four characters. Try again, or press Enter/Esc to skip."
+                    "{}",
+                    tr(
+                        "PIN must contain at least four characters. Try again, or press Enter/Esc to skip.",
+                        "PIN должен содержать не менее четырёх символов. Повторите ввод или нажмите Enter/Esc, чтобы пропустить."
+                    )
                 );
                 continue;
             }
-            bail!("PIN must contain at least four characters")
+            bail!(
+                "{}",
+                tr(
+                    "PIN must contain at least four characters",
+                    "PIN должен содержать не менее четырёх символов"
+                )
+            )
         }
         let Some(confirm) = masked(
             &mut prompt,
-            "Confirm write-protection PIN (Enter or Esc to skip)",
+            tr(
+                "Confirm write-protection PIN (Enter or Esc to skip)",
+                "Повторите PIN для записи (Enter или Esc — пропустить)",
+            ),
         )?
         else {
             return Ok(false);
         };
         if confirm != pin {
             if optional {
-                eprintln!("PINs did not match. Try again, or press Enter/Esc to skip.");
+                eprintln!(
+                    "{}",
+                    tr(
+                        "PINs did not match. Try again, or press Enter/Esc to skip.",
+                        "PIN не совпадают. Повторите ввод или нажмите Enter/Esc, чтобы пропустить."
+                    )
+                );
                 continue;
             }
-            bail!("PINs did not match")
+            bail!("{}", tr("PINs did not match", "PIN не совпадают"))
         }
         manager.set_write_pin(account, &pin)?;
         return Ok(true);
@@ -201,12 +241,28 @@ pub(super) fn set_pin(manager: &AccountManager, account: &str, optional: bool) -
 }
 pub(super) fn offer_optional_pin(manager: &AccountManager, account: &str) {
     match set_pin(manager, account, true) {
-        Ok(true) => eprintln!("Write-protection PIN enabled."),
+        Ok(true) => eprintln!(
+            "{}",
+            tr(
+                "Write-protection PIN enabled.",
+                "Защита записи с помощью PIN включена."
+            )
+        ),
         Ok(false) => eprintln!(
-            "Skipped write-protection PIN (you can set one later with `vibe tg protect`)."
+            "{}",
+            tr(
+                "Skipped write-protection PIN (you can set one later with `vibe tg protect`).",
+                "PIN для записи не задан. Позже его можно задать командой `vibe tg protect`."
+            )
         ),
         Err(_) => {
-            eprintln!("Account linked; PIN setup was unsuccessful. Use `vibe tg protect` to retry.")
+            eprintln!(
+                "{}",
+                tr(
+                    "Account linked; PIN setup was unsuccessful. Use `vibe tg protect` to retry.",
+                    "Учётная запись подключена; задать PIN не удалось. Повторите с помощью `vibe tg protect`."
+                )
+            )
         }
     }
 }
@@ -220,10 +276,16 @@ pub(super) fn protect(
     let was_enabled = manager.has_write_pin(&p.account_id)?;
     let mut cancelled = false;
     if was_enabled {
-        match masked(&mut StdinLoginPrompt::new(), "Current write-protection PIN")? {
+        match masked(
+            &mut StdinLoginPrompt::new(),
+            tr("Current write-protection PIN", "Текущий PIN для записи"),
+        )? {
             None => cancelled = true,
             Some(pin) if !manager.verify_write_pin(&p.account_id, &pin)? => {
-                bail!("Incorrect write-protection PIN")
+                bail!(
+                    "{}",
+                    tr("Incorrect write-protection PIN", "Неверный PIN для записи")
+                )
             }
             _ => {}
         }
@@ -239,21 +301,57 @@ pub(super) fn protect(
     if ctx.is_json() {
         ctx.emit_json(&serde_json::json!({"write_pin_enabled":enabled,"cancelled":cancelled}))
     } else {
-        if cancelled {
-            println!("PIN change cancelled.");
-        }
-        println!("{}: write PIN enabled: {enabled}", p.identity());
+        super::tg_ui::done(
+            ctx,
+            if cancelled {
+                tr("PIN change cancelled.", "Изменение PIN отменено.")
+            } else {
+                tr("Write protection changed", "Защита записи изменена")
+            },
+            &[
+                (tr("Account", "Учётная запись"), p.identity()),
+                (
+                    tr("Write PIN enabled", "PIN для записи"),
+                    if enabled {
+                        tr("yes", "да")
+                    } else {
+                        tr("no", "нет")
+                    }
+                    .into(),
+                ),
+            ],
+        );
         Ok(())
     }
 }
 
 const FILE_WARNING: &str = "File-only setup is simpler, but your Telegram session and private peer cache are stored unencrypted. Malware that reads them could steal your account session.";
+fn file_warning() -> &'static str {
+    tr(
+        FILE_WARNING,
+        "Файл без шифрования проще, но сеанс Telegram и кэш сохраняются открытым текстом. Вредоносная программа сможет прочитать их и похитить сеанс.",
+    )
+}
 fn confirm_file_fallback() -> bool {
-    eprintln!("The OS keyring is unavailable. {FILE_WARNING}");
-    eprint!("Use unencrypted storage instead? [y/N]: ");
+    eprintln!(
+        "{} {}",
+        tr(
+            "The OS keyring is unavailable.",
+            "Системное хранилище ключей недоступно."
+        ),
+        file_warning()
+    );
+    eprint!(
+        "{}",
+        tr(
+            "Use unencrypted storage instead? [y/N]: ",
+            "Использовать файл без шифрования? [д/Н]: "
+        )
+    );
     let _ = io::stderr().flush();
     let mut line = String::new();
-    io::stdin().read_line(&mut line).is_ok() && matches!(line.trim(), "y" | "Y" | "yes")
+    io::stdin().read_line(&mut line).is_ok()
+        && matches!(line.trim(), "y" | "Y" | "yes" | "д" | "Д" | "да")
 }
 pub(super) fn choose_storage(
     manager: AccountManager,
@@ -267,35 +365,44 @@ pub(super) fn choose_storage(
     if keyring || !interactive || !io::stdin().is_terminal() {
         manager.probe_keyring().map_err(|_| {
             anyhow::anyhow!(
-                "OS keyring unavailable. {}",
-                vibe_registry::spot::accounts::keyring_install_hint()
+                "{} {}",
+                tr(
+                    "OS keyring unavailable.",
+                    "Системное хранилище ключей недоступно."
+                ),
+                keyring_hint()
             )
         })?;
         return Ok(manager);
     }
     eprintln!(
-        "[1] OS Keyring + encrypted session/cache (recommended)\n[2] Plain file, no OS keyring\n{FILE_WARNING}"
+        "{}\n{}",
+        tr(
+            "[1] OS Keyring + encrypted session/cache (recommended)\n[2] Plain file, no OS keyring",
+            "[1] Системное хранилище: сеанс и кэш зашифрованы (рекомендуется)\n[2] Файл без шифрования"
+        ),
+        file_warning()
     );
-    eprint!("Storage choice [1]: ");
+    eprint!("{}", tr("Storage choice [1]: ", "Выберите хранилище [1]: "));
     io::stderr().flush()?;
     let mut line = String::new();
     if io::stdin().read_line(&mut line)? == 0 {
-        bail!("login cancelled");
+        bail!("{}", tr("login cancelled", "Вход отменён"));
     }
     match line.trim() {
         "1" | "" => {
             if manager.probe_keyring().is_ok() {
                 Ok(manager.with_file_fallback_consent(confirm_file_fallback))
             } else {
-                eprintln!("{}", vibe_registry::spot::accounts::keyring_install_hint());
+                eprintln!("{}", keyring_hint());
                 if confirm_file_fallback() {
                     Ok(manager.with_file_only())
                 } else {
-                    bail!("login cancelled")
+                    bail!("{}", tr("login cancelled", "Вход отменён"))
                 }
             }
         }
         "2" => Ok(manager.with_file_only()),
-        _ => bail!("login cancelled"),
+        _ => bail!("{}", tr("login cancelled", "Вход отменён")),
     }
 }

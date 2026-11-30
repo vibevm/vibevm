@@ -14,9 +14,21 @@ pub(super) fn run(
     use TgSpotPkgSubcommand::*;
     let repo = match &cmd {
         DeleteMessages { repo, .. } | UpdateMeta { repo, .. } | AddRedirect { repo, .. } => repo,
-        _ => bail!("unsupported package operation"),
+        _ => bail!(
+            "{}",
+            tr(
+                "unsupported package operation",
+                "Операция с пакетом не поддерживается"
+            )
+        ),
     };
     let (c, t) = super::ops::client(settings, path, repo, offline)?;
+    let repository = repo.clone();
+    let title = match &cmd {
+        DeleteMessages { .. } => tr("Message deletion result", "Результат удаления сообщений"),
+        UpdateMeta { .. } => tr("Package metadata updated", "Описание пакета обновлено"),
+        _ => tr("Package redirect added", "Перенаправление добавлено"),
+    };
     let result = match cmd {
         DeleteMessages {
             group,
@@ -30,7 +42,11 @@ pub(super) fn run(
                 ctx,
                 yes,
                 &format!(
-                    "delete {} verified Telegram messages for {group}/{name}@{version}",
+                    "{}: {} · {group}/{name}@{version}",
+                    tr(
+                        "Delete verified Telegram messages",
+                        "Удалить проверенные сообщения Telegram"
+                    ),
                     plan.msg_ids.len()
                 ),
             )?;
@@ -74,7 +90,13 @@ pub(super) fn run(
                 .meta_generation
             } else {
                 if description.is_none() {
-                    bail!("supply --cover or --description");
+                    bail!(
+                        "{}",
+                        tr(
+                            "supply --cover or --description",
+                            "Укажите --cover или --description"
+                        )
+                    );
                 }
                 buffer_update_description(
                     &c.account,
@@ -112,12 +134,30 @@ pub(super) fn run(
             )?;
             serde_json::json!({"generation":generation,"redirect":true})
         }
-        _ => bail!("unsupported package operation"),
+        _ => bail!(
+            "{}",
+            tr(
+                "unsupported package operation",
+                "Операция с пакетом не поддерживается"
+            )
+        ),
     };
     if ctx.is_json() {
         ctx.emit_json(&result)
     } else {
-        println!("{result}");
+        let mut fields = vec![(tr("Repository", "Репозиторий"), repository)];
+        if let Some(n) = result["generation"].as_u64() {
+            fields.push((tr("Generation", "Поколение META"), n.to_string()))
+        }
+        for (k, label) in [
+            ("deleted", tr("Deleted messages", "Удалено сообщений")),
+            ("refused", tr("Refused deletions", "Отклонено удалений")),
+        ] {
+            if let Some(a) = result[k].as_array() {
+                fields.push((label, a.len().to_string()))
+            }
+        }
+        ui::done(ctx, title, &fields);
         Ok(())
     }
 }

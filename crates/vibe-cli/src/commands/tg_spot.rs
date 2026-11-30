@@ -3,6 +3,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#UI-REPO");
 
+use crate::commands::{tg_i18n::tr, tg_ui as ui};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -45,7 +46,11 @@ impl JoinConsentPrompt for CliJoinConsent {
         if self.auto_yes {
             return Ok(true);
         }
-        eprint!("Join Telegram {kind:?} `{title}`? [y/N]: ");
+        eprint!(
+            "{} {kind:?} `{title}`? {}",
+            tr("Join Telegram", "Вступить в чат Telegram"),
+            tr("[y/N]: ", "[д/Н]: ")
+        );
         let _ = io::stderr().flush();
         let mut line = String::new();
         let n = io::stdin()
@@ -56,7 +61,7 @@ impl JoinConsentPrompt for CliJoinConsent {
         }
         Ok(matches!(
             line.trim().to_ascii_lowercase().as_str(),
-            "y" | "yes"
+            "y" | "yes" | "д" | "да"
         ))
     }
 }
@@ -111,7 +116,14 @@ pub(crate) fn run_spot_repo_cmd(
             if ctx.is_json() {
                 ctx.emit_json(&serde_json::json!({"name":entry.name,"plain":true}))
             } else {
-                println!("Added plain Spot repository `{}`.", entry.name);
+                ui::done(
+                    ctx,
+                    tr(
+                        "Plain Spot repository added",
+                        "Добавлен репозиторий Spot без шифрования",
+                    ),
+                    &[(tr("Repository", "Репозиторий"), entry.name.clone())],
+                );
                 Ok(())
             }
         }
@@ -180,25 +192,7 @@ fn run_list(ctx: &output::Context, reg_path: &Path) -> Result<()> {
         ctx.emit_json(&repos)?;
         return Ok(());
     }
-    if repos.is_empty() {
-        println!("No Spot repositories configured in {}.", reg_path.display());
-        return Ok(());
-    }
-    for repo in &repos {
-        let depth_label = match repo.depth {
-            None => "20 (default)".to_string(),
-            Some(0) => "0 (all)".to_string(),
-            Some(n) => n.to_string(),
-        };
-        println!(
-            "- {} [enabled={}, depth={}, account={}, supported={}]",
-            repo.name,
-            repo.enabled,
-            depth_label,
-            repo.account.as_deref().unwrap_or("default"),
-            repo.route_supported
-        );
-    }
+    ui::repos(ctx, &repos);
     Ok(())
 }
 
@@ -223,7 +217,13 @@ fn run_create(
         && (!matches!(kind, SpotPeerKindArg::PublicChannel)
             || !vibe_registry::spot::transport::valid_channel_username(u))
     {
-        bail!("--username requires --kind public-channel and a valid Telegram username");
+        bail!(
+            "{}",
+            tr(
+                "--username requires --kind public-channel and a valid Telegram username",
+                "Для --username укажите --kind public-channel и допустимое публичное имя Telegram"
+            )
+        );
     }
     let accounts = crate::commands::tg::account_manager(settings);
     crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
@@ -269,7 +269,10 @@ fn run_create(
             )?;
         }
     } else if req.kind == PeerKind::PublicChannel && !ctx.is_json() {
-        eprintln!("Tip: Telegram channels remain private until a public username is assigned.");
+        ctx.block_err(&crate::output::language::hint(tr(
+            "Telegram channels remain private until a public username is assigned.",
+            "Канал Telegram остаётся закрытым, пока вы не зададите публичное имя.",
+        )));
     }
     if ctx.is_json() {
         #[derive(Serialize)]
@@ -289,13 +292,19 @@ fn run_create(
         })?;
         return Ok(());
     }
-    println!(
-        "Created Spot repository `{}` (repo_id={}, peer_id={}, kind={:?}).",
-        report.registry_entry.name, report.repo_id, report.peer.id.0, report.peer.kind
-    );
-    if let Some(path) = report.exported_access_path {
-        println!("Exported 0o600 access file: {}", path.display());
+    let mut fields = vec![
+        (tr("Repository", "Репозиторий"), report.registry_entry.name),
+        ("ID", report.repo_id),
+        (tr("Peer", "Чат"), report.peer.id.0),
+    ];
+    if let Some(p) = report.exported_access_path {
+        fields.push((tr("Access file", "Файл доступа"), p.display().to_string()))
     }
+    ui::done(
+        ctx,
+        tr("Spot repository created", "Репозиторий Spot создан"),
+        &fields,
+    );
     Ok(())
 }
 
@@ -331,14 +340,17 @@ fn run_import(
         ctx.emit_json(&summary)?;
         return Ok(());
     }
-    println!(
-        "Imported Spot repository `{}` (repo_id={}, depth={}).",
-        summary.name,
-        summary.repo_id.as_deref().unwrap_or("unknown"),
-        summary
-            .depth
-            .map(|d| d.to_string())
-            .unwrap_or_else(|| "20 (default)".into())
+    ui::done(
+        ctx,
+        tr("Spot repository imported", "Репозиторий Spot импортирован"),
+        &[
+            (tr("Repository", "Репозиторий"), summary.name),
+            ("ID", summary.repo_id.unwrap_or_default()),
+            (
+                tr("Depth", "Глубина"),
+                summary.depth.unwrap_or(20).to_string(),
+            ),
+        ],
     );
     Ok(())
 }
@@ -364,9 +376,13 @@ fn run_set_depth(ctx: &output::Context, reg_path: &Path, name: &str, depth: u32)
         })?;
         return Ok(());
     }
-    println!(
-        "Updated Spot repository `{}` depth to {depth}.",
-        updated.name
+    ui::done(
+        ctx,
+        tr("History depth changed", "Глубина истории изменена"),
+        &[
+            (tr("Repository", "Репозиторий"), updated.name),
+            (tr("Depth", "Глубина"), depth.to_string()),
+        ],
     );
     Ok(())
 }
@@ -386,9 +402,20 @@ fn run_forget(ctx: &output::Context, reg_path: &Path, name: &str) -> Result<()> 
         return Ok(());
     }
     if removed {
-        println!("Forgot local Spot repository `{name}` without contacting Telegram.");
+        ui::done(
+            ctx,
+            tr(
+                "Local repository removed; Telegram was not contacted",
+                "Локальный репозиторий удалён без обращения к Telegram",
+            ),
+            &[(tr("Repository", "Репозиторий"), name.into())],
+        );
     } else {
-        println!("Spot repository `{name}` was not found in local configuration.");
+        ui::done(
+            ctx,
+            tr("Repository not configured", "Репозиторий не настроен"),
+            &[(tr("Repository", "Репозиторий"), name.into())],
+        );
     }
     Ok(())
 }
@@ -405,7 +432,11 @@ fn run_disable(
         ctx,
         yes,
         &format!(
-            "Strip the [vibe-spot:v1 ...] head pointer from Telegram chat for `{name}` (retains posts and chat)?"
+            "{} `{name}`?",
+            tr(
+                "Remove Spot marker without deleting posts and chat for",
+                "Убрать метку Spot, сохранив чат и сообщения репозитория"
+            )
         ),
     )?;
     let reg = load_spot_registry_section(reg_path, name)?;
@@ -436,9 +467,13 @@ fn run_disable(
         })?;
         return Ok(());
     }
-    println!(
-        "Disabled Spot head pointer on Telegram peer `{}` (posts and chat preserved).",
-        updated.id.0
+    ui::done(
+        ctx,
+        tr(
+            "Spot disabled; posts and chat preserved",
+            "Spot отключён; сообщения и чат сохранены",
+        ),
+        &[(tr("Peer", "Чат"), updated.id.0)],
     );
     Ok(())
 }
@@ -482,9 +517,13 @@ fn run_delete_remote(
         })?;
         return Ok(());
     }
-    println!(
-        "Deleted remote Telegram peer `{}` for Spot repository `{name}`.",
-        client.peer.id.0
+    ui::done(
+        ctx,
+        tr("Remote Telegram chat deleted", "Чат удалён из Telegram"),
+        &[
+            (tr("Repository", "Репозиторий"), name.into()),
+            (tr("Peer", "Чат"), client.peer.id.0),
+        ],
     );
     Ok(())
 }

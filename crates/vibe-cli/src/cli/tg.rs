@@ -8,6 +8,9 @@ use std::path::PathBuf;
 use clap::{Args, Subcommand, ValueEnum};
 
 #[derive(Debug, Args)]
+#[command(
+    after_help = "Examples:\n  vibe tg login\n  vibe tg list\n  vibe tg default olegchir\n  vibe tg social-link https://t.me/example/42\n  vibe tg spot list\n  vibe tg daemon status\n  vibe prefs set vibe.ui.language ru"
+)]
 pub struct TgArgs {
     /// Use direct, read-only live Telegram access.
     #[arg(long, global = true)]
@@ -33,8 +36,14 @@ pub enum TgSubcommand {
     },
     /// Convert a Telegram chat, invite, or message URL to its text form without going online.
     #[command(visible_alias = "link")]
+    #[command(
+        after_help = "Examples:\n  vibe tg social-link https://t.me/example\n  vibe tg social-link https://t.me/example/42\n  vibe tg social-link https://t.me/c/123456/42\n  vibe tg social-link https://t.me/+INVITE"
+    )]
     SocialLink { url: String },
     /// Log in with Telegram using a QR code or a phone number.
+    #[command(
+        after_help = "Examples:\n  vibe tg login\n  vibe tg login --qr\n  vibe tg login --phone --name work\n  vibe tg login --no-keyring"
+    )]
     Login {
         /// Store the session unencrypted in a private file instead of using the OS keyring.
         #[arg(long, visible_alias = "no-keyring", conflicts_with = "keyring")]
@@ -51,6 +60,9 @@ pub enum TgSubcommand {
         name: Option<String>,
     },
     /// Set or clear a write-protection PIN without passing it on the command line.
+    #[command(
+        after_help = "Examples:\n  vibe tg protect\n  vibe tg protect --account olegchir --clear"
+    )]
     Protect {
         #[arg(long)]
         account: Option<String>,
@@ -64,6 +76,7 @@ pub enum TgSubcommand {
         new: String,
     },
     /// Atomically move the portable `default` account binding without moving sessions or caches.
+    #[command(after_help = "Examples:\n  vibe tg list\n  vibe tg default olegchir")]
     Default {
         /// Account alias or local ID to make default.
         name: String,
@@ -97,6 +110,9 @@ pub enum TgSubcommand {
 }
 
 #[derive(Debug, Args)]
+#[command(
+    after_help = "Examples:\n  vibe tg spot add demo https://t.me/example\n  vibe tg spot create demo --title Example\n  vibe tg spot init demo https://t.me/example\n  vibe tg spot import demo access.zip\n  vibe tg spot export-access demo access.zip --zip\n  vibe tg spot list\n  vibe tg spot set-depth demo 50\n  vibe tg spot pkg list demo"
+)]
 pub struct TgSpotArgs {
     #[command(subcommand)]
     pub command: TgSpotSubcommand,
@@ -117,6 +133,7 @@ pub enum SpotPeerKindArg {
 #[derive(Debug, Subcommand)]
 pub enum TgSpotSubcommand {
     /// Initialize a repository inside an existing chat, preserving its description.
+    #[command(after_help = "Examples:\n  vibe tg spot init demo https://t.me/example --plain")]
     Init {
         name: String,
         chat_link: String,
@@ -130,6 +147,7 @@ pub enum TgSpotSubcommand {
         yes: bool,
     },
     /// Explicitly share the repository key (ZIP is packaging, not encryption).
+    #[command(after_help = "Examples:\n  vibe tg spot export-access demo access.zip --zip")]
     ExportAccess {
         /// Consent to joining the destination chat, if necessary.
         #[arg(long)]
@@ -151,6 +169,7 @@ pub enum TgSpotSubcommand {
         name: String,
         account: String,
     },
+    #[command(after_help = "Examples:\n  vibe tg spot set-meta demo --title Example")]
     SetMeta {
         name: String,
         #[arg(long)]
@@ -158,12 +177,14 @@ pub enum TgSpotSubcommand {
         #[arg(long)]
         about: Option<String>,
     },
+    #[command(after_help = "Examples:\n  vibe tg spot recover demo")]
     Recover {
         name: String,
     },
     /// List configured Spot repositories and their routes, accounts, and `depth`.
     List,
     /// Enroll a plain repository by its ordinary Telegram chat share link.
+    #[command(after_help = "Examples:\n  vibe tg spot add demo https://t.me/example")]
     Add {
         name: String,
         chat_link: String,
@@ -173,6 +194,9 @@ pub enum TgSpotSubcommand {
         yes: bool,
     },
     /// Create a new Telegram Spot repository, initialize empty META, enroll it, and optionally export a 0o600 access file.
+    #[command(
+        after_help = "Examples:\n  vibe tg spot create demo --title Example --export-access access.json"
+    )]
     Create {
         #[arg(long)]
         username: Option<String>,
@@ -201,6 +225,7 @@ pub enum TgSpotSubcommand {
         op_id: Option<String>,
     },
     /// Import a `vibe-spot-access/1` file, join with consent if needed, verify live META, and enroll in `registry.toml`.
+    #[command(after_help = "Examples:\n  vibe tg spot import demo access.zip")]
     Import {
         /// Local registry alias to enroll in `registry.toml`.
         name: String,
@@ -246,6 +271,9 @@ pub enum TgSpotSubcommand {
 }
 
 #[derive(Debug, Args)]
+#[command(
+    after_help = "Examples:\n  vibe tg spot pkg list demo\n  vibe tg spot pkg publish demo ./package\n  vibe tg spot pkg install demo org.example tool 1.0.0 --to ./tool\n  vibe tg spot pkg remove demo org.example tool 1.0.0\n  vibe tg spot pkg update-meta demo org.example tool 1.0.0 --description Updated\n  vibe tg spot pkg add-redirect demo org.example tool 1.0.0 https://t.me/example/42\n  vibe tg spot pkg delete-messages demo org.example tool 1.0.0"
+)]
 pub struct TgSpotPkgArgs {
     #[command(subcommand)]
     pub command: TgSpotPkgSubcommand,
@@ -345,6 +373,9 @@ pub enum TgCacheSubcommand {
 }
 
 #[derive(Debug, Args)]
+#[command(
+    after_help = "Examples:\n  vibe tg daemon start --confirm-mode tty\n  vibe tg daemon status\n  vibe tg daemon stop\n  vibe tg daemon stop-all --force"
+)]
 pub struct TgDaemonArgs {
     #[command(subcommand)]
     pub command: TgDaemonCommand,

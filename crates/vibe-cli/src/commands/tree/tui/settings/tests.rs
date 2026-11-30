@@ -30,10 +30,11 @@ fn settings_in(dir: &Path) -> TreeSettings {
 }
 
 #[test]
-fn schema_declares_the_six_vibe_tree_keys() {
+fn schema_declares_tree_keys_and_global_language() {
     let s = TreeSettings::new();
     let schema = s.schema();
     for path in [
+        KEY_UI_LANGUAGE,
         KEY_PALETTE,
         KEY_TIER,
         KEY_MODE,

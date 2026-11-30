@@ -1,5 +1,6 @@
 //! Spot publication through the same verified publisher as `tg spot pkg publish`.
 use super::*;
+use crate::commands::{tg_i18n::tr, tg_ui as ui};
 use vibe_registry::spot::{
     catalog::SpotCatalogClient, manager::buffer_publish_package, publish::PublishPackageRequest,
 };
@@ -11,19 +12,42 @@ pub(super) fn run(
     offline: bool,
 ) -> Result<()> {
     if !reg.enabled {
-        bail!("Spot registry `{}` is disabled", reg.name);
+        bail!(
+            "{}: {}",
+            tr("Spot registry disabled", "Репозиторий Spot отключён"),
+            reg.name
+        );
     }
-    let spot = reg
-        .spot
-        .as_ref()
-        .ok_or_else(|| anyhow!("missing Spot repository configuration"))?;
+    let spot = reg.spot.as_ref().ok_or_else(|| {
+        anyhow!(
+            "{}",
+            tr(
+                "missing Spot repository configuration",
+                "Не найдены настройки репозитория Spot"
+            )
+        )
+    })?;
     let repo = spot
         .repo_id
         .as_deref()
         .filter(|id| !id.is_empty())
-        .ok_or_else(|| anyhow!("Spot publication requires an enrolled repository ID"))?;
+        .ok_or_else(|| {
+            anyhow!(
+                "{}",
+                tr(
+                    "Spot publication requires an enrolled repository ID",
+                    "Для публикации нужен ID подключённого репозитория Spot"
+                )
+            )
+        })?;
     if args.replace || args.push_index || args.index_checkout.is_some() {
-        bail!("Git index and replacement flags do not apply to Spot publication");
+        bail!(
+            "{}",
+            tr(
+                "Git index and replacement flags do not apply to Spot publication",
+                "Флаги индекса Git и замены неприменимы к публикации в Spot"
+            )
+        );
     }
     let man = Manifest::read(source.join(Manifest::FILENAME))?;
     let pkg = man.require_package()?;
@@ -34,9 +58,16 @@ pub(super) fn run(
         if ctx.is_json() {
             return ctx.emit_json(&serde_json::json!({"dry_run":true,"registry":reg.name,"repo_id":repo,"group":pkg.group,"name":pkg.name,"version":pkg.version}));
         }
-        println!(
-            "Would publish {}/{}@{} to Spot registry `{}`",
-            pkg.group, pkg.name, pkg.version, reg.name
+        ui::done(
+            ctx,
+            tr("Publication preview", "Предпросмотр публикации"),
+            &[
+                (tr("Repository", "Репозиторий"), reg.name.clone()),
+                (
+                    tr("Package", "Пакет"),
+                    format!("{}/{}@{}", pkg.group, pkg.name, pkg.version),
+                ),
+            ],
         );
         return Ok(());
     }
@@ -64,9 +95,16 @@ pub(super) fn run(
     if ctx.is_json() {
         ctx.emit_json(&serde_json::json!({"dry_run":false,"registry":reg.name,"group":o.group,"name":o.name,"version":o.version,"content_sha256":o.content_sha256,"generation":o.meta_generation}))
     } else {
-        println!(
-            "Published {}/{}@{} to Spot registry `{}` (META generation {})",
-            o.group, o.name, o.version, reg.name, o.meta_generation
+        ui::done(
+            ctx,
+            tr("Package published", "Пакет опубликован"),
+            &[
+                (tr("Repository", "Репозиторий"), reg.name.clone()),
+                (
+                    tr("Package", "Пакет"),
+                    format!("{}/{}@{}", o.group, o.name, o.version),
+                ),
+            ],
         );
         Ok(())
     }

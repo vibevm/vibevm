@@ -32,6 +32,8 @@ use super::theme::{PaletteName, Theme, Tier, detect_tier};
 
 // ── key paths (PROP-037 §9) ─────────────────────────────────────────────────
 
+pub const KEY_UI_LANGUAGE: &str = "vibe.ui.language";
+
 /// The dotted path of the palette key.
 pub const KEY_PALETTE: &str = "vibe.tree.palette";
 /// The dotted path of the optional tier-override key.
@@ -416,6 +418,16 @@ impl std::error::Error for SetError {}
 )]
 pub(crate) fn build_schema() -> Schema {
     let mut schema = Schema::new();
+    let language = KeyMeta::new(
+        KEY_UI_LANGUAGE,
+        KeyType::String,
+        Scope::User,
+        "CLI/TUI interface language (en, ru)",
+    );
+    if let Ok(meta) = language {
+        debug_assert!(!schema.contains(KEY_UI_LANGUAGE));
+        let _ = schema.register(meta.with_default(toml::Value::String("en".into())));
+    }
     schema
         .register(
             KeyMeta::new(

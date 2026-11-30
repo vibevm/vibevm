@@ -1,5 +1,6 @@
 //! Spot package commands.
 use super::*;
+
 pub(super) fn run_pkg_cmd(
     ctx: &output::Context,
     settings: &Path,
@@ -47,33 +48,7 @@ pub(super) fn run_pkg_cmd(
                 ctx.emit_json(&proj)?;
                 return Ok(());
             }
-            println!(
-                "Spot `{}` (account={}, depth={}, scanned={}, discovered={}, full_index={}, status={:?})",
-                proj.repo_name,
-                proj.account_alias,
-                proj.configured_depth
-                    .map(|d| d.to_string())
-                    .unwrap_or_else(|| "20 (default)".into()),
-                proj.scanned_message_count,
-                proj.discovered_version_count,
-                proj.full_index_version_count
-                    .map(|n| n.to_string())
-                    .unwrap_or_else(|| "unavailable".into()),
-                proj.history_status
-            );
-            for row in &proj.rows {
-                println!(
-                    "- {}/{}@{} [status={:?}, installable={}, parts={}/{}, sha256={}]",
-                    row.group.as_deref().unwrap_or("?"),
-                    row.name.as_deref().unwrap_or("?"),
-                    row.version.as_deref().unwrap_or("?"),
-                    row.status,
-                    row.installable,
-                    row.evidenced_part_indices.len(),
-                    row.expected_parts,
-                    row.content_sha256.as_deref().unwrap_or("-")
-                );
-            }
+            ui::packages(ctx, &proj);
             Ok(())
         }
         TgSpotPkgSubcommand::Publish {
@@ -121,15 +96,18 @@ pub(super) fn run_pkg_cmd(
                 }))?;
                 return Ok(());
             }
-            println!(
-                "Published `{}/{}@{}` to `{repo}` (pub_id={}, parts={}, meta_gen={}, content_sha256={}).",
-                outcome.group,
-                outcome.name,
-                outcome.version,
-                outcome.pub_id,
-                outcome.part_msg_ids.len(),
-                outcome.meta_generation,
-                outcome.content_sha256
+            ui::done(
+                ctx,
+                tr("Package published", "Пакет опубликован"),
+                &[
+                    (tr("Repository", "Репозиторий"), repo.clone()),
+                    (
+                        tr("Package", "Пакет"),
+                        format!("{}/{}@{}", outcome.group, outcome.name, outcome.version),
+                    ),
+                    (tr("Parts", "Части"), outcome.part_msg_ids.len().to_string()),
+                    ("SHA-256", outcome.content_sha256),
+                ],
             );
             Ok(())
         }
@@ -171,9 +149,17 @@ pub(super) fn run_pkg_cmd(
                 }))?;
                 return Ok(());
             }
-            println!(
-                "Removed `{group}/{name}@{version}` from `{repo}` META index (meta_gen={}); Telegram posts were not physically deleted.",
-                report.meta_generation
+            ui::done(
+                ctx,
+                tr(
+                    "Removed from index; Telegram posts preserved",
+                    "Версия удалена из индекса; сообщения сохранены",
+                ),
+                &[
+                    (tr("Repository", "Репозиторий"), repo.clone()),
+                    (tr("Package", "Пакет"), format!("{group}/{name}@{version}")),
+                    ("META", report.meta_generation.to_string()),
+                ],
             );
             Ok(())
         }
@@ -207,12 +193,15 @@ pub(super) fn run_pkg_cmd(
                 }))?;
                 return Ok(());
             }
-            println!(
-                "Installed `{group}/{name}@{version}` from `{repo}` into {} (files={}, from_cache={}, content_sha256={}).",
-                dest_dir.display(),
-                materialized.file_count,
-                fetched.from_cache,
-                materialized.content_sha256
+            ui::done(
+                ctx,
+                tr("Package installed", "Пакет установлен"),
+                &[
+                    (tr("Repository", "Репозиторий"), repo.clone()),
+                    (tr("Package", "Пакет"), format!("{group}/{name}@{version}")),
+                    (tr("Destination", "Каталог"), dest_dir.display().to_string()),
+                    ("SHA-256", materialized.content_sha256),
+                ],
             );
             Ok(())
         }

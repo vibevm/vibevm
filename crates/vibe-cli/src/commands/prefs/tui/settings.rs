@@ -61,6 +61,7 @@ pub fn builtin_registry() -> PageRegistry {
 /// two group declarations carry no body — a group is never opened (it folds);
 /// each leaf's body is the default §4 form, built on first open.
 pub fn builtin_pages() -> Vec<PageDecl> {
+    let l = crate::commands::tg_i18n::current_lang();
     vec![
         // ── Appearance group ────────────────────────────────────────────────
         PageDecl::new(
@@ -87,6 +88,19 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_weight(20)
         .with_keys(&[KEY_TIER])
         .with_body(default_body),
+        PageDecl::new(
+            "vibe.prefs.appearance.language",
+            "Language / Язык",
+            "CLI/TUI interface language (en, ru)",
+        )
+        .with_parent(GROUP_APPEARANCE)
+        .with_weight(30)
+        .with_keys(&[crate::commands::tree::tui::settings::KEY_UI_LANGUAGE])
+        .with_body(|decl, ctx| {
+            let mut body = default_body(decl, ctx);
+            body.form.write_layer = vibe_settings::loader::Layer::L1;
+            body
+        }),
         // ── Tree group ──────────────────────────────────────────────────────
         PageDecl::new(
             GROUP_TREE,
@@ -134,29 +148,41 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         PageDecl::new(
             GROUP_SPOT,
             "Spot",
-            "Telegram user accounts, Spot repositories, and package buffer CRUD.",
+            l.tr(
+                "Telegram user accounts, Spot repositories, and package buffer CRUD.",
+                "Учётные записи Telegram, репозитории и пакеты Spot.",
+            ),
         )
         .with_weight(30),
         PageDecl::new(
             "vibe.prefs.spot.accounts",
-            "Telegram accounts",
-            "Manage local Telegram user sessions, portable default, and cache clearing.",
+            l.tr("Telegram accounts", "Учётные записи Telegram"),
+            l.tr(
+                "Manage local Telegram user sessions, portable default, and cache clearing.",
+                "Локальные сеансы Telegram, учётная запись по умолчанию и очистка кэша.",
+            ),
         )
         .with_parent(GROUP_SPOT)
         .with_weight(10)
         .with_body(super::spot_pages::body),
         PageDecl::new(
             "vibe.prefs.spot.repositories",
-            "Spot repositories",
-            "Create, import, edit routes/depth, and remove Spot repositories.",
+            l.tr("Spot repositories", "Репозитории Spot"),
+            l.tr(
+                "Create, import, edit routes/depth, and remove Spot repositories.",
+                "Создание и импорт репозиториев, настройка маршрутов и глубины истории.",
+            ),
         )
         .with_parent(GROUP_SPOT)
         .with_weight(20)
         .with_body(super::spot_pages::body),
         PageDecl::new(
             "vibe.prefs.spot.packages",
-            "Spot packages",
-            "Browse discovered window buffer, inspect redirects, and run package CRUD.",
+            l.tr("Spot packages", "Пакеты Spot"),
+            l.tr(
+                "Browse discovered window buffer, inspect redirects, and run package CRUD.",
+                "Просмотр найденных версий пакетов и перенаправлений.",
+            ),
         )
         .with_parent(GROUP_SPOT)
         .with_weight(30)
@@ -170,12 +196,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_registry_has_three_groups_and_nine_leaf_pages() {
+    fn builtin_registry_has_three_groups_and_ten_leaf_pages() {
         let r = builtin_registry();
-        // 3 group declarations (Appearance, Tree, Spot) + 9 leaf pages = 12 declarations.
-        assert_eq!(r.pages().len(), 12);
+        // 3 group declarations (Appearance, Tree, Spot) + 10 leaf pages = 13 declarations.
+        assert_eq!(r.pages().len(), 13);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 9, "nine leaf pages under the three groups");
+        assert_eq!(leaves, 10, "ten leaf pages under the three groups");
     }
 
     #[test]
@@ -189,10 +215,10 @@ mod tests {
         );
         let group_ids: Vec<&str> = roots.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(group_ids, [GROUP_APPEARANCE, GROUP_TREE, GROUP_SPOT]);
-        // Appearance has palette + tier; Tree has mode + sort + shape + static-first;
+        // Appearance has language + palette + tier; Tree has mode + sort + shape + static-first;
         // Spot has accounts + repositories + packages.
         let appearance = roots.iter().find(|n| n.id == GROUP_APPEARANCE).unwrap();
-        assert_eq!(appearance.children.len(), 2);
+        assert_eq!(appearance.children.len(), 3);
         let tree = roots.iter().find(|n| n.id == GROUP_TREE).unwrap();
         assert_eq!(tree.children.len(), 4);
         let spot = roots.iter().find(|n| n.id == GROUP_SPOT).unwrap();

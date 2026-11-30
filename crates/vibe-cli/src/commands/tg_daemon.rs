@@ -4,6 +4,7 @@ use super::{
     tg_daemon_confirm::{Presentation, Terminal},
     tg_daemon_proc as proc,
 };
+use crate::commands::{tg_i18n::tr, tg_ui as ui};
 use crate::{
     cli::{DaemonMode, TgDaemonCommand as Cmd},
     output,
@@ -51,7 +52,13 @@ pub(super) fn open(settings: &Path) -> Result<Arc<dyn TelegramTransport>> {
 }
 pub(super) fn run(ctx: &output::Context, settings: &Path, cmd: Cmd, offline: bool) -> Result<()> {
     if offline {
-        bail!("Telegram daemon control is unavailable offline")
+        bail!(
+            "{}",
+            tr(
+                "Telegram daemon control is unavailable offline",
+                "Управление демоном Telegram недоступно в автономном режиме"
+            )
+        )
     }
     let value = match cmd {
         Cmd::Serve {
@@ -111,13 +118,8 @@ pub(super) fn run(ctx: &output::Context, settings: &Path, cmd: Cmd, offline: boo
     };
     if ctx.is_json() {
         ctx.emit_json(&value)?
-    } else if value["running"] == true {
-        println!(
-            "Telegram daemon running (PID {}, port {}, confirmation: {})",
-            value["pid"], value["port"], value["confirm_mode"]
-        )
     } else {
-        println!("Telegram daemon stopped")
+        ui::daemon(ctx, &value);
     }
     Ok(())
 }

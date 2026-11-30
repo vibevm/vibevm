@@ -25,8 +25,16 @@ struct SetReport {
 
 pub fn run(ctx: &output::Context, args: PrefsSetArgs) -> Result<()> {
     let repo = resolve_repo(&args.path);
-    let layer = parse_layer(args.layer.as_deref().unwrap_or("L3"))?;
+    let language = args.key == crate::commands::tree::tui::settings::KEY_UI_LANGUAGE;
+    let layer = parse_layer(
+        args.layer
+            .as_deref()
+            .unwrap_or(if language { "L1" } else { "L3" }),
+    )?;
     let value = parse_value(&args.value)?;
+    if language && !matches!(value.as_str(), Some("en" | "ru")) {
+        anyhow::bail!("vibe.ui.language accepts only en or ru");
+    }
     let Loaded {
         paths,
         raw,

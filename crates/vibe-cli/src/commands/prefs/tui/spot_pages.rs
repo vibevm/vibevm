@@ -4,11 +4,7 @@ use super::{
     registry::{BodyCtx, PageBody, PageDecl},
 };
 use std::path::Path;
-use vibe_registry::spot::{
-    accounts::{AccountManager, PLAINTEXT_CACHE_NOTICE},
-    manager::list_spot_repos,
-    peers::CachedHead,
-};
+use vibe_registry::spot::{accounts::AccountManager, manager::list_spot_repos, peers::CachedHead};
 pub(super) fn body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
     let mut b = default_body(decl, ctx);
     b.form.description = vibe_core::settings::settings_dir()
@@ -20,12 +16,20 @@ fn visible(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(120).collect()
 }
 fn inventory(id: &str, root: &Path) -> String {
+    let l = crate::commands::tg_i18n::from_path(&root.join("settings.toml"));
     let m = AccountManager::from_settings_dir(root);
     let mut lines = Vec::new();
     let accounts = if m.layout().accounts_file().is_file() {
         match m.list_accounts() {
             Ok(a) => a,
-            Err(_) => return "Cannot read local Telegram account inventory".into(),
+            Err(_) => {
+                return l
+                    .tr(
+                        "Cannot read local Telegram account inventory",
+                        "Не удалось прочитать локальные учётные записи Telegram",
+                    )
+                    .into();
+            }
         }
     } else {
         Vec::new()
@@ -33,23 +37,34 @@ fn inventory(id: &str, root: &Path) -> String {
     if id.ends_with(".accounts") {
         for a in accounts {
             lines.push(format!(
-                "{}{} · {} · session={} · {} cache bytes",
+                "{}{} · {} · {}={} · {} {}",
                 visible(&a.alias),
-                if a.is_default { " (default)" } else { "" },
-                visible(&a.display_name),
-                if a.session_present {
-                    "present"
+                if a.is_default {
+                    l.tr(" (default)", " (по умолчанию)")
                 } else {
-                    "missing"
+                    ""
                 },
-                a.cache_bytes
+                visible(&a.display_name),
+                l.tr("session", "сеанс"),
+                if a.session_present {
+                    l.tr("present", "есть")
+                } else {
+                    l.tr("missing", "отсутствует")
+                },
+                a.cache_bytes,
+                l.tr("cache bytes", "байт кэша")
             ));
         }
-        lines.push(PLAINTEXT_CACHE_NOTICE.into());
+        lines.push(crate::commands::tg_i18n::notice(l).into());
         lines.push("vibe tg login | vibe tg list".into());
     } else {
         let Ok(repos) = list_spot_repos(&root.join("registry.toml")) else {
-            return "Cannot read local registry configuration".into();
+            return l
+                .tr(
+                    "Cannot read local registry configuration",
+                    "Не удалось прочитать настройки репозиториев",
+                )
+                .into();
         };
         for r in repos {
             let name = visible(&r.name);
@@ -64,12 +79,17 @@ fn inventory(id: &str, root: &Path) -> String {
                     .filter(|s| matches!(*s, "spot" | "spot-ref" | "https" | "tg"))
                     .unwrap_or("other");
                 lines.push(format!(
-                    "{name} · enabled={} depth={} account={} repo={} supported={} scheme={scheme}",
+                    "{name} · {}={} {}={} {}={} ID={} {}={} {}={scheme}",
+                    l.tr("enabled", "включён"),
                     r.enabled,
+                    l.tr("depth", "глубина"),
                     r.depth.unwrap_or(20),
+                    l.tr("account", "учётная запись"),
                     visible(account),
                     visible(r.repo_id.as_deref().unwrap_or("unknown")),
-                    r.route_supported
+                    l.tr("supported", "поддерживается"),
+                    r.route_supported,
+                    l.tr("scheme", "схема")
                 ));
             } else {
                 let mut newest = None;
@@ -110,14 +130,23 @@ fn inventory(id: &str, root: &Path) -> String {
                 lines.push(format!(
                     "{name}: {} · vibe tg spot pkg list {name}",
                     newest.map_or_else(
-                        || "no cached META".into(),
-                        |(g, n)| format!("{n} cached versions (META {g})")
+                        || l.tr("no cached META", "в кэше нет META").into(),
+                        |(g, n)| format!(
+                            "{n} {} (META {g})",
+                            l.tr("cached versions", "версий в кэше")
+                        )
                     )
                 ));
             }
         }
         if lines.is_empty() {
-            lines.push("No local Spot repositories configured".into());
+            lines.push(
+                l.tr(
+                    "No local Spot repositories configured",
+                    "Нет настроенных локальных репозиториев Spot",
+                )
+                .into(),
+            );
         }
     }
     lines.join("\n")
@@ -158,5 +187,16 @@ mod tests {
             rows.contains("reader (default) · Reader · session=missing"),
             "{rows}"
         );
+    }
+    #[test]
+    fn russian_offline_inventory() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join("settings.toml"),
+            "[vibe.ui]\nlanguage='ru'\n",
+        )
+        .unwrap();
+        assert!(inventory("vibe.prefs.spot.repositories", root.path()).contains("Нет настроенных"));
+        assert!(!root.path().join("tg").exists());
     }
 }

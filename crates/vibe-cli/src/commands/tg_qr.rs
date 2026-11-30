@@ -1,4 +1,5 @@
 //! Render the scan target only as modules; never print the bearer URI itself.
+use super::tg_i18n::tr;
 use anyhow::Result;
 use std::{
     io::{self, Write},
@@ -56,7 +57,7 @@ impl QrLoginPrompt for TerminalQrLoginPrompt {
         let code = render_qr_half_blocks(uri)
             .map_err(|_| SpotAccountError::Storage("unable to render login QR".into()))?;
         let mut err = io::stderr().lock();
-        writeln!(err,"{}Open Telegram → Settings → Devices → Link Desktop Device. Scan this code for your own login only. Ctrl-C cancels.\n{code}",if refreshed{"Updated code. "}else{""}).map_err(|_|SpotAccountError::Cancelled)
+        writeln!(err,"{}{}\n{code}",if refreshed{tr("Updated code. ","Код обновлён. ")}else{""},tr("Open Telegram → Settings → Devices → Link Desktop Device. Scan this code for your own login only. Ctrl-C cancels.","Откройте Telegram → Настройки → Устройства → Подключить устройство. Сканируйте код только для входа в свою учётную запись. Ctrl-C — отмена.")).map_err(|_|SpotAccountError::Cancelled)
     }
     fn wait_poll_or_cancelled(&mut self) -> Result<bool, SpotAccountError> {
         for _ in 0..15 {

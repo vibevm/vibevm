@@ -10,8 +10,8 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 use vibe_core::{GlobalRegistryConfig, manifest::RegistrySection};
 use vibe_registry::spot::accounts::{
-    AccountManager, DeleteDefaultOutcome, LiveSessionState, LoginPrompt, LogoutReport,
-    PLAINTEXT_CACHE_NOTICE, RenameReport, SpotAccountError,
+    AccountManager, LiveSessionState, LoginPrompt, LogoutReport, PLAINTEXT_CACHE_NOTICE,
+    RenameReport, SpotAccountError,
 };
 use vibe_registry::spot::transport::{PeerId, TelegramError, TelegramTransport};
 
@@ -54,7 +54,7 @@ pub(crate) fn open_spot_transport(
 
 pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
     if let Some(TgSubcommand::SocialLink { url }) = &args.command {
-        return social_link(ctx, url);
+        return ui::social_link(ctx, url);
     }
     let settings = admitted_settings()?;
     let _options =
@@ -68,10 +68,16 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
         TgSubcommand::Status { account, check } => {
             run_status(ctx, &settings, &manager, account.as_deref(), check, offline)
         }
-        TgSubcommand::SocialLink { url } => social_link(ctx, &url),
+        TgSubcommand::SocialLink { url } => ui::social_link(ctx, &url),
         TgSubcommand::Login { .. } if offline => bail!("{}", TelegramError::Offline),
         TgSubcommand::Login { .. } if ctx.is_unattended() => {
-            bail!("cannot run interactive `vibe tg login` in unattended mode")
+            bail!(
+                "{}",
+                tr(
+                    "cannot run interactive `vibe tg login` in unattended mode",
+                    "Для `vibe tg login` нужен интерактивный режим"
+                )
+            )
         }
         TgSubcommand::Login {
             name,
@@ -165,30 +171,7 @@ fn run_list(ctx: &output::Context, manager: &AccountManager) -> Result<()> {
         })?;
         return Ok(());
     }
-    if accounts.is_empty() {
-        println!("No Telegram accounts logged in. Run `vibe tg login` to add one.");
-        return Ok(());
-    }
-    for acct in &accounts {
-        let marker = if acct.is_default { " (default)" } else { "" };
-        let session = if acct.session_present {
-            "session=present"
-        } else {
-            "session=missing"
-        };
-        println!(
-            "protection={} write_pin_enabled={}",
-            acct.protection.label(),
-            acct.write_pin_enabled
-        );
-        println!(
-            "- {}{marker} [{}, cache={} B]",
-            acct.identity(),
-            session,
-            acct.cache_bytes
-        );
-    }
-    println!("Note: {PLAINTEXT_CACHE_NOTICE}");
+    ui::accounts(ctx, &accounts);
     Ok(())
 }
 
@@ -205,7 +188,15 @@ fn run_status(
         .list_accounts()?
         .into_iter()
         .find(|p| p.account_id == pinned.account_id)
-        .ok_or_else(|| anyhow::anyhow!("account changed during status lookup"))?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "{}",
+                tr(
+                    "account changed during status lookup",
+                    "Учётная запись изменилась во время проверки состояния"
+                )
+            )
+        })?;
     let live = if check {
         if offline {
             Some(LiveSessionState::Offline)
@@ -241,15 +232,7 @@ fn run_status(
         })?;
         return Ok(());
     }
-    println!("Account {}", pinned.identity());
-    println!(
-        "Protection: {}; write_pin_enabled={}",
-        summary.protection.label(),
-        summary.write_pin_enabled
-    );
-    if let Some(state) = live {
-        println!("Live session status: {state:?}");
-    }
+    ui::status(ctx, &summary, live.as_ref());
     Ok(())
 }
 
@@ -266,7 +249,11 @@ fn run_login(
     }
     if ctx.is_unattended() {
         bail!(
-            "cannot run interactive `vibe tg login` in unattended mode; run interactively so credentials stay local"
+            "{}",
+            tr(
+                "cannot run interactive `vibe tg login` in unattended mode; run interactively so credentials stay local",
+                "Для `vibe tg login` нужен интерактивный режим, чтобы учётные данные оставались на устройстве"
+            )
         );
     }
     let transport = open_spot_transport(settings, false)?;
@@ -289,7 +276,14 @@ fn run_login(
         })?;
         return Ok(());
     }
-    println!("Logged in Telegram account {}.", pinned.identity());
+    ui::done(
+        ctx,
+        tr(
+            "Logged in Telegram account",
+            "Подключена учётная запись Telegram",
+        ),
+        &[(tr("Account", "Учётная запись"), pinned.identity())],
+    );
     if io::stdin().is_terminal() {
         match manager.list_accounts() {
             Ok(rows)
@@ -301,7 +295,10 @@ fn run_login(
             {
                 super::tg_auth::offer_optional_pin(manager, &pinned.account_id)
             }
-            Err(_) => eprintln!("Account linked; cannot offer PIN setup now."),
+            Err(_) => ctx.block_err(&crate::output::language::warning(tr(
+                "Account linked; cannot offer PIN setup now.",
+                "Учётная запись подключена; задать PIN сейчас нельзя.",
+            ))),
             _ => {}
         }
     }
@@ -320,17 +317,24 @@ fn run_rename(
         ctx.emit_json(&report)?;
         return Ok(());
     }
-    println!(
-        "Renamed account `{}` -> {}.",
-        report.old_alias,
-        report.identity()
-    );
+    let mut fields = vec![
+        (
+            tr("Previous alias", "Прежнее имя"),
+            report.old_alias.clone(),
+        ),
+        (tr("Account", "Учётная запись"), report.identity()),
+    ];
     if !report.affected_registries.is_empty() {
-        println!(
-            "Affected explicit [[registry]] references (not rewritten): {}",
-            report.affected_registries.join(", ")
-        );
+        fields.push((
+            tr("References to update", "Обновите ссылки"),
+            report.affected_registries.join(", "),
+        ))
     }
+    ui::done(
+        ctx,
+        tr("Telegram account renamed", "Учётная запись переименована"),
+        &fields,
+    );
     Ok(())
 }
 
@@ -340,9 +344,13 @@ fn run_default(ctx: &output::Context, manager: &AccountManager, name: &str) -> R
         ctx.emit_json(&profile)?;
         return Ok(());
     }
-    println!(
-        "Default Telegram account is now {}. Sessions, caches, and registry.toml were not moved or rewritten.",
-        profile.identity()
+    ui::done(
+        ctx,
+        tr(
+            "Default Telegram account changed",
+            "Учётная запись по умолчанию изменена",
+        ),
+        &[(tr("Account", "Учётная запись"), profile.identity())],
     );
     Ok(())
 }
@@ -364,7 +372,13 @@ fn run_logout(
     ensure_confirmed(
         ctx,
         yes,
-        &format!("Revoke Telegram session on server and remove local account `{name}`?"),
+        &format!(
+            "{} `{name}`?",
+            tr(
+                "Revoke Telegram session on server and remove local account",
+                "Отозвать сеанс в Telegram и удалить локальную учётную запись"
+            )
+        ),
     )?;
     let transport = open_spot_transport(settings, false)?;
     let report = manager.logout_revoke(name, new_default, registries, false, transport.as_ref())?;
@@ -382,7 +396,13 @@ fn run_remove(
     ensure_confirmed(
         ctx,
         yes,
-        &format!("Remove local Telegram profile `{name}` without revoking on server?"),
+        &format!(
+            "{} `{name}`?",
+            tr(
+                "Remove local Telegram profile without revoking on server",
+                "Удалить локальную запись, не отзывая сеанс в Telegram"
+            )
+        ),
     )?;
     let report = manager.forget_local(name, new_default, registries)?;
     emit_logout_report(ctx, &report)
@@ -393,35 +413,7 @@ fn emit_logout_report(ctx: &output::Context, report: &LogoutReport) -> Result<()
         ctx.emit_json(report)?;
         return Ok(());
     }
-    if report.revoked_on_server {
-        println!(
-            "Logged out {}: Telegram session revoked on server and local data removed.",
-            report.identity()
-        );
-    } else {
-        println!(
-            "Removed local profile {}: local files deleted; remote Telegram session was NOT revoked.",
-            report.identity()
-        );
-    }
-    match &report.default_outcome {
-        DeleteDefaultOutcome::Unchanged => {}
-        DeleteDefaultOutcome::PromotedToSoleRemaining { alias, .. } => {
-            println!("Default account automatically promoted to sole remaining account `{alias}`.");
-        }
-        DeleteDefaultOutcome::ReassignedToChosen { alias, .. } => {
-            println!("Default account reassigned to `{alias}`.");
-        }
-        DeleteDefaultOutcome::NoAccountsRemaining => {
-            println!("No Telegram accounts remain; the next live operation will require login.");
-        }
-    }
-    if !report.affected_registries.is_empty() {
-        println!(
-            "Affected explicit [[registry]] references (not rewritten): {}",
-            report.affected_registries.join(", ")
-        );
-    }
+    ui::logout(ctx, report);
     Ok(())
 }
 
@@ -452,8 +444,16 @@ fn run_cache_clear(
         })?;
         return Ok(());
     }
-    println!(
-        "Cleared {reclaimed_bytes} bytes of disposable Spot history cache. Sessions, keys, and remote chats were not touched."
+    ui::done(
+        ctx,
+        tr(
+            "History cache cleared; sessions and keys preserved",
+            "Кэш истории очищен; сеансы и ключи сохранены",
+        ),
+        &[(
+            tr("Space reclaimed", "Освобождено"),
+            crate::output::language::bytes(reclaimed_bytes),
+        )],
     );
     Ok(())
 }
@@ -463,16 +463,25 @@ pub(crate) fn ensure_confirmed(ctx: &output::Context, yes: bool, prompt: &str) -
         return Ok(());
     }
     if ctx.is_unattended() || !io::stdin().is_terminal() {
-        bail!("confirmation required; pass `--yes` to confirm `{prompt}`");
+        bail!(
+            "{}: {prompt}",
+            tr(
+                "confirmation required; pass `--yes` to confirm",
+                "Требуется подтверждение; передайте --yes"
+            )
+        );
     }
-    eprint!("{prompt} [y/N]: ");
+    eprint!("{prompt} {}", tr("[y/N]: ", "[д/Н]: "));
     let _ = io::stderr().flush();
     let mut line = String::new();
     io::stdin().read_line(&mut line)?;
-    if matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+    if matches!(
+        line.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes" | "д" | "да"
+    ) {
         Ok(())
     } else {
-        bail!("operation cancelled")
+        bail!("{}", tr("operation cancelled", "Операция отменена"))
     }
 }
 
@@ -522,49 +531,32 @@ impl StdinLoginPrompt {
 
 impl LoginPrompt for StdinLoginPrompt {
     fn code_delivery(&mut self, hint: &str) {
-        eprintln!("Login code sent via {hint}.");
+        eprintln!(
+            "{} {}.",
+            tr("Login code sent via", "Канал доставки кода:"),
+            match hint {
+                "Telegram app" => tr(hint, "приложение Telegram"),
+                "email setup required in official Telegram client" =>
+                    tr(hint, "настройте почту в официальном клиенте Telegram"),
+                _ => hint,
+            }
+        );
     }
     fn prompt_phone(&mut self) -> Result<Option<String>, SpotAccountError> {
-        self.read_secret("Telegram phone number")
+        self.read_secret(tr("Telegram phone number", "Номер телефона Telegram"))
     }
 
     fn prompt_code(&mut self) -> Result<Option<String>, SpotAccountError> {
-        self.read_secret("Telegram login code")
+        self.read_secret(tr("Telegram login code", "Код входа в Telegram"))
     }
 
     fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError> {
-        self.read_secret("Telegram 2FA password")
-    }
-}
-
-fn social_link(ctx: &output::Context, url: &str) -> Result<()> {
-    use vibe_registry::spot::social::{SocialLinkKind, convert_to_social_telegram_link};
-    let result = convert_to_social_telegram_link(url).ok_or_else(|| {
-        anyhow::anyhow!("expected a Telegram username, chat, private invite, or message link")
-    })?;
-    let command = if result.kind == SocialLinkKind::Message {
-        "vibe install"
-    } else {
-        "vibe tg spot add <name>"
-    };
-    let example = format!(
-        "{command} {}",
-        if result.private_invite {
-            "<private-invite>"
-        } else {
-            &result.social_link
-        }
-    );
-    if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({"kind":result.kind,"private_invite":result.private_invite,"social_link":result.social_link,"example":example}))
-    } else {
-        println!("{}", result.social_link);
-        eprintln!("Use with: {example}");
-        if result.private_invite {
-            eprintln!("Private invite: share only with intended recipients.");
-        }
-        Ok(())
+        self.read_secret(tr(
+            "Telegram 2FA password",
+            "Пароль двухэтапной аутентификации Telegram",
+        ))
     }
 }
 
 use super::tg_auth::{choose_storage, protect};
+use super::{tg_i18n::tr, tg_ui as ui};
