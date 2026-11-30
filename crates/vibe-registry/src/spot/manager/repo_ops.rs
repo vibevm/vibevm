@@ -61,6 +61,8 @@ pub fn supported_route_pairs() -> [SpotRoutePairStatus; 4] {
 /// Read-only inspection view of one declared Spot `[[registry]]` entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpotRepoSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carrier: Option<vibe_core::spot::SpotCarrier>,
     pub name: String,
     pub enabled: bool,
     pub order_index: usize,
@@ -162,6 +164,7 @@ fn summarize_entry(order_index: usize, reg: &RegistrySection) -> Option<SpotRepo
         endpoint
     };
     Some(SpotRepoSummary {
+        carrier: spot.carrier,
         name: reg.name.clone(),
         enabled: reg.enabled,
         order_index,
@@ -366,6 +369,7 @@ pub fn add_existing_spot_by_link_and_key(
     let entry = RegistrySection::new_spot(
         alias,
         SpotRegistryConfig {
+            carrier: None,
             registry: SpotEndpointDecl {
                 r#type: Some(SpotTransportKind::Telegram),
                 url: Some(locator),

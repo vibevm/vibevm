@@ -21,6 +21,7 @@ const HISTORY_SCAN_PAGE_SIZE: usize = 50;
 /// Authenticated META snapshot resolved from the chat's head pointer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedHead {
+    pub raw: bool,
     pub peer: PeerInfo,
     pub pointer: SpotHeadPointer,
     pub snapshot: SpotMetaSnapshot,
@@ -71,6 +72,7 @@ pub fn resolve_head(
         cached.snapshot.validate(Some(expected_repo_id))?;
         check_rollback(known_min_generation, cached.snapshot.generation)?;
         return Ok(VerifiedHead {
+            raw: key.is_raw(),
             peer: cached.peer,
             pointer: cached.pointer,
             snapshot: cached.snapshot,
@@ -86,29 +88,36 @@ pub fn resolve_head(
     }
     let pointer = parse_head_pointer(&peer.about, peer_id)?;
 
-    let (png_parts, part_msg_ids) =
-        collect_meta_parts(account, &peer, &pointer, Some(expected_repo_id), transport)?;
-    let part_slices: Vec<&[u8]> = png_parts.iter().map(Vec::as_slice).collect();
-    let decoded = decode_document_parts(
-        &part_slices,
-        &key,
-        Some(expected_repo_id),
-        Some(&pointer.pub_id),
-        Some(SpotDocumentKind::Meta),
-    )?;
-    if decoded.pub_id != pointer.pub_id
-        || !decoded.doc_sha256.starts_with(&pointer.doc_sha256_prefix)
-    {
-        return Err(SpotPeerError::HeadDigestMismatch);
-    }
-    let snapshot = SpotMetaSnapshot::from_json_bytes(&decoded.plaintext, Some(expected_repo_id))?;
+    let (snapshot, doc_sha256, part_msg_ids) = if key.is_raw() {
+        super::raw::head(account, &peer, &pointer, Some(expected_repo_id), transport)?
+    } else {
+        let (png_parts, part_msg_ids) =
+            collect_meta_parts(account, &peer, &pointer, Some(expected_repo_id), transport)?;
+        let part_slices: Vec<&[u8]> = png_parts.iter().map(Vec::as_slice).collect();
+        let decoded = decode_document_parts(
+            &part_slices,
+            &key,
+            Some(expected_repo_id),
+            Some(&pointer.pub_id),
+            Some(SpotDocumentKind::Meta),
+        )?;
+        if decoded.pub_id != pointer.pub_id
+            || !decoded.doc_sha256.starts_with(&pointer.doc_sha256_prefix)
+        {
+            return Err(SpotPeerError::HeadDigestMismatch);
+        }
+        let snapshot =
+            SpotMetaSnapshot::from_json_bytes(&decoded.plaintext, Some(expected_repo_id))?;
+        (snapshot, decoded.doc_sha256, part_msg_ids)
+    };
     check_rollback(known_min_generation, snapshot.generation)?;
 
     let verified = VerifiedHead {
+        raw: key.is_raw(),
         peer: peer.clone(),
         pointer: pointer.clone(),
         snapshot: snapshot.clone(),
-        doc_sha256: decoded.doc_sha256.clone(),
+        doc_sha256: doc_sha256.clone(),
         part_msg_ids: part_msg_ids.clone(),
         stale: false,
     };
@@ -121,7 +130,7 @@ pub fn resolve_head(
             peer,
             pointer,
             snapshot,
-            doc_sha256: decoded.doc_sha256,
+            doc_sha256,
             part_msg_ids,
         },
     )?;
@@ -158,6 +167,7 @@ pub fn resolve_head_with_stale_fallback(
                 cached.snapshot.validate(Some(expected_repo_id))?;
                 return Ok(HeadResolution::StaleCache {
                     head: VerifiedHead {
+                        raw: key.is_raw(),
                         peer: cached.peer,
                         pointer: cached.pointer,
                         snapshot: cached.snapshot,
@@ -454,5 +464,6 @@ fn head_cache_file(key: &SpotProtection) -> &'static str {
     match key {
         SpotProtection::Encrypted(_) => HEAD_CACHE_FILE,
         SpotProtection::Plain => "plain-head.json",
+        SpotProtection::Raw => "raw-head.json",
     }
 }

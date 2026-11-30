@@ -154,6 +154,35 @@ pub fn project_package_buffer(
             continue;
         }
 
+        if head.is_some_and(|h| h.raw) {
+            // Basic groups assign reader-local IDs. A filename is only a candidate, not proof.
+            if head.is_some_and(|h| h.peer.kind.uses_per_account_message_ids())
+                && let Some(t) = transport
+                && let Some(e) = entries_by_pub.values().find(|e| {
+                    e.kind == SpotEntryKind::Package
+                        && (doc.filename == format!("{}-{}.tar.gz", e.name, e.version)
+                            || doc.filename == format!("{}-{}.zip", e.name, e.version))
+                })
+            {
+                let b = t.download_document_limited(
+                    &account.session,
+                    peer_id,
+                    &doc.doc_id,
+                    crate::spot::wire::MAX_ENCRYPTED_TOTAL_BYTES,
+                )?;
+                if crate::spot::wire::raw::digest(&b) == e.doc_sha256 {
+                    evidence
+                        .entry(e.pub_id.clone())
+                        .or_insert_with(|| WindowEvidence {
+                            kind: e.kind,
+                            expected_parts: 1,
+                            part_indices: BTreeSet::from([0]),
+                            msg_ids: vec![msg.local_msg_id],
+                        });
+                }
+            }
+            continue;
+        }
         // Otherwise inspect the PNG's authenticated vbSp header (if transport available)
         // to hide historical META generations and unrelated images, and detect unindexed posts.
         let Some(tr) = transport else {

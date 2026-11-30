@@ -37,6 +37,7 @@ impl RedirectResolver for Mock {
 }
 fn config(url: &str, k: Option<K>) -> SpotRegistryConfig {
     SpotRegistryConfig {
+        carrier: None,
         registry: SpotEndpointDecl {
             url: Some(url.into()),
             r#type: k,

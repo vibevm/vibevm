@@ -244,6 +244,7 @@ where
         let base = Self::cache_key(&pub_id);
         let cache_name = match self.key.into() {
             SpotProtection::Plain => format!("plain-{base}"),
+            SpotProtection::Raw => format!("raw-{base}"),
             SpotProtection::Encrypted(_) => base,
         };
         let pngs = if req.offline {

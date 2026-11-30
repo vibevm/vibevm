@@ -69,34 +69,58 @@ where
 
         let meta_bytes = next_snap.to_json_bytes()?;
         let meta_pub_id = random_id("meta")?;
-        let (meta_pngs, meta_doc_sha) = encode_document_parts(
-            &EncodeOptions {
-                repo_id: repo_id.to_string(),
-                pub_id: meta_pub_id.clone(),
-                kind: SpotDocumentKind::Meta,
-                max_chunk_plaintext: 1024 * 1024,
-                cover: CoverSpec::Meta,
-            },
-            key,
-            &meta_bytes,
-        )?;
+        let (meta_pngs, meta_doc_sha) = if key.is_raw() {
+            let (b, h) = crate::spot::wire::encode_raw_meta(&next_snap)?;
+            (vec![b], h)
+        } else {
+            encode_document_parts(
+                &EncodeOptions {
+                    repo_id: repo_id.to_string(),
+                    pub_id: meta_pub_id.clone(),
+                    kind: SpotDocumentKind::Meta,
+                    max_chunk_plaintext: 1024 * 1024,
+                    cover: CoverSpec::Meta,
+                },
+                key,
+                &meta_bytes,
+            )?
+        };
 
         crate::spot::progress::emit(crate::spot::progress::Phase::Meta(next_snap.generation));
         let mut meta_msg_ids = Vec::with_capacity(meta_pngs.len());
         for (idx, png) in meta_pngs.iter().enumerate() {
-            match send_document_with_reconcile(
-                account,
-                peer_id,
-                repo_id,
-                &meta_pub_id,
-                SpotDocumentKind::Meta,
-                idx as u16,
-                &format!("meta-gen-{}-part-{idx}.png", next_snap.generation),
-                png,
-                "spot:meta",
-                &[],
-                transport,
-            ) {
+            let result = if key.is_raw() {
+                transport
+                    .send_document(
+                        &account.session,
+                        peer_id,
+                        crate::spot::wire::raw::META_NAME,
+                        "application/json",
+                        png,
+                        &crate::spot::wire::raw::meta_caption(
+                            repo_id,
+                            &meta_pub_id,
+                            next_snap.generation,
+                        ),
+                    )
+                    .map(|m| m.local_msg_id)
+                    .map_err(SpotPublishError::from)
+            } else {
+                send_document_with_reconcile(
+                    account,
+                    peer_id,
+                    repo_id,
+                    &meta_pub_id,
+                    SpotDocumentKind::Meta,
+                    idx as u16,
+                    &format!("meta-gen-{}-part-{idx}.png", next_snap.generation),
+                    png,
+                    "spot:meta",
+                    &[],
+                    transport,
+                )
+            };
+            match result {
                 Ok(mid) => meta_msg_ids.push(mid),
                 Err(err) => {
                     return Err(SpotPublishError::SentNotIndexed {

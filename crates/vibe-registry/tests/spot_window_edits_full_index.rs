@@ -111,6 +111,7 @@ fn spot_window_edits_full_index() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
             package_dir: ancient_dir.path().to_path_buf(),
@@ -138,6 +139,7 @@ fn spot_window_edits_full_index() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
             package_dir: recent_v1.path().to_path_buf(),
@@ -230,6 +232,7 @@ fn spot_window_edits_full_index() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
             package_dir: recent_v2.path().to_path_buf(),

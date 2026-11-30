@@ -99,6 +99,7 @@ impl Default for RedirectLimits {
 /// };
 ///
 /// let cfg = SpotRegistryConfig {
+///     carrier:None,
 ///     registry: SpotEndpointDecl { r#type: None, url: Some("https://t.me/demo_spot".into()) },
 ///     data: None,
 ///     depth: None,

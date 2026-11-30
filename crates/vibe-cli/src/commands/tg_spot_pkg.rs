@@ -52,6 +52,7 @@ pub(super) fn run_pkg_cmd(
             Ok(())
         }
         TgSpotPkgSubcommand::Publish {
+            zip,
             repo,
             package_dir,
             message,
@@ -70,6 +71,7 @@ pub(super) fn run_pkg_cmd(
             let note =
                 crate::commands::tg_message::load(message.as_deref(), message_file.as_deref())?;
             let req = PublishPackageRequest {
+                zip,
                 repo_id: client.repo_id.clone(),
                 peer_id: client.peer.id.clone(),
                 package_dir,

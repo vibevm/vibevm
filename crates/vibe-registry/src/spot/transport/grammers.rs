@@ -351,7 +351,7 @@ impl TelegramTransport for GrammersTransport {
         session: &SessionToken,
         peer_id: &PeerId,
         filename: &str,
-        _mime_type: &str,
+        mime_type: &str,
         bytes: &[u8],
         caption: &str,
         entities: &[crate::spot::markdown::TelegramEntity],
@@ -373,6 +373,7 @@ impl TelegramTransport for GrammersTransport {
             let input = InputMessage::new()
                 .text(caption)
                 .fmt_entities(entities)
+                .mime_type(mime_type)
                 .document(uploaded);
             let sent = client
                 .send_message(peer_ref, input)

@@ -2,6 +2,9 @@
 use std::path::PathBuf;
 #[derive(Debug, clap::Args)]
 pub struct RegistryPublishArgs {
+    /// Publish a ZIP document in a raw Spot repository.
+    #[arg(long, conflicts_with = "repo_url")]
+    pub zip: bool,
     /// Spot package cover PNG.
     #[arg(long, conflicts_with = "repo_url")]
     pub cover: Option<PathBuf>,

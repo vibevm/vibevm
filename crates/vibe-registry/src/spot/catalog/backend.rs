@@ -158,6 +158,9 @@ impl SpotCatalogClient {
         let invalid = || SpotCatalogError::InvalidRegistryConfig {
             name: reg.name.clone(),
         };
+        if spot.carrier.is_some() && spot.key_ref.is_some() {
+            return Err(invalid());
+        }
         let (repo_id, key, invite) = if let Some(reference) = spot.key_ref.as_deref() {
             let record = accounts.load_repo_key(reference)?;
             if spot
@@ -187,7 +190,15 @@ impl SpotCatalogClient {
             } else {
                 None
             };
-            (id, SpotProtection::Plain, invite)
+            (
+                id,
+                if spot.carrier.is_some() {
+                    SpotProtection::Raw
+                } else {
+                    SpotProtection::Plain
+                },
+                invite,
+            )
         };
         let mut effective_spot = spot.clone();
         if let Some(invite) = invite
@@ -222,7 +233,9 @@ impl SpotCatalogClient {
         // Never store a private invite URL in the non-secret source_locator!
         let source_locator = crate::spot::spot_telegram_locator(&repo_id);
         let account = accounts.resolve_account_for_op(spot.account.as_deref())?;
-        transport.bind_account_session(&account.session, &account.account_id)?;
+        if !offline {
+            transport.bind_account_session(&account.session, &account.account_id)?;
+        }
         let storage = accounts.layout().clone();
 
         let peer = if offline {
@@ -380,7 +393,11 @@ impl SpotCatalogClient {
         }
 
         // Check verified package cache first (serves offline replay with 0 network calls!).
+        if self.key.is_raw() {
+            return self.fetch_raw(entry, lock);
+        }
         let prefix = match &self.key {
+            SpotProtection::Raw => "raw_pkg",
             SpotProtection::Plain => "plain_pkg",
             SpotProtection::Encrypted(_) => "pkg",
         };
@@ -545,3 +562,6 @@ pub fn materialize_verified_package(
         file_count,
     })
 }
+
+#[path = "raw_backend.rs"]
+mod raw_backend;

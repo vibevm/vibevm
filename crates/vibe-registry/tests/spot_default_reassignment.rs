@@ -44,6 +44,7 @@ fn spot_registry_with_account(name: &str, account: Option<&str>) -> RegistrySect
     RegistrySection::new_spot(
         name,
         SpotRegistryConfig {
+            carrier: None,
             registry: SpotEndpointDecl {
                 r#type: None,
                 url: Some("https://t.me/example_spot".into()),

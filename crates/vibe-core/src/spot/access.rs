@@ -157,6 +157,7 @@ impl SpotAccessFile {
         RegistrySection::new_spot(
             alias,
             SpotRegistryConfig {
+                carrier: None,
                 registry: clean(self.registry.clone()),
                 data: self.data.clone().map(clean),
                 depth: self.depth,

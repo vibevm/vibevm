@@ -117,6 +117,7 @@ fn spot_no_secret_surfaces() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: created.repo_id.clone(),
             peer_id: created.peer.id.clone(),
             package_dir: pkg_dir.path().to_path_buf(),
@@ -265,6 +266,7 @@ fn spot_no_secret_surfaces() {
             mgr_a.layout(),
             &key,
             &PublishPackageRequest {
+                zip: false,
                 repo_id: created.repo_id.clone(),
                 peer_id: created.peer.id.clone(),
                 package_dir: pkg_dir.path().to_path_buf(),

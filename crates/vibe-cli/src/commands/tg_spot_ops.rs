@@ -1,10 +1,7 @@
 //! Explicit local and remote repository operations.
 use super::*;
 use std::sync::Arc;
-use vibe_registry::spot::{
-    manager::*,
-    transport::{DecodedLivePeer, TelegramTransport},
-};
+use vibe_registry::spot::{manager::*, transport::TelegramTransport};
 pub(super) fn client(
     settings: &Path,
     path: &Path,
@@ -75,6 +72,7 @@ pub(super) fn run(
             serde_json::json!({"registry":name,"updated":true})
         }
         Init {
+            raw,
             name,
             chat_link,
             plain,
@@ -85,13 +83,14 @@ pub(super) fn run(
             let t = open_spot_transport(settings, offline)?;
             crate::commands::tg_auth::ensure_for_command(settings, account.as_deref(), t.as_ref())?;
             let a = m.resolve_account_for_op(account.as_deref())?;
-            let reg = init_spot_in_existing_chat(
+            let reg = init_spot_with_carrier(
                 &m,
                 &a,
                 path,
                 &name,
                 &chat_link,
                 plain,
+                raw,
                 export_access.as_deref(),
                 account.as_deref(),
                 &mut CliJoinConsent { auto_yes: yes },
@@ -184,41 +183,7 @@ pub(super) fn run(
                         .map(|n| n.entities.as_slice())
                         .unwrap_or_default(),
                 )?;
-                let prefix: Option<String> = if let Some(user) = &p.username {
-                    Some(format!("https://t.me/{user}"))
-                } else {
-                    if !matches!(
-                        p.kind,
-                        PeerKind::Supergroup | PeerKind::PrivateChannel | PeerKind::PublicChannel
-                    ) {
-                        None
-                    } else {
-                        let id = match DecodedLivePeer::parse(&p.id) {
-                            Ok(DecodedLivePeer::Channel { id, .. }) => Some(id),
-                            _ => {
-                                p.id.0
-                                    .strip_prefix("peer_")
-                                    .or_else(|| p.id.0.strip_prefix("ch:"))
-                                    .and_then(|x| x.parse::<i64>().ok())
-                            }
-                        }
-                        .filter(|x| *x > 0);
-                        id.map(|id| format!("https://t.me/c/{id}"))
-                    }
-                };
-                if let Some(prefix) = prefix {
-                    let url = format!("{prefix}/{}", msg.local_msg_id);
-                    social = vibe_registry::spot::format_social_telegram_url(&url);
-                    share = Some(url);
-                } else {
-                    eprintln!(
-                        "{}",
-                        crate::output::language::warning(tr(
-                            "Access file sent. This destination has no shareable message URL. Telegram Basic Groups do not support t.me/c links; use a Channel or Supergroup for a direct link.",
-                            "Файл доступа отправлен. В обычных группах Telegram нет ссылок t.me/c на сообщения. Для прямой ссылки используйте канал или супергруппу."
-                        ))
-                    );
-                }
+                (share, social) = share::links(ctx, &p, msg.local_msg_id);
             }
             if let Some(dest) = &dest {
                 write_access(&access, &name, dest, zip)?;
@@ -272,9 +237,9 @@ fn enabled(path: &Path, name: &str, value: bool) -> Result<serde_json::Value> {
     Ok(serde_json::json!({"registry":name,"enabled":value}))
 }
 
-struct PostConsent {
-    yes: bool,
-    attended: bool,
+pub(super) struct PostConsent {
+    pub(super) yes: bool,
+    pub(super) attended: bool,
 }
 impl JoinConsentPrompt for PostConsent {
     fn confirm_join(&mut self, title: &str, kind: PeerKind) -> Result<bool, SpotPeerError> {

@@ -126,3 +126,5 @@ pub(crate) fn ensure_enrolled_peer(
     }
     Ok(())
 }
+
+pub(crate) mod raw;

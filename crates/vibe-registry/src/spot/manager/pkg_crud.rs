@@ -64,6 +64,7 @@ pub fn buffer_update_cover(
     transport: &dyn TelegramTransport,
 ) -> Result<PublishOutcome, SpotManagerError> {
     let req = PublishPackageRequest {
+        zip: false,
         repo_id: repo_id.to_string(),
         peer_id: peer_id.clone(),
         package_dir,

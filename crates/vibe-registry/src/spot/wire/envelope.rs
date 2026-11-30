@@ -144,7 +144,7 @@ pub(crate) fn seal_vbsp_chunk(
     plaintext: &[u8],
 ) -> Result<Vec<u8>, SpotWireError> {
     let mut prefix = header.encode_prefix()?;
-    if key.suite() != header.suite {
+    if key.suite()? != header.suite {
         return Err(SpotWireError::UnsupportedSuite(header.suite));
     }
     let SpotProtection::Encrypted(key) = key else {
@@ -179,7 +179,7 @@ pub(crate) fn open_vbsp_chunk(
     key: &SpotProtection,
 ) -> Result<(VbspHeader, Vec<u8>), SpotWireError> {
     let (header, header_end) = parse_vbsp_header(chunk)?;
-    if key.suite() != header.suite {
+    if key.suite()? != header.suite {
         return Err(SpotWireError::UnsupportedSuite(header.suite));
     }
     let SpotProtection::Encrypted(key) = key else {

@@ -97,7 +97,28 @@ pub(crate) fn run_spot_repo_cmd(
     let reg_path = settings.join("registry.toml");
     match cmd {
         TgSpotSubcommand::List => run_list(ctx, &reg_path),
+        TgSpotSubcommand::Share {
+            package_dir,
+            post,
+            zip,
+            message,
+            message_file,
+            account,
+            yes,
+        } => share::run(
+            ctx,
+            settings,
+            &package_dir,
+            &post,
+            zip,
+            message.as_deref(),
+            message_file.as_deref(),
+            account.as_deref(),
+            yes,
+            offline,
+        ),
         TgSpotSubcommand::Add {
+            raw,
             name,
             chat_link,
             account,
@@ -109,7 +130,7 @@ pub(crate) fn run_spot_repo_cmd(
                 account.as_deref(),
                 transport.as_ref(),
             )?;
-            let entry = vibe_registry::spot::manager::add_plain_spot_repo_by_link(
+            let entry = vibe_registry::spot::manager::add_unencrypted_repo_by_link(
                 &crate::commands::tg::account_manager(settings),
                 &reg_path,
                 &name,
@@ -120,6 +141,7 @@ pub(crate) fn run_spot_repo_cmd(
                 &mut CliJoinConsent { auto_yes: yes },
                 offline,
                 transport.as_ref(),
+                raw,
             )?;
             if ctx.is_json() {
                 ctx.emit_json(&serde_json::json!({"name":entry.name,"plain":true}))
@@ -136,6 +158,7 @@ pub(crate) fn run_spot_repo_cmd(
             }
         }
         TgSpotSubcommand::Create {
+            raw,
             handle,
             name,
             kind,
@@ -159,6 +182,7 @@ pub(crate) fn run_spot_repo_cmd(
             export_access,
             op_id,
             offline,
+            raw,
         ),
         TgSpotSubcommand::Import {
             name,
@@ -201,134 +225,6 @@ fn run_list(ctx: &output::Context, reg_path: &Path) -> Result<()> {
         return Ok(());
     }
     ui::repos(ctx, &repos);
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_create(
-    ctx: &output::Context,
-    settings: &Path,
-    reg_path: &Path,
-    name: String,
-    kind: Option<SpotPeerKindArg>,
-    handle: Option<String>,
-    title: String,
-    about: String,
-    account: Option<&str>,
-    plain: bool,
-    export_access: Option<PathBuf>,
-    op_id: Option<String>,
-    offline: bool,
-) -> Result<()> {
-    let handle = handle.map(|h| h.trim().trim_start_matches('@').to_owned());
-    let kind = match (kind, handle.as_deref()) {
-        (Some(k), Some(_)) if !matches!(k, SpotPeerKindArg::PublicChannel) => {
-            bail!(
-                "{}",
-                tr(
-                    "--handle creates a public t.me/<handle> link and cannot be combined with private chats; use --kind public-channel or omit --kind",
-                    "--handle задаёт публичную ссылку t.me/<handle> и несовместим с закрытым чатом; укажите --kind public-channel или опустите --kind"
-                )
-            );
-        }
-        (Some(k), _) => k,
-        (None, Some(_)) => SpotPeerKindArg::PublicChannel,
-        (None, None) => SpotPeerKindArg::PrivateChannel,
-    };
-    if let Some(u) = &handle
-        && !vibe_registry::spot::transport::valid_channel_username(u)
-    {
-        bail!(
-            "{}",
-            tr(
-                "invalid --handle: expected 5-32 ASCII letters, digits, or '_', starting with a letter",
-                "Некорректный --handle: нужно 5–32 латинских буквы, цифры или «_», начиная с буквы"
-            )
-        );
-    }
-    let transport = open_spot_transport(settings, offline)?;
-    let accounts = crate::commands::tg::account_manager(settings);
-    crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
-    let mut prompt = StdinLoginPrompt::new();
-    let req = CreateRepoRequest {
-        alias: name,
-        kind: map_peer_kind(kind),
-        title,
-        initial_about: about,
-        repo_id: None,
-        op_id,
-        export_access_to: export_access,
-    };
-    let create = if plain {
-        vibe_registry::spot::manager::create_plain_spot_repo
-    } else {
-        create_and_enroll_spot_repo
-    };
-    let mut report = create(
-        &accounts,
-        reg_path,
-        &req,
-        account,
-        true,
-        &mut prompt,
-        offline,
-        transport.as_ref(),
-    )?;
-    if let Some(u) = handle {
-        let pinned = accounts.resolve_account_for_op(account)?;
-        report.peer = transport
-            .set_channel_username(&pinned.session, &report.peer.id, &u)
-            .map_err(|err| format_handle_error(&req.alias, &u, err))?;
-        if plain {
-            update_spot_local_entry(
-                reg_path,
-                &req.alias,
-                &SpotRepoLocalPatch {
-                    registry: Some(vibe_core::spot::SpotEndpointDecl {
-                        r#type: Some(vibe_core::spot::SpotTransportKind::Telegram),
-                        url: Some(format!("https://t.me/{}", u.to_ascii_lowercase())),
-                    }),
-                    ..Default::default()
-                },
-            )?;
-        }
-    } else if req.kind == PeerKind::PublicChannel && !ctx.is_json() {
-        ctx.block_err(&crate::output::language::hint(tr(
-            "Telegram channels remain private until a public --handle is assigned.",
-            "Канал Telegram остаётся закрытым, пока вы не зададите публичный --handle.",
-        )));
-    }
-    if ctx.is_json() {
-        #[derive(Serialize)]
-        struct CreateJson {
-            name: String,
-            repo_id: String,
-            peer_id: String,
-            peer_kind: PeerKind,
-            exported_access_path: Option<String>,
-        }
-        ctx.emit_json(&CreateJson {
-            name: report.registry_entry.name,
-            repo_id: report.repo_id,
-            peer_id: report.peer.id.0,
-            peer_kind: report.peer.kind,
-            exported_access_path: report.exported_access_path.map(|p| p.display().to_string()),
-        })?;
-        return Ok(());
-    }
-    let mut fields = vec![
-        (tr("Repository", "Репозиторий"), report.registry_entry.name),
-        ("ID", report.repo_id),
-        (tr("Peer", "Чат"), report.peer.id.0),
-    ];
-    if let Some(p) = report.exported_access_path {
-        fields.push((tr("Access file", "Файл доступа"), p.display().to_string()))
-    }
-    ui::done(
-        ctx,
-        tr("Spot repository created", "Репозиторий Spot создан"),
-        &fields,
-    );
     Ok(())
 }
 
@@ -552,44 +448,16 @@ fn run_delete_remote(
     Ok(())
 }
 
-fn format_handle_error(
-    alias: &str,
-    handle: &str,
-    err: vibe_registry::spot::transport::TelegramError,
-) -> anyhow::Error {
-    let text = err.to_string();
-    let detail = if text.contains("USERNAME_OCCUPIED")
-        || text.contains("USERNAME_PURCHASE_AVAILABLE")
-    {
-        tr(
-            "the public handle is already taken in Telegram; choose another --handle",
-            "этот публичный адрес уже занят в Telegram; выберите другой --handle",
-        )
-    } else if text.contains("CHANNELS_ADMIN_PUBLIC_TOO_MUCH") || text.contains("USERNAMES_TOO_MUCH")
-    {
-        tr(
-            "this Telegram account has reached Telegram's limit of public channels/handles",
-            "у этой учётной записи достигнут лимит Telegram на число публичных каналов/адресов",
-        )
-    } else {
-        &text
-    };
-    anyhow::anyhow!(
-        "{} `@{handle}`: {detail}. {} `{alias}`.",
-        tr(
-            "Channel was created, but assigning public handle failed for",
-            "Канал создан, но не удалось назначить публичный адрес"
-        ),
-        tr(
-            "The private channel is already enrolled locally as",
-            "Закрытый канал уже записан локально как"
-        )
-    )
-}
-
 #[path = "tg_spot_pkg.rs"]
 mod pkg;
 use pkg::run_pkg_cmd;
 
 #[path = "tg_spot_ops.rs"]
 mod ops;
+
+#[path = "tg_spot_share.rs"]
+mod share;
+
+#[path = "tg_spot_create.rs"]
+mod create;
+use create::run_create;

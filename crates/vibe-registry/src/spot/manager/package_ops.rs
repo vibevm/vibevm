@@ -24,6 +24,14 @@ pub fn delete_plan(
         .iter()
         .find(|e| e.group == g && e.name == n && e.version == v)
         .ok_or_else(|| invalid("package coordinate not found in verified META"))?;
+    if c.key.is_raw() {
+        let (_, id) = crate::spot::peers::raw::archive(&c.account, &c.peer, e, t)?;
+        return Ok(PhysicalMessageDeletePlan {
+            pub_id: e.pub_id.clone(),
+            peer_id: c.peer.id.clone(),
+            msg_ids: vec![id],
+        });
+    }
     let (parts, ids) = fetch_publication_parts(
         &c.account,
         &c.peer,
@@ -58,6 +66,11 @@ pub fn add_package_redirect(
     description: Option<String>,
     t: &dyn TelegramTransport,
 ) -> Result<u64, SpotManagerError> {
+    if c.key.is_raw() {
+        return Err(invalid(
+            "redirect publications are not supported in raw repositories",
+        ));
+    }
     if c.offline {
         return Err(SpotManagerError::OfflineWriteForbidden);
     }

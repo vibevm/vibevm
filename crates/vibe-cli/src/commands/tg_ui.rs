@@ -197,10 +197,12 @@ pub(super) fn repos(ctx: &Context, repos: &[SpotRepoSummary]) {
                 l.tr("disabled", "отключён")
             }
             .into(),
-            if r.key_ref.is_some() {
+            if r.carrier.is_some() {
+                l.tr("raw archives", "архивы (raw)")
+            } else if r.key_ref.is_some() {
                 l.tr("encrypted", "шифрование")
             } else {
-                l.tr("plain", "без шифрования")
+                l.tr("plain (PNG)", "без шифрования (PNG)")
             }
             .into(),
             r.depth.unwrap_or(20).to_string(),

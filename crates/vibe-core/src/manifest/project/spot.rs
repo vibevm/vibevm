@@ -37,6 +37,8 @@ pub(super) struct Raw {
     repo_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    carrier: Option<crate::spot::SpotCarrier>,
 }
 impl RegistrySection {
     /// Construct a Spot source without inventing a legacy Git URL.
@@ -60,11 +62,15 @@ impl TryFrom<Raw> for RegistrySection {
             {
                 return Err("Spot rejects legacy registry fields (PROP-086#SPOT-ENTRY)");
             }
+            if r.carrier.is_some() && r.key_ref.is_some() {
+                return Err("raw Spot repositories cannot have a key_ref (PROP-086#SPOT-ENTRY)");
+            }
             let registry = r
                 .registry
                 .filter(|e| e.url.as_deref().is_some_and(|s| !s.trim().is_empty()))
                 .ok_or("Spot requires registry.url (PROP-086#SPOT-ENTRY)")?;
             Some(SpotRegistryConfig {
+                carrier: r.carrier,
                 registry,
                 data: r.data,
                 depth: r.depth,
@@ -79,6 +85,7 @@ impl TryFrom<Raw> for RegistrySection {
                 || r.account.is_some()
                 || r.repo_id.is_some()
                 || r.key_ref.is_some()
+                || r.carrier.is_some()
             {
                 return Err("nested Spot fields require type=spot (PROP-086#SPOT-ENTRY)");
             }
@@ -119,6 +126,7 @@ impl From<RegistrySection> for Raw {
             depth: None,
             account: None,
             repo_id: None,
+            carrier: None,
             key_ref: None,
         };
         if let Some(c) = s.spot {
@@ -128,6 +136,7 @@ impl From<RegistrySection> for Raw {
             r.account = c.account;
             r.repo_id = c.repo_id;
             r.key_ref = c.key_ref;
+            r.carrier = c.carrier;
         }
         r
     }

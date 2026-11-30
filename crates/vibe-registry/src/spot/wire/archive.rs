@@ -297,7 +297,9 @@ fn record_path_no_collision(
     Ok(())
 }
 
-fn collect_package_files(root: &Path) -> Result<BTreeMap<String, (Vec<u8>, bool)>, SpotWireError> {
+pub(super) fn collect_package_files(
+    root: &Path,
+) -> Result<BTreeMap<String, (Vec<u8>, bool)>, SpotWireError> {
     let mut out = BTreeMap::new();
     let mut total: u64 = 0;
     for entry in walkdir::WalkDir::new(root).follow_links(false) {
@@ -360,7 +362,7 @@ fn is_executable(_path: &Path) -> bool {
     false
 }
 
-fn hash_entries(entries: &BTreeMap<String, (Vec<u8>, bool)>) -> String {
+pub(super) fn hash_entries(entries: &BTreeMap<String, (Vec<u8>, bool)>) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"vibe-spot-content-v1\0");
     for (rel, (bytes, exec)) in entries {

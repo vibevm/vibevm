@@ -18,6 +18,8 @@ const RECONCILE_SCAN_LIMIT: usize = 64;
 pub struct CreateRepoReceipt {
     #[serde(default)]
     pub plain: bool,
+    #[serde(default)]
+    pub raw: bool,
     pub op_id: String,
     pub alias: String,
     pub repo_id: String,
@@ -33,7 +35,11 @@ pub struct CreateRepoReceipt {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PublishReceipt {
     #[serde(default)]
+    pub zip: bool,
+    #[serde(default)]
     pub plain: bool,
+    #[serde(default)]
+    pub raw: bool,
     pub op_id: String,
     pub repo_id: String,
     pub peer_id: PeerId,

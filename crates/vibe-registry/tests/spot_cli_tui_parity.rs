@@ -19,6 +19,7 @@ fn spot_entry(name: &str, url: &str, depth: Option<u32>) -> RegistrySection {
     RegistrySection::new_spot(
         name,
         SpotRegistryConfig {
+            carrier: None,
             registry: SpotEndpointDecl {
                 r#type: Some(SpotTransportKind::Telegram),
                 url: Some(url.into()),

@@ -26,6 +26,7 @@ use super::receipt::{
 /// Request to publish one package directory to a Spot repository.
 #[derive(Debug, Clone)]
 pub struct PublishPackageRequest {
+    pub zip: bool,
     pub repo_id: String,
     pub peer_id: PeerId,
     pub package_dir: PathBuf,
@@ -81,6 +82,11 @@ pub fn publish_package_formatted(
     let key = key.into();
     if offline {
         return Err(SpotPublishError::OfflineWriteForbidden);
+    }
+    if (req.zip && !key.is_raw()) || (key.is_raw() && req.custom_cover_png.is_some()) {
+        return Err(SpotPublishError::Io(
+            "--zip requires raw archives; --cover requires PNG".into(),
+        ));
     }
     let mut completed_steps = Vec::new();
 
@@ -156,7 +162,11 @@ pub fn publish_package_formatted(
     };
     let mut receipt =
         match load_publish_receipt(storage, &account.account_id, &req.peer_id, &op_id)? {
-            Some(existing) if existing.plain != matches!(key, SpotProtection::Plain) => {
+            Some(existing)
+                if existing.raw != key.is_raw()
+                    || existing.zip != req.zip
+                    || existing.plain != matches!(key, SpotProtection::Plain) =>
+            {
                 return Err(SpotPublishError::Io(
                     "publication receipt protection differs from enrollment".into(),
                 ));
@@ -165,6 +175,8 @@ pub fn publish_package_formatted(
             _ => {
                 let pub_id = random_id("pkg")?;
                 PublishReceipt {
+                    raw: key.is_raw(),
+                    zip: req.zip,
                     plain: matches!(key, SpotProtection::Plain),
                     op_id: op_id.clone(),
                     repo_id: req.repo_id.clone(),
@@ -186,18 +198,19 @@ pub fn publish_package_formatted(
         };
 
     // Reconcile any parts Telegram already applied before a previous timeout!
-    let reconciled = reconcile_sent_parts(
-        account,
-        &req.peer_id,
-        &req.repo_id,
-        &receipt.pub_id,
-        SpotDocumentKind::Package,
-        transport,
-    )?;
-    for (idx, mid) in reconciled {
-        receipt.uploaded_parts.entry(idx).or_insert(mid);
+    if !key.is_raw() {
+        let reconciled = reconcile_sent_parts(
+            account,
+            &req.peer_id,
+            &req.repo_id,
+            &receipt.pub_id,
+            SpotDocumentKind::Package,
+            transport,
+        )?;
+        for (idx, mid) in reconciled {
+            receipt.uploaded_parts.entry(idx).or_insert(mid);
+        }
     }
-
     let max_chunk = req.max_chunk_plaintext.max(1024);
     if receipt.part_count > 0
         && receipt.uploaded_parts.len() == usize::from(receipt.part_count)
@@ -205,17 +218,27 @@ pub fn publish_package_formatted(
     {
         completed_steps.push("reconciled_existing_parts".into());
     } else {
-        let (pngs, doc_sha) = encode_document_parts(
-            &EncodeOptions {
-                repo_id: req.repo_id.clone(),
-                pub_id: receipt.pub_id.clone(),
-                kind: SpotDocumentKind::Package,
-                max_chunk_plaintext: max_chunk,
-                cover,
-            },
-            &key,
-            &archive_bytes,
-        )?;
+        let (pngs, doc_sha) = if key.is_raw() {
+            let bytes = if req.zip {
+                crate::spot::wire::pack_package_dir_zip(stage.root())?.0
+            } else {
+                archive_bytes
+            };
+            let sha = crate::spot::wire::raw::digest(&bytes);
+            (vec![bytes], sha)
+        } else {
+            encode_document_parts(
+                &EncodeOptions {
+                    repo_id: req.repo_id.clone(),
+                    pub_id: receipt.pub_id.clone(),
+                    kind: SpotDocumentKind::Package,
+                    max_chunk_plaintext: max_chunk,
+                    cover,
+                },
+                &key,
+                &archive_bytes,
+            )?
+        };
         receipt.part_count = pngs.len() as u16;
         if receipt.doc_sha256.is_empty() {
             receipt.doc_sha256 = doc_sha;
@@ -228,23 +251,42 @@ pub fn publish_package_formatted(
                 continue;
             }
             crate::spot::progress::emit(crate::spot::progress::Phase::Part(idx as u64 + 1));
-            let mid = send_document_with_reconcile(
-                account,
-                &req.peer_id,
-                &req.repo_id,
-                &receipt.pub_id,
-                SpotDocumentKind::Package,
-                part_idx,
-                &format!("{name}-{version}-part-{idx}.png"),
-                png,
-                if idx == 0 || req.description.is_some() && entities.is_empty() && !rich {
-                    &caption
+            let mid = if key.is_raw() {
+                let (ext, mime) = if req.zip {
+                    ("zip", "application/zip")
                 } else {
-                    &header
-                },
-                if idx == 0 { &entities } else { &[] },
-                transport,
-            )?;
+                    ("tar.gz", "application/gzip")
+                };
+                transport
+                    .send_document_formatted(
+                        &account.session,
+                        &req.peer_id,
+                        &format!("{name}-{version}.{ext}"),
+                        mime,
+                        png,
+                        &caption,
+                        &entities,
+                    )?
+                    .local_msg_id
+            } else {
+                send_document_with_reconcile(
+                    account,
+                    &req.peer_id,
+                    &req.repo_id,
+                    &receipt.pub_id,
+                    SpotDocumentKind::Package,
+                    part_idx,
+                    &format!("{name}-{version}-part-{idx}.png"),
+                    png,
+                    if idx == 0 || req.description.is_some() && entities.is_empty() && !rich {
+                        &caption
+                    } else {
+                        &header
+                    },
+                    if idx == 0 { &entities } else { &[] },
+                    transport,
+                )?
+            };
             receipt.uploaded_parts.insert(part_idx, mid);
             save_publish_receipt(storage, &account.account_id, &receipt)?;
         }
@@ -265,24 +307,49 @@ pub fn publish_package_formatted(
         .collect();
 
     // Verify uploaded parts read back cleanly & compute exact authoritative doc_sha256.
-    let (readback_pngs, _) = fetch_publication_parts(
-        account,
-        &initial_head.peer,
-        &req.repo_id,
-        &receipt.pub_id,
-        receipt.part_count,
-        &part_locators,
-        transport,
-    )?;
-    let rb_slices: Vec<&[u8]> = readback_pngs.iter().map(Vec::as_slice).collect();
-    let decoded_rb = decode_document_parts(
-        &rb_slices,
-        &key,
-        Some(&req.repo_id),
-        Some(&receipt.pub_id),
-        Some(SpotDocumentKind::Package),
-    )?;
-    let pkg_doc_sha = decoded_rb.doc_sha256;
+    let pkg_doc_sha = if key.is_raw() {
+        let mid = part_msg_ids
+            .first()
+            .ok_or(SpotPublishError::Io("missing raw package message".into()))?;
+        let d = transport
+            .get_message_by_id(&account.session, &req.peer_id, *mid)?
+            .and_then(|m| m.document)
+            .ok_or(SpotPublishError::Io("missing uploaded archive".into()))?;
+        let b = transport.download_document_limited(
+            &account.session,
+            &req.peer_id,
+            &d.doc_id,
+            crate::spot::wire::MAX_ENCRYPTED_TOTAL_BYTES,
+        )?;
+        crate::spot::wire::extract_and_verify_raw_archive(
+            &b,
+            &receipt.doc_sha256,
+            &content_sha256,
+            &group,
+            &name,
+            &version,
+        )?;
+        receipt.doc_sha256.clone()
+    } else {
+        let (readback_pngs, _) = fetch_publication_parts(
+            account,
+            &initial_head.peer,
+            &req.repo_id,
+            &receipt.pub_id,
+            receipt.part_count,
+            &part_locators,
+            transport,
+        )?;
+        let rb_slices: Vec<&[u8]> = readback_pngs.iter().map(Vec::as_slice).collect();
+        let decoded_rb = decode_document_parts(
+            &rb_slices,
+            &key,
+            Some(&req.repo_id),
+            Some(&receipt.pub_id),
+            Some(SpotDocumentKind::Package),
+        )?;
+        decoded_rb.doc_sha256
+    };
     receipt.doc_sha256 = pkg_doc_sha.clone();
     save_publish_receipt(storage, &account.account_id, &receipt)?;
     completed_steps.push("verified_uploaded_parts".into());

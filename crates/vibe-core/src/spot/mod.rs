@@ -43,12 +43,25 @@ impl fmt::Debug for SpotEndpointDecl {
             .finish()
     }
 }
+/// The explicit bare-archive carrier. Legacy PNG repositories omit this field.
+/// ```
+/// use vibe_core::spot::SpotCarrier;
+/// let carrier: SpotCarrier = serde_json::from_str(r#""raw""#)?;
+/// assert_eq!(carrier, SpotCarrier::Raw);
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpotCarrier {
+    Raw,
+}
 /// Nested Spot configuration; absent depth and account remain absent on disk.
 #[specmark::spec(
     documents = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ENTRY"
 )]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpotRegistryConfig {
+    pub carrier: Option<SpotCarrier>,
     pub registry: SpotEndpointDecl,
     pub data: Option<SpotEndpointDecl>,
     pub depth: Option<u32>,
@@ -84,5 +97,25 @@ pub fn redact_spot_url(raw: &str) -> String {
         "[REDACTED]".into()
     } else {
         raw.into()
+    }
+}
+
+#[cfg(test)]
+mod raw_carrier_tests {
+    use crate::manifest::RegistrySection;
+    #[test]
+    fn spot_carrier_roundtrip_and_exclusion() {
+        let plain = "name='demo'\ntype='spot'\n[registry]\nurl='https://t.me/example'\n";
+        let r: RegistrySection = toml::from_str(plain).unwrap();
+        assert!(!toml::to_string(&r).unwrap().contains("carrier"));
+        let raw = plain.replace("[registry]", "carrier='raw'\n[registry]");
+        let r: RegistrySection = toml::from_str(&raw).unwrap();
+        assert!(toml::to_string(&r).unwrap().contains("carrier = \"raw\""));
+        assert!(
+            toml::from_str::<RegistrySection>(
+                &raw.replace("[registry]", "key_ref='key'\n[registry]")
+            )
+            .is_err()
+        );
     }
 }

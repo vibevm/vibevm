@@ -107,7 +107,9 @@ fn inventory(id: &str, root: &Path) -> String {
                         if !child.file_type().is_ok_and(|t| t.is_dir()) {
                             continue;
                         }
-                        let p = child.path().join(if r.key_ref.is_some() {
+                        let p = child.path().join(if r.carrier.is_some() {
+                            "raw-head.json"
+                        } else if r.key_ref.is_some() {
                             "head.json"
                         } else {
                             "plain-head.json"
@@ -160,6 +162,7 @@ mod tests {
         let r = vibe_core::manifest::RegistrySection::new_spot(
             "cache-demo",
             vibe_core::spot::SpotRegistryConfig {
+                carrier: None,
                 registry: vibe_core::spot::SpotEndpointDecl {
                     r#type: Some(vibe_core::spot::SpotTransportKind::Telegram),
                     url: Some("https://t.me/test".into()),

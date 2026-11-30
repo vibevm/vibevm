@@ -136,7 +136,7 @@ fn encode_parts_inner(
             u16::try_from(idx).map_err(|_| SpotWireError::LimitExceeded("part_index overflow"))?;
         let header = VbspHeader {
             version: super::VBSP_VERSION_1,
-            suite: key.suite(),
+            suite: key.suite()?,
             kind: options.kind,
             flags: 0,
             part_index,

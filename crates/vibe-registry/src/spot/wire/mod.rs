@@ -4,6 +4,10 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-FREEZE");
 
 mod archive;
+pub mod raw;
+pub use raw::{
+    decode_raw_meta, encode_raw_meta, extract_and_verify_raw_archive, pack_package_dir_zip,
+};
 mod cover;
 mod envelope;
 mod font;
@@ -49,12 +53,22 @@ pub struct SpotKey([u8; 32]);
 pub enum SpotProtection {
     Encrypted(SpotKey),
     Plain,
+    Raw,
 }
 impl SpotProtection {
-    pub(crate) fn suite(&self) -> u8 {
+    pub fn is_raw(&self) -> bool {
+        matches!(self, Self::Raw)
+    }
+    pub fn is_plain(&self) -> bool {
+        matches!(self, Self::Plain)
+    }
+    pub(crate) fn suite(&self) -> Result<u8, SpotWireError> {
         match self {
-            Self::Encrypted(_) => VBSP_SUITE_CHACHA20_POLY1305,
-            Self::Plain => VBSP_SUITE_PLAIN,
+            Self::Encrypted(_) => Ok(VBSP_SUITE_CHACHA20_POLY1305),
+            Self::Plain => Ok(VBSP_SUITE_PLAIN),
+            Self::Raw => Err(SpotWireError::InvalidEnvelope(
+                "raw carrier has no PNG suite",
+            )),
         }
     }
 }

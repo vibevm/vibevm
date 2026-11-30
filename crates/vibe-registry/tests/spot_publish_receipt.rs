@@ -271,6 +271,7 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
             package_dir: alpha_v1.path().to_path_buf(),
@@ -311,6 +312,7 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
             package_dir: alpha_v1.path().to_path_buf(),
@@ -333,6 +335,7 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
             package_dir: alpha_v1.path().to_path_buf(),
@@ -357,6 +360,7 @@ fn spot_publish_receipt() {
             mgr_a.layout(),
             &key,
             &PublishPackageRequest {
+                zip: false,
                 repo_id: repo_id.clone(),
                 peer_id: peer_id.clone(),
                 package_dir: alpha_v1_mutated.path().to_path_buf(),
@@ -382,6 +386,7 @@ fn spot_publish_receipt() {
         mgr_c.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
             package_dir: gamma_v1.path().to_path_buf(),
@@ -421,6 +426,7 @@ fn spot_publish_receipt() {
                 mgr_b.layout(),
                 &key,
                 &PublishPackageRequest {
+                    zip: false,
                     repo_id: repo_id.clone(),
                     peer_id: peer_id.clone(),
                     package_dir: beta_dir.path().to_path_buf(),
@@ -441,6 +447,7 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
             package_dir: delta_dir.path().to_path_buf(),
@@ -480,6 +487,7 @@ fn spot_publish_receipt() {
                 mgr_b.layout(),
                 &key,
                 &PublishPackageRequest {
+                    zip: false,
                     repo_id: repo_id.clone(),
                     peer_id: peer_id.clone(),
                     package_dir: clash_bob.path().to_path_buf(),
@@ -501,6 +509,7 @@ fn spot_publish_receipt() {
             mgr_a.layout(),
             &key,
             &PublishPackageRequest {
+                zip: false,
                 repo_id: repo_id.clone(),
                 peer_id: peer_id.clone(),
                 package_dir: clash_alice.path().to_path_buf(),

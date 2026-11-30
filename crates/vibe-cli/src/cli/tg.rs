@@ -112,7 +112,7 @@ pub enum TgSubcommand {
 
 #[derive(Debug, Args)]
 #[command(
-    after_help = "Examples:\n  vibe registry spot add demo https://t.me/example\n  vibe registry spot create demo --title Example\n  vibe registry spot init demo https://t.me/example\n  vibe registry spot import demo access.zip\n  vibe registry spot export-access demo access.zip --zip\n  vibe registry spot list\n  vibe registry spot set-depth demo 50\n  vibe registry spot pkg list demo"
+    after_help = "Examples:\n  vibe registry spot add demo https://t.me/example\n  vibe registry spot create demo --raw --title Example\n  vibe registry spot share ./package --post https://t.me/example\n  vibe registry spot init demo https://t.me/example\n  vibe registry spot import demo access.zip\n  vibe registry spot export-access demo access.zip --zip\n  vibe registry spot list\n  vibe registry spot set-depth demo 50\n  vibe registry spot pkg list demo"
 )]
 pub struct TgSpotArgs {
     #[command(subcommand)]
@@ -133,11 +133,33 @@ pub enum SpotPeerKindArg {
 
 #[derive(Debug, Subcommand)]
 pub enum TgSpotSubcommand {
+    /// Post a package archive without changing any repository index.
+    #[command(
+        after_help = "Examples:\n  vibe registry spot share ./package --post https://t.me/example --zip"
+    )]
+    Share {
+        package_dir: PathBuf,
+        #[arg(long)]
+        post: String,
+        #[arg(long)]
+        zip: bool,
+        #[arg(long, conflicts_with = "message_file")]
+        message: Option<String>,
+        #[arg(long)]
+        message_file: Option<PathBuf>,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Initialize a repository inside an existing chat, preserving its description.
     #[command(
         after_help = "Examples:\n  vibe registry spot init demo https://t.me/example --plain"
     )]
     Init {
+        /// Use bare archives and a readable JSON index; never encrypted.
+        #[arg(long,conflicts_with_all=["plain","export_access"])]
+        raw: bool,
         name: String,
         chat_link: String,
         #[arg(long)]
@@ -196,6 +218,9 @@ pub enum TgSpotSubcommand {
     /// Enroll a plain repository by its ordinary Telegram chat share link.
     #[command(after_help = "Examples:\n  vibe registry spot add demo https://t.me/example")]
     Add {
+        /// Use bare archives and a readable JSON index; never encrypted.
+        #[arg(long)]
+        raw: bool,
         name: String,
         chat_link: String,
         #[arg(long)]
@@ -208,6 +233,9 @@ pub enum TgSpotSubcommand {
         after_help = "Examples:\n  vibe registry spot create demo --title Example --export-access access.json\n  vibe registry spot create plain-demo --plain --handle my_public_repo --title Example"
     )]
     Create {
+        /// Use bare archives and a readable JSON index; never encrypted.
+        #[arg(long,conflicts_with_all=["plain","export_access"])]
+        raw: bool,
         /// Public Telegram channel handle (`t.me/<handle>`); implies `--kind public-channel`.
         #[arg(long, visible_alias = "username")]
         handle: Option<String>,
@@ -326,6 +354,9 @@ pub enum TgSpotPkgSubcommand {
     },
     /// Pack and publish a Vibe package directory into the Spot repository and advance META.
     Publish {
+        /// Publish a ZIP document (raw repositories only).
+        #[arg(long)]
+        zip: bool,
         /// Markdown caption (up to 1024 UTF-16 units including the package header).
         #[arg(long,conflicts_with_all=["message_file","description"])]
         message: Option<String>,

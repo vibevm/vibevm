@@ -165,6 +165,7 @@ fn spot_end_to_end() {
         mgr_author.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
             package_dir: pkg_v1.path().to_path_buf(),
@@ -189,6 +190,7 @@ fn spot_end_to_end() {
         mgr_author.layout(),
         &key,
         &PublishPackageRequest {
+            zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
             package_dir: pkg_v2.path().to_path_buf(),

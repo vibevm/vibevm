@@ -29,6 +29,9 @@ pub(super) fn run(
             )
         )
     })?;
+    if args.zip && spot.carrier.is_none() || spot.carrier.is_some() && args.cover.is_some() {
+        bail!("--zip requires raw archives; --cover requires PNG")
+    }
     let repo = spot
         .repo_id
         .as_deref()
@@ -94,6 +97,7 @@ pub(super) fn run(
         &c.storage,
         &c.key,
         &PublishPackageRequest {
+            zip: args.zip,
             repo_id: c.repo_id,
             peer_id: c.peer.id,
             package_dir: source.into(),

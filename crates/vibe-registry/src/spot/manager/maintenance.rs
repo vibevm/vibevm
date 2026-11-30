@@ -56,7 +56,25 @@ pub fn init_spot_in_existing_chat(
     consent: &mut dyn JoinConsentPrompt,
     t: &dyn TelegramTransport,
 ) -> Result<RegistrySection, SpotManagerError> {
-    if plain && export.is_some() {
+    init_spot_with_carrier(
+        m, a, path, alias, link, plain, false, export, account, consent, t,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub fn init_spot_with_carrier(
+    m: &AccountManager,
+    a: &PinnedAccount,
+    path: &Path,
+    alias: &str,
+    link: &str,
+    plain: bool,
+    raw: bool,
+    export: Option<&Path>,
+    account: Option<&str>,
+    consent: &mut dyn JoinConsentPrompt,
+    t: &dyn TelegramTransport,
+) -> Result<RegistrySection, SpotManagerError> {
+    if (plain || raw) && export.is_some() || plain && raw {
         return Err(refuse("plain repositories need no access file"));
     }
     if path.exists()
@@ -90,7 +108,7 @@ pub fn init_spot_in_existing_chat(
         ),
         _ => return Err(SpotPeerError::InvalidTelegramTarget.into()),
     };
-    let record = if plain {
+    let record = if plain || raw {
         if let Some(inv) = &invite {
             m.layout().store_plain_invite(alias, &repo, &inv.0)?;
         }
@@ -100,29 +118,40 @@ pub fn init_spot_in_existing_chat(
     };
     let key = match &record {
         Some(r) => SpotProtection::Encrypted(SpotKey::from_base64(&r.key_b64.0)?),
+        None if raw => SpotProtection::Raw,
         None => SpotProtection::Plain,
     };
     let publication = crate::spot::publish::random_id("genesis")?;
-    let (pngs, sha) = encode_document_parts(
-        &EncodeOptions {
-            repo_id: repo.clone(),
-            pub_id: publication.clone(),
-            kind: SpotDocumentKind::Meta,
-            max_chunk_plaintext: 1024 * 1024,
-            cover: CoverSpec::Meta,
-        },
-        &key,
-        &SpotMetaSnapshot::empty(&repo).to_json_bytes()?,
-    )?;
+    let (pngs, sha) = if raw {
+        let (b, h) = crate::spot::wire::encode_raw_meta(&SpotMetaSnapshot::empty(&repo))?;
+        (vec![b], h)
+    } else {
+        encode_document_parts(
+            &EncodeOptions {
+                repo_id: repo.clone(),
+                pub_id: publication.clone(),
+                kind: SpotDocumentKind::Meta,
+                max_chunk_plaintext: 1024 * 1024,
+                cover: CoverSpec::Meta,
+            },
+            &key,
+            &SpotMetaSnapshot::empty(&repo).to_json_bytes()?,
+        )?
+    };
+    let caption = crate::spot::wire::raw::meta_caption(&repo, &publication, 0);
     let mut first = None;
     for png in &pngs {
         let msg = t.send_document(
             &a.session,
             &peer.id,
-            "meta.png",
-            "image/png",
+            if raw {
+                crate::spot::wire::raw::META_NAME
+            } else {
+                "meta.png"
+            },
+            if raw { "application/json" } else { "image/png" },
             png,
-            "spot:meta",
+            if raw { &caption } else { "spot:meta" },
         )?;
         first.get_or_insert(msg.local_msg_id);
     }
@@ -145,6 +174,7 @@ pub fn init_spot_in_existing_chat(
     let entry = RegistrySection::new_spot(
         alias,
         SpotRegistryConfig {
+            carrier: raw.then_some(vibe_core::spot::SpotCarrier::Raw),
             registry: SpotEndpointDecl {
                 r#type: Some(SpotTransportKind::Telegram),
                 url: Some(endpoint),
@@ -273,6 +303,12 @@ pub fn recover_head_pointer(
         let next = page.messages.iter().map(|m| m.local_msg_id).min();
         for msg in page.messages {
             let Some(doc) = msg.document else { continue };
+            if c.key.is_raw()
+                && (doc.filename != crate::spot::wire::raw::META_NAME
+                    || doc.size_bytes > crate::spot::wire::raw::META_LIMIT)
+            {
+                continue;
+            }
             if doc.size_bytes > MAX_PART_PNG_BYTES {
                 continue;
             }
@@ -282,6 +318,37 @@ pub fn recover_head_pointer(
                 &doc.doc_id,
                 MAX_PART_PNG_BYTES,
             )?;
+            if c.key.is_raw() {
+                if doc.filename != crate::spot::wire::raw::META_NAME
+                    || doc.mime_type != "application/json"
+                {
+                    continue;
+                }
+                let Ok((snap, sha)) = crate::spot::wire::decode_raw_meta(&bytes, Some(&c.repo_id))
+                else {
+                    continue;
+                };
+                let Some((_, id)) = msg.text.rsplit_once(" pub=") else {
+                    continue;
+                };
+                if !crate::spot::wire::is_valid_id(id)
+                    || msg.text
+                        != crate::spot::wire::raw::meta_caption(&c.repo_id, id, snap.generation)
+                {
+                    continue;
+                }
+                if highest.is_none_or(|n| snap.generation > n) {
+                    best.clear();
+                    highest = Some(snap.generation)
+                }
+                if highest == Some(snap.generation) {
+                    best.insert(
+                        sha.clone(),
+                        SpotHeadPointer::for_peer(&c.peer, id, &sha, 1, Some(msg.local_msg_id)),
+                    );
+                }
+                continue;
+            }
             let Ok(info) = inspect_png_header(&bytes) else {
                 continue;
             };

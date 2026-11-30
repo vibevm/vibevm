@@ -62,17 +62,18 @@ pub fn create_spot_repo(
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<CreateRepoReport, SpotPublishError> {
-    create_with_mode(accounts, account, req, false, offline, transport)
+    create_with_mode(accounts, account, req, false, false, offline, transport)
 }
 impl CreateRepoRequest {
     pub(crate) fn create_plain(
         &self,
         accounts: &AccountManager,
         account: &PinnedAccount,
+        raw: bool,
         offline: bool,
         transport: &dyn TelegramTransport,
     ) -> Result<CreateRepoReport, SpotPublishError> {
-        create_with_mode(accounts, account, self, true, offline, transport)
+        create_with_mode(accounts, account, self, true, raw, offline, transport)
     }
 }
 fn create_with_mode(
@@ -80,6 +81,7 @@ fn create_with_mode(
     account: &PinnedAccount,
     req: &CreateRepoRequest,
     plain: bool,
+    raw: bool,
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<CreateRepoReport, SpotPublishError> {
@@ -104,13 +106,14 @@ fn create_with_mode(
     let resumed_existing_peer = existing.as_ref().is_some_and(|r| r.peer_id.is_some());
 
     let mut receipt = match existing {
-        Some(r) if r.plain != plain || r.alias != req.alias => {
+        Some(r) if r.raw != raw || r.plain != plain || r.alias != req.alias => {
             return Err(SpotPublishError::Io(
                 "create receipt does not match alias or protection".into(),
             ));
         }
         Some(r) => r,
         None => CreateRepoReceipt {
+            raw,
             plain,
             op_id: op_id.clone(),
             alias: req.alias.clone(),
@@ -161,7 +164,14 @@ fn create_with_mode(
         .map(|r| accounts.load_repo_key(r))
         .transpose()?;
     let (key, key_ref) = match (plain, record.as_ref()) {
-        (true, None) => (SpotProtection::Plain, String::new()),
+        (true, None) => (
+            if raw {
+                SpotProtection::Raw
+            } else {
+                SpotProtection::Plain
+            },
+            String::new(),
+        ),
         (false, Some(record)) => (
             SpotProtection::Encrypted(SpotKey::from_base64(&record.key_b64.0)?),
             record.key_ref.clone(),
@@ -204,29 +214,41 @@ fn create_with_mode(
         } else {
             let empty_snap = SpotMetaSnapshot::empty(&receipt.repo_id);
             let meta_bytes = empty_snap.to_json_bytes()?;
-            let (meta_pngs, doc_sha) = encode_document_parts(
-                &EncodeOptions {
-                    repo_id: receipt.repo_id.clone(),
-                    pub_id: meta_pub_id.clone(),
-                    kind: SpotDocumentKind::Meta,
-                    max_chunk_plaintext: 1024 * 1024,
-                    cover: CoverSpec::Meta,
-                },
-                &key,
-                &meta_bytes,
-            )?;
+            let (meta_pngs, doc_sha) = if raw {
+                let (b, h) = crate::spot::wire::encode_raw_meta(&empty_snap)?;
+                (vec![b], h)
+            } else {
+                encode_document_parts(
+                    &EncodeOptions {
+                        repo_id: receipt.repo_id.clone(),
+                        pub_id: meta_pub_id.clone(),
+                        kind: SpotDocumentKind::Meta,
+                        max_chunk_plaintext: 1024 * 1024,
+                        cover: CoverSpec::Meta,
+                    },
+                    &key,
+                    &meta_bytes,
+                )?
+            };
             receipt.initial_meta_doc_sha256 = Some(doc_sha.clone());
             save_create_receipt(accounts.layout(), &account.account_id, &receipt)?;
 
             let mut mids = Vec::with_capacity(meta_pngs.len());
             for (idx, png) in meta_pngs.iter().enumerate() {
+                let filename = if raw {
+                    crate::spot::wire::raw::META_NAME.into()
+                } else {
+                    format!("meta-init-{idx}.png")
+                };
+                let caption =
+                    crate::spot::wire::raw::meta_caption(&receipt.repo_id, &meta_pub_id, 0);
                 match transport.send_document(
                     &account.session,
                     &peer.id,
-                    &format!("meta-init-{idx}.png"),
-                    "image/png",
+                    &filename,
+                    if raw { "application/json" } else { "image/png" },
                     png,
-                    "spot:meta",
+                    if raw { &caption } else { "spot:meta" },
                 ) {
                     Ok(mref) => mids.push(mref.local_msg_id),
                     Err(TelegramError::TimeoutAfterWrite) => {
@@ -365,6 +387,7 @@ fn create_with_mode(
             RegistrySection::new_spot(
                 &req.alias,
                 vibe_core::spot::SpotRegistryConfig {
+                    carrier: raw.then_some(vibe_core::spot::SpotCarrier::Raw),
                     registry: SpotEndpointDecl {
                         r#type: Some(SpotTransportKind::Telegram),
                         url: Some(url),

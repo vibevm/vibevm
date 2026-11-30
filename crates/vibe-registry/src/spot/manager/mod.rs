@@ -9,7 +9,10 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-REP
 mod buffer;
 mod pkg_crud;
 mod plain;
-pub use plain::{add_plain_spot_repo_by_link, create_plain_spot_repo};
+pub use plain::{
+    add_plain_spot_repo_by_link, add_unencrypted_repo_by_link, create_plain_spot_repo,
+    create_unencrypted_spot_repo,
+};
 mod import;
 mod repo_ops;
 pub use import::{import_spot_repo, import_spot_repo_from_source};
