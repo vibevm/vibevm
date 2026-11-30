@@ -152,6 +152,7 @@ pub struct RegistryPackageSource {
     /// cannot bring back what the first solve declined
     /// (`PROP-077#NO-RECOMMENDS-FLAG`).
     recommends: bool,
+    refresh_plan: bool,
     continuation: Option<Box<Continuation>>,
 }
 
@@ -178,10 +179,15 @@ impl RegistryPackageSource {
             resolver,
             qualifier,
             recommends: true,
+            refresh_plan: false,
             continuation: None,
         }
     }
 
+    pub fn with_refresh_plan(mut self, refresh: bool) -> Self {
+        self.refresh_plan = refresh;
+        self
+    }
     /// `--no-recommends`: every solve of this source is the hard solve
     /// (`PROP-077#NO-RECOMMENDS-FLAG`).
     #[must_use]
@@ -198,6 +204,9 @@ impl RegistryPackageSource {
 }
 
 impl InstallSource for RegistryPackageSource {
+    fn refreshes_lock(&self) -> bool {
+        self.refresh_plan
+    }
     fn source_solve_limits(
         &self,
     ) -> Result<vibe_resolver::SourceSolveLimits, vibe_resolver::SolveError> {

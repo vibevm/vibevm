@@ -147,6 +147,10 @@ pub use visibility_projection::{
 /// }
 /// ```
 pub trait InstallSource {
+    /// True only when the caller explicitly requested fresh bytes at held versions.
+    fn refreshes_lock(&self) -> bool {
+        false
+    }
     /// Whether this exact request replays held source authority. Default sources
     /// retain their existing incremental preparation path.
     fn replays_locked_source(&self, _pkgref: &PackageRef) -> bool {

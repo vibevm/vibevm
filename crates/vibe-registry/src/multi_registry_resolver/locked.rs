@@ -20,6 +20,7 @@ pub struct LockedSelection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LockedRevision {
     Replay,
+    Refresh,
     Update,
 }
 
@@ -339,7 +340,11 @@ impl MultiRegistryResolver {
             row: row.clone(),
             revision: LockedRevision::Replay,
         };
-        if self.updates_locked(&format!("{}/{}", row.group, row.name)) {
+        if self.updates_locked(&format!("{}/{}", row.group, row.name))
+            && !self
+                .locked_refresh_keys
+                .contains(&format!("{}/{}", row.group, row.name))
+        {
             explicit::refuse_message_update(row)?;
             let (version, directory) = if crate::spot::is_spot_locator(row.source_url.as_str()) {
                 (
@@ -387,6 +392,20 @@ impl MultiRegistryResolver {
                     selection.row.source_ref = Some(format!("v{}", selection.row.version));
                 }
             }
+        }
+        if self
+            .locked_refresh_keys
+            .contains(&format!("{}/{}", row.group, row.name))
+            || (self.refresh_store
+                && self.updates_locked(&format!("{}/{}", row.group, row.name))
+                && selection.revision == LockedRevision::Replay)
+        {
+            // A named branch/tag remains the held source; refresh observes its current
+            // commit. A commit-only source retains its immutable object identity.
+            if selection.row.source_ref.is_some() {
+                selection.row.resolved_commit = None;
+            }
+            selection.revision = LockedRevision::Refresh;
         }
         if !version_matches(&pkg.version, &selection.row.version) {
             return Err(refusal("request is incompatible with the held version"));
@@ -437,43 +456,6 @@ impl MultiRegistryResolver {
             redirect_target_token_env: None,
         })
     }
-    pub(super) fn locked_versions(
-        &self,
-        row: &LockedPackage,
-    ) -> Result<Vec<semver::Version>, RegistryError> {
-        if !self.updates_locked(&format!("{}/{}", row.group, row.name)) {
-            return Ok(vec![row.version.clone()]);
-        }
-        explicit::refuse_message_update(row)?;
-        if crate::spot::is_spot_locator(row.source_url.as_str()) {
-            return self.held_spot(row)?.versions(&row.group, row.name.as_str());
-        }
-        if let Some(directory) = self.locked_directory(row)? {
-            if let Some(registry) = self.locked_directory_registry(row, &directory)? {
-                return registry.list_versions(&row.group, row.name.as_str());
-            }
-            let manifest = Manifest::read(directory.join(Manifest::FILENAME))?;
-            return Ok(vec![manifest.require_package()?.version.clone()]);
-        }
-        if Self::updates_explicit_ref(row) {
-            return Ok(vec![self.held_ref_version(row)?]);
-        }
-        if let Some(repository) = monorepo::monorepo_repository(row) {
-            return self.monorepo_versions(row, repository);
-        }
-        if row.source_kind != Some(SourceKind::Registry) {
-            return Err(refusal(
-                "legacy source family is ambiguous for version update; replay remains supported",
-            ));
-        }
-        let selection = LockedSelection {
-            original: Arc::new(row.clone()),
-            row: row.clone(),
-            revision: LockedRevision::Replay,
-        };
-        self.locked_registry(&selection)?
-            .list_versions(&row.group, row.name.as_str())
-    }
     #[specmark::spec(
         implements = "spec://org.vibevm.core/vibevm/common/PROP-073#LOCKED-SOURCE-LAW"
     )]
@@ -494,10 +476,12 @@ impl MultiRegistryResolver {
         }
         explicit::refuse_message_update(&selection.row)?;
         if crate::spot::is_spot_locator(selection.row.source_url.as_str()) {
-            let mut cached = self.held_spot(&selection.row)?.fetch(
+            let mut cached = self.held_spot(&selection.row)?.fetch_with_refresh(
                 &resolution.resolved,
                 store_root,
                 selection.expected(),
+                selection.revision == LockedRevision::Refresh
+                    || (self.refresh_store && selection.revision == LockedRevision::Update),
             )?;
             selection.verify(&cached.content_hash, None)?;
             selection.apply_evidence(&mut cached);
@@ -509,7 +493,13 @@ impl MultiRegistryResolver {
             let hash = compute_content_hash(&directory)?;
             selection.verify(&hash, None)?;
             let registry = LocalRegistry::new(&directory)?;
-            let mut cached = registry.fetch(&resolved, store_root)?;
+            let mut cached = if selection.revision == LockedRevision::Refresh
+                || (self.refresh_store && selection.revision == LockedRevision::Update)
+            {
+                self.fetch_local_refresh(&registry, &resolved, store_root)?
+            } else {
+                registry.fetch(&resolved, store_root)?
+            };
             selection.verify(&cached.content_hash, None)?;
             selection.apply_evidence(&mut cached);
             return Ok(crate::PackageAcquisition::Cached(Box::new(cached)));
@@ -525,6 +515,12 @@ impl MultiRegistryResolver {
             ));
         }
         let registry = self.locked_registry(selection)?;
+        if (selection.revision == LockedRevision::Refresh
+            || (self.refresh_store && selection.revision == LockedRevision::Update))
+            && !selection.row.materialization.is_in_place()
+        {
+            return self.refresh_locked_git(registry, resolution, selection, store_root, slot);
+        }
         let result = registry.fetch_locked_selection(
             &resolution.resolved,
             store_root,
@@ -589,3 +585,7 @@ mod reference;
 mod continuation_tests;
 
 mod continuation;
+
+mod versions;
+
+mod refresh_git;

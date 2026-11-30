@@ -4,7 +4,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-073#LOCKED-SOURCE");
 use super::*;
 impl MultiRegistryResolver {
-    pub(super) fn locked_directory(
+    pub(in crate::multi_registry_resolver) fn locked_directory(
         &self,
         row: &LockedPackage,
     ) -> Result<Option<PathBuf>, RegistryError> {

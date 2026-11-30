@@ -76,7 +76,11 @@ impl InstallArgs {
                 root_offline || self.offline,
                 user_config.net.offline,
             ),
-            slot_integrity: user_config.install.slot_integrity,
+            slot_integrity: if self.refresh {
+                vibe_core::user_config::SlotIntegrity::Verify
+            } else {
+                user_config.install.slot_integrity
+            },
             spec_format_default: user_config.install.spec_format,
             no_recommends: root_no_recommends,
         }
@@ -390,7 +394,7 @@ pub struct InstallArgs {
     #[arg(long)]
     pub force: bool,
 
-    /// Re-fetch a changed same-version global application from its current source and reinstall it.
+    /// Re-fetch changed same-version content from its locked source and reinstall it.
     #[arg(long)]
     pub refresh: bool,
 
@@ -481,7 +485,7 @@ pub struct UpdateArgs {
     #[arg(long)]
     pub force: bool,
 
-    /// Re-fetch a changed same-version global application from its current source and reinstall it.
+    /// Re-fetch changed same-version content from its locked source and reinstall it.
     #[arg(long)]
     pub refresh: bool,
 

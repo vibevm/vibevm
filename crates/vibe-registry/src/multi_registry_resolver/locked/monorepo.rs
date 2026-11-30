@@ -144,7 +144,13 @@ impl MultiRegistryResolver {
         }
         let mut resolved = resolution.resolved.clone();
         resolved.source_dir = directory;
-        let mut cached = checkout.local().fetch(&resolved, store_root)?;
+        let mut cached = if selection.revision == LockedRevision::Refresh
+            || (self.refresh_store && selection.revision == LockedRevision::Update)
+        {
+            self.fetch_local_refresh(checkout.local(), &resolved, store_root)?
+        } else {
+            checkout.local().fetch(&resolved, store_root)?
+        };
         cached.acquisition = Some(vibe_wire::generated::shared::SourceAcquisition::GitRepository);
         cached.resolved_commit = commit.clone();
         // The clone path is an implementation detail; the evidence names

@@ -147,6 +147,7 @@ fn run(
     let install_observer =
         install::CliInstallObserver::new(ctx, None).with_progress(ctx.progress());
     let sources = install::CliPackageSourceFactory {
+        install_context: Some(ctx),
         update_locked: true,
         reselect_sources: args.reselect_source,
         args: &install_args,

@@ -54,6 +54,29 @@ impl InstallResolver {
         self.map_held(|held| held.with_locked_updates_for(keys.iter().cloned()))
     }
 
+    /// Refresh held coordinates without changing their versions or sources.
+    pub fn with_refresh_locked_for(self, keys: &std::collections::BTreeSet<String>) -> Self {
+        self.map_held(|held| held.with_refresh_locked_for(keys))
+    }
+    /// Allow explicit refresh to replace stale machine-store entries.
+    pub fn with_refresh_store(self, refresh: bool) -> Self {
+        self.map_held(|held| held.with_refresh_store(refresh))
+    }
+    /// Inspect held metadata without fetching a package archive.
+    pub fn inspect_locked_drift(
+        &self,
+        row: &vibe_core::manifest::LockedPackage,
+    ) -> Result<Option<String>, vibe_registry::RegistryError> {
+        match self {
+            Self::Multi(held, _) | Self::LockedLocal { held, .. } => held.inspect_locked_drift(row),
+            Self::Embedded {
+                declared: Some(held),
+                ..
+            } => held.inspect_locked_drift(row),
+            _ => Ok(None),
+        }
+    }
+
     /// Choose the named held coordinates' sources again through the current
     /// registry configuration (`vibe update --reselect-source`).
     /// ```

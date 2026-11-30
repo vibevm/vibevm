@@ -421,6 +421,7 @@ fn execute_after_open(
         }
     );
     let sources = super::CliPackageSourceFactory {
+        install_context: (!update_locked).then_some(ctx),
         update_locked,
         reselect_sources: false,
         args: &args,

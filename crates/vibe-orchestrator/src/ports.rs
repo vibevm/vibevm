@@ -441,6 +441,10 @@ impl AfterDurableWorld for NoAfterDurableWorld {
 /// fn takes(_: &dyn PackageSourceFactory) {}
 /// ```
 pub trait PackageSourceFactory: Send + Sync {
+    /// A surface may inspect an otherwise fresh lock, or explicitly require a live plan.
+    fn replan_fresh(&self, _input: PackageSourceBuild<'_>) -> bool {
+        false
+    }
     /// Build the source for one run.
     fn build(&self, input: PackageSourceBuild<'_>) -> Result<Box<dyn PackageSource>>;
 }

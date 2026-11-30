@@ -38,6 +38,9 @@ impl<S: InstallSource + ?Sized> PlanningSource<'_, S> {
     }
 }
 impl<S: InstallSource + ?Sized> InstallSource for PlanningSource<'_, S> {
+    fn refreshes_lock(&self) -> bool {
+        self.source.refreshes_lock()
+    }
     fn source_solve_limits(&self) -> Result<vibe_resolver::SourceSolveLimits, SolveError> {
         self.source.source_solve_limits()
     }

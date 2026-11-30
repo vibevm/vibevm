@@ -102,6 +102,7 @@ impl PackageQualifier for CliQualifier {
 /// one consumer, and it is this factory.
 pub(crate) struct CliPackageSourceFactory<'a> {
     pub(crate) args: &'a InstallArgs,
+    pub(crate) install_context: Option<&'a crate::output::Context>,
     pub(crate) update_locked: bool,
     /// `vibe update --all --reselect-source`: every held coordinate chooses its
     /// source again from the current registry configuration.
@@ -172,8 +173,31 @@ impl CliPackageSourceFactory<'_> {
             &held,
         ));
         let resolver = if self.update_locked {
-            resolver.with_locked_updates()
+            match self
+                .install_context
+                .filter(|_| !self.reselect_sources && !input.offline)
+            {
+                Some(ctx) => crate::commands::install::refresh::whole(
+                    ctx,
+                    self.args,
+                    input.manifest,
+                    &held,
+                    resolver,
+                )?,
+                None => resolver.with_locked_updates(),
+            }
         } else {
+            let resolver = if let Some(ctx) = self.install_context {
+                crate::commands::install::refresh::configure(
+                    ctx,
+                    self.args,
+                    &held,
+                    resolver,
+                    input.offline,
+                )
+            } else {
+                resolver
+            };
             let moved = explicit_version_moves(self.args, &held);
             if moved.is_empty() {
                 resolver
@@ -191,7 +215,8 @@ impl CliPackageSourceFactory<'_> {
         } else {
             resolver
         };
-        let source = RegistryPackageSource::new(resolver, Box::new(CliQualifier));
+        let source = RegistryPackageSource::new(resolver, Box::new(CliQualifier))
+            .with_refresh_plan(self.args.refresh && !input.offline);
         Ok(if input.recommends {
             source
         } else {
@@ -200,6 +225,17 @@ impl CliPackageSourceFactory<'_> {
     }
 }
 impl PackageSourceFactory for CliPackageSourceFactory<'_> {
+    fn replan_fresh(&self, input: PackageSourceBuild<'_>) -> bool {
+        if input.offline || self.install_context.is_none() || input.locked.is_empty() {
+            return false;
+        }
+        if self.args.refresh {
+            return true;
+        }
+        // Observe drift only; an otherwise satisfied project never needs a live source.
+        let _ = self.build_source(input);
+        false
+    }
     fn build(
         &self,
         input: PackageSourceBuild<'_>,

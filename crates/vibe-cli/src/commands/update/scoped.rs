@@ -33,6 +33,7 @@ mod guarded_leaf;
 mod measured;
 mod noop;
 mod prune;
+mod refresh;
 mod roots;
 mod stage;
 #[cfg(test)]
@@ -251,36 +252,18 @@ fn run(
     let record_capture =
         vibe_install::ProjectRecordPublication::capture_before(&workspace.root, &old_lock)?;
 
-    let resolver = crate::commands::install::build_install_resolver_deferred(
+    let (held, resolver) = refresh::sources(
+        &args,
         &install_args,
         &manifest,
         embedded_root.as_deref(),
         &project_root,
-        offline,
-        &lockfile.packages,
-    )?
-    .with_locked_checkouts(vibe_install::locked_checkout_paths(
         &workspace.root,
-        &lockfile.packages,
-    ))
-    .with_locked_updates();
-    let resolver = if args.reselect_source || args.sources_only {
-        // `--all` chooses again for every locked coordinate, the closure
-        // included — "every package in the lockfile".
-        let keys: Vec<String> = if every {
-            lockfile
-                .packages
-                .iter()
-                .map(|row| format!("{}/{}", row.group, row.name))
-                .collect()
-        } else {
-            roots.iter().map(PackageRef::qualified_name).collect()
-        };
-        resolver.with_reselected_sources(&keys)
-    } else {
-        resolver
-    };
-
+        offline,
+        &lockfile,
+        &roots,
+        every,
+    )?;
     let resolver = vibe_install::PlanningSource {
         source: &resolver,
         configuration: original_inputs.clone().map(|inputs| {
@@ -363,7 +346,15 @@ fn run(
             fetching.set_progress((index + 1) as u64, Some(graph_len as u64), "packages");
             continue;
         }
-        let cached = match resolver.resolve_and_fetch(&pkgref, &store_root, None) {
+        let cached = match refresh::fetch(
+            ctx,
+            &held,
+            &resolver,
+            &pkgref,
+            &node.version.to_string(),
+            &store_root,
+            &lockfile,
+        ) {
             Ok(cached) => cached,
             Err(error) => {
                 package.fail("package fetch failed");
@@ -435,7 +426,7 @@ fn run(
     // A no-op `--all` stops here, before the confirmation and before region 2:
     // no slot or lock byte would move, so only boot is regenerated (change-only)
     // and the report is `unchanged`.
-    if every
+    if (every || refresh::warned(&held))
         && let Some(draft) = noop::unchanged_draft(
             ctx,
             &noop::NoopProbe {

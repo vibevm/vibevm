@@ -187,7 +187,10 @@ pub(super) fn prepare_metadata_plan<S: InstallSource + ?Sized>(
         // lockfile-respecting: a fresh lock is honoured verbatim, with no
         // version drift inside a constraint. An explicit
         // `vibe install <pkgref>` always runs the full pipeline.
-        if request.roots.is_empty() && matches!(purpose, PlanningPurpose::Apply) {
+        if request.roots.is_empty()
+            && !source.refreshes_lock()
+            && matches!(purpose, PlanningPurpose::Apply)
+        {
             match freshness_prepared(
                 project_root,
                 manifest,

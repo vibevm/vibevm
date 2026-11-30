@@ -130,6 +130,7 @@ pub fn run(
     let confirm_gate =
         super::install::CliConfirmGate::new(&child, install_args.assume_yes, &failed_root);
     let sources = CliPackageSourceFactory {
+        install_context: None,
         update_locked: false,
         reselect_sources: false,
         args: &install_args,
@@ -381,6 +382,7 @@ fn execute(
     let confirm_gate =
         super::install::CliConfirmGate::new(&child, install_args.assume_yes, &failed_root);
     let sources = CliPackageSourceFactory {
+        install_context: None,
         update_locked: false,
         reselect_sources: false,
         args: &install_args,

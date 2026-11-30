@@ -343,22 +343,23 @@ fn execute_owned(
             spec_format,
         )?
         .is_fresh();
-    let (plan, resolver) = if source_free_fresh {
+    let source_input = || PackageSourceBuild {
+        progress: &progress,
+        manifest: &manifest,
+        embedded_root: environment.embedded_root.as_deref(),
+        project_root: &project_root,
+        workspace_root: &workspace.root,
+        global: &environment.global,
+        offline,
+        recommends: !no_recommends,
+        locked: &lockfile_snapshot.packages,
+    };
+    let (plan, resolver) = if source_free_fresh && !sources.replan_fresh(source_input()) {
         (Plan::Fresh, None)
     } else {
         // The source is built from the ONE environment snapshot, and only here: a
         // chain that never reaches this point never pays for the composition.
-        let resolver = sources.build(PackageSourceBuild {
-            progress: &progress,
-            manifest: &manifest,
-            embedded_root: environment.embedded_root.as_deref(),
-            project_root: &project_root,
-            workspace_root: &workspace.root,
-            global: &environment.global,
-            offline,
-            recommends: !no_recommends,
-            locked: &lockfile_snapshot.packages,
-        })?;
+        let resolver = sources.build(source_input())?;
 
         // Parse the CLI pkgrefs and qualify short names at the input
         // boundary (PROP-008 §2.6) — manifests only ever store the

@@ -64,6 +64,7 @@ mod direct;
 mod dispatch;
 mod retained;
 pub use direct::DirectSourceLease;
+mod drift;
 mod home_refresh;
 mod locked;
 mod offline;
@@ -159,17 +160,15 @@ pub struct MultiRegistryResolver {
     /// wire value would be an owner act). Toggled by
     /// [`MultiRegistryResolver::with_locked_packages`].
     locked: HashMap<String, vibe_core::manifest::LockedPackage>,
+    locked_refresh_keys: std::collections::BTreeSet<String>,
     locked_updates: bool,
-    /// Held coordinates an explicit install request moves to a new version at
-    /// their locked source (`vibe install <pkg>@<req>`), never reselected.
+    /// Held coordinates explicitly moved to a new version at their source.
     locked_update_keys: std::collections::HashSet<String>,
     project_overrides: HashMap<String, OverrideSection>,
     locked_checkouts: HashMap<String, PathBuf>,
-    /// `vibe reinstall --force`: held replay acquires from the locked source
-    /// instead of reusing a verified store entry.
+    /// Forced replay acquires from its held source, not the store.
     forced_refetch: bool,
-    /// Held coordinates whose locked directory is a mutable in-workspace
-    /// working tree: refreshed from that directory, never from the store.
+    /// Mutable held working trees are refreshed from their directories.
     mutable_locked: std::collections::HashSet<String>,
     /// Invocation-owned observation tree. Default is inert; construction
     /// roots opt in with [`Self::with_progress`].
@@ -215,6 +214,7 @@ impl MultiRegistryResolver {
             store_root: None,
             candidate_owner: Arc::new(()),
             locked: HashMap::new(),
+            locked_refresh_keys: Default::default(),
             locked_updates: false,
             locked_update_keys: Default::default(),
             project_overrides: HashMap::new(),

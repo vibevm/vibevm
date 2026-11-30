@@ -114,6 +114,83 @@ fn cli_spot_project_install_offline_and_forgotten_update() {
             .flatten()
             .any(|entry| entry.path().ends_with("vibevm/vibespecs/common/HELLO.xml"))
     );
+    let old_lock = fs::read(project.path().join("vibe.lock")).unwrap();
+    let held_row = || {
+        vibe_core::manifest::Lockfile::read(project.path().join("vibe.lock"))
+            .unwrap()
+            .packages
+            .remove(0)
+    };
+    let old = held_row();
+    let slot = walkdir::WalkDir::new(project.path().join("vibevm/vibedeps"))
+        .into_iter()
+        .flatten()
+        .find(|e| e.path().ends_with("vibevm/vibespecs/common/HELLO.xml"))
+        .unwrap()
+        .into_path();
+    ok(
+        author.path(),
+        &[
+            "registry", "spot", "pkg", "remove", "demo", "org.demo", "demo", "1.0.0",
+        ],
+        "",
+    );
+    let manifest = package.join("vibe.toml");
+    fs::write(
+        &manifest,
+        fs::read_to_string(&manifest)
+            .unwrap()
+            .replace("1.0.1", "1.0.0"),
+    )
+    .unwrap();
+    fs::write(
+        package.join("vibevm/vibespecs/common/HELLO.xml"),
+        "<spec>replacement</spec>\n",
+    )
+    .unwrap();
+    let published = ok(
+        author.path(),
+        &[
+            "registry",
+            "spot",
+            "pkg",
+            "publish",
+            "demo",
+            package.to_str().unwrap(),
+            "--json",
+        ],
+        "",
+    );
+    let new_hash = serde_json::from_str::<serde_json::Value>(&published).unwrap()["content_sha256"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for args in [vec!["install"], vec!["update", "org.demo/demo"]] {
+        let note = ok(reader.path(), &args, "");
+        assert!(
+            note.contains(&old.content_hash.as_str()[..19])
+                && note.contains(&new_hash[..12])
+                && note.contains("--refresh"),
+            "{note}"
+        );
+        assert_eq!(
+            fs::read(project.path().join("vibe.lock")).unwrap(),
+            old_lock
+        );
+        assert!(fs::read_to_string(&slot).unwrap().contains("Hello"));
+    }
+    ok(
+        reader.path(),
+        &["install", "org.demo/demo", "--refresh", "--assume-yes"],
+        "",
+    );
+    assert_eq!(
+        held_row().content_hash.as_str(),
+        format!("sha256:{new_hash}")
+    );
+    assert_eq!(held_row().source_url, old.source_url);
+    assert!(fs::read_to_string(&slot).unwrap().contains("replacement"));
+    assert!(!ok(reader.path(), &["install"], "").contains("--refresh"));
     // Install an app from the same Spot repo, with a harmless fixture shell installer.
     let app_root = scratch.path().join("app-root");
     fs::create_dir(&app_root).unwrap();
@@ -185,7 +262,7 @@ force_uninstall='true'
     );
     fs::write(
         package.join("vibevm/vibespecs/common/HELLO.xml"),
-        "<spec>replacement</spec>\n",
+        "<spec>app replacement</spec>\n",
     )
     .unwrap();
     ok(

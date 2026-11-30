@@ -171,6 +171,7 @@ impl MultiRegistryResolver {
             && selection.source_row().version == row.version;
         Ok(selection.original_row() == row
             && (self.updates_locked(&key)
+                || self.locked_refresh_keys.contains(&key)
                 || mutable_refresh
                 || selection.replayed_row() == Some(row)))
     }
