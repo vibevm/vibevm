@@ -77,7 +77,10 @@ fn messages(f: &Fixture) -> Vec<serde_json::Value> {
 fn captions_and_progress_survive_cli_publication() {
     let f = Fixture::new();
     f.ok(&["tg", "login", "--no-keyring"], "+501\n111\n");
-    f.ok(&["tg", "spot", "create", "demo", "--title", "Demo"], "");
+    f.ok(
+        &["tg", "spot", "create", "demo", "--title", "Release Library"],
+        "",
+    );
     f.mock
         .with_state(|s| {
             s.seed_peer(
@@ -164,7 +167,37 @@ fn captions_and_progress_survive_cli_publication() {
         ],
         "",
     );
+    let summary = String::from_utf8(normal.stdout).unwrap();
+    assert!(
+        summary
+            .lines()
+            .any(|l| l.contains("Repository") && l.contains("demo")),
+        "{summary}"
+    );
+    assert!(
+        summary
+            .lines()
+            .any(|l| l.contains("Channel") && l.contains("Release Library")),
+        "{summary}"
+    );
     let normal = String::from_utf8(normal.stderr).unwrap();
+    assert!(
+        normal.contains("Telegram channel for \"demo\": Release Library"),
+        "{normal}"
+    );
+    assert!(
+        normal.contains("Reading repository index for \"demo\" · Release Library"),
+        "{normal}"
+    );
+    assert!(
+        normal
+            .lines()
+            .any(|l| l.contains("Uploading package") && l.contains("to \"Release Library")),
+        "{normal}"
+    );
+    for text in [&summary, &normal] {
+        assert!(!text.contains("t.me/+") && !text.contains("joinchat/"));
+    }
     assert!(normal.contains("demo"), "{normal}");
     assert!(
         normal.contains("Packing package org.demo/fixture@1.0.0"),

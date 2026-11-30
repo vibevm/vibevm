@@ -291,16 +291,11 @@ impl Shared {
                             .values()
                             .chain(cache.usernames.values())
                             .find(|entry| &entry.peer_id == p)
-                            .map(|entry| {
-                                let title = label(&entry.title, 96);
-                                let username = entry.username.as_deref().filter(|u| {
-                                    !u.is_empty()
-                                        && u.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                                });
-                                match username {
-                                    Some(u) => label(&format!("{title} (@{u})"), 96),
-                                    None => title,
-                                }
+                            .and_then(|entry| {
+                                crate::spot::progress::peer_display_name(
+                                    &entry.title,
+                                    entry.username.as_deref(),
+                                )
                             })
                     })
             })

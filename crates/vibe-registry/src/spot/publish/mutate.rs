@@ -97,7 +97,7 @@ pub fn publish_with_repo_label(
     entities: Option<&[crate::spot::markdown::TelegramEntity]>,
     offline: bool,
     transport: &dyn TelegramTransport,
-    alias: Option<&str>,
+    target: Option<&progress::RepoContext>,
 ) -> Result<PublishOutcome, SpotPublishError> {
     let key = key.into();
     let filename = req
@@ -144,8 +144,8 @@ pub fn publish_with_repo_label(
     completed_steps.push("packed_and_verified_archive".into());
 
     // Step 1: Read current verified head to check idempotency / coordinate conflict.
-    if let Some(alias) = alias {
-        progress::emit(Phase::ReadIndex(progress::safe_label(alias)));
+    if let Some(t) = target {
+        t.read_index();
     }
     let initial_head = resolve_head(
         account,
@@ -302,6 +302,7 @@ pub fn publish_with_repo_label(
             };
             progress::emit(Phase::UploadPackage {
                 filename: progress::safe_basename(name_on_post.as_ref()),
+                chat: target.and_then(|t| t.chat.clone()),
                 part: idx as u64 + 1,
                 total: pngs.len() as u64,
             });

@@ -26,7 +26,10 @@ pub(super) fn run_pkg_cmd(
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
             let head = client.resolve_head(None).ok();
             if !offline {
-                progress::emit(Phase::ScanHistory(progress::safe_label(&reg.name)));
+                progress::emit(Phase::ScanHistory {
+                    repo: progress::safe_label(&reg.name),
+                    chat: client.chat_label(),
+                });
             }
             let window = scan_history_window(
                 &client.account,
@@ -106,7 +109,7 @@ pub(super) fn run_pkg_cmd(
                 note.as_ref().map(|n| n.entities.as_slice()),
                 offline,
                 transport.as_ref(),
-                Some(&reg.name),
+                Some(&client.repo_context()),
             )?;
             if ctx.is_json() {
                 ctx.emit_json(&serde_json::json!({
@@ -121,26 +124,26 @@ pub(super) fn run_pkg_cmd(
                 }))?;
                 return Ok(());
             }
-            ui::done(
-                ctx,
-                tr("Package published", "Пакет опубликован"),
-                &[
-                    (
-                        "META",
-                        crate::commands::tg_ui::meta_status(
-                            outcome.meta_generation,
-                            outcome.meta_reused,
-                        ),
+            let mut fields = vec![
+                (
+                    "META",
+                    crate::commands::tg_ui::meta_status(
+                        outcome.meta_generation,
+                        outcome.meta_reused,
                     ),
-                    (tr("Repository", "Репозиторий"), repo.clone()),
-                    (
-                        tr("Package", "Пакет"),
-                        format!("{}/{}@{}", outcome.group, outcome.name, outcome.version),
-                    ),
-                    (tr("Parts", "Части"), outcome.part_msg_ids.len().to_string()),
-                    ("SHA-256", outcome.content_sha256),
-                ],
-            );
+                ),
+                (tr("Repository", "Репозиторий"), repo.clone()),
+                (
+                    tr("Package", "Пакет"),
+                    format!("{}/{}@{}", outcome.group, outcome.name, outcome.version),
+                ),
+                (tr("Parts", "Части"), outcome.part_msg_ids.len().to_string()),
+                ("SHA-256", outcome.content_sha256),
+            ];
+            if let Some(chat) = client.chat_label() {
+                fields.insert(2, (tr("Channel", "Канал"), chat));
+            }
+            ui::done(ctx, tr("Package published", "Пакет опубликован"), &fields);
             Ok(())
         }
         TgSpotPkgSubcommand::Remove {

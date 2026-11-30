@@ -132,6 +132,16 @@ impl JoinConsentPrompt for NonInteractiveConsent {
 }
 
 impl SpotCatalogClient {
+    pub fn chat_label(&self) -> Option<String> {
+        progress::peer_display_name(&self.peer.title, self.peer.username.as_deref())
+    }
+    pub fn repo_context(&self) -> progress::RepoContext {
+        progress::RepoContext::new(
+            &self.registry_name,
+            &self.peer.title,
+            self.peer.username.as_deref(),
+        )
+    }
     /// Open a Spot catalog client from a declared `[[registry]]` entry + local settings dir.
     ///
     /// Resolves the 2x2 endpoint matrix BEFORE any login/network call, loads the local
@@ -279,6 +289,12 @@ impl SpotCatalogClient {
             }
         };
 
+        if let Some(chat) = progress::peer_display_name(&peer.title, peer.username.as_deref()) {
+            progress::emit(Phase::ConnectedChat {
+                repo: Some(progress::safe_label(&reg.name)),
+                chat,
+            });
+        }
         Ok(Self {
             registry_name: reg.name.clone(),
             source_locator,
@@ -299,7 +315,7 @@ impl SpotCatalogClient {
         known_min_generation: Option<u64>,
     ) -> Result<VerifiedHead, SpotCatalogError> {
         if !self.offline {
-            progress::emit(Phase::ReadIndex(progress::safe_label(&self.registry_name)));
+            self.repo_context().read_index();
         }
         let head = resolve_head(
             &self.account,

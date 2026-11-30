@@ -162,13 +162,23 @@ pub(super) fn run(
                     },
                     t.as_ref(),
                 )?;
+                let chat = progress::peer_display_name(&p.title, p.username.as_deref());
+                if let Some(ref c) = chat {
+                    progress::emit(Phase::ConnectedChat {
+                        repo: None,
+                        chat: c.clone(),
+                    });
+                }
                 let bytes = access_bytes(&access, &name, zip)?;
                 let filename = if zip {
                     "spot-access.zip"
                 } else {
                     "spot-access.json"
                 };
-                progress::emit(Phase::PostAccess(filename.into()));
+                progress::emit(Phase::PostAccess {
+                    filename: filename.into(),
+                    chat,
+                });
                 let msg = t.send_document_formatted(
                     &a.session,
                     &p.id,

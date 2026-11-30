@@ -25,6 +25,20 @@ pub(crate) fn policy(a: &TgArgs) -> CommandPolicy {
         CommandPolicy::FastMetadata
     }
 }
+fn with_chat(mut text: String, chat: Option<String>) -> String {
+    if let Some(chat) = chat {
+        text.push_str(" · ");
+        text.push_str(&chat);
+    }
+    text
+}
+fn destination(l: UiLang, chat: Option<String>) -> String {
+    match (l, chat) {
+        (_, None) => "Telegram".into(),
+        (UiLang::En, Some(c)) => format!("\"{c}\""),
+        (UiLang::Ru, Some(c)) => format!("«{c}»"),
+    }
+}
 fn label(l: UiLang, p: Phase) -> String {
     match p {
         Phase::Daemon => l
@@ -37,10 +51,19 @@ fn label(l: UiLang, p: Phase) -> String {
             UiLang::En => format!("Opening repository \"{repo}\""),
             UiLang::Ru => format!("Открытие репозитория «{repo}»"),
         },
-        Phase::ReadIndex(repo) => match l {
-            UiLang::En => format!("Reading repository index for \"{repo}\""),
-            UiLang::Ru => format!("Чтение индекса репозитория «{repo}»"),
+        Phase::ConnectedChat { repo, chat } => match (l, repo) {
+            (UiLang::En, Some(r)) => format!("Telegram channel for \"{r}\": {chat}"),
+            (UiLang::Ru, Some(r)) => format!("Канал Telegram для «{r}»: {chat}"),
+            (UiLang::En, None) => format!("Telegram channel: {chat}"),
+            (UiLang::Ru, None) => format!("Канал Telegram: {chat}"),
         },
+        Phase::ReadIndex { repo, chat } => with_chat(
+            match l {
+                UiLang::En => format!("Reading repository index for \"{repo}\""),
+                UiLang::Ru => format!("Чтение индекса репозитория «{repo}»"),
+            },
+            chat,
+        ),
         Phase::PackPackage(pkg) => match l {
             UiLang::En => format!("Packing package {pkg}"),
             UiLang::Ru => format!("Упаковка пакета {pkg}"),
@@ -51,18 +74,21 @@ fn label(l: UiLang, p: Phase) -> String {
         },
         Phase::UploadPackage {
             filename,
+            chat,
             part,
             total,
-        } => match (l, total <= 1) {
-            (UiLang::En, true) => format!("Uploading package {filename} to Telegram"),
-            (UiLang::Ru, true) => format!("Отправка пакета {filename} в Telegram"),
-            (UiLang::En, false) => {
-                format!("Uploading package {filename} (part {part}/{total}) to Telegram")
+        } => {
+            let dest = destination(l, chat);
+            let part = if total <= 1 {
+                String::new()
+            } else {
+                format!(" ({} {part}/{total})", l.tr("part", "часть"))
+            };
+            match l {
+                UiLang::En => format!("Uploading package {filename}{part} to {dest}"),
+                UiLang::Ru => format!("Отправка пакета {filename}{part} в {dest}"),
             }
-            (UiLang::Ru, false) => {
-                format!("Отправка пакета {filename} (часть {part}/{total}) в Telegram")
-            }
-        },
+        }
         Phase::UpdateIndex {
             filename,
             generation,
@@ -106,18 +132,27 @@ fn label(l: UiLang, p: Phase) -> String {
         Phase::VerifyAccess => l
             .tr("Verifying access descriptor", "Проверка файла доступа")
             .into(),
-        Phase::PostAccess(file) => match l {
-            UiLang::En => format!("Posting access file {file} to Telegram"),
-            UiLang::Ru => format!("Отправка файла доступа {file} в Telegram"),
-        },
-        Phase::ScanHistory(repo) => match l {
-            UiLang::En => format!("Scanning package history for \"{repo}\""),
-            UiLang::Ru => format!("Сканирование истории пакетов «{repo}»"),
-        },
-        Phase::RecoverIndex(repo) => match l {
-            UiLang::En => format!("Recovering index pointer for \"{repo}\""),
-            UiLang::Ru => format!("Восстановление указателя индекса «{repo}»"),
-        },
+        Phase::PostAccess { filename, chat } => {
+            let dest = destination(l, chat);
+            match l {
+                UiLang::En => format!("Posting access file {filename} to {dest}"),
+                UiLang::Ru => format!("Отправка файла доступа {filename} в {dest}"),
+            }
+        }
+        Phase::ScanHistory { repo, chat } => with_chat(
+            match l {
+                UiLang::En => format!("Scanning package history for \"{repo}\""),
+                UiLang::Ru => format!("Сканирование истории пакетов «{repo}»"),
+            },
+            chat,
+        ),
+        Phase::RecoverIndex { repo, chat } => with_chat(
+            match l {
+                UiLang::En => format!("Recovering index pointer for \"{repo}\""),
+                UiLang::Ru => format!("Восстановление указателя индекса «{repo}»"),
+            },
+            chat,
+        ),
         Phase::DialogScan(n) => format!(
             "{} · {n}",
             l.tr(

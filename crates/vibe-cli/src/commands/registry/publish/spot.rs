@@ -98,6 +98,7 @@ pub(super) fn run(
     let t = crate::commands::tg::open_spot_transport(&settings, offline)?;
     crate::commands::tg_auth::ensure_for_command(&settings, spot.account.as_deref(), t.as_ref())?;
     let c = SpotCatalogClient::open(reg, &settings, t.clone(), offline, None)?;
+    let target = c.repo_context();
     let o = publish_with_repo_label(
         &c.account,
         &c.storage,
@@ -118,23 +119,23 @@ pub(super) fn run(
         entities,
         offline,
         t.as_ref(),
-        Some(&reg.name),
+        Some(&target),
     )?;
     if ctx.is_json() {
         ctx.emit_json(&serde_json::json!({"dry_run":false,"registry":reg.name,"group":o.group,"name":o.name,"version":o.version,"content_sha256":o.content_sha256,"generation":o.meta_generation,"meta_reused":o.meta_reused,"meta_msg_id":o.meta_msg_id}))
     } else {
-        ui::done(
-            ctx,
-            tr("Package published", "Пакет опубликован"),
-            &[
-                ("META", ui::meta_status(o.meta_generation, o.meta_reused)),
-                (tr("Repository", "Репозиторий"), reg.name.clone()),
-                (
-                    tr("Package", "Пакет"),
-                    format!("{}/{}@{}", o.group, o.name, o.version),
-                ),
-            ],
-        );
+        let mut fields = vec![
+            ("META", ui::meta_status(o.meta_generation, o.meta_reused)),
+            (tr("Repository", "Репозиторий"), reg.name.clone()),
+            (
+                tr("Package", "Пакет"),
+                format!("{}/{}@{}", o.group, o.name, o.version),
+            ),
+        ];
+        if let Some(chat) = target.chat {
+            fields.insert(2, (tr("Channel", "Канал"), chat));
+        }
+        ui::done(ctx, tr("Package published", "Пакет опубликован"), &fields);
         Ok(())
     }
 }

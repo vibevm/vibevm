@@ -125,7 +125,15 @@ pub(super) fn run(
         },
         t.as_ref(),
     )?;
+    let chat = progress::peer_display_name(&peer.title, peer.username.as_deref());
+    if let Some(ref c) = chat {
+        progress::emit(Phase::ConnectedChat {
+            repo: None,
+            chat: c.clone(),
+        });
+    }
     progress::emit(Phase::UploadPackage {
+        chat: chat.clone(),
         filename: progress::safe_basename(filename.as_ref()),
         part: 1,
         total: 1,
@@ -163,6 +171,9 @@ pub(super) fn run(
             (tr("File", "Файл"), filename),
             ("SHA-256", sha),
         ];
+        if let Some(chat) = chat {
+            fields.insert(1, (tr("Channel", "Канал"), chat));
+        }
         for (k, v) in [
             (tr("Link", "Ссылка"), share_url),
             (tr("Social link", "Текстовая ссылка"), social_link),

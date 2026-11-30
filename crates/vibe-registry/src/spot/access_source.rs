@@ -115,6 +115,14 @@ pub fn fetch_access_file_from_message_link(
     if !peer.kind.is_supported_for_spot() {
         return Err(invalid("unsupported access message peer").into());
     }
+    if let Some(chat) =
+        crate::spot::progress::peer_display_name(&peer.title, peer.username.as_deref())
+    {
+        crate::spot::progress::emit(crate::spot::progress::Phase::ConnectedChat {
+            repo: None,
+            chat,
+        });
+    }
     let doc = t
         .get_message_by_id(session, &peer.id, link.msg_id)?
         .filter(|m| m.local_msg_id == link.msg_id)

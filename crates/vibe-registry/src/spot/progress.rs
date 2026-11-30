@@ -5,11 +5,23 @@ use std::{cell::RefCell, marker::PhantomData, path::Path, rc::Rc, sync::Arc};
 pub enum Phase {
     Daemon,
     OpenRepo(String),
-    ReadIndex(String),
+    ConnectedChat {
+        #[serde(default)]
+        repo: Option<String>,
+        chat: String,
+    },
+    #[serde(deserialize_with = "legacy_context")]
+    ReadIndex {
+        repo: String,
+        #[serde(default)]
+        chat: Option<String>,
+    },
     PackPackage(String),
     PrepareImage(String),
     UploadPackage {
         filename: String,
+        #[serde(default)]
+        chat: Option<String>,
         part: u64,
         total: u64,
     },
@@ -24,9 +36,24 @@ pub enum Phase {
     DownloadPackage(String),
     DownloadAccess,
     VerifyAccess,
-    PostAccess(String),
-    ScanHistory(String),
-    RecoverIndex(String),
+    #[serde(deserialize_with = "legacy_context")]
+    PostAccess {
+        filename: String,
+        #[serde(default)]
+        chat: Option<String>,
+    },
+    #[serde(deserialize_with = "legacy_context")]
+    ScanHistory {
+        repo: String,
+        #[serde(default)]
+        chat: Option<String>,
+    },
+    #[serde(deserialize_with = "legacy_context")]
+    RecoverIndex {
+        repo: String,
+        #[serde(default)]
+        chat: Option<String>,
+    },
     DialogScan(u64),
     Direct,
     CacheHit,
@@ -45,6 +72,26 @@ pub enum Phase {
         bytes: u64,
     },
     RpcEditAbout,
+}
+// Earlier daemons sent a bare string for these four events.
+fn legacy_context<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<(String, Option<String>), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Context {
+        Legacy(String),
+        Named {
+            #[serde(alias = "filename")]
+            repo: String,
+            #[serde(default)]
+            chat: Option<String>,
+        },
+    }
+    Ok(match Context::deserialize(d)? {
+        Context::Legacy(s) => (s, None),
+        Context::Named { repo, chat } => (repo, chat),
+    })
 }
 impl Phase {
     pub fn verbose(&self) -> bool {
@@ -102,6 +149,40 @@ pub fn safe_basename(path: &Path) -> String {
         .map(|s| bounded(s, 128))
         .unwrap_or_else(|| "…".into())
 }
+pub fn peer_display_name(title: &str, username: Option<&str>) -> Option<String> {
+    let title = safe_label(title);
+    let username = username.filter(|u| {
+        !u.is_empty() && u.len() <= 32 && u.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+    });
+    match (title.as_str(), username) {
+        ("…", None) => None,
+        ("…", Some(u)) => Some(format!("@{u}")),
+        (_, None) => Some(title),
+        (_, Some(u)) => {
+            let label = bounded(&format!("{title} (@{u})"), 96);
+            (label != "…").then_some(label)
+        }
+    }
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RepoContext {
+    pub repo: String,
+    pub chat: Option<String>,
+}
+impl RepoContext {
+    pub fn new(repo: &str, title: &str, username: Option<&str>) -> Self {
+        Self {
+            repo: safe_label(repo),
+            chat: peer_display_name(title, username),
+        }
+    }
+    pub(crate) fn read_index(&self) {
+        emit(Phase::ReadIndex {
+            repo: self.repo.clone(),
+            chat: self.chat.clone(),
+        });
+    }
+}
 pub fn coordinate(group: &str, name: &str, version: &str) -> String {
     format!(
         "{}/{}@{}",
@@ -136,6 +217,53 @@ pub(crate) fn enabled() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn peer_names_are_optional_and_bounded() {
+        let display = peer_display_name;
+        assert_eq!(
+            display("Team", Some("demo_42")).as_deref(),
+            Some("Team (@demo_42)")
+        );
+        assert_eq!(display("Te\n\u{202e}am", None).as_deref(), Some("Team"));
+        for unsafe_title in ["", "…", "https://t.me/+private", "/private/path"] {
+            assert_eq!(
+                display(unsafe_title, Some("demo")).as_deref(),
+                Some("@demo")
+            );
+            assert_eq!(display(unsafe_title, None), None);
+        }
+        for bad in ["", "a-b", "a/b", "非", &"x".repeat(33)] {
+            assert_eq!(display("Team", Some(bad)).as_deref(), Some("Team"));
+        }
+        assert_eq!(
+            display(&"я".repeat(96), Some("demo"))
+                .unwrap()
+                .chars()
+                .count(),
+            96
+        );
+    }
+    #[test]
+    fn older_ipc_progress_without_chat_still_decodes() {
+        for (tag, key) in [
+            ("ReadIndex", "repo"),
+            ("ScanHistory", "repo"),
+            ("RecoverIndex", "repo"),
+            ("PostAccess", "filename"),
+        ] {
+            let old: Phase = serde_json::from_value(serde_json::json!({tag:"demo"})).unwrap();
+            let v = serde_json::to_value(old).unwrap();
+            assert_eq!(v[tag][key], "demo");
+            assert!(v[tag]["chat"].is_null());
+            let value = serde_json::json!({tag:{key:"demo","chat":"Team"}});
+            let phase: Phase = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(serde_json::to_value(phase).unwrap(), value);
+        }
+        let old: Phase =
+            serde_json::from_str(r#"{"UploadPackage":{"filename":"a","part":1,"total":1}}"#)
+                .unwrap();
+        assert!(matches!(old, Phase::UploadPackage { chat: None, .. }));
+    }
     #[test]
     fn display_context_is_not_a_route_or_a_path() {
         for route in [

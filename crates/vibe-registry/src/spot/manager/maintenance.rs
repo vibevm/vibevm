@@ -294,7 +294,10 @@ pub fn recover_head_pointer(
     if c.offline {
         return Err(SpotManagerError::OfflineWriteForbidden);
     }
-    progress::emit(Phase::RecoverIndex(progress::safe_label(&c.registry_name)));
+    progress::emit(Phase::RecoverIndex {
+        repo: progress::safe_label(&c.registry_name),
+        chat: c.chat_label(),
+    });
     let original = t.get_peer_info(&c.account.session, &c.peer.id)?;
     let mut before = None;
     let mut seen = HashSet::new();
