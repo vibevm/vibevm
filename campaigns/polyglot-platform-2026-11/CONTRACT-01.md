@@ -65,8 +65,11 @@ a platform for several spec-driven methods at once.
 - **Relation to ADVANCED-ARCHITECTURE.** This campaign replaces its group
   `ADV-SDD-SUBJECT`. It builds on `ADV-SDD-SPEC-SECTION`, `ADV-SDD-CHANGE-READ`
   and `ADV-SDD-CHANGE-WRITE`, which stay in the base.
-- **Owner gates.** Recording a conformance corpus from an upstream tool;
-  publishing any package; choosing the goal node. Changing the text of a fact
+- **Owner gates.** Publishing any package; choosing the goal node. Recording
+  the OpenSpec conformance corpus from the upstream tool was allowed by the
+  owner on 2026-11-30: one run of the deterministic `@fission-ai/openspec`
+  2.2.0 CLI in an empty environment with a temporary home, by the script
+  `research/record-openspec-upstream.sh`, after the corpus inputs exist. Changing the text of a fact
   that is already `impl/done` in another PROP happens only inside the entry
   that names the exact edit.
 - **Not in this campaign.** Control-flow steps of Spec Kit workflows; template

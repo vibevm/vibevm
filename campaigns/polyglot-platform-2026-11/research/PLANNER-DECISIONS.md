@@ -166,3 +166,12 @@ Each line: date, question, decision, where it is applied.
   it writes only missing files, never overwrites, and the lead reviews the
   recorded files in the diff. PATCH-1 (~720 lines) and OPENSPEC-1 (~640) stay
   single entries: their code is given verbatim and fits two packets each.
+- 2026-11-30. OWNER decision: recording the OpenSpec upstream corpus is
+  allowed («разрешаю»). Recorded is only the deterministic CLI (no agent step),
+  once, in an empty environment with a temporary home. The gate node is
+  `planned` after POLY-OPENSPEC-CORPUS-2; the script
+  `research/record-openspec-upstream.sh` was tested on two synthetic cases
+  (refusal and new capability) with the install of the first probes, which
+  showed two needed normalisations (scratch path in JSON output, empty
+  directories). PROP-082 now names the recording commands of all six recorded
+  cases and the normalisation rules.

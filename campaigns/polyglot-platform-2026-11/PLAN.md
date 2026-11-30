@@ -210,10 +210,14 @@ The eight trials of `DESIGN.md` section 16. POLY-LINK-TRIALS covers 1, 2 and
   facts that several entries make true together and no single entry flips
   (for example PROP-081 RECIPE-IS-PURE, RECIPE-NEVER-FAILS), after reading the
   merged code and the passing tests. The list is `research/OPEN-FACTS.md`.
-- Recording `upstream/` directories of the conformance corpus: owner's word.
-  It is the plan node `POLY-GATE-UPSTREAM-CORPUS` (kind `gate`, state
-  `blocked`). Entries that compare vibe's output with upstream output depend on
-  it; every other entry runs without it.
+- Recording `upstream/` directories of the conformance corpus: allowed by the
+  owner on 2026-11-30. It is the plan node `POLY-GATE-UPSTREAM-CORPUS` (kind
+  `gate`, state `planned`, after POLY-OPENSPEC-CORPUS-2): run
+  `bash campaigns/polyglot-platform-2026-11/research/record-openspec-upstream.sh`
+  once from the repository root and commit the `upstream/` directories it
+  writes. The script was tested on two synthetic cases. Entries that compare
+  vibe's output with upstream output (POLY-OPENSPEC-CORPUS-3,
+  POLY-WRITEBACK-TRIALS-4) depend on it; every other entry runs without it.
 
 ## Not in this campaign
 
