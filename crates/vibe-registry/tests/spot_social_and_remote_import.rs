@@ -150,8 +150,12 @@ fn remote_and_local_access_verify_repository_before_enrollment() {
     for (id, phone) in [("a", "+501"), ("b", "+502")] {
         server.add_user(id, phone, id, "111", None).unwrap();
     }
-    let author = AccountManager::from_settings_dir(a.path());
-    let reader = AccountManager::from_settings_dir(b.path());
+    let author = AccountManager::from_settings_dir(a.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(a.path().join("test-keyring.json")),
+    ));
+    let reader = AccountManager::from_settings_dir(b.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(b.path().join("test-keyring.json")),
+    ));
     let aa = author
         .login_interactive(None, &mut Prompt("+501"), &server)
         .unwrap();

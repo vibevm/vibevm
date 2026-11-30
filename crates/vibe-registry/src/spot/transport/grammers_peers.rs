@@ -139,6 +139,12 @@ pub(crate) async fn resolve_channel_id_live(
         return Err(TelegramError::NotFound);
     }
     use grammers_session::{Session, types::PeerId as GPeerId};
+    if let Some(decoded) = store.cached_channel(channel_id)
+        && let Ok(peer) = fetch_joined_channel(client, decoded).await
+    {
+        store.remember(&peer)?;
+        return Ok(peer);
+    }
     let id = GPeerId::channel(channel_id).ok_or(TelegramError::NotFound)?;
     if let Some(info) = store
         .peer(id)
@@ -151,10 +157,12 @@ pub(crate) async fn resolve_channel_id_live(
             access_hash: auth.hash(),
         };
         if let Ok(peer) = fetch_joined_channel(client, decoded).await {
+            store.remember(&peer)?;
             return Ok(peer);
         }
     }
     let mut dialogs = client.iter_dialogs();
+    let mut matched = None;
     while let Some(dialog) = dialogs
         .next()
         .await
@@ -164,25 +172,48 @@ pub(crate) async fn resolve_channel_id_live(
             Peer::Channel(c) => &c.raw,
             Peer::Group(g) => match &g.raw {
                 tl::enums::Chat::Channel(c) => c,
+                tl::enums::Chat::Chat(c) => {
+                    store.remember(&PeerInfo {
+                        id: DecodedLivePeer::BasicChat { id: c.id }.to_peer_id(),
+                        title: c.title.clone(),
+                        kind: PeerKind::BasicGroup,
+                        username: None,
+                        about: String::new(),
+                        about_limit: DEFAULT_ABOUT_LIMIT,
+                    })?;
+                    continue;
+                }
                 _ => continue,
             },
             _ => continue,
         };
-        if channel.id == channel_id
-            && !channel.left
+        if !channel.left
             && let Some(access_hash) = channel.access_hash
         {
-            return fetch_joined_channel(
-                client,
-                DecodedLivePeer::Channel {
-                    id: channel_id,
-                    access_hash,
+            let decoded = DecodedLivePeer::Channel {
+                id: channel.id,
+                access_hash,
+            };
+            store.remember(&PeerInfo {
+                id: decoded.to_peer_id(),
+                title: channel.title.clone(),
+                username: channel.username.clone(),
+                kind: if channel.megagroup {
+                    PeerKind::Supergroup
+                } else if channel.username.is_some() {
+                    PeerKind::PublicChannel
+                } else {
+                    PeerKind::PrivateChannel
                 },
-            )
-            .await;
+                about: String::new(),
+                about_limit: DEFAULT_ABOUT_LIMIT,
+            })?;
+            if channel.id == channel_id {
+                matched = Some(decoded);
+            }
         }
     }
-    Err(TelegramError::NotMember)
+    fetch_joined_channel(client, matched.ok_or(TelegramError::NotMember)?).await
 }
 
 pub(crate) async fn resolve_public_peer_live(

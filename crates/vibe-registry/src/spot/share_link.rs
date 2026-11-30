@@ -261,8 +261,9 @@ pub fn fetch_package_with_access_source(
     if parse_telegram_message_link(&link.canonical_url).as_ref() != Some(link) {
         return Err(SpotWireError::InvalidPayload("inconsistent Telegram message link").into());
     }
-    let accounts = AccountManager::from_settings_dir(settings_dir);
+    let accounts = AccountManager::for_transport(settings_dir, transport);
     let account = accounts.resolve_account_for_op(requested_account)?;
+    transport.bind_account_session(&account.session, &account.account_id)?;
     let session = &account.session;
     let peer = match &link.target {
         TelegramTarget::PublicUsername(name) => transport.resolve_public_peer(session, name)?,

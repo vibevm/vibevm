@@ -8,6 +8,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-TRANSPORT");
 
 mod grammers;
+mod grammers_cache;
+pub use grammers_cache::{CachedDialogEntry, PeerCacheStorage, PersistentPeerCache};
 mod qr;
 pub use qr::*;
 mod grammers_peers;
@@ -260,6 +262,21 @@ pub enum TelegramError {
 /// assert!(transport.check_session(&session).is_ok());
 /// ```
 pub trait TelegramTransport: Send + Sync {
+    /// Optional storage capability for isolated transports; live consumers use the OS store.
+    fn account_keyring(
+        &self,
+        _settings: &std::path::Path,
+    ) -> Option<std::sync::Arc<dyn crate::spot::accounts::OsKeyringStore>> {
+        None
+    }
+    fn bind_account_session(
+        &self,
+        _session: &SessionToken,
+        _id: &str,
+    ) -> Result<(), TelegramError> {
+        Ok(())
+    }
+
     fn start_qr_login(&self) -> Result<(QrLoginChallengeId, QrLoginState), TelegramError> {
         Err(TelegramError::Internal("QR login unavailable".into()))
     }

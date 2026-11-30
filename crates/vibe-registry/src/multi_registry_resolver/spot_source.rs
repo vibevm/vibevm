@@ -115,7 +115,8 @@ impl SpotRegistrySource {
                         GrammersApiConfig::load(&self.settings_dir)
                             .map_err(|_| invalid("cannot load Telegram client configuration"))?,
                     )
-                    .map_err(|_| invalid("cannot initialize Telegram transport"))?,
+                    .map_err(|_| invalid("cannot initialize Telegram transport"))?
+                    .with_persistent_cache(&self.settings_dir),
                 ),
             };
             if let Some(hook) = &self.login_hook {

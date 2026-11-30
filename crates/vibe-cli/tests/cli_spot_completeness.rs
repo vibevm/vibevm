@@ -93,6 +93,9 @@ fn spot_cli_repository_lifecycle_and_publication() {
     ok(home.path(), &["tg", "login"], "+501\n111\n");
     ok(reader.path(), &["tg", "login"], "+502\n222\n");
     let account = AccountManager::from_settings_dir(home.path())
+        .with_keyring(std::sync::Arc::new(
+            vibe_registry::spot::accounts::FileMockOsKeyring::beside_mock_state(&state),
+        ))
         .resolve_account_for_op(None)
         .unwrap();
     let invite_link = format!("https://t.me/+{invite}");

@@ -154,7 +154,7 @@ impl SpotCatalogClient {
             .ok_or_else(|| SpotCatalogError::InvalidRegistryConfig {
                 name: reg.name.clone(),
             })?;
-        let accounts = AccountManager::from_settings_dir(settings_dir);
+        let accounts = AccountManager::for_transport(settings_dir, transport.as_ref());
         let invalid = || SpotCatalogError::InvalidRegistryConfig {
             name: reg.name.clone(),
         };
@@ -222,6 +222,7 @@ impl SpotCatalogClient {
         // Never store a private invite URL in the non-secret source_locator!
         let source_locator = crate::spot::spot_telegram_locator(&repo_id);
         let account = accounts.resolve_account_for_op(spot.account.as_deref())?;
+        transport.bind_account_session(&account.session, &account.account_id)?;
         let storage = accounts.layout().clone();
 
         let peer = if offline {

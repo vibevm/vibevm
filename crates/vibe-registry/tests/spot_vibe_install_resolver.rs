@@ -58,7 +58,11 @@ fn spot_resolve_fetch_and_replay_at_held_repository() {
     server
         .add_user("author", "+501", "Author", "111", None)
         .unwrap();
-    let mgr = AccountManager::from_settings_dir(home.path());
+    let mgr = AccountManager::from_settings_dir(home.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            home.path().join("test-keyring.json"),
+        ),
+    ));
     let account = mgr
         .login_interactive(None, &mut FixedLogin("+501", "111"), server.as_ref())
         .unwrap();

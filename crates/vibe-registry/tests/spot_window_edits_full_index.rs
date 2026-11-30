@@ -60,8 +60,16 @@ fn spot_window_edits_full_index() {
         .add_user("u_b", "+912", "ReaderB", "222", None)
         .unwrap();
 
-    let mgr_a = AccountManager::from_settings_dir(dir_a.path());
-    let mgr_b = AccountManager::from_settings_dir(dir_b.path());
+    let mgr_a = AccountManager::from_settings_dir(dir_a.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_a.path().join("test-keyring.json"),
+        ),
+    ));
+    let mgr_b = AccountManager::from_settings_dir(dir_b.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_b.path().join("test-keyring.json"),
+        ),
+    ));
     let acct_a = mgr_a
         .login_interactive(None, &mut FixedLogin("+911", "111"), server.as_ref())
         .unwrap();

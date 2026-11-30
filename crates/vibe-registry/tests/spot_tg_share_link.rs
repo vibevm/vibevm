@@ -104,7 +104,11 @@ fn spot_tg_share_archives_multipart_keys_and_refusals() {
     let (tar, hash) = pack_package_dir(pkg.path()).unwrap();
     let server = MockTelegramServer::new();
     server.add_user("u", "+501", "U", "111", None).unwrap();
-    let mgr = AccountManager::from_settings_dir(settings.path());
+    let mgr = AccountManager::from_settings_dir(settings.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            settings.path().join("test-keyring.json"),
+        ),
+    ));
     let acct = mgr.login_interactive(None, &mut Prompt, &server).unwrap();
     let public = PeerId("peer_11".into());
     let private = PeerId("peer_12".into());

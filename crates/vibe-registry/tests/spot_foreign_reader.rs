@@ -240,8 +240,16 @@ fn spot_foreign_reader() {
         .add_user("u_foreign", "+1102", "ForeignReader", "222", None)
         .unwrap();
 
-    let mgr_pub = AccountManager::from_settings_dir(dir_pub.path());
-    let mgr_reader = AccountManager::from_settings_dir(dir_reader.path());
+    let mgr_pub = AccountManager::from_settings_dir(dir_pub.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_pub.path().join("test-keyring.json"),
+        )),
+    );
+    let mgr_reader = AccountManager::from_settings_dir(dir_reader.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_reader.path().join("test-keyring.json"),
+        )),
+    );
     let prod = mgr_pub
         .login_interactive(None, &mut FixedLogin("+1101", "111"), &server)
         .unwrap();

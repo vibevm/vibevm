@@ -29,7 +29,11 @@ impl LoginPrompt for FixedLogin {
 #[test]
 fn spot_history_cursor() {
     let settings = TempDir::new().unwrap();
-    let mgr = AccountManager::from_settings_dir(settings.path());
+    let mgr = AccountManager::from_settings_dir(settings.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            settings.path().join("test-keyring.json"),
+        ),
+    ));
     let server = MockTelegramServer::new();
     server
         .add_user("u_scan", "+401", "Scanner", "111", None)

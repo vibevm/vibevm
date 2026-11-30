@@ -10,7 +10,6 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 use vibe_core::GlobalRegistryConfig;
 use vibe_core::manifest::{RegistrySection, RegistryType};
-use vibe_registry::spot::accounts::AccountManager;
 use vibe_registry::spot::catalog::{
     SpotCatalogClient, materialize_verified_package, scan_history_window,
 };
@@ -98,7 +97,7 @@ pub(crate) fn run_spot_repo_cmd(
                 transport.as_ref(),
             )?;
             let entry = vibe_registry::spot::manager::add_plain_spot_repo_by_link(
-                &AccountManager::from_settings_dir(settings),
+                &crate::commands::tg::account_manager(settings),
                 &reg_path,
                 &name,
                 &chat_link,
@@ -226,7 +225,7 @@ fn run_create(
     {
         bail!("--username requires --kind public-channel and a valid Telegram username");
     }
-    let accounts = AccountManager::from_settings_dir(settings);
+    let accounts = crate::commands::tg::account_manager(settings);
     crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
     let mut prompt = StdinLoginPrompt::new();
     let req = CreateRepoRequest {
@@ -312,7 +311,7 @@ fn run_import(
     offline: bool,
 ) -> Result<()> {
     let transport = open_spot_transport(settings, offline)?;
-    let accounts = AccountManager::from_settings_dir(settings);
+    let accounts = crate::commands::tg::account_manager(settings);
     crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
     let mut login_prompt = StdinLoginPrompt::new();
     let mut consent = CliJoinConsent { auto_yes: yes };

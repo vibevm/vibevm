@@ -202,6 +202,7 @@ quick-xml = "0.41.0"
 # declared direct so the wire conversion uses the audited codec rather than a
 # handwritten one (R6.2b central ruling 4).
 base64 = "0.22"
+keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "crypto-rust", "tokio"] }
 qrcode = { version = "0.14", default-features = false }
 signal-hook = "0.3.18"
 syn = { version = "2", features = ["full", "visit"] }

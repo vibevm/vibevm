@@ -39,10 +39,19 @@ fn spot_access_isolation() {
         .add_user("u_two", "+1999002", "UserTwo", "88888", None)
         .unwrap();
 
-    let mgr_a = AccountManager::from_settings_dir(dir_a.path());
+    let mgr_a = AccountManager::from_settings_dir(dir_a.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_a.path().join("test-keyring.json"),
+        ),
+    ));
     let mgr_b = AccountManager::with_layout(
         SpotStorageLayout::from_settings_dir(dir_b.path()).with_max_cache_bytes(256),
-    );
+    )
+    .with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_b.path().join("test-keyring.json"),
+        ),
+    ));
 
     let acct_a = mgr_a
         .login_interactive(

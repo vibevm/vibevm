@@ -104,6 +104,13 @@ impl SpotStorageLayout {
         Ok(self.keys_dir().join(format!("{key_ref}.json")))
     }
 
+    pub fn persistent_peer_cache_dir(&self) -> PathBuf {
+        self.private_dir().join("peer-cache")
+    }
+    pub fn peer_cache_path(&self, id: &str) -> Result<PathBuf, SpotAccountError> {
+        validate_id_component(id, "account_id")?;
+        Ok(self.persistent_peer_cache_dir().join(format!("{id}.cache")))
+    }
     pub fn peer_cache_dir(
         &self,
         account_id: &str,
@@ -179,19 +186,6 @@ impl SpotStorageLayout {
         let bytes =
             serde_json::to_vec(session).map_err(|e| SpotAccountError::Storage(e.to_string()))?;
         write_private_atomic(&path, &bytes)
-    }
-
-    pub(crate) fn read_session(&self, account_id: &str) -> Result<SessionToken, SpotAccountError> {
-        let path = self.session_path(account_id)?;
-        if !path.is_file() {
-            return Err(SpotAccountError::SessionMissing {
-                account: account_id.to_string(),
-            });
-        }
-        let bytes = fs::read(&path).map_err(|e| SpotAccountError::Storage(e.to_string()))?;
-        serde_json::from_slice(&bytes).map_err(|_| SpotAccountError::SessionMissing {
-            account: account_id.to_string(),
-        })
     }
 
     pub(crate) fn delete_session(&self, account_id: &str) -> Result<(), SpotAccountError> {

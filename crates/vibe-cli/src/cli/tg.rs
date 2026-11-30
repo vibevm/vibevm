@@ -31,6 +31,12 @@ pub enum TgSubcommand {
     SocialLink { url: String },
     /// Log in with Telegram using a QR code or a phone number.
     Login {
+        /// Store the session unencrypted in a private file instead of using the OS keyring.
+        #[arg(long, visible_alias = "no-keyring", conflicts_with = "keyring")]
+        allow_file_session: bool,
+        /// Require OS keyring protection without asking for a storage choice.
+        #[arg(long)]
+        keyring: bool,
         #[arg(long, conflicts_with = "phone")]
         qr: bool,
         #[arg(long, conflicts_with = "qr")]
@@ -39,7 +45,13 @@ pub enum TgSubcommand {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Rename one local Telegram account alias and report explicit `[[registry]]` references.
+    /// Set or clear a write-protection PIN without passing it on the command line.
+    Protect {
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        clear: bool,
+    },
     Rename {
         /// Existing account alias, `default`, or local ID.
         old: String,

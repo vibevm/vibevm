@@ -226,6 +226,9 @@ fn cli_import_json_and_zip_attachment() {
     })
     .unwrap();
     let acct = AccountManager::from_settings_dir(author.path())
+        .with_keyring(std::sync::Arc::new(
+            vibe_registry::spot::accounts::FileMockOsKeyring::beside_mock_state(&state),
+        ))
         .resolve_account_for_op(None)
         .unwrap();
     let json = fs::read(&access).unwrap();
@@ -314,6 +317,9 @@ fn cli_social_package_and_remote_access_for_global_app() {
     };
     ok(&["tg", "login"], "+501\n111\n");
     let account = AccountManager::from_settings_dir(home.path())
+        .with_keyring(std::sync::Arc::new(
+            vibe_registry::spot::accounts::FileMockOsKeyring::beside_mock_state(&state),
+        ))
         .resolve_account_for_op(None)
         .unwrap();
     fs::write(

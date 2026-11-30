@@ -43,8 +43,16 @@ fn spot_join_resume() {
         .add_user("u_reader", "+102", "Reader", "222", None)
         .unwrap();
 
-    let mgr_owner = AccountManager::from_settings_dir(dir_owner.path());
-    let mgr_reader = AccountManager::from_settings_dir(dir_reader.path());
+    let mgr_owner = AccountManager::from_settings_dir(dir_owner.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_owner.path().join("test-keyring.json"),
+        )),
+    );
+    let mgr_reader = AccountManager::from_settings_dir(dir_reader.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_reader.path().join("test-keyring.json"),
+        )),
+    );
 
     // Non-interactive with 0 accounts refuses without waiting for OTP.
     assert!(matches!(

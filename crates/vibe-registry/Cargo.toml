@@ -29,6 +29,7 @@ tracing.workspace = true
 semver.workspace = true
 sha2.workspace = true
 base64.workspace = true
+keyring.workspace = true
 ring.workspace = true
 png.workspace = true
 crc32fast.workspace = true

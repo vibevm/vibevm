@@ -94,8 +94,16 @@ fn spot_repo_crud() {
         .add_user("u_no_del", "+803", "NoDelete", "333", None)
         .unwrap();
 
-    let mgr_a = AccountManager::from_settings_dir(dir_a.path());
-    let mgr_b = AccountManager::from_settings_dir(dir_b.path());
+    let mgr_a = AccountManager::from_settings_dir(dir_a.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_a.path().join("test-keyring.json"),
+        ),
+    ));
+    let mgr_b = AccountManager::from_settings_dir(dir_b.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_b.path().join("test-keyring.json"),
+        ),
+    ));
     let export_path = export_dir.path().join("repo.spot-access.json");
 
     // 1. Cancelled on-demand login during create leaves ZERO repo in registry.toml!
@@ -336,7 +344,11 @@ fn spot_repo_crud() {
     ));
 
     let no_del_dir = TempDir::new().unwrap();
-    let no_del_mgr = AccountManager::from_settings_dir(no_del_dir.path());
+    let no_del_mgr = AccountManager::from_settings_dir(no_del_dir.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            no_del_dir.path().join("test-keyring.json"),
+        )),
+    );
     let no_del = no_del_mgr
         .login_interactive(None, &mut FixedLogin("+803", "333"), &server)
         .unwrap();

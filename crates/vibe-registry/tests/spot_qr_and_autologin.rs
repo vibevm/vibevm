@@ -57,7 +57,11 @@ fn qr_refresh_and_password_retry() {
     for pw in [None, Some("fixture-password")] {
         let s = server(pw);
         let home = tempfile::tempdir().unwrap();
-        let m = AccountManager::from_settings_dir(home.path());
+        let m = AccountManager::from_settings_dir(home.path()).with_keyring(std::sync::Arc::new(
+            vibe_registry::spot::accounts::FileMockOsKeyring::new(
+                home.path().join("test-keyring.json"),
+            ),
+        ));
         let mut prompt = Prompt {
             passwords: ["wrong".to_string(), "fixture-password".to_string()].into(),
             ..Default::default()
@@ -77,7 +81,11 @@ fn qr_cancel_and_password_exhaustion_leave_no_profile() {
     for cancel in [true, false] {
         let s = server(Some("nope"));
         let home = tempfile::tempdir().unwrap();
-        let m = AccountManager::from_settings_dir(home.path());
+        let m = AccountManager::from_settings_dir(home.path()).with_keyring(std::sync::Arc::new(
+            vibe_registry::spot::accounts::FileMockOsKeyring::new(
+                home.path().join("test-keyring.json"),
+            ),
+        ));
         let mut p = Prompt {
             cancel,
             passwords: ["1".into(), "2".into(), "3".into()].into(),
@@ -98,7 +106,11 @@ fn phone_late_cloud_password() {
     let s = server(Some("pw"));
     s.with_state(|s| s.late_phone_2fa = true).unwrap();
     let home = tempfile::tempdir().unwrap();
-    let m = AccountManager::from_settings_dir(home.path());
+    let m = AccountManager::from_settings_dir(home.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            home.path().join("test-keyring.json"),
+        ),
+    ));
     let mut p = Prompt {
         passwords: ["pw".into()].into(),
         ..Default::default()
@@ -179,6 +191,11 @@ impl SpotLoginHook for Hook {
     ) -> Result<(), SpotAccountError> {
         self.0.fetch_add(1, Ordering::Relaxed);
         AccountManager::from_settings_dir(dir)
+            .with_keyring(std::sync::Arc::new(
+                vibe_registry::spot::accounts::FileMockOsKeyring::new(
+                    dir.join("test-keyring.json"),
+                ),
+            ))
             .login_qr_interactive(alias, &mut Prompt::default(), t)
             .map(|_| ())
     }
@@ -195,7 +212,9 @@ fn resolver_prompts_only_on_online_spot_demand() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let scratch = tempfile::tempdir().unwrap();
-    let author = AccountManager::from_settings_dir(a.path());
+    let author = AccountManager::from_settings_dir(a.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(a.path().join("test-keyring.json")),
+    ));
     let acct = author
         .login_qr_interactive(None, &mut Prompt::default(), server.as_ref())
         .unwrap();

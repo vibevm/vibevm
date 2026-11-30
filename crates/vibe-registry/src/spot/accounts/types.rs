@@ -14,6 +14,10 @@ pub const PLAINTEXT_CACHE_NOTICE: &str = "Spot history cache under $VIBE_SETTING
 /// Stable persisted metadata for one logged-in Telegram user account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountProfile {
+    #[serde(default)]
+    pub protection: AccountProtection,
+    #[serde(default)]
+    pub write_pin_enabled: bool,
     /// Immutable local identifier keying session and cache files; never migrates.
     pub account_id: String,
     /// User-facing alias. First account defaults to `"default"`.
@@ -70,6 +74,8 @@ impl fmt::Debug for StoredKeyRecord {
 /// Read-only view of one account returned by `list` / `status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountSummary {
+    pub protection: AccountProtection,
+    pub write_pin_enabled: bool,
     pub account_id: String,
     pub alias: String,
     pub is_default: bool,
@@ -151,6 +157,10 @@ pub trait LoginPrompt {
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT")]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SpotAccountError {
+    #[error(
+        "OS keyring unavailable: {0} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)"
+    )]
+    KeyringUnavailable(String),
     #[error("{hint} (spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT)")]
     LoginRequired { hint: String },
     #[error(
@@ -262,4 +272,21 @@ pub trait SpotLoginHook: Send + Sync {
         requested_account: Option<&str>,
         transport: &dyn crate::spot::transport::TelegramTransport,
     ) -> Result<(), SpotAccountError>;
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountProtection {
+    OsKeyring,
+    #[default]
+    FileOnly,
+}
+
+impl AccountProtection {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::OsKeyring => "os_keyring",
+            Self::FileOnly => "file_only",
+        }
+    }
 }

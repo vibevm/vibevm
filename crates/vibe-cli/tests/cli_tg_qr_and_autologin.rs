@@ -126,7 +126,7 @@ fn pty(settings: &Path, state: &Path, cwd: &Path, args: &[&str]) -> String {
     let driver = r#"import errno,os,pty,select,subprocess,sys,time
 m,s=pty.openpty()
 p=subprocess.Popen(sys.argv[1:],stdin=s,stdout=s,stderr=s,start_new_session=True)
-os.close(s); out=bytearray(); sent=False; end=time.monotonic()+35
+os.close(s); out=bytearray(); stored=False; sent=False; end=time.monotonic()+35
 try:
  while time.monotonic()<end:
   ready,_,_=select.select([m],[],[],0.2)
@@ -137,6 +137,7 @@ try:
     raise
    if not b: break
    out.extend(b)
+   if not stored and b'Storage choice [1]' in out: os.write(m,b'\n');stored=True
    if not sent and b'Phone number [1]' in out: os.write(m,b'1\n');sent=True
   if p.poll() is not None and not ready: break
  else: raise RuntimeError('timed out waiting for CLI')
@@ -238,10 +239,16 @@ fn auto_login_under_pty_continues_original_operations() {
     );
     assert!(
         AccountManager::from_settings_dir(home1.path())
+            .with_keyring(std::sync::Arc::new(
+                vibe_registry::spot::accounts::FileMockOsKeyring::beside_mock_state(&state)
+            ))
             .resolve_account_for_op(None)
             .is_ok()
     );
     let account = AccountManager::from_settings_dir(author.path())
+        .with_keyring(std::sync::Arc::new(
+            vibe_registry::spot::accounts::FileMockOsKeyring::beside_mock_state(&state),
+        ))
         .resolve_account_for_op(None)
         .unwrap();
     let msg = mock
@@ -273,6 +280,9 @@ fn auto_login_under_pty_continues_original_operations() {
     }
     assert!(
         AccountManager::from_settings_dir(home2.path())
+            .with_keyring(std::sync::Arc::new(
+                vibe_registry::spot::accounts::FileMockOsKeyring::beside_mock_state(&state)
+            ))
             .list_accounts()
             .unwrap()
             .is_empty()

@@ -31,7 +31,7 @@ pub(super) fn run(
     offline: bool,
 ) -> Result<()> {
     use TgSpotSubcommand::*;
-    let m = AccountManager::from_settings_dir(settings);
+    let m = crate::commands::tg::account_manager(settings);
     let result = match cmd {
         Enable { name } => enabled(path, &name, true)?,
         LocalDisable { name } => enabled(path, &name, false)?,

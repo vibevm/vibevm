@@ -66,7 +66,11 @@ fn init_verify_recover_preserves_chat() {
     let home = tempfile::tempdir().unwrap();
     let server = Arc::new(MockTelegramServer::new());
     server.add_user("u", "+501", "Demo", "111", None).unwrap();
-    let m = AccountManager::from_settings_dir(home.path());
+    let m = AccountManager::from_settings_dir(home.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            home.path().join("test-keyring.json"),
+        ),
+    ));
     let account = m
         .login_interactive(None, &mut Prompt, server.as_ref())
         .unwrap();

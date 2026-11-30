@@ -88,6 +88,9 @@ fn cli_tg_share_project_encrypted_and_global_app() {
     };
     ok(&["tg", "login"], "+501\n111\n");
     let account = AccountManager::from_settings_dir(home.path())
+        .with_keyring(std::sync::Arc::new(
+            vibe_registry::spot::accounts::FileMockOsKeyring::beside_mock_state(&state),
+        ))
         .resolve_account_for_op(None)
         .unwrap();
     fs::write(

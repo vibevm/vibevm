@@ -30,6 +30,21 @@ pub const SPOT_MOCK_STATE_ENV: &str = "VIBE_SPOT_MOCK_STATE";
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
     reason = "ambient-env: `VIBE_SPOT_MOCK_STATE` selects the Stage 1 cross-process mock Telegram state file at the `vibe tg` CLI command composition boundary (PROP-080#TG-MOCK-FIRST)"
 )]
+fn mock_state_path() -> Option<std::path::PathBuf> {
+    std::env::var_os(SPOT_MOCK_STATE_ENV)
+        .filter(|p| !p.is_empty())
+        .map(Into::into)
+}
+pub(crate) fn account_manager(settings: &Path) -> AccountManager {
+    let manager = AccountManager::from_settings_dir(settings);
+    if let Some(path) = mock_state_path() {
+        manager.with_keyring(Arc::new(
+            vibe_registry::spot::accounts::FileMockOsKeyring::beside_mock_state(&path),
+        ))
+    } else {
+        manager
+    }
+}
 pub(crate) fn open_spot_transport(
     settings: &Path,
     offline: bool,
@@ -37,13 +52,13 @@ pub(crate) fn open_spot_transport(
     if offline {
         return Err(anyhow::anyhow!("{}", TelegramError::Offline));
     }
-    if let Some(path) = std::env::var_os(SPOT_MOCK_STATE_ENV)
-        && !path.is_empty()
-    {
+    if let Some(path) = mock_state_path() {
         return Ok(Arc::new(FileMockTelegramTransport::new(path)));
     }
     let api = GrammersApiConfig::load(settings)?;
-    Ok(Arc::new(GrammersTransport::new(api)?))
+    Ok(Arc::new(
+        GrammersTransport::new(api)?.with_persistent_cache(settings),
+    ))
 }
 
 pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
@@ -51,7 +66,7 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
         return social_link(ctx, url);
     }
     let settings = admitted_settings()?;
-    let manager = AccountManager::from_settings_dir(&settings);
+    let manager = account_manager(&settings);
     let registries = load_global_registries(&settings);
 
     match args.command.unwrap_or(TgSubcommand::List) {
@@ -60,10 +75,21 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
             run_status(ctx, &settings, &manager, account.as_deref(), check, offline)
         }
         TgSubcommand::SocialLink { url } => social_link(ctx, &url),
-        TgSubcommand::Login { name, qr, phone } => run_login(
+        TgSubcommand::Login {
+            name,
+            qr,
+            phone,
+            allow_file_session,
+            keyring,
+        } => run_login(
             ctx,
             &settings,
-            &manager,
+            &choose_storage(
+                manager,
+                allow_file_session,
+                keyring,
+                !ctx.is_unattended() && !ctx.is_json() && !offline,
+            )?,
             name.as_deref(),
             offline,
             if qr {
@@ -73,6 +99,12 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
             } else {
                 None
             },
+        ),
+        TgSubcommand::Protect { account, clear } => protect(
+            ctx,
+            &manager,
+            account.as_deref().unwrap_or("default"),
+            clear,
         ),
         TgSubcommand::Rename { old, new } => run_rename(ctx, &manager, &old, &new, &registries),
         TgSubcommand::Default { name } => run_default(ctx, &manager, &name),
@@ -147,6 +179,11 @@ fn run_list(ctx: &output::Context, manager: &AccountManager) -> Result<()> {
             "session=missing"
         };
         println!(
+            "protection={} write_pin_enabled={}",
+            acct.protection.label(),
+            acct.write_pin_enabled
+        );
+        println!(
             "- {}{marker} [id={}, user={}, {}, cache={} B]",
             acct.alias, acct.account_id, acct.display_name, session, acct.cache_bytes
         );
@@ -164,6 +201,11 @@ fn run_status(
     offline: bool,
 ) -> Result<()> {
     let pinned = manager.resolve_account_for_op(account)?;
+    let summary = manager
+        .list_accounts()?
+        .into_iter()
+        .find(|p| p.account_id == pinned.account_id)
+        .ok_or_else(|| anyhow::anyhow!("account changed during status lookup"))?;
     let live = if check {
         if offline {
             Some(LiveSessionState::Offline)
@@ -178,6 +220,8 @@ fn run_status(
     if ctx.is_json() {
         #[derive(Serialize)]
         struct StatusJson {
+            protection: vibe_registry::spot::accounts::AccountProtection,
+            write_pin_enabled: bool,
             account_id: String,
             alias: String,
             user_id: String,
@@ -185,6 +229,8 @@ fn run_status(
             live_state: Option<LiveSessionState>,
         }
         ctx.emit_json(&StatusJson {
+            protection: summary.protection,
+            write_pin_enabled: summary.write_pin_enabled,
             account_id: pinned.account_id,
             alias: pinned.alias,
             user_id: pinned.user_id,
@@ -196,6 +242,11 @@ fn run_status(
     println!(
         "Account `{}` (id={}, user={}, display={})",
         pinned.alias, pinned.account_id, pinned.user_id, pinned.display_name
+    );
+    println!(
+        "Protection: {}; write_pin_enabled={}",
+        summary.protection.label(),
+        summary.write_pin_enabled
     );
     if let Some(state) = live {
         println!("Live session status: {state:?}");
@@ -221,6 +272,15 @@ fn run_login(
     }
     let transport = open_spot_transport(settings, false)?;
     let pinned = super::tg_auth::login(manager, name, transport.as_ref(), qr)?;
+    if io::stdin().is_terminal()
+        && !ctx.is_json()
+        && manager.list_accounts()?.iter().any(|a| {
+            a.account_id == pinned.account_id
+                && a.protection == vibe_registry::spot::accounts::AccountProtection::OsKeyring
+        })
+    {
+        set_pin(manager, &pinned.account_id, true)?;
+    }
     if ctx.is_json() {
         #[derive(Serialize)]
         struct LoginJson {
@@ -422,7 +482,7 @@ impl StdinLoginPrompt {
         }
     }
 
-    fn read_secret(&mut self, label: &str) -> Result<Option<String>, SpotAccountError> {
+    pub(super) fn read_secret(&mut self, label: &str) -> Result<Option<String>, SpotAccountError> {
         if !io::stdin().is_terminal() {
             return self.read_line_prompt(label);
         }
@@ -498,3 +558,5 @@ fn social_link(ctx: &output::Context, url: &str) -> Result<()> {
         Ok(())
     }
 }
+
+use super::tg_auth::{choose_storage, protect, set_pin};

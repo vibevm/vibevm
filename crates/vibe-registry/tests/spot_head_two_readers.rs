@@ -163,8 +163,16 @@ fn spot_head_two_readers() {
         .add_user("u_late", "+203", "LateJoiner", "333", None)
         .unwrap();
 
-    let mgr_a = AccountManager::from_settings_dir(dir_a.path());
-    let mgr_b = AccountManager::from_settings_dir(dir_b.path());
+    let mgr_a = AccountManager::from_settings_dir(dir_a.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_a.path().join("test-keyring.json"),
+        ),
+    ));
+    let mgr_b = AccountManager::from_settings_dir(dir_b.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_b.path().join("test-keyring.json"),
+        ),
+    ));
     let alice = mgr_a
         .login_interactive(None, &mut FixedLogin("+201", "111"), &server)
         .unwrap();
@@ -435,7 +443,11 @@ fn spot_head_two_readers() {
         "",
     );
     let dir_late = TempDir::new().unwrap();
-    let mgr_late = AccountManager::from_settings_dir(dir_late.path());
+    let mgr_late = AccountManager::from_settings_dir(dir_late.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_late.path().join("test-keyring.json"),
+        )),
+    );
     let late = mgr_late
         .login_interactive(None, &mut FixedLogin("+203", "333"), &server)
         .unwrap();

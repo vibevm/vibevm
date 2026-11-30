@@ -48,8 +48,16 @@ fn spot_create_resume() {
         .add_user("u_reader", "+602", "Reader", "222", None)
         .unwrap();
 
-    let mgr_creator = AccountManager::from_settings_dir(dir_creator.path());
-    let mgr_reader = AccountManager::from_settings_dir(dir_reader.path());
+    let mgr_creator = AccountManager::from_settings_dir(dir_creator.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_creator.path().join("test-keyring.json"),
+        )),
+    );
+    let mgr_reader = AccountManager::from_settings_dir(dir_reader.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_reader.path().join("test-keyring.json"),
+        )),
+    );
     let creator = mgr_creator
         .login_interactive(None, &mut FixedLogin("+601", "111"), &server)
         .unwrap();

@@ -5,7 +5,11 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACCOUNT");
 
 mod access_ops;
+mod keyring;
+mod protection;
 mod qr;
+pub use keyring::*;
+use std::sync::Arc;
 mod store;
 mod types;
 
@@ -22,20 +26,28 @@ use crate::spot::transport::{AccountInfo, PeerId, SessionToken, TelegramError, T
 use store::{AccountsManifest, generate_random_id, validate_alias};
 
 /// Coordinator for multi-account Telegram profiles, keys, and disposable history cache.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AccountManager {
     layout: SpotStorageLayout,
+    keyring: Arc<dyn OsKeyringStore>,
+    allow_file_fallback: bool,
+    file_only: bool,
+    fallback_consent: Option<fn() -> bool>,
 }
 
 impl AccountManager {
     pub fn from_settings_dir(settings_dir: impl AsRef<Path>) -> Self {
-        Self {
-            layout: SpotStorageLayout::from_settings_dir(settings_dir),
-        }
+        Self::with_layout(SpotStorageLayout::from_settings_dir(settings_dir))
     }
 
     pub fn with_layout(layout: SpotStorageLayout) -> Self {
-        Self { layout }
+        Self {
+            layout,
+            keyring: Arc::new(SystemOsKeyring),
+            allow_file_fallback: false,
+            file_only: false,
+            fallback_consent: None,
+        }
     }
 
     pub fn layout(&self) -> &SpotStorageLayout {
@@ -118,8 +130,10 @@ impl AccountManager {
             None => next_auto_alias(&manifest),
         };
         let account_id = generate_random_id("acct")?;
-        self.layout.write_session(&account_id, &session)?;
+        let protection = self.enroll_session(&account_id, &session)?;
         let profile = AccountProfile {
+            protection,
+            write_pin_enabled: false,
             account_id: account_id.clone(),
             alias: alias.clone(),
             user_id: info.user_id.clone(),
@@ -131,6 +145,11 @@ impl AccountManager {
         }
         if let Err(err) = self.layout.write_manifest(&manifest) {
             let _ = self.layout.delete_session(&account_id);
+            if protection == AccountProtection::OsKeyring {
+                let _ = self
+                    .keyring
+                    .delete_secret(&format!("account-key:{account_id}"));
+            }
             return Err(err);
         }
         Ok(PinnedAccount {
@@ -151,6 +170,8 @@ impl AccountManager {
             let session_present = self.layout.session_path(&acct.account_id)?.is_file();
             let cache_bytes = self.layout.account_cache_bytes(&acct.account_id)?;
             out.push(AccountSummary {
+                protection: acct.protection,
+                write_pin_enabled: acct.write_pin_enabled,
                 account_id: acct.account_id.clone(),
                 alias: acct.alias.clone(),
                 is_default: manifest.default_account_id.as_deref()
@@ -195,7 +216,7 @@ impl AccountManager {
                     alias: explicit.to_string(),
                 })?,
         };
-        let session = self.layout.read_session(&profile.account_id)?;
+        let session = self.open_session(profile)?;
         Ok(PinnedAccount {
             account_id: profile.account_id.clone(),
             alias: profile.alias.clone(),
@@ -257,6 +278,7 @@ impl AccountManager {
         let account_id = manifest.accounts[idx].account_id.clone();
         manifest.accounts[idx].alias = new_alias.to_string();
         self.layout.write_manifest(&manifest)?;
+        self.layout.write_manifest(&manifest)?;
         let affected_registries = find_explicit_registry_refs(&old_alias, registries);
         Ok(RenameReport {
             account_id,
@@ -277,6 +299,7 @@ impl AccountManager {
         if offline {
             return Ok((pinned, LiveSessionState::Offline));
         }
+        transport.bind_account_session(&pinned.session, &pinned.account_id)?;
         let state = match transport.check_session(&pinned.session) {
             Ok(info) => LiveSessionState::Active(info),
             Err(TelegramError::SessionRevoked) => LiveSessionState::Revoked,
@@ -306,7 +329,7 @@ impl AccountManager {
             let idx = find_account_index(&manifest, target)?;
             let acct = &manifest.accounts[idx];
             validate_removal_default_plan(&manifest, &acct.account_id, new_default)?;
-            let session = self.layout.read_session(&acct.account_id)?;
+            let session = self.open_session(acct)?;
             (acct.account_id.clone(), session)
         };
         match transport.revoke_session(&session) {
@@ -362,9 +385,10 @@ impl AccountManager {
                 manifest.default_account_id = None;
             }
         }
-        self.layout.write_manifest(&manifest)?;
+        self.remove_protection(&removed)?;
         self.layout.delete_session(&removed.account_id)?;
         let _ = self.layout.clear_account_cache(&removed.account_id)?;
+        self.layout.write_manifest(&manifest)?;
         let affected_registries = find_explicit_registry_refs(&removed.alias, registries);
         Ok(LogoutReport {
             account_id: removed.account_id,

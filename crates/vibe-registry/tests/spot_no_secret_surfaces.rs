@@ -76,8 +76,16 @@ fn spot_no_secret_surfaces() {
         .add_user("u_canary_b", "+19995550200", "CanaryReader", "222222", None)
         .unwrap();
 
-    let mgr_a = AccountManager::from_settings_dir(dir_a.path());
-    let mgr_b = AccountManager::from_settings_dir(dir_b.path());
+    let mgr_a = AccountManager::from_settings_dir(dir_a.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_a.path().join("test-keyring.json"),
+        ),
+    ));
+    let mgr_b = AccountManager::from_settings_dir(dir_b.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_b.path().join("test-keyring.json"),
+        ),
+    ));
     let acct_a = mgr_a
         .login_interactive(None, &mut CanaryLogin, server.as_ref())
         .unwrap();

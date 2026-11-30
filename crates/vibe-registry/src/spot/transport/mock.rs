@@ -122,6 +122,14 @@ impl MockTelegramServer {
 }
 
 impl TelegramTransport for MockTelegramServer {
+    fn account_keyring(
+        &self,
+        settings: &std::path::Path,
+    ) -> Option<std::sync::Arc<dyn crate::spot::accounts::OsKeyringStore>> {
+        Some(std::sync::Arc::new(
+            crate::spot::accounts::FileMockOsKeyring::new(settings.join("test-keyring.json")),
+        ))
+    }
     fn start_qr_login(
         &self,
     ) -> Result<(super::QrLoginChallengeId, super::QrLoginState), TelegramError> {

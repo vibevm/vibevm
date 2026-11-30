@@ -84,8 +84,12 @@ fn spot_plain_two_accounts_resolve_all_links_and_refuse_encrypted_enrollment() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let pkg = tempfile::tempdir().unwrap();
-    let author = AccountManager::from_settings_dir(a.path());
-    let reader = AccountManager::from_settings_dir(b.path());
+    let author = AccountManager::from_settings_dir(a.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(a.path().join("test-keyring.json")),
+    ));
+    let reader = AccountManager::from_settings_dir(b.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(b.path().join("test-keyring.json")),
+    ));
     let transport = Arc::new(MockTelegramServer::new());
     for (id, phone) in [("author", "+501"), ("reader", "+502")] {
         transport.add_user(id, phone, id, "111", None).unwrap();

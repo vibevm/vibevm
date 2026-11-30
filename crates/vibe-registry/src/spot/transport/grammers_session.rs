@@ -141,7 +141,10 @@ impl Default for SerializableSessionData {
 
 /// Thread-safe `grammers_session::Session` backed by `SerializableSessionData`.
 #[derive(Default)]
-pub struct GrammersSessionStore(Mutex<SerializableSessionData>);
+pub struct GrammersSessionStore(
+    Mutex<SerializableSessionData>,
+    Mutex<super::PersistentPeerCache>,
+);
 
 #[derive(Debug)]
 pub struct SessionStoreError;
@@ -155,6 +158,49 @@ impl fmt::Display for SessionStoreError {
 impl std::error::Error for SessionStoreError {}
 
 impl GrammersSessionStore {
+    pub(super) fn hydrate(&self, c: super::PersistentPeerCache) -> Result<(), TelegramError> {
+        let mut d = self.0.lock().map_err(|_| TelegramError::Disconnected)?;
+        if let Some(home) = c.home_dc {
+            d.home_dc = home;
+        }
+        d.dc_options.extend(c.dc_options.clone());
+        if !c.peer_infos.is_empty() {
+            d.peer_infos = c.peer_infos.clone();
+        }
+        if let Some(u) = &c.updates_state {
+            d.updates_state = u.clone();
+        }
+        *self.1.lock().map_err(|_| TelegramError::Disconnected)? = c;
+        Ok(())
+    }
+    pub(super) fn snapshot_cache(&self) -> Result<super::PersistentPeerCache, TelegramError> {
+        let d = self.0.lock().map_err(|_| TelegramError::Disconnected)?;
+        let mut c = self
+            .1
+            .lock()
+            .map_err(|_| TelegramError::Disconnected)?
+            .clone();
+        c.home_dc = Some(d.home_dc);
+        c.dc_options = d.dc_options.clone();
+        c.peer_infos = d.peer_infos.clone();
+        c.updates_state = Some(d.updates_state.clone());
+        Ok(c)
+    }
+    pub(super) fn remember(&self, p: &super::PeerInfo) -> Result<(), TelegramError> {
+        self.1
+            .lock()
+            .map_err(|_| TelegramError::Disconnected)?
+            .remember(p);
+        Ok(())
+    }
+    pub(super) fn cached_channel(&self, id: i64) -> Option<DecodedLivePeer> {
+        let c = self.1.lock().ok()?;
+        let entry = c.dialogs.get(&id)?;
+        Some(DecodedLivePeer::Channel {
+            id,
+            access_hash: entry.access_hash?,
+        })
+    }
     pub fn from_token(token: &SessionToken) -> Result<Self, TelegramError> {
         let b64 = token
             .0
@@ -165,7 +211,7 @@ impl GrammersSessionStore {
             .map_err(|_| TelegramError::SessionRevoked)?;
         let data: SerializableSessionData =
             serde_json::from_slice(&raw).map_err(|_| TelegramError::SessionRevoked)?;
-        Ok(Self(Mutex::new(data)))
+        Ok(Self(Mutex::new(data), Mutex::default()))
     }
 
     pub fn to_token(&self) -> Result<SessionToken, TelegramError> {

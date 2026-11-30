@@ -174,7 +174,10 @@ impl AccountManager {
         transport: &dyn TelegramTransport,
     ) -> Result<PinnedAccount, SpotAccountError> {
         match self.resolve_account_for_op(requested) {
-            Ok(pinned) => Ok(pinned),
+            Ok(pinned) => {
+                transport.bind_account_session(&pinned.session, &pinned.account_id)?;
+                Ok(pinned)
+            }
             Err(SpotAccountError::LoginRequired { .. }) => {
                 if !interactive {
                     return Err(SpotAccountError::LoginRequired {

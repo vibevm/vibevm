@@ -67,8 +67,16 @@ fn spot_install_locked() {
         .add_user("u_clean", "+502", "Clean", "222", None)
         .unwrap();
 
-    let mgr_pub = AccountManager::from_settings_dir(dir_pub.path());
-    let mgr_clean = AccountManager::from_settings_dir(dir_clean.path());
+    let mgr_pub = AccountManager::from_settings_dir(dir_pub.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_pub.path().join("test-keyring.json"),
+        )),
+    );
+    let mgr_clean = AccountManager::from_settings_dir(dir_clean.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_clean.path().join("test-keyring.json"),
+        )),
+    );
     let pub_acct = mgr_pub
         .login_interactive(None, &mut FixedLogin("+501", "111"), server.as_ref())
         .unwrap();

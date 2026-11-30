@@ -32,6 +32,8 @@ use super::{
 use super::{QrLoginChallengeId, QrLoginState, QrLoginToken};
 #[path = "grammers_phone.rs"]
 mod phone;
+#[path = "grammers_pool.rs"]
+mod pool;
 #[path = "grammers_qr.rs"]
 mod qr;
 struct PendingLogin {
@@ -44,6 +46,9 @@ struct PendingLogin {
 
 /// Live MTProto user-client adapter backed by `grammers-client`.
 pub struct GrammersTransport {
+    sessions: Mutex<HashMap<[u8; 32], Arc<pool::PooledLiveSession>>>,
+    bindings: Mutex<HashMap<[u8; 32], String>>,
+    cache: Option<Arc<dyn super::PeerCacheStorage>>,
     api: GrammersApiConfig,
     runtime: Runtime,
     pending_qr: Mutex<HashMap<QrLoginChallengeId, qr::Pending>>,
@@ -60,26 +65,11 @@ impl GrammersTransport {
         Ok(Self {
             api,
             runtime,
+            sessions: Mutex::default(),
+            bindings: Mutex::default(),
+            cache: None,
             pending_qr: Mutex::default(),
             pending_logins: Mutex::new(HashMap::new()),
-        })
-    }
-
-    fn with_session<T, F>(&self, session: &SessionToken, f: F) -> Result<T, TelegramError>
-    where
-        F: AsyncFnOnce(Client, Arc<GrammersSessionStore>) -> Result<T, TelegramError>,
-    {
-        let store = Arc::new(GrammersSessionStore::from_token(session)?);
-        let api_id = self.api.api_id;
-        self.runtime.block_on(async move {
-            let pool = SenderPool::new(Arc::clone(&store), api_id);
-            let client = Client::new(pool.handle);
-            let runner = tokio::spawn(async move {
-                let _ = pool.runner.run().await;
-            });
-            let result = f(client, store).await;
-            runner.abort();
-            result
         })
     }
 }
@@ -126,8 +116,11 @@ impl TelegramTransport for GrammersTransport {
             p.remove(id);
         }
     }
+    fn bind_account_session(&self, session: &SessionToken, id: &str) -> Result<(), TelegramError> {
+        self.bind(session, id)
+    }
     fn check_session(&self, session: &SessionToken) -> Result<AccountInfo, TelegramError> {
-        self.with_session(session, async |client, _| {
+        self.with_read_session(session, async |client, _| {
             let ok = client
                 .is_authorized()
                 .await
@@ -144,13 +137,15 @@ impl TelegramTransport for GrammersTransport {
     }
 
     fn revoke_session(&self, session: &SessionToken) -> Result<(), TelegramError> {
-        self.with_session(session, async |client, _| {
+        let result = self.with_session(session, async |client, _| {
             client
                 .sign_out()
                 .await
                 .map_err(|e| map_invocation_error("revoke_session", e))?;
             Ok(())
-        })
+        });
+        self.evict_session(session);
+        result
     }
 
     fn resolve_channel_by_id(
@@ -158,7 +153,7 @@ impl TelegramTransport for GrammersTransport {
         session: &SessionToken,
         channel_id: i64,
     ) -> Result<PeerInfo, TelegramError> {
-        self.with_session(session, async |client, store| {
+        self.with_read_session(session, async |client, store| {
             super::grammers_peers::resolve_channel_id_live(&client, &store, channel_id).await
         })
     }
@@ -169,8 +164,10 @@ impl TelegramTransport for GrammersTransport {
         username: &str,
     ) -> Result<PeerInfo, TelegramError> {
         let username = username.to_string();
-        self.with_session(session, async |client, _| {
-            resolve_public_peer_live(&client, &username).await
+        self.with_read_session(session, async |client, store| {
+            let peer = resolve_public_peer_live(&client, &username).await?;
+            store.remember(&peer)?;
+            Ok(peer)
         })
     }
 
@@ -181,8 +178,12 @@ impl TelegramTransport for GrammersTransport {
         join: bool,
     ) -> Result<InviteOutcome, TelegramError> {
         let hash = invite_hash.to_string();
-        self.with_session(session, async |client, _| {
-            check_or_join_invite_live(&client, hash, join).await
+        self.with_session(session, async |client, store| {
+            let result = check_or_join_invite_live(&client, hash, join).await?;
+            if let InviteOutcome::Joined(p) | InviteOutcome::AlreadyMember(p) = &result {
+                store.remember(p)?;
+            }
+            Ok(result)
         })
     }
 
@@ -198,8 +199,10 @@ impl TelegramTransport for GrammersTransport {
         }
         let title = title.to_string();
         let about = about.to_string();
-        self.with_session(session, async |client, _| {
-            create_peer_live(&client, kind, title, about).await
+        self.with_session(session, async |client, store| {
+            let result = create_peer_live(&client, kind, title, about).await?;
+            store.remember(&result.0)?;
+            Ok(result)
         })
     }
 
@@ -209,7 +212,7 @@ impl TelegramTransport for GrammersTransport {
         peer_id: &PeerId,
     ) -> Result<PeerInfo, TelegramError> {
         let decoded = DecodedLivePeer::parse(peer_id)?;
-        self.with_session(session, async |client, _| {
+        self.with_read_session(session, async |client, _| {
             fetch_live_peer_info(&client, decoded).await
         })
     }
@@ -254,7 +257,7 @@ impl TelegramTransport for GrammersTransport {
         let DecodedLivePeer::Channel { id, access_hash } = peer else {
             return Err(TelegramError::UnsupportedDirectDialog);
         };
-        self.with_session(s, async |client, _| {
+        self.with_session(s, async |client, store| {
             client
                 .invoke(&tl::functions::channels::UpdateUsername {
                     channel: tl::enums::InputChannel::Channel(tl::types::InputChannel {
@@ -265,7 +268,9 @@ impl TelegramTransport for GrammersTransport {
                 })
                 .await
                 .map_err(|e| map_invocation_error("set_channel_username", e))?;
-            fetch_live_peer_info(&client, peer).await
+            let p = fetch_live_peer_info(&client, peer).await?;
+            store.remember(&p)?;
+            Ok(p)
         })
     }
     fn edit_peer_title(
@@ -394,7 +399,7 @@ impl TelegramTransport for GrammersTransport {
     ) -> Result<HistoryPage, TelegramError> {
         let peer_ref = DecodedLivePeer::parse(peer_id)?.to_peer_ref()?;
         let capped = limit.clamp(1, 100);
-        self.with_session(session, async |client, _| {
+        self.with_read_session(session, async |client, _| {
             let mut iter = client.iter_messages(peer_ref).limit(capped + 1);
             if let Some(before) = before_local_id {
                 iter = iter.offset_id(i32::try_from(before).unwrap_or(i32::MAX));
@@ -421,7 +426,7 @@ impl TelegramTransport for GrammersTransport {
     ) -> Result<Option<TelegramMessage>, TelegramError> {
         let peer_ref = DecodedLivePeer::parse(peer_id)?.to_peer_ref()?;
         let id = i32::try_from(local_msg_id).map_err(|_| TelegramError::NotFound)?;
-        self.with_session(session, async |client, _| {
+        self.with_read_session(session, async |client, _| {
             let list = client
                 .get_messages_by_id(peer_ref, &[id])
                 .await
@@ -451,7 +456,7 @@ impl TelegramTransport for GrammersTransport {
             .strip_prefix("msg:")
             .and_then(|s| s.parse::<i32>().ok())
             .ok_or(TelegramError::NotFound)?;
-        self.with_session(session, async |client, _| {
+        self.with_read_session(session, async |client, _| {
             let list = client
                 .get_messages_by_id(peer_ref, &[msg_id])
                 .await

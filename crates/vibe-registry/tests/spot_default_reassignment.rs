@@ -60,7 +60,11 @@ fn spot_registry_with_account(name: &str, account: Option<&str>) -> RegistrySect
 #[test]
 fn spot_default_reassignment() {
     let settings = TempDir::new().unwrap();
-    let mgr = AccountManager::from_settings_dir(settings.path());
+    let mgr = AccountManager::from_settings_dir(settings.path()).with_keyring(std::sync::Arc::new(
+        vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            settings.path().join("test-keyring.json"),
+        ),
+    ));
     let server = MockTelegramServer::new();
 
     server

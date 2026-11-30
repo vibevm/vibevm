@@ -90,8 +90,16 @@ fn spot_end_to_end() {
         .add_user("u_reader", "+1203", "CleanReader", "3333", None)
         .unwrap();
 
-    let mgr_author = AccountManager::from_settings_dir(dir_author.path());
-    let mgr_reader = AccountManager::from_settings_dir(dir_reader.path());
+    let mgr_author = AccountManager::from_settings_dir(dir_author.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_author.path().join("test-keyring.json"),
+        )),
+    );
+    let mgr_reader = AccountManager::from_settings_dir(dir_reader.path()).with_keyring(
+        std::sync::Arc::new(vibe_registry::spot::accounts::FileMockOsKeyring::new(
+            dir_reader.path().join("test-keyring.json"),
+        )),
+    );
 
     // 1. Two accounts on Author; atomic `set_default` moves default without rewriting registry.toml.
     let a1 = mgr_author
