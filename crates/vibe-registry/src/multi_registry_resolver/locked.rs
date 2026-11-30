@@ -340,6 +340,7 @@ impl MultiRegistryResolver {
             revision: LockedRevision::Replay,
         };
         if self.updates_locked(&format!("{}/{}", row.group, row.name)) {
+            explicit::refuse_message_update(row)?;
             let (version, directory) = if row.source_url.as_str().starts_with("spot-ref://") {
                 (
                     self.held_spot(row)?
@@ -406,6 +407,9 @@ impl MultiRegistryResolver {
         let directory = self.locked_directory(row)?;
         let from_store =
             !self.forced_refetch && entry.is_some() && selection.revision == LockedRevision::Replay;
+        if !from_store {
+            explicit::refuse_message_update(row)?;
+        }
         if !from_store && row.source_url.as_str().starts_with("spot-ref://") {
             self.held_spot(row)?;
         }
@@ -440,6 +444,7 @@ impl MultiRegistryResolver {
         if !self.updates_locked(&format!("{}/{}", row.group, row.name)) {
             return Ok(vec![row.version.clone()]);
         }
+        explicit::refuse_message_update(row)?;
         if row.source_url.as_str().starts_with("spot-ref://") {
             return self.held_spot(row)?.versions(&row.group, row.name.as_str());
         }
@@ -487,6 +492,7 @@ impl MultiRegistryResolver {
             selection.apply_evidence(&mut cached);
             return Ok(crate::PackageAcquisition::Cached(Box::new(cached)));
         }
+        explicit::refuse_message_update(&selection.row)?;
         if selection.row.source_url.as_str().starts_with("spot-ref://") {
             let mut cached = self.held_spot(&selection.row)?.fetch(
                 &resolution.resolved,
@@ -545,6 +551,7 @@ impl MultiRegistryResolver {
         selection: &LockedSelection,
         slot: &Path,
     ) -> Result<crate::PreparedInPlace, RegistryError> {
+        explicit::refuse_message_update(&selection.row)?;
         if selection.row.source_url.as_str().starts_with("spot-ref://") {
             return Err(RegistryError::InPlaceUnsupported {
                 group: selection.row.group.clone(),

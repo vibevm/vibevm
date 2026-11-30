@@ -380,6 +380,9 @@ fn projectless_resolver(global: &GlobalRegistryConfig, offline: bool) -> Result<
 /// `vibe install` would use.
 fn stub_install_args(path: PathBuf) -> InstallArgs {
     InstallArgs {
+        message_pin: None,
+        access_file: None,
+        tg_account: None,
         register_mcp: Vec::new(),
         ordinary_answers: None,
         ordinary_interactive: false,

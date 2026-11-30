@@ -144,6 +144,12 @@ impl CliPackageSourceFactory<'_> {
         &self,
         input: PackageSourceBuild<'_>,
     ) -> Result<RegistryPackageSource> {
+        let mut held = std::borrow::Cow::Borrowed(input.locked);
+        if let Some(pin) = self.args.message_pin.as_deref() {
+            let held = held.to_mut();
+            held.retain(|r| r.group != pin.group || r.name != pin.name);
+            held.push(pin.clone());
+        }
         let options = package_source_options(self.args);
         let resolver = vibe_package_source::build_install_resolver_with_sources(
             vibe_package_source::InstallResolverRequest {
@@ -152,23 +158,23 @@ impl CliPackageSourceFactory<'_> {
                 embedded_root: input.embedded_root,
                 project_root: input.project_root,
                 offline: input.offline,
-                locked: input.locked,
+                locked: &held,
                 progress: input.progress,
             },
             input.global.clone(),
         )?;
         let resolver = resolver.with_locked_checkouts(vibe_install::locked_checkout_paths(
             input.workspace_root,
-            input.locked,
+            &held,
         ));
         let resolver = resolver.with_mutable_locked_sources(&vibe_install::mutable_locked_sources(
             input.workspace_root,
-            input.locked,
+            &held,
         ));
         let resolver = if self.update_locked {
             resolver.with_locked_updates()
         } else {
-            let moved = explicit_version_moves(self.args, input.locked);
+            let moved = explicit_version_moves(self.args, &held);
             if moved.is_empty() {
                 resolver
             } else {

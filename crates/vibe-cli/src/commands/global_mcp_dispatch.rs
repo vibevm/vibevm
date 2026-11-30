@@ -44,6 +44,13 @@ pub(crate) fn run_install(
     network: &mut vibe_net::NetworkGuard,
 ) -> Result<()> {
     install::prepare_ordinary_answers(ctx, &mut args)?;
+    if let Some(link) = super::tg_share_install::select(&args)? {
+        if !args.global {
+            refuse_configuration_input(&args.steps.choice, "workspace package acquisition")?;
+            refuse_version_file_write(&args, "a project install")?;
+        }
+        return super::tg_share_install::run(ctx, args, embedded_root, offline, &link);
+    }
     if args.on_missing_command.is_some()
         && (!args.global
             || args.user_project

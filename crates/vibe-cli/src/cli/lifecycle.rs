@@ -92,6 +92,9 @@ impl LifecycleArgs {
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-054#CHAIN-GENERAL")]
     pub(crate) fn install_args(&self) -> InstallArgs {
         InstallArgs {
+            message_pin: None,
+            access_file: None,
+            tg_account: None,
             register_mcp: Vec::new(),
             ordinary_answers: None,
             ordinary_interactive: false,

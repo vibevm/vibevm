@@ -7,6 +7,7 @@ pub mod peers;
 pub mod publish;
 pub mod resolve;
 mod route;
+pub mod share_link;
 pub mod transport;
 pub mod wire;
 pub use route::*;

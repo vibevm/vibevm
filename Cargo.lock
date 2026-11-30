@@ -5952,6 +5952,7 @@ dependencies = [
  "vibe-template",
  "vibe-wire",
  "walkdir",
+ "zip",
 ]
 
 [[package]]

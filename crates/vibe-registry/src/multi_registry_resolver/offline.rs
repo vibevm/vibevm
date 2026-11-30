@@ -184,7 +184,10 @@ impl MultiRegistryResolver {
         expected_hash: Option<&str>,
     ) -> Result<CachedPackage, RegistryError> {
         let entry = resolution.resolved.source_dir.clone();
-        let content_hash = if resolution.source_url.starts_with("spot-ref://") {
+        let content_hash = if resolution.source_url.starts_with("spot-ref://")
+            || crate::spot::share_link::parse_telegram_message_link(&resolution.source_url)
+                .is_some()
+        {
             super::spot_source::verify_spot_tree(&entry, &resolution.resolved, expected_hash)?
         } else {
             let hash = compute_content_hash(&entry)?;

@@ -79,6 +79,9 @@ pub(crate) fn local_resolver(dir: &Path) -> Result<InstallResolver> {
 /// anything into a manifest here.
 fn inert_args() -> InstallArgs {
     InstallArgs {
+        message_pin: None,
+        access_file: None,
+        tg_account: None,
         register_mcp: Vec::new(),
         ordinary_answers: None,
         ordinary_interactive: false,

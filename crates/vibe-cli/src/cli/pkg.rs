@@ -85,6 +85,14 @@ impl InstallArgs {
 
 #[derive(Debug, Clone, clap::Args)]
 pub struct InstallArgs {
+    #[arg(skip)]
+    pub(crate) message_pin: Option<Box<vibe_core::manifest::LockedPackage>>,
+    /// Read this Spot access file for an encrypted Telegram message package.
+    #[arg(long, value_name = "PATH")]
+    pub access_file: Option<PathBuf>,
+    /// Select the local Telegram account for a message share link.
+    #[arg(long, value_name = "ALIAS")]
+    pub tg_account: Option<String>,
     /// Explicitly consent to registering this resolved MCP package in this project.
     #[arg(long = "register-mcp", value_name = "GROUP/NAME", conflicts_with_all = ["global", "user_project", "plan_only"])]
     pub register_mcp: Vec<String>,

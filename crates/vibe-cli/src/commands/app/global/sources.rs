@@ -119,6 +119,14 @@ pub(crate) fn resolve_installed_update(
         r.lifecycle.superseded_by.is_none()
             && format!("{}/{}", r.package.group, r.package.name) == key
     }) {
+        if let Some(link) = record
+            .source_evidence
+            .as_ref()
+            .and_then(|e| e.source_url.as_deref())
+            .and_then(vibe_registry::spot::share_link::parse_telegram_message_link)
+        {
+            anyhow::bail!("{}", link.no_update_channel(&key));
+        }
         if let Some(e) = &record.source_evidence
             && let Some(url) = e
                 .source_url

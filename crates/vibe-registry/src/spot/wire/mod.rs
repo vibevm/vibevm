@@ -12,7 +12,7 @@ mod payload;
 
 pub use archive::{
     VerifiedPackageStage, canonical_package_content_sha256, extract_verified_package,
-    pack_package_dir,
+    extract_verified_zip_package, pack_package_dir,
 };
 pub use cover::{CoverSpec, DEFAULT_COVER_SIZE, render_default_cover, validate_custom_png};
 pub use envelope::{

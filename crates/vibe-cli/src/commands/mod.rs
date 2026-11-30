@@ -99,3 +99,5 @@ pub mod vars;
 pub mod vvm;
 pub mod why;
 pub mod workspace;
+
+mod tg_share_install;

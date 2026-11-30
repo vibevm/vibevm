@@ -103,6 +103,9 @@ pub(crate) fn update(
     let project_root = existing_user_project_root()?;
     ensure_locked(&project_root, &package)?;
     let install_args = InstallArgs {
+        message_pin: None,
+        access_file: None,
+        tg_account: None,
         register_mcp: Vec::new(),
         ordinary_answers: None,
         ordinary_interactive: false,

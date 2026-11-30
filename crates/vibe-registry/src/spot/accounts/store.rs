@@ -247,6 +247,52 @@ impl SpotStorageLayout {
             .map_err(|_| SpotAccountError::CorruptState("invalid stored key record".into()))
     }
 
+    /// Lookup by logical repository identity, never by a path taken from a document.
+    pub(crate) fn message_key(
+        &self,
+        repo_id: &str,
+    ) -> Result<Option<StoredKeyRecord>, SpotAccountError> {
+        let entries = match fs::read_dir(self.keys_dir()) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => {
+                return Err(SpotAccountError::CorruptState(
+                    "private key directory unavailable".into(),
+                ));
+            }
+        };
+        let mut found: Option<StoredKeyRecord> = None;
+        for entry in entries {
+            let entry = entry.map_err(|_| {
+                SpotAccountError::CorruptState("unreadable private key entry".into())
+            })?;
+            if !entry
+                .file_type()
+                .map_err(|_| SpotAccountError::CorruptState("unreadable private key type".into()))?
+                .is_file()
+            {
+                continue;
+            }
+            let file = entry.file_name();
+            let Some(key_ref) = file.to_str().and_then(|s| s.strip_suffix(".json")) else {
+                continue;
+            };
+            let record = self.read_key_record(key_ref)?;
+            if record.repo_id != repo_id {
+                continue;
+            }
+            if found
+                .as_ref()
+                .is_some_and(|r| r.key_b64.0 != record.key_b64.0)
+            {
+                return Err(SpotAccountError::CorruptState(
+                    "multiple keys for linked repository; pass its access file".into(),
+                ));
+            }
+            found = Some(record);
+        }
+        Ok(found)
+    }
     pub fn delete_key_record(&self, key_ref: &str) -> Result<(), SpotAccountError> {
         let path = self.key_path(key_ref)?;
         if path.is_file() {

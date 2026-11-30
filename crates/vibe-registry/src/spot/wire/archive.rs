@@ -203,6 +203,25 @@ pub fn extract_verified_package(
         files.insert(normalized, (buf, executable));
     }
 
+    finish_stage(
+        stage,
+        root,
+        files,
+        expected_group,
+        expected_name,
+        expected_version,
+        expected_content_sha256,
+    )
+}
+fn finish_stage(
+    stage: TempDir,
+    root: PathBuf,
+    files: BTreeMap<String, (Vec<u8>, bool)>,
+    expected_group: Option<&str>,
+    expected_name: Option<&str>,
+    expected_version: Option<&str>,
+    expected_content_sha256: Option<&str>,
+) -> Result<VerifiedPackageStage, SpotWireError> {
     let manifest_bytes = files
         .get("vibe.toml")
         .map(|(b, _)| b.as_slice())
@@ -352,4 +371,85 @@ fn hash_entries(entries: &BTreeMap<String, (Vec<u8>, bool)>) -> String {
         hasher.update(bytes);
     }
     format!("{:x}", hasher.finalize())
+}
+
+/// Admit regular files and directories from a ZIP to private staging only.
+pub fn extract_verified_zip_package(bytes: &[u8]) -> Result<VerifiedPackageStage, SpotWireError> {
+    use std::io::Cursor;
+    let invalid = || SpotWireError::UnsafeArchive("invalid or unsupported ZIP archive".into());
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| invalid())?;
+    if zip.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(SpotWireError::LimitExceeded(
+            "archive member count exceeded",
+        ));
+    }
+    let stage = TempDir::new()?;
+    let root = stage.path().join("pkg");
+    fs::create_dir(&root)?;
+    let mut files = BTreeMap::new();
+    let mut seen = BTreeMap::new();
+    let mut remaining = MAX_EXPANDED_ARCHIVE_BYTES;
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index).map_err(|_| invalid())?;
+        let mode = entry.unix_mode().unwrap_or(0);
+        let kind = mode & 0o170000;
+        let dir = entry.is_dir();
+        if kind != 0 && kind != if dir { 0o040000 } else { 0o100000 } {
+            return Err(SpotWireError::UnsafeArchive(
+                "ZIP links and special entries are forbidden".into(),
+            ));
+        }
+        let raw = std::str::from_utf8(entry.name_raw()).map_err(|_| invalid())?;
+        let path = if dir {
+            raw.strip_suffix('/').ok_or_else(invalid)?
+        } else {
+            raw
+        };
+        if path.starts_with('/') || path.contains('\\') {
+            return Err(invalid());
+        }
+        let (parents, name) = vibe_safefs::split_relative(path).map_err(|_| invalid())?;
+        let normalized = if parents.is_empty() {
+            name
+        } else {
+            format!("{}/{name}", parents.join("/"))
+        };
+        record_path_no_collision(&mut seen, &normalized, dir)?;
+        if dir {
+            if entry.size() != 0 {
+                return Err(invalid());
+            }
+            continue;
+        }
+        let limit = remaining.min(MAX_ARCHIVE_MEMBER_BYTES);
+        let declared = entry.size();
+        if declared > limit {
+            return Err(SpotWireError::LimitExceeded(
+                "expanded ZIP size exceeds budget",
+            ));
+        }
+        let mut data = Vec::new();
+        entry
+            .by_ref()
+            .take(limit + 1)
+            .read_to_end(&mut data)
+            .map_err(|_| invalid())?;
+        if data.len() as u64 != declared {
+            return Err(invalid());
+        }
+        remaining -= declared;
+        let dest = root.join(&normalized);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&dest, &data)?;
+        let executable = mode & 0o111 != 0;
+        #[cfg(unix)]
+        if executable {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dest, fs::Permissions::from_mode(0o755))?;
+        }
+        files.insert(normalized, (data, executable));
+    }
+    finish_stage(stage, root, files, None, None, None, None)
 }

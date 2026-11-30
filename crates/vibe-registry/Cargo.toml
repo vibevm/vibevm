@@ -38,6 +38,7 @@ grammers-mtsender.workspace = true
 grammers-tl-types.workspace = true
 flate2.workspace = true
 tar.workspace = true
+zip.workspace = true
 getrandom.workspace = true
 walkdir.workspace = true
 serde.workspace = true

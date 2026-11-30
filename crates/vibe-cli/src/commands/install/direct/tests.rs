@@ -14,6 +14,9 @@ use crate::commands::install::{MeasuredFailure, Measurement};
 /// every flag off, exactly one field (the path) set by the caller.
 fn args(path: std::path::PathBuf) -> InstallArgs {
     InstallArgs {
+        message_pin: None,
+        access_file: None,
+        tg_account: None,
         register_mcp: Vec::new(),
         ordinary_answers: None,
         ordinary_interactive: false,

@@ -84,3 +84,16 @@ impl MultiRegistryResolver {
         }))
     }
 }
+
+/// A message is immutable provenance, not a version catalog or a Git remote.
+pub(super) fn refuse_message_update(row: &LockedPackage) -> Result<(), RegistryError> {
+    if let Some(link) =
+        crate::spot::share_link::parse_telegram_message_link(row.source_url.as_str())
+    {
+        return Err(RegistryError::MalformedMeta {
+            path: Lockfile::FILENAME.into(),
+            reason: link.no_update_channel(&format!("{}/{}", row.group, row.name)),
+        });
+    }
+    Ok(())
+}

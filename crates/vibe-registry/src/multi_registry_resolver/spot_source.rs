@@ -223,38 +223,14 @@ impl SpotRegistrySource {
         materialize_verified_package(&f, stage.path())
             .map_err(|_| invalid("Spot package archive failed verification"))?;
         verify_spot_tree(stage.path(), r, pin.or(Some(&hash)))?;
-        let inserted = store::insert_at(root, stage.path(), &r.group, &r.name, &r.version)?;
-        let reused = matches!(inserted, store::InsertOutcome::AlreadyPresent(_));
-        let dest = inserted.into_entry();
-        verify_spot_tree(&dest, r, Some(&hash))?;
-        let manifest = Manifest::read(dest.join(Manifest::FILENAME))?;
-        Ok(CachedPackage {
-            resolved: ResolvedPackage {
-                source_dir: dest.clone(),
-                ..r.clone()
-            },
-            cache_dir: dest,
-            manifest,
-            content_hash: hash,
-            source_uri: self.locator.clone(),
-            fetched_from: None,
-            registry_name: Some(self.name.clone()),
-            source_ref: None,
-            resolved_commit: None,
-            locked_selection: None,
-            route_publication: vibe_core::RoutePublication::Local,
-            recorded_source_kind: Some(SourceKind::Registry),
-            acquisition: None,
-            store_reused: Some(reused),
-            overridden: false,
-            is_git_source: false,
-            is_path_source: false,
-            is_local: false,
-            is_embedded: false,
-            via_redirect: None,
-            template: None,
-            via_channel: None,
-        })
+        store_verified(
+            stage.path(),
+            r,
+            root,
+            hash,
+            self.locator.clone(),
+            Some(self.name.clone()),
+        )
     }
 }
 impl MultiRegistryResolver {
@@ -335,4 +311,61 @@ fn valid_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+}
+
+fn store_verified(
+    stage: &Path,
+    r: &ResolvedPackage,
+    root: &Path,
+    hash: String,
+    uri: String,
+    alias: Option<String>,
+) -> Result<CachedPackage, RegistryError> {
+    let inserted = store::insert_at(root, stage, &r.group, &r.name, &r.version)?;
+    let reused = matches!(inserted, store::InsertOutcome::AlreadyPresent(_));
+    let dest = inserted.into_entry();
+    verify_spot_tree(&dest, r, Some(&hash))?;
+    let manifest = Manifest::read(dest.join(Manifest::FILENAME))?;
+    Ok(CachedPackage {
+        resolved: ResolvedPackage {
+            source_dir: dest.clone(),
+            ..r.clone()
+        },
+        cache_dir: dest,
+        manifest,
+        content_hash: hash,
+        source_uri: uri,
+        fetched_from: None,
+        registry_name: alias,
+        source_ref: None,
+        resolved_commit: None,
+        locked_selection: None,
+        route_publication: vibe_core::RoutePublication::Local,
+        recorded_source_kind: Some(SourceKind::Registry),
+        acquisition: None,
+        store_reused: Some(reused),
+        overridden: false,
+        is_git_source: false,
+        is_path_source: false,
+        is_local: false,
+        is_embedded: false,
+        via_redirect: None,
+        template: None,
+        via_channel: None,
+    })
+}
+impl crate::spot::share_link::FetchedMessagePackage {
+    /// Admit only the verified tree to the store; a pre-existing coordinate must have the same digest.
+    pub fn into_store(self, root: &Path) -> Result<CachedPackage, RegistryError> {
+        let p = self.manifest.require_package()?;
+        let r = ResolvedPackage {
+            group: p.group.clone(),
+            name: p.name.clone(),
+            version: p.version.clone(),
+            source_dir: self.stage.root().into(),
+        };
+        let hash = format!("sha256:{}", self.stage.content_sha256());
+        verify_spot_tree(self.stage.root(), &r, Some(&hash))?;
+        store_verified(self.stage.root(), &r, root, hash, self.canonical_url, None)
+    }
 }
