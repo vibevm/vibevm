@@ -219,7 +219,8 @@ fn update_keeps_the_previous_version_hidden_and_rollback_swaps_them() {
         registry.to_str().unwrap(),
     ]));
     assert!(
-        bulk.contains("held and skipped: org.example/editor"),
+        bulk.contains("Held (skipped): org.example/editor")
+            && bulk.contains("All applications are up to date"),
         "{bulk}"
     );
     assert!(

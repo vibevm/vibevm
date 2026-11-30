@@ -420,7 +420,7 @@ pub struct UpdateArgs {
     /// Mutually exclusive with `--all`.
     pub packages: Vec<String>,
 
-    /// Update exactly one installed user application under the Vibe settings root.
+    /// Update a global application. With no package, update all global applications (like -g --all).
     #[arg(short = 'g', long = "global")]
     pub global: bool,
 

@@ -8,6 +8,7 @@ pub(super) fn localize(cmd: Command, lang: UiLang) -> Command {
     cmd.mut_args(arg)
         .mut_subcommands(|sub| match sub.get_name() {
             "tg" | "lang" => tree(sub, ""),
+            "update" => sub.mut_arg("global", |a| a.help("Обновить глобальное приложение; без имени — все глобальные приложения (как -g --all)")),
             "registry" => sub
                 .about("Управление реестрами и публикация пакетов")
                 .mut_subcommands(|c| {

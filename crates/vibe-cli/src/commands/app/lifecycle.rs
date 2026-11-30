@@ -188,6 +188,10 @@ pub(crate) fn update_all(
     let mut seen = std::collections::BTreeSet::new();
     let mut skipped = Vec::new();
     let mut updated = 0;
+    use crate::commands::update_review_ui::{self as review, UpdateAction, UpdateRow};
+    let lang = crate::commands::tg_i18n::current_lang();
+    let mut rows = Vec::new();
+    let mut warned = false;
     let mut candidates = Vec::new();
     for record in index.installations.values() {
         let package = &record.package;
@@ -213,7 +217,10 @@ pub(crate) fn update_all(
             &source_operation,
         );
         let (resolved, drift) = match packages.drift(ctx, &spelling, args.refresh)? {
-            global::refresh::Drift::Warned => continue,
+            global::refresh::Drift::Warned => {
+                warned = true;
+                continue;
+            }
             global::refresh::Drift::Replace(r) => (*r, true),
             global::refresh::Drift::None => (
                 global::resolve_installed_update(
@@ -237,7 +244,68 @@ pub(crate) fn update_all(
         if !drift && offered <= installed_newest {
             continue;
         }
+        let installed = installed_newest.map_or_else(|| package.version.clone(), |v| v.to_string());
+        let target = &resolved.package.version;
+        let target = if drift {
+            let old = index
+                .installations
+                .get(&resolved.package.key())
+                .and_then(|r| r.content_hash.as_deref());
+            match (old, resolved.content_hash.as_deref()) {
+                (Some(old), Some(new)) => review::refresh_target(target, old, new),
+                _ => target.clone(),
+            }
+        } else {
+            target.clone()
+        };
+        let alias = resolved
+            .source_evidence
+            .as_ref()
+            .and_then(|e| e.registry.as_deref());
+        rows.push(UpdateRow {
+            package: spelling,
+            installed,
+            target,
+            action: if drift {
+                UpdateAction::Refresh
+            } else {
+                UpdateAction::Upgrade
+            },
+            source: review::source(
+                alias,
+                if resolved.source.kind
+                    == vibe_wire::generated::shared::ApplicationPendingSourceKind::LocalRegistry
+                {
+                    "local"
+                } else {
+                    "—"
+                },
+            ),
+        });
         candidates.push(resolved);
+    }
+    if rows.is_empty() {
+        if !ctx.is_json() {
+            ctx.summary(if warned {
+                lang.tr(
+                    "No applications selected for update",
+                    "Нет приложений, выбранных для обновления",
+                )
+            } else {
+                lang.tr(
+                    "All applications are up to date",
+                    "Все приложения актуальны",
+                )
+            });
+            if !skipped.is_empty() {
+                ctx.block(&review::held_note(&skipped, lang));
+            }
+        }
+        return Ok(());
+    }
+    if !review::confirm_updates(ctx, args.assume_yes, &rows, &skipped)? {
+        ctx.summary(lang.tr("Update canceled", "Обновление отменено"));
+        return Ok(());
     }
     let choice = vibe_app::InstallChoice {
         platform: args.platform.clone(),
@@ -286,12 +354,8 @@ pub(crate) fn update_all(
     }
     if !ctx.is_json() {
         ctx.summary(&format!(
-            "vibe update -g --all: {updated} application(s) updated{}",
-            if skipped.is_empty() {
-                String::new()
-            } else {
-                format!("; held and skipped: {}", skipped.join(", "))
-            }
+            "{}: {updated}",
+            lang.tr("Applications updated", "Обновлено приложений")
         ));
     }
     Ok(())

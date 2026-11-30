@@ -218,6 +218,14 @@ pub trait ConfirmGate: Send + Sync {
 
     /// Approve materialising `packages` package(s), or refuse typed.
     fn confirm_install(&self, packages: usize) -> Result<()>;
+    /// Allow a review surface to describe the actual admitted package changes.
+    fn confirm_plan(
+        &self,
+        _old: &[LockedPackage],
+        planned: &vibe_install::PlannedInstall,
+    ) -> Result<()> {
+        self.confirm_install(planned.resolution.len())
+    }
 
     /// The host facts a `slot:` contribution's conditions and needs are
     /// decided against, and the trust policy of

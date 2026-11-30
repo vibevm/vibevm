@@ -17,7 +17,13 @@ const PACKAGE: &str = "org.example/refresh-app";
 const KEY: &str = "org.example/refresh-app@1.0.0";
 
 fn publish(fixture: &AppRegistry, marker: &str) {
-    let package = fixture.registry().join("org.example/refresh-app/v1.0.0");
+    publish_version(fixture, "1.0.0", marker);
+}
+fn publish_version(fixture: &AppRegistry, version: &str, marker: &str) {
+    let package = fixture
+        .registry()
+        .join("org.example/refresh-app")
+        .join(format!("v{version}"));
     fs::create_dir_all(&package).unwrap();
     let archive = package.join("tool.zip");
     let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
@@ -28,7 +34,7 @@ fn publish(fixture: &AppRegistry, marker: &str) {
     let sha = format!("{:x}", Sha256::digest(fs::read(&archive).unwrap()));
     fixture.package(
         "refresh-app",
-        "1.0.0",
+        version,
         "tool",
         &format!(
             "[installer_options.installation]\ntype = \"zip\"\nsource = \"tool.zip\"\nsha256 = \"{sha}\"\n\n\
@@ -114,7 +120,28 @@ fn exercise_refresh(verb: &[&str], package: Option<&str>) {
     assert_eq!(fixture.index(), index_before);
 
     args.push("--refresh");
-    success(fixture.vibe(&args));
+    if package.is_none() {
+        let refusal = fixture.vibe(&args);
+        assert!(!refusal.status.success());
+        assert!(String::from_utf8_lossy(&refusal.stderr).contains("--assume-yes"));
+        assert_eq!(fs::read(&tool).unwrap(), old_bytes);
+        assert_eq!(fixture.index(), index_before);
+        assert_eq!(hash(fixture.settings()), old);
+        args.push("--assume-yes");
+    }
+    let review = success(fixture.vibe(&args));
+    if package.is_none() {
+        for cell in [
+            "Installed",
+            "Target",
+            "Action",
+            "Source",
+            "refresh",
+            short(&old),
+        ] {
+            assert!(review.contains(cell), "{review}");
+        }
+    }
     let new_bytes = fs::read(&tool).unwrap();
     assert!(String::from_utf8_lossy(&new_bytes).contains("NEW_PAYLOAD"));
     let new = hash(fixture.settings());
@@ -136,5 +163,26 @@ fn update_refreshes_republished_global_application() {
 
 #[test]
 fn update_all_refreshes_republished_global_application() {
-    exercise_refresh(&["update", "-g", "--all"], None);
+    exercise_refresh(&["update", "-g"], None);
+}
+
+#[test]
+fn bare_global_update_reviews_version_upgrade_and_skips_empty_plan() {
+    let fixture = AppRegistry::new();
+    publish(&fixture, "v1");
+    success(fixture.app(&["install", "-g"], PACKAGE, &[]));
+    publish_version(&fixture, "1.1.0", "v2");
+    let registry = fixture.registry();
+    let registry = registry.to_str().unwrap();
+    let review = success(fixture.vibe(&["update", "-g", "--assume-yes", "--registry", registry]));
+    for cell in ["1.0.0", "1.1.0", "upgrade", "Action", "Source"] {
+        assert!(review.contains(cell), "{review}");
+    }
+    let current = success(fixture.vibe(&["update", "-g", "--registry", registry]));
+    assert!(
+        current.contains("All applications are up to date"),
+        "{current}"
+    );
+    let bad = fixture.vibe(&["update", "-g", "--all", PACKAGE]);
+    assert!(!bad.status.success());
 }

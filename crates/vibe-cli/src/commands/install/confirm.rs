@@ -34,6 +34,7 @@ pub(crate) struct CliConfirmGate<'a> {
     destination: PathBuf,
     scope: ConfirmationScope<'a>,
     ordinary_explicit: bool,
+    update_review: bool,
 }
 
 impl<'a> CliConfirmGate<'a> {
@@ -55,7 +56,12 @@ impl<'a> CliConfirmGate<'a> {
             ),
             scope,
             ordinary_explicit: false,
+            update_review: false,
         }
+    }
+    pub(crate) fn with_update_review(mut self) -> Self {
+        self.update_review = true;
+        self
     }
     pub(crate) fn with_ordinary_explicit(mut self, enabled: bool) -> Self {
         self.ordinary_explicit = enabled;
@@ -110,6 +116,27 @@ impl ConfirmGate for CliConfirmGate<'_> {
         super::trust::judgment(self.ctx, self.assume_yes)
     }
 
+    fn confirm_plan(
+        &self,
+        old: &[vibe_core::manifest::LockedPackage],
+        planned: &vibe_install::PlannedInstall,
+    ) -> Result<()> {
+        if !self.update_review {
+            return self.confirm_install(planned.resolution.len());
+        }
+        let (new, _) = planned.admission_rows()?;
+        let rows = crate::commands::update_review_ui::project_rows(old, &new);
+        if crate::commands::update_review_ui::confirm_updates(
+            self.ctx,
+            self.assume_yes,
+            &rows,
+            &[],
+        )? {
+            Ok(())
+        } else {
+            Err(InstallError::UserDeclined.into())
+        }
+    }
     fn confirm_install(&self, packages: usize) -> Result<()> {
         if let ConfirmationScope::UserProject { notice, action } = self.scope {
             notice.step(&self.user_notice(packages, action));

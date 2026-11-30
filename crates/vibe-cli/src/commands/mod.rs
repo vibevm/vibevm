@@ -102,6 +102,7 @@ pub mod transfers;
 pub mod tree;
 pub mod uninstall;
 pub mod update;
+pub(crate) mod update_review_ui;
 pub mod user;
 pub(crate) mod user_override;
 pub mod vars;

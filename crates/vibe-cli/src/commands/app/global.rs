@@ -477,7 +477,7 @@ pub fn update(
     embedded_root: Option<PathBuf>,
     root_offline: bool,
 ) -> Result<()> {
-    if args.all && args.packages.is_empty() {
+    if args.packages.is_empty() {
         return super::lifecycle::update_all(ctx, args, embedded_root, root_offline);
     }
     if args.packages.len() != 1 || args.all {

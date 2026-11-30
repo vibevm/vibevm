@@ -76,7 +76,7 @@ pub(super) fn apply(
     // recommendation is a report line of the install the user asked for.
     let weak = planned.weak.clone();
 
-    confirm_gate.confirm_install(planned.resolution.len())?;
+    confirm_gate.confirm_plan(&lockfile_snapshot.packages, &planned)?;
 
     // PROP-054 ##INSTALL-IS-CONSENT: `slot:` contributions run through
     // the lifecycle handler engine. The install confirmation above is the

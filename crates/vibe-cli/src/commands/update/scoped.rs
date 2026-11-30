@@ -448,7 +448,9 @@ fn run(
     {
         return Ok(draft);
     }
-    if !confirm(ctx, &args, resolved)? {
+    let rows =
+        crate::commands::update_review_ui::project_rows(&old_lock.packages, &planned_lock.packages);
+    if !crate::commands::update_review_ui::confirm_updates(ctx, args.assume_yes, &rows, &[])? {
         return Err(InstallError::UserDeclined.into());
     }
 
@@ -555,28 +557,6 @@ fn run(
             compile_trace::carry(build(), error, true)
         }
     })
-}
-
-fn confirm(ctx: &output::Context, args: &crate::cli::UpdateArgs, total: usize) -> Result<bool> {
-    if args.assume_yes || ctx.is_unattended() || ctx.is_json() {
-        return Ok(true);
-    }
-    if !console::user_attended() {
-        bail!(
-            "no TTY available for confirmation; re-run with `--assume-yes` to update \
-             non-interactively"
-        );
-    }
-    ctx.suspend_progress(|| {
-        crate::output::prompts::confirm(
-            &format!(
-                "Re-materialise {total} package{} into vibedeps/ and regenerate boot?",
-                if total == 1 { "" } else { "s" },
-            ),
-            false,
-        )
-    })
-    .context("reading user confirmation")
 }
 
 /// `Verify` re-materialises every named slot from the fresh fetch — the scoped

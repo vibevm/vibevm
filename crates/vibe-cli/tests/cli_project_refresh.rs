@@ -70,7 +70,10 @@ fn refresh_keeps_held_version_and_only_updates_bytes_on_request() {
         assert_eq!(fs::read(&lock).unwrap(), original, "{cmd:?}");
         assert_eq!(fs::read_to_string(&slot).unwrap(), "first");
     }
-    run(&["update", "org.demo/tool", "--refresh"]);
+    let review = run(&["update", "--all", "--refresh"]);
+    for cell in ["Installed", "Target", "Action", "Source", "refresh"] {
+        assert!(review.contains(cell), "{review}");
+    }
     assert_eq!(fs::read_to_string(&slot).unwrap(), "second");
     let newer = Lockfile::read(&lock).unwrap().packages.remove(0);
     assert_ne!(newer.content_hash, row.content_hash);
@@ -83,11 +86,27 @@ fn refresh_keeps_held_version_and_only_updates_bytes_on_request() {
     assert_ne!(refreshed.content_hash, newer.content_hash);
     assert_eq!(fs::read_to_string(&slot).unwrap(), "third");
     assert!(!run(&["install"]).contains("--refresh"));
-    run(&["update", "org.demo/tool", "--refresh"]);
+    let upgrade = run(&["update", "--all"]);
+    for cell in ["1.0.0", "1.1.0", "upgrade"] {
+        assert!(upgrade.contains(cell), "{upgrade}");
+    }
+    publish(reg.path(), "1.2.0", "json upgrade");
+    let out = user
+        .vibe()
+        .args(["update", "--all", "--json", "--assume-yes", "--path"])
+        .arg(project.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let docs = serde_json::Deserializer::from_slice(&out.stdout)
+        .into_iter::<serde_json::Value>()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(!docs.is_empty());
     assert_eq!(
         Lockfile::read(&lock).unwrap().packages[0]
             .version
             .to_string(),
-        "1.1.0"
+        "1.2.0"
     );
 }
