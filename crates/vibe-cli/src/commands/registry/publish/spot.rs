@@ -48,12 +48,12 @@ pub(super) fn run(
                 )
             )
         })?;
-    if args.replace || args.push_index || args.index_checkout.is_some() {
+    if args.push_index || args.index_checkout.is_some() {
         bail!(
             "{}",
             tr(
-                "Git index and replacement flags do not apply to Spot publication",
-                "Флаги индекса Git и замены неприменимы к публикации в Spot"
+                "Git index flags do not apply to Spot publication",
+                "Флаги индекса Git неприменимы к публикации в Spot"
             )
         );
     }
@@ -104,6 +104,8 @@ pub(super) fn run(
         &c.storage,
         &c.key,
         &PublishPackageRequest {
+            replace: args.replace,
+            delete_old: args.delete_old,
             filename: args.filename.clone(),
             new_meta: args.new_meta,
             zip: args.zip,
@@ -122,7 +124,7 @@ pub(super) fn run(
         Some(&target),
     )?;
     if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({"dry_run":false,"registry":reg.name,"group":o.group,"name":o.name,"version":o.version,"content_sha256":o.content_sha256,"generation":o.meta_generation,"meta_reused":o.meta_reused,"meta_msg_id":o.meta_msg_id}))
+        ctx.emit_json(&serde_json::json!({"dry_run":false,"registry":reg.name,"group":o.group,"name":o.name,"version":o.version,"content_sha256":o.content_sha256,"replaced":o.replaced_existing,"deleted_old_msg_ids":o.deleted_old_msg_ids,"old_delete_error":o.old_delete_error,"generation":o.meta_generation,"meta_reused":o.meta_reused,"meta_msg_id":o.meta_msg_id}))
     } else {
         let mut fields = vec![
             ("META", ui::meta_status(o.meta_generation, o.meta_reused)),
@@ -135,6 +137,7 @@ pub(super) fn run(
         if let Some(chat) = target.chat {
             fields.insert(2, (tr("Channel", "Канал"), chat));
         }
+        ui::replacement_fields(&mut fields, &o);
         ui::done(ctx, tr("Package published", "Пакет опубликован"), &fields);
         Ok(())
     }

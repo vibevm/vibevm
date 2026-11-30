@@ -59,6 +59,8 @@ pub(super) fn run_pkg_cmd(
             Ok(())
         }
         TgSpotPkgSubcommand::Publish {
+            replace,
+            delete_old,
             filename,
             new_meta,
             zip,
@@ -89,6 +91,8 @@ pub(super) fn run_pkg_cmd(
             )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
             let req = PublishPackageRequest {
+                replace,
+                delete_old,
                 filename,
                 new_meta,
                 zip,
@@ -118,6 +122,7 @@ pub(super) fn run_pkg_cmd(
                     "group": outcome.group,
                     "name": outcome.name,
                     "version": outcome.version,
+                    "replaced":outcome.replaced_existing,"deleted_old_msg_ids":outcome.deleted_old_msg_ids,"old_delete_error":outcome.old_delete_error,
                     "parts": outcome.part_msg_ids.len(),
                     "meta_generation": outcome.meta_generation,"meta_reused":outcome.meta_reused,"meta_msg_id":outcome.meta_msg_id,
                     "content_sha256": outcome.content_sha256,
@@ -138,21 +143,21 @@ pub(super) fn run_pkg_cmd(
                     format!("{}/{}@{}", outcome.group, outcome.name, outcome.version),
                 ),
                 (tr("Parts", "Части"), outcome.part_msg_ids.len().to_string()),
-                ("SHA-256", outcome.content_sha256),
+                ("SHA-256", outcome.content_sha256.clone()),
             ];
             if let Some(chat) = client.chat_label() {
                 fields.insert(2, (tr("Channel", "Канал"), chat));
             }
+            ui::replacement_fields(&mut fields, &outcome);
             ui::done(ctx, tr("Package published", "Пакет опубликован"), &fields);
             Ok(())
         }
         TgSpotPkgSubcommand::Remove {
             new_meta,
             repo,
-            group,
-            name,
-            version,
+            coordinate,
         } => {
+            let (group, name, version) = parse_coordinate(&coordinate)?;
             let reg = load_spot_registry_section(reg_path, &repo)?;
             let transport = open_spot_transport(settings, offline)?;
             crate::commands::tg_auth::ensure_for_command(
@@ -167,9 +172,9 @@ pub(super) fn run_pkg_cmd(
                 &client.peer.id,
                 &client.repo_id,
                 &client.key,
-                &group,
-                &name,
-                &version,
+                group,
+                name,
+                version,
                 true,
                 new_meta,
                 offline,
@@ -208,11 +213,10 @@ pub(super) fn run_pkg_cmd(
         }
         TgSpotPkgSubcommand::Install {
             repo,
-            group,
-            name,
-            version,
+            coordinate,
             dest_dir,
         } => {
+            let (group, name, version) = parse_coordinate(&coordinate)?;
             let reg = load_spot_registry_section(reg_path, &repo)?;
             let transport = open_spot_transport(settings, offline)?;
             crate::commands::tg_auth::ensure_for_command(
@@ -221,7 +225,7 @@ pub(super) fn run_pkg_cmd(
                 transport.as_ref(),
             )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
-            let fetched = client.fetch_package_default(&group, &name, &version, None)?;
+            let fetched = client.fetch_package_default(group, name, version, None)?;
             let materialized = materialize_verified_package(&fetched, &dest_dir)?;
             if ctx.is_json() {
                 ctx.emit_json(&serde_json::json!({
@@ -253,3 +257,94 @@ pub(super) fn run_pkg_cmd(
 
 #[path = "tg_spot_pkg_ops.rs"]
 mod extra;
+
+fn parse_coordinate(parts: &[String]) -> Result<(&str, &str, &str)> {
+    if let [group, name, version] = parts {
+        return Ok((group, name, version));
+    }
+    if let [target] = parts
+        && let Some((package, version)) = target.split_once('@')
+        && let Some((group, name)) = package.split_once('/')
+        && !group.is_empty()
+        && !name.is_empty()
+        && !name.contains('/')
+    {
+        let version = version.strip_prefix('=').unwrap_or(version);
+        if semver::Version::parse(version).is_ok() {
+            return Ok((group, name, version));
+        }
+    }
+    bail!(
+        "{}",
+        tr(
+            "Expected <group>/<name>@<version> or <group> <name> <version>",
+            "Укажите <group>/<name>@<version> или <group> <name> <version>"
+        )
+    )
+}
+
+#[cfg(test)]
+mod coordinate_tests {
+    use super::*;
+    use clap::Parser;
+    #[derive(Parser)]
+    struct Args {
+        #[command(subcommand)]
+        command: TgSpotPkgSubcommand,
+    }
+    #[test]
+    fn accepts_compact_and_legacy_coordinates() {
+        for op in [
+            "remove",
+            "delete-messages",
+            "update-meta",
+            "add-redirect",
+            "install",
+        ] {
+            for parts in [
+                vec!["org.example/tool@1.2.3"],
+                vec!["org.example/tool@=1.2.3"],
+                vec!["org.example", "tool", "1.2.3"],
+            ] {
+                let mut argv = vec!["pkg", op, "repo"];
+                argv.extend(parts);
+                if op == "add-redirect" {
+                    argv.push("https://t.me/example/42");
+                }
+                if op == "install" {
+                    argv.extend(["--to", "dest"]);
+                }
+                use TgSpotPkgSubcommand::*;
+                let coordinate = match Args::try_parse_from(argv).unwrap().command {
+                    Remove { coordinate, .. }
+                    | DeleteMessages { coordinate, .. }
+                    | UpdateMeta { coordinate, .. }
+                    | Install { coordinate, .. } => coordinate,
+                    AddRedirect { mut coordinate, .. } => {
+                        assert_eq!(coordinate.pop().as_deref(), Some("https://t.me/example/42"));
+                        coordinate
+                    }
+                    _ => panic!("unexpected command"),
+                };
+                assert_eq!(
+                    parse_coordinate(&coordinate).unwrap(),
+                    ("org.example", "tool", "1.2.3")
+                );
+            }
+        }
+        for invalid in [
+            vec!["org", "tool"],
+            vec!["org/tool@x"],
+            vec!["org/@1.0.0"],
+            vec!["/tool@1.0.0"],
+            vec!["org/tool@"],
+        ] {
+            assert!(
+                parse_coordinate(&invalid.into_iter().map(String::from).collect::<Vec<_>>())
+                    .unwrap_err()
+                    .to_string()
+                    .contains("<group> <name> <version>")
+            );
+        }
+    }
+}

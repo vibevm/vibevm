@@ -155,6 +155,8 @@ fn spot_plain_two_accounts_resolve_all_links_and_refuse_encrypted_enrollment() {
                 description: None,
                 max_chunk_plaintext: 1000,
                 op_id: None,
+                replace: false,
+                delete_old: false,
                 presentation_only_update: false,
             },
             false,

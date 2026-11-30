@@ -38,10 +38,10 @@ pub(crate) fn apply_meta_mutation_with_rebase<F>(
     subject_pub_id: &str,
     sent_part_msg_ids: &[u64],
     transport: &dyn TelegramTransport,
-    mutator: F,
+    mut mutator: F,
 ) -> Result<MetaMutationReport, SpotPublishError>
 where
-    F: Fn(&mut Vec<SpotMetaEntry>) -> Result<(), SpotPublishError>,
+    F: FnMut(&mut Vec<SpotMetaEntry>) -> Result<(), SpotPublishError>,
 {
     let baseline_gen = baseline_head.map(|h| h.snapshot.generation);
     let baseline_sha = baseline_head.map(|h| h.doc_sha256.as_str());

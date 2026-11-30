@@ -135,6 +135,40 @@ fn renamed_packages_and_shares_install_from_independent_settings() {
     fs::write(project.path().join("vibe.toml"),"[project]\nname='test'\nversion='1.0.0'\n[requires.packages]\n'org.demo/fixture'='=1.0.0'\n").unwrap();
     r(&["install", "--assume-yes"]);
     let raw = create("raw-media", "--raw", "media_raw_demo");
+    for (name, handle, flag) in [
+        ("raw-media", "media_raw_demo", " --raw"),
+        ("png", "media_png_demo", ""),
+    ] {
+        let link = json(w(&[
+            "registry",
+            "spot",
+            "link",
+            name,
+            "--json",
+            "--offline",
+        ]));
+        assert_eq!(link["public_url"], format!("https://t.me/{handle}"));
+        assert_eq!(
+            link["share_command"],
+            format!("vibe registry spot add {name} https://t.me/{handle}{flag}")
+        );
+        assert!(w(&["registry", "spot", "link", name]).contains(&format!("https://t.me/{handle}")));
+    }
+    let info = json(w(&["registry", "spot", "info", "png", "--json"]));
+    assert_eq!(info["about_pointer"], "verified");
+    assert_eq!(info["package_count"], 2);
+    assert_eq!(info["meta_msg_id"], b["meta_msg_id"]);
+    let cached = json(w(&[
+        "registry",
+        "spot",
+        "info",
+        "png",
+        "--offline",
+        "--json",
+    ]));
+    assert_eq!(cached["about_pointer"], "cached");
+    assert_eq!(cached["meta_generation"], info["meta_generation"]);
+    assert!(w(&["registry", "spot", "info", "png"]).contains("media_png_demo"));
     manifest("1.0.0");
     let before = json(w(&[
         "registry",
@@ -182,6 +216,19 @@ fn renamed_packages_and_shares_install_from_independent_settings() {
         img,
     ]);
     assert!(human.contains("edited in place"), "{human}");
+    fs::write(pkg.path().join("vibevm/vibespecs/DEMO.xml"), "<changed/>\n").unwrap();
+    let replaced = json(w(&[
+        "publish",
+        src,
+        "--registry",
+        "raw-media",
+        "--replace",
+        "--delete-old",
+        "--json",
+    ]));
+    assert_eq!(replaced["replaced"], true);
+    assert_eq!(replaced["deleted_old_msg_ids"].as_array().unwrap().len(), 1);
+    assert!(replaced["old_delete_error"].is_null());
     manifest("1.0.2");
     let share = json(w(&[
         "registry",

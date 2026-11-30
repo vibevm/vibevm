@@ -61,7 +61,10 @@ pub struct RegistryPublishArgs {
     #[arg(long = "push-index")]
     pub push_index: bool,
 
-    /// Overwrite an existing version directory of a `monorepo` or
+    /// Delete superseded Telegram posts after a verified Spot replacement.
+    #[arg(long, requires = "replace", conflicts_with = "repo_url")]
+    pub delete_old: bool,
+    /// Replace an existing Spot version or version directory of a `monorepo` or
     /// `localdir` registry whose content differs. Without it a published
     /// version is immutable (identical content is a no-op).
     #[arg(long = "replace")]

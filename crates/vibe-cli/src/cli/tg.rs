@@ -133,6 +133,14 @@ pub enum SpotPeerKindArg {
 
 #[derive(Debug, Subcommand)]
 pub enum TgSpotSubcommand {
+    /// Show repository status and its verified META index.
+    Info {
+        name: String,
+    },
+    /// Show safe onboarding instructions without disclosing private invites or keys.
+    Link {
+        name: String,
+    },
     /// Post a package archive without changing any repository index.
     #[command(
         after_help = "Examples:\n  vibe registry spot share ./package --post https://t.me/example --zip --filename Release.zip --image cover.jpg"
@@ -315,7 +323,7 @@ pub enum TgSpotSubcommand {
 
 #[derive(Debug, Args)]
 #[command(
-    after_help = "Examples:\n  vibe registry spot pkg list demo\n  vibe registry spot pkg publish demo ./package --image cover.jpg --new-meta\n  vibe registry spot pkg install demo org.example tool 1.0.0 --to ./tool\n  vibe registry spot pkg remove demo org.example tool 1.0.0\n  vibe registry spot pkg update-meta demo org.example tool 1.0.0 --description Updated\n  vibe registry spot pkg add-redirect demo org.example tool 1.0.0 https://t.me/example/42\n  vibe registry spot pkg delete-messages demo org.example tool 1.0.0"
+    after_help = "Examples:\n  vibe registry spot pkg list demo\n  vibe registry spot pkg publish demo ./package --image cover.jpg --new-meta\n  vibe registry spot pkg install demo org.example/tool@1.0.0 --to ./tool\n  vibe registry spot pkg remove demo org.example/tool@1.0.0\n  vibe registry spot pkg update-meta demo org.example/tool@1.0.0 --description Updated\n  vibe registry spot pkg add-redirect demo org.example/tool@1.0.0 https://t.me/example/42\n  vibe registry spot pkg delete-messages demo org.example/tool@1.0.0"
 )]
 pub struct TgSpotPkgArgs {
     #[command(subcommand)]
@@ -326,9 +334,9 @@ pub struct TgSpotPkgArgs {
 pub enum TgSpotPkgSubcommand {
     DeleteMessages {
         repo: String,
-        group: String,
-        name: String,
-        version: String,
+        /// group/name@version or group name version.
+        #[arg(required = true, num_args = 1..=3)]
+        coordinate: Vec<String>,
         #[arg(long)]
         yes: bool,
     },
@@ -336,9 +344,9 @@ pub enum TgSpotPkgSubcommand {
         #[arg(long)]
         new_meta: bool,
         repo: String,
-        group: String,
-        name: String,
-        version: String,
+        /// group/name@version or group name version.
+        #[arg(required = true, num_args = 1..=3)]
+        coordinate: Vec<String>,
         #[arg(long = "image", visible_alias = "cover")]
         cover: Option<PathBuf>,
         #[arg(long)]
@@ -348,10 +356,9 @@ pub enum TgSpotPkgSubcommand {
         #[arg(long)]
         new_meta: bool,
         repo: String,
-        group: String,
-        name: String,
-        version: String,
-        target_url: String,
+        /// group/name@version or group name version.
+        #[arg(required = true, num_args = 2..=4, value_name = "COORDINATE_AND_URL")]
+        coordinate: Vec<String>,
         #[arg(long)]
         description: Option<String>,
     },
@@ -362,6 +369,12 @@ pub enum TgSpotPkgSubcommand {
     },
     /// Pack and publish a Vibe package directory into the Spot repository and advance META.
     Publish {
+        /// Replace this version if its content has changed.
+        #[arg(long)]
+        replace: bool,
+        /// Delete verified superseded posts after publishing the new index.
+        #[arg(long, requires = "replace")]
+        delete_old: bool,
         #[arg(long)]
         filename: Option<String>,
         #[arg(long)]
@@ -393,23 +406,17 @@ pub enum TgSpotPkgSubcommand {
         new_meta: bool,
         /// Spot repository name in `registry.toml`.
         repo: String,
-        /// Package group (e.g. `org.example`).
-        group: String,
-        /// Package name.
-        name: String,
-        /// Exact semantic version (e.g. `1.0.0`).
-        version: String,
+        /// group/name@version or group name version.
+        #[arg(required = true, num_args = 1..=3)]
+        coordinate: Vec<String>,
     },
     /// Resolve, verify `content_sha256`, and materialize one package version from the Spot repository.
     Install {
         /// Spot repository name in `registry.toml`.
         repo: String,
-        /// Package group (e.g. `org.example`).
-        group: String,
-        /// Package name.
-        name: String,
-        /// Exact semantic version (e.g. `1.0.0`).
-        version: String,
+        /// group/name@version or group name version.
+        #[arg(required = true, num_args = 1..=3)]
+        coordinate: Vec<String>,
         /// Destination directory to materialize the verified package into.
         #[arg(long = "to")]
         dest_dir: PathBuf,

@@ -282,6 +282,7 @@ impl Drop for Reset {
 pub(crate) fn spot_policy(s: &S) -> CommandPolicy {
     if match s {
         S::List
+        | S::Link { .. }
         | S::Enable { .. }
         | S::LocalDisable { .. }
         | S::SetAccount { .. }

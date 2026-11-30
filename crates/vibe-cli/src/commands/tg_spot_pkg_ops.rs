@@ -12,8 +12,21 @@ pub(super) fn run(
     offline: bool,
 ) -> Result<()> {
     use TgSpotPkgSubcommand::*;
-    let repo = match &cmd {
-        DeleteMessages { repo, .. } | UpdateMeta { repo, .. } | AddRedirect { repo, .. } => repo,
+    let (repo, parts, target_url) = match &cmd {
+        DeleteMessages {
+            repo, coordinate, ..
+        }
+        | UpdateMeta {
+            repo, coordinate, ..
+        } => (repo, coordinate.as_slice(), None),
+        AddRedirect {
+            repo, coordinate, ..
+        } => {
+            let (url, parts) = coordinate
+                .split_last()
+                .ok_or_else(|| anyhow::anyhow!("missing redirect URL"))?;
+            (repo, parts, Some(url.as_str()))
+        }
         _ => bail!(
             "{}",
             tr(
@@ -22,6 +35,7 @@ pub(super) fn run(
             )
         ),
     };
+    let (group, name, version) = parse_coordinate(parts)?;
     if let UpdateMeta {
         cover: Some(path), ..
     } = &cmd
@@ -35,18 +49,12 @@ pub(super) fn run(
         UpdateMeta { .. } => tr("Package metadata updated", "Описание пакета обновлено"),
         _ => tr("Package redirect added", "Перенаправление добавлено"),
     };
-    let result = match cmd {
-        DeleteMessages {
-            group,
-            name,
-            version,
-            yes,
-            ..
-        } => {
-            let plan = delete_plan(&c, &group, &name, &version, t.as_ref())?;
+    let result = match &cmd {
+        DeleteMessages { yes, .. } => {
+            let plan = delete_plan(&c, group, name, version, t.as_ref())?;
             ensure_confirmed(
                 ctx,
-                yes,
+                *yes,
                 &format!(
                     "{}: {} · {group}/{name}@{version}",
                     tr(
@@ -66,20 +74,17 @@ pub(super) fn run(
         }
         UpdateMeta {
             new_meta,
-            group,
-            name,
-            version,
             cover,
             description,
             ..
         } => {
             let (generation, reused, id) = if let Some(cover) = cover {
-                let f = c.fetch_package_default(&group, &name, &version, None)?;
+                let f = c.fetch_package_default(group, name, version, None)?;
                 let stage = vibe_registry::spot::wire::extract_verified_package(
                     &f.archive_bytes,
-                    Some(&group),
-                    Some(&name),
-                    Some(&version),
+                    Some(group),
+                    Some(name),
+                    Some(version),
                     Some(&f.content_sha256),
                 )?;
                 let r = buffer_update_cover(
@@ -89,9 +94,9 @@ pub(super) fn run(
                     &c.repo_id,
                     &c.key,
                     stage.root().into(),
-                    Some(cover),
-                    description.or(f.entry.description),
-                    new_meta,
+                    Some(cover.clone()),
+                    description.clone().or(f.entry.description),
+                    *new_meta,
                     offline,
                     t.as_ref(),
                 )?;
@@ -112,11 +117,11 @@ pub(super) fn run(
                     &c.peer.id,
                     &c.repo_id,
                     &c.key,
-                    &group,
-                    &name,
-                    &version,
-                    description,
-                    new_meta,
+                    group,
+                    name,
+                    version,
+                    description.clone(),
+                    *new_meta,
                     offline,
                     t.as_ref(),
                 )?;
@@ -130,21 +135,17 @@ pub(super) fn run(
         }
         AddRedirect {
             new_meta,
-            group,
-            name,
-            version,
-            target_url,
             description,
             ..
         } => {
             let generation = add_package_redirect(
                 &c,
-                &group,
-                &name,
-                &version,
-                &target_url,
-                description,
-                new_meta,
+                group,
+                name,
+                version,
+                target_url.ok_or_else(|| anyhow::anyhow!("missing redirect URL"))?,
+                description.clone(),
+                *new_meta,
                 t.as_ref(),
             )?;
             serde_json::json!({"generation":generation.meta_generation,"redirect":true,"meta_reused":generation.meta_reused,"meta_msg_id":generation.meta_msg_ids.first()})

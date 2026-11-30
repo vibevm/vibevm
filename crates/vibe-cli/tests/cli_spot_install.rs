@@ -105,6 +105,20 @@ fn cli_spot_project_install_offline_and_forgotten_update() {
     fs::write(project.path().join("vibe.toml"),"[project]\nname='reader'\nversion='1.0.0'\n[requires.packages]\n'org.demo/demo'='=1.0.0'\n").unwrap();
     let mut surface = ok(reader.path(), &["install", "--assume-yes"], "");
     let lock = fs::read_to_string(project.path().join("vibe.lock")).unwrap();
+    for command in ["info", "link"] {
+        for json in [true, false] {
+            let mut args = vec!["registry", "spot", command, "demo"];
+            if json {
+                args.push("--json");
+            }
+            let card = ok(author.path(), &args, "");
+            if command == "link" {
+                assert!(card.contains("export-access demo access.zip --zip"));
+            }
+            assert!(!card.contains("+15551110001"));
+            surface.push_str(&card);
+        }
+    }
     surface.push_str(&lock);
     assert!(lock.contains("spot://telegram/"));
     assert!(lock.contains("sha256:"));

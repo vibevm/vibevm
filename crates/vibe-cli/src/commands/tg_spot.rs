@@ -96,6 +96,8 @@ pub(crate) fn run_spot_repo_cmd(
 ) -> Result<()> {
     let reg_path = settings.join("registry.toml");
     match cmd {
+        TgSpotSubcommand::Info { name } => info::info(ctx, settings, &reg_path, &name, offline),
+        TgSpotSubcommand::Link { name } => info::link(ctx, &reg_path, &name),
         TgSpotSubcommand::List => run_list(ctx, &reg_path),
         TgSpotSubcommand::Share {
             image,
@@ -465,3 +467,6 @@ mod share;
 #[path = "tg_spot_create.rs"]
 mod create;
 use create::run_create;
+
+#[path = "tg_spot_info.rs"]
+mod info;

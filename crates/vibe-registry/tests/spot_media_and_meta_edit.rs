@@ -135,7 +135,7 @@ fn channel(raw: bool) {
     let p = &repo.peer.id;
     t.add_member_with_rights(p, "reader", PeerRights::reader_only())
         .unwrap();
-    let publish = |version: &str, new_meta| {
+    let publish_opts = |version: &str, new_meta, replace, delete_old| {
         fs::write(
             pkg.path().join("vibe.toml"),
             format!(
@@ -162,6 +162,8 @@ fn channel(raw: bool) {
                 description: None,
                 max_chunk_plaintext: 1 << 20,
                 op_id: None,
+                replace,
+                delete_old,
                 presentation_only_update: false,
             },
             false,
@@ -216,6 +218,7 @@ fn channel(raw: bool) {
         })
         .unwrap()
     };
+    let publish = |version: &str, new_meta| publish_opts(version, new_meta, false, false);
     let genesis = head();
     let first = publish("1.0.0", false).unwrap();
     let before = head();
@@ -238,6 +241,56 @@ fn channel(raw: bool) {
     assert_ne!(fresh.meta_msg_id, fallback.meta_msg_id);
     assert_eq!(posts(), 3);
     install(&fresh);
+    let cached = SpotCatalogClient::open(
+        &repo.registry_entry,
+        reader.path(),
+        t.clone(),
+        false,
+        Some(p.clone()),
+    )
+    .unwrap();
+    t.clear_calls().unwrap();
+    for _ in 0..5 {
+        assert_eq!(
+            cached.list_versions("org.demo", "fixture").unwrap().len(),
+            4
+        );
+        assert_eq!(cached.search("fixture").unwrap().len(), 4);
+        assert_eq!(
+            cached.resolve_head(None).unwrap().snapshot.generation,
+            fresh.meta_generation
+        );
+    }
+    let calls = t.recorded_calls().unwrap();
+    for op in ["get_peer_info", "get_message_by_id"] {
+        assert_eq!(calls.iter().filter(|c| c.op == op).count(), 1, "{op}");
+    }
+    std::fs::write(pkg.path().join("README.md"), "replacement content").unwrap();
+    let err = publish("1.0.0", false).unwrap_err();
+    assert!(err.to_string().contains("--replace"));
+    let replacement = publish_opts("1.0.0", false, true, true).unwrap();
+    assert!(replacement.replaced_existing);
+    assert_eq!(replacement.deleted_old_msg_ids, first.part_msg_ids);
+    assert_eq!(replacement.old_delete_error, None);
+    assert_eq!(replacement.meta_generation, fresh.meta_generation + 1);
+    for id in first.part_msg_ids {
+        assert!(t.get_message_by_id(&acct.session, p, id).unwrap().is_none());
+    }
+    assert_eq!(
+        cached.resolve_head(None).unwrap().snapshot.generation,
+        fresh.meta_generation
+    );
+    assert_eq!(
+        cached.resolve_head_fresh(None).unwrap().snapshot.generation,
+        replacement.meta_generation
+    );
+    assert_eq!(
+        cached
+            .fetch_package_default("org.demo", "fixture", "1.0.0", None)
+            .unwrap()
+            .content_sha256,
+        replacement.content_sha256
+    );
     let old = head();
     fault(FaultKind::TimeoutAfterWrite);
     let err = publish("1.0.4", false).unwrap_err();
@@ -257,7 +310,7 @@ fn channel(raw: bool) {
     .unwrap();
     assert_eq!(
         vibe_registry::spot::manager::recover_head_pointer(&owner, t.as_ref()).unwrap(),
-        fresh.meta_generation + 1
+        replacement.meta_generation + 1
     );
     assert_eq!(head().msg_id, old.msg_id);
     assert_ne!(head().doc_sha256_prefix, old.doc_sha256_prefix);

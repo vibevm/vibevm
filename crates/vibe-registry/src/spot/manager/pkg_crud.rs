@@ -75,6 +75,8 @@ pub fn buffer_update_cover(
         description,
         max_chunk_plaintext: 1024 * 1024,
         op_id: None,
+        replace: false,
+        delete_old: false,
         presentation_only_update: true,
     };
     Ok(publish_package(

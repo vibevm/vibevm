@@ -152,6 +152,7 @@ pub(super) fn run_publish(
     if kind != RegistryType::Spot
         && (args.new_meta
             || args.filename.is_some()
+            || args.delete_old
             || args.zip
             || args.cover.is_some()
             || args.description.is_some()

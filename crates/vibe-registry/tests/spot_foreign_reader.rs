@@ -296,6 +296,8 @@ fn spot_foreign_reader() {
             description: Some("multipart interop".into()),
             max_chunk_plaintext: 128,
             op_id: Some("op-interop-pub".into()),
+            replace: false,
+            delete_old: false,
             presentation_only_update: false,
         },
         false,

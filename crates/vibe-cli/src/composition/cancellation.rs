@@ -19,6 +19,7 @@ pub(crate) fn supported(command: &Command) -> bool {
     match command {
         Command::Install(args) => !args.global || args.user_project,
         Command::Update(args) => !args.global || args.user_project,
+        Command::Publish(_) => true,
         Command::Registry(args) => matches!(&args.command, RegistrySubcommand::Publish(_)),
         // PROP-068 `#dl`: a download is an operation a stop removes.
         Command::Dl(_) => true,

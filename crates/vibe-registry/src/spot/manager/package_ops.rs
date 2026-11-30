@@ -2,7 +2,6 @@
 use super::{PhysicalMessageDeletePlan, SpotManagerError};
 use crate::spot::{
     catalog::SpotCatalogClient,
-    peers::fetch_publication_parts,
     publish::{apply_meta_mutation_with_rebase, random_id},
     transport::TelegramTransport,
     wire::*,
@@ -17,39 +16,15 @@ pub fn delete_plan(
     v: &str,
     t: &dyn TelegramTransport,
 ) -> Result<PhysicalMessageDeletePlan, SpotManagerError> {
-    let head = c.resolve_head(None)?;
+    let head = c.resolve_head_fresh(None)?;
     let e = head
         .snapshot
         .entries
         .iter()
         .find(|e| e.group == g && e.name == n && e.version == v)
         .ok_or_else(|| invalid("package coordinate not found in verified META"))?;
-    if c.key.is_raw() {
-        let (_, id) = crate::spot::peers::raw::archive(&c.account, &c.peer, e, t)?;
-        return Ok(PhysicalMessageDeletePlan {
-            pub_id: e.pub_id.clone(),
-            peer_id: c.peer.id.clone(),
-            msg_ids: vec![id],
-        });
-    }
-    let (parts, ids) = fetch_publication_parts(
-        &c.account,
-        &c.peer,
-        &c.repo_id,
-        &e.pub_id,
-        e.part_count,
-        &e.part_locators,
-        t,
-    )?;
-    let refs: Vec<_> = parts.iter().map(Vec::as_slice).collect();
-    let kind = match e.kind {
-        SpotEntryKind::Package => SpotDocumentKind::Package,
-        SpotEntryKind::Redirect => SpotDocumentKind::Redirect,
-    };
-    let d = decode_document_parts(&refs, &c.key, Some(&c.repo_id), Some(&e.pub_id), Some(kind))?;
-    if d.doc_sha256 != e.doc_sha256 {
-        return Err(invalid("message digest differs from verified META"));
-    }
+    let ids =
+        crate::spot::publish::verified_message_ids(&c.account, &c.peer, &c.repo_id, &c.key, e, t)?;
     Ok(PhysicalMessageDeletePlan {
         pub_id: e.pub_id.clone(),
         peer_id: c.peer.id.clone(),
@@ -78,7 +53,7 @@ pub fn add_package_redirect(
     let _ = vibe_core::PackageRef::parse(&format!("{g}/{n}@={v}"))
         .map_err(|_| invalid("invalid package coordinate"))?;
     semver::Version::parse(v).map_err(|_| invalid("invalid package version"))?;
-    let head = c.resolve_head(None)?;
+    let head = c.resolve_head_fresh(None)?;
     let id = if let Some(id) = target.strip_prefix("pub:").or_else(|| {
         target
             .strip_prefix("spot-tg://same-peer/")
@@ -212,5 +187,6 @@ pub fn add_package_redirect(
             Ok(())
         },
     )?;
+    c.invalidate_head_cache();
     Ok(out)
 }

@@ -7,7 +7,10 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#S
 mod create;
 mod mutate;
 mod rebase;
+mod replace;
+pub(crate) use replace::verified_message_ids;
 mod receipt;
+mod types;
 
 pub use create::{CreateRepoReport, CreateRepoRequest, create_spot_repo};
 pub use mutate::{
@@ -38,7 +41,7 @@ pub enum SpotPublishError {
     )]
     DirectDialogUnsupported,
     #[error(
-        "coordinate `{group}/{name}@{version}` already exists with different content hash (publish a new version instead; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH)"
+        "coordinate `{group}/{name}@{version}` already exists with different content hash (use --replace or publish a new version; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH)"
     )]
     CoordinateContentConflict {
         group: String,

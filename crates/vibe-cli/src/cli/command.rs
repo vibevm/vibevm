@@ -227,6 +227,9 @@ pub enum Command {
     /// Manage the registry cache (clone, sync).
     Registry(RegistryArgs),
 
+    /// Publish a package (short form of `vibe registry publish`).
+    Publish(RegistryPublishArgs),
+
     /// Operate on the machine-global package store `~/.vibe/cache/`
     /// (PROP-010 §2.8): `path` prints its root, `list` the
     /// offline-resolvable inventory, `add` pre-warms packages (and

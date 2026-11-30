@@ -364,6 +364,14 @@ impl SpotStorageLayout {
         remove_dir_returning_bytes(&self.cache_root())
     }
 
+    pub fn peer_cache_bytes(
+        &self,
+        account_id: &str,
+        peer_id: &PeerId,
+    ) -> Result<u64, SpotAccountError> {
+        dir_size_bytes(&self.peer_cache_dir(account_id, peer_id)?)
+    }
+
     pub fn account_cache_bytes(&self, account_id: &str) -> Result<u64, SpotAccountError> {
         let dir = self.account_cache_dir(account_id)?;
         dir_size_bytes(&dir)

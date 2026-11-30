@@ -7,7 +7,7 @@ pub(super) fn localize(cmd: Command, lang: UiLang) -> Command {
     }
     cmd.mut_args(arg)
         .mut_subcommands(|sub| match sub.get_name() {
-            "tg" | "lang" => tree(sub, ""),
+            "tg" | "lang" | "publish" => tree(sub, ""),
             "update" => sub.mut_arg("global", |a| a.help("Обновить глобальное приложение; без имени — все глобальные приложения (как -g --all)")),
             "registry" => sub
                 .about("Управление реестрами и публикация пакетов")
@@ -70,6 +70,8 @@ fn tree(mut c: Command, parent: &str) -> Command {
         (_, "remove") => "Убрать версию из индекса без удаления сообщений",
         (_, "delete-messages") => "Удалить сообщения выбранной версии пакета",
         (_, "update-meta") => "Обновить описание или обложку пакета",
+        ("spot", "info") => "Показать состояние репозитория и индекса META",
+        ("spot", "link") => "Показать безопасную команду подключения",
         (_, "add-redirect") => "Добавить перенаправление на публикацию",
         _ => return c,
     };

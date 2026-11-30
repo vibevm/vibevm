@@ -53,6 +53,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "prefs",
     "progress",
     "prompt",
+    "publish",
     "query",
     "refactor",
     "registry",
@@ -391,6 +392,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Remap(_) => FastMetadata,
         Command::Lang { .. } => FastMetadata,
         Command::Tg(args) => crate::commands::tg_progress::policy(args),
+        Command::Publish(_) => InteractiveFallback("Publishing package"),
         Command::Registry(args) => match &args.command {
             RegistrySubcommand::Spot { spot, .. } => {
                 crate::commands::tg_progress::spot_policy(&spot.command)

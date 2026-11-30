@@ -96,7 +96,8 @@ pub struct SpotCatalogClient {
     pub key: SpotProtection,
     pub storage: SpotStorageLayout,
     pub offline: bool,
-    transport: Arc<dyn TelegramTransport>,
+    pub(super) transport: Arc<dyn TelegramTransport>,
+    pub(super) head_cache: std::sync::Mutex<Option<VerifiedHead>>,
 }
 
 struct NoNetworkRedirectResolver;
@@ -296,6 +297,7 @@ impl SpotCatalogClient {
             });
         }
         Ok(Self {
+            head_cache: Default::default(),
             registry_name: reg.name.clone(),
             source_locator,
             repo_id,
@@ -307,27 +309,6 @@ impl SpotCatalogClient {
             offline,
             transport,
         })
-    }
-
-    /// Resolve the current verified META snapshot (independent of `configured_depth`).
-    pub fn resolve_head(
-        &self,
-        known_min_generation: Option<u64>,
-    ) -> Result<VerifiedHead, SpotCatalogError> {
-        if !self.offline {
-            self.repo_context().read_index();
-        }
-        let head = resolve_head(
-            &self.account,
-            &self.peer.id,
-            &self.repo_id,
-            &self.key,
-            Some(&self.storage),
-            known_min_generation,
-            self.offline,
-            self.transport.as_ref(),
-        )?;
-        Ok(head)
     }
 
     /// List all versions of `(group, name)` from the complete verified META snapshot.

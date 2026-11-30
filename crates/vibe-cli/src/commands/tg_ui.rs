@@ -424,3 +424,32 @@ pub(crate) fn meta_status(g: u64, reused: bool) -> String {
         }
     )
 }
+
+pub(crate) fn replacement_fields(
+    fields: &mut Vec<(&str, String)>,
+    outcome: &vibe_registry::spot::publish::PublishOutcome,
+) {
+    use super::tg_i18n::tr;
+    if outcome.replaced_existing {
+        fields.push((
+            tr("Replaced existing", "Заменена существующая версия"),
+            outcome.version.clone(),
+        ));
+        if !outcome.deleted_old_msg_ids.is_empty() {
+            fields.push((
+                tr("Deleted old posts", "Удалено старых сообщений"),
+                outcome.deleted_old_msg_ids.len().to_string(),
+            ));
+        }
+        if outcome.old_delete_error.is_some() {
+            fields.push((
+                "META",
+                tr(
+                    "Published; old post deletion incomplete",
+                    "Опубликовано; не все старые сообщения удалены",
+                )
+                .into(),
+            ));
+        }
+    }
+}

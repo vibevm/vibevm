@@ -5,8 +5,6 @@
 use crate::spot::progress::{self, Phase};
 use std::collections::BTreeMap;
 
-use std::path::PathBuf;
-
 use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
 use crate::spot::peers::{fetch_publication_parts, resolve_head};
 use crate::spot::transport::{PeerId, TelegramTransport};
@@ -23,42 +21,7 @@ use super::receipt::{
     PublishReceipt, load_publish_receipt, random_id, reconcile_sent_parts, save_publish_receipt,
 };
 
-/// Request to publish one package directory to a Spot repository.
-#[derive(Debug, Clone)]
-pub struct PublishPackageRequest {
-    pub filename: Option<String>,
-    pub new_meta: bool,
-    pub zip: bool,
-    pub repo_id: String,
-    pub peer_id: PeerId,
-    pub package_dir: PathBuf,
-    pub custom_cover_png: Option<PathBuf>,
-    pub description: Option<String>,
-    pub max_chunk_plaintext: usize,
-    pub op_id: Option<String>,
-    /// When true, allows updating cover/description for an identical `content_sha256`
-    /// while preserving the exact package identity (`PROP-087#WIRE-PNG`, `PROP-088#UI-PACKAGE`).
-    pub presentation_only_update: bool,
-}
-
-/// Successful publication outcome.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PublishOutcome {
-    pub meta_reused: bool,
-    pub meta_msg_id: Option<u64>,
-    pub pub_id: String,
-    pub group: String,
-    pub name: String,
-    pub version: String,
-    pub content_sha256: String,
-    pub doc_sha256: String,
-    pub part_msg_ids: Vec<u64>,
-    pub meta_generation: u64,
-    pub meta_doc_sha256: String,
-    pub rebased_concurrent_head: bool,
-    pub idempotent_noop: bool,
-    pub completed_steps: Vec<String>,
-}
+pub use super::types::{PublishOutcome, PublishPackageRequest};
 
 /// Publish a package directory to a Spot peer using strict ordering:
 /// upload PNG parts -> verify parts -> read latest full META -> publish new META ->
@@ -163,14 +126,14 @@ pub fn publish_with_repo_label(
         .iter()
         .find(|e| e.group == group && e.name == name && e.version == version)
     {
-        if existing.content_sha256 != content_sha256 {
+        if existing.content_sha256 != content_sha256 && !req.replace {
             return Err(SpotPublishError::CoordinateContentConflict {
                 group,
                 name,
                 version,
             });
         }
-        if !req.presentation_only_update {
+        if existing.content_sha256 == content_sha256 && !req.presentation_only_update {
             return Ok(PublishOutcome {
                 pub_id: existing.pub_id.clone(),
                 group,
@@ -184,6 +147,9 @@ pub fn publish_with_repo_label(
                 rebased_concurrent_head: false,
                 meta_reused: false,
                 meta_msg_id: initial_head.pointer.msg_id,
+                replaced_existing: false,
+                deleted_old_msg_ids: Vec::new(),
+                old_delete_error: None,
                 idempotent_noop: true,
                 completed_steps,
             });
@@ -419,6 +385,7 @@ pub fn publish_with_repo_label(
     };
 
     // Step 3: Commit mutation onto fresh full META with divergence rebase loop.
+    let mut superseded = None;
     let mutation = apply_meta_mutation_with_rebase(
         account,
         storage,
@@ -431,17 +398,21 @@ pub fn publish_with_repo_label(
         &part_msg_ids,
         transport,
         |entries| {
+            superseded = None;
             if let Some(pos) = entries.iter().position(|e| {
                 e.group == new_entry.group
                     && e.name == new_entry.name
                     && e.version == new_entry.version
             }) {
                 if entries[pos].content_sha256 != new_entry.content_sha256 {
-                    return Err(SpotPublishError::HeadDivergedConflict {
-                        group: new_entry.group.clone(),
-                        name: new_entry.name.clone(),
-                        version: new_entry.version.clone(),
-                    });
+                    if !req.replace {
+                        return Err(SpotPublishError::HeadDivergedConflict {
+                            group: new_entry.group.clone(),
+                            name: new_entry.name.clone(),
+                            version: new_entry.version.clone(),
+                        });
+                    }
+                    superseded = Some(entries[pos].clone());
                 }
                 entries[pos] = new_entry.clone();
             } else {
@@ -458,7 +429,23 @@ pub fn publish_with_repo_label(
     save_publish_receipt(storage, &account.account_id, &receipt)?;
     completed_steps.push("indexed_in_head".into());
 
+    let (deleted_old_msg_ids, old_delete_error) = match superseded.as_ref() {
+        Some(old) if req.delete_old => super::replace::clean_old(
+            account,
+            &initial_head.peer,
+            &req.repo_id,
+            &key,
+            old,
+            &part_msg_ids,
+            &receipt.meta_msg_ids,
+            transport,
+        ),
+        _ => (vec![], None),
+    };
     Ok(PublishOutcome {
+        replaced_existing: superseded.is_some(),
+        deleted_old_msg_ids,
+        old_delete_error,
         pub_id: receipt.pub_id,
         group,
         name,

@@ -420,7 +420,7 @@ pub fn recover_head_pointer(
     }
     let updated = splice_head_pointer(&fresh.about, &pointer, fresh.about_limit)?;
     t.edit_peer_about(&c.account.session, &c.peer.id, &updated)?;
-    let head = c.resolve_head(highest)?;
+    let head = c.resolve_head_fresh(highest)?;
     if head.doc_sha256 != sha {
         return Err(SpotPeerError::HeadDigestMismatch.into());
     }
