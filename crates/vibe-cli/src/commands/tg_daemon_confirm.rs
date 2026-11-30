@@ -20,6 +20,7 @@ fn describe(s: &WriteOpSummary) -> String {
         WriteOpKind::SendDocument => "отправить файл",
         WriteOpKind::SendText => "отправить сообщение",
         WriteOpKind::EditPeerAbout => "изменить описание",
+        WriteOpKind::EditMessageDocument => "заменить документ в сообщении",
         WriteOpKind::EditPeerTitle => "изменить название",
         WriteOpKind::SetChannelUsername => "изменить публичное имя",
         WriteOpKind::DeletePeer => "удалить чат",

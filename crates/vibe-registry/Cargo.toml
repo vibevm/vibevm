@@ -11,6 +11,7 @@ homepage.workspace = true
 description = "Registry fetch, cache, and resolution for vibevm packages"
 
 [dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "tiff"] }
 tokio.workspace = true
 command-group = "=5.0.1"
 specmark.workspace = true

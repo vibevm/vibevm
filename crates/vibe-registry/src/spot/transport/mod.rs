@@ -16,6 +16,7 @@ pub use qr::*;
 mod grammers_peers;
 mod grammers_session;
 mod mock;
+mod mock_edit;
 mod mock_file;
 mod mock_ops;
 mod mock_qr;
@@ -403,6 +404,44 @@ pub trait TelegramTransport: Send + Sync {
         self.send_document(session, peer_id, filename, mime_type, bytes, caption)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn edit_message_document(
+        &self,
+        _s: &SessionToken,
+        _p: &PeerId,
+        _id: u64,
+        _n: &str,
+        _m: &str,
+        _b: &[u8],
+        _c: &str,
+    ) -> Result<TelegramMessage, TelegramError> {
+        Err(TelegramError::Internal(
+            "edit_message_document unsupported".into(),
+        ))
+    }
+    fn acquire_meta_scope(&self, _s: &SessionToken, _p: &PeerId) -> Result<(), TelegramError> {
+        Ok(())
+    }
+    fn release_meta_scope(&self) {}
+    #[allow(clippy::too_many_arguments)]
+    fn send_document_with_thumb(
+        &self,
+        s: &SessionToken,
+        p: &PeerId,
+        n: &str,
+        m: &str,
+        b: &[u8],
+        c: &str,
+        e: &[crate::spot::markdown::TelegramEntity],
+        thumb: Option<&[u8]>,
+    ) -> Result<MessageRef, TelegramError> {
+        if thumb.is_some() {
+            return Err(TelegramError::Internal(
+                "document thumbnail unsupported".into(),
+            ));
+        }
+        self.send_document_formatted(s, p, n, m, b, c, e)
+    }
     fn send_text(
         &self,
         session: &SessionToken,

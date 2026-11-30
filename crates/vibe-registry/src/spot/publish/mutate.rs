@@ -3,7 +3,7 @@
 //! `#SPOT-RECOVERY`, `PROP-088#UI-PACKAGE`).
 
 use std::collections::BTreeMap;
-use std::fs;
+
 use std::path::PathBuf;
 
 use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
@@ -12,7 +12,6 @@ use crate::spot::transport::{PeerId, TelegramTransport};
 use crate::spot::wire::{
     CoverSpec, EncodeOptions, SpotDocumentKind, SpotEntryKind, SpotMetaEntry, SpotProtection,
     decode_document_parts, encode_document_parts, extract_verified_package, pack_package_dir,
-    validate_custom_png,
 };
 
 use super::SpotPublishError;
@@ -26,6 +25,8 @@ use super::receipt::{
 /// Request to publish one package directory to a Spot repository.
 #[derive(Debug, Clone)]
 pub struct PublishPackageRequest {
+    pub filename: Option<String>,
+    pub new_meta: bool,
     pub zip: bool,
     pub repo_id: String,
     pub peer_id: PeerId,
@@ -42,6 +43,8 @@ pub struct PublishPackageRequest {
 /// Successful publication outcome.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublishOutcome {
+    pub meta_reused: bool,
+    pub meta_msg_id: Option<u64>,
     pub pub_id: String,
     pub group: String,
     pub name: String,
@@ -80,13 +83,16 @@ pub fn publish_package_formatted(
     transport: &dyn TelegramTransport,
 ) -> Result<PublishOutcome, SpotPublishError> {
     let key = key.into();
+    let filename = req
+        .filename
+        .as_deref()
+        .map(crate::spot::wire::validate_spot_filename)
+        .transpose()?;
     if offline {
         return Err(SpotPublishError::OfflineWriteForbidden);
     }
-    if (req.zip && !key.is_raw()) || (key.is_raw() && req.custom_cover_png.is_some()) {
-        return Err(SpotPublishError::Io(
-            "--zip requires raw archives; --cover requires PNG".into(),
-        ));
+    if req.zip && !key.is_raw() {
+        return Err(SpotPublishError::Io("--zip requires raw archives".into()));
     }
     let mut completed_steps = Vec::new();
 
@@ -100,11 +106,16 @@ pub fn publish_package_formatted(
     let header = format!("spot:package {group}/{name}@{version}");
     let rich = entities.is_some();
     let (caption, entities) = package_caption(&header, req.description.as_deref(), entities)?;
+    let mut thumb = None;
     let cover = match &req.custom_cover_png {
         Some(path) => {
-            let png = fs::read(path).map_err(|e| SpotPublishError::Io(e.to_string()))?;
-            validate_custom_png(&png)?;
-            CoverSpec::CustomPng(png)
+            let data = crate::spot::wire::read_cover_image(path)?;
+            if key.is_raw() {
+                thumb = Some(crate::spot::wire::make_telegram_thumbnail_jpeg(&data)?);
+                CoverSpec::Meta
+            } else {
+                CoverSpec::CustomPng(crate::spot::wire::normalize_cover_to_png(&data)?)
+            }
         }
         None => CoverSpec::Package {
             name: format!("{group}/{name}"),
@@ -149,6 +160,8 @@ pub fn publish_package_formatted(
                 meta_generation: initial_head.snapshot.generation,
                 meta_doc_sha256: initial_head.doc_sha256,
                 rebased_concurrent_head: false,
+                meta_reused: false,
+                meta_msg_id: initial_head.pointer.msg_id,
                 idempotent_noop: true,
                 completed_steps,
             });
@@ -258,14 +271,17 @@ pub fn publish_package_formatted(
                     ("tar.gz", "application/gzip")
                 };
                 transport
-                    .send_document_formatted(
+                    .send_document_with_thumb(
                         &account.session,
                         &req.peer_id,
-                        &format!("{name}-{version}.{ext}"),
+                        &filename
+                            .clone()
+                            .unwrap_or_else(|| format!("{name}-{version}.{ext}")),
                         mime,
                         png,
                         &caption,
                         &entities,
+                        thumb.as_deref(),
                     )?
                     .local_msg_id
             } else {
@@ -276,7 +292,10 @@ pub fn publish_package_formatted(
                     &receipt.pub_id,
                     SpotDocumentKind::Package,
                     part_idx,
-                    &format!("{name}-{version}-part-{idx}.png"),
+                    &filename
+                        .as_ref()
+                        .map(|f| crate::spot::wire::part_filename(f, idx, pngs.len()))
+                        .unwrap_or_else(|| format!("{name}-{version}-part-{idx}.png")),
                     png,
                     if idx == 0 || req.description.is_some() && entities.is_empty() && !rich {
                         &caption
@@ -374,6 +393,7 @@ pub fn publish_package_formatted(
         &req.peer_id,
         &req.repo_id,
         &key,
+        req.new_meta,
         Some(&initial_head),
         &receipt.pub_id,
         &part_msg_ids,
@@ -400,6 +420,7 @@ pub fn publish_package_formatted(
     )?;
 
     receipt.meta_doc_sha256 = Some(mutation.meta_doc_sha256.clone());
+    let meta_msg_id = mutation.meta_msg_ids.first().copied();
     receipt.meta_msg_ids = mutation.meta_msg_ids;
     receipt.indexed = true;
     save_publish_receipt(storage, &account.account_id, &receipt)?;
@@ -416,6 +437,8 @@ pub fn publish_package_formatted(
         meta_generation: mutation.meta_generation,
         meta_doc_sha256: mutation.meta_doc_sha256,
         rebased_concurrent_head: mutation.rebased_concurrent_head,
+        meta_reused: mutation.meta_reused,
+        meta_msg_id,
         idempotent_noop: false,
         completed_steps,
     })
@@ -434,6 +457,7 @@ pub fn mutate_meta_remove_entry(
     group: &str,
     name: &str,
     version: &str,
+    new_meta: bool,
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<MetaMutationReport, SpotPublishError> {
@@ -447,6 +471,7 @@ pub fn mutate_meta_remove_entry(
         peer_id,
         repo_id,
         &key,
+        new_meta,
         None,
         "meta-remove",
         &[],
@@ -479,6 +504,7 @@ pub fn mutate_meta_update_description(
     name: &str,
     version: &str,
     new_description: Option<String>,
+    new_meta: bool,
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<MetaMutationReport, SpotPublishError> {
@@ -492,6 +518,7 @@ pub fn mutate_meta_update_description(
         peer_id,
         repo_id,
         &key,
+        new_meta,
         None,
         "meta-update-desc",
         &[],

@@ -52,6 +52,8 @@ pub(super) fn run_pkg_cmd(
             Ok(())
         }
         TgSpotPkgSubcommand::Publish {
+            filename,
+            new_meta,
             zip,
             repo,
             package_dir,
@@ -71,6 +73,8 @@ pub(super) fn run_pkg_cmd(
             let note =
                 crate::commands::tg_message::load(message.as_deref(), message_file.as_deref())?;
             let req = PublishPackageRequest {
+                filename,
+                new_meta,
                 zip,
                 repo_id: client.repo_id.clone(),
                 peer_id: client.peer.id.clone(),
@@ -98,7 +102,7 @@ pub(super) fn run_pkg_cmd(
                     "name": outcome.name,
                     "version": outcome.version,
                     "parts": outcome.part_msg_ids.len(),
-                    "meta_generation": outcome.meta_generation,
+                    "meta_generation": outcome.meta_generation,"meta_reused":outcome.meta_reused,"meta_msg_id":outcome.meta_msg_id,
                     "content_sha256": outcome.content_sha256,
                 }))?;
                 return Ok(());
@@ -107,6 +111,13 @@ pub(super) fn run_pkg_cmd(
                 ctx,
                 tr("Package published", "Пакет опубликован"),
                 &[
+                    (
+                        "META",
+                        crate::commands::tg_ui::meta_status(
+                            outcome.meta_generation,
+                            outcome.meta_reused,
+                        ),
+                    ),
                     (tr("Repository", "Репозиторий"), repo.clone()),
                     (
                         tr("Package", "Пакет"),
@@ -119,6 +130,7 @@ pub(super) fn run_pkg_cmd(
             Ok(())
         }
         TgSpotPkgSubcommand::Remove {
+            new_meta,
             repo,
             group,
             name,
@@ -142,6 +154,7 @@ pub(super) fn run_pkg_cmd(
                 &name,
                 &version,
                 true,
+                new_meta,
                 offline,
                 transport.as_ref(),
             )?;
@@ -151,7 +164,7 @@ pub(super) fn run_pkg_cmd(
                     "group": group,
                     "name": name,
                     "version": version,
-                    "meta_generation": report.meta_generation,
+                    "meta_generation": report.meta_generation,"meta_reused":report.meta_reused,"meta_msg_id":report.meta_msg_ids.first(),
                     "meta_doc_sha256": report.meta_doc_sha256,
                 }))?;
                 return Ok(());
@@ -165,7 +178,13 @@ pub(super) fn run_pkg_cmd(
                 &[
                     (tr("Repository", "Репозиторий"), repo.clone()),
                     (tr("Package", "Пакет"), format!("{group}/{name}@{version}")),
-                    ("META", report.meta_generation.to_string()),
+                    (
+                        "META",
+                        crate::commands::tg_ui::meta_status(
+                            report.meta_generation,
+                            report.meta_reused,
+                        ),
+                    ),
                 ],
             );
             Ok(())

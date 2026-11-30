@@ -98,6 +98,8 @@ pub(crate) fn run_spot_repo_cmd(
     match cmd {
         TgSpotSubcommand::List => run_list(ctx, &reg_path),
         TgSpotSubcommand::Share {
+            image,
+            filename,
             package_dir,
             post,
             zip,
@@ -109,6 +111,8 @@ pub(crate) fn run_spot_repo_cmd(
             ctx,
             settings,
             &package_dir,
+            filename.as_deref(),
+            image.as_deref(),
             &post,
             zip,
             message.as_deref(),

@@ -53,6 +53,7 @@ pub struct DaemonStatus {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WriteOpKind {
+    EditMessageDocument,
     SendDocument,
     SendText,
     EditPeerAbout,
@@ -123,6 +124,17 @@ pub enum DaemonRequest {
     PollQrLogin(String),
     CompleteQrLogin2fa(String, String),
     CancelQrLogin(String),
+    EditMessageDocument(SessionToken, PeerId, u64, String, String, String, String),
+    SendDocumentWithThumb(
+        SessionToken,
+        PeerId,
+        String,
+        String,
+        String,
+        String,
+        Vec<crate::spot::markdown::TelegramEntity>,
+        String,
+    ),
     SendDocumentFormatted(
         SessionToken,
         PeerId,

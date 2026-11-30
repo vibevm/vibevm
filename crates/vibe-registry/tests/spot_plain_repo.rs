@@ -145,6 +145,8 @@ fn spot_plain_two_accounts_resolve_all_links_and_refuse_encrypted_enrollment() {
             author.layout(),
             SpotProtection::Plain,
             &PublishPackageRequest {
+                filename: None,
+                new_meta: false,
                 zip: false,
                 repo_id: created.repo_id.clone(),
                 peer_id: created.peer.id.clone(),

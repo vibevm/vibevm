@@ -64,8 +64,9 @@ pub fn add_package_redirect(
     v: &str,
     target: &str,
     description: Option<String>,
+    new_meta: bool,
     t: &dyn TelegramTransport,
-) -> Result<u64, SpotManagerError> {
+) -> Result<crate::spot::publish::MetaMutationReport, SpotManagerError> {
     if c.key.is_raw() {
         return Err(invalid(
             "redirect publications are not supported in raw repositories",
@@ -193,6 +194,7 @@ pub fn add_package_redirect(
         &c.peer.id,
         &c.repo_id,
         &c.key,
+        new_meta,
         Some(&head),
         &pub_id,
         &ids,
@@ -210,5 +212,5 @@ pub fn add_package_redirect(
             Ok(())
         },
     )?;
-    Ok(out.meta_generation)
+    Ok(out)
 }

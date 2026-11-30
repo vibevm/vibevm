@@ -63,6 +63,7 @@ pub enum InviteState {
 /// Deterministic fault injected on matching server operations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FaultKind {
+    EditRefused,
     FloodWait(u32),
     /// Server applies the remote mutation first, then returns `TimeoutAfterWrite`.
     TimeoutAfterWrite,
@@ -119,6 +120,8 @@ pub(crate) struct MockInvite {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct MockLogicalMessage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_bytes_len: Option<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entities: Vec<crate::spot::markdown::TelegramEntity>,
     pub seq: u64,
@@ -403,6 +406,9 @@ impl MockState {
     ) -> Result<Option<FaultKind>, TelegramError> {
         match self.take_fault(op, user_id) {
             Some(FaultKind::FloodWait(secs)) => Err(TelegramError::FloodWait { seconds: secs }),
+            Some(FaultKind::EditRefused) => Err(TelegramError::PermissionDenied {
+                op: "edit_message_document",
+            }),
             Some(FaultKind::Disconnected) => Err(TelegramError::Disconnected),
             other => Ok(other),
         }

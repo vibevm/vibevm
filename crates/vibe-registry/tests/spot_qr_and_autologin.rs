@@ -250,6 +250,8 @@ fn resolver_prompts_only_on_online_spot_demand() {
         author.layout(),
         SpotProtection::Plain,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo.repo_id,
             peer_id: repo.peer.id,

@@ -195,6 +195,8 @@ fn remote_and_local_access_verify_repository_before_enrollment() {
         author.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: created.repo_id.clone(),
             peer_id: created.peer.id.clone(),

@@ -48,6 +48,8 @@ pub(super) fn run(
     ctx: &output::Context,
     settings: &Path,
     dir: &Path,
+    custom_filename: Option<&str>,
+    image: Option<&Path>,
     post: &str,
     zip: bool,
     message: Option<&str>,
@@ -86,7 +88,17 @@ pub(super) fn run(
         pack_package_dir(dir)?
     };
     let format = if zip { "zip" } else { "tar.gz" };
-    let filename = format!("{}-{}.{format}", p.name, p.version);
+    let filename = custom_filename
+        .map(vibe_registry::spot::wire::validate_spot_filename)
+        .transpose()?
+        .unwrap_or_else(|| format!("{}-{}.{format}", p.name, p.version));
+    let thumb = image
+        .map(|p| {
+            vibe_registry::spot::wire::make_telegram_thumbnail_jpeg(
+                &vibe_registry::spot::wire::read_cover_image(p)?,
+            )
+        })
+        .transpose()?;
     let t = open_spot_transport(settings, offline)?;
     crate::commands::tg_auth::ensure_for_command(settings, alias, t.as_ref())?;
     let acct = crate::commands::tg::account_manager(settings).resolve_account_for_op(alias)?;
@@ -107,7 +119,7 @@ pub(super) fn run(
         t.as_ref(),
     )?;
     vibe_registry::spot::progress::emit(vibe_registry::spot::progress::Phase::Part(1));
-    let msg = t.send_document_formatted(
+    let msg = t.send_document_with_thumb(
         &acct.session,
         &peer.id,
         &filename,
@@ -119,6 +131,7 @@ pub(super) fn run(
         &bytes,
         caption,
         entities,
+        thumb.as_deref(),
     )?;
     let (share_url, social_link) = links(ctx, &peer, msg.local_msg_id);
     let install = social_link.as_ref().map(|s| {

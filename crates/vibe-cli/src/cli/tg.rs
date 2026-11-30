@@ -135,9 +135,13 @@ pub enum SpotPeerKindArg {
 pub enum TgSpotSubcommand {
     /// Post a package archive without changing any repository index.
     #[command(
-        after_help = "Examples:\n  vibe registry spot share ./package --post https://t.me/example --zip"
+        after_help = "Examples:\n  vibe registry spot share ./package --post https://t.me/example --zip --filename Release.zip --image cover.jpg"
     )]
     Share {
+        #[arg(long = "image", visible_alias = "cover")]
+        image: Option<PathBuf>,
+        #[arg(long)]
+        filename: Option<String>,
         package_dir: PathBuf,
         #[arg(long)]
         post: String,
@@ -311,7 +315,7 @@ pub enum TgSpotSubcommand {
 
 #[derive(Debug, Args)]
 #[command(
-    after_help = "Examples:\n  vibe registry spot pkg list demo\n  vibe registry spot pkg publish demo ./package\n  vibe registry spot pkg install demo org.example tool 1.0.0 --to ./tool\n  vibe registry spot pkg remove demo org.example tool 1.0.0\n  vibe registry spot pkg update-meta demo org.example tool 1.0.0 --description Updated\n  vibe registry spot pkg add-redirect demo org.example tool 1.0.0 https://t.me/example/42\n  vibe registry spot pkg delete-messages demo org.example tool 1.0.0"
+    after_help = "Examples:\n  vibe registry spot pkg list demo\n  vibe registry spot pkg publish demo ./package --image cover.jpg --new-meta\n  vibe registry spot pkg install demo org.example tool 1.0.0 --to ./tool\n  vibe registry spot pkg remove demo org.example tool 1.0.0\n  vibe registry spot pkg update-meta demo org.example tool 1.0.0 --description Updated\n  vibe registry spot pkg add-redirect demo org.example tool 1.0.0 https://t.me/example/42\n  vibe registry spot pkg delete-messages demo org.example tool 1.0.0"
 )]
 pub struct TgSpotPkgArgs {
     #[command(subcommand)]
@@ -329,16 +333,20 @@ pub enum TgSpotPkgSubcommand {
         yes: bool,
     },
     UpdateMeta {
+        #[arg(long)]
+        new_meta: bool,
         repo: String,
         group: String,
         name: String,
         version: String,
-        #[arg(long)]
+        #[arg(long = "image", visible_alias = "cover")]
         cover: Option<PathBuf>,
         #[arg(long)]
         description: Option<String>,
     },
     AddRedirect {
+        #[arg(long)]
+        new_meta: bool,
         repo: String,
         group: String,
         name: String,
@@ -354,6 +362,10 @@ pub enum TgSpotPkgSubcommand {
     },
     /// Pack and publish a Vibe package directory into the Spot repository and advance META.
     Publish {
+        #[arg(long)]
+        filename: Option<String>,
+        #[arg(long)]
+        new_meta: bool,
         /// Publish a ZIP document (raw repositories only).
         #[arg(long)]
         zip: bool,
@@ -368,8 +380,8 @@ pub enum TgSpotPkgSubcommand {
         repo: String,
         /// Path to the package directory containing `vibe.toml`.
         package_dir: PathBuf,
-        /// Optional custom PNG cover image (opaque lossless document in Telegram).
-        #[arg(long)]
+        /// Optional image for a PNG cover or raw archive thumbnail (PNG, JPEG, BMP, TIFF).
+        #[arg(long = "image", visible_alias = "cover")]
         cover: Option<PathBuf>,
         /// Optional human description recorded in META.
         #[arg(long)]
@@ -377,6 +389,8 @@ pub enum TgSpotPkgSubcommand {
     },
     /// Remove one exact `(group, name, version)` coordinate from the current META index (does not delete Telegram posts).
     Remove {
+        #[arg(long)]
+        new_meta: bool,
         /// Spot repository name in `registry.toml`.
         repo: String,
         /// Package group (e.g. `org.example`).

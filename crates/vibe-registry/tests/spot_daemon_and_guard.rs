@@ -255,6 +255,75 @@ fn loopback_reads_and_denied_writes() {
     assert_eq!(c.status().unwrap().writes_denied, 10);
     f.stop();
 }
+#[test]
+fn media_writes_require_approval_and_share_one_peer_scope() {
+    use vibe_registry::spot::wire::{make_telegram_thumbnail_jpeg, render_default_cover};
+    let mut f = ServerFixture::start(ConfirmMode::Tty, Arc::new(TtyChallengeGate));
+    let (s, p) = (&f.account.session, &f.peer);
+    let thumb = make_telegram_thumbnail_jpeg(&render_default_cover(&["test"]).unwrap()).unwrap();
+    let send = |c: &DaemonTelegramTransport| {
+        c.send_document_with_thumb(
+            s,
+            p,
+            "old.bin",
+            "application/octet-stream",
+            b"before",
+            "before",
+            &[],
+            Some(&thumb),
+        )
+    };
+    let edit = |c: &DaemonTelegramTransport, id| {
+        c.edit_message_document(
+            s,
+            p,
+            id,
+            "new.bin",
+            "application/octet-stream",
+            b"after",
+            "after",
+        )
+    };
+    assert!(matches!(
+        send(&f.client),
+        Err(TelegramError::WriteConfirmationDenied(_))
+    ));
+    let client = DaemonTelegramTransport::connect(f.home.path())
+        .unwrap()
+        .with_handler(Arc::new(Answer(None)));
+    client.acquire_meta_scope(s, p).unwrap();
+    let id = send(&client).unwrap().local_msg_id;
+    assert!(matches!(
+        edit(&f.client, id),
+        Err(TelegramError::WriteConfirmationDenied(_))
+    ));
+    let len = f.mock.with_state(|state| serde_json::to_value(state).unwrap()["peers"][&p.0]["messages"][0]["thumbnail_bytes_len"].as_u64()).unwrap();
+    assert_eq!(len, Some(thumb.len() as u64));
+    let msg = edit(&client, id).unwrap();
+    assert_eq!(msg.local_msg_id, id);
+    assert_eq!(msg.text, "after");
+    let doc = msg.document.unwrap();
+    assert_eq!(doc.filename, "new.bin");
+    assert_eq!(
+        client.download_document(s, p, &doc.doc_id).unwrap(),
+        b"after"
+    );
+    client.edit_peer_about(s, p, "updated pointer").unwrap();
+    assert!(matches!(
+        edit(&client, id),
+        Err(TelegramError::WriteConfirmationDenied(_))
+    ));
+    client.release_meta_scope();
+    assert_eq!(
+        client
+            .get_history_page(s, p, None, 10)
+            .unwrap()
+            .messages
+            .len(),
+        1
+    );
+    f.stop();
+}
 struct Answer(Option<&'static str>);
 impl TtyConfirmHandler for Answer {
     fn confirm_challenge(

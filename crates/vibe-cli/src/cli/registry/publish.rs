@@ -2,11 +2,17 @@
 use std::path::PathBuf;
 #[derive(Debug, clap::Args)]
 pub struct RegistryPublishArgs {
+    /// Telegram document filename (Spot only).
+    #[arg(long, conflicts_with = "repo_url")]
+    pub filename: Option<String>,
+    /// Publish a new META message instead of replacing the previous one.
+    #[arg(long, conflicts_with = "repo_url")]
+    pub new_meta: bool,
     /// Publish a ZIP document in a raw Spot repository.
     #[arg(long, conflicts_with = "repo_url")]
     pub zip: bool,
-    /// Spot package cover PNG.
-    #[arg(long, conflicts_with = "repo_url")]
+    /// Spot package cover or archive thumbnail (PNG, JPEG, BMP, TIFF).
+    #[arg(long = "image", visible_alias = "cover", conflicts_with = "repo_url")]
     pub cover: Option<PathBuf>,
     /// Markdown release notes for a Spot package.
     #[arg(long,conflicts_with_all=["message_file","description","repo_url"])]

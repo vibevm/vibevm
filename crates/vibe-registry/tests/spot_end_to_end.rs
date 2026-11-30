@@ -165,6 +165,8 @@ fn spot_end_to_end() {
         mgr_author.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
@@ -190,6 +192,8 @@ fn spot_end_to_end() {
         mgr_author.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
@@ -318,6 +322,7 @@ fn spot_end_to_end() {
         "2.0.0",
         Some("v2 updated".into()),
         false,
+        false,
         server.as_ref(),
     )
     .unwrap();
@@ -331,6 +336,7 @@ fn spot_end_to_end() {
         "widget",
         "2.0.0",
         true,
+        false,
         false,
         server.as_ref(),
     )

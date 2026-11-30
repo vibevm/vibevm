@@ -96,12 +96,9 @@ pub(crate) fn archive(
                 .ok_or(SpotPeerError::HeadDigestMismatch)?,
         )
     };
-    let stem = format!("{}-{}", e.name, e.version);
     lookup(a, &p.id, mid, t, |m| {
         let Some(d) = m.document else { return Ok(None) };
-        if !((d.filename == format!("{stem}.tar.gz") && d.mime_type == "application/gzip")
-            || (d.filename == format!("{stem}.zip") && d.mime_type == "application/zip"))
-        {
+        if !matches!(d.mime_type.as_str(), "application/gzip" | "application/zip") {
             return Ok(None);
         }
         let b = t.download_document_limited(

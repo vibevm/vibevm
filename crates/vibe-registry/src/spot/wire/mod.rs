@@ -4,6 +4,11 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-FREEZE");
 
 mod archive;
+mod filename;
+pub mod image_convert;
+pub(crate) use filename::part_filename;
+pub use filename::validate_spot_filename;
+pub use image_convert::{make_telegram_thumbnail_jpeg, normalize_cover_to_png, read_cover_image};
 pub mod raw;
 pub use raw::{
     decode_raw_meta, encode_raw_meta, extract_and_verify_raw_archive, pack_package_dir_zip,

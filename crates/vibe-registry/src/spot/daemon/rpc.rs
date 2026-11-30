@@ -9,7 +9,10 @@ pub(super) fn write_target(
 ) -> Option<(&SessionToken, Option<&PeerId>, WriteOpKind)> {
     use WriteOpKind as K;
     Some(match r {
-        SendDocument(s, p, ..) | SendDocumentFormatted(s, p, ..) => (s, Some(p), K::SendDocument),
+        EditMessageDocument(s, p, ..) => (s, Some(p), K::EditMessageDocument),
+        SendDocumentWithThumb(s, p, ..)
+        | SendDocument(s, p, ..)
+        | SendDocumentFormatted(s, p, ..) => (s, Some(p), K::SendDocument),
         SendText(s, p, ..) => (s, Some(p), K::SendText),
         EditPeerAbout(s, p, ..) => (s, Some(p), K::EditPeerAbout),
         EditPeerTitle(s, p, ..) => (s, Some(p), K::EditPeerTitle),
@@ -126,6 +129,43 @@ pub(super) fn dispatch(
                     .map_err(|_| TelegramError::Internal("invalid document".into()))?,
                 &c,
                 &entities
+            )?
+        ),
+        SendDocumentWithThumb(s, p, n, m, b, c, e, h) => {
+            if h.len() > 256 * 1024 {
+                return Err(TelegramError::Internal(
+                    "thumbnail exceeds IPC limit".into(),
+                ));
+            }
+            let thumb = STANDARD
+                .decode(h)
+                .map_err(|_| TelegramError::Internal("invalid thumbnail".into()))?;
+            answer!(
+                t.send_document_with_thumb(
+                    &s,
+                    &p,
+                    &n,
+                    &m,
+                    &STANDARD
+                        .decode(b)
+                        .map_err(|_| TelegramError::Internal("invalid document".into()))?,
+                    &c,
+                    &e,
+                    Some(&thumb)
+                )?
+            )
+        }
+        EditMessageDocument(s, p, id, n, m, b, c) => answer!(
+            t.edit_message_document(
+                &s,
+                &p,
+                id,
+                &n,
+                &m,
+                &STANDARD
+                    .decode(b)
+                    .map_err(|_| TelegramError::Internal("invalid document".into()))?,
+                &c
             )?
         ),
         SendText(s, p, v) => answer!(t.send_text(&s, &p, &v)?),

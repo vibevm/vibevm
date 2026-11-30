@@ -286,6 +286,8 @@ fn spot_foreign_reader() {
         mgr_pub.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: created.repo_id.clone(),
             peer_id: created.peer.id.clone(),

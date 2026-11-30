@@ -111,6 +111,8 @@ fn spot_window_edits_full_index() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
@@ -139,6 +141,8 @@ fn spot_window_edits_full_index() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
@@ -205,6 +209,7 @@ fn spot_window_edits_full_index() {
         Some(custom_cover),
         Some("refreshed cover".into()),
         false,
+        false,
         server.as_ref(),
     )
     .unwrap();
@@ -221,6 +226,7 @@ fn spot_window_edits_full_index() {
         "1.0.0",
         Some("edited description".into()),
         false,
+        false,
         server.as_ref(),
     )
     .unwrap();
@@ -232,6 +238,8 @@ fn spot_window_edits_full_index() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
@@ -260,6 +268,7 @@ fn spot_window_edits_full_index() {
             "1.0.0",
             false,
             false,
+            false,
             server.as_ref(),
         ),
         Err(SpotManagerError::ConfirmationMismatch { .. })
@@ -275,6 +284,7 @@ fn spot_window_edits_full_index() {
             "recent",
             "1.0.0",
             true,
+            false,
             true,
             server.as_ref(),
         ),
@@ -290,6 +300,7 @@ fn spot_window_edits_full_index() {
         "recent",
         "1.0.0",
         true,
+        false,
         false,
         server.as_ref(),
     )

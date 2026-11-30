@@ -60,10 +60,13 @@ pub fn buffer_update_cover(
     package_dir: PathBuf,
     custom_cover_png: Option<PathBuf>,
     description: Option<String>,
+    new_meta: bool,
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<PublishOutcome, SpotManagerError> {
     let req = PublishPackageRequest {
+        filename: None,
+        new_meta,
         zip: false,
         repo_id: repo_id.to_string(),
         peer_id: peer_id.clone(),
@@ -91,6 +94,7 @@ pub fn buffer_update_description(
     name: &str,
     version: &str,
     new_description: Option<String>,
+    new_meta: bool,
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<MetaMutationReport, SpotManagerError> {
@@ -104,6 +108,7 @@ pub fn buffer_update_description(
         name,
         version,
         new_description,
+        new_meta,
         offline,
         transport,
     )?)
@@ -125,6 +130,7 @@ pub fn buffer_remove_from_index(
     name: &str,
     version: &str,
     confirmed: bool,
+    new_meta: bool,
     offline: bool,
     transport: &dyn TelegramTransport,
 ) -> Result<MetaMutationReport, SpotManagerError> {
@@ -134,7 +140,7 @@ pub fn buffer_remove_from_index(
         });
     }
     Ok(mutate_meta_remove_entry(
-        account, storage, peer_id, repo_id, key, group, name, version, offline, transport,
+        account, storage, peer_id, repo_id, key, group, name, version, new_meta, offline, transport,
     )?)
 }
 

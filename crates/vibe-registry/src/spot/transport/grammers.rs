@@ -356,38 +356,39 @@ impl TelegramTransport for GrammersTransport {
         caption: &str,
         entities: &[crate::spot::markdown::TelegramEntity],
     ) -> Result<MessageRef, TelegramError> {
-        let entities = super::entities::to_wire(caption, entities)?;
-        let peer_ref = DecodedLivePeer::parse(peer_id)?.to_peer_ref()?;
-        let filename = filename.to_string();
-        let data = bytes.to_vec();
-        let caption = caption.to_string();
-        let peer_id_out = peer_id.clone();
-
-        self.with_session(session, async |client, _| {
-            let mut cursor = Cursor::new(data.clone());
-            let uploaded = client
-                .upload_stream(&mut cursor, data.len(), filename)
-                .await
-                .map_err(|e| TelegramError::Internal(format!("uploading document: {e}")))?;
-            // ALWAYS send as an original document (NEVER as a recompressed photo)!
-            let input = InputMessage::new()
-                .text(caption)
-                .fmt_entities(entities)
-                .mime_type(mime_type)
-                .document(uploaded);
-            let sent = client
-                .send_message(peer_ref, input)
-                .await
-                .map_err(|e| map_invocation_error("send_document", e))?;
-            let local_msg_id = u64::try_from(sent.id()).unwrap_or(0);
-            Ok(MessageRef {
-                peer_id: peer_id_out,
-                local_msg_id,
-                doc_id: Some(DocumentId(format!("msg:{local_msg_id}"))),
-            })
-        })
+        self.send_document_with_thumb(
+            session, peer_id, filename, mime_type, bytes, caption, entities, None,
+        )
     }
-
+    #[allow(clippy::too_many_arguments)]
+    fn send_document_with_thumb(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        filename: &str,
+        mime_type: &str,
+        bytes: &[u8],
+        caption: &str,
+        entities: &[crate::spot::markdown::TelegramEntity],
+        thumb: Option<&[u8]>,
+    ) -> Result<MessageRef, TelegramError> {
+        self.upload_with_thumb(
+            session, peer_id, filename, mime_type, bytes, caption, entities, thumb,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn edit_message_document(
+        &self,
+        s: &SessionToken,
+        p: &PeerId,
+        id: u64,
+        n: &str,
+        m: &str,
+        b: &[u8],
+        c: &str,
+    ) -> Result<TelegramMessage, TelegramError> {
+        self.replace_document(s, p, id, n, m, b, c)
+    }
     fn send_text(
         &self,
         session: &SessionToken,
@@ -545,3 +546,6 @@ impl TelegramTransport for GrammersTransport {
         })
     }
 }
+
+#[path = "grammers_media.rs"]
+mod media;

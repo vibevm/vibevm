@@ -1,0 +1,279 @@
+//! Presentation names and covers do not participate in artifact identity.
+use image::{DynamicImage, ImageFormat};
+use std::{fs, io::Cursor, sync::Arc};
+use vibe_registry::spot::{
+    accounts::*,
+    catalog::{SpotCatalogClient, materialize_verified_package},
+    manager::create_unencrypted_spot_repo,
+    peers::parse_head_pointer,
+    publish::*,
+    transport::*,
+    wire::*,
+};
+
+#[test]
+fn filenames_are_bounded_leaf_names() {
+    for name in ["MyApp-1.0.tar.gz", "Release_2.png"] {
+        assert_eq!(validate_spot_filename(&format!(" {name} ")).unwrap(), name);
+    }
+    for name in [
+        "",
+        ".",
+        "a..b",
+        "./nested",
+        "a\\b",
+        "nul\0",
+        "x\n",
+        &"字".repeat(129),
+    ] {
+        assert!(validate_spot_filename(name).is_err());
+    }
+}
+fn picture(fmt: ImageFormat, w: u32, h: u32) -> Vec<u8> {
+    let mut buf = Cursor::new(Vec::new());
+    DynamicImage::new_rgb8(w, h)
+        .write_to(&mut buf, fmt)
+        .unwrap();
+    buf.into_inner()
+}
+#[test]
+fn cover_codecs_and_thumbnail_bounds() {
+    for fmt in [
+        ImageFormat::Jpeg,
+        ImageFormat::Bmp,
+        ImageFormat::Tiff,
+        ImageFormat::Png,
+    ] {
+        let original = picture(fmt, 640, 320);
+        let png = normalize_cover_to_png(&original).unwrap();
+        if fmt == ImageFormat::Png {
+            assert_eq!(png, original);
+        }
+        assert_eq!(validate_custom_png(&png).unwrap(), (640, 320));
+        let opts = EncodeOptions {
+            repo_id: "repo".into(),
+            pub_id: "pub".into(),
+            kind: SpotDocumentKind::Package,
+            max_chunk_plaintext: 100,
+            cover: CoverSpec::CustomPng(png),
+        };
+        let (parts, _) = encode_document_parts(&opts, SpotProtection::Plain, b"fixture").unwrap();
+        assert_eq!(
+            decode_document_parts(
+                &[&parts[0]],
+                SpotProtection::Plain,
+                Some("repo"),
+                Some("pub"),
+                Some(SpotDocumentKind::Package)
+            )
+            .unwrap()
+            .plaintext,
+            b"fixture"
+        );
+        let thumb = make_telegram_thumbnail_jpeg(&original).unwrap();
+        assert!(thumb.len() <= 200 * 1024);
+        let im = image::load_from_memory_with_format(&thumb, ImageFormat::Jpeg).unwrap();
+        assert_eq!((im.width(), im.height()), (320, 160));
+    }
+    for bad in [
+        b"text".to_vec(),
+        picture(ImageFormat::Bmp, 2049, 1),
+        vec![0; 8 * 1024 * 1024 + 1],
+    ] {
+        assert!(normalize_cover_to_png(&bad).is_err());
+        assert!(make_telegram_thumbnail_jpeg(&bad).is_err());
+    }
+}
+struct Login(&'static str);
+impl LoginPrompt for Login {
+    fn prompt_phone(&mut self) -> Result<Option<String>, SpotAccountError> {
+        Ok(Some(self.0.into()))
+    }
+    fn prompt_code(&mut self) -> Result<Option<String>, SpotAccountError> {
+        Ok(Some("111".into()))
+    }
+    fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError> {
+        Ok(None)
+    }
+}
+fn channel(raw: bool) {
+    let root = tempfile::tempdir().unwrap();
+    let reader = tempfile::tempdir().unwrap();
+    let pkg = tempfile::tempdir().unwrap();
+    let t = Arc::new(MockTelegramServer::new());
+    let writer = AccountManager::for_transport(root.path(), t.as_ref());
+    let other = AccountManager::for_transport(reader.path(), t.as_ref());
+    for (id, phone) in [("writer", "+501"), ("reader", "+502")] {
+        t.add_user(id, phone, id, "111", None).unwrap();
+    }
+    let acct = writer
+        .login_interactive(None, &mut Login("+501"), t.as_ref())
+        .unwrap();
+    other
+        .login_interactive(None, &mut Login("+502"), t.as_ref())
+        .unwrap();
+    let repo = create_unencrypted_spot_repo(
+        &writer,
+        &root.path().join("registry.toml"),
+        &CreateRepoRequest {
+            alias: "fixture".into(),
+            kind: PeerKind::PublicChannel,
+            title: "fixture".into(),
+            initial_about: String::new(),
+            op_id: None,
+            repo_id: None,
+            export_access_to: None,
+        },
+        None,
+        false,
+        &mut Login("+501"),
+        false,
+        t.as_ref(),
+        raw,
+    )
+    .unwrap();
+    let p = &repo.peer.id;
+    t.add_member_with_rights(p, "reader", PeerRights::reader_only())
+        .unwrap();
+    let publish = |version: &str, new_meta| {
+        fs::write(
+            pkg.path().join("vibe.toml"),
+            format!(
+                "[package]\ngroup='org.demo'\nname='fixture'\nkind='flow'\nversion='{version}'\n"
+            ),
+        )
+        .unwrap();
+        publish_package(
+            &acct,
+            writer.layout(),
+            if raw {
+                SpotProtection::Raw
+            } else {
+                SpotProtection::Plain
+            },
+            &PublishPackageRequest {
+                filename: Some("Not-the-coordinate".into()),
+                new_meta,
+                zip: false,
+                repo_id: repo.repo_id.clone(),
+                peer_id: p.clone(),
+                package_dir: pkg.path().into(),
+                custom_cover_png: None,
+                description: None,
+                max_chunk_plaintext: 1 << 20,
+                op_id: None,
+                presentation_only_update: false,
+            },
+            false,
+            t.as_ref(),
+        )
+    };
+    let head = || parse_head_pointer(&t.get_peer_info(&acct.session, p).unwrap().about, p).unwrap();
+    let posts = || {
+        t.get_history_page(&acct.session, p, None, 100)
+            .unwrap()
+            .messages
+            .into_iter()
+            .filter(|m| m.text.starts_with("spot:meta"))
+            .count()
+    };
+    let install = |r: &PublishOutcome| {
+        let c = SpotCatalogClient::open(
+            &repo.registry_entry,
+            reader.path(),
+            t.clone(),
+            false,
+            Some(p.clone()),
+        )
+        .unwrap();
+        let fetched = c
+            .fetch_package_default("org.demo", "fixture", &r.version, None)
+            .unwrap();
+        assert_eq!(fetched.entry.doc_sha256, r.doc_sha256);
+        let dest = reader.path().join(&r.version);
+        assert_eq!(
+            materialize_verified_package(&fetched, &dest)
+                .unwrap()
+                .content_sha256,
+            r.content_sha256
+        );
+        assert!(
+            fs::read_to_string(dest.join("vibe.toml"))
+                .unwrap()
+                .contains(&r.version)
+        );
+    };
+    let fault = |kind| {
+        t.push_fault(FaultRule {
+            user_id: None,
+            op: "edit_message_document".into(),
+            kind,
+        })
+        .unwrap()
+    };
+    let genesis = head();
+    let first = publish("1.0.0", false).unwrap();
+    let before = head();
+    let second = publish("1.0.1", false).unwrap();
+    assert!(first.meta_reused && second.meta_reused);
+    assert_eq!(second.meta_msg_id, genesis.msg_id);
+    assert_eq!(before.msg_id, head().msg_id);
+    assert_ne!(before.doc_sha256_prefix, head().doc_sha256_prefix);
+    assert_eq!(second.meta_generation, first.meta_generation + 1);
+    assert_eq!(posts(), 1);
+    install(&second);
+    fault(FaultKind::EditRefused);
+    let fallback = publish("1.0.2", false).unwrap();
+    assert!(!fallback.meta_reused);
+    assert_ne!(fallback.meta_msg_id, second.meta_msg_id);
+    assert_eq!(posts(), 2);
+    install(&fallback);
+    let fresh = publish("1.0.3", true).unwrap();
+    assert!(!fresh.meta_reused);
+    assert_ne!(fresh.meta_msg_id, fallback.meta_msg_id);
+    assert_eq!(posts(), 3);
+    install(&fresh);
+    let old = head();
+    fault(FaultKind::TimeoutAfterWrite);
+    let err = publish("1.0.4", false).unwrap_err();
+    assert!(
+        err.to_string().contains("vibe registry spot recover"),
+        "{err}"
+    );
+    assert_eq!(head(), old);
+    assert_eq!(posts(), 3);
+    let owner = SpotCatalogClient::open(
+        &repo.registry_entry,
+        root.path(),
+        t.clone(),
+        false,
+        Some(p.clone()),
+    )
+    .unwrap();
+    assert_eq!(
+        vibe_registry::spot::manager::recover_head_pointer(&owner, t.as_ref()).unwrap(),
+        fresh.meta_generation + 1
+    );
+    assert_eq!(head().msg_id, old.msg_id);
+    assert_ne!(head().doc_sha256_prefix, old.doc_sha256_prefix);
+    t.push_fault(FaultRule {
+        user_id: None,
+        op: "edit_peer_about".into(),
+        kind: FaultKind::Disconnected,
+    })
+    .unwrap();
+    let err = publish("1.0.5", false).unwrap_err();
+    assert!(
+        err.to_string().contains("vibe registry spot recover"),
+        "{err}"
+    );
+    assert_eq!(posts(), 3);
+}
+#[test]
+fn plain_channel_reuse_refusal_and_ambiguous_edit() {
+    channel(false)
+}
+#[test]
+fn raw_channel_reuse_refusal_and_ambiguous_edit() {
+    channel(true)
+}

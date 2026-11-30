@@ -18,6 +18,7 @@ const MAX_FLOOD_WAIT_RETRIES: usize = 3;
 /// Result of a META-only mutation (e.g. removing an entry or updating description).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetaMutationReport {
+    pub meta_reused: bool,
     pub meta_generation: u64,
     pub meta_doc_sha256: String,
     pub meta_msg_ids: Vec<u64>,
@@ -31,6 +32,7 @@ pub(crate) fn apply_meta_mutation_with_rebase<F>(
     peer_id: &PeerId,
     repo_id: &str,
     key: &SpotProtection,
+    new_meta: bool,
     baseline_head: Option<&VerifiedHead>,
     subject_pub_id: &str,
     sent_part_msg_ids: &[u64],
@@ -88,86 +90,177 @@ where
 
         crate::spot::progress::emit(crate::spot::progress::Phase::Meta(next_snap.generation));
         let mut meta_msg_ids = Vec::with_capacity(meta_pngs.len());
-        for (idx, png) in meta_pngs.iter().enumerate() {
-            let result = if key.is_raw() {
-                transport
-                    .send_document(
-                        &account.session,
-                        peer_id,
-                        crate::spot::wire::raw::META_NAME,
-                        "application/json",
-                        png,
-                        &crate::spot::wire::raw::meta_caption(
-                            repo_id,
-                            &meta_pub_id,
-                            next_snap.generation,
-                        ),
-                    )
-                    .map(|m| m.local_msg_id)
-                    .map_err(SpotPublishError::from)
+        // Telegram cannot atomically change a document and its about pointer. Acquire consent
+        // for both writes first. A crash between them leaves a digest mismatch until recover.
+        let eligible = fresh.pointer.msg_id.filter(|_| {
+            !new_meta
+                && !fresh.peer.kind.uses_per_account_message_ids()
+                && fresh.pointer.part_count == 1
+                && meta_pngs.len() == 1
+        });
+        let mut reused = false;
+        let mut scope = None;
+        if let Some(id) = eligible {
+            transport.acquire_meta_scope(&account.session, peer_id)?;
+            scope = Some(MetaScope(transport));
+            let latest = resolve_head(
+                account,
+                peer_id,
+                repo_id,
+                key,
+                Some(storage),
+                None,
+                false,
+                transport,
+            )?;
+            if latest.pointer != fresh.pointer || latest.doc_sha256 != fresh.doc_sha256 {
+                rebased = true;
+                continue;
+            }
+            let (filename, mime, caption) = if key.is_raw() {
+                (
+                    crate::spot::wire::raw::META_NAME.to_owned(),
+                    "application/json",
+                    crate::spot::wire::raw::meta_caption(
+                        repo_id,
+                        &meta_pub_id,
+                        next_snap.generation,
+                    ),
+                )
             } else {
-                send_document_with_reconcile(
-                    account,
-                    peer_id,
-                    repo_id,
-                    &meta_pub_id,
-                    SpotDocumentKind::Meta,
-                    idx as u16,
-                    &format!("meta-gen-{}-part-{idx}.png", next_snap.generation),
-                    png,
-                    "spot:meta",
-                    &[],
-                    transport,
+                (
+                    format!("meta-gen-{}.png", next_snap.generation),
+                    "image/png",
+                    "spot:meta".into(),
                 )
             };
-            match result {
-                Ok(mid) => meta_msg_ids.push(mid),
-                Err(err) => {
-                    return Err(SpotPublishError::SentNotIndexed {
-                        pub_id: subject_pub_id.to_string(),
-                        sent_part_msg_ids: sent_part_msg_ids.to_vec(),
-                        meta_msg_ids,
-                        failed_step: "publish_meta",
-                        reason: err.to_string(),
-                    });
+            match transport.edit_message_document(
+                &account.session,
+                peer_id,
+                id,
+                &filename,
+                mime,
+                &meta_pngs[0],
+                &caption,
+            ) {
+                Ok(msg) if msg.local_msg_id == id => {
+                    meta_msg_ids.push(id);
+                    reused = true
+                }
+                Ok(_) => return Err(recovery()),
+                Err(TelegramError::NotFound | TelegramError::PermissionDenied { .. }) => {}
+                Err(TelegramError::Internal(ref msg))
+                    if msg == "edit_message_document unsupported"
+                        || [
+                            "MESSAGE_EDIT_TIME_EXPIRED",
+                            "MESSAGE_ID_INVALID",
+                            "MESSAGE_NOT_MODIFIED",
+                            "MESSAGE_AUTHOR_REQUIRED",
+                        ]
+                        .iter()
+                        .any(|code| {
+                            msg.split(|c: char| !c.is_ascii_uppercase() && c != '_')
+                                .any(|word| word == *code)
+                        }) => {}
+                Err(TelegramError::TimeoutAfterWrite | TelegramError::Disconnected) => {
+                    return Err(recovery());
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        let _scope = scope;
+        if !reused {
+            for (idx, png) in meta_pngs.iter().enumerate() {
+                let result = if key.is_raw() {
+                    transport
+                        .send_document(
+                            &account.session,
+                            peer_id,
+                            crate::spot::wire::raw::META_NAME,
+                            "application/json",
+                            png,
+                            &crate::spot::wire::raw::meta_caption(
+                                repo_id,
+                                &meta_pub_id,
+                                next_snap.generation,
+                            ),
+                        )
+                        .map(|m| m.local_msg_id)
+                        .map_err(SpotPublishError::from)
+                } else {
+                    send_document_with_reconcile(
+                        account,
+                        peer_id,
+                        repo_id,
+                        &meta_pub_id,
+                        SpotDocumentKind::Meta,
+                        idx as u16,
+                        &format!("meta-gen-{}-part-{idx}.png", next_snap.generation),
+                        png,
+                        "spot:meta",
+                        &[],
+                        transport,
+                    )
+                };
+                match result {
+                    Ok(mid) => meta_msg_ids.push(mid),
+                    Err(err) => {
+                        return Err(SpotPublishError::SentNotIndexed {
+                            pub_id: subject_pub_id.to_string(),
+                            sent_part_msg_ids: sent_part_msg_ids.to_vec(),
+                            meta_msg_ids,
+                            failed_step: "publish_meta",
+                            reason: err.to_string(),
+                        });
+                    }
                 }
             }
         }
-
         // Re-check current head right before moving the `about` pointer to detect racing writers!
-        let pre_edit = resolve_head(
-            account,
-            peer_id,
-            repo_id,
-            key,
-            Some(storage),
-            None,
-            false,
-            transport,
-        )?;
-        if pre_edit.doc_sha256 != fresh.doc_sha256 {
-            rebased = true;
-            continue;
-        }
+        let peer = if reused {
+            let current = transport
+                .get_peer_info(&account.session, peer_id)
+                .map_err(|_| recovery())?;
+            if current.about != fresh.peer.about {
+                return Err(recovery());
+            }
+            current
+        } else {
+            let pre_edit = resolve_head(
+                account,
+                peer_id,
+                repo_id,
+                key,
+                Some(storage),
+                None,
+                false,
+                transport,
+            )?;
+            if pre_edit.doc_sha256 != fresh.doc_sha256 {
+                rebased = true;
+                continue;
+            }
 
+            pre_edit.peer
+        };
         let pointer = SpotHeadPointer::for_peer(
-            &pre_edit.peer,
+            &peer,
             &meta_pub_id,
             &meta_doc_sha,
             meta_msg_ids.len() as u16,
             meta_msg_ids.first().copied(),
         );
         let updated_about =
-            splice_head_pointer(&pre_edit.peer.about, &pointer, pre_edit.peer.about_limit)
-                .map_err(|e| SpotPublishError::SentNotIndexed {
-                    pub_id: subject_pub_id.to_string(),
-                    sent_part_msg_ids: sent_part_msg_ids.to_vec(),
-                    meta_msg_ids: meta_msg_ids.clone(),
-                    failed_step: "edit_peer_about",
-                    reason: e.to_string(),
-                })?;
+            splice_head_pointer(&peer.about, &pointer, peer.about_limit).map_err(|e| {
+                if reused {
+                    recovery()
+                } else {
+                    SpotPublishError::Io(e.to_string())
+                }
+            })?;
 
         match edit_about_with_retry(account, peer_id, &updated_about, transport) {
+            Err(_) if reused => return Err(recovery()),
             Ok(()) | Err(TelegramError::TimeoutAfterWrite) => {}
             Err(err) => {
                 return Err(SpotPublishError::SentNotIndexed {
@@ -190,14 +283,19 @@ where
             None,
             false,
             transport,
-        )?;
+        )
+        .map_err(|e| if reused { recovery() } else { e.into() })?;
         if post_edit.doc_sha256 == meta_doc_sha {
             return Ok(MetaMutationReport {
+                meta_reused: reused,
                 meta_generation: next_snap.generation,
                 meta_doc_sha256: meta_doc_sha,
                 meta_msg_ids,
                 rebased_concurrent_head: rebased,
             });
+        }
+        if reused {
+            return Err(recovery());
         }
         // Another writer moved `about` concurrently — rebase onto the newly observed full META.
         rebased = true;
@@ -269,4 +367,14 @@ fn edit_about_with_retry(
         }
     }
     Err(TelegramError::FloodWait { seconds: 1 })
+}
+
+struct MetaScope<'a>(&'a dyn TelegramTransport);
+impl Drop for MetaScope<'_> {
+    fn drop(&mut self) {
+        self.0.release_meta_scope();
+    }
+}
+fn recovery() -> SpotPublishError {
+    SpotPublishError::Io("META may have changed before the head pointer was verified; run `vibe registry spot recover <repo>` before retrying".into())
 }

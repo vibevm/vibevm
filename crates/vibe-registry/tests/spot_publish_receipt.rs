@@ -271,6 +271,8 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
@@ -289,7 +291,8 @@ fn spot_publish_receipt() {
     assert_eq!(pub_res.meta_generation, 1);
     assert_eq!(pub_res.part_msg_ids.len(), 1);
     // Verify TimeoutAfterWrite reconciled WITHOUT sending a duplicate package PNG!
-    // Expect strictly 2 send_document calls (1 package PNG + 1 META PNG).
+    // Only the package is sent: the existing channel META was edited, not posted.
+    assert!(pub_res.meta_reused);
     let send_docs_after = server
         .recorded_calls()
         .unwrap()
@@ -298,7 +301,7 @@ fn spot_publish_receipt() {
         .count();
     assert_eq!(
         send_docs_after - send_docs_before,
-        2,
+        1,
         "timeout reconciliation must not duplicate package PNG send"
     );
     assert!(
@@ -312,6 +315,8 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
@@ -335,6 +340,8 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
@@ -360,6 +367,8 @@ fn spot_publish_receipt() {
             mgr_a.layout(),
             &key,
             &PublishPackageRequest {
+                filename: None,
+                new_meta: false,
                 zip: false,
                 repo_id: repo_id.clone(),
                 peer_id: peer_id.clone(),
@@ -386,6 +395,8 @@ fn spot_publish_receipt() {
         mgr_c.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
@@ -426,6 +437,8 @@ fn spot_publish_receipt() {
                 mgr_b.layout(),
                 &key,
                 &PublishPackageRequest {
+                    filename: None,
+                    new_meta: false,
                     zip: false,
                     repo_id: repo_id.clone(),
                     peer_id: peer_id.clone(),
@@ -447,6 +460,8 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            filename: None,
+            new_meta: false,
             zip: false,
             repo_id: repo_id.clone(),
             peer_id: peer_id.clone(),
@@ -487,6 +502,8 @@ fn spot_publish_receipt() {
                 mgr_b.layout(),
                 &key,
                 &PublishPackageRequest {
+                    filename: None,
+                    new_meta: false,
                     zip: false,
                     repo_id: repo_id.clone(),
                     peer_id: peer_id.clone(),
@@ -509,6 +526,8 @@ fn spot_publish_receipt() {
             mgr_a.layout(),
             &key,
             &PublishPackageRequest {
+                filename: None,
+                new_meta: false,
                 zip: false,
                 repo_id: repo_id.clone(),
                 peer_id: peer_id.clone(),

@@ -269,15 +269,45 @@ impl TelegramTransport for MockTelegramServer {
         caption: &str,
         entities: &[crate::spot::markdown::TelegramEntity],
     ) -> Result<MessageRef, TelegramError> {
+        self.send_document_with_thumb(
+            session, peer_id, filename, mime_type, bytes, caption, entities, None,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn send_document_with_thumb(
+        &self,
+        session: &SessionToken,
+        peer_id: &PeerId,
+        filename: &str,
+        mime_type: &str,
+        bytes: &[u8],
+        caption: &str,
+        entities: &[crate::spot::markdown::TelegramEntity],
+        thumb: Option<&[u8]>,
+    ) -> Result<MessageRef, TelegramError> {
         self.lock()?.op_send_message(
             session,
             peer_id,
             caption,
             Some((filename, mime_type, bytes)),
             entities,
+            thumb,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn edit_message_document(
+        &self,
+        s: &SessionToken,
+        p: &PeerId,
+        id: u64,
+        n: &str,
+        m: &str,
+        b: &[u8],
+        c: &str,
+    ) -> Result<TelegramMessage, TelegramError> {
+        self.lock()?.edit_doc(s, p, id, n, m, b, c)
+    }
     fn send_text(
         &self,
         session: &SessionToken,
@@ -285,7 +315,7 @@ impl TelegramTransport for MockTelegramServer {
         text: &str,
     ) -> Result<MessageRef, TelegramError> {
         self.lock()?
-            .op_send_message(session, peer_id, text, None, &[])
+            .op_send_message(session, peer_id, text, None, &[], None)
     }
 
     fn get_history_page(

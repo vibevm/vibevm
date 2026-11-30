@@ -159,7 +159,16 @@ impl DaemonTelegramTransport {
             },
         )?;
         loop {
-            match frame::read(&mut reader, MAX_FRAME_BYTES)? {
+            // Once dispatched, even a truncated frame or clean socket EOF can mean the
+            // edit took effect. Do not treat a missing terminal reply as a refusal.
+            let response = frame::read(&mut reader, MAX_FRAME_BYTES).map_err(|e| {
+                if matches!(r, R::EditMessageDocument(..)) {
+                    TelegramError::TimeoutAfterWrite
+                } else {
+                    e
+                }
+            })?;
+            match response {
                 DaemonResponse::Progress { message, .. } => crate::spot::progress::emit(message),
                 terminal => return Ok(terminal),
             }
@@ -364,6 +373,62 @@ impl TelegramTransport for DaemonTelegramTransport {
             STANDARD.encode(b),
             c.into(),
             entities.to_vec(),
+        ))
+    }
+    fn acquire_meta_scope(&self, s: &SessionToken, p: &PeerId) -> Result<(), TelegramError> {
+        self.begin_write_scope(s, Some(p.clone()), 3, 60, false)
+    }
+    fn release_meta_scope(&self) {
+        self.end_write_scope()
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn send_document_with_thumb(
+        &self,
+        s: &SessionToken,
+        p: &PeerId,
+        n: &str,
+        m: &str,
+        b: &[u8],
+        c: &str,
+        e: &[crate::spot::markdown::TelegramEntity],
+        thumb: Option<&[u8]>,
+    ) -> Result<MessageRef, TelegramError> {
+        let Some(h) = thumb else {
+            return self.send_document_formatted(s, p, n, m, b, c, e);
+        };
+        if h.len() > crate::spot::wire::image_convert::MAX_THUMB {
+            return Err(frame::error());
+        }
+        self.call(R::SendDocumentWithThumb(
+            s.clone(),
+            p.clone(),
+            n.into(),
+            m.into(),
+            STANDARD.encode(b),
+            c.into(),
+            e.into(),
+            STANDARD.encode(h),
+        ))
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn edit_message_document(
+        &self,
+        s: &SessionToken,
+        p: &PeerId,
+        id: u64,
+        n: &str,
+        m: &str,
+        b: &[u8],
+        c: &str,
+    ) -> Result<TelegramMessage, TelegramError> {
+        self.call(R::EditMessageDocument(
+            s.clone(),
+            p.clone(),
+            id,
+            n.into(),
+            m.into(),
+            STANDARD.encode(b),
+            c.into(),
         ))
     }
     fn send_text(

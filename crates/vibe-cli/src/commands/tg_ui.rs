@@ -413,3 +413,14 @@ pub(super) fn social_link(ctx: &Context, url: &str) -> anyhow::Result<()> {
         Ok(())
     }
 }
+
+pub(crate) fn meta_status(g: u64, reused: bool) -> String {
+    format!(
+        "{g} · {}",
+        if reused {
+            tr("edited in place", "сообщение обновлено")
+        } else {
+            tr("not edited in place", "без редактирования сообщения")
+        }
+    )
+}

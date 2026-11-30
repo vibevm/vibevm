@@ -29,8 +29,11 @@ pub(super) fn run(
             )
         )
     })?;
-    if args.zip && spot.carrier.is_none() || spot.carrier.is_some() && args.cover.is_some() {
-        bail!("--zip requires raw archives; --cover requires PNG")
+    if args.zip && spot.carrier.is_none() {
+        bail!("--zip requires raw archives")
+    }
+    if let Some(f) = &args.filename {
+        vibe_registry::spot::wire::validate_spot_filename(f)?;
     }
     let repo = spot
         .repo_id
@@ -70,7 +73,13 @@ pub(super) fn run(
             entities,
         )?;
         if let Some(path) = &args.cover {
-            vibe_registry::spot::wire::validate_custom_png(&std::fs::read(path)?)?;
+            use vibe_registry::spot::wire::*;
+            let bytes = read_cover_image(path)?;
+            if spot.carrier.is_some() {
+                make_telegram_thumbnail_jpeg(&bytes)?;
+            } else {
+                normalize_cover_to_png(&bytes)?;
+            }
         }
         if ctx.is_json() {
             return ctx.emit_json(&serde_json::json!({"dry_run":true,"registry":reg.name,"repo_id":repo,"group":pkg.group,"name":pkg.name,"version":pkg.version}));
@@ -97,6 +106,8 @@ pub(super) fn run(
         &c.storage,
         &c.key,
         &PublishPackageRequest {
+            filename: args.filename.clone(),
+            new_meta: args.new_meta,
             zip: args.zip,
             repo_id: c.repo_id,
             peer_id: c.peer.id,
@@ -112,12 +123,13 @@ pub(super) fn run(
         t.as_ref(),
     )?;
     if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({"dry_run":false,"registry":reg.name,"group":o.group,"name":o.name,"version":o.version,"content_sha256":o.content_sha256,"generation":o.meta_generation}))
+        ctx.emit_json(&serde_json::json!({"dry_run":false,"registry":reg.name,"group":o.group,"name":o.name,"version":o.version,"content_sha256":o.content_sha256,"generation":o.meta_generation,"meta_reused":o.meta_reused,"meta_msg_id":o.meta_msg_id}))
     } else {
         ui::done(
             ctx,
             tr("Package published", "Пакет опубликован"),
             &[
+                ("META", ui::meta_status(o.meta_generation, o.meta_reused)),
                 (tr("Repository", "Репозиторий"), reg.name.clone()),
                 (
                     tr("Package", "Пакет"),

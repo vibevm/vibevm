@@ -158,11 +158,10 @@ pub fn project_package_buffer(
             // Basic groups assign reader-local IDs. A filename is only a candidate, not proof.
             if head.is_some_and(|h| h.peer.kind.uses_per_account_message_ids())
                 && let Some(t) = transport
-                && let Some(e) = entries_by_pub.values().find(|e| {
-                    e.kind == SpotEntryKind::Package
-                        && (doc.filename == format!("{}-{}.tar.gz", e.name, e.version)
-                            || doc.filename == format!("{}-{}.zip", e.name, e.version))
-                })
+                && matches!(
+                    doc.mime_type.as_str(),
+                    "application/gzip" | "application/zip"
+                )
             {
                 let b = t.download_document_limited(
                     &account.session,
@@ -170,7 +169,11 @@ pub fn project_package_buffer(
                     &doc.doc_id,
                     crate::spot::wire::MAX_ENCRYPTED_TOTAL_BYTES,
                 )?;
-                if crate::spot::wire::raw::digest(&b) == e.doc_sha256 {
+                let digest = crate::spot::wire::raw::digest(&b);
+                if let Some(e) = entries_by_pub
+                    .values()
+                    .find(|e| e.kind == SpotEntryKind::Package && e.doc_sha256 == digest)
+                {
                     evidence
                         .entry(e.pub_id.clone())
                         .or_insert_with(|| WindowEvidence {

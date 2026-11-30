@@ -1,0 +1,61 @@
+//! Mock document replacement preserves message identity and checks membership and ownership.
+use super::*;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+impl MockState {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn edit_doc(
+        &mut self,
+        s: &SessionToken,
+        p: &PeerId,
+        id: u64,
+        n: &str,
+        m: &str,
+        b: &[u8],
+        c: &str,
+    ) -> Result<TelegramMessage, TelegramError> {
+        let user = self.auth_user(s)?.user_id;
+        self.record("edit_message_document", Some(&user), Some(p));
+        let fault = self.check_pre_fault("edit_message_document", Some(&user))?;
+        let peer = self
+            .peers
+            .get(p)
+            .filter(|p| !p.deleted)
+            .ok_or(TelegramError::NotFound)?;
+        if !peer.members.contains_key(&user) {
+            return Err(TelegramError::NotMember);
+        }
+        let index = peer
+            .messages
+            .iter()
+            .position(|msg| !msg.deleted && peer.local_id_for(msg, &user) == Some(id))
+            .ok_or(TelegramError::NotFound)?;
+        if peer.messages[index].author_user_id != user
+            || !peer.rights.get(&user).is_some_and(|r| r.send_document)
+        {
+            return Err(TelegramError::PermissionDenied {
+                op: "edit_message_document",
+            });
+        }
+        let doc = DocumentId(format!("doc_{}", self.alloc_seq()));
+        self.documents_b64.insert(doc.clone(), STANDARD.encode(b));
+        let msg = &mut self
+            .peers
+            .get_mut(p)
+            .ok_or(TelegramError::NotFound)?
+            .messages[index];
+        msg.document = Some(DocumentMeta {
+            doc_id: doc,
+            filename: n.into(),
+            mime_type: m.into(),
+            size_bytes: b.len(),
+        });
+        msg.text = c.into();
+        msg.entities.clear();
+        msg.thumbnail_bytes_len = None;
+        if matches!(fault, Some(FaultKind::TimeoutAfterWrite)) {
+            return Err(TelegramError::TimeoutAfterWrite);
+        }
+        self.op_get_message_by_id(s, p, id)?
+            .ok_or(TelegramError::NotFound)
+    }
+}

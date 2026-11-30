@@ -59,6 +59,7 @@ pub(super) fn run(
             )?)?
         }
         UpdateMeta {
+            new_meta,
             group,
             name,
             version,
@@ -66,7 +67,7 @@ pub(super) fn run(
             description,
             ..
         } => {
-            let generation = if let Some(cover) = cover {
+            let (generation, reused, id) = if let Some(cover) = cover {
                 let f = c.fetch_package_default(&group, &name, &version, None)?;
                 let stage = vibe_registry::spot::wire::extract_verified_package(
                     &f.archive_bytes,
@@ -75,7 +76,7 @@ pub(super) fn run(
                     Some(&version),
                     Some(&f.content_sha256),
                 )?;
-                buffer_update_cover(
+                let r = buffer_update_cover(
                     &c.account,
                     &c.storage,
                     &c.peer.id,
@@ -84,10 +85,11 @@ pub(super) fn run(
                     stage.root().into(),
                     Some(cover),
                     description.or(f.entry.description),
+                    new_meta,
                     offline,
                     t.as_ref(),
-                )?
-                .meta_generation
+                )?;
+                (r.meta_generation, r.meta_reused, r.meta_msg_id)
             } else {
                 if description.is_none() {
                     bail!(
@@ -98,7 +100,7 @@ pub(super) fn run(
                         )
                     );
                 }
-                buffer_update_description(
+                let r = buffer_update_description(
                     &c.account,
                     &c.storage,
                     &c.peer.id,
@@ -108,14 +110,20 @@ pub(super) fn run(
                     &name,
                     &version,
                     description,
+                    new_meta,
                     offline,
                     t.as_ref(),
-                )?
-                .meta_generation
+                )?;
+                (
+                    r.meta_generation,
+                    r.meta_reused,
+                    r.meta_msg_ids.first().copied(),
+                )
             };
-            serde_json::json!({"generation":generation,"updated":true})
+            serde_json::json!({"generation":generation,"updated":true,"meta_reused":reused,"meta_msg_id":id})
         }
         AddRedirect {
+            new_meta,
             group,
             name,
             version,
@@ -130,9 +138,10 @@ pub(super) fn run(
                 &version,
                 &target_url,
                 description,
+                new_meta,
                 t.as_ref(),
             )?;
-            serde_json::json!({"generation":generation,"redirect":true})
+            serde_json::json!({"generation":generation.meta_generation,"redirect":true,"meta_reused":generation.meta_reused,"meta_msg_id":generation.meta_msg_ids.first()})
         }
         _ => bail!(
             "{}",
@@ -147,7 +156,10 @@ pub(super) fn run(
     } else {
         let mut fields = vec![(tr("Repository", "Репозиторий"), repository)];
         if let Some(n) = result["generation"].as_u64() {
-            fields.push((tr("Generation", "Поколение META"), n.to_string()))
+            fields.push((
+                tr("Generation", "Поколение META"),
+                crate::commands::tg_ui::meta_status(n, result["meta_reused"] == true),
+            ))
         }
         for (k, label) in [
             ("deleted", tr("Deleted messages", "Удалено сообщений")),

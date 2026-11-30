@@ -150,7 +150,9 @@ pub(super) fn run_publish(
     // PROP-002 `#registry-type`: the registry type picks the publish path.
     let kind = registry_section.checked_type()?;
     if kind != RegistryType::Spot
-        && (args.zip
+        && (args.new_meta
+            || args.filename.is_some()
+            || args.zip
             || args.cover.is_some()
             || args.description.is_some()
             || args.message.is_some()

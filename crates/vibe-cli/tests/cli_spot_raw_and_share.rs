@@ -139,7 +139,7 @@ fn raw_lifecycle_and_share() {
         };
         types.push(doc.mime_type)
     }
-    assert_eq!(types.len(), 5);
+    assert_eq!(types.len(), 3); // one editable META and two packages
     let rd = |args: &[&str]| ok(reader.path(), project.path(), args, "");
     rd(&[
         "registry",
