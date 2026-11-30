@@ -124,26 +124,26 @@ fn qr_stays_on_stderr_and_converter_works_offline() {
 #[cfg(target_os = "linux")]
 fn pty(settings: &Path, state: &Path, cwd: &Path, args: &[&str]) -> String {
     let driver = r#"import errno,os,pty,select,subprocess,sys,time
-m,s=pty.openpty()
-p=subprocess.Popen(sys.argv[1:],stdin=s,stdout=s,stderr=s,start_new_session=True)
-os.close(s); out=bytearray(); stored=False; sent=False; end=time.monotonic()+35
+pid,m=pty.fork()
+if pid==0:os.execv(sys.argv[1],sys.argv[1:])
+out=bytearray();stored=False;sent=False;end=time.monotonic()+35;reaped=False
 try:
  while time.monotonic()<end:
-  ready,_,_=select.select([m],[],[],0.2)
-  if ready:
-   try: b=os.read(m,8192)
+  if select.select([m],[],[],0.1)[0]:
+   try:b=os.read(m,8192)
    except OSError as e:
-    if e.errno==errno.EIO: break
+    if e.errno==errno.EIO:break
     raise
-   if not b: break
+   if not b:break
    out.extend(b)
-   if not stored and b'Storage choice [1]' in out: os.write(m,b'\n');stored=True
-   if not sent and b'Phone number [1]' in out: os.write(m,b'1\n');sent=True
-  if p.poll() is not None and not ready: break
- else: raise RuntimeError('timed out waiting for CLI')
- rc=p.wait(timeout=2)
+   if not stored and b'Plain file (unencrypted, lower security)' in out:time.sleep(.08);os.write(m,b'\r');stored=True
+   if not sent and b'Phone number' in out:time.sleep(.08);os.write(m,b'\r');sent=True
+ else:
+  markers=[b'Open Telegram',b'Set a write-protection PIN',b'Join Telegram',b'Password',b'confirm',b'Installing',b'Press',b'passphrase',b'Choose',b'Unlock',b'Link Desktop Device',b'2FA']
+  raise RuntimeError(f'CLI timeout: {sys.argv[2:4]}, stages={[x for x in markers if x in out]}, answered={(stored,sent)}' if not b'tg://login' in out[-240:] else 'QR not completed')
+ _,status=os.waitpid(pid,0);reaped=True;rc=os.waitstatus_to_exitcode(status)
 finally:
- if p.poll() is None:p.kill();p.wait()
+ if not reaped:os.kill(pid,9);os.waitpid(pid,0)
  os.close(m)
 sys.stdout.buffer.write(out);sys.exit(rc)
 "#;

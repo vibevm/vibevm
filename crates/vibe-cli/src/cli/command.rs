@@ -8,6 +8,9 @@ pub enum Command {
     Ai(AiArgs),
     /// Manage protected local keyring metadata and values without disclosure.
     Secrets(SecretsArgs),
+    /// Set or show the CLI/TUI language (<lang>: short alias or locale, e.g. en, ru, ru_RU)
+    #[command(after_help = "Examples:\n  vibe lang\n  vibe lang ru_RU\n  vibe lang en_US")]
+    Lang { lang: Option<String> },
     /// Manage Telegram user accounts and local Spot history cache (`PROP-080`).
     Tg(TgArgs),
     /// Create and validate an explicit local corporate-kit recipe without installing.

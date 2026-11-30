@@ -152,3 +152,55 @@ pub(crate) fn redacted_usage_refusal(error: &clap::Error, surface: &str) -> Refu
         see: None,
     }
 }
+
+pub(super) fn render_protected(
+    error: &clap::Error,
+    surface: &str,
+    lang: crate::commands::tg_i18n::UiLang,
+) -> String {
+    let mut r = redacted_usage_refusal(error, surface);
+    if lang == crate::commands::tg_i18n::UiLang::En {
+        return r.block().render();
+    }
+    use clap::error::ErrorKind as K;
+    let replace = match error.kind() {
+        K::MissingRequiredArgument => (
+            "missing required argument(s)",
+            "отсутствуют обязательные аргументы",
+        ),
+        K::MissingSubcommand => (
+            "missing required subcommand",
+            "не указана обязательная подкоманда",
+        ),
+        K::UnknownArgument => ("unknown argument", "неизвестный аргумент"),
+        K::InvalidSubcommand => ("invalid subcommand", "неизвестная подкоманда"),
+        K::ArgumentConflict => ("argument conflict", "конфликт аргументов"),
+        K::InvalidValue | K::ValueValidation => ("invalid value", "недопустимое значение"),
+        K::TooManyValues => ("too many values", "слишком много значений"),
+        _ => ("", " "),
+    };
+    if replace.0.is_empty() {
+        r.headline = "Ошибка аргументов: [REDACTED]".into()
+    } else {
+        r.headline = r
+            .headline
+            .replacen(replace.0, replace.1, 1)
+            .replace(" with ", " и ")
+            .replace(" for ", " для ")
+    };
+    r.why = r.why.map(|s| {
+        s.replace("Usage:", "Использование:")
+            .replace("Expected:", "Допустимо:")
+    });
+    let mut block = r.block();
+    for item in &mut block.body {
+        if let crate::output::language::Line::Label(key, _) = item {
+            match key.as_str() {
+                "fix" => *key = "решение".into(),
+                "why" => *key = "причина".into(),
+                _ => {}
+            }
+        }
+    }
+    block.render()
+}

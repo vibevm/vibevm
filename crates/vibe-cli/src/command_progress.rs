@@ -45,6 +45,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "init",
     "install",
     "kit",
+    "lang",
     "list",
     "mcp",
     "outdated",
@@ -388,8 +389,12 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         // Both remap views read the rows the composition root already
         // loaded and print them; there is no work to show.
         Command::Remap(_) => FastMetadata,
+        Command::Lang { .. } => FastMetadata,
         Command::Tg(args) => crate::commands::tg_progress::policy(args),
         Command::Registry(args) => match &args.command {
+            RegistrySubcommand::Spot { spot, .. } => {
+                crate::commands::tg_progress::spot_policy(&spot.command)
+            }
             RegistrySubcommand::Publish(_) => InteractiveFallback("Publishing package"),
             RegistrySubcommand::Sync(_)
             | RegistrySubcommand::List(_)

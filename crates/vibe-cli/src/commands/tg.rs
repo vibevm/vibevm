@@ -472,6 +472,12 @@ pub(crate) fn ensure_confirmed(ctx: &output::Context, yes: bool, prompt: &str) -
                 )
             );
         }
+        if super::tg_prompts::interactive() {
+            if super::tg_prompts::confirm(prompt) {
+                return Ok(());
+            }
+            bail!("{}", tr("operation cancelled", "Операция отменена"))
+        }
         eprint!("{prompt} {}", tr("[y/N]: ", "[д/Н]: "));
         let _ = io::stderr().flush();
         let mut line = String::new();
@@ -555,10 +561,19 @@ impl LoginPrompt for StdinLoginPrompt {
     }
 
     fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError> {
-        self.read_secret(tr(
+        let label = tr(
             "Telegram 2FA password",
             "Пароль двухэтапной аутентификации Telegram",
-        ))
+        );
+        if super::tg_prompts::interactive() {
+            return super::tg_progress::input(|| {
+                eprint!("{label}: ");
+                let mut out = io::stderr();
+                out.flush().map_err(|_| SpotAccountError::Cancelled)?;
+                super::tg_auth::masked_keys(&mut out).map_err(|_| SpotAccountError::Cancelled)
+            });
+        }
+        self.read_line_prompt(label)
     }
 }
 

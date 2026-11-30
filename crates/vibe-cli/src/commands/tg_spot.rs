@@ -47,6 +47,12 @@ impl JoinConsentPrompt for CliJoinConsent {
             if self.auto_yes {
                 return Ok(true);
             }
+            if super::tg_prompts::interactive() {
+                return Ok(super::tg_prompts::confirm(&format!(
+                    "{} {kind:?} `{title}`?",
+                    tr("Join Telegram", "Вступить в чат Telegram")
+                )));
+            }
             eprint!(
                 "{} {kind:?} `{title}`? {}",
                 tr("Join Telegram", "Вступить в чат Telegram"),

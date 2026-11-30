@@ -24,6 +24,40 @@ struct SetReport {
 }
 
 pub fn run(ctx: &output::Context, args: PrefsSetArgs) -> Result<()> {
+    let (path, value, layer) = write(&args)?;
+    if ctx.is_json() {
+        ctx.emit_json(&SetReport {
+            ok: true,
+            command: "prefs:set",
+            key: args.key.clone(),
+            value: serde_json::to_value(&value)?,
+            layer: layer.label().to_string(),
+            path: path.display().to_string(),
+        })?;
+        return Ok(());
+    }
+    let msg = format!(
+        "set {} = {} in {} ({})",
+        args.key,
+        display_value(&value),
+        layer,
+        path.display()
+    );
+    if ctx.is_quiet() {
+        ctx.summary(&msg);
+    } else {
+        println!("{msg}");
+    }
+    Ok(())
+}
+
+pub(super) fn write(
+    args: &PrefsSetArgs,
+) -> Result<(
+    std::path::PathBuf,
+    toml::Value,
+    vibe_settings::loader::Layer,
+)> {
     let repo = resolve_repo(&args.path);
     let language = args.key == crate::commands::tree::tui::settings::KEY_UI_LANGUAGE;
     let layer = parse_layer(
@@ -32,9 +66,21 @@ pub fn run(ctx: &output::Context, args: PrefsSetArgs) -> Result<()> {
             .unwrap_or(if language { "L1" } else { "L3" }),
     )?;
     let value = parse_value(&args.value)?;
-    if language && !matches!(value.as_str(), Some("en" | "ru")) {
-        anyhow::bail!("vibe.ui.language accepts only en or ru");
-    }
+    let value = if language {
+        toml::Value::String(
+            value
+                .as_str()
+                .and_then(crate::commands::lang::parse_language_spec)
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "vibe.ui.language accepts only en or ru (or their locale aliases)"
+                    )
+                })?
+                .into(),
+        )
+    } else {
+        value
+    };
     let Loaded {
         paths,
         raw,
@@ -67,28 +113,5 @@ pub fn run(ctx: &output::Context, args: PrefsSetArgs) -> Result<()> {
     let path = paths.for_layer(layer).to_path_buf();
     persist_layer(&path, &table, layer, &schema)?;
 
-    if ctx.is_json() {
-        ctx.emit_json(&SetReport {
-            ok: true,
-            command: "prefs:set",
-            key: args.key.clone(),
-            value: serde_json::to_value(&value)?,
-            layer: layer.label().to_string(),
-            path: path.display().to_string(),
-        })?;
-        return Ok(());
-    }
-    let msg = format!(
-        "set {} = {} in {} ({})",
-        args.key,
-        display_value(&value),
-        layer,
-        path.display()
-    );
-    if ctx.is_quiet() {
-        ctx.summary(&msg);
-    } else {
-        println!("{msg}");
-    }
-    Ok(())
+    Ok((path, value, layer))
 }

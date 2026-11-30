@@ -15,16 +15,7 @@ pub(crate) fn policy(a: &TgArgs) -> CommandPolicy {
     let network = match a.command.as_ref() {
         Some(T::Status { check, .. }) => *check,
         Some(T::Logout { .. } | T::Login { .. }) => true,
-        Some(T::Spot(s)) => match &s.command {
-            S::List
-            | S::Enable { .. }
-            | S::LocalDisable { .. }
-            | S::SetAccount { .. }
-            | S::SetDepth { .. }
-            | S::Forget { .. } => false,
-            S::ExportAccess { post, .. } => post.is_some(),
-            _ => true,
-        },
+        Some(T::Spot(s)) => return spot_policy(&s.command),
         _ => false,
     };
     if network {
@@ -115,7 +106,7 @@ pub(crate) fn input<T>(f: impl FnOnce() -> T) -> T {
     if let Some(c) = ctx {
         let previous = OUTPUT.with(|s| s.take());
         let _reset = Reset(previous);
-        c.suspend_progress(f)
+        c.with_terminal_released(f)
     } else {
         f()
     }
@@ -160,5 +151,22 @@ struct Reset(Option<Context>);
 impl Drop for Reset {
     fn drop(&mut self) {
         OUTPUT.with(|s| s.replace(self.0.take()));
+    }
+}
+
+pub(crate) fn spot_policy(s: &S) -> CommandPolicy {
+    if match s {
+        S::List
+        | S::Enable { .. }
+        | S::LocalDisable { .. }
+        | S::SetAccount { .. }
+        | S::SetDepth { .. }
+        | S::Forget { .. } => false,
+        S::ExportAccess { post, .. } => post.is_some(),
+        _ => true,
+    } {
+        CommandPolicy::ExistingRoot
+    } else {
+        CommandPolicy::FastMetadata
     }
 }

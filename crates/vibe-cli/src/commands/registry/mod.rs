@@ -41,6 +41,14 @@ use crate::output;
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#registry")]
 pub fn run(ctx: &output::Context, args: RegistryArgs, root_offline: bool) -> Result<()> {
     match args.command {
+        RegistrySubcommand::Spot { no_daemon, spot } => super::tg::run(
+            ctx,
+            crate::cli::TgArgs {
+                no_daemon,
+                command: Some(crate::cli::TgSubcommand::Spot(spot)),
+            },
+            root_offline,
+        ),
         RegistrySubcommand::Sync(sub) => sync::run_sync(ctx, sub, root_offline),
         RegistrySubcommand::Publish(sub) => publish::run_publish(ctx, sub, root_offline),
         RegistrySubcommand::List(sub) => config::run_list(ctx, sub),

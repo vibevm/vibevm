@@ -51,7 +51,10 @@ fn help_examples_and_language_setting() {
     for (args, example) in [
         (&["tg", "--help"][..], "vibe prefs set vibe.ui.language ru"),
         (&["tg", "default", "--help"], "vibe tg default olegchir"),
-        (&["tg", "spot", "--help"], "vibe tg spot set-depth demo 50"),
+        (
+            &["tg", "spot", "--help"],
+            "vibe registry spot set-depth demo 50",
+        ),
         (
             &["tg", "daemon", "--help"],
             "vibe tg daemon stop-all --force",

@@ -280,3 +280,31 @@ fn the_user_namespace_has_exactly_two_verbs() {
         other => panic!("expected the user namespace, got {other:?}"),
     }
 }
+
+#[test]
+fn telegram_help_localizes_without_changing_english_grammar() {
+    use crate::commands::tg_i18n::UiLang;
+    use clap::CommandFactory;
+    for path in [&["tg", "default"][..], &["registry", "spot"], &["lang"]] {
+        let render = |mut cmd: clap::Command| {
+            let mut sub = &mut cmd;
+            for name in path {
+                sub = sub.find_subcommand_mut(name).unwrap()
+            }
+            sub.render_long_help().to_string()
+        };
+        let en = render(super::Cli::command());
+        assert_eq!(
+            en,
+            render(super::help_i18n::localize(
+                super::Cli::command(),
+                UiLang::En
+            ))
+        );
+        let ru = render(super::help_i18n::localize(
+            super::Cli::command(),
+            UiLang::Ru,
+        ));
+        assert!(ru.contains("Использование:") && ru.contains("Примеры:"))
+    }
+}

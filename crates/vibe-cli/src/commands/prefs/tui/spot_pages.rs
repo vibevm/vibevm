@@ -128,7 +128,7 @@ fn inventory(id: &str, root: &Path) -> String {
                     }
                 }
                 lines.push(format!(
-                    "{name}: {} · vibe tg spot pkg list {name}",
+                    "{name}: {} · vibe registry spot pkg list {name}",
                     newest.map_or_else(
                         || l.tr("no cached META", "в кэше нет META").into(),
                         |(g, n)| format!(

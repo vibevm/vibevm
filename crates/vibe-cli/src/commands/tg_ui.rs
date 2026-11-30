@@ -2,9 +2,7 @@
 use super::tg_i18n::{UiLang, current_lang, notice, tr};
 use crate::output::{
     Context,
-    language::{
-        Block, Cell, Glyph, LabelValue, Line, List, Meta, Role, Row, bytes, hint, viewport,
-    },
+    language::{Block, Glyph, LabelValue, Line, Table, bytes, hint, viewport},
 };
 use vibe_registry::spot::{
     accounts::{AccountProtection, AccountSummary, LiveSessionState},
@@ -53,13 +51,6 @@ fn yes(l: UiLang, b: bool) -> &'static str {
         l.tr("no", "нет")
     }
 }
-fn mark(on: bool) -> (Glyph, Role) {
-    if on {
-        (Glyph::Done, Role::Ok)
-    } else {
-        (Glyph::Skipped, Role::Dim)
-    }
-}
 pub(super) fn accounts(ctx: &Context, accounts: &[AccountSummary]) {
     let l = current_lang();
     if accounts.is_empty() {
@@ -78,46 +69,53 @@ pub(super) fn accounts(ctx: &Context, accounts: &[AccountSummary]) {
         l.tr("Telegram accounts", "Учётные записи Telegram"),
         &[],
     );
-    let rows = accounts
-        .iter()
-        .map(|a| {
-            let (g, r) = if a.session_present {
-                mark(true)
+    let mut table = Table::new(
+        [
+            l.tr("Account", "Учётная запись"),
+            "Telegram",
+            l.tr("Protection", "Защита"),
+            l.tr("Session", "Сеанс"),
+            "ID",
+            l.tr("Cache", "Кэш"),
+        ]
+        .map(String::from)
+        .into(),
+    );
+    for a in accounts {
+        table = table.row(vec![
+            format!(
+                "{}{}",
+                a.alias,
+                if a.is_default {
+                    l.tr(" (default)", " (по умолчанию)")
+                } else {
+                    ""
+                }
+            ),
+            format!(
+                "{}{}",
+                a.display_name,
+                a.username
+                    .as_ref()
+                    .map(|u| format!(" · @{}", u.trim_start_matches('@')))
+                    .unwrap_or_default()
+            ),
+            format!(
+                "{}{}",
+                protect(l, a.protection),
+                if a.write_pin_enabled { " · PIN" } else { "" }
+            ),
+            if a.session_present {
+                l.tr("present", "есть")
             } else {
-                (Glyph::Failed, Role::Alert)
-            };
-            Row::new(vec![
-                Cell::text(format!(
-                    "{}{}",
-                    a.alias,
-                    if a.is_default {
-                        l.tr(" (default)", " (по умолчанию)")
-                    } else {
-                        ""
-                    }
-                )),
-                Cell::text(format!(
-                    "{}{}",
-                    a.display_name,
-                    a.username
-                        .as_ref()
-                        .map(|u| format!(" · @{}", u.trim_start_matches('@')))
-                        .unwrap_or_default()
-                )),
-                Cell::text(format!(
-                    "{}{}",
-                    protect(l, a.protection),
-                    if a.write_pin_enabled { " · PIN" } else { "" }
-                )),
-            ])
-            .glyph(g, r)
-            .meta(vec![
-                Meta::note(format!("id={}", a.account_id)),
-                Meta::note(bytes(a.cache_bytes)),
-            ])
-        })
-        .collect();
-    ctx.block(&List::new(rows).meta_column().render());
+                l.tr("missing", "нет")
+            }
+            .into(),
+            a.account_id.clone(),
+            bytes(a.cache_bytes),
+        ])
+    }
+    ctx.block(&table.render());
     ctx.block(&hint(notice(l)));
 }
 pub(super) fn status(ctx: &Context, a: &AccountSummary, live: Option<&LiveSessionState>) {
@@ -169,46 +167,57 @@ pub(super) fn repos(ctx: &Context, repos: &[SpotRepoSummary]) {
                 "Нет настроенных репозиториев Spot.",
             ),
             &[
-                "vibe tg spot add",
-                "vibe tg spot create",
-                "vibe tg spot import",
+                "vibe registry spot add",
+                "vibe registry spot create",
+                "vibe registry spot import",
             ],
         );
         return;
     }
     done(ctx, l.tr("Spot repositories", "Репозитории Spot"), &[]);
-    let rows = repos
-        .iter()
-        .map(|r| {
-            let (g, role) = mark(r.enabled);
-            Row::new(vec![
-                Cell::text(&r.name),
-                Cell::text(if r.key_ref.is_some() {
-                    l.tr("encrypted", "шифрование")
-                } else {
-                    l.tr("plain", "без шифрования")
-                }),
-                Cell::text(format!(
-                    "{} {}",
-                    l.tr("depth", "глубина"),
-                    r.depth.unwrap_or(20)
-                )),
-                Cell::text(
-                    r.account
-                        .as_deref()
-                        .unwrap_or(l.tr("default", "по умолчанию")),
-                ),
-                Cell::text(if r.route_supported {
-                    l.tr("supported", "маршрут доступен")
-                } else {
-                    l.tr("unsupported", "маршрут не поддерживается")
-                }),
-            ])
-            .glyph(g, role)
-            .meta(vec![Meta::note(r.repo_id.as_deref().unwrap_or("—"))])
-        })
-        .collect();
-    ctx.block(&List::new(rows).meta_column().render());
+    let mut table = Table::new(
+        [
+            l.tr("Repository", "Репозиторий"),
+            l.tr("State", "Состояние"),
+            l.tr("Mode", "Режим"),
+            l.tr("Depth", "Глубина"),
+            l.tr("Account", "Учётная запись"),
+            l.tr("Route", "Маршрут"),
+            l.tr("Repo ID", "ID репозитория"),
+        ]
+        .map(String::from)
+        .into(),
+    );
+    for r in repos {
+        table = table.row(vec![
+            r.name.clone(),
+            if r.enabled {
+                l.tr("enabled", "включён")
+            } else {
+                l.tr("disabled", "отключён")
+            }
+            .into(),
+            if r.key_ref.is_some() {
+                l.tr("encrypted", "шифрование")
+            } else {
+                l.tr("plain", "без шифрования")
+            }
+            .into(),
+            r.depth.unwrap_or(20).to_string(),
+            r.account
+                .as_deref()
+                .unwrap_or(l.tr("default", "по умолчанию"))
+                .into(),
+            if r.route_supported {
+                l.tr("supported", "доступен")
+            } else {
+                l.tr("unsupported", "недоступен")
+            }
+            .into(),
+            r.repo_id.clone().unwrap_or_else(|| "—".into()),
+        ]);
+    }
+    ctx.block(&table.render());
 }
 pub(super) fn packages(ctx: &Context, p: &PackageBufferProjection) {
     let l = current_lang();
@@ -248,42 +257,40 @@ pub(super) fn packages(ctx: &Context, p: &PackageBufferProjection) {
             ),
         ],
     );
-    let rows = p
-        .rows
-        .iter()
-        .map(|r| {
-            let (g, role) = mark(r.installable);
-            Row::new(vec![
-                Cell::text(format!(
-                    "{}/{}@{}",
-                    r.group.as_deref().unwrap_or("?"),
-                    r.name.as_deref().unwrap_or("?"),
-                    r.version.as_deref().unwrap_or("?")
-                )),
-                Cell::text(match r.status {
-                    BufferRowStatus::Installable => l.tr("installable", "доступен"),
-                    BufferRowStatus::IncompleteBoundary { .. } => l.tr("incomplete", "неполный"),
-                    BufferRowStatus::Unindexed { .. } => l.tr("unindexed", "вне индекса"),
-                }),
-                Cell::text(format!(
-                    "{} {}/{}",
-                    l.tr("parts", "части"),
-                    r.evidenced_part_indices.len(),
-                    r.expected_parts
-                )),
-            ])
-            .glyph(g, role)
-            .meta(vec![Meta::note(
-                r.content_sha256
-                    .as_deref()
-                    .unwrap_or("—")
-                    .chars()
-                    .take(12)
-                    .collect::<String>(),
-            )])
-        })
-        .collect();
-    ctx.block(&List::new(rows).meta_column().render());
+    let mut table = Table::new(
+        [
+            l.tr("Package", "Пакет"),
+            l.tr("Status", "Статус"),
+            l.tr("Parts", "Части"),
+            "SHA-256",
+        ]
+        .map(String::from)
+        .into(),
+    );
+    for r in &p.rows {
+        table = table.row(vec![
+            format!(
+                "{}/{}@{}",
+                r.group.as_deref().unwrap_or("?"),
+                r.name.as_deref().unwrap_or("?"),
+                r.version.as_deref().unwrap_or("?")
+            ),
+            match r.status {
+                BufferRowStatus::Installable => l.tr("installable", "доступен"),
+                BufferRowStatus::IncompleteBoundary { .. } => l.tr("incomplete", "неполный"),
+                BufferRowStatus::Unindexed { .. } => l.tr("unindexed", "вне индекса"),
+            }
+            .into(),
+            format!("{}/{}", r.evidenced_part_indices.len(), r.expected_parts),
+            r.content_sha256
+                .as_deref()
+                .unwrap_or("—")
+                .chars()
+                .take(12)
+                .collect(),
+        ]);
+    }
+    ctx.block(&table.render());
 }
 pub(super) fn daemon(ctx: &Context, v: &serde_json::Value) {
     let l = current_lang();
@@ -377,7 +384,7 @@ pub(super) fn social_link(ctx: &Context, url: &str) -> anyhow::Result<()> {
     let command = if result.kind == SocialLinkKind::Message {
         "vibe install"
     } else {
-        "vibe tg spot add <name>"
+        "vibe registry spot add <name>"
     };
     let example = format!(
         "{command} {}",

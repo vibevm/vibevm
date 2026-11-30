@@ -17,8 +17,8 @@ mod meta;
 mod page;
 mod roles;
 mod rule;
-#[cfg(test)]
 mod table;
+pub(crate) use table::Table;
 mod width;
 
 pub(crate) use block::{

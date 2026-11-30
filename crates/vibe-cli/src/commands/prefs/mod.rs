@@ -26,6 +26,15 @@ mod list;
 mod migrate;
 mod origins;
 mod set;
+pub(super) fn write_language(code: &str) -> anyhow::Result<std::path::PathBuf> {
+    let (path, _, _) = set::write(&crate::cli::PrefsSetArgs {
+        key: crate::commands::tree::tui::settings::KEY_UI_LANGUAGE.into(),
+        value: code.into(),
+        layer: Some("L1".into()),
+        path: ".".into(),
+    })?;
+    Ok(path)
+}
 mod tui;
 mod ui;
 

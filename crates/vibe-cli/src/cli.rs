@@ -25,6 +25,7 @@ mod dl;
 mod doc;
 mod explain;
 mod extensions;
+mod help_i18n;
 mod init;
 mod inspect;
 mod kit;
@@ -293,28 +294,32 @@ impl Cli {
         let args: Vec<_> = std::env::args_os().collect();
         // Clap normally quotes rejected tokens. The secrets and tg surfaces must never
         // reproduce a mistakenly supplied value, including malformed invocations.
-        let protected = Self::command()
+        let language = crate::commands::tg_i18n::current_lang();
+        let cmd = help_i18n::localize(Self::command(), language);
+        let protected = cmd
+            .clone()
             .ignore_errors(true)
             .try_get_matches_from(&args)
             .ok()
-            .and_then(|matches| matches.subcommand_name().map(str::to_string))
-            .filter(|name| matches!(name.as_str(), "secrets" | "tg"));
-        let matches = Self::command()
+            .and_then(|matches| match matches.subcommand() {
+                Some(("tg", _)) => Some("tg"),
+                Some(("secrets", _)) => Some("secrets"),
+                Some(("registry", sub)) if sub.subcommand_name() == Some("spot") => {
+                    Some("registry spot")
+                }
+                _ => None,
+            });
+        let matches = cmd
             .try_get_matches_from(args.clone())
             .unwrap_or_else(|error| {
-                if let Some(surface) = protected.as_deref()
+                if let Some(surface) = protected
                     && !matches!(
                         error.kind(),
                         clap::error::ErrorKind::DisplayHelp
                             | clap::error::ErrorKind::DisplayVersion
                     )
                 {
-                    eprintln!(
-                        "{}",
-                        usage::redacted_usage_refusal(&error, surface)
-                            .block()
-                            .render()
-                    );
+                    eprintln!("{}", usage::render_protected(&error, surface, language));
                     std::process::exit(2);
                 }
                 usage::exit(error, &args, terminal_vocabulary)

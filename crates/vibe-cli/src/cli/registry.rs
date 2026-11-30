@@ -23,6 +23,16 @@ pub struct RegistryArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum RegistrySubcommand {
+    /// Manage Telegram-backed Spot repositories and packages.
+    #[command(
+        after_help = "Examples:\n  vibe registry spot list\n  vibe registry spot pkg list demo\n  vibe registry spot create demo --title Example"
+    )]
+    Spot {
+        #[arg(long, global = true)]
+        no_daemon: bool,
+        #[command(flatten)]
+        spot: super::TgSpotArgs,
+    },
     /// Force a `git fetch` on the configured registry cache: the clones a
     /// project's `vibe.lock` references, or — with `-g`, or outside a
     /// project — every cached clone of the user home's registries.

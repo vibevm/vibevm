@@ -102,6 +102,18 @@ pub(super) fn login(
     let qr = crate::commands::tg_progress::input(|| {
         Ok(match qr {
             Some(q) => q,
+            None if super::tg_prompts::interactive() => {
+                super::tg_prompts::choose(
+                    tr("Telegram login method", "Способ входа в Telegram"),
+                    &[
+                        tr("QR code (recommended)", "QR-код (рекомендуется)"),
+                        tr("Phone number", "Номер телефона"),
+                    ],
+                    0,
+                )
+                .ok_or(SpotAccountError::Cancelled)?
+                    == 0
+            }
             None if io::stdin().is_terminal() => {
                 eprint!(
                     "{}",
@@ -140,14 +152,20 @@ pub(super) fn login(
 use anyhow::{Result as CliResult, bail};
 /// Interactive only: mask each character and erase a mask on Backspace. Never read a redirected terminal.
 pub(super) fn masked_keys(out: &mut impl Write) -> io::Result<Option<String>> {
-    use console::Key;
     let term = console::Term::stderr();
     if !term.is_term() {
         return Ok(None);
     }
+    masked_input(out, || term.read_key_raw())
+}
+fn masked_input(
+    out: &mut impl Write,
+    mut read: impl FnMut() -> io::Result<console::Key>,
+) -> io::Result<Option<String>> {
+    use console::Key;
     let mut value = String::new();
     loop {
-        match term.read_key_raw() {
+        match read() {
             Ok(Key::Enter) => {
                 writeln!(out)?;
                 return Ok((!value.is_empty()).then_some(value));
@@ -242,29 +260,39 @@ pub(super) fn set_pin(manager: &AccountManager, account: &str, optional: bool) -
     }
 }
 pub(super) fn offer_optional_pin(manager: &AccountManager, account: &str) {
-    crate::commands::tg_progress::input(|| match set_pin(manager, account, true) {
-        Ok(true) => eprintln!(
-            "{}",
-            tr(
-                "Write-protection PIN enabled.",
-                "Защита записи с помощью PIN включена."
-            )
-        ),
-        Ok(false) => eprintln!(
-            "{}",
-            tr(
-                "Skipped write-protection PIN (you can set one later with `vibe tg protect`).",
-                "PIN для записи не задан. Позже его можно задать командой `vibe tg protect`."
-            )
-        ),
-        Err(_) => {
-            eprintln!(
+    crate::commands::tg_progress::input(|| {
+        match if super::tg_prompts::interactive()
+            && !super::tg_prompts::confirm(tr(
+                "Set a write-protection PIN?",
+                "Задать PIN для записи?",
+            )) {
+            Ok(false)
+        } else {
+            set_pin(manager, account, true)
+        } {
+            Ok(true) => eprintln!(
                 "{}",
                 tr(
-                    "Account linked; PIN setup was unsuccessful. Use `vibe tg protect` to retry.",
-                    "Учётная запись подключена; задать PIN не удалось. Повторите с помощью `vibe tg protect`."
+                    "Write-protection PIN enabled.",
+                    "Защита записи с помощью PIN включена."
                 )
-            )
+            ),
+            Ok(false) => eprintln!(
+                "{}",
+                tr(
+                    "Skipped write-protection PIN (you can set one later with `vibe tg protect`).",
+                    "PIN для записи не задан. Позже его можно задать командой `vibe tg protect`."
+                )
+            ),
+            Err(_) => {
+                eprintln!(
+                    "{}",
+                    tr(
+                        "Account linked; PIN setup was unsuccessful. Use `vibe tg protect` to retry.",
+                        "Учётная запись подключена; задать PIN не удалось. Повторите с помощью `vibe tg protect`."
+                    )
+                )
+            }
         }
     })
 }
@@ -345,6 +373,12 @@ fn confirm_file_fallback() -> bool {
         ),
         file_warning()
     );
+    if super::tg_prompts::interactive() {
+        return super::tg_prompts::confirm(tr(
+            "Use unencrypted storage instead?",
+            "Использовать файл без шифрования?",
+        ));
+    }
     eprint!(
         "{}",
         tr(
@@ -380,22 +414,43 @@ pub(super) fn choose_storage(
             })?;
             return Ok(manager);
         }
-        eprintln!(
-            "{}\n{}",
-            tr(
-                "[1] OS Keyring + encrypted session/cache (recommended)\n[2] Plain file, no OS keyring",
-                "[1] Системное хранилище: сеанс и кэш зашифрованы (рекомендуется)\n[2] Файл без шифрования"
-            ),
-            file_warning()
-        );
-        eprint!("{}", tr("Storage choice [1]: ", "Выберите хранилище [1]: "));
-        io::stderr().flush()?;
-        let mut line = String::new();
-        if io::stdin().read_line(&mut line)? == 0 {
-            bail!("{}", tr("login cancelled", "Вход отменён"));
-        }
-        match line.trim() {
-            "1" | "" => {
+        eprintln!("{}", file_warning());
+        let selection = if super::tg_prompts::interactive() {
+            super::tg_prompts::choose(
+                tr("Storage choice", "Выбор хранилища"),
+                &[
+                    tr(
+                        "OS Keyring (encrypted session & cache, recommended)",
+                        "Системное хранилище (шифрование сеанса и кэша, рекомендуется)",
+                    ),
+                    tr(
+                        "Plain file (unencrypted, lower security)",
+                        "Файл без шифрования (проще, но ниже безопасность)",
+                    ),
+                ],
+                0,
+            )
+        } else {
+            eprint!(
+                "{}",
+                tr(
+                    "[1] OS Keyring / [2] Plain file [1]: ",
+                    "[1] Системное хранилище / [2] Файл [1]: "
+                )
+            );
+            io::stderr().flush()?;
+            let mut line = String::new();
+            match io::stdin().read_line(&mut line)? {
+                0 => None,
+                _ => match line.trim() {
+                    "" | "1" => Some(0),
+                    "2" => Some(1),
+                    _ => None,
+                },
+            }
+        };
+        match selection {
+            Some(0) => {
                 if manager.probe_keyring().is_ok() {
                     Ok(manager.with_file_fallback_consent(confirm_file_fallback))
                 } else {
@@ -407,8 +462,33 @@ pub(super) fn choose_storage(
                     }
                 }
             }
-            "2" => Ok(manager.with_file_only()),
+            Some(1) => Ok(manager.with_file_only()),
             _ => bail!("{}", tr("login cancelled", "Вход отменён")),
         }
     })
+}
+
+#[cfg(test)]
+mod mask_tests {
+    use super::*;
+    use console::Key;
+    #[test]
+    fn masked_unicode_backspace_and_cancel() {
+        let mut out = vec![];
+        let mut keys = [Key::Char('Ж'), Key::Char('火'), Key::Backspace, Key::Enter].into_iter();
+        assert_eq!(
+            masked_input(&mut out, || keys
+                .next()
+                .ok_or_else(|| io::Error::other("EOF")))
+            .unwrap()
+            .as_deref(),
+            Some("Ж")
+        );
+        assert_eq!(out, b"**\x08 \x08\n");
+        assert!(
+            masked_input(&mut vec![], || Ok(Key::Escape))
+                .unwrap()
+                .is_none()
+        )
+    }
 }

@@ -165,9 +165,9 @@ fn masked_pin_retry_cancel_and_preflight() {
     let driver = r#"import os,pty,select,sys,time,signal
 pid,fd=pty.fork()
 if not pid:os.execv(sys.argv[1],[sys.argv[1],'tg','login','--qr'])
-mode=sys.argv[2];steps=[(b'Storage choice [1]: ',b'1\n')]
-if mode=='preflight':steps += [(b'instead? [y/N]: ',b'\n')]
-else:steps += [(b'Optional: set write-protection PIN',b'12\r'),(b'Optional: set write-protection PIN',b'123x\x7f4\r'),(b'Confirm write-protection PIN',b'4321\r'),(b'Optional: set write-protection PIN',b'\r')]
+mode=sys.argv[2];steps=[(b'Plain file (unencrypted, lower security)',b'\r')]
+if mode=='preflight':steps += [(b'Use unencrypted storage instead?',b'\r')]
+else:steps += [(b'Set a write-protection PIN?',b'k\r'),(b'Optional: set write-protection PIN',b'12\r'),(b'Optional: set write-protection PIN',b'123x\x7f4\r'),(b'Confirm write-protection PIN',b'4321\r'),(b'Optional: set write-protection PIN',b'\r')]
 seen=b'';pending=b'';done=False;end=time.monotonic()+20
 try:
  while time.monotonic()<end:

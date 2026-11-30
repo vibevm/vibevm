@@ -9,7 +9,7 @@ use clap::{Args, Subcommand, ValueEnum};
 
 #[derive(Debug, Args)]
 #[command(
-    after_help = "Examples:\n  vibe tg login\n  vibe tg list\n  vibe tg default olegchir\n  vibe tg social-link https://t.me/example/42\n  vibe tg spot list\n  vibe tg daemon status\n  vibe prefs set vibe.ui.language ru"
+    after_help = "Examples:\n  vibe tg login\n  vibe tg list\n  vibe tg default olegchir\n  vibe tg social-link https://t.me/example/42\n  vibe registry spot list\n  vibe tg daemon status\n  vibe prefs set vibe.ui.language ru"
 )]
 pub struct TgArgs {
     /// Use direct, read-only live Telegram access.
@@ -106,12 +106,13 @@ pub enum TgSubcommand {
     /// Manage the disposable plaintext Spot history cache under `$VIBE_SETTINGS/tg/cache`.
     Cache(TgCacheArgs),
     /// Manage local Spot repository declarations in `registry.toml` (shared with TUI).
+    #[command(about = "Compatibility alias for vibe registry spot")]
     Spot(TgSpotArgs),
 }
 
 #[derive(Debug, Args)]
 #[command(
-    after_help = "Examples:\n  vibe tg spot add demo https://t.me/example\n  vibe tg spot create demo --title Example\n  vibe tg spot init demo https://t.me/example\n  vibe tg spot import demo access.zip\n  vibe tg spot export-access demo access.zip --zip\n  vibe tg spot list\n  vibe tg spot set-depth demo 50\n  vibe tg spot pkg list demo"
+    after_help = "Examples:\n  vibe registry spot add demo https://t.me/example\n  vibe registry spot create demo --title Example\n  vibe registry spot init demo https://t.me/example\n  vibe registry spot import demo access.zip\n  vibe registry spot export-access demo access.zip --zip\n  vibe registry spot list\n  vibe registry spot set-depth demo 50\n  vibe registry spot pkg list demo"
 )]
 pub struct TgSpotArgs {
     #[command(subcommand)]
@@ -133,7 +134,9 @@ pub enum SpotPeerKindArg {
 #[derive(Debug, Subcommand)]
 pub enum TgSpotSubcommand {
     /// Initialize a repository inside an existing chat, preserving its description.
-    #[command(after_help = "Examples:\n  vibe tg spot init demo https://t.me/example --plain")]
+    #[command(
+        after_help = "Examples:\n  vibe registry spot init demo https://t.me/example --plain"
+    )]
     Init {
         name: String,
         chat_link: String,
@@ -147,7 +150,7 @@ pub enum TgSpotSubcommand {
         yes: bool,
     },
     /// Explicitly share the repository key (ZIP is packaging, not encryption).
-    #[command(after_help = "Examples:\n  vibe tg spot export-access demo access.zip --zip")]
+    #[command(after_help = "Examples:\n  vibe registry spot export-access demo access.zip --zip")]
     ExportAccess {
         /// Markdown caption (up to 1024 UTF-16 units including the package header).
         #[arg(long,conflicts_with_all=["message_file"],requires="post")]
@@ -176,7 +179,7 @@ pub enum TgSpotSubcommand {
         name: String,
         account: String,
     },
-    #[command(after_help = "Examples:\n  vibe tg spot set-meta demo --title Example")]
+    #[command(after_help = "Examples:\n  vibe registry spot set-meta demo --title Example")]
     SetMeta {
         name: String,
         #[arg(long)]
@@ -184,14 +187,14 @@ pub enum TgSpotSubcommand {
         #[arg(long)]
         about: Option<String>,
     },
-    #[command(after_help = "Examples:\n  vibe tg spot recover demo")]
+    #[command(after_help = "Examples:\n  vibe registry spot recover demo")]
     Recover {
         name: String,
     },
     /// List configured Spot repositories and their routes, accounts, and `depth`.
     List,
     /// Enroll a plain repository by its ordinary Telegram chat share link.
-    #[command(after_help = "Examples:\n  vibe tg spot add demo https://t.me/example")]
+    #[command(after_help = "Examples:\n  vibe registry spot add demo https://t.me/example")]
     Add {
         name: String,
         chat_link: String,
@@ -202,7 +205,7 @@ pub enum TgSpotSubcommand {
     },
     /// Create a new Telegram Spot repository, initialize empty META, enroll it, and optionally export a 0o600 access file.
     #[command(
-        after_help = "Examples:\n  vibe tg spot create demo --title Example --export-access access.json"
+        after_help = "Examples:\n  vibe registry spot create demo --title Example --export-access access.json"
     )]
     Create {
         #[arg(long)]
@@ -232,7 +235,7 @@ pub enum TgSpotSubcommand {
         op_id: Option<String>,
     },
     /// Import a `vibe-spot-access/1` file, join with consent if needed, verify live META, and enroll in `registry.toml`.
-    #[command(after_help = "Examples:\n  vibe tg spot import demo access.zip")]
+    #[command(after_help = "Examples:\n  vibe registry spot import demo access.zip")]
     Import {
         /// Local registry alias to enroll in `registry.toml`.
         name: String,
@@ -279,7 +282,7 @@ pub enum TgSpotSubcommand {
 
 #[derive(Debug, Args)]
 #[command(
-    after_help = "Examples:\n  vibe tg spot pkg list demo\n  vibe tg spot pkg publish demo ./package\n  vibe tg spot pkg install demo org.example tool 1.0.0 --to ./tool\n  vibe tg spot pkg remove demo org.example tool 1.0.0\n  vibe tg spot pkg update-meta demo org.example tool 1.0.0 --description Updated\n  vibe tg spot pkg add-redirect demo org.example tool 1.0.0 https://t.me/example/42\n  vibe tg spot pkg delete-messages demo org.example tool 1.0.0"
+    after_help = "Examples:\n  vibe registry spot pkg list demo\n  vibe registry spot pkg publish demo ./package\n  vibe registry spot pkg install demo org.example tool 1.0.0 --to ./tool\n  vibe registry spot pkg remove demo org.example tool 1.0.0\n  vibe registry spot pkg update-meta demo org.example tool 1.0.0 --description Updated\n  vibe registry spot pkg add-redirect demo org.example tool 1.0.0 https://t.me/example/42\n  vibe registry spot pkg delete-messages demo org.example tool 1.0.0"
 )]
 pub struct TgSpotPkgArgs {
     #[command(subcommand)]
