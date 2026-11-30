@@ -38,6 +38,7 @@ pub(super) struct RepoEntry {
     pub account: Option<String>,
     pub depth: Option<u32>,
     pub repo_id: Option<String>,
+    pub peer_id: Option<String>,
     pub source_scope: String,
     pub(super) registry: Option<RegistrySection>,
     pub(super) root: PathBuf,
@@ -89,17 +90,16 @@ fn from_registry(reg: RegistrySection, scope: &str, root: &Path) -> RepoEntry {
         RegistryType::Localdir => RepoKind::Local,
         _ => RepoKind::Git,
     };
+    let cached_peer = spot
+        .and_then(|_| vibe_core::settings::settings_dir())
+        .and_then(|settings| crate::commands::tg_spot::info::cached_peer(&settings, &reg).ok());
     let label = match kind {
-        RepoKind::SpotRaw | RepoKind::SpotPlain | RepoKind::SpotEncrypted => {
-            vibe_core::settings::settings_dir()
-                .and_then(|settings| {
-                    crate::commands::tg_spot::info::cached_catalog(&settings, &reg).ok()
-                })
-                .and_then(|(label, _)| label)
-                .map(|s| safe_text(&s))
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "Spot channel".into())
-        }
+        RepoKind::SpotRaw | RepoKind::SpotPlain | RepoKind::SpotEncrypted => cached_peer
+            .as_ref()
+            .and_then(|(label, _)| label.as_deref())
+            .map(safe_text)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Spot channel".into()),
         RepoKind::Local => safe_leaf(&reg.url),
         _ => safe_host(&reg.url),
     };
@@ -110,6 +110,7 @@ fn from_registry(reg: RegistrySection, scope: &str, root: &Path) -> RepoEntry {
         channel_or_source: label,
         account: spot.and_then(|s| s.account.as_deref()).map(safe_text),
         depth: spot.and_then(|s| s.depth),
+        peer_id: cached_peer.map(|(_, id)| id),
         repo_id: spot.and_then(|s| s.repo_id.as_deref()).map(safe_text),
         source_scope: scope.into(),
         registry: Some(reg),
@@ -143,6 +144,7 @@ pub(super) fn load_repos(root: &Path) -> Result<Vec<RepoEntry>> {
             account: None,
             depth: None,
             repo_id: None,
+            peer_id: None,
             source_scope: "project".into(),
             registry: None,
             root: embedded,
@@ -360,6 +362,7 @@ mod tests {
             account: None,
             depth: None,
             repo_id: None,
+            peer_id: None,
             source_scope: "global".into(),
             registry: None,
             root: PathBuf::new(),

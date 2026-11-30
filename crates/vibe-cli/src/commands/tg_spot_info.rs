@@ -288,6 +288,21 @@ pub(super) fn info(
     Ok(())
 }
 
+/// A peer identity for destructive confirmations, bound to the selected account and verified cache.
+/// The identity is never inferred from an alias, URL, channel title, or repository ID.
+pub(crate) fn cached_peer(
+    settings: &Path,
+    reg: &RegistrySection,
+) -> Result<(Option<String>, String)> {
+    let status = cached(settings, section(reg)?)?;
+    let peer = status
+        .peer
+        .ok_or_else(|| anyhow::anyhow!("no verified offline Spot index"))?;
+    Ok((
+        peer_display_name(&peer.title, peer.username.as_deref()),
+        peer.id.0,
+    ))
+}
 pub(crate) fn cached_catalog(
     settings: &Path,
     reg: &RegistrySection,

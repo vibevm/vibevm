@@ -68,5 +68,9 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
         card.push(lang.tr("Repository ID", "ID репозитория"), safe(id));
     }
     card.push(lang.tr("Close", "Закрыть"), "Esc / Enter");
-    card.render(inner, buf, theme);
+    card.render(
+        super::preview::body(inner, Some(super::preview::Source::Package(package))),
+        buf,
+        theme,
+    );
 }

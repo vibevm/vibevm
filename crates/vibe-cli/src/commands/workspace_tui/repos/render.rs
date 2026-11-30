@@ -6,7 +6,7 @@ use ratatui_core::{
 };
 use ratatui_widgets::{block::Block, paragraph::Paragraph};
 
-use super::{Packages, Pane, ReposState, modal, safe};
+use super::{Packages, Pane, ReposState, menu, modal, safe};
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
 
 pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
@@ -136,8 +136,14 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
     } else {
         String::new()
     };
-    Paragraph::new(vec![Line::from(Span::styled(filter, theme.accent())), Line::styled(lang.tr("Tab/←→ pane · ↑↓ select · / filter · Enter details · r reload · 1/2/F4 screens · q quit", "Tab/←→ панель · ↑↓ выбор · / поиск · Enter детали · r обновить · 1/2/F4 экраны · q выход"), theme.dim())]).render(footer, buf);
+    Paragraph::new(vec![Line::from(Span::styled(filter, theme.accent())), Line::styled(lang.tr("a/F2 actions · c create · + add · p publish · I install · / filter · q quit", "a/F2 действия · c создать · + добавить · p публикация · I установка · / поиск · q выход"), theme.dim())]).render(footer, buf);
     if state.detail {
         modal::draw(state, area, buf, theme, lang);
+    }
+    if state.menu_selection.is_some() {
+        menu::draw(state, area, buf, theme, lang);
+    }
+    if let Some(form) = &state.form {
+        form.draw(area, buf, theme, lang);
     }
 }

@@ -1,10 +1,25 @@
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use super::{Pane, ReposState};
+use super::{Pane, ReposState, actions::ActionKind, forms::FormEvent, menu};
 use crate::commands::tg_i18n::UiLang;
 
-pub(super) fn handle(state: &mut ReposState, key: KeyEvent, _lang: UiLang) -> bool {
+pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> bool {
     if key.kind == KeyEventKind::Release {
+        return false;
+    }
+    if let Some(form) = state.form.as_mut() {
+        match form.handle(key, lang) {
+            FormEvent::Keep => {}
+            FormEvent::Cancel => state.form = None,
+            FormEvent::Submit(action) => {
+                state.form = None;
+                state.action = Some(action);
+            }
+        }
+        return false;
+    }
+    if state.menu_selection.is_some() {
+        menu::handle(state, key, lang);
         return false;
     }
     if state.detail {
@@ -32,6 +47,21 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, _lang: UiLang) -> bo
         state.restore_selection(selected.as_deref());
         state.package_selection = 0;
         state.load_selected(false);
+        return false;
+    }
+    if matches!(key.code, KeyCode::F(2) | KeyCode::Char('a')) {
+        state.menu_selection = Some(0);
+        return false;
+    }
+    if !key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        && let Some(kind) = ActionKind::ALL
+            .iter()
+            .copied()
+            .find(|kind| kind.shortcut() == key.code)
+    {
+        menu::start(state, kind, lang);
         return false;
     }
     match key.code {

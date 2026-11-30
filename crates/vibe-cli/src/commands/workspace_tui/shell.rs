@@ -137,7 +137,12 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         }
         app.flash = None;
         if app.active == Screen::Repos {
-            if app.repos.handle(*key, app.lang) {
+            let quit = app.repos.handle(*key, app.lang);
+            if let Some(action) = app.repos.take_action() {
+                app.pending_action = Some(action);
+                return Ok(Control::Quit);
+            }
+            if quit {
                 app.quit = true;
                 return Ok(Control::Quit);
             }

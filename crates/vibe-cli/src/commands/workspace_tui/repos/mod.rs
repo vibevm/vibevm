@@ -1,8 +1,15 @@
 //! Repository browser state. Disk and network work is kept off the render path.
 
+pub(super) mod actions;
 pub(crate) mod data;
+pub(super) mod executor;
+mod form_fields;
+mod forms;
+mod forms_render;
 mod input;
+mod menu;
 mod modal;
+mod preview;
 mod render;
 
 use std::collections::{HashMap, HashSet};
@@ -46,6 +53,10 @@ pub(crate) struct ReposState {
     filter: String,
     searching: bool,
     detail: bool,
+    menu_selection: Option<usize>,
+    form: Option<forms::Form>,
+    action: Option<actions::PendingAction>,
+    has_project: bool,
     repo_error: bool,
     repo_generation: u64,
     repo_loading: bool,
@@ -72,6 +83,10 @@ impl ReposState {
             filter: String::new(),
             searching: false,
             detail: false,
+            menu_selection: None,
+            form: None,
+            action: None,
+            has_project: false,
             repo_error: false,
             repo_generation: 0,
             repo_loading: false,
@@ -261,8 +276,62 @@ impl ReposState {
             })
             .collect()
     }
+    pub(super) fn take_action(&mut self) -> Option<actions::PendingAction> {
+        self.action.take()
+    }
+
+    pub(crate) fn set_has_project(&mut self, has_project: bool) {
+        self.has_project = has_project;
+    }
+
+    pub(crate) fn resume_after_action(&mut self, preferred_alias: Option<String>) {
+        self.initial = preferred_alias.or_else(|| self.selected_repo().map(|r| r.name.clone()));
+        self.repo_generation = self.repo_generation.wrapping_add(1);
+        self.repo_loading = false;
+        self.repo_reload_pending = false;
+        for generation in self.package_generations.values_mut() {
+            *generation = generation.wrapping_add(1);
+        }
+        self.pending_refresh.clear();
+        self.packages.clear();
+        self.form = None;
+        self.menu_selection = None;
+        self.detail = false;
+        self.reload_repos();
+    }
+
+    fn action_target(&self) -> actions::ActionTarget {
+        use data::RepoKind;
+        let repo = self.selected_repo();
+        let coordinate = if self.pane == Pane::Packages {
+            self.visible_packages()
+                .get(self.package_selection)
+                .map(|p| format!("{}/{}@{}", p.group, p.name, p.version))
+        } else {
+            None
+        };
+        actions::ActionTarget {
+            repo: repo
+                .and_then(|r| r.registry.as_ref())
+                .map(|r| r.name.clone())
+                .unwrap_or_default(),
+            coordinate,
+            peer_id: repo.and_then(|r| r.peer_id.clone()),
+            is_spot: repo.is_some_and(|r| {
+                matches!(
+                    r.kind,
+                    RepoKind::SpotRaw | RepoKind::SpotPlain | RepoKind::SpotEncrypted
+                )
+            }),
+            is_git: repo.is_some_and(|r| r.kind == RepoKind::Git),
+            enabled: repo.is_some_and(|r| r.enabled),
+            has_project: self.has_project,
+            scope: repo.map(|r| r.source_scope.clone()).unwrap_or_default(),
+        }
+    }
+
     pub(crate) fn captures_keys(&self) -> bool {
-        self.searching || self.detail
+        self.searching || self.detail || self.menu_selection.is_some() || self.form.is_some()
     }
     pub(crate) fn handle(&mut self, key: KeyEvent, lang: UiLang) -> bool {
         self.poll();
@@ -305,6 +374,7 @@ mod tests {
             account: None,
             depth: None,
             repo_id: None,
+            peer_id: None,
             source_scope: "global".into(),
             registry: None,
             root: PathBuf::new(),
@@ -375,6 +445,31 @@ mod tests {
             for (w, h) in [(0, 0), (1, 1), (10, 3), (40, 8)] {
                 let _ = snapshot(&mut state, lang, w, h);
             }
+        }
+    }
+
+    #[test]
+    fn action_menu_and_form_capture_keys_in_both_languages() {
+        for lang in [UiLang::En, UiLang::Ru] {
+            let mut state = fixture();
+            let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+            state.handle(key(KeyCode::F(2)), lang);
+            assert!(state.captures_keys());
+            for (w, h) in [(100, 30), (72, 24), (1, 1)] {
+                let _ = snapshot(&mut state, lang, w, h);
+            }
+            state.handle(key(KeyCode::Char('c')), lang);
+            assert!(state.form.is_some());
+            for c in "qc12/a".chars() {
+                assert!(!state.handle(key(KeyCode::Char(c)), lang));
+                assert!(state.form.is_some());
+            }
+            for (w, h) in [(100, 30), (72, 24)] {
+                let _ = snapshot(&mut state, lang, w, h);
+            }
+            assert!(state.take_action().is_none());
+            state.handle(key(KeyCode::Esc), lang);
+            assert!(!state.captures_keys());
         }
     }
 

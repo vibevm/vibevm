@@ -1,0 +1,299 @@
+use std::collections::BTreeMap;
+
+use ratatui_core::{buffer::Buffer, layout::Rect};
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+use super::{
+    actions::{ActionKind, ActionTarget, PendingAction},
+    form_fields::{self, Field, FieldKind},
+    forms_render,
+};
+use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
+
+pub(super) enum FormEvent {
+    Keep,
+    Cancel,
+    Submit(PendingAction),
+}
+
+pub(super) struct Form {
+    pub(super) kind: ActionKind,
+    target: ActionTarget,
+    pub(super) fields: Vec<Field>,
+    pub(super) focus: usize,
+    pub(super) error: Option<String>,
+}
+
+impl Form {
+    pub(super) fn new(kind: ActionKind, target: ActionTarget, lang: UiLang) -> Self {
+        let fields = form_fields::fields(kind, &target, lang);
+        Self {
+            kind,
+            target,
+            fields,
+            focus: 0,
+            error: None,
+        }
+    }
+
+    pub(super) fn target_label(&self) -> String {
+        let repo = super::safe(&self.target.repo);
+        if let Some(coord) = &self.target.coordinate {
+            format!("{repo} · {}", super::safe(coord))
+        } else {
+            repo
+        }
+    }
+    pub(super) fn image_preview_path(&self) -> Option<&str> {
+        self.fields
+            .iter()
+            .find(|f| f.id == "image")
+            .and_then(|f| match &f.kind {
+                FieldKind::Text { value, .. } if !value.is_empty() => Some(value.as_str()),
+                _ => None,
+            })
+    }
+
+    pub(super) fn handle(&mut self, key: KeyEvent, lang: UiLang) -> FormEvent {
+        if key.kind == KeyEventKind::Release {
+            return FormEvent::Keep;
+        }
+        if key.code == KeyCode::Esc {
+            return FormEvent::Cancel;
+        }
+        if key.code == KeyCode::Enter
+            || (key.code == KeyCode::Char('s') && key.modifiers.contains(KeyModifiers::CONTROL))
+        {
+            return self.submit(lang);
+        }
+        match key.code {
+            KeyCode::Up | KeyCode::BackTab => self.focus = self.focus.saturating_sub(1),
+            KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.focus = self.focus.saturating_sub(1)
+            }
+            KeyCode::Down | KeyCode::Tab => {
+                self.focus = (self.focus + 1).min(self.fields.len().saturating_sub(1))
+            }
+            _ => {
+                if let Some(field) = self.fields.get_mut(self.focus) {
+                    match &mut field.kind {
+                        FieldKind::Text { value, .. } => match key.code {
+                            KeyCode::Backspace => {
+                                value.pop();
+                            }
+                            KeyCode::Char(c)
+                                if !c.is_control()
+                                    && !key
+                                        .modifiers
+                                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                            {
+                                value.push(c)
+                            }
+                            _ => {}
+                        },
+                        FieldKind::Toggle(value)
+                            if matches!(
+                                key.code,
+                                KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')
+                            ) =>
+                        {
+                            *value = !*value
+                        }
+                        FieldKind::Choice { options, index } if !options.is_empty() => match key
+                            .code
+                        {
+                            KeyCode::Left => *index = (*index + options.len() - 1) % options.len(),
+                            KeyCode::Right | KeyCode::Char(' ') => {
+                                *index = (*index + 1) % options.len()
+                            }
+                            _ => {}
+                        },
+                        _ => {}
+                    }
+                }
+            }
+        }
+        self.error = None;
+        FormEvent::Keep
+    }
+
+    fn submit(&mut self, lang: UiLang) -> FormEvent {
+        if let Some(i)=self.fields.iter().position(|f|matches!(&f.kind,FieldKind::Text{value,required:true,..} if value.trim().is_empty())) {
+            self.focus=i;self.error=Some(lang.tr("Required field","Обязательное поле").into());return FormEvent::Keep;
+        }
+        let values: BTreeMap<String, String> = self
+            .fields
+            .iter()
+            .map(|f| (f.id.to_owned(), f.value()))
+            .collect();
+        if matches!(
+            self.kind,
+            ActionKind::Forget
+                | ActionKind::RemoveVersion
+                | ActionKind::DeleteMessages
+                | ActionKind::Gc
+                | ActionKind::DeleteRemote
+        ) && values.get("confirm").map(String::as_str) != Some("true")
+        {
+            self.error = Some(
+                lang.tr("Confirmation required", "Требуется подтверждение")
+                    .to_owned(),
+            );
+            return FormEvent::Keep;
+        }
+        if matches!(self.kind, ActionKind::DeleteRemote)
+            && (self
+                .target
+                .peer_id
+                .as_deref()
+                .filter(|id| !id.is_empty())
+                .is_none()
+                || values.get("confirm_peer").map(String::as_str) != self.target.peer_id.as_deref())
+        {
+            self.error = Some(
+                lang.tr(
+                    "Peer ID does not match or is unavailable",
+                    "ID чата не совпадает или недоступен",
+                )
+                .to_owned(),
+            );
+            return FormEvent::Keep;
+        }
+        let filled = |k: &str| values.get(k).is_some_and(|s| !s.trim().is_empty());
+        let error = match self.kind {
+            ActionKind::Publish
+                if values.get("delete_old").is_some_and(|s| s == "true")
+                    && !values.get("replace").is_some_and(|s| s == "true") =>
+            {
+                Some(lang.tr(
+                    "Deleting old posts requires replacement",
+                    "Для удаления старых сообщений включите замену",
+                ))
+            }
+            ActionKind::EditCaption if filled("message") == filled("message_file") => {
+                Some(lang.tr(
+                    "Enter a message or a message file, not both",
+                    "Укажите текст или файл сообщения, но не оба",
+                ))
+            }
+            ActionKind::Export if filled("path") == filled("post") => Some(lang.tr(
+                "Choose an output path or destination chat",
+                "Укажите путь к файлу или чат назначения",
+            )),
+            ActionKind::UpdateMeta if !filled("description") && !filled("image") => Some(lang.tr(
+                "Supply a description or cover image",
+                "Укажите описание или обложку",
+            )),
+            ActionKind::EditSettings
+                if filled("depth")
+                    && values
+                        .get("depth")
+                        .is_none_or(|d| d.parse::<u32>().is_err()) =>
+            {
+                Some(lang.tr(
+                    "Depth must be a non-negative integer",
+                    "Глубина должна быть неотрицательным целым числом",
+                ))
+            }
+            _ => None,
+        };
+        if let Some(msg) = error {
+            self.error = Some(msg.into());
+            return FormEvent::Keep;
+        }
+        FormEvent::Submit(self.kind.pending(self.target.clone(), values))
+    }
+
+    pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        forms_render::draw(self, area, buf, theme, lang);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn printable_input_and_required_validation() {
+        let mut form = Form::new(ActionKind::CreateSpot, ActionTarget::default(), UiLang::En);
+        assert!(matches!(
+            form.handle(key(KeyCode::Enter), UiLang::En),
+            FormEvent::Keep
+        ));
+        assert!(form.error.is_some());
+        for c in "qc12/ad".chars() {
+            assert!(matches!(
+                form.handle(key(KeyCode::Char(c)), UiLang::En),
+                FormEvent::Keep
+            ));
+        }
+        assert_eq!(form.fields[0].value(), "qc12/ad");
+        form.handle(key(KeyCode::Down), UiLang::En);
+        form.handle(key(KeyCode::Char('T')), UiLang::En);
+        form.handle(key(KeyCode::Down), UiLang::En);
+        form.handle(key(KeyCode::Right), UiLang::En);
+        assert_eq!(form.fields[2].value(), "plain");
+        assert!(matches!(
+            form.handle(key(KeyCode::Enter), UiLang::En),
+            FormEvent::Submit(PendingAction::CreateSpot(_))
+        ));
+    }
+
+    #[test]
+    fn publish_confirmation_preserves_flags_and_image_hook() {
+        let mut f = Form::new(ActionKind::Publish, ActionTarget::default(), UiLang::Ru);
+        let toggle = |form: &mut Form, id: &str| {
+            form.focus = form.fields.iter().position(|v| v.id == id).unwrap();
+            form.handle(key(KeyCode::Right), UiLang::Ru);
+        };
+        toggle(&mut f, "delete_old");
+        assert!(matches!(f.submit(UiLang::Ru), FormEvent::Keep));
+        toggle(&mut f, "replace");
+        let FormEvent::Submit(PendingAction::Publish(v)) = f.submit(UiLang::Ru) else {
+            panic!("expected publication")
+        };
+        assert_eq!(v.values["replace"], "true");
+        assert_eq!(v.values["delete_old"], "true");
+        assert_eq!(v.values["package_dir"], ".");
+        assert_eq!(f.image_preview_path(), None);
+    }
+    #[test]
+    fn remote_delete_fails_closed_and_requires_confirmation() {
+        let mut target = ActionTarget::default();
+        let mut form = Form::new(ActionKind::DeleteRemote, target.clone(), UiLang::En);
+        form.handle(key(KeyCode::Char(' ')), UiLang::En);
+        form.handle(key(KeyCode::Down), UiLang::En);
+        form.handle(key(KeyCode::Char('1')), UiLang::En);
+        assert!(matches!(
+            form.handle(key(KeyCode::Enter), UiLang::En),
+            FormEvent::Keep
+        ));
+        target.peer_id = Some("1".to_owned());
+        form = Form::new(ActionKind::DeleteRemote, target, UiLang::En);
+        form.handle(key(KeyCode::Char(' ')), UiLang::En);
+        form.handle(key(KeyCode::Down), UiLang::En);
+        form.handle(key(KeyCode::Char('1')), UiLang::En);
+        assert!(matches!(
+            form.handle(key(KeyCode::Enter), UiLang::En),
+            FormEvent::Submit(PendingAction::DeleteRemote(_))
+        ));
+    }
+
+    #[test]
+    fn install_project_choice_depends_on_project() {
+        let mut target = ActionTarget::default();
+        let form = Form::new(ActionKind::Install, target.clone(), UiLang::En);
+        assert!(
+            matches!(&form.fields[0].kind, FieldKind::Choice { options, .. } if options.len() == 1)
+        );
+        target.has_project = true;
+        let form = Form::new(ActionKind::Install, target, UiLang::Ru);
+        assert!(
+            matches!(&form.fields[0].kind, FieldKind::Choice { options, .. } if options.len() == 2)
+        );
+    }
+}

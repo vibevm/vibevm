@@ -33,6 +33,9 @@ pub(crate) struct WorkspaceApp {
     pub lang: UiLang,
     pub flash: Option<String>,
     pub quit: bool,
+    pending_action: Option<repos::actions::PendingAction>,
+    root: PathBuf,
+    offline: bool,
     fatal: Option<anyhow::Error>,
 }
 
@@ -54,7 +57,8 @@ impl WorkspaceApp {
             }
             app
         });
-        let mut repos = repos::ReposState::new(root, selected, offline);
+        let mut repos = repos::ReposState::new(root.clone(), selected, offline);
+        repos.set_has_project(tree.is_some());
         if active == Screen::Repos {
             repos.activate();
         }
@@ -66,6 +70,9 @@ impl WorkspaceApp {
             lang: current_lang(),
             flash: None,
             quit: false,
+            pending_action: None,
+            root,
+            offline,
             fatal: None,
         }
     }
@@ -115,22 +122,61 @@ impl From<TimeOut> for AppEvent {
 type Global = SalsaAppContext<AppEvent, anyhow::Error>;
 
 fn launch(mut app: WorkspaceApp) -> Result<()> {
-    let mut global = Global::default();
-    run_tui(
-        init,
-        render,
-        event,
-        error,
-        &mut global,
-        &mut app,
-        RunConfig::default()?
-            .poll(PollTimers::new())
-            .poll(PollCrossterm),
-    )?;
-    if let Some(err) = app.fatal.take() {
-        return Err(err);
+    loop {
+        // Each run owns a new timer context and restores the terminal before returning.
+        let mut global = Global::default();
+        run_tui(
+            init,
+            render,
+            event,
+            error,
+            &mut global,
+            &mut app,
+            RunConfig::default()?
+                .poll(PollTimers::new())
+                .poll(PollCrossterm),
+        )?;
+        if let Some(err) = app.fatal.take() {
+            return Err(err);
+        }
+        let Some(action) = app.pending_action.take() else {
+            break;
+        };
+        let preferred = action.preferred_alias();
+        let result = repos::executor::execute(&action, &app.root, app.offline);
+        if let Err(error) = &result {
+            eprintln!(
+                "{}: {error}",
+                app.lang.tr("Operation failed", "Операция не выполнена")
+            );
+        }
+        if !return_to_browser(app.lang)? {
+            break;
+        }
+        app.repos
+            .resume_after_action(if result.is_ok() { preferred } else { None });
+        app.active = Screen::Repos;
+        app.quit = false;
     }
     Ok(())
+}
+/// This pause runs in canonical terminal mode, after any child has exited.
+fn return_to_browser(lang: UiLang) -> std::io::Result<bool> {
+    use std::io::{IsTerminal, Write};
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        return Ok(false);
+    }
+    eprint!(
+        "{}",
+        lang.tr(
+            "Press Enter to return to Vibe TUI…",
+            "Нажмите Enter для возврата в Vibe TUI…"
+        )
+    );
+    std::io::stderr().flush()?;
+    let mut line = String::new();
+    Ok(stdin.read_line(&mut line)? != 0)
 }
 fn init(_: &mut WorkspaceApp, ctx: &mut Global) -> Result<()> {
     ctx.add_timer(
