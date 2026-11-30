@@ -3,7 +3,9 @@
 //! Secrets (phone number, OTP login code, 2FA password) are NEVER accepted as
 //! CLI arguments; they are collected interactively through local stdin/TTY only.
 
-use clap::{Args, Subcommand};
+use std::path::PathBuf;
+
+use clap::{Args, Subcommand, ValueEnum};
 
 #[derive(Debug, Args)]
 pub struct TgArgs {
@@ -76,10 +78,58 @@ pub struct TgSpotArgs {
     pub command: TgSpotSubcommand,
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum SpotPeerKindArg {
+    /// Public Telegram channel.
+    PublicChannel,
+    /// Private Telegram channel.
+    PrivateChannel,
+    /// Telegram supergroup (megagroup).
+    Supergroup,
+    /// Legacy basic Telegram group.
+    BasicGroup,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum TgSpotSubcommand {
     /// List configured Spot repositories and their routes, accounts, and `depth`.
     List,
+    /// Create a new Telegram Spot repository, initialize empty META, enroll it, and optionally export a 0o600 access file.
+    Create {
+        /// Local registry alias to enroll in `registry.toml`.
+        name: String,
+        /// Telegram chat kind to create.
+        #[arg(long, value_enum, default_value_t = SpotPeerKindArg::PrivateChannel)]
+        kind: SpotPeerKindArg,
+        /// Human title of the new Telegram channel/group.
+        #[arg(long)]
+        title: String,
+        /// Optional human description text preserved alongside the `[vibe-spot:v1 ...]` head pointer.
+        #[arg(long, default_value = "")]
+        about: String,
+        /// Optional local Telegram account alias to use (defaults to `default`).
+        #[arg(long)]
+        account: Option<String>,
+        /// Optional path to write a `0o600` `vibe-spot-access/1` file for sharing with readers.
+        #[arg(long = "export-access")]
+        export_access: Option<PathBuf>,
+        /// Optional idempotency operation ID for resuming after a partial failure.
+        #[arg(long = "op-id")]
+        op_id: Option<String>,
+    },
+    /// Import a `vibe-spot-access/1` file, join with consent if needed, verify live META, and enroll in `registry.toml`.
+    Import {
+        /// Local registry alias to enroll in `registry.toml`.
+        name: String,
+        /// Path to the `vibe-spot-access/1` JSON access file.
+        access_file: PathBuf,
+        /// Optional local Telegram account alias to pin (omit to follow `default`).
+        #[arg(long)]
+        account: Option<String>,
+        /// Approve private invite join without prompting interactively.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Update `depth` for one named Spot repository without modifying other entries.
     SetDepth {
         /// Spot repository name in `registry.toml`.
@@ -91,6 +141,77 @@ pub enum TgSpotSubcommand {
     Forget {
         /// Spot repository name in `registry.toml`.
         name: String,
+    },
+    /// Remove ONLY the `[vibe-spot:v1 ...]` marker from a shared Telegram chat's description (retains posts and chat).
+    Disable {
+        /// Spot repository name in `registry.toml`.
+        name: String,
+        /// Confirm stripping the Spot head pointer without prompting.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Destructively delete the remote Telegram channel/group itself (requires exact `--confirm-peer <peer_id>`).
+    DeleteRemote {
+        /// Spot repository name in `registry.toml`.
+        name: String,
+        /// Exact Telegram `peer_id` confirming destructive remote chat deletion.
+        #[arg(long = "confirm-peer")]
+        confirm_peer: String,
+    },
+    /// List, publish, remove, and install packages in a configured Spot repository.
+    Pkg(TgSpotPkgArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct TgSpotPkgArgs {
+    #[command(subcommand)]
+    pub command: TgSpotPkgSubcommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TgSpotPkgSubcommand {
+    /// Scan the repository's configured history window (`depth`) and list discovered packages.
+    List {
+        /// Spot repository name in `registry.toml`.
+        repo: String,
+    },
+    /// Pack and publish a Vibe package directory into the Spot repository and advance META.
+    Publish {
+        /// Spot repository name in `registry.toml`.
+        repo: String,
+        /// Path to the package directory containing `vibe.toml`.
+        package_dir: PathBuf,
+        /// Optional custom PNG cover image (opaque lossless document in Telegram).
+        #[arg(long)]
+        cover: Option<PathBuf>,
+        /// Optional human description recorded in META.
+        #[arg(long)]
+        description: Option<String>,
+    },
+    /// Remove one exact `(group, name, version)` coordinate from the current META index (does not delete Telegram posts).
+    Remove {
+        /// Spot repository name in `registry.toml`.
+        repo: String,
+        /// Package group (e.g. `org.example`).
+        group: String,
+        /// Package name.
+        name: String,
+        /// Exact semantic version (e.g. `1.0.0`).
+        version: String,
+    },
+    /// Resolve, verify `content_sha256`, and materialize one package version from the Spot repository.
+    Install {
+        /// Spot repository name in `registry.toml`.
+        repo: String,
+        /// Package group (e.g. `org.example`).
+        group: String,
+        /// Package name.
+        name: String,
+        /// Exact semantic version (e.g. `1.0.0`).
+        version: String,
+        /// Destination directory to materialize the verified package into.
+        #[arg(long = "to")]
+        dest_dir: PathBuf,
     },
 }
 

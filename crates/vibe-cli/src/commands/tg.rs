@@ -4,6 +4,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-080#TG-ACC
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use serde::Serialize;
@@ -12,16 +13,14 @@ use vibe_registry::spot::accounts::{
     AccountManager, DeleteDefaultOutcome, LiveSessionState, LoginPrompt, LogoutReport,
     PLAINTEXT_CACHE_NOTICE, RenameReport, SpotAccountError,
 };
-use vibe_registry::spot::manager::{
-    SpotRepoLocalPatch, forget_spot_repo_local, list_spot_repos, update_spot_local_entry,
-};
 use vibe_registry::spot::transport::{
     FileMockTelegramTransport, GrammersApiConfig, GrammersTransport, PeerId, TelegramError,
     TelegramTransport,
 };
 
-use crate::cli::{TgArgs, TgCacheSubcommand, TgSpotSubcommand, TgSubcommand};
+use crate::cli::{TgArgs, TgCacheSubcommand, TgSubcommand};
 use crate::commands::secrets::admitted_settings;
+use crate::commands::tg_spot::run_spot_repo_cmd;
 use crate::output;
 
 /// Environment variable pointing to a stateful cross-process mock Telegram state file.
@@ -34,17 +33,17 @@ pub const SPOT_MOCK_STATE_ENV: &str = "VIBE_SPOT_MOCK_STATE";
 pub(crate) fn open_spot_transport(
     settings: &Path,
     offline: bool,
-) -> Result<Box<dyn TelegramTransport>> {
+) -> Result<Arc<dyn TelegramTransport>> {
     if offline {
         return Err(anyhow::anyhow!("{}", TelegramError::Offline));
     }
     if let Some(path) = std::env::var_os(SPOT_MOCK_STATE_ENV)
         && !path.is_empty()
     {
-        return Ok(Box::new(FileMockTelegramTransport::new(path)));
+        return Ok(Arc::new(FileMockTelegramTransport::new(path)));
     }
     let api = GrammersApiConfig::load(settings)?;
-    Ok(Box::new(GrammersTransport::new(api)?))
+    Ok(Arc::new(GrammersTransport::new(api)?))
 }
 
 pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
@@ -93,85 +92,7 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
                 run_cache_clear(ctx, &manager, account.as_deref(), peer.as_deref())
             }
         },
-        TgSubcommand::Spot(spot) => run_spot_repo_cmd(ctx, &settings, spot.command),
-    }
-}
-
-fn run_spot_repo_cmd(ctx: &output::Context, settings: &Path, cmd: TgSpotSubcommand) -> Result<()> {
-    let reg_path = settings.join("registry.toml");
-    match cmd {
-        TgSpotSubcommand::List => {
-            let repos = list_spot_repos(&reg_path)?;
-            if ctx.is_json() {
-                ctx.emit_json(&repos)?;
-                return Ok(());
-            }
-            if repos.is_empty() {
-                println!("No Spot repositories configured in {}.", reg_path.display());
-                return Ok(());
-            }
-            for repo in &repos {
-                let depth_label = match repo.depth {
-                    None => "20 (default)".to_string(),
-                    Some(0) => "0 (all)".to_string(),
-                    Some(n) => n.to_string(),
-                };
-                println!(
-                    "- {} [enabled={}, depth={}, account={}, supported={}]",
-                    repo.name,
-                    repo.enabled,
-                    depth_label,
-                    repo.account.as_deref().unwrap_or("default"),
-                    repo.route_supported
-                );
-            }
-            Ok(())
-        }
-        TgSpotSubcommand::SetDepth { name, depth } => {
-            let updated = update_spot_local_entry(
-                &reg_path,
-                &name,
-                &SpotRepoLocalPatch {
-                    depth: Some(Some(depth)),
-                    ..Default::default()
-                },
-            )?;
-            if ctx.is_json() {
-                #[derive(Serialize)]
-                struct DepthJson {
-                    name: String,
-                    depth: u32,
-                }
-                ctx.emit_json(&DepthJson {
-                    name: updated.name,
-                    depth,
-                })?;
-                return Ok(());
-            }
-            println!(
-                "Updated Spot repository `{}` depth to {depth}.",
-                updated.name
-            );
-            Ok(())
-        }
-        TgSpotSubcommand::Forget { name } => {
-            let removed = forget_spot_repo_local(&reg_path, &name)?;
-            if ctx.is_json() {
-                #[derive(Serialize)]
-                struct ForgetJson {
-                    name: String,
-                    removed: bool,
-                }
-                ctx.emit_json(&ForgetJson { name, removed })?;
-                return Ok(());
-            }
-            if removed {
-                println!("Forgot local Spot repository `{name}` without contacting Telegram.");
-            } else {
-                println!("Spot repository `{name}` was not found in local configuration.");
-            }
-            Ok(())
-        }
+        TgSubcommand::Spot(spot) => run_spot_repo_cmd(ctx, &settings, spot.command, offline),
     }
 }
 
@@ -457,7 +378,7 @@ fn run_cache_clear(
     Ok(())
 }
 
-fn ensure_confirmed(ctx: &output::Context, yes: bool, prompt: &str) -> Result<()> {
+pub(crate) fn ensure_confirmed(ctx: &output::Context, yes: bool, prompt: &str) -> Result<()> {
     if yes {
         return Ok(());
     }
@@ -475,12 +396,12 @@ fn ensure_confirmed(ctx: &output::Context, yes: bool, prompt: &str) -> Result<()
     }
 }
 
-struct StdinLoginPrompt {
+pub(crate) struct StdinLoginPrompt {
     reader: io::BufReader<io::Stdin>,
 }
 
 impl StdinLoginPrompt {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             reader: io::BufReader::new(io::stdin()),
         }

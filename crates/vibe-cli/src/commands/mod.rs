@@ -85,6 +85,7 @@ pub mod specmap;
 pub mod storage;
 pub mod term;
 pub mod tg;
+pub mod tg_spot;
 pub mod tool;
 pub mod tools;
 pub mod trace;
