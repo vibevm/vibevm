@@ -79,6 +79,12 @@ fn label(l: UiLang, p: Phase) -> String {
             "{} · {n}",
             l.tr("Updating Spot META", "Обновление META Spot")
         ),
+        Phase::ChannelHandle => l
+            .tr(
+                "Assigning public channel handle",
+                "Назначение публичного адреса канала",
+            )
+            .into(),
     }
 }
 thread_local! {static OUTPUT:RefCell<Option<Context>>=const{RefCell::new(None)};}

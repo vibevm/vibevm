@@ -276,7 +276,9 @@ fn run_create(
     )?;
     if let Some(u) = handle {
         let pinned = accounts.resolve_account_for_op(account)?;
-        report.peer = transport.set_channel_username(&pinned.session, &report.peer.id, &u)?;
+        report.peer = transport
+            .set_channel_username(&pinned.session, &report.peer.id, &u)
+            .map_err(|err| format_handle_error(&req.alias, &u, err))?;
         if plain {
             update_spot_local_entry(
                 reg_path,
@@ -548,6 +550,41 @@ fn run_delete_remote(
         ],
     );
     Ok(())
+}
+
+fn format_handle_error(
+    alias: &str,
+    handle: &str,
+    err: vibe_registry::spot::transport::TelegramError,
+) -> anyhow::Error {
+    let text = err.to_string();
+    let detail = if text.contains("USERNAME_OCCUPIED")
+        || text.contains("USERNAME_PURCHASE_AVAILABLE")
+    {
+        tr(
+            "the public handle is already taken in Telegram; choose another --handle",
+            "этот публичный адрес уже занят в Telegram; выберите другой --handle",
+        )
+    } else if text.contains("CHANNELS_ADMIN_PUBLIC_TOO_MUCH") || text.contains("USERNAMES_TOO_MUCH")
+    {
+        tr(
+            "this Telegram account has reached Telegram's limit of public channels/handles",
+            "у этой учётной записи достигнут лимит Telegram на число публичных каналов/адресов",
+        )
+    } else {
+        &text
+    };
+    anyhow::anyhow!(
+        "{} `@{handle}`: {detail}. {} `{alias}`.",
+        tr(
+            "Channel was created, but assigning public handle failed for",
+            "Канал создан, но не удалось назначить публичный адрес"
+        ),
+        tr(
+            "The private channel is already enrolled locally as",
+            "Закрытый канал уже записан локально как"
+        )
+    )
 }
 
 #[path = "tg_spot_pkg.rs"]

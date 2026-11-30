@@ -15,6 +15,7 @@ pub enum Phase {
     Index,
     Part(u64),
     Meta(u64),
+    ChannelHandle,
 }
 impl Phase {
     pub fn verbose(self) -> bool {

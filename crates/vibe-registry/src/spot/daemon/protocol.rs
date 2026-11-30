@@ -182,7 +182,23 @@ pub enum WireError {
     Disconnected,
     UnsupportedDirectDialog,
     AboutTooLong(usize, usize),
+    Rpc { name: String, code: i32 },
     Internal,
+}
+fn parse_safe_rpc(msg: &str) -> Option<(String, i32)> {
+    let rest = msg.strip_prefix("Telegram RPC ")?;
+    let (name, tail) = rest.split_once(" (code ")?;
+    let code = tail.strip_suffix(')')?.parse::<i32>().ok()?;
+    if !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    {
+        Some((name.to_owned(), code))
+    } else {
+        None
+    }
 }
 impl From<TelegramError> for WireError {
     fn from(e: TelegramError) -> Self {
@@ -204,7 +220,9 @@ impl From<TelegramError> for WireError {
             E::Disconnected => Self::Disconnected,
             E::UnsupportedDirectDialog => Self::UnsupportedDirectDialog,
             E::AboutTooLong { limit, actual } => Self::AboutTooLong(limit, actual),
-            E::Internal(_) => Self::Internal,
+            E::Internal(msg) => parse_safe_rpc(&msg)
+                .map(|(name, code)| Self::Rpc { name, code })
+                .unwrap_or(Self::Internal),
         }
     }
 }
@@ -230,6 +248,7 @@ impl From<WireError> for TelegramError {
             E::Disconnected => Self::Disconnected,
             E::UnsupportedDirectDialog => Self::UnsupportedDirectDialog,
             E::AboutTooLong(limit, actual) => Self::AboutTooLong { limit, actual },
+            E::Rpc { name, code } => Self::Internal(format!("Telegram RPC {name} (code {code})")),
             E::Internal => Self::Internal("daemon request failed".into()),
         }
     }
@@ -259,5 +278,23 @@ impl From<QrWire> for QrLoginState {
             QrWire::Password => Self::Password2faRequired,
             QrWire::Authorized(session, info) => Self::Authorized { session, info },
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn wire_error_preserves_safe_rpc_and_redacts_arbitrary_internal() {
+        let rpc = TelegramError::Internal("Telegram RPC USERNAME_OCCUPIED (code 400)".into());
+        assert_eq!(
+            TelegramError::from(WireError::from(rpc)).to_string(),
+            "Telegram transport error: Telegram RPC USERNAME_OCCUPIED (code 400) (spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT)"
+        );
+        let leak = TelegramError::Internal("secret=hunter2".into());
+        assert!(
+            !TelegramError::from(WireError::from(leak))
+                .to_string()
+                .contains("hunter2")
+        );
     }
 }

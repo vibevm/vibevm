@@ -137,7 +137,10 @@ pub(super) fn dispatch(
             t.edit_peer_title(&s, &p, &v)?;
             Ok(Value::Null)
         }
-        SetChannelUsername(s, p, v) => answer!(t.set_channel_username(&s, &p, &v)?),
+        SetChannelUsername(s, p, v) => {
+            crate::spot::progress::emit(crate::spot::progress::Phase::ChannelHandle);
+            answer!(t.set_channel_username(&s, &p, &v)?)
+        }
         CreatePeer(s, k, n, a) => answer!(t.create_peer(&s, k, &n, &a)?),
         DeleteMessages(s, p, ids) => answer!(t.delete_messages(&s, &p, &ids)?),
         DeletePeer(s, p) => {
