@@ -205,7 +205,7 @@ pub(crate) fn update_all(
             skipped.push(spelling);
             continue;
         }
-        let resolved = global::resolve_package_with_operation(
+        let resolved = global::resolve_installed_update(
             &settings,
             args.registry.as_deref(),
             embedded_root.as_deref(),

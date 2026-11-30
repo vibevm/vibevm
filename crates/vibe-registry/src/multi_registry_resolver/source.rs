@@ -39,6 +39,8 @@ pub enum RegistrySource {
     /// `#registry-type`): one Git repository whose `ref` carries every
     /// package as `<group>/<name>/v<version>/`, cloned on first use.
     Monorepo(Arc<MonorepoRegistrySource>),
+    /// Verified Spot META registry, opened only on demand.
+    Spot(Arc<SpotRegistrySource>),
 }
 
 /// The monorepo flavour of a [`RegistrySource`]. Construction makes no
@@ -221,6 +223,7 @@ impl RegistrySource {
     )]
     pub fn name(&self) -> &str {
         match self {
+            RegistrySource::Spot(spot) => &spot.name,
             RegistrySource::Git(g) => g.name(),
             RegistrySource::Local(ls) => &ls.name,
             RegistrySource::Monorepo(mono) => &mono.name,
@@ -234,6 +237,7 @@ impl RegistrySource {
     )]
     pub fn url(&self) -> &str {
         match self {
+            RegistrySource::Spot(spot) => spot.source_locator(),
             RegistrySource::Git(g) => g.org_url(),
             RegistrySource::Local(ls) => &ls.url,
             RegistrySource::Monorepo(mono) => &mono.url,
@@ -265,7 +269,7 @@ impl RegistrySource {
     )]
     pub fn directory_root(&self, offline: bool) -> Option<PathBuf> {
         match self {
-            RegistrySource::Git(_) => None,
+            RegistrySource::Git(_) | RegistrySource::Spot(_) => None,
             RegistrySource::Local(ls) => Some(ls.registry.root().to_path_buf()),
             RegistrySource::Monorepo(mono) => {
                 let opened = if offline {

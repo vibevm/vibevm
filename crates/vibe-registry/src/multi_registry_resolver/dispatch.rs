@@ -134,7 +134,7 @@ impl MultiRegistryResolver {
         } else if resolution.is_git_source {
             task.detail("Git fetch of declared source");
         } else if let Some(registry) = resolution.registry_name.as_deref() {
-            task.detail(format!("Git fetch from registry {registry}"));
+            task.detail(format!("Fetching from registry {registry}"));
         }
         // The clone this fetch makes is a transfer of this task, for this
         // package (`PROP-068#git`).
@@ -218,6 +218,9 @@ impl MultiRegistryResolver {
         // `LocalRegistry::fetch` already populates the `CachedPackage`
         // provenance correctly for a registry-served local source.
         match src {
+            RegistrySource::Spot(spot) => {
+                spot.fetch(&resolution.resolved, store_root, expected_hash)
+            }
             RegistrySource::Git(reg) => {
                 match reg.fetch_on_route(
                     &resolution.resolved,
@@ -300,7 +303,7 @@ impl MultiRegistryResolver {
                 slot,
                 resolution.selected_route.as_ref(),
             ),
-            RegistrySource::Local(_) | RegistrySource::Monorepo(_) => {
+            RegistrySource::Spot(_) | RegistrySource::Local(_) | RegistrySource::Monorepo(_) => {
                 Err(RegistryError::InPlaceUnsupported {
                     group: resolution.resolved.group.clone(),
                     name: resolution.resolved.name.clone(),
@@ -346,7 +349,7 @@ impl MultiRegistryResolver {
         // is `InPlaceUnsupported` — same posture as `--registry <path>`.
         match src {
             RegistrySource::Git(reg) => reg.materialise_in_place(&resolution.resolved, slot),
-            RegistrySource::Local(_) | RegistrySource::Monorepo(_) => {
+            RegistrySource::Spot(_) | RegistrySource::Local(_) | RegistrySource::Monorepo(_) => {
                 Err(RegistryError::InPlaceUnsupported {
                     group: resolution.resolved.group.clone(),
                     name: resolution.resolved.name.clone(),

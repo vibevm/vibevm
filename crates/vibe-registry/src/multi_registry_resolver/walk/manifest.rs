@@ -189,6 +189,7 @@ impl MultiRegistryResolver {
         {
             task.detail(format!("reading metadata from registry {name_filter}"));
             return match src {
+                RegistrySource::Spot(spot) => spot.fetch_dep_manifest(&resolution.resolved),
                 RegistrySource::Git(reg) => reg.fetch_dep_manifest_selected(
                     &resolution.resolved,
                     resolution.selected_route.as_ref(),
@@ -204,6 +205,7 @@ impl MultiRegistryResolver {
         let mut last_err: Option<RegistryError> = None;
         for src in self.sources()? {
             let tried = match src {
+                RegistrySource::Spot(spot) => spot.fetch_dep_manifest(&resolution.resolved),
                 RegistrySource::Git(reg) => reg.fetch_dep_manifest_selected(
                     &resolution.resolved,
                     resolution.selected_route.as_ref(),

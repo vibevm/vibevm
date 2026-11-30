@@ -133,26 +133,6 @@ impl LockedSelection {
     }
 }
 impl MultiRegistryResolver {
-    /// Whether this coordinate is held, without probing any source.
-    /// ```
-    /// # fn inspect(r: &vibe_registry::MultiRegistryResolver, g: &vibe_core::Group) {
-    /// let _held: bool = r.has_locked_package(g, "example");
-    /// # }
-    /// ```
-    pub fn has_locked_package(&self, group: &Group, name: &str) -> bool {
-        self.locked.contains_key(&format!("{group}/{name}"))
-    }
-    /// Explicit update permits version selection at held endpoints, never a source reset.
-    /// ```
-    /// # fn update(r: vibe_registry::MultiRegistryResolver) {
-    /// let _same_sources = r.with_locked_updates();
-    /// # }
-    /// ```
-    pub fn with_locked_updates(mut self) -> Self {
-        self.candidate_owner = Arc::new(());
-        self.locked_updates = true;
-        self
-    }
     /// Held replay acquires from the locked source itself, never from a
     /// verified store entry (`vibe reinstall --force`). The caller still
     /// verifies the acquired bytes against the locked content hash.
@@ -305,26 +285,6 @@ impl MultiRegistryResolver {
             }
         }
     }
-    fn held_ref_version(&self, row: &LockedPackage) -> Result<semver::Version, RegistryError> {
-        let reference = self.held_update_reference(row)?;
-        let mut selected = LockedSelection {
-            original: Arc::new(row.clone()),
-            row: row.clone(),
-            revision: LockedRevision::Update,
-        };
-        selected.row.resolved_commit = None;
-        selected.row.source_ref = Some(reference.clone());
-        let manifest = self.locked_registry(&selected)?.fetch_manifest_at_ref(
-            &row.group,
-            row.name.as_str(),
-            &reference,
-        )?;
-        let package = manifest.require_package()?;
-        if package.group != row.group || package.name != row.name {
-            return Err(refusal("held ref declares another coordinate"));
-        }
-        Ok(package.version.clone())
-    }
     fn locked_registry(
         &self,
         selection: &LockedSelection,
@@ -380,7 +340,15 @@ impl MultiRegistryResolver {
             revision: LockedRevision::Replay,
         };
         if self.updates_locked(&format!("{}/{}", row.group, row.name)) {
-            let (version, directory) = if let Some(directory) = self.locked_directory(row)? {
+            let (version, directory) = if row.source_url.as_str().starts_with("spot-ref://") {
+                (
+                    self.held_spot(row)?
+                        .resolve(pkg, &row.group)?
+                        .resolved
+                        .version,
+                    None,
+                )
+            } else if let Some(directory) = self.locked_directory(row)? {
                 let resolved = self.resolve_locked_directory(pkg, row, &directory)?;
                 (resolved.version, Some(resolved.source_dir))
             } else if Self::updates_explicit_ref(row) {
@@ -407,6 +375,8 @@ impl MultiRegistryResolver {
                             crate::local_registry::source_uri_for_local(&directory),
                         );
                     }
+                } else if row.source_url.as_str().starts_with("spot-ref://") {
+                    selection.row.source_ref = None;
                 } else if Self::updates_explicit_ref(row) {
                     selection.row.source_ref = Some(self.held_update_reference(row)?);
                 } else if let Some(repository) = monorepo::monorepo_repository(row) {
@@ -436,6 +406,9 @@ impl MultiRegistryResolver {
         let directory = self.locked_directory(row)?;
         let from_store =
             !self.forced_refetch && entry.is_some() && selection.revision == LockedRevision::Replay;
+        if !from_store && row.source_url.as_str().starts_with("spot-ref://") {
+            self.held_spot(row)?;
+        }
         let entry = entry.filter(|_| from_store);
         let source_dir = entry.or(directory).unwrap_or_default();
         Ok(MultiResolution {
@@ -466,6 +439,9 @@ impl MultiRegistryResolver {
     ) -> Result<Vec<semver::Version>, RegistryError> {
         if !self.updates_locked(&format!("{}/{}", row.group, row.name)) {
             return Ok(vec![row.version.clone()]);
+        }
+        if row.source_url.as_str().starts_with("spot-ref://") {
+            return self.held_spot(row)?.versions(&row.group, row.name.as_str());
         }
         if let Some(directory) = self.locked_directory(row)? {
             if let Some(registry) = self.locked_directory_registry(row, &directory)? {
@@ -508,6 +484,16 @@ impl MultiRegistryResolver {
         }
         if resolution.from_store {
             let mut cached = self.fetch_from_store(resolution, selection.expected())?;
+            selection.apply_evidence(&mut cached);
+            return Ok(crate::PackageAcquisition::Cached(Box::new(cached)));
+        }
+        if selection.row.source_url.as_str().starts_with("spot-ref://") {
+            let mut cached = self.held_spot(&selection.row)?.fetch(
+                &resolution.resolved,
+                store_root,
+                selection.expected(),
+            )?;
+            selection.verify(&cached.content_hash, None)?;
             selection.apply_evidence(&mut cached);
             return Ok(crate::PackageAcquisition::Cached(Box::new(cached)));
         }
@@ -559,6 +545,12 @@ impl MultiRegistryResolver {
         selection: &LockedSelection,
         slot: &Path,
     ) -> Result<crate::PreparedInPlace, RegistryError> {
+        if selection.row.source_url.as_str().starts_with("spot-ref://") {
+            return Err(RegistryError::InPlaceUnsupported {
+                group: selection.row.group.clone(),
+                name: selection.row.name.to_string(),
+            });
+        }
         if self.offline {
             return Err(refusal(
                 "offline in-place recovery requires retained Git objects",

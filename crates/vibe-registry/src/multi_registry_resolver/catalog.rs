@@ -78,7 +78,9 @@ impl Opened {
             .iter()
             .filter_map(|source| match source {
                 RegistrySource::Git(registry) => Some(registry.clone()),
-                RegistrySource::Local(_) | RegistrySource::Monorepo(_) => None,
+                RegistrySource::Local(_)
+                | RegistrySource::Monorepo(_)
+                | RegistrySource::Spot(_) => None,
             })
             .collect();
         Self {
@@ -308,8 +310,7 @@ impl Catalog {
             row,
             &definitions.registries,
             &definitions.mirrors,
-            &resolver.cache_root,
-            &resolver.backend,
+            resolver,
             self.freshness,
             &definitions.admission,
         )?);
@@ -397,14 +398,15 @@ fn construct_source(
     reg: &RegistrySection,
     registries: &[RegistrySection],
     mirrors: &[MirrorSection],
-    cache_root: &Path,
-    backend: &Arc<dyn GitBackend>,
+    resolver: &MultiRegistryResolver,
     freshness_secs: u64,
     admission: &Option<Arc<crate::HttpAdmission>>,
 ) -> Result<RegistrySource, RegistryError> {
     // The declared set is known exactly here and nowhere below, so this
     // is where a source that later fails is handed the answer to "which
     // registries may I read?" (`crate::git_failure`).
+    let cache_root = &resolver.cache_root;
+    let backend = &resolver.backend;
     let roster = Arc::new(crate::git_failure::RegistryRoster::from_rows(registries));
     // PROP-002 `#registry-type`: the declared (or inferred) type picks the
     // backend. `localdir` is served straight off the filesystem by
@@ -416,10 +418,9 @@ fn construct_source(
     // per-package knobs and do not apply to a directory.
     let kind = reg.checked_type()?;
     if kind == vibe_core::manifest::RegistryType::Spot {
-        return Err(RegistryError::MalformedMeta {
-            path: "registry.type".into(),
-            reason: "Spot backend is not connected (PROP-078#SPOT-ENTRY)".into(),
-        });
+        return Ok(RegistrySource::Spot(Arc::new(SpotRegistrySource::new(
+            reg, resolver,
+        )?)));
     }
     if kind == vibe_core::manifest::RegistryType::Localdir {
         let path = local_path_from_url(&reg.url)?;

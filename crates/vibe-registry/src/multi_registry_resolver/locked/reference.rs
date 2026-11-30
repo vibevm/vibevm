@@ -2,6 +2,30 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-073#LOCKED-SOURCE");
 use super::*;
 impl MultiRegistryResolver {
+    pub(super) fn held_ref_version(
+        &self,
+        row: &LockedPackage,
+    ) -> Result<semver::Version, RegistryError> {
+        let reference = self.held_update_reference(row)?;
+        let mut selected = LockedSelection {
+            original: Arc::new(row.clone()),
+            row: row.clone(),
+            revision: LockedRevision::Update,
+        };
+        selected.row.resolved_commit = None;
+        selected.row.source_ref = Some(reference.clone());
+        let manifest = self.locked_registry(&selected)?.fetch_manifest_at_ref(
+            &row.group,
+            row.name.as_str(),
+            &reference,
+        )?;
+        let package = manifest.require_package()?;
+        if package.group != row.group || package.name != row.name {
+            return Err(refusal("held ref declares another coordinate"));
+        }
+        Ok(package.version.clone())
+    }
+
     pub(super) fn updates_explicit_ref(row: &LockedPackage) -> bool {
         matches!(
             row.source_kind,

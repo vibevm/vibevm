@@ -101,6 +101,65 @@ pub(crate) fn resolve_package_with_operation(
     }
 }
 
+/// Updates keep the installed Spot repository identity even when its alias was reused.
+/// Non-Spot installations retain the usual registry selection rules.
+pub(crate) fn resolve_installed_update(
+    settings: &SettingsRoot,
+    registry: Option<&Path>,
+    embedded: Option<&Path>,
+    spelling: &str,
+    offline: bool,
+    operation: &vibe_package_source::SourceOperation,
+) -> Result<ResolvedPackage> {
+    let requested = vibe_app::qualified_ref(spelling)?;
+    let key = requested.qualified_name();
+    let index = vibe_app::Index::load(settings)?;
+    let mut held = None;
+    for record in index.installations.values().filter(|r| {
+        r.lifecycle.superseded_by.is_none()
+            && format!("{}/{}", r.package.group, r.package.name) == key
+    }) {
+        if let Some(e) = &record.source_evidence
+            && let Some(url) = e
+                .source_url
+                .as_deref()
+                .filter(|u| u.starts_with("spot-ref://"))
+        {
+            if held.is_some_and(|(other, _)| other != url) {
+                anyhow::bail!(
+                    "multiple installed Spot repositories for {key}; select the installation to update"
+                );
+            }
+            held = Some((url, e.registry.as_deref()));
+        }
+    }
+    let Some((locator, alias)) = held else {
+        return resolve_package_with_operation(
+            settings, registry, embedded, spelling, offline, operation,
+        );
+    };
+    let resolver = vibe_app::global_resolver(settings.path(), spelling, offline, operation)?;
+    let multi = match &resolver {
+        vibe_package_source::InstallResolver::Multi(m, _) => Some(m),
+        vibe_package_source::InstallResolver::LockedLocal { held, .. } => Some(held),
+        vibe_package_source::InstallResolver::Embedded { declared, .. } => declared.as_ref(),
+        _ => None,
+    };
+    let Some(multi) = multi else {
+        anyhow::bail!(
+            "Spot repository {} ({locator}) required to update {key} is not configured or is disabled; re-import it or re-enable it in registry.toml; spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-078#SPOT-RESOLVE",
+            alias.unwrap_or("<unnamed>")
+        );
+    };
+    let cached = multi.fetch_spot_update(
+        &requested,
+        locator,
+        alias,
+        &vibe_registry::store::store_root()?,
+    )?;
+    Ok(ResolvedPackage::from_cached(cached, spelling)?)
+}
+
 /// Resolve `spelling` with **no** version-selection policy applied —
 /// the pre-PROP-075 `#VERSIONS-SELECT` behaviour, for the one caller
 /// whose question is about the newest version by definition.

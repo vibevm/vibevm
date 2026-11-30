@@ -78,6 +78,8 @@ mod refresh;
 mod resolution;
 mod source;
 mod source_candidates;
+mod spot_source;
+pub use spot_source::SpotRegistrySource;
 mod sources;
 mod walk;
 
@@ -137,6 +139,8 @@ pub struct MultiRegistryResolver {
     /// package and the recovery recipes (`OFFLINE-HARD-ERROR`).
     /// Toggled by [`MultiRegistryResolver::with_offline`].
     offline: bool,
+    spot_settings_dir: Option<PathBuf>,
+    spot_transport: Option<Arc<dyn crate::spot::transport::TelegramTransport>>,
     /// The machine store root this resolver reads (PROP-010 §2.7) —
     /// handed in as a builder parameter (not resolved in place) so
     /// resolver tests isolate the store by parameter, the same way the
@@ -201,6 +205,8 @@ impl MultiRegistryResolver {
             cache_root,
             strict_auth: false,
             offline: false,
+            spot_settings_dir: None,
+            spot_transport: None,
             store_root: None,
             candidate_owner: Arc::new(()),
             locked: HashMap::new(),
@@ -463,7 +469,7 @@ impl MultiRegistryResolver {
                         continue;
                     }
                 },
-                RegistrySource::Git(_) => continue,
+                RegistrySource::Git(_) | RegistrySource::Spot(_) => continue,
             };
             answers.push((source.name().to_string(), local.indexed_name_lookup(name)?));
         }

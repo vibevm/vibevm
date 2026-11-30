@@ -372,15 +372,7 @@ fn layout_index_note(
     reg: &vibe_core::manifest::RegistrySection,
 ) -> Option<String> {
     let source = resolver.selected_registry_source(&reg.name).ok()?;
-    let root = match source.as_ref() {
-        vibe_registry::multi_registry_resolver::RegistrySource::Local(local) => {
-            local.registry.root().to_path_buf()
-        }
-        vibe_registry::multi_registry_resolver::RegistrySource::Monorepo(mono) => {
-            mono.local().ok()?.root().to_path_buf()
-        }
-        vibe_registry::multi_registry_resolver::RegistrySource::Git(_) => return None,
-    };
+    let root = source.directory_root(resolver.offline())?;
     Some(match vibe_core::layout_registry::index_state(&root).ok()? {
         vibe_core::layout_registry::IndexState::Stale { reason } => {
             format!("index: stale ({reason}); readers compute it in memory")

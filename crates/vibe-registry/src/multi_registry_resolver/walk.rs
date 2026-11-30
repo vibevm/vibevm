@@ -87,6 +87,12 @@ impl MultiRegistryResolver {
                 .filter(|source| !self.offline || matches!(source, RegistrySource::Local(_)))
             {
                 match src {
+                    RegistrySource::Spot(spot) => {
+                        let versions = spot.versions(group, name)?;
+                        if !versions.is_empty() {
+                            return Ok(versions);
+                        }
+                    }
                     super::RegistrySource::Git(reg) => {
                         match self
                             .ask_remote(reg, group, name, task, || reg.list_versions(group, name))
@@ -285,7 +291,7 @@ impl MultiRegistryResolver {
         }
         for src in sources {
             let network = match src {
-                RegistrySource::Git(_) => true,
+                RegistrySource::Git(_) | RegistrySource::Spot(_) => true,
                 RegistrySource::Monorepo(mono) => !mono.is_local(),
                 RegistrySource::Local(_) => false,
             };
@@ -297,6 +303,18 @@ impl MultiRegistryResolver {
                 });
             }
             match src {
+                RegistrySource::Spot(spot) => match spot.resolve(pkgref, group) {
+                    Ok(found) => return Ok(found),
+                    Err(RegistryError::UnknownPackage { .. }) => {
+                        attempts.push(RegistryWalkAttempt {
+                            name: spot.name.clone(),
+                            url: spot.source_locator().into(),
+                            auth: vibe_core::manifest::AuthKind::None,
+                            status: WalkAttemptStatus::NotFound,
+                        })
+                    }
+                    Err(other) => return Err(other),
+                },
                 RegistrySource::Git(reg) => {
                     match self.ask_remote(reg, group, pkgref.name.as_str(), task, || {
                         reg.resolve_with_route(pkgref)

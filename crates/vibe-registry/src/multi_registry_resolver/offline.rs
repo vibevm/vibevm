@@ -184,6 +184,21 @@ impl MultiRegistryResolver {
         expected_hash: Option<&str>,
     ) -> Result<CachedPackage, RegistryError> {
         let entry = resolution.resolved.source_dir.clone();
+        let content_hash = if resolution.source_url.starts_with("spot-ref://") {
+            super::spot_source::verify_spot_tree(&entry, &resolution.resolved, expected_hash)?
+        } else {
+            let hash = compute_content_hash(&entry)?;
+            if let Some(expected) = expected_hash {
+                crate::git_package_registry::verify_store_entry_against_pin(
+                    &entry,
+                    expected,
+                    &resolution.resolved.group,
+                    &resolution.resolved.name,
+                    &resolution.resolved.version,
+                )?;
+            }
+            hash
+        };
         let manifest_path = entry.join(Manifest::FILENAME);
         let manifest = Manifest::read(&manifest_path)?;
         if manifest.package.is_none() {
@@ -191,16 +206,6 @@ impl MultiRegistryResolver {
                 path: manifest_path,
                 reason: "store entry manifest must carry a [package] table".to_string(),
             });
-        }
-        let content_hash = compute_content_hash(&entry)?;
-        if let Some(expected) = expected_hash {
-            crate::git_package_registry::verify_store_entry_against_pin(
-                &entry,
-                expected,
-                &resolution.resolved.group,
-                &resolution.resolved.name,
-                &resolution.resolved.version,
-            )?;
         }
         Ok(CachedPackage {
             locked_selection: None,

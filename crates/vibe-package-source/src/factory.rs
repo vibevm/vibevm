@@ -52,7 +52,31 @@ pub(super) fn open_multi_from(
     if let Some(store) = read_store {
         resolver = resolver.with_store_root(store);
     }
-    Ok(resolver)
+    Ok(with_spot(resolver, operation))
+}
+fn with_spot(
+    mut resolver: MultiRegistryResolver,
+    operation: &SourceOperation,
+) -> MultiRegistryResolver {
+    let path = |key: &str| {
+        operation
+            .transport
+            .environment
+            .iter()
+            .find(|(name, _)| name.as_os_str() == key)
+            .map(|(_, value)| value)
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+    };
+    if let Some(root) = path("VIBE_SETTINGS").or_else(vibe_core::settings::settings_dir) {
+        resolver = resolver.with_spot_settings_dir(root);
+    }
+    if let Some(path) = path("VIBE_SPOT_MOCK_STATE") {
+        resolver = resolver.with_spot_transport(Arc::new(
+            vibe_registry::spot::transport::FileMockTelegramTransport::new(path),
+        ));
+    }
+    resolver
 }
 struct Declarations {
     operation: SourceOperation,
@@ -196,13 +220,14 @@ pub fn registry_resolver(
         registries,
         mirrors,
     });
-    Ok(
+    Ok(with_spot(
         MultiRegistryResolver::from_deferred_catalog(provider, operation.backend(), cache, 3600)
             .with_source_policy_provider(operation.policy.clone())
             .with_metadata_store_root(metadata)
             .with_offline(offline)
             .with_progress(progress.clone()),
-    )
+        operation,
+    ))
 }
 
 struct FixedDeclarations {

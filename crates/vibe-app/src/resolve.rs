@@ -395,27 +395,41 @@ pub fn from_global_with_operation(
     operation: &vibe_package_source::SourceOperation,
 ) -> Result<ResolvedPackage, ResolveError> {
     let requested = qualified_ref(spelling)?;
-    let failed = |reason: String| ResolveError::Registry {
-        spelling: spelling.into(),
-        reason,
-    };
     let resolver = global_resolver(settings_root, spelling, offline, operation)?;
     let store = vibe_registry::store::store_root().map_err(ResolveError::SourcePolicy)?;
     let cached = resolver
         .resolve_and_fetch(&requested, &store, None)
         .map_err(ResolveError::SourcePolicy)?;
-    let root = canonical_dir(&cached.cache_dir).map_err(&failed)?;
-    let coordinate = PackageCoordinate {
-        group: cached.resolved.group.to_string(),
-        name: cached.resolved.name.clone(),
-        version: cached.resolved.version.to_string(),
-    };
-    let evidence = cached.source_evidence();
-    let mut resolved = from_manifest(cached.manifest, root, coordinate)?;
-    resolved.source_evidence = Some(evidence);
-    resolved.source.kind =
-        vibe_wire::generated::shared::ApplicationPendingSourceKind::AcquiredStore;
-    Ok(resolved)
+    ResolvedPackage::from_cached(cached, spelling)
+}
+impl ResolvedPackage {
+    /// Convert an already verified store acquisition without reselecting its source.
+    /// ```no_run
+    /// # fn load(c: vibe_registry::CachedPackage) -> Result<(), vibe_app::ResolveError> {
+    /// let _app = vibe_app::ResolvedPackage::from_cached(c, "org.demo/app")?;
+    /// # Ok(()) }
+    /// ```
+    pub fn from_cached(
+        cached: vibe_registry::CachedPackage,
+        spelling: &str,
+    ) -> Result<Self, ResolveError> {
+        let failed = |reason: String| ResolveError::Registry {
+            spelling: spelling.into(),
+            reason,
+        };
+        let root = canonical_dir(&cached.cache_dir).map_err(&failed)?;
+        let coordinate = PackageCoordinate {
+            group: cached.resolved.group.to_string(),
+            name: cached.resolved.name.clone(),
+            version: cached.resolved.version.to_string(),
+        };
+        let evidence = cached.source_evidence();
+        let mut resolved = from_manifest(cached.manifest, root, coordinate)?;
+        resolved.source_evidence = Some(evidence);
+        resolved.source.kind =
+            vibe_wire::generated::shared::ApplicationPendingSourceKind::AcquiredStore;
+        Ok(resolved)
+    }
 }
 
 /// Check the manifest against the registry coordinate and take its

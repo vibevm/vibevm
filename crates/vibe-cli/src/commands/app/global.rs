@@ -26,8 +26,8 @@ pub use removal::uninstall;
 #[path = "global/sources.rs"]
 mod sources;
 pub(crate) use sources::{
-    Packages, resolve_package_newest, resolve_package_with_operation, source_operation,
-    source_operation_for_project,
+    Packages, resolve_installed_update, resolve_package_newest, resolve_package_with_operation,
+    source_operation, source_operation_for_project,
 };
 
 use super::agents::{AgentSetup, report_parked};
@@ -490,7 +490,7 @@ pub fn update(
     // answers the short name (PROP-008 `#INSTALLED-STATE-RESOLVES-LOCALLY`).
     let spelling =
         super::short_name::installed(ctx, "vibe update -g", &settings, &args.packages[0])?;
-    let resolved = resolve_package_with_operation(
+    let resolved = resolve_installed_update(
         &settings,
         args.registry.as_deref(),
         embedded_root.as_deref(),

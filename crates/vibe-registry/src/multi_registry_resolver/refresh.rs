@@ -76,6 +76,16 @@ impl MultiRegistryResolver {
                     });
                     return Ok(());
                 }
+                RegistrySource::Spot(_) => {
+                    report.skipped.push(SkippedEntry {
+                        group: entry.group.clone(),
+                        name: entry.name.to_string(),
+                        reason: format!(
+                            "Spot registry `{registry_name}` has no Git clone to refresh"
+                        ),
+                    });
+                    return Ok(());
+                }
                 RegistrySource::Local(_) => {
                     report.skipped.push(SkippedEntry {
                         group: entry.group.clone(),

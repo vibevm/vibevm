@@ -16,6 +16,27 @@ pub struct LockedUpdateAvailability {
     pub available: bool,
 }
 impl MultiRegistryResolver {
+    /// Whether this coordinate is held, without probing any source.
+    /// ```
+    /// # fn inspect(r: &vibe_registry::MultiRegistryResolver, g: &vibe_core::Group) {
+    /// let _held: bool = r.has_locked_package(g, "example");
+    /// # }
+    /// ```
+    pub fn has_locked_package(&self, group: &Group, name: &str) -> bool {
+        self.locked.contains_key(&format!("{group}/{name}"))
+    }
+    /// Explicit update permits version selection at held endpoints, never a source reset.
+    /// ```
+    /// # fn update(r: vibe_registry::MultiRegistryResolver) {
+    /// let _same_sources = r.with_locked_updates();
+    /// # }
+    /// ```
+    pub fn with_locked_updates(mut self) -> Self {
+        self.candidate_owner = Arc::new(());
+        self.locked_updates = true;
+        self
+    }
+
     /// Explicit install roots (`vibe install <pkg>@<req>`) whose held version
     /// may move at the locked source; every other held coordinate keeps
     /// strict replay and no source is ever reselected (PROP-073

@@ -22,6 +22,16 @@ impl MultiRegistryResolver {
                 }
             })?;
             let source = self.selected_registry_source(name)?;
+            if let RegistrySource::Spot(spot) = source.as_ref() {
+                let cached = spot.fetch(&resolution.resolved, store, expected)?;
+                if &cached.manifest != manifest {
+                    return Err(RegistryError::MalformedMeta {
+                        path: cached.cache_dir,
+                        reason: "retained Spot manifest changed".into(),
+                    });
+                }
+                return Ok(crate::PackageAcquisition::Cached(Box::new(cached)));
+            }
             if Manifest::read(resolution.resolved.source_dir.join(Manifest::FILENAME))? != *manifest
             {
                 return Err(RegistryError::MalformedMeta {
@@ -43,7 +53,7 @@ impl MultiRegistryResolver {
                 {
                     reg.fetch_materialised(&resolution.resolved, store)?
                 }
-                RegistrySource::Git(_) => {
+                RegistrySource::Spot(_) | RegistrySource::Git(_) => {
                     return Err(RegistryError::MalformedMeta {
                         path: "retained-source".into(),
                         reason: "Git token has no observed metadata route".into(),
