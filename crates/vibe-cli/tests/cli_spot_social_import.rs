@@ -143,7 +143,7 @@ fn cli_social_chats_and_private_invite() {
     );
     assert!(!out.contains(hash));
     let config = fs::read_to_string(reader.path().join("registry.toml")).unwrap();
-    assert!(config.contains("spot-ref://telegram/") && !config.contains(hash));
+    assert!(config.contains("spot://telegram/") && !config.contains(hash));
 }
 #[test]
 fn cli_import_json_and_zip_attachment() {

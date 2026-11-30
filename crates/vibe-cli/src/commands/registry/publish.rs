@@ -61,7 +61,11 @@ struct DirectPublishReport {
     index_checkout: IndexCheckoutReport,
 }
 
-pub(super) fn run_publish(ctx: &output::Context, args: RegistryPublishArgs) -> Result<()> {
+pub(super) fn run_publish(
+    ctx: &output::Context,
+    args: RegistryPublishArgs,
+    offline: bool,
+) -> Result<()> {
     let project_root = resolve_project_root(&args.path)?;
     let manifest_path = project_root.join(Manifest::FILENAME);
     if !manifest_path.exists() {
@@ -143,7 +147,11 @@ pub(super) fn run_publish(ctx: &output::Context, args: RegistryPublishArgs) -> R
     let source_dir = crate::commands::init::strip_unc_public(source_dir);
 
     // PROP-002 `#registry-type`: the registry type picks the publish path.
-    match registry_section.checked_type()? {
+    let kind = registry_section.checked_type()?;
+    if kind != RegistryType::Spot && (args.cover.is_some() || args.description.is_some()) {
+        bail!("--cover and --description require a Spot registry");
+    }
+    match kind {
         RegistryType::Monorepo => {
             let target = vibe_publish::layout_publish::LayoutTarget::Monorepo {
                 url: registry_section.url.clone(),
@@ -158,7 +166,7 @@ pub(super) fn run_publish(ctx: &output::Context, args: RegistryPublishArgs) -> R
             return layout::run(ctx, &args, registry_section, target, source_dir);
         }
         RegistryType::Spot => {
-            anyhow::bail!("publishing through this Git adapter does not support Spot")
+            return spot::run(ctx, &args, registry_section, &source_dir, offline);
         }
         RegistryType::Git => {
             // A generic Git server has no API vibe drives: publish into the
@@ -470,3 +478,5 @@ fn report_flattened_submodules(
         ));
     }
 }
+
+mod spot;

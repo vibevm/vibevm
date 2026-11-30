@@ -122,8 +122,8 @@ fn summarize_entry(order_index: usize, reg: &RegistrySection) -> Option<SpotRepo
         .r#type
         .or_else(|| infer_transport_kind(reg_url))
         .or_else(|| {
-            reg_url
-                .starts_with("spot-ref://telegram/")
+            crate::spot::strip_spot_telegram_locator(reg_url)
+                .is_some()
                 .then_some(SpotTransportKind::Telegram)
         });
     let data_url = spot
@@ -137,8 +137,8 @@ fn summarize_entry(order_index: usize, reg: &RegistrySection) -> Option<SpotRepo
         .and_then(|d| d.r#type)
         .or_else(|| infer_transport_kind(data_url))
         .or_else(|| {
-            data_url
-                .starts_with("spot-ref://telegram/")
+            crate::spot::strip_spot_telegram_locator(data_url)
+                .is_some()
                 .then_some(SpotTransportKind::Telegram)
         })
         .or((data_url == reg_url).then_some(reg_kind).flatten());
@@ -359,7 +359,7 @@ pub fn add_existing_spot_by_link_and_key(
     let stored_invite = is_private_invite.then(|| SpotSecret(telegram_url.to_string()));
     let key_record = accounts.store_repo_key(repo_id, key_b64, stored_invite)?;
     let locator = if is_private_invite {
-        format!("spot-ref://telegram/{repo_id}")
+        crate::spot::spot_telegram_locator(repo_id)
     } else {
         telegram_url.to_string()
     };
@@ -408,7 +408,8 @@ pub fn update_remote_peer_metadata(
         let current = transport.get_peer_info(&account.session, peer_id)?;
         let updated = match parse_head_pointer(&current.about, peer_id) {
             Ok(pointer) => splice_head_pointer(user_bio, &pointer, current.about_limit)?,
-            Err(_) => user_bio.to_string(),
+            Err(crate::spot::peers::SpotPeerError::HeadPointerMissing) => user_bio.to_string(),
+            Err(e) => return Err(e.into()),
         };
         transport.edit_peer_about(&account.session, peer_id, &updated)?;
     }

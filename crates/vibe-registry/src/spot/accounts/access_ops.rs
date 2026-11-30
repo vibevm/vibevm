@@ -110,7 +110,7 @@ impl AccountManager {
 
     /// Validate an access file BEFORE writing any local state; then store the key and
     /// private invite under `private/keys/` and return a secret-free `RegistrySection`
-    /// using `spot-ref://telegram/<repo_id>` and `key_ref`.
+    /// using `spot://telegram/<repo_id>` and `key_ref`.
     pub fn import_access_file(
         &self,
         path: &Path,
@@ -151,7 +151,7 @@ impl AccountManager {
             access.key_b64.clone(),
             access.invite.clone(),
         )?;
-        let locator_ref = format!("spot-ref://telegram/{}", access.repo_id);
+        let locator_ref = crate::spot::spot_telegram_locator(&access.repo_id);
         let registry_entry = access.to_registry_entry(alias, &key_record.key_ref, &locator_ref);
         Ok(ImportedAccess {
             repo_id: access.repo_id,

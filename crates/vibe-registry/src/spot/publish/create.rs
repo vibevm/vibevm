@@ -321,12 +321,12 @@ fn create_with_mode(
     completed_steps.push("verified_initial_head".into());
 
     // Step 4: Build secret-free RegistrySection and optionally export private 0o600 SpotAccessFile.
-    let locator_ref = format!("spot-ref://telegram/{}", receipt.repo_id);
+    let locator_ref = crate::spot::spot_telegram_locator(&receipt.repo_id);
     let (registry_entry, exported_access_path) = if let Some(key_record) = record {
         let public_or_invite_url = match (&verified_head.peer.username, &key_record.invite) {
             (Some(user), _) => format!("https://t.me/{user}"),
             (None, Some(inv)) => inv.0.clone(),
-            (None, None) => format!("spot-ref://telegram/{}", receipt.repo_id),
+            (None, None) => crate::spot::spot_telegram_locator(&receipt.repo_id),
         };
         let access = SpotAccessFile {
             schema: 1,

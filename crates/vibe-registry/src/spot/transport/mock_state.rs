@@ -505,3 +505,47 @@ impl MockState {
         Ok(())
     }
 }
+
+impl MockState {
+    pub(super) fn set_username(
+        &mut self,
+        s: &SessionToken,
+        id: &PeerId,
+        name: &str,
+    ) -> Result<PeerInfo, TelegramError> {
+        let user = self.auth_user(s)?;
+        if !super::valid_channel_username(name)
+            || self.peers.iter().any(|(k, p)| {
+                k != id
+                    && !p.deleted
+                    && p.username
+                        .as_ref()
+                        .is_some_and(|u| u.eq_ignore_ascii_case(name))
+            })
+        {
+            return Err(TelegramError::Internal(
+                "username invalid or unavailable".into(),
+            ));
+        }
+        self.record("set_channel_username", Some(&user.user_id), Some(id));
+        let p = self
+            .peers
+            .get_mut(id)
+            .filter(|p| !p.deleted)
+            .ok_or(TelegramError::NotFound)?;
+        if !matches!(
+            p.kind,
+            PeerKind::PublicChannel | PeerKind::PrivateChannel | PeerKind::Supergroup
+        ) || !p.rights.get(&user.user_id).is_some_and(|r| r.edit_title)
+        {
+            return Err(TelegramError::PermissionDenied {
+                op: "set_channel_username",
+            });
+        }
+        p.username = Some(name.to_ascii_lowercase());
+        if p.kind == PeerKind::PrivateChannel {
+            p.kind = PeerKind::PublicChannel;
+        }
+        Ok(p.to_info())
+    }
+}

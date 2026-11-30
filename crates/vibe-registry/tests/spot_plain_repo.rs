@@ -176,7 +176,7 @@ fn spot_plain_two_accounts_resolve_all_links_and_refuse_encrypted_enrollment() {
             );
             assert_eq!(
                 fetched.source_uri,
-                format!("spot-ref://telegram/{}", created.repo_id)
+                format!("spot://telegram/{}", created.repo_id)
             );
         };
         // Creation cached only checksummed plain META. An encrypted offline open must not reuse it.

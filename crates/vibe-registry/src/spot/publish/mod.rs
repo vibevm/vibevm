@@ -94,3 +94,6 @@ pub enum SpotPublishError {
     #[error(transparent)]
     Transport(#[from] TelegramError),
 }
+
+pub(crate) use rebase::apply_meta_mutation_with_rebase;
+pub(crate) use receipt::random_id;

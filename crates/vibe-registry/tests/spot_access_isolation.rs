@@ -127,11 +127,11 @@ fn spot_access_isolation() {
     // Import under second profile B.
     let imported = mgr_b.import_access_file(&export_path, "corp-spot").unwrap();
     assert_eq!(imported.repo_id, "corp-spot-alpha");
-    assert_eq!(imported.locator_ref, "spot-ref://telegram/corp-spot-alpha");
+    assert_eq!(imported.locator_ref, "spot://telegram/corp-spot-alpha");
     let spot_cfg = imported.registry_entry.spot.as_ref().unwrap();
     assert_eq!(
         spot_cfg.registry.url.as_deref(),
-        Some("spot-ref://telegram/corp-spot-alpha")
+        Some("spot://telegram/corp-spot-alpha")
     );
     assert_eq!(spot_cfg.key_ref.as_deref(), Some(imported.key_ref.as_str()));
 

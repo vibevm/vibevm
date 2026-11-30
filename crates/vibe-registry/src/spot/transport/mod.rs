@@ -330,6 +330,16 @@ pub trait TelegramTransport: Send + Sync {
         new_about: &str,
     ) -> Result<(), TelegramError>;
 
+    fn set_channel_username(
+        &self,
+        _session: &SessionToken,
+        _id: &PeerId,
+        _name: &str,
+    ) -> Result<PeerInfo, TelegramError> {
+        Err(TelegramError::Internal(
+            "set_channel_username unsupported".into(),
+        ))
+    }
     fn edit_peer_title(
         &self,
         session: &SessionToken,
@@ -400,4 +410,10 @@ pub trait TelegramTransport: Send + Sync {
         peer_id: &PeerId,
         local_msg_ids: &[u64],
     ) -> Result<DeleteOutcome, TelegramError>;
+}
+
+pub fn valid_channel_username(name: &str) -> bool {
+    (5..=32).contains(&name.len())
+        && name.as_bytes()[0].is_ascii_alphabetic()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }

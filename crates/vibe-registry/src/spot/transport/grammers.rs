@@ -241,6 +241,33 @@ impl TelegramTransport for GrammersTransport {
         })
     }
 
+    fn set_channel_username(
+        &self,
+        s: &SessionToken,
+        id: &PeerId,
+        name: &str,
+    ) -> Result<PeerInfo, TelegramError> {
+        if !super::valid_channel_username(name) {
+            return Err(TelegramError::Internal("invalid Telegram username".into()));
+        }
+        let peer = DecodedLivePeer::parse(id)?;
+        let DecodedLivePeer::Channel { id, access_hash } = peer else {
+            return Err(TelegramError::UnsupportedDirectDialog);
+        };
+        self.with_session(s, async |client, _| {
+            client
+                .invoke(&tl::functions::channels::UpdateUsername {
+                    channel: tl::enums::InputChannel::Channel(tl::types::InputChannel {
+                        channel_id: id,
+                        access_hash,
+                    }),
+                    username: name.into(),
+                })
+                .await
+                .map_err(|e| map_invocation_error("set_channel_username", e))?;
+            fetch_live_peer_info(&client, peer).await
+        })
+    }
     fn edit_peer_title(
         &self,
         session: &SessionToken,

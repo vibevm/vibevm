@@ -106,7 +106,7 @@ fn cli_spot_project_install_offline_and_forgotten_update() {
     let mut surface = ok(reader.path(), &["install", "--assume-yes"], "");
     let lock = fs::read_to_string(project.path().join("vibe.lock")).unwrap();
     surface.push_str(&lock);
-    assert!(lock.contains("spot-ref://telegram/"));
+    assert!(lock.contains("spot://telegram/"));
     assert!(lock.contains("sha256:"));
     assert!(
         walkdir::WalkDir::new(project.path().join("vibevm/vibedeps"))
@@ -195,7 +195,7 @@ force_uninstall='true'
     let error = text(&update);
     assert!(!update.status.success());
     assert!(
-        error.contains("not configured or is disabled") && error.contains("spot-ref://telegram/"),
+        error.contains("not configured or is disabled") && error.contains("spot://telegram/"),
         "{error}"
     );
     surface.push_str(&error);

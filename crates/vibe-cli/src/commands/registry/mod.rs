@@ -42,7 +42,7 @@ use crate::output;
 pub fn run(ctx: &output::Context, args: RegistryArgs, root_offline: bool) -> Result<()> {
     match args.command {
         RegistrySubcommand::Sync(sub) => sync::run_sync(ctx, sub, root_offline),
-        RegistrySubcommand::Publish(sub) => publish::run_publish(ctx, sub),
+        RegistrySubcommand::Publish(sub) => publish::run_publish(ctx, sub, root_offline),
         RegistrySubcommand::List(sub) => config::run_list(ctx, sub),
         RegistrySubcommand::Add(sub) => config::run_add(ctx, sub),
         RegistrySubcommand::SetMirror(sub) => config::run_set_mirror(ctx, sub),

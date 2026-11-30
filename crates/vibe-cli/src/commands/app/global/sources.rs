@@ -132,7 +132,7 @@ pub(crate) fn resolve_installed_update(
             && let Some(url) = e
                 .source_url
                 .as_deref()
-                .filter(|u| u.starts_with("spot-ref://"))
+                .filter(|u| vibe_registry::spot::is_spot_locator(u))
         {
             if held.is_some_and(|(other, _)| other != url) {
                 anyhow::bail!(

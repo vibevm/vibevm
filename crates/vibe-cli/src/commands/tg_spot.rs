@@ -117,6 +117,7 @@ pub(crate) fn run_spot_repo_cmd(
             }
         }
         TgSpotSubcommand::Create {
+            username,
             name,
             kind,
             title,
@@ -131,6 +132,7 @@ pub(crate) fn run_spot_repo_cmd(
             &reg_path,
             name,
             kind,
+            username,
             title,
             about,
             account.as_deref(),
@@ -162,6 +164,13 @@ pub(crate) fn run_spot_repo_cmd(
         TgSpotSubcommand::DeleteRemote { name, confirm_peer } => {
             run_delete_remote(ctx, settings, &reg_path, &name, &confirm_peer, offline)
         }
+        cmd @ (TgSpotSubcommand::Init { .. }
+        | TgSpotSubcommand::ExportAccess { .. }
+        | TgSpotSubcommand::Enable { .. }
+        | TgSpotSubcommand::LocalDisable { .. }
+        | TgSpotSubcommand::SetAccount { .. }
+        | TgSpotSubcommand::SetMeta { .. }
+        | TgSpotSubcommand::Recover { .. }) => ops::run(ctx, settings, &reg_path, cmd, offline),
         TgSpotSubcommand::Pkg(pkg) => run_pkg_cmd(ctx, settings, &reg_path, pkg.command, offline),
     }
 }
@@ -201,6 +210,7 @@ fn run_create(
     reg_path: &Path,
     name: String,
     kind: SpotPeerKindArg,
+    username: Option<String>,
     title: String,
     about: String,
     account: Option<&str>,
@@ -210,6 +220,12 @@ fn run_create(
     offline: bool,
 ) -> Result<()> {
     let transport = open_spot_transport(settings, offline)?;
+    if let Some(u) = &username
+        && (!matches!(kind, SpotPeerKindArg::PublicChannel)
+            || !vibe_registry::spot::transport::valid_channel_username(u))
+    {
+        bail!("--username requires --kind public-channel and a valid Telegram username");
+    }
     let accounts = AccountManager::from_settings_dir(settings);
     crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
     let mut prompt = StdinLoginPrompt::new();
@@ -227,7 +243,7 @@ fn run_create(
     } else {
         create_and_enroll_spot_repo
     };
-    let report = create(
+    let mut report = create(
         &accounts,
         reg_path,
         &req,
@@ -237,6 +253,25 @@ fn run_create(
         offline,
         transport.as_ref(),
     )?;
+    if let Some(u) = username {
+        let pinned = accounts.resolve_account_for_op(account)?;
+        report.peer = transport.set_channel_username(&pinned.session, &report.peer.id, &u)?;
+        if plain {
+            update_spot_local_entry(
+                reg_path,
+                &req.alias,
+                &SpotRepoLocalPatch {
+                    registry: Some(vibe_core::spot::SpotEndpointDecl {
+                        r#type: Some(vibe_core::spot::SpotTransportKind::Telegram),
+                        url: Some(format!("https://t.me/{}", u.to_ascii_lowercase())),
+                    }),
+                    ..Default::default()
+                },
+            )?;
+        }
+    } else if req.kind == PeerKind::PublicChannel && !ctx.is_json() {
+        eprintln!("Tip: Telegram channels remain private until a public username is assigned.");
+    }
     if ctx.is_json() {
         #[derive(Serialize)]
         struct CreateJson {
@@ -458,3 +493,6 @@ fn run_delete_remote(
 #[path = "tg_spot_pkg.rs"]
 mod pkg;
 use pkg::run_pkg_cmd;
+
+#[path = "tg_spot_ops.rs"]
+mod ops;

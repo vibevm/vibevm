@@ -95,7 +95,7 @@ pub fn add_plain_spot_repo_by_link(
             accounts
                 .layout()
                 .store_plain_invite(alias, &repo, &format!("https://t.me/+{hash}"))?;
-            format!("spot-ref://telegram/{repo}")
+            crate::spot::spot_telegram_locator(&repo)
         }
         TelegramTarget::KnownPeerId(_) => return Err(SpotPeerError::InvalidTelegramTarget.into()),
     };

@@ -99,6 +99,48 @@ pub enum SpotPeerKindArg {
 
 #[derive(Debug, Subcommand)]
 pub enum TgSpotSubcommand {
+    /// Initialize a repository inside an existing chat, preserving its description.
+    Init {
+        name: String,
+        chat_link: String,
+        #[arg(long)]
+        plain: bool,
+        #[arg(long, conflicts_with = "plain")]
+        export_access: Option<PathBuf>,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Explicitly share the repository key (ZIP is packaging, not encryption).
+    ExportAccess {
+        name: String,
+        path: Option<PathBuf>,
+        #[arg(long)]
+        zip: bool,
+        #[arg(long)]
+        post: Option<String>,
+    },
+    Enable {
+        name: String,
+    },
+    LocalDisable {
+        name: String,
+    },
+    SetAccount {
+        name: String,
+        account: String,
+    },
+    SetMeta {
+        name: String,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        about: Option<String>,
+    },
+    Recover {
+        name: String,
+    },
     /// List configured Spot repositories and their routes, accounts, and `depth`.
     List,
     /// Enroll a plain repository by its ordinary Telegram chat share link.
@@ -112,6 +154,8 @@ pub enum TgSpotSubcommand {
     },
     /// Create a new Telegram Spot repository, initialize empty META, enroll it, and optionally export a 0o600 access file.
     Create {
+        #[arg(long)]
+        username: Option<String>,
         /// Local registry alias to enroll in `registry.toml`.
         name: String,
         /// Telegram chat kind to create.
@@ -189,6 +233,33 @@ pub struct TgSpotPkgArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum TgSpotPkgSubcommand {
+    DeleteMessages {
+        repo: String,
+        group: String,
+        name: String,
+        version: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    UpdateMeta {
+        repo: String,
+        group: String,
+        name: String,
+        version: String,
+        #[arg(long)]
+        cover: Option<PathBuf>,
+        #[arg(long)]
+        description: Option<String>,
+    },
+    AddRedirect {
+        repo: String,
+        group: String,
+        name: String,
+        version: String,
+        target_url: String,
+        #[arg(long)]
+        description: Option<String>,
+    },
     /// Scan the repository's configured history window (`depth`) and list discovered packages.
     List {
         /// Spot repository name in `registry.toml`.

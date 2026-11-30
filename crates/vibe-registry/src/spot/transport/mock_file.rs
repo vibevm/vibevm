@@ -205,6 +205,14 @@ impl TelegramTransport for FileMockTelegramTransport {
         self.transact(|s| s.op_edit_peer_about(session, peer_id, new_about))
     }
 
+    fn set_channel_username(
+        &self,
+        s: &SessionToken,
+        id: &PeerId,
+        name: &str,
+    ) -> Result<PeerInfo, TelegramError> {
+        self.transact(|st| st.set_username(s, id, name))
+    }
     fn edit_peer_title(
         &self,
         session: &SessionToken,

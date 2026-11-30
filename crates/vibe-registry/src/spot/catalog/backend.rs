@@ -178,9 +178,9 @@ impl SpotCatalogClient {
                 .registry
                 .url
                 .as_deref()
-                .filter(|url| url.starts_with("spot-ref://"));
+                .filter(|url| crate::spot::is_spot_locator(url));
             let invite = if let Some(locator) = locator {
-                if locator != format!("spot-ref://telegram/{id}") {
+                if crate::spot::strip_spot_telegram_locator(locator) != Some(id.as_str()) {
                     return Err(invalid());
                 }
                 Some(accounts.layout().plain_invite(&reg.name, &id)?)
@@ -195,14 +195,14 @@ impl SpotCatalogClient {
                 .registry
                 .url
                 .as_deref()
-                .is_some_and(|u| u.starts_with("spot-ref://"))
+                .is_some_and(crate::spot::is_spot_locator)
         {
             effective_spot.registry.url = Some(invite.clone());
             if let Some(data) = &mut effective_spot.data
                 && data
                     .url
                     .as_deref()
-                    .is_some_and(|u| u.starts_with("spot-ref://"))
+                    .is_some_and(crate::spot::is_spot_locator)
             {
                 data.url = Some(invite.clone());
             }
@@ -220,7 +220,7 @@ impl SpotCatalogClient {
         })?;
 
         // Never store a private invite URL in the non-secret source_locator!
-        let source_locator = format!("spot-ref://telegram/{repo_id}");
+        let source_locator = crate::spot::spot_telegram_locator(&repo_id);
         let account = accounts.resolve_account_for_op(spot.account.as_deref())?;
         let storage = accounts.layout().clone();
 

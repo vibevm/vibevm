@@ -41,7 +41,7 @@ use vibe_core::manifest::{LockedPackage, SourceKind};
 /// A declared Spot repository; acquiring its client is deferred until queried.
 /// ```
 /// # fn inspect(s: &vibe_registry::multi_registry_resolver::SpotRegistrySource) {
-/// assert!(s.source_locator().starts_with("spot-ref://telegram/"));
+/// assert!(s.source_locator().starts_with("spot://telegram/"));
 /// # }
 /// ```
 pub struct SpotRegistrySource {
@@ -77,7 +77,7 @@ impl SpotRegistrySource {
             .ok_or_else(|| invalid("Spot repository needs a public repo_id"))?;
         Ok(Self {
             name: reg.name.clone(),
-            locator: format!("spot-ref://telegram/{repo}"),
+            locator: crate::spot::spot_telegram_locator(repo),
             reg: reg.clone(),
             settings_dir: resolver
                 .spot_settings_dir
@@ -284,7 +284,7 @@ impl MultiRegistryResolver {
     /// Fetch a newer package from the installed application's exact Spot repository.
     /// ```no_run
     /// # fn update(r: &vibe_registry::MultiRegistryResolver, p: &vibe_core::PackageRef, store: &std::path::Path) -> Result<(), vibe_registry::RegistryError> {
-    /// let _pkg = r.fetch_spot_update(p, "spot-ref://telegram/example", Some("team"), store)?;
+    /// let _pkg = r.fetch_spot_update(p, "spot://telegram/example", Some("team"), store)?;
     /// # Ok(()) }
     /// ```
     pub fn fetch_spot_update(
@@ -308,17 +308,20 @@ impl MultiRegistryResolver {
         group: &Group,
         name: &str,
     ) -> Result<&SpotRegistrySource, RegistryError> {
-        let id = locator
-            .strip_prefix("spot-ref://telegram/")
+        let id = crate::spot::strip_spot_telegram_locator(locator)
             .filter(|id| valid_id(id))
             .ok_or_else(|| invalid("invalid locked Spot repository locator"))?;
         let owner = self.sources()?.iter().find_map(|source| match source {
-            RegistrySource::Spot(spot) if spot.source_locator() == locator => Some(spot.as_ref()),
+            RegistrySource::Spot(spot)
+                if crate::spot::strip_spot_telegram_locator(spot.source_locator()) == Some(id) =>
+            {
+                Some(spot.as_ref())
+            }
             _ => None,
         });
         owner.ok_or_else(|| {
             let alias = alias.unwrap_or("<unnamed>");
-            invalid(format!("Spot repository {alias} (spot-ref://telegram/{id}) required to update or fetch {group}/{name} is not configured or is disabled; re-import it or re-enable it in registry.toml"))
+            invalid(format!("Spot repository {alias} (spot://telegram/{id}) required to update or fetch {group}/{name} is not configured or is disabled; re-import it or re-enable it in registry.toml"))
         })
     }
 }

@@ -278,7 +278,7 @@ fn peer(u: &Url) -> Option<CanonicalPeer> {
             .query_pairs()
             .find(|(k, _)| k == "invite")
             .and_then(|(_, v)| private(&v)),
-        ("spot-ref", Some("telegram")) if token(path) => {
+        ("spot" | "spot-ref", Some("telegram")) if token(path) => {
             Some(CanonicalPeer::LocalLocatorRef(path.into()))
         }
         _ => None,
@@ -299,7 +299,7 @@ pub fn infer_transport_kind(raw: &str) -> Option<Kind> {
                     .any(|p| v.strip_prefix(p).is_some_and(|h| !h.is_empty()))
         }))
         || (u.scheme() == "https" && u.path().ends_with(".torrent"))
-        || (u.scheme() == "spot-ref"
+        || (matches!(u.scheme(), "spot" | "spot-ref")
             && u.host_str() == Some("torrent")
             && token(u.path().trim_start_matches('/')))
     {
@@ -416,4 +416,16 @@ pub fn resolve_spot_route(
         return Err(SpotRouteError::EnrolledPeerChanged);
     }
     Ok(ResolvedSpotRoute { peer })
+}
+
+pub const SPOT_TELEGRAM_SCHEME_PREFIX: &str = "spot://telegram/";
+pub fn spot_telegram_locator(repo_id: &str) -> String {
+    format!("{SPOT_TELEGRAM_SCHEME_PREFIX}{repo_id}")
+}
+pub fn strip_spot_telegram_locator(raw: &str) -> Option<&str> {
+    raw.strip_prefix(SPOT_TELEGRAM_SCHEME_PREFIX)
+        .or_else(|| raw.strip_prefix("spot-ref://telegram/"))
+}
+pub fn is_spot_locator(raw: &str) -> bool {
+    raw.starts_with("spot://") || raw.starts_with("spot-ref://")
 }

@@ -85,6 +85,7 @@ impl std::fmt::Debug for SocialLinkConversion {
     }
 }
 pub fn convert_to_social_telegram_link(raw: &str) -> Option<SocialLinkConversion> {
+    let raw = raw.trim_ascii();
     if raw
         .bytes()
         .any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b == b'\\')
@@ -93,10 +94,33 @@ pub fn convert_to_social_telegram_link(raw: &str) -> Option<SocialLinkConversion
     }
     let normalized = normalize_social_spot_url(raw);
     let raw = normalized.as_deref().unwrap_or(raw);
-    let canonical = if let Some(user) = raw
-        .strip_prefix('@')
-        .or_else(|| raw.strip_prefix("tg://resolve?domain="))
-    {
+    let canonical = if let Some(query) = raw.strip_prefix("tg://resolve?") {
+        let mut domain = None;
+        let mut post = None;
+        let mut thread = None;
+        for pair in query.split('&') {
+            let (k, v) = pair.split_once('=')?;
+            let dest = match k {
+                "domain" => &mut domain,
+                "post" => &mut post,
+                "thread" => &mut thread,
+                _ => return None,
+            };
+            if dest.replace(v).is_some() {
+                return None;
+            }
+        }
+        let user = domain?;
+        if !user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return None;
+        }
+        match (thread, post) {
+            (None, None) => format!("https://t.me/{user}"),
+            (None, Some(p)) => format!("https://t.me/{user}/{}", number(p)?),
+            (Some(t), Some(p)) => format!("https://t.me/{user}/{}/{}", number(t)?, number(p)?),
+            _ => return None,
+        }
+    } else if let Some(user) = raw.strip_prefix('@') {
         if !user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
             return None;
         }
@@ -111,7 +135,10 @@ pub fn convert_to_social_telegram_link(raw: &str) -> Option<SocialLinkConversion
         if !host.eq_ignore_ascii_case("t.me") && !host.eq_ignore_ascii_case("telegram.me") {
             return None;
         }
-        format!("https://t.me/{}", path.split(['?', '#']).next()?)
+        format!(
+            "https://t.me/{}",
+            path.split(['?', '#']).next()?.trim_end_matches('/')
+        )
     };
     let path = canonical.strip_prefix("https://t.me/")?;
     let (token, kind) = if let Some(hash) = path

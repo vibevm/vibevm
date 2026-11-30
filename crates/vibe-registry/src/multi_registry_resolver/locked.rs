@@ -341,7 +341,7 @@ impl MultiRegistryResolver {
         };
         if self.updates_locked(&format!("{}/{}", row.group, row.name)) {
             explicit::refuse_message_update(row)?;
-            let (version, directory) = if row.source_url.as_str().starts_with("spot-ref://") {
+            let (version, directory) = if crate::spot::is_spot_locator(row.source_url.as_str()) {
                 (
                     self.held_spot(row)?
                         .resolve(pkg, &row.group)?
@@ -376,7 +376,7 @@ impl MultiRegistryResolver {
                             crate::local_registry::source_uri_for_local(&directory),
                         );
                     }
-                } else if row.source_url.as_str().starts_with("spot-ref://") {
+                } else if crate::spot::is_spot_locator(row.source_url.as_str()) {
                     selection.row.source_ref = None;
                 } else if Self::updates_explicit_ref(row) {
                     selection.row.source_ref = Some(self.held_update_reference(row)?);
@@ -410,7 +410,7 @@ impl MultiRegistryResolver {
         if !from_store {
             explicit::refuse_message_update(row)?;
         }
-        if !from_store && row.source_url.as_str().starts_with("spot-ref://") {
+        if !from_store && crate::spot::is_spot_locator(row.source_url.as_str()) {
             self.held_spot(row)?;
         }
         let entry = entry.filter(|_| from_store);
@@ -445,7 +445,7 @@ impl MultiRegistryResolver {
             return Ok(vec![row.version.clone()]);
         }
         explicit::refuse_message_update(row)?;
-        if row.source_url.as_str().starts_with("spot-ref://") {
+        if crate::spot::is_spot_locator(row.source_url.as_str()) {
             return self.held_spot(row)?.versions(&row.group, row.name.as_str());
         }
         if let Some(directory) = self.locked_directory(row)? {
@@ -493,7 +493,7 @@ impl MultiRegistryResolver {
             return Ok(crate::PackageAcquisition::Cached(Box::new(cached)));
         }
         explicit::refuse_message_update(&selection.row)?;
-        if selection.row.source_url.as_str().starts_with("spot-ref://") {
+        if crate::spot::is_spot_locator(selection.row.source_url.as_str()) {
             let mut cached = self.held_spot(&selection.row)?.fetch(
                 &resolution.resolved,
                 store_root,
@@ -552,7 +552,7 @@ impl MultiRegistryResolver {
         slot: &Path,
     ) -> Result<crate::PreparedInPlace, RegistryError> {
         explicit::refuse_message_update(&selection.row)?;
-        if selection.row.source_url.as_str().starts_with("spot-ref://") {
+        if crate::spot::is_spot_locator(selection.row.source_url.as_str()) {
             return Err(RegistryError::InPlaceUnsupported {
                 group: selection.row.group.clone(),
                 name: selection.row.name.to_string(),

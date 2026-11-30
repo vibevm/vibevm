@@ -550,49 +550,5 @@ pub struct RegistryRemoveMirrorArgs {
     pub path: PathBuf,
 }
 
-#[derive(Debug, clap::Args)]
-pub struct RegistryPublishArgs {
-    /// Path to the package directory (containing `vibe.toml`).
-    #[arg(required = true)]
-    pub source: PathBuf,
-
-    /// Name of the `[[registry]]` to publish into. Defaults to the
-    /// first registry in `vibe.toml`. Conflicts with `--repo-url`.
-    #[arg(long = "registry", conflicts_with = "repo_url")]
-    pub registry: Option<String>,
-
-    /// Push directly to the given git URL — SSH or HTTPS — bypassing
-    /// every host API. The repo must already exist on the host. Git
-    /// authentication is the local user's: SSH agent, `credential.helper`,
-    /// `~/.netrc`, whatever the local git is wired to use. No publish
-    /// token is loaded on this path. Conflicts with `--registry`.
-    #[arg(long = "repo-url", conflicts_with = "registry")]
-    pub repo_url: Option<String>,
-
-    /// Project root with `vibe.toml`. Defaults to current directory.
-    #[arg(long, default_value = ".")]
-    pub path: PathBuf,
-
-    /// Describe what would happen but make no API calls or pushes.
-    #[arg(long = "dry-run")]
-    pub dry_run: bool,
-
-    /// A local checkout of the registry's git-hosted index. After a
-    /// successful publish the pushed version is added to it, its
-    /// `repomd.json` rewritten, and the change committed as
-    /// `index: <group>/<name>@<version>`. Wins over `[index] checkout`
-    /// in `~/.vibe/registry.toml`; without either the step is skipped.
-    #[arg(long = "index-checkout", value_name = "PATH")]
-    pub index_checkout: Option<PathBuf>,
-
-    /// Push the index checkout's commit to its upstream. Without it the
-    /// commit stays local for the maintainer to review and push.
-    #[arg(long = "push-index")]
-    pub push_index: bool,
-
-    /// Overwrite an existing version directory of a `monorepo` or
-    /// `localdir` registry whose content differs. Without it a published
-    /// version is immutable (identical content is a no-op).
-    #[arg(long = "replace")]
-    pub replace: bool,
-}
+mod publish;
+pub use publish::RegistryPublishArgs;

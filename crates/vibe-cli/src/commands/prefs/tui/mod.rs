@@ -122,3 +122,5 @@ fn handle_error(
     app.fatal = Some(err);
     Ok(Control::Quit)
 }
+
+mod spot_pages;

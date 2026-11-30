@@ -122,7 +122,7 @@ fn cli_spot_plain_chat_links_install_and_replay() {
     fs::write(project.path().join("vibe.toml"),"[project]\nname='plain'\nversion='1.0.0'\n[requires.packages]\n'org.demo/public-pkg'='=1.0.0'\n'org.demo/private-pkg'='=1.0.0'\n").unwrap();
     ok(reader.path(), &["install", "--assume-yes"], "");
     let lock = fs::read_to_string(project.path().join("vibe.lock")).unwrap();
-    assert_eq!(lock.matches("spot-ref://telegram/").count(), 2);
+    assert_eq!(lock.matches("spot://telegram/").count(), 2);
     assert!(lock.contains("sha256:"));
     assert!(!lock.contains("t.me/"));
     assert_eq!(

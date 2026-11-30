@@ -218,6 +218,14 @@ impl TelegramTransport for MockTelegramServer {
         self.lock()?.op_edit_peer_about(session, peer_id, new_about)
     }
 
+    fn set_channel_username(
+        &self,
+        s: &SessionToken,
+        id: &PeerId,
+        name: &str,
+    ) -> Result<PeerInfo, TelegramError> {
+        self.lock()?.set_username(s, id, name)
+    }
     fn edit_peer_title(
         &self,
         session: &SessionToken,

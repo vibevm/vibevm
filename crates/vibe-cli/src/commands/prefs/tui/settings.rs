@@ -144,7 +144,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         )
         .with_parent(GROUP_SPOT)
         .with_weight(10)
-        .with_body(default_body),
+        .with_body(super::spot_pages::body),
         PageDecl::new(
             "vibe.prefs.spot.repositories",
             "Spot repositories",
@@ -152,7 +152,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         )
         .with_parent(GROUP_SPOT)
         .with_weight(20)
-        .with_body(default_body),
+        .with_body(super::spot_pages::body),
         PageDecl::new(
             "vibe.prefs.spot.packages",
             "Spot packages",
@@ -160,7 +160,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         )
         .with_parent(GROUP_SPOT)
         .with_weight(30)
-        .with_body(default_body),
+        .with_body(super::spot_pages::body),
     ]
 }
 

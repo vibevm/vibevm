@@ -218,7 +218,7 @@ fn spot_resolve_fetch_and_replay_at_held_repository() {
         got.content_hash,
         format!("sha256:{}", snap.entries[0].content_sha256)
     );
-    assert_eq!(got.source_uri, "spot-ref://telegram/install-test");
+    assert_eq!(got.source_uri, "spot://telegram/install-test");
     assert!(got.source_ref.is_none() && got.resolved_commit.is_none());
     let held:LockedPackage=toml::from_str(&format!("group='org.demo'\nname='demo'\nversion='1.0.0'\nkind='flow'\nregistry='demo'\nsource_kind='registry'\nsource_url='{}'\ncontent_hash='{}'",got.source_uri,got.content_hash)).unwrap();
     let lock_text = toml::to_string(&held).unwrap();
@@ -226,6 +226,36 @@ fn spot_resolve_fetch_and_replay_at_held_repository() {
         assert!(!lock_text.contains(secret));
     }
     assert!(!lock_text.contains("msg:"));
+    let legacy: LockedPackage =
+        toml::from_str(&lock_text.replace("spot://telegram/", "spot-ref://telegram/")).unwrap();
+    let legacy_reg: RegistrySection = toml::from_str(
+        &toml::to_string(&row)
+            .unwrap()
+            .replace("spot://telegram/", "spot-ref://telegram/"),
+    )
+    .unwrap();
+    let replay = make(&[])
+        .with_locked_packages(vec![legacy.clone()])
+        .with_offline(true);
+    assert_eq!(
+        replay
+            .fetch(&replay.resolve(&old).unwrap(), &store)
+            .unwrap()
+            .content_hash,
+        got.content_hash
+    );
+    let legacy_update = make(&[legacy_reg])
+        .with_locked_packages(vec![legacy])
+        .with_locked_updates();
+    assert_eq!(
+        legacy_update
+            .resolve(&latest)
+            .unwrap()
+            .resolved
+            .version
+            .to_string(),
+        "1.0.1"
+    );
     let mut disabled = row.clone();
     disabled.enabled = false;
     let before = server.recorded_calls().unwrap().len();
@@ -251,7 +281,7 @@ fn spot_resolve_fetch_and_replay_at_held_repository() {
         for hint in [
             "not configured or is disabled",
             "org.demo/demo",
-            "spot-ref://telegram/install-test",
+            "spot://telegram/install-test",
             "registry.toml",
             "SPOT-RESOLVE",
         ] {

@@ -57,7 +57,9 @@ pub fn render_form(
 
     // Page description (dim, one row — wrapped/truncated to the pane width).
     if !form.description.is_empty() {
-        y = write_line(body, y, &form.description, theme.dim(), buf);
+        for line in form.description.lines() {
+            y = write_line(body, y, line, theme.dim(), buf);
+        }
         y = advance(y, body);
     }
 

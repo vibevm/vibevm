@@ -8,6 +8,11 @@ pub(super) fn run_pkg_cmd(
     offline: bool,
 ) -> Result<()> {
     match cmd {
+        cmd @ (TgSpotPkgSubcommand::DeleteMessages { .. }
+        | TgSpotPkgSubcommand::UpdateMeta { .. }
+        | TgSpotPkgSubcommand::AddRedirect { .. }) => {
+            extra::run(ctx, settings, reg_path, cmd, offline)
+        }
         TgSpotPkgSubcommand::List { repo } => {
             let reg = load_spot_registry_section(reg_path, &repo)?;
             let transport = open_spot_transport(settings, offline)?;
@@ -213,3 +218,6 @@ pub(super) fn run_pkg_cmd(
         }
     }
 }
+
+#[path = "tg_spot_pkg_ops.rs"]
+mod extra;

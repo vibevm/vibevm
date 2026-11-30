@@ -86,3 +86,8 @@ pub enum SpotManagerError {
     #[error(transparent)]
     Transport(#[from] TelegramError),
 }
+
+mod maintenance;
+pub use maintenance::*;
+mod package_ops;
+pub use package_ops::*;
