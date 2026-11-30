@@ -15,7 +15,7 @@ Credentials (phone number, login code, 2FA password) are entered interactively a
 
 ## 2. Local storage & cache hygiene (`$VIBE_SETTINGS/tg`)
 
-- `private/` (`0o700` dir, `0o600` files): `accounts.toml`, `sessions/<account_id>.session`, `keys/<key_ref>.json`, and optional live API credentials (`app.toml` or `VIBE_TG_API_ID` / `VIBE_TG_API_HASH`).
+- `private/` (`0o700` dir, `0o600` files): `accounts.toml`, `sessions/<account_id>.session`, `keys/<key_ref>.json`, and optional live API credential override (`app.toml` with `api_id` / `api_hash`, or `VIBE_TG_API_ID` / `VIBE_TG_API_HASH` env vars; built-in default `api_id = 2040` is used when neither override is set).
 - `cache/<account_id>/<peer_id>/` (`0o700` dir, `0o600` files): disposable **unencrypted** Spot history and verified package cache. Note that files under `cache/` may be included in local OS backups.
 - **Clear cache safely:** `vibe tg cache clear [--account <name>] [--peer <peer_id>]` deletes ONLY `cache/` and never logs out, deletes decryption keys, leaves a group, or contacts Telegram.
 
@@ -44,7 +44,7 @@ Credentials (phone number, login code, 2FA password) are entered interactively a
 ## 6. Live Telegram Acceptance Checklist (`S24`)
 
 Run only after Stage 1 mock tests and Stage 2 live `grammers`/MTProto wiring are green:
-1. Prepare a disposable `$VIBE_SETTINGS` directory and local `VIBE_TG_API_ID` / `VIBE_TG_API_HASH` (never commit credentials or transcripts).
+1. Prepare a disposable `$VIBE_SETTINGS` directory (uses built-in default Telegram API credentials unless overridden via `VIBE_TG_API_ID` / `VIBE_TG_API_HASH` or `$VIBE_SETTINGS/tg/private/app.toml`; never commit sessions, personal overrides, or transcripts).
 2. Log in Account A and Account B via `vibe tg login` (covering code + 2FA).
 3. Test separately on: (a) a public channel, (b) a private channel (with invite join), (c) a supergroup, and (d) a basic group (confirming two-reader resolution with distinct per-account message IDs).
 4. Account A creates a Spot repo, publishes packages (including >20 chatter posts to test `depth = 20` vs `depth = 0`), and exports a `0o600` access file.

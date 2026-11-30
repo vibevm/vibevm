@@ -16,7 +16,10 @@ mod mock_ops;
 mod mock_state;
 
 pub use grammers::GrammersTransport;
-pub use grammers_session::{DecodedLivePeer, GrammersApiConfig, GrammersSessionStore};
+pub use grammers_session::{
+    DEFAULT_TG_API_HASH, DEFAULT_TG_API_ID, DecodedLivePeer, GrammersApiConfig,
+    GrammersSessionStore,
+};
 pub use mock::MockTelegramServer;
 pub use mock_file::FileMockTelegramTransport;
 pub use mock_state::{FaultKind, FaultRule, InviteState, MockState, PeerRights, RecordedCall};

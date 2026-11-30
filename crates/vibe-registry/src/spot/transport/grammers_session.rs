@@ -22,11 +22,25 @@ use super::{DEFAULT_ABOUT_LIMIT, PeerId, SessionToken, TelegramError};
 
 const SESSION_PREFIX: &str = "vibe-grammers-v1:";
 
-/// Local Telegram developer API credentials (never hardcoded or logged).
+/// Built-in default Telegram MTProto client API ID (overridable via `app.toml` or env).
+pub const DEFAULT_TG_API_ID: i32 = 2040;
+/// Built-in default Telegram MTProto client API hash (overridable via `app.toml` or env).
+pub const DEFAULT_TG_API_HASH: &str = "b18441a1ff607e10a989891a5462e627";
+
+/// Telegram MTProto client API credentials (redacted in `Debug`/`Display`).
 #[derive(Clone, PartialEq, Eq)]
 pub struct GrammersApiConfig {
     pub api_id: i32,
     pub api_hash: String,
+}
+
+impl Default for GrammersApiConfig {
+    fn default() -> Self {
+        Self {
+            api_id: DEFAULT_TG_API_ID,
+            api_hash: DEFAULT_TG_API_HASH.to_string(),
+        }
+    }
 }
 
 impl fmt::Debug for GrammersApiConfig {
@@ -55,8 +69,10 @@ struct AppToml {
 }
 
 impl GrammersApiConfig {
-    /// Load `api_id` and `api_hash` strictly from `VIBE_TG_API_ID` / `VIBE_TG_API_HASH`
-    /// environment variables or `$VIBE_SETTINGS/tg/private/app.toml`.
+    /// Load `api_id` and `api_hash` with precedence:
+    /// 1. `VIBE_TG_API_ID` / `VIBE_TG_API_HASH` environment variables;
+    /// 2. `$VIBE_SETTINGS/tg/private/app.toml`;
+    /// 3. built-in defaults (`DEFAULT_TG_API_ID` / `DEFAULT_TG_API_HASH`).
     #[specmark::spec(
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
         reason = "ambient-env: `VIBE_TG_API_ID` and `VIBE_TG_API_HASH` are the explicit operator-supplied live Telegram API credentials permitted alongside `$VIBE_SETTINGS/tg/private/app.toml` (PROP-080#TG-ACCOUNT)"
@@ -71,6 +87,11 @@ impl GrammersApiConfig {
             let api_id = id_raw.trim().parse::<i32>().map_err(|_| {
                 TelegramError::Internal("VIBE_TG_API_ID must be a valid 32-bit integer".into())
             })?;
+            if api_id <= 0 {
+                return Err(TelegramError::Internal(
+                    "VIBE_TG_API_ID must be a positive 32-bit integer".into(),
+                ));
+            }
             return Ok(Self {
                 api_id,
                 api_hash: hash.trim().to_string(),
@@ -93,9 +114,7 @@ impl GrammersApiConfig {
                 api_hash: parsed.api_hash.trim().to_string(),
             });
         }
-        Err(TelegramError::Internal(
-            "Telegram API credentials not configured; set VIBE_TG_API_ID and VIBE_TG_API_HASH or create $VIBE_SETTINGS/tg/private/app.toml (0o600)".into(),
-        ))
+        Ok(Self::default())
     }
 }
 
