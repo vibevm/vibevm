@@ -118,13 +118,18 @@ fn from_registry(reg: RegistrySection, scope: &str, root: &Path) -> RepoEntry {
     }
 }
 
-pub(super) fn load_repos(root: &Path) -> Result<Vec<RepoEntry>> {
+pub(super) fn load_repos(root: &Path, global_selection: Option<&str>) -> Result<Vec<RepoEntry>> {
     let mut entries = Vec::new();
     let mut names = HashSet::new();
     let manifest = root.join("vibe.toml");
     if manifest.is_file() {
         let project = Manifest::parse_str(&std::fs::read_to_string(manifest)?)?;
         for reg in project.registries {
+            // An explicit Telegram-screen jump selects the global Spot declaration,
+            // not a same-named project registry or its cached package rows.
+            if global_selection == Some(reg.name.as_str()) {
+                continue;
+            }
             names.insert(reg.name.clone());
             entries.push(from_registry(reg, "project", root));
         }

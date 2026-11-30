@@ -372,6 +372,11 @@ impl SpotStorageLayout {
         dir_size_bytes(&self.peer_cache_dir(account_id, peer_id)?)
     }
 
+    /// Total footprint of the disposable cache, including orphaned account directories.
+    pub fn total_cache_bytes(&self) -> Result<u64, SpotAccountError> {
+        dir_size_bytes(&self.cache_root())
+    }
+
     pub fn account_cache_bytes(&self, account_id: &str) -> Result<u64, SpotAccountError> {
         let dir = self.account_cache_dir(account_id)?;
         dir_size_bytes(&dir)

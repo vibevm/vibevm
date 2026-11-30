@@ -44,6 +44,7 @@ enum Packages {
 pub(crate) struct ReposState {
     root: PathBuf,
     initial: Option<String>,
+    global_selection: Option<String>,
     offline: bool,
     started: bool,
     repos: Vec<RepoEntry>,
@@ -75,6 +76,7 @@ impl ReposState {
         Self {
             root,
             initial: selected,
+            global_selection: None,
             offline,
             started: false,
             repos: Vec::new(),
@@ -113,6 +115,39 @@ impl ReposState {
         state
     }
 
+    /// Drop any in-flight results and credentials-bound cached rows without starting I/O on another screen.
+    pub(super) fn invalidate_until_activated(&mut self) {
+        let alias = self.selected_repo().map(|r| r.name.clone());
+        let mut clean = Self::new(self.root.clone(), alias, self.offline);
+        clean.has_project = self.has_project;
+        *self = clean;
+    }
+    pub(super) fn select_telegram_repo(&mut self, name: &str) {
+        if self.global_selection.as_deref() != Some(name) {
+            self.packages.remove(name);
+            if let Some(g) = self.package_generations.get_mut(name) {
+                *g = g.wrapping_add(1);
+            }
+        }
+        self.global_selection = Some(name.to_owned());
+        self.searching = false;
+        self.filter.clear();
+        self.pane = Pane::Repos;
+        self.package_selection = 0;
+        self.detail = false;
+        self.form = None;
+        self.menu_selection = None;
+        self.preview.clear();
+        if let Some(index) = self.repos.iter().position(|r| {
+            r.registry.as_ref().is_some_and(|reg| reg.name == name) && r.source_scope == "global"
+        }) {
+            self.repo_selection = index;
+            self.load_selected(false);
+        } else {
+            self.initial = Some(name.to_owned());
+            self.reload_repos();
+        }
+    }
     pub(crate) fn activate(&mut self) {
         if !self.started {
             self.reload_repos();
@@ -131,8 +166,12 @@ impl ReposState {
         let generation = self.repo_generation;
         let root = self.root.clone();
         let tx = self.tx.clone();
+        let global = self.global_selection.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(LoadResult::Repos(generation, data::load_repos(&root)));
+            let _ = tx.send(LoadResult::Repos(
+                generation,
+                data::load_repos(&root, global.as_deref()),
+            ));
         });
     }
 
@@ -220,7 +259,15 @@ impl ReposState {
     fn restore_selection(&mut self, alias: Option<&str>) {
         let visible = self.visible_repos();
         self.repo_selection = alias
-            .and_then(|name| visible.iter().position(|&i| self.repos[i].name == name))
+            .and_then(|name| {
+                visible.iter().position(|&i| {
+                    self.repos[i]
+                        .registry
+                        .as_ref()
+                        .is_some_and(|r| r.name == name)
+                        || self.repos[i].name == name
+                })
+            })
             .unwrap_or(0);
     }
 

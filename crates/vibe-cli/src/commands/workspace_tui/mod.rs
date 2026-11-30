@@ -3,6 +3,7 @@
 mod image_view;
 pub(crate) mod repos;
 mod shell;
+mod tg;
 
 use std::{path::PathBuf, time::Duration};
 
@@ -24,23 +25,34 @@ use super::tree::tui::{settings::TreeSettings, state::App as TreeApp, theme::The
 pub(crate) enum Screen {
     Tree,
     Repos,
+    Telegram,
+}
+
+enum PendingAction {
+    Repo(repos::actions::PendingAction),
+    Tg(tg::actions::PendingAction),
 }
 
 pub(crate) struct WorkspaceApp {
     pub active: Screen,
     pub tree: Option<TreeApp>,
     pub repos: repos::ReposState,
+    tg: tg::TgState,
     pub theme: Theme,
     pub lang: UiLang,
     pub flash: Option<String>,
     pub quit: bool,
-    pending_action: Option<repos::actions::PendingAction>,
+    pending_action: Option<PendingAction>,
     root: PathBuf,
     offline: bool,
     fatal: Option<anyhow::Error>,
 }
 
 impl WorkspaceApp {
+    fn jump_to_repo(&mut self, repo_name: &str) {
+        self.active = Screen::Repos;
+        self.repos.select_telegram_repo(repo_name);
+    }
     fn new(
         active: Screen,
         tree: Option<PackageTree>,
@@ -63,8 +75,13 @@ impl WorkspaceApp {
         if active == Screen::Repos {
             repos.activate();
         }
+        let mut tg = tg::TgState::default();
+        if active == Screen::Telegram {
+            tg.activate();
+        }
         Self {
             active,
+            tg,
             tree,
             repos,
             theme,
@@ -143,8 +160,18 @@ fn launch(mut app: WorkspaceApp) -> Result<()> {
         let Some(action) = app.pending_action.take() else {
             break;
         };
-        let preferred = action.preferred_alias();
-        let result = repos::executor::execute(&action, &app.root, app.offline);
+        let (screen, preferred, result) = match action {
+            PendingAction::Repo(a) => (
+                Screen::Repos,
+                a.preferred_alias(),
+                repos::executor::execute(&a, &app.root, app.offline),
+            ),
+            PendingAction::Tg(a) => (
+                Screen::Telegram,
+                None,
+                tg::executor::execute(&a, &app.root, app.offline),
+            ),
+        };
         if let Err(error) = &result {
             eprintln!(
                 "{}: {error}",
@@ -154,9 +181,16 @@ fn launch(mut app: WorkspaceApp) -> Result<()> {
         if !return_to_browser(app.lang)? {
             break;
         }
-        app.repos
-            .resume_after_action(if result.is_ok() { preferred } else { None });
-        app.active = Screen::Repos;
+        if screen == Screen::Repos {
+            app.repos
+                .resume_after_action(if result.is_ok() { preferred } else { None });
+        } else {
+            app.repos.invalidate_until_activated();
+        }
+        if screen == Screen::Telegram {
+            app.tg.reload();
+        }
+        app.active = screen;
         app.quit = false;
     }
     Ok(())
@@ -194,11 +228,17 @@ fn render(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp, _: &mut Global) 
 fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Control<AppEvent>> {
     match event {
         AppEvent::Terminal(event) => shell::handle(event, app),
-        AppEvent::Tick => Ok(if app.repos.poll() && app.active == Screen::Repos {
-            Control::Changed
-        } else {
-            Control::Continue
-        }),
+        AppEvent::Tick => Ok(
+            if match app.active {
+                Screen::Repos => app.repos.poll(),
+                Screen::Telegram => app.tg.poll(),
+                Screen::Tree => false,
+            } {
+                Control::Changed
+            } else {
+                Control::Continue
+            },
+        ),
     }
 }
 fn error(err: anyhow::Error, app: &mut WorkspaceApp, _: &mut Global) -> Result<Control<AppEvent>> {
@@ -303,8 +343,9 @@ mod tests {
             assert!(text.contains(label));
             assert!(text.contains(notice));
             let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
+            assert_eq!(app.active, Screen::Telegram);
+            let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
             assert_eq!(app.active, Screen::Repos);
-            assert!(app.flash.is_some());
         }
         Ok(())
     }

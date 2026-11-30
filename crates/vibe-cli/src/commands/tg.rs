@@ -53,6 +53,15 @@ pub(crate) fn open_spot_transport(
 }
 
 pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
+    if args.command.is_none()
+        && console::user_attended()
+        && io::stdin().is_terminal()
+        && !ctx.is_json()
+        && !ctx.is_quiet()
+        && !ctx.is_unattended()
+    {
+        return super::workspace_tui::run(super::workspace_tui::Screen::Telegram, None, offline);
+    }
     if let Some(TgSubcommand::SocialLink { url }) = &args.command {
         return ui::social_link(ctx, url);
     }

@@ -47,30 +47,32 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     if bar.height > 0 {
         buf.set_style(bar, base);
         let (end, _) = buf.set_stringn(bar.x, bar.y, &tree_label, bar.width as usize, tree_style);
-        let remaining = bar.right().saturating_sub(end);
-        if remaining > 0 {
-            buf.set_stringn(
-                end,
-                bar.y,
-                format!("  {repos_label}"),
-                remaining as usize,
-                if app.active == Screen::Repos {
-                    active
-                } else {
-                    base
-                },
-            );
+        let mut x = end;
+        for (screen, label) in [
+            (Screen::Repos, repos_label),
+            (Screen::Telegram, "[3] Telegram"),
+        ] {
+            if x >= bar.right() {
+                break;
+            }
+            x = buf
+                .set_stringn(
+                    x,
+                    bar.y,
+                    format!("  {label}"),
+                    bar.right().saturating_sub(x) as usize,
+                    if app.active == screen { active } else { base },
+                )
+                .0;
         }
         if let Some(notice) = &app.flash {
-            let start = end
-                .saturating_add(repos_label.chars().count() as u16)
-                .saturating_add(4);
-            if start < bar.right() {
+            let x = x.saturating_add(2);
+            if x < bar.right() {
                 buf.set_stringn(
-                    start,
+                    x,
                     bar.y,
                     notice,
-                    bar.right().saturating_sub(start) as usize,
+                    bar.right().saturating_sub(x) as usize,
                     active,
                 );
             }
@@ -82,6 +84,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
                 tui::render::draw(regions[1], buf, tree);
             }
         }
+        Screen::Telegram => app.tg.draw(regions[1], buf, theme, app.lang),
         Screen::Repos => app.repos.draw(regions[1], buf, theme, app.lang),
     }
 }
@@ -91,6 +94,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         return Ok(Control::Changed);
     }
     let captures = match app.active {
+        Screen::Telegram => app.tg.captures_keys(),
         Screen::Repos => app.repos.captures_keys(),
         Screen::Tree => app.tree.as_ref().is_some_and(|tree| {
             tree.modal_open
@@ -109,10 +113,14 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             let target = match (key.code, key.modifiers) {
                 (KeyCode::Char('1'), KeyModifiers::NONE | KeyModifiers::ALT) => Some(Screen::Tree),
                 (KeyCode::Char('2'), KeyModifiers::NONE | KeyModifiers::ALT) => Some(Screen::Repos),
-                (KeyCode::F(4), KeyModifiers::NONE) => Some(if app.active == Screen::Tree {
-                    Screen::Repos
-                } else {
-                    Screen::Tree
+                (KeyCode::Char('3'), KeyModifiers::NONE | KeyModifiers::ALT) => {
+                    Some(Screen::Telegram)
+                }
+                (KeyCode::F(4), KeyModifiers::NONE) => Some(match app.active {
+                    Screen::Tree => Screen::Repos,
+                    Screen::Repos => Screen::Telegram,
+                    Screen::Telegram if app.tree.is_some() => Screen::Tree,
+                    Screen::Telegram => Screen::Repos,
                 }),
                 _ => None,
             };
@@ -128,6 +136,9 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 } else {
                     app.flash = None;
                     app.active = target;
+                    if target == Screen::Telegram {
+                        app.tg.activate();
+                    }
                     if target == Screen::Repos {
                         app.repos.activate();
                     }
@@ -136,10 +147,26 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             }
         }
         app.flash = None;
+        if app.active == Screen::Telegram {
+            use super::tg::Outcome;
+            match app.tg.handle(*key, app.lang) {
+                Outcome::None => {}
+                Outcome::Quit => {
+                    app.quit = true;
+                    return Ok(Control::Quit);
+                }
+                Outcome::Jump(repo) => app.jump_to_repo(&repo),
+                Outcome::Action(a) => {
+                    app.pending_action = Some(super::PendingAction::Tg(a));
+                    return Ok(Control::Quit);
+                }
+            }
+            return Ok(Control::Changed);
+        }
         if app.active == Screen::Repos {
             let quit = app.repos.handle(*key, app.lang);
             if let Some(action) = app.repos.take_action() {
-                app.pending_action = Some(action);
+                app.pending_action = Some(super::PendingAction::Repo(action));
                 return Ok(Control::Quit);
             }
             if quit {

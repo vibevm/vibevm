@@ -36,5 +36,8 @@ fn bare_and_shortcut_commands_list_without_a_terminal() {
         run(&["--quiet", "registry"]),
         run(&["--quiet", "registry", "list"])
     );
-    assert_eq!(run(&["--json", "tg"]), run(&["--json", "tg", "list"]));
+    for flag in ["--json", "--quiet", "--plain"] {
+        assert_eq!(run(&[flag, "tg"]), run(&[flag, "tg", "list"]));
+    }
+    assert!(!scratch.settings.join("tg/private/daemon.json").exists());
 }
