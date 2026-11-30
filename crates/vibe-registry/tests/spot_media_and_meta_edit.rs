@@ -174,7 +174,12 @@ fn channel(raw: bool) {
             .unwrap()
             .messages
             .into_iter()
-            .filter(|m| m.text.starts_with("spot:meta"))
+            .filter(|m| {
+                m.document.as_ref().is_some_and(|d| {
+                    d.filename.starts_with("meta-") || d.filename == "vibe-spot-meta.json"
+                })
+            })
+            .inspect(|m| assert_eq!(m.text, "Vibe repository index"))
             .count()
     };
     let install = |r: &PublishOutcome| {
@@ -272,6 +277,63 @@ fn channel(raw: bool) {
 #[test]
 fn plain_channel_reuse_refusal_and_ambiguous_edit() {
     channel(false)
+}
+#[test]
+fn raw_basic_group_scans_past_matching_names_and_captions() {
+    use vibe_registry::spot::peers::{SpotHeadPointer, resolve_head};
+    let home = tempfile::tempdir().unwrap();
+    let t = MockTelegramServer::new();
+    t.add_user("writer", "+501", "Writer", "111", None).unwrap();
+    let acct = AccountManager::for_transport(home.path(), &t)
+        .login_interactive(None, &mut Login("+501"), &t)
+        .unwrap();
+    let p = PeerId("group".into());
+    t.seed_peer(
+        p.clone(),
+        PeerKind::BasicGroup,
+        "Fixture",
+        "",
+        None,
+        "writer",
+        true,
+    )
+    .unwrap();
+    let info = t.get_peer_info(&acct.session, &p).unwrap();
+    let send = |b: &[u8]| {
+        t.send_document(
+            &acct.session,
+            &p,
+            "vibe-spot-meta.json",
+            "application/json",
+            b,
+            "Vibe repository index",
+        )
+        .unwrap()
+        .local_msg_id
+    };
+    let (bytes, sha) = encode_raw_meta(&SpotMetaSnapshot::empty("fixture")).unwrap();
+    let id = send(&bytes);
+    let ptr = SpotHeadPointer::for_peer(&info, "publication", &sha, 1, Some(id));
+    assert!(ptr.msg_id.is_none());
+    t.edit_peer_about(&acct.session, &p, &ptr.format_marker())
+        .unwrap();
+    let mut another = bytes.clone();
+    another.push(b' ');
+    send(&another);
+    send(b"not a snapshot");
+    let found = resolve_head(
+        &acct,
+        &p,
+        "fixture",
+        SpotProtection::Raw,
+        None,
+        None,
+        false,
+        &t,
+    )
+    .unwrap();
+    assert_eq!(found.part_msg_ids, [id]);
+    assert_eq!(found.doc_sha256, sha);
 }
 #[test]
 fn raw_channel_reuse_refusal_and_ambiguous_edit() {

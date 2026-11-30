@@ -123,6 +123,7 @@ fn raw_lifecycle_and_share() {
             .unwrap();
         match doc.mime_type.as_str() {
             "application/json" => {
+                assert_eq!(m.text, "Vibe repository index");
                 assert_eq!(doc.filename, "vibe-spot-meta.json");
                 assert!(
                     serde_json::from_slice::<serde_json::Value>(&b).unwrap()["generation"]
@@ -132,7 +133,7 @@ fn raw_lifecycle_and_share() {
             "application/gzip" => assert!(b.starts_with(b"\x1f\x8b")),
             "application/zip" => {
                 assert!(b.starts_with(b"PK\x03\x04"));
-                assert_eq!(m.text, "spot:package org.demo/fixture@1.0.1\n\nRaw zip");
+                assert_eq!(m.text, "Raw zip");
                 assert_eq!(m.entities.len(), 2)
             }
             _ => panic!("unexpected raw repository document"),
@@ -140,6 +141,33 @@ fn raw_lifecycle_and_share() {
         types.push(doc.mime_type)
     }
     assert_eq!(types.len(), 3); // one editable META and two packages
+    // A separately enrolled reader must also accept an index posted by an older writer.
+    let about = mock.get_peer_info(&acct.session, &peer).unwrap().about;
+    let ptr = vibe_registry::spot::peers::parse_head_pointer(&about, &peer).unwrap();
+    let id = ptr.msg_id.unwrap();
+    let meta = mock
+        .get_message_by_id(&acct.session, &peer, id)
+        .unwrap()
+        .unwrap()
+        .document
+        .unwrap();
+    let bytes = mock
+        .download_document(&acct.session, &peer, &meta.doc_id)
+        .unwrap();
+    let (snapshot, _) = vibe_registry::spot::wire::decode_raw_meta(&bytes, None).unwrap();
+    mock.edit_message_document(
+        &acct.session,
+        &peer,
+        id,
+        &meta.filename,
+        &meta.mime_type,
+        &bytes,
+        &format!(
+            "spot:meta gen={} repo={} pub={}",
+            snapshot.generation, snapshot.repo_id, ptr.pub_id
+        ),
+    )
+    .unwrap();
     let rd = |args: &[&str]| ok(reader.path(), project.path(), args, "");
     rd(&[
         "registry",

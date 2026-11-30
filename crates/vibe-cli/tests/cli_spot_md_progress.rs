@@ -183,28 +183,19 @@ fn captions_and_progress_survive_cli_publication() {
         "",
     );
     let all = messages(&f);
-    for (text, offset, length) in [
-        ("Key for team".to_owned(), 0, 3),
-        ("🚀 Мир ok go".into(), 3, 3),
-        (
-            "spot:package org.demo/fixture@1.0.0\n\n🚀 Мир ok go".into(),
-            "spot:package org.demo/fixture@1.0.0\n\n"
-                .encode_utf16()
-                .count()
-                + 3,
-            3,
-        ),
-        (
-            "spot:package org.demo/fixture@1.0.1\n\nv1.0.1 release".into(),
-            "spot:package org.demo/fixture@1.0.1\n\n".len(),
-            6,
-        ),
+    for (text, offset, length, count) in [
+        ("Key for team", 0, 3, 1),
+        ("🚀 Мир ok go", 3, 3, 2), // the access descriptor and the package both use the original text
+        ("v1.0.1 release", 0, 6, 1),
     ] {
-        let m = all.iter().find(|m| m["text"] == text).expect("caption");
-        assert_eq!(
-            m["entities"][0],
-            serde_json::json!({"offset":offset,"length":length,"kind":"bold"})
-        );
+        let matches: Vec<_> = all.iter().filter(|m| m["text"] == text).collect();
+        assert_eq!(matches.len(), count);
+        for m in matches {
+            assert_eq!(
+                m["entities"][0],
+                serde_json::json!({"offset":offset,"length":length,"kind":"bold"})
+            );
+        }
     }
     let listing = f.ok(
         &["--verbose", "tg", "spot", "pkg", "list", "demo", "--json"],

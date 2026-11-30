@@ -103,7 +103,7 @@ pub fn publish_package_formatted(
     let name = stage.name().to_string();
     let version = stage.version().to_string();
 
-    let header = format!("spot:package {group}/{name}@{version}");
+    let header = format!("{group}/{name}@{version}");
     let rich = entities.is_some();
     let (caption, entities) = package_caption(&header, req.description.as_deref(), entities)?;
     let mut thumb = None;
@@ -547,31 +547,21 @@ pub fn package_caption(
     entities: Option<&[crate::spot::markdown::TelegramEntity]>,
 ) -> Result<(String, Vec<crate::spot::markdown::TelegramEntity>), SpotPublishError> {
     let caption = match (description, entities) {
-        (Some(d), Some(_)) => format!("{header}\n\n{d}"),
+        (d, Some(_)) => d.unwrap_or_default().to_owned(),
         (Some(d), None) => format!("{header} — {d}"),
         _ => header.into(),
     };
     crate::spot::markdown::validate_caption(&caption)?;
-    let offset = header.encode_utf16().count() as u32 + 2;
-    let shifted = entities
-        .unwrap_or_default()
-        .iter()
-        .cloned()
-        .map(|mut e| {
-            e.offset = e
-                .offset
-                .checked_add(offset)
-                .ok_or_else(|| SpotPublishError::Io("caption entity outside description".into()))?;
-            if e.offset
-                .checked_add(e.length)
-                .is_none_or(|end| end as usize > caption.encode_utf16().count())
-            {
-                return Err(SpotPublishError::Io(
-                    "caption entity outside description".into(),
-                ));
-            }
-            Ok(e)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((caption, shifted))
+    let units = caption.encode_utf16().count();
+    let entities = entities.unwrap_or_default();
+    if entities.iter().any(|e| {
+        e.offset
+            .checked_add(e.length)
+            .is_none_or(|end| end as usize > units)
+    }) {
+        return Err(SpotPublishError::Io(
+            "caption entity outside description".into(),
+        ));
+    }
+    Ok((caption, entities.to_vec()))
 }

@@ -240,15 +240,14 @@ fn create_with_mode(
                 } else {
                     format!("meta-init-{idx}.png")
                 };
-                let caption =
-                    crate::spot::wire::raw::meta_caption(&receipt.repo_id, &meta_pub_id, 0);
+
                 match transport.send_document(
                     &account.session,
                     &peer.id,
                     &filename,
                     if raw { "application/json" } else { "image/png" },
                     png,
-                    if raw { &caption } else { "spot:meta" },
+                    crate::spot::wire::META_CAPTION,
                 ) {
                     Ok(mref) => mids.push(mref.local_msg_id),
                     Err(TelegramError::TimeoutAfterWrite) => {

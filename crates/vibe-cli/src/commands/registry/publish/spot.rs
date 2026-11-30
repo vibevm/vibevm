@@ -74,7 +74,7 @@ pub(super) fn run(
     }
     if args.dry_run {
         package_caption(
-            &format!("spot:package {}/{}@{}", pkg.group, pkg.name, pkg.version),
+            &format!("{}/{}@{}", pkg.group, pkg.name, pkg.version),
             description,
             entities,
         )?;

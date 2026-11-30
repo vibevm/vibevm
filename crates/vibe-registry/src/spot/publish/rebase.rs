@@ -117,21 +117,15 @@ where
                 rebased = true;
                 continue;
             }
-            let (filename, mime, caption) = if key.is_raw() {
+            let (filename, mime) = if key.is_raw() {
                 (
                     crate::spot::wire::raw::META_NAME.to_owned(),
                     "application/json",
-                    crate::spot::wire::raw::meta_caption(
-                        repo_id,
-                        &meta_pub_id,
-                        next_snap.generation,
-                    ),
                 )
             } else {
                 (
                     format!("meta-gen-{}.png", next_snap.generation),
                     "image/png",
-                    "spot:meta".into(),
                 )
             };
             match transport.edit_message_document(
@@ -141,7 +135,7 @@ where
                 &filename,
                 mime,
                 &meta_pngs[0],
-                &caption,
+                crate::spot::wire::META_CAPTION,
             ) {
                 Ok(msg) if msg.local_msg_id == id => {
                     meta_msg_ids.push(id);
@@ -179,11 +173,7 @@ where
                             crate::spot::wire::raw::META_NAME,
                             "application/json",
                             png,
-                            &crate::spot::wire::raw::meta_caption(
-                                repo_id,
-                                &meta_pub_id,
-                                next_snap.generation,
-                            ),
+                            crate::spot::wire::META_CAPTION,
                         )
                         .map(|m| m.local_msg_id)
                         .map_err(SpotPublishError::from)
@@ -197,7 +187,7 @@ where
                         idx as u16,
                         &format!("meta-gen-{}-part-{idx}.png", next_snap.generation),
                         png,
-                        "spot:meta",
+                        crate::spot::wire::META_CAPTION,
                         &[],
                         transport,
                     )

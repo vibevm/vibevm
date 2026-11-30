@@ -13,6 +13,8 @@ pub mod raw;
 pub use raw::{
     decode_raw_meta, encode_raw_meta, extract_and_verify_raw_archive, pack_package_dir_zip,
 };
+/// Human-facing label only; readers identify META by its verified document.
+pub const META_CAPTION: &str = "Vibe repository index";
 mod cover;
 mod envelope;
 mod font;

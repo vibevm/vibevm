@@ -89,6 +89,3 @@ pub fn decode_raw_meta(
     }
     Ok((SpotMetaSnapshot::from_json_bytes(b, repo)?, digest(b)))
 }
-pub(crate) fn meta_caption(repo: &str, pub_id: &str, generation: u64) -> String {
-    format!("spot:meta gen={generation} repo={repo} pub={pub_id}")
-}

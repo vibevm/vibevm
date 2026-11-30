@@ -138,7 +138,7 @@ pub fn init_spot_with_carrier(
             &SpotMetaSnapshot::empty(&repo).to_json_bytes()?,
         )?
     };
-    let caption = crate::spot::wire::raw::meta_caption(&repo, &publication, 0);
+
     let mut first = None;
     for png in &pngs {
         let msg = t.send_document(
@@ -151,7 +151,7 @@ pub fn init_spot_with_carrier(
             },
             if raw { "application/json" } else { "image/png" },
             png,
-            if raw { &caption } else { "spot:meta" },
+            crate::spot::wire::META_CAPTION,
         )?;
         first.get_or_insert(msg.local_msg_id);
     }
@@ -303,40 +303,29 @@ pub fn recover_head_pointer(
         let next = page.messages.iter().map(|m| m.local_msg_id).min();
         for msg in page.messages {
             let Some(doc) = msg.document else { continue };
-            if c.key.is_raw()
-                && (doc.filename != crate::spot::wire::raw::META_NAME
-                    || doc.size_bytes > crate::spot::wire::raw::META_LIMIT)
-            {
-                continue;
-            }
-            if doc.size_bytes > MAX_PART_PNG_BYTES {
-                continue;
-            }
-            let bytes = t.download_document_limited(
-                &c.account.session,
-                &c.peer.id,
-                &doc.doc_id,
-                MAX_PART_PNG_BYTES,
-            )?;
-            if c.key.is_raw() {
+            let limit = if c.key.is_raw() {
                 if doc.filename != crate::spot::wire::raw::META_NAME
                     || doc.mime_type != "application/json"
                 {
                     continue;
                 }
+                crate::spot::wire::raw::META_LIMIT
+            } else {
+                MAX_PART_PNG_BYTES
+            };
+            if doc.size_bytes > limit {
+                continue;
+            }
+            let bytes =
+                t.download_document_limited(&c.account.session, &c.peer.id, &doc.doc_id, limit)?;
+            if c.key.is_raw() {
                 let Ok((snap, sha)) = crate::spot::wire::decode_raw_meta(&bytes, Some(&c.repo_id))
                 else {
                     continue;
                 };
-                let Some((_, id)) = msg.text.rsplit_once(" pub=") else {
-                    continue;
-                };
-                if !crate::spot::wire::is_valid_id(id)
-                    || msg.text
-                        != crate::spot::wire::raw::meta_caption(&c.repo_id, id, snap.generation)
-                {
-                    continue;
-                }
+                // Raw META has no embedded publication ID. Derive a stable pointer label
+                // from verified bytes rather than trusting editable Telegram captions.
+                let id = format!("meta-{}", &sha[..16]);
                 if highest.is_none_or(|n| snap.generation > n) {
                     best.clear();
                     highest = Some(snap.generation)

@@ -111,7 +111,7 @@ impl TelegramTransport for RacingWriterTransport<'_> {
         cap: &str,
     ) -> Result<MessageRef, TelegramError> {
         let res = self.inner.send_document(s, p, f, m, b, cap)?;
-        if cap == "spot:meta" && self.armed.swap(false, Ordering::SeqCst) {
+        if f.starts_with("meta-") && self.armed.swap(false, Ordering::SeqCst) {
             // Bob wins the race and advances the head RIGHT BEFORE Alice re-checks & edits `about`!
             (self.bob_action)();
         }

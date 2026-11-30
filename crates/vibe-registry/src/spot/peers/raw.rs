@@ -61,14 +61,11 @@ pub(crate) fn head(
             }) else {
                 return Ok(None);
             };
-            if !m.text.ends_with(&format!(" pub={}", ptr.pub_id)) {
-                return Ok(None);
-            }
             let b = t.download_document_limited(&a.session, &p.id, &d.doc_id, raw::META_LIMIT)?;
-            let (snap, sha) = wire::decode_raw_meta(&b, repo)?;
-            if !sha.starts_with(&ptr.doc_sha256_prefix)
-                || m.text != raw::meta_caption(&snap.repo_id, &ptr.pub_id, snap.generation)
-            {
+            let Ok((snap, sha)) = wire::decode_raw_meta(&b, repo) else {
+                return Ok(None); // Unrelated or malformed candidate during a BasicGroup history scan.
+            };
+            if !sha.starts_with(&ptr.doc_sha256_prefix) {
                 return Ok(None);
             }
             Ok(Some((snap, sha)))
