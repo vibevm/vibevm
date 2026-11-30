@@ -1,0 +1,265 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">PROP-080 — Overlay operations: delta documents, base pins, fold and closure</title>
+  <p>This document says how a change changes specifications. PROP-071 defines the change directory and `change.toml`. That file names documents and origins. It cannot say "replace this unit with that text". This document adds that, and the rules for applying it. It is part of the campaign POLYGLOT-PLATFORM (`campaigns/polyglot-platform-2026-11/`). Nothing here is implemented yet: every fact below states a contract for code that will be written.</p>
+  <p>**Operation.** An operation is one step of a change. It names one unit by its `spec://` address and says what happens to it: the unit is added, replaced, given new text, removed, renamed or moved. A unit is a section that has an id (PROP-078). A fact of PROP-043 is not a unit in this sense and cannot be the target of an operation.</p>
+  <p>**Base pin.** When an author writes an operation, the unit has some content. The digest of that content is the base pin. It records what the author saw. Later the kernel compares the pin with the unit as it is now. When they differ, somebody changed the unit in between, and the operation is called stale.</p>
+  <p>**The lost update.** Two people start from one requirement that says "30 minutes". The first change replaces it with "15 minutes". The second change was written against the old text: it adds a scenario and still says "30 minutes". The first change is applied. Without a pin the second change is applied next, the requirement says "30 minutes" again, the first change is lost and nobody is told. With a pin the second change is refused, because the unit no longer has the digest its author saw.</p>
+  <p>**The dropped scenario.** A requirement has two scenarios. A change replaces the whole requirement, and its new text holds only one of them. Without a rule the other scenario disappears silently. With the rule of this document the kernel refuses such a replacement, unless the change removes the missing scenario on purpose with its own operation.</p>
+  <p>**Fold.** Applying the operations of a change to the documents is called fold. A fold checks everything first and writes only when every check passed. After writing it reads the files again and compares.</p>
+  <p>Words from other documents: unit, kind, key, label, relation and unit digest come from PROP-078. Tombstone, identity policy and the title codec come from PROP-079. Dialect, edition, lowered document, patch backend and the diagnostic envelope come from PROP-081. Owner of the code for this document: `crates/vibe-requirements` (delta reader, pins, fold, closure) and `crates/vibe-cli` (commands).</p>
+  <scope title="1. What this document adds">
+    <p><CHANGE-MODEL fact="true" status="spec/done">Every change, whatever its storage, is read into one change model. The model has an id, a list of operations, a payload (the units that operations bring) and a list of diagnostics. The id is the change id of PROP-071 for a native change and the change name of the dialect for a dialect change. Every command of this document works on the model and never on a storage form directly.</CHANGE-MODEL></p>
+    <p><CHANGE-MODEL-STORAGE-FORMS fact="true" status="spec/done">There are two storage forms. Native form: in the change directory of PROP-071#CHANGE-DIRECTORY-IDENTITY, beside `change.toml`, lie the optional file `delta.toml` and the optional directory `payload/`. Dialect form: a lowering recipe reads the change directory of the dialect and produces the model (PROP-081 and the edition). A native change without `delta.toml` has an empty list of operations.</CHANGE-MODEL-STORAGE-FORMS></p>
+    <p><CHANGE-MANIFEST-UNTOUCHED fact="true" status="spec/done">The file `change.toml`, its schema, its epoch and its document roles do not change. The file `delta.toml` and the files under `payload/` are not rows of `change.toml` and need no row. The reader of PROP-071 keeps ignoring them. No command of this document writes `change.toml`.</CHANGE-MANIFEST-UNTOUCHED></p>
+    <p><NO-VERDICT fact="true" status="spec/done">No report of this document has a field that means ok, valid, done, verified or approved. Freshness, outcome and refusal code are separate answers. A fold that applied says only that the operations were written and read back. A closure says only that every operation is applied. Neither says that a test ran or that the change is correct.</NO-VERDICT></p>
+  </scope>
+  <operations title="2. Operations">
+    <p><OPERATION-FIELDS fact="true" status="spec/done">An operation has these fields. The field `id` is its name inside the change. The field `class` is one of the six classes. The field `target` is the `spec://` address of the unit; for `add` it is the address the new unit will have. The field `parent` is used by `add` and `move`: it is the address of the parent unit, or the address of the document (an address with no `#` part) for a top-level unit. The field `base` is the base pin. The field `to_key` is used by `rename`: it is the new key. The fields `reason` and `heir` are used by `remove`: an optional explanation and the optional address of the unit that takes the place of the removed one. The field `payload` is used by `add`, `replace` and `retext`: it is the unit the operation brings.</OPERATION-FIELDS></p>
+    <p><OPERATION-TARGET-FORM fact="true" status="spec/done">A `target` has the form `spec://&lt;group&gt;/&lt;name&gt;/&lt;document path&gt;#&lt;id&gt;` with exactly one id after `#`. It has no version, no revision pin, no dot inside the id, no whitespace, no percent sign and no query. The part `&lt;group&gt;/&lt;name&gt;` must be the coordinate of the selected node: a change cannot target a unit of a dependency. A `parent` follows the same rules, except that it may have no `#` part. A `heir` follows the same rules, except that it may name any coordinate.</OPERATION-TARGET-FORM></p>
+    <p><OPERATION-CLASSES fact="true" status="spec/done">The classes are `add`, `replace`, `retext`, `remove`, `rename` and `move`. There is no other class. Every operation touches exactly one existing unit, except `add`, which creates one. A target and a parent always name the documents as they are before the fold. An operation never names an id that another operation of the same change creates.</OPERATION-CLASSES></p>
+    <p><LIVE-UNIT fact="true" status="spec/done">A live unit is a section that has an id and is not a tombstone. A tombstone is a section whose status state is `void` (PROP-079). A tombstone and a fact are not live units: an address that names one of them counts as missing when it is used as a target or a parent. Their ids still count as taken: no operation may give that id to another unit.</LIVE-UNIT></p>
+    <p><OPERATION-ADD fact="true" status="spec/done">The class `add` inserts the payload unit as the last child of `parent`. When `parent` is a document address, the unit becomes the last top-level section of that document. The document of `target` must be the document of `parent`. The id of the payload unit must be the id in `target`. The pin of an `add` is the word `absent`.</OPERATION-ADD></p>
+    <p><OPERATION-REPLACE fact="true" status="spec/done">The class `replace` puts the payload unit in the place of the target unit. The whole unit is replaced: attributes, relations, blocks and child units. The id of the payload unit must be the id in `target`. The live child units of the old unit must be accounted for (CHILD-ACCOUNTING). Tombstone children of the old unit that the payload does not contain are kept: they are placed after the children of the payload, in their old order.</OPERATION-REPLACE></p>
+    <p><OPERATION-RETEXT fact="true" status="spec/done">The class `retext` replaces only the blocks of the target unit with the blocks of the payload unit. The unit keeps its id, title, kind, key, label, status, relations and child units. The id of the payload unit must be the id in `target`. The payload unit must have no child section. Its other attributes and its relations are ignored.</OPERATION-RETEXT></p>
+    <p><OPERATION-REMOVE fact="true" status="spec/done">The class `remove` turns the target unit into a tombstone. The tombstone stays at the place of the unit. It keeps the id, the title and the key. It has no kind, no label, no relations and no blocks. Its status has stage `spec` and state `void`. The status `ref` is the value of `heir` when `heir` is given, and is absent otherwise. The status `comment` is the value of `reason` when `reason` is given, and is absent otherwise. Every live unit inside the removed unit also becomes a tombstone at its place, with no `ref` and no `comment`. Tombstones that were already inside stay. So a removal never makes an id disappear.</OPERATION-REMOVE></p>
+    <p><OPERATION-RENAME fact="true" status="spec/done">The class `rename` gives the target unit a new id. In a native document the identity policy is `identity`: the new id is the value of `to_key`, and that value must match `[A-Za-z][A-Za-z0-9_-]*`. When the unit has a `key` attribute, the attribute becomes the value of `to_key`. The title, the blocks, the relations, the child units and the ids of the child units do not change. Directly after the renamed unit, as its next sibling, a tombstone with the old id is inserted. It keeps the old title and the old key, and its status `ref` is the new address of the unit. In a lowered document of a dialect the new id, the new title and the ids of child units follow the edition (PROP-079, PROP-082).</OPERATION-RENAME></p>
+    <p><OPERATION-MOVE fact="true" status="spec/done">The class `move` takes the target unit out of its place and makes it the last child of `parent`. The unit keeps its id and its whole content. The `parent` must be in the same document as `target`. A document address as `parent` makes the unit a top-level section. No tombstone is left, because the address of the unit does not change.</OPERATION-MOVE></p>
+    <p>Which keys each class takes in `delta.toml`. The rule is DELTA-FIELD-RULES; the table repeats it for reading.</p>
+    <table>
+      <tr>
+        <td>Class</td>
+        <td>Required keys</td>
+        <td>Optional keys</td>
+        <td>Refused keys</td>
+        <td>Form of `base`</td>
+      </tr>
+      <tr>
+        <td>`add`</td>
+        <td>`id`, `class`, `target`, `parent`, `payload`</td>
+        <td>`base`</td>
+        <td>`to_key`, `reason`, `heir`</td>
+        <td>the word `absent`</td>
+      </tr>
+      <tr>
+        <td>`replace`</td>
+        <td>`id`, `class`, `target`, `payload`</td>
+        <td>`base`</td>
+        <td>`parent`, `to_key`, `reason`, `heir`</td>
+        <td>a digest</td>
+      </tr>
+      <tr>
+        <td>`retext`</td>
+        <td>`id`, `class`, `target`, `payload`</td>
+        <td>`base`</td>
+        <td>`parent`, `to_key`, `reason`, `heir`</td>
+        <td>a digest</td>
+      </tr>
+      <tr>
+        <td>`remove`</td>
+        <td>`id`, `class`, `target`</td>
+        <td>`base`, `reason`, `heir`</td>
+        <td>`parent`, `to_key`, `payload`</td>
+        <td>a digest</td>
+      </tr>
+      <tr>
+        <td>`rename`</td>
+        <td>`id`, `class`, `target`, `to_key`</td>
+        <td>`base`</td>
+        <td>`parent`, `reason`, `heir`, `payload`</td>
+        <td>a digest</td>
+      </tr>
+      <tr>
+        <td>`move`</td>
+        <td>`id`, `class`, `target`, `parent`</td>
+        <td>`base`</td>
+        <td>`to_key`, `reason`, `heir`, `payload`</td>
+        <td>a digest</td>
+      </tr>
+    </table>
+  </operations>
+  <delta-document title="3. The native delta document">
+    <p>A complete `delta.toml` with four operations:</p>
+    <fence lang="toml">schema = 1
+
+[[operation]]
+id = "op-1"
+class = "replace"
+target = "spec://org.acme/auth/common/SESSION#IDLE-TIMEOUT"
+base = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+payload = "payload/op-1.xml"
+
+[[operation]]
+id = "op-2"
+class = "remove"
+target = "spec://org.acme/auth/common/SESSION#LEGACY-GRACE"
+base = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+reason = "Superseded by IDLE-TIMEOUT."
+heir = "spec://org.acme/auth/common/SESSION#IDLE-TIMEOUT"
+
+[[operation]]
+id = "op-3"
+class = "add"
+target = "spec://org.acme/auth/common/SESSION#REMEMBER-ME"
+parent = "spec://org.acme/auth/common/SESSION#REQUIREMENTS"
+base = "absent"
+payload = "payload/op-3.xml"
+
+[[operation]]
+id = "op-4"
+class = "rename"
+target = "spec://org.acme/auth/common/SESSION#LOGOUT"
+to_key = "EXPLICIT-LOGOUT"</fence>
+    <p>The last operation has no `base` key: it is unpinned. The payload file `payload/op-1.xml` of the first operation:</p>
+    <fence lang="xml">&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;spec xmlns="https://vibevm.org/spec/1"&gt;
+  &lt;section id="IDLE-TIMEOUT" title="Idle timeout" kind="req"&gt;
+    &lt;p&gt;The system SHALL end a session after 15 minutes without activity.&lt;/p&gt;
+    &lt;section id="ACTIVE-SESSION-IS-KEPT" title="Active session is kept" kind="scenario"&gt;
+      &lt;p&gt;WHEN a request arrives within 15 minutes THEN the session stays open.&lt;/p&gt;
+    &lt;/section&gt;
+  &lt;/section&gt;
+&lt;/spec&gt;</fence>
+    <p><DELTA-DOCUMENT fact="true" status="spec/done">The file `delta.toml` is a TOML document. Its root has the integer key `schema` with the value 1 and the array of tables `operation`. Each `[[operation]]` table has the string keys `id`, `class` and `target`, and may have the string keys `parent`, `base`, `to_key`, `reason`, `heir` and `payload`. There is no other key at any level. A document with no `[[operation]]` table is valid and means no operations.</DELTA-DOCUMENT></p>
+    <p><DELTA-FIELD-RULES fact="true" status="spec/done">Rules for the keys of one operation. The `id` matches `op-[a-z0-9-]{1,40}` and is unique in the file. The `class` is one of the six class names in lower case. The `target` follows OPERATION-TARGET-FORM. The `payload` is required for `add`, `replace` and `retext` and refused for `remove`, `rename` and `move`. The `parent` is required for `add` and `move` and refused for the other classes; for `move` it must be in the same document as `target`. The `to_key` is required for `rename` and refused for the other classes; it is a non-empty text without control characters and without leading or trailing whitespace. The keys `reason` and `heir` are allowed for `remove` only; `reason` is a non-empty text without control characters. The `base` is optional for every class. When present it is the word `absent` for `add`, and `sha256:` followed by 64 lowercase hexadecimal digits for every other class. An operation without `base` is unpinned.</DELTA-FIELD-RULES></p>
+    <p><DELTA-READ-REFUSALS fact="true" status="spec/done">The reader refuses a delta with exactly one of these kinds, and names the key and the operation. Kind `syntax`: the text is not TOML, or a key has the wrong type. Kind `unknown-epoch`: `schema` is not 1. Kind `operation-id`: an `id` does not match its grammar. Kind `duplicate-id`: two operations have one `id`. Kind `class`: an unknown class. Kind `field`: a key that the class requires is missing, a key that the class refuses is present, or a key is unknown. Kind `target`: a `target`, `parent` or `heir` breaks OPERATION-TARGET-FORM, or the `parent` of an `add` or a `move` is in another document than the `target`. Kind `base`: a pin has the wrong form for the class. Kind `payload`: a payload path or a payload file breaks DELTA-PAYLOAD. A refused delta gives no change model, and no operation is evaluated.</DELTA-READ-REFUSALS></p>
+    <p><DELTA-PAYLOAD fact="true" status="spec/done">A `payload` value is a relative path of the form `payload/&lt;name&gt;.xml` inside the change directory, where `&lt;name&gt;` matches `[a-z0-9-]{1,60}`. Two operations must not name the same file. The file is a native XML spec document (PROP-045) that holds exactly one top-level section and no block outside that section. A `title` element is allowed and ignored. The section must have an id, and that id must be the id in the `target` of the operation. Payload files are read with the same held, no-follow source read as the other inputs of a saved change (PROP-071#CHANGE-SAVED-READ), and their bytes are kept and reused without a second read.</DELTA-PAYLOAD></p>
+    <p><DELTA-IDENTITY fact="true" status="spec/done">The delta has its own identity, separate from the intent and work identities of PROP-071. The recipe name is `sha256:vibe-change-delta-v1`. The digest input is built in this order. First come the ASCII bytes of the recipe name, one NUL byte, the ASCII bytes `epoch=1` and one NUL byte. Then come framed fields. A framed field is the byte length of its label as a u64 in big-endian, the label, the byte length of its value as a u64 in big-endian, and the value. The first five fields are `schema` (the value is the number 1 as a u32 in big-endian), `change` (the change id), `coordinate` (the coordinate of the selected node in the form `&lt;group&gt;/&lt;name&gt;`), `node` (the selected node string) and `operations` (the value is the number of operations as a u64 in big-endian). Then, for each operation in ascending byte order of `id`, come nine fields in this order: `id`, `class`, `target`, `parent`, `base`, `to_key`, `reason`, `heir`, `payload`. The value of `payload` is the exact bytes of the payload file. A field the operation does not have is framed with an empty value. The identity is `sha256:` followed by the lowercase hexadecimal SHA-256 of the input. A comment or a blank line in `delta.toml` does not change the identity. A pin, a key value or one byte of a payload file does.</DELTA-IDENTITY></p>
+    <p><DELTA-FORMAT-REGISTRATION fact="true" status="spec/done">The file `delta.toml` is the registered format `change-delta` in `formats/REGISTRY.toml`, with `epoch = 1`, `schema = "none"`, `recoverable = false`, `foreign_parsers = "ours"`, `unknown_fields = "deny"`, `corpus = "formats/corpora/change-delta/e1"` and `sunset = "none"`. The corpus has the directories `valid`, `semantic-gap` and `structural-invalid`, and its files are read by the real reader. There is no JTD schema.</DELTA-FORMAT-REGISTRATION></p>
+  </delta-document>
+  <pins title="4. Base pins and freshness">
+    <p><BASE-PIN fact="true" status="spec/done">A base pin is one of two values. For `add` it is the word `absent`: the author saw that no section has the target id. For every other class it is the unit digest (PROP-078) of the target unit as the author saw it, written as `sha256:` followed by 64 lowercase hexadecimal digits. The digest covers the unit with all its child units. A pin states what was seen. It is not a signature and proves nothing about who wrote it.</BASE-PIN></p>
+    <p><PIN-COMMAND fact="true" status="spec/done">The command `vibe change pin &lt;id&gt; [--refresh] [--json] [--path &lt;project&gt;]` writes pins into `delta.toml`. Without `--refresh` it writes a pin only into operations that have none. With `--refresh` it rewrites the pin of every operation. The value written is the current state: the unit digest of the live target unit, or the word `absent` for an `add` when no section has the target id. An `add` whose target id is taken gets no pin and a Warning with code `target-exists`. Any other operation whose target is missing gets no pin and a Warning with code `target-missing`. A new `base` line is inserted directly after the `target` line of the operation, with the indentation and the line ending of that line. An existing `base` value is replaced in place. No other byte of the file changes, comments included. When nothing has to be written the file is not touched. The exit code is 0 on success, 1 when the delta cannot be read, and 2 on a usage error.</PIN-COMMAND></p>
+    <p><PIN-REPORT fact="true" status="spec/done">Under `--json` the pin command prints exactly one document. Its members are `protocol` with the value `vibe-change-pin/1`, `change` (the change id), `operations` and `diagnostics`. The member `operations` has one object per operation in file order with `id`, `before` and `after`. Each of `before` and `after` is the word `absent`, a digest, or null for no pin. The member `diagnostics` is an array of diagnostic envelopes (PROP-081).</PIN-REPORT></p>
+    <p><PIN-DIALECT-STORAGE fact="true" status="spec/done">For a change in dialect form the pins are stored in the file the edition names (PROP-081, PROP-082), not in `delta.toml`. The command, the pin values and the freshness rules are the same.</PIN-DIALECT-STORAGE></p>
+    <p><FRESHNESS-OF-AN-OPERATION fact="true" status="spec/done">The freshness of one operation is one of three words. The word `unknown` means the operation has no pin. The word `fresh` means the pin equals the current state: for the pin `absent`, no section has the target id; for a digest, the target is a live unit and has that digest. The word `stale` means the operation has a pin and the pin does not equal the current state.</FRESHNESS-OF-AN-OPERATION></p>
+    <p><ALREADY-APPLIED fact="true" status="spec/done">An operation is already applied when the documents already hold its result. For `add`: a live unit with the target id exists, its parent is `parent`, and its digest equals the digest of the payload unit. For `replace`: the target is a live unit, and replacing it again would give the same digest. For `retext`: the target is a live unit, and replacing its blocks again would give the same digest. For `remove`: no section has the target id, or the section with that id is a tombstone. For `rename`: no live unit has the old id, and a live unit with the new id exists. For `move`: the live target unit already has `parent` as its parent. An already applied operation is skipped by a fold, never refuses a fold, and is not counted in the freshness of the change.</ALREADY-APPLIED></p>
+    <p><FRESHNESS-OF-A-CHANGE fact="true" status="spec/done">The freshness of a change is computed over its operations that are not already applied. It is `stale` when at least one of them is `stale`. Otherwise it is `unknown` when at least one of them is `unknown`. Otherwise it is `fresh`. A change in which no operation is left to apply is `fresh`.</FRESHNESS-OF-A-CHANGE></p>
+    <p><FRESHNESS-DEFAULT-IS-NOT-FRESH fact="true" status="spec/done">An operation that was never pinned is `unknown` and never `fresh`. No command treats `unknown` as `fresh`. No command writes a pin as a side effect of reading, checking or folding. Only `vibe change pin` writes pins.</FRESHNESS-DEFAULT-IS-NOT-FRESH></p>
+    <p><EXAMPLE-LOST-UPDATE fact="true" status="spec/done">Example of a stale operation. Let D1 be `sha256:` followed by 64 times the digit `a`, and D2 be `sha256:` followed by 64 times the digit `b`. The unit `spec://org.acme/auth/common/SESSION#IDLE-TIMEOUT` had the digest D1 when the second change was written, and that change holds a `replace` of this unit with `base` equal to D1. The first change is folded and the unit now has the digest D2. Then `vibe change apply` on the second change reports its operation with freshness `stale`, outcome `refused` and code `stale-base`, with `base` equal to D1 and `current` equal to D2. Nothing is written and the exit code is 1. The author reads the unit as it is now, corrects the payload, runs `vibe change pin` with `--refresh`, and applies again.</EXAMPLE-LOST-UPDATE></p>
+  </pins>
+  <fold title="5. Fold">
+    <p><FOLD-COMMAND fact="true" status="spec/done">The command `vibe change apply &lt;id&gt; [--plan-only] [--allow-unpinned] [--json] [--path &lt;project&gt;]` folds one change. It runs the eight steps of FOLD-STEPS in order. With `--plan-only` it stops after step 6, writes nothing and prints the plan (FOLD-PLAN-REPORT). Without `--plan-only` it prints the result (FOLD-RESULT-REPORT). The flag `--allow-unpinned` lets an operation that has no pin pass step 4; it does not change any other check and it does not write a pin.</FOLD-COMMAND></p>
+    <p><FOLD-EXIT-CODES fact="true" status="spec/done">Exit codes of `vibe change apply`. Code 0: the fold applied; or every operation was already applied; or the change has no operation; or `--plan-only` found no refused operation. Code 1: at least one operation is refused; or the change is refused as a whole, even when it has no operation (for example a Spec Kit change, which no edition folds: PROP-083#NO-FOLD); or the delta cannot be read; or written files were restored. Code 2: a usage error.</FOLD-EXIT-CODES></p>
+    <p><FOLD-STEPS fact="true" status="spec/done">The steps of a fold are these. Step 1: read the change model and the current documents of every target and parent. Step 2: order the operations (FOLD-ORDER). Step 3: find contradictions between operations (FOLD-CONFLICTS). Step 4: mark the operations that are already applied and check the freshness of the others (FOLD-FRESHNESS-GATE). Step 5: check the target state of each remaining operation (FOLD-TARGET-STATE). Step 6: check the invariants (CHILD-ACCOUNTING, FOLD-UNIT-RULES). Step 7: write (FOLD-WRITE-NATIVE, FOLD-WRITE-DIALECT). Step 8: read back and verify (FOLD-POST-VERIFY). Every operation is evaluated in steps 3 to 6. A refused operation carries one code: the code of the earliest step that refuses it. The fold is refused when at least one operation is refused, and then no file is written.</FOLD-STEPS></p>
+    <p><FOLD-NOTHING-WRITTEN-BEFORE-CHECKS fact="true" status="spec/done">No file is written before step 7. Steps 1 to 6 only read. Step 1 reads each needed file once, and steps 2 to 6 use those bytes. Step 7 first builds every output in memory and keeps the original bytes of every file it will write. A refusal anywhere before the first write leaves every file untouched.</FOLD-NOTHING-WRITTEN-BEFORE-CHECKS></p>
+    <p><FOLD-ORDER fact="true" status="spec/done">Operations are applied in five groups. First every `rename`. Then every `remove`. Then every `replace` and `retext`, as one group. Then every `move`. Then every `add`. Inside a group the order is ascending byte order of `id`. Reports list the operations in this order.</FOLD-ORDER></p>
+    <p><FOLD-CONFLICTS fact="true" status="spec/done">Step 3 refuses with code `conflicting-operations` every operation that takes part in one of these contradictions. Two operations have the same `target`. An `add` has as `target` the new address of a `rename` of the same change. A `replace`, `retext`, `rename` or `move` has a target that lies inside a unit that the same change removes. An `add` or a `move` has a `parent` that is, or lies inside, a unit that the same change removes. A `move` has a `parent` that is the moved unit itself or lies inside it.</FOLD-CONFLICTS></p>
+    <p><FOLD-FRESHNESS-GATE fact="true" status="spec/done">Step 4 first marks every operation that is already applied (ALREADY-APPLIED). For every other operation it computes the freshness. A `stale` operation is refused with code `stale-base`. An `unknown` operation is refused with code `unpinned-base`, unless `--allow-unpinned` is given; with that flag it passes this step. A `fresh` operation passes.</FOLD-FRESHNESS-GATE></p>
+    <p><FOLD-TARGET-STATE fact="true" status="spec/done">Step 5 checks each operation that is neither already applied nor refused. Missing and taken are defined in LIVE-UNIT. For `add`: a taken target id gives `target-exists`; a missing `parent` gives `target-missing`. For `replace`, `retext`, `rename` and `move`: a missing target gives `target-missing`. For `rename`: a `to_key` that gives no valid id under the identity policy of the unit gives `invalid-key`; a taken new id gives `target-exists`. For `move`: a missing `parent` gives `target-missing`.</FOLD-TARGET-STATE></p>
+    <p><CHILD-ACCOUNTING fact="true" status="spec/done">Step 6 checks every `replace`. Take the live child units of the old unit: its direct child sections that are live units. The accounting name of a child is its `key`, or its id when it has no key. Each such child must have a direct child with the same accounting name in the payload unit, or be the target of a `remove` of the same change. Otherwise the `replace` is refused with code `child-unaccounted`, and the report names every missing accounting name. The same rule is then applied to each matched pair of children, so a child of a child cannot be dropped either. A `replace` may add children freely.</CHILD-ACCOUNTING></p>
+    <p><EXAMPLE-DROPPED-CHILD fact="true" status="spec/done">Example of a dropped child. The unit with the key `Idle timeout` has two live child units with the keys `Active session is kept` and `Session ends when idle`. A change holds one `replace` of this unit. Its payload unit has one child, with the key `Session ends when idle`, and the change has no `remove` for the other child. The `replace` is refused with code `child-unaccounted`, and the report names `Active session is kept`. There are two repairs: put the missing child into the payload, or add a `remove` operation for it.</EXAMPLE-DROPPED-CHILD></p>
+    <p><FOLD-UNIT-RULES fact="true" status="spec/done">Step 6 also builds the documents as they would be after all operations and checks the unit rules of PROP-078 on them: a `scenario` has a parent of kind `req`; a `scenario` has no kinded child; a `principle` is not under a `req`; sibling units have different keys; ids are unique in a document. The four structural rules are checked by calling `vibe_specdoc::unit_rule_violations` (PROP-078 UNIT-RULES-FUNCTION) on each result document; no second implementation of them exists. Id uniqueness is checked by writing each result document and reading it back. An operation whose result breaks a rule is refused. Two siblings with one key give the code `duplicate-key`. Any other broken rule gives the code `unit-rule-violated`, and the diagnostic names the rule.</FOLD-UNIT-RULES></p>
+    <p><FOLD-INPUT-DRIFT fact="true" status="spec/done">Directly before the first write, step 7 reads each file it will write once more. When the bytes differ from the bytes read in step 1, the fold is refused, nothing is written, and every operation on that file gets the code `stale-base`.</FOLD-INPUT-DRIFT></p>
+    <p><FOLD-WRITE-NATIVE fact="true" status="spec/done">Step 7 for a native document. The document is read into the pivot model, the operations are applied to the model, and the whole document is written back in its own form: an XML document stays XML and a Markdown document stays Markdown. Before any operation is applied, the document must survive its own writer: reading it and writing it back in its own form, with no operation applied, gives exactly its current bytes (for XML `vibe_specdoc::from_xml` then `vibe_specdoc::to_xml`; for Markdown `vibe_specdoc::from_markdown` then `vibe_specdoc::to_markdown`). Otherwise every operation on that document is refused with code `fold-would-reformat`, because the writer would also change bytes that the change did not ask for. The test is never a conversion to the other form: a document with kinds cannot be converted to Markdown (PROP-078 MARKDOWN-FORM-UNSUPPORTED) and must still be foldable. When the result has an attribute that the form cannot carry, every operation on that document is refused with code `unsupported-target-format`. Both refusals happen while the outputs are built in memory, so they write nothing.</FOLD-WRITE-NATIVE></p>
+    <p><FOLD-NATIVE-CHANGE-TARGETS-NATIVE-DOCUMENTS fact="true" status="spec/done">An operation of a native change (a change stored as `delta.toml`) may only target a unit of a native document. When its target, its parent or the address of an added unit lies in a lowered document, the operation is refused with code `unsupported-target-format`, and the diagnostic names the dialect source. Whether an address lies in a lowered document is decided from the address alone: the first segment of its document path is the mount of a dialect source that the project declares (PROP-081 DIALECT-SOURCE-ROW), whether or not a mirror file exists on disk. This check runs before step 5 looks at the state of the target, so a missing mirror file never turns such an operation into `already-applied`. A document of a dialect changes only through a change of that dialect, whose operations the edition patches into the dialect files (PROP-081 PATCH-BACKEND). So every file has exactly one route by which a fold writes it.</FOLD-NATIVE-CHANGE-TARGETS-NATIVE-DOCUMENTS></p>
+    <p><FOLD-WRITE-DIALECT fact="true" status="spec/done">Step 7 for a lowered document of a dialect. The file a team edits is the dialect file, so the fold changes that file through the patch backend of the edition (PROP-081) and never writes the lowered document directly. When the edition has no patch backend, every operation on its documents is refused with code `unsupported-target-format`.</FOLD-WRITE-DIALECT></p>
+    <p><FOLD-WRITE-ORDER fact="true" status="spec/done">Files are written one after another in ascending byte order of their paths. When a write fails, every file already written is restored from the kept bytes, the outcome of the fold is `restored`, and the exit code is 1.</FOLD-WRITE-ORDER></p>
+    <p><FOLD-POST-VERIFY fact="true" status="spec/done">Step 8 reads every written file again, builds the documents, and compares the digest of every touched unit with the digest planned in step 6. The touched units are: the unit of each applied `add`, `replace`, `retext` and `move`; the tombstone of each applied `remove`; the renamed unit and the tombstone of each applied `rename`. When all digests are equal the outcome of the fold is `applied`. When one differs, every written file is restored from the kept bytes, the outcome is `restored`, and a diagnostic with code `post-verify-mismatch` names the unit.</FOLD-POST-VERIFY></p>
+  </fold>
+  <reports title="6. Reports">
+    <p>A plan for the lost-update example of section 4:</p>
+    <fence lang="json">{
+  "protocol": "vibe-fold-plan/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "freshness": "stale",
+  "operations": [
+    {
+      "id": "op-1",
+      "class": "replace",
+      "target": "spec://org.acme/auth/common/SESSION#IDLE-TIMEOUT",
+      "parent": null,
+      "freshness": "stale",
+      "outcome": "refused",
+      "code": "stale-base",
+      "base": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "current": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "planned": null,
+      "renamed_to": null
+    }
+  ],
+  "would_drop": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "stale-base",
+      "message": "the unit changed after this operation was pinned",
+      "file": "vibevm/vibespecs/common/SESSION.xml",
+      "start_line": null,
+      "end_line": null,
+      "address": "spec://org.acme/auth/common/SESSION#IDLE-TIMEOUT",
+      "fix": "read the unit as it is now, correct the payload, then run vibe change pin --refresh"
+    }
+  ]
+}</fence>
+    <p>A result after a successful fold of one operation:</p>
+    <fence lang="json">{
+  "protocol": "vibe-fold-result/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "outcome": "applied",
+  "operations": [
+    {
+      "id": "op-1",
+      "outcome": "applied",
+      "code": null,
+      "result": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  ],
+  "files": ["vibevm/vibespecs/common/SESSION.xml"],
+  "diagnostics": []
+}</fence>
+    <p><FOLD-PLAN-REPORT fact="true" status="spec/done">The command `vibe change apply` with `--plan-only` and `--json` prints exactly one document. Its members are: `protocol` with the value `vibe-fold-plan/1`; `change`, the change id; `freshness`, the freshness of the change; `operations`, an array in fold order; `would_drop`, an array; `diagnostics`, an array of diagnostic envelopes (PROP-081). Each element of `operations` has these members: `id`; `class`; `target`; `parent` (a string or null); `freshness` (`fresh`, `stale` or `unknown`); `outcome` (FOLD-OUTCOME-WORDS); `code` (the refusal code, or null); `base` (the pin: the word `absent`, a digest, or null when unpinned); `current` (the state now: the word `absent` when no section has the target id, otherwise the digest of the section with that id); `planned` (the digest that the section with the target id will have after the fold, or null when the operation is refused); `renamed_to` (for `rename` the new address, otherwise null). Each element of `would_drop` has `operation` (an operation id), `target` and `missing` (an array of accounting names). There is one element for every `replace` refused with `child-unaccounted`.</FOLD-PLAN-REPORT></p>
+    <p><FOLD-RESULT-REPORT fact="true" status="spec/done">The command `vibe change apply` with `--json` and without `--plan-only` prints exactly one document. Its members are: `protocol` with the value `vibe-fold-result/1`; `change`, the change id; `outcome`; `operations`, an array in fold order; `files`, an array; `diagnostics`, an array of diagnostic envelopes. The member `outcome` is `applied` when every operation was applied or already applied, also when the change has no operation. It is `refused` when a check refused before any write. It is `restored` when files were written and then put back. Each element of `operations` has `id`, `outcome` (FOLD-OUTCOME-WORDS), `code` (the refusal code, or null) and `result` (the digest of the section with the target id after the fold when the operation was applied, otherwise null). The member `files` lists the paths of the written files relative to the root of the selected node, in ascending byte order. It is empty unless `outcome` is `applied`.</FOLD-RESULT-REPORT></p>
+    <p><FOLD-OUTCOME-WORDS fact="true" status="spec/done">The outcome of one operation is one of four words. The word `apply` means the operation passed every check: in a plan, a fold would write it; in a result whose fold was refused or restored, it was not written. The word `applied` means the operation was written and verified; it appears only in a result whose `outcome` is `applied`. The word `already-applied` means the documents already hold the result, and nothing is written for the operation. The word `refused` means a check refused the operation, and `code` says which. No other word is used.</FOLD-OUTCOME-WORDS></p>
+    <p><REPORTS-PRINTED-EXACTLY fact="true" status="spec/done">Under `--json` a command of this document prints its document alone on standard output, not wrapped in another envelope. A refusal still prints the document and sets the exit code. Without `--json` the same members are printed as text: one header line for the change and one line per operation. These documents are Rust-owned serde documents named by their `protocol` member. They are not registered in `formats/REGISTRY.toml` and have no JTD schema.</REPORTS-PRINTED-EXACTLY></p>
+    <p><CHANGE-CHECK-SHOWS-FRESHNESS fact="true" status="spec/done">The command `vibe change check` (the reader surface over PROP-071 planned in ADVANCED-ARCHITECTURE) also evaluates the operations of each checked change. It prints one line per operation with its id, class, target and freshness, and marks an already applied operation. It exits 1 when the freshness of a change is `stale`. A change that is `unknown` or `fresh` does not change the exit code. Its JSON document gains two members for each change: `freshness` (the word, or null when the change has no operations) and `operations` (an array of objects with `id`, `class`, `target`, `freshness` and the boolean `already_applied`). The command writes nothing.</CHANGE-CHECK-SHOWS-FRESHNESS></p>
+  </reports>
+  <closure title="7. Closure">
+    <p>A `closure.toml` for a change with two operations:</p>
+    <fence lang="toml">schema = 1
+change = "chg-0123456789abcdef0123456789abcdef"
+delta_identity = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+
+[[operation]]
+id = "op-1"
+target = "spec://org.acme/auth/common/SESSION#IDLE-TIMEOUT"
+base = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+result = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+[[operation]]
+id = "op-3"
+target = "spec://org.acme/auth/common/SESSION#REMEMBER-ME"
+base = "absent"
+result = "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"</fence>
+    <p><CLOSURE-RECORD fact="true" status="spec/done">The command `vibe change close &lt;id&gt; [--json] [--path &lt;project&gt;]` records that a change is fully applied. It evaluates every operation against the current documents. When every operation is already applied (ALREADY-APPLIED), it writes the file `closure.toml` in the change directory. Otherwise it writes nothing, reports each operation that is not applied with a diagnostic of code `not-applied`, and exits 1. The file has these keys and no other: `schema` (the integer 1); `change` (the change id); `delta_identity` (the identity of DELTA-IDENTITY); and one `[[operation]]` table per operation, in ascending byte order of `id`, with `id`, `target`, `base` (the pin as it stands in the delta; the key is omitted for an unpinned operation) and `result` (the digest of the section that now has the target id; the key is omitted when no such section exists). The file holds no time and no author, so the same inputs give the same bytes. An existing `closure.toml` is replaced. A change with no operation is closed with a file that has no `[[operation]]` table. The file is derived output in the sense of PROP-071#CHANGE-DOCUMENT-ROLES: it is never an input and never normative. The exit code is 0 when the file was written, 1 on a refusal, 2 on a usage error.</CLOSURE-RECORD></p>
+    <p><CLOSURE-REPORT fact="true" status="spec/done">Under `--json` the close command prints exactly one document. Its members are `protocol` with the value `vibe-change-close/1`, `change` (the change id), `outcome` (`closed` or `refused`), `path` (the path of `closure.toml` relative to the root of the selected node, or null when refused) and `diagnostics`.</CLOSURE-REPORT></p>
+    <p><CLOSURE-FORMAT-REGISTRATION fact="true" status="spec/done">The file `closure.toml` is the registered format `change-closure` in `formats/REGISTRY.toml`, with `epoch = 1`, `schema = "none"`, `recoverable = false`, `foreign_parsers = "ours"`, `unknown_fields = "deny"`, `corpus = "formats/corpora/change-closure/e1"` and `sunset = "none"`. The corpus has the directories `valid`, `semantic-gap` and `structural-invalid`, and its files are read by the real reader. There is no JTD schema.</CLOSURE-FORMAT-REGISTRATION></p>
+  </closure>
+  <work-items title="8. Work items">
+    <p>A work document that uses the three new keys:</p>
+    <fence lang="toml">schema = 1
+
+[[items]]
+id = 'work-t012'
+predecessors = ['work-t011']
+needs = [{kind='implementation',target='src/session/timeout.rs'}]
+touches = ['src/session/timeout.rs']
+group = 'Phase 3: User Story 1'
+parallel = true
+serves = ['spec://org.acme/auth/speckit/007-remember-me/spec#US1']
+
+[[items]]
+id = 'work-t011'
+needs = [{kind='verification',target='tests/session_timeout.rs'}]</fence>
+    <p><WORK-ITEM-EXTENSIONS fact="true" status="spec/done">An item of a work document (PROP-071#CHANGE-WORK-DAG) may have three more keys. The key `group` is a non-empty text without control characters that names the phase or group of the item. The key `parallel` is a boolean; `true` says the item has no ordering constraint with the other items of its group beyond its `predecessors`; the default is `false`. The key `serves` is an array of `spec://` addresses that each have an id; it names the units the item works for, and no address may repeat. Every other unknown key is still refused, including `done`, `owner` and `current`. Completion is not a field: a check mark in the task list of a dialect is an authored claim that the dialect reports as an observation, never as part of the graph. The registered format `change-work` stays at epoch 1. The work identity recipes of PROP-071 do not frame the three keys.</WORK-ITEM-EXTENSIONS></p>
+  </work-items>
+  <codes title="9. Refusal codes">
+    <p><REFUSAL-CODES fact="true" status="spec/done">This document uses the following codes and no other. Code `conflicting-operations`: the operations of one change contradict each other (FOLD-CONFLICTS). Code `stale-base`: an operation has a pin that does not equal the current state, or a file changed between step 1 and the first write (FOLD-FRESHNESS-GATE, FOLD-INPUT-DRIFT). Code `unpinned-base`: an operation has no pin and `--allow-unpinned` was not given. Code `target-exists`: the id an `add` or a `rename` wants is taken. Code `target-missing`: the target of a `replace`, `retext`, `rename` or `move`, or the `parent` of an `add` or a `move`, is missing. Code `invalid-key`: the `to_key` of a `rename` gives no valid id. Code `child-unaccounted`: a `replace` drops a live child unit that no `remove` of the same change names (CHILD-ACCOUNTING). Code `duplicate-key`: the result has two sibling units with one key. Code `unit-rule-violated`: the result breaks another unit rule of PROP-078. Code `fold-would-reformat`: a native target document is not byte-stable. Code `unsupported-target-format`: the form of the target document cannot carry the result, or the edition of a dialect document has no patch backend. Code `post-verify-mismatch`: a unit read back after writing does not have the planned digest. Code `not-applied`: `vibe change close` found an operation that is not applied. Code `already-applied`: an Info diagnostic for an operation that a fold skipped; it is not a refusal. Every refusal is reported as a diagnostic envelope (PROP-081) with severity Error, the code, a message, the address of the unit and a `fix` text.</REFUSAL-CODES></p>
+    <p><REFUSALS-CITE-THIS-DOCUMENT fact="true" status="spec/done">An error type in code that enforces a rule of this document cites the fact it enforces, in the house form `violates REQ spec://org.vibevm.core/vibevm/common/PROP-080#&lt;FACT&gt; ; fix: &lt;what to do&gt;`.</REFUSALS-CITE-THIS-DOCUMENT></p>
+  </codes>
+  <open-items title="10. Open items">
+    <p><OVERLAY-FOR-LAYERS fact="true" status="spec/work">Open. PROP-074 describes layers: a user project or a project override supplements or replaces units of a lower layer that the lower owner marked overridable. A layer is a standing overlay that belongs to another owner. It should be expressed with the operation classes of this document, `add` as a supplement and `replace` only on an overridable target, and with the same pin, so that an edit of the lower layer makes the override stale instead of hiding the edit. Not specified yet: where the delta of a layer lives, how the permission `overridable` is checked in step 5, and the rule that a layer is never folded into the files of the lower layer.</OVERLAY-FOR-LAYERS></p>
+    <p><OVERLAY-FOR-REFACTORINGS fact="true" status="spec/work">Open. PROP-031 names an algebra of refactorings: `rename-address`, `move-unit`, `retarget-edge`, `bump-revision`. The classes `rename` and `move` of this document are the single-document cases of the first two. Not specified yet: a move across documents, which changes the address and needs a tombstone at the old place; retargeting the code edges and the relations that cite a renamed unit; and bumping a revision.</OVERLAY-FOR-REFACTORINGS></p>
+    <p><OVERLAY-FOR-TEMPLATE-TEXT fact="true" status="spec/work">Open. Template layers of other tools compose instruction text by putting text before a base text, after it, around it, or in place of one of its sections. These are text operations on the blocks of a unit, and their result depends on the base text. They should become further operation classes with the same pin. Not specified yet: the classes, the placeholder of the wrapping form, and how composed text is delivered to an agent.</OVERLAY-FOR-TEMPLATE-TEXT></p>
+  </open-items>
+</spec>
