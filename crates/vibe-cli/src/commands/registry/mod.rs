@@ -40,7 +40,10 @@ use crate::output;
 /// the network resolve the rest of the ladder themselves.
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#registry")]
 pub fn run(ctx: &output::Context, args: RegistryArgs, root_offline: bool) -> Result<()> {
-    match args.command {
+    let Some(command) = args.command else {
+        return browse(ctx, None, root_offline);
+    };
+    match command {
         RegistrySubcommand::Spot { no_daemon, spot } => super::tg::run(
             ctx,
             crate::cli::TgArgs {
@@ -138,4 +141,25 @@ fn resolve_project_root(path: &Path) -> Result<PathBuf> {
         .canonicalize()
         .map_err(|e| anyhow!("canonicalizing `{}`: {e}", path.display()))?;
     Ok(super::init::strip_unc_public(canonical))
+}
+
+/// Only enter raw terminal mode when both the input and output belong to an operator.
+pub(crate) fn browse(ctx: &output::Context, selected: Option<String>, offline: bool) -> Result<()> {
+    use std::io::IsTerminal;
+    if console::user_attended()
+        && std::io::stdin().is_terminal()
+        && !ctx.is_json()
+        && !ctx.is_quiet()
+        && !ctx.is_unattended()
+    {
+        super::workspace_tui::run(super::workspace_tui::Screen::Repos, selected, offline)
+    } else {
+        config::run_list(
+            ctx,
+            crate::cli::RegistryListArgs {
+                path: ".".into(),
+                scope: None,
+            },
+        )
+    }
 }

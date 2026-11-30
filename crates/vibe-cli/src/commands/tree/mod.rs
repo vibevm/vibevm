@@ -17,7 +17,7 @@ mod build;
 mod diagnostics;
 mod host;
 mod layers;
-mod model;
+pub(crate) mod model;
 mod picker;
 mod plain;
 // `pub(crate)` so the `vibe prefs` settings TUI (PROP-041) composes the same
@@ -40,7 +40,7 @@ use tui::settings::TreeSettings;
 /// Run `vibe tree` — resolve the project, build the model, then dispatch to the
 /// requested surface.
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#CLI-SURFACE")]
-pub fn run(ctx: &output::Context, args: TreeArgs) -> Result<()> {
+pub fn run(ctx: &output::Context, args: TreeArgs, offline: bool) -> Result<()> {
     let settings = TreeSettings::new();
     let prefs = settings.load();
 
@@ -65,7 +65,7 @@ pub fn run(ctx: &output::Context, args: TreeArgs) -> Result<()> {
 
     if args.layers {
         if args.terminal && !args.plain && !ctx.is_json() && !host::in_vibeterm() {
-            return open_in_vibeterm_mode(&root, true);
+            return open_in_vibeterm_mode(&root, true, offline);
         }
         let interactive =
             !ctx.is_json() && !ctx.is_quiet() && !args.plain && console::user_attended();
@@ -116,9 +116,9 @@ pub fn run(ctx: &output::Context, args: TreeArgs) -> Result<()> {
     // it would block on a non-tty — so it falls back to spawning the app.
     if args.terminal && !args.plain {
         if host::in_vibeterm() && console::user_attended() {
-            return host::run_upgraded(|| tui::run(tree));
+            return host::run_upgraded(|| super::workspace_tui::run_with_tree(tree, offline));
         }
-        return open_in_vibeterm(&root);
+        return open_in_vibeterm_mode(&root, false, offline);
     }
 
     // The interactive rat-salsa TUI launches when the session is attended and
@@ -129,8 +129,10 @@ pub fn run(ctx: &output::Context, args: TreeArgs) -> Result<()> {
     // (and plain console mode) run the TUI in place with the vibetree icon.
     if console::user_attended() && !args.plain {
         return match resolve_launch_mode(&args, &settings, &prefs) {
-            tui::settings::LaunchMode::Vibeterm if !host::in_vibeterm() => open_in_vibeterm(&root),
-            _ => host::run_upgraded(|| tui::run(tree)),
+            tui::settings::LaunchMode::Vibeterm if !host::in_vibeterm() => {
+                open_in_vibeterm_mode(&root, false, offline)
+            }
+            _ => host::run_upgraded(|| super::workspace_tui::run_with_tree(tree, offline)),
         };
     }
     print!("{}", plain::render(&tree));
@@ -242,34 +244,40 @@ fn resolve_launch_mode(
 /// place** in the current terminal via `vibe tree --path <root> -c` as a
 /// subprocess — the extracted-product fallback (a box without the terminal
 /// product installed still gets a working tree, just no desktop window).
-fn open_in_vibeterm(root: &std::path::Path) -> Result<()> {
-    open_in_vibeterm_mode(root, false)
-}
-fn open_in_vibeterm_mode(root: &std::path::Path, layers: bool) -> Result<()> {
+fn open_in_vibeterm_mode(root: &std::path::Path, layers: bool, offline: bool) -> Result<()> {
     let exe = std::env::current_exe()?;
     let exec = format!(
-        "{} tree --path {} -c{}",
+        "{} tree --path {} -c{}{}",
         super::term::quote_exe(&exe.to_string_lossy()),
         super::term::quote_exe(&root.to_string_lossy()),
         if layers { " --layers" } else { "" },
+        if offline { " --offline" } else { "" },
     );
     // The tree carries the `vibetree` window icon so it matches VibeTree.exe
     // (PROP-043 #icon / VIBE-LAUNCHERS D8).
     let exe_for_in_place = exe.clone();
     let root_for_in_place = root.to_path_buf();
     super::term::launch_vibeterm_or_in_place(&exec, Some("vibetree"), "vibeframe", || {
-        run_tree_in_place(&exe_for_in_place, &root_for_in_place, layers)
+        run_tree_in_place(&exe_for_in_place, &root_for_in_place, layers, offline)
     })
 }
 
 /// Run `vibe tree --path <root> -c` synchronously in THIS terminal, inheriting
 /// stdio so the TUI renders right here. The in-place fallback for when no
 /// desktop terminal product (vibeframe / vibeterm) is resolvable.
-fn run_tree_in_place(exe: &std::path::Path, root: &std::path::Path, layers: bool) -> Result<()> {
+fn run_tree_in_place(
+    exe: &std::path::Path,
+    root: &std::path::Path,
+    layers: bool,
+    offline: bool,
+) -> Result<()> {
     let mut command = std::process::Command::new(exe);
     command.arg("tree").arg("--path").arg(root).arg("-c");
     if layers {
         command.arg("--layers");
+    }
+    if offline {
+        command.arg("--offline");
     }
     let status = command.status()?;
     if status.success() {
@@ -302,4 +310,12 @@ pub(crate) fn state(path: &std::path::Path, send: &str) -> Result<tui::model_vie
     let root = super::resolve_project_root(path)?;
     let tree = build::build_tree(&root)?;
     tui::state_headless(tree, send)
+}
+
+/// Build a tree for the current project without invoking the project picker.
+pub(crate) fn workspace_tree(root: &Path) -> Result<model::PackageTree> {
+    let manifest =
+        vibe_core::manifest::Manifest::read(root.join(vibe_core::manifest::Manifest::FILENAME))?;
+    let format = super::reinstall::effective_rederive_format(&manifest)?;
+    build::build_tree_bound(root, format)
 }

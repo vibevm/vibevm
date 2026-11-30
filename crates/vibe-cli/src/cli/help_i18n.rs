@@ -7,7 +7,7 @@ pub(super) fn localize(cmd: Command, lang: UiLang) -> Command {
     }
     cmd.about("Менеджер проектов и пакетов Vibe").long_about("Управление проектами, пакетами и приложениями Vibe.").help_template("{about}\n\nИспользование: {usage}\n\nКоманды:\n{subcommands}\nПараметры:\n{options}\n{after-help}").mut_args(|a| arg(a,"", ""))
         .mut_subcommands(|sub| match sub.get_name() {
-            "tg" | "lang" | "publish" | "search" | "tree" | "app" | "install" | "update"
+            "tg" | "lang" | "repo" | "publish" | "search" | "tree" | "app" | "install" | "update"
             | "uninstall" | "reinstall" | "list" => tree(sub, ""),
             "registry" => sub
                 .about("Управление реестрами и публикация пакетов")
@@ -24,6 +24,7 @@ pub(super) fn localize(cmd: Command, lang: UiLang) -> Command {
 fn tree(mut c: Command, parent: &str) -> Command {
     let n = c.get_name().to_owned();
     let about = match (parent, n.as_str()) {
+        ("", "repo") | ("spot", "browse") => "Открыть визуальный менеджер репозиториев",
         ("", "search") => "Искать пакеты в настроенных реестрах",
         ("", "tree") => "Показать дерево зависимостей проекта",
         ("", "app") => "Управлять установленными приложениями",

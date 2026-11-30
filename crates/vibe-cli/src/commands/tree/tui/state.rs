@@ -131,15 +131,12 @@ pub struct App {
     pub static_first: bool,
     /// The active tab index in [`DisplayMode::Tabs`] (`Shift+←`/`Shift+→`).
     pub tab: usize,
-    /// A fatal error captured by the error handler, re-raised after the loop
-    /// restores the terminal.
-    pub fatal: Option<anyhow::Error>,
 }
 
 impl App {
     /// Build the app over an already-analysed model and flatten it once. The
     /// theme defaults to Rosé Pine / Tier 3 and `settings` is `None` — the
-    /// launch path ([`super::run`]) follows this with [`App::apply_prefs`] to
+    /// workspace launch path follows this with [`App::apply_prefs`] to
     /// load the resolved `vibe.tree.*` settings and re-skin/re-mode the app.
     pub fn new(tree: PackageTree) -> Self {
         let mut app = App {
@@ -165,7 +162,6 @@ impl App {
             display_mode: DisplayMode::All,
             static_first: true,
             tab: 0,
-            fatal: None,
         };
         app.rebuild();
         app

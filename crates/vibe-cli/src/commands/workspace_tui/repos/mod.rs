@@ -1,0 +1,408 @@
+//! Repository browser state. Disk and network work is kept off the render path.
+
+pub(crate) mod data;
+mod input;
+mod modal;
+mod render;
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
+
+use ratatui_core::{buffer::Buffer, layout::Rect};
+use ratatui_crossterm::crossterm::event::KeyEvent;
+
+use crate::commands::tg_i18n::UiLang;
+use crate::commands::tree::tui::theme::Theme;
+use data::{PackageRow, RepoEntry};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pane {
+    Repos,
+    Packages,
+}
+
+enum LoadResult {
+    Repos(u64, anyhow::Result<Vec<RepoEntry>>),
+    Packages(String, u64, anyhow::Result<Vec<PackageRow>>),
+}
+
+enum Packages {
+    Loading,
+    Ready(Vec<PackageRow>),
+    Error,
+}
+
+pub(crate) struct ReposState {
+    root: PathBuf,
+    initial: Option<String>,
+    offline: bool,
+    started: bool,
+    repos: Vec<RepoEntry>,
+    packages: HashMap<String, Packages>,
+    repo_selection: usize,
+    package_selection: usize,
+    pane: Pane,
+    filter: String,
+    searching: bool,
+    detail: bool,
+    repo_error: bool,
+    repo_generation: u64,
+    repo_loading: bool,
+    repo_reload_pending: bool,
+    package_generations: HashMap<String, u64>,
+    pending_refresh: HashSet<String>,
+    tx: mpsc::Sender<LoadResult>,
+    rx: Receiver<LoadResult>,
+}
+
+impl ReposState {
+    pub(crate) fn new(root: PathBuf, selected: Option<String>, offline: bool) -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            root,
+            initial: selected,
+            offline,
+            started: false,
+            repos: Vec::new(),
+            packages: HashMap::new(),
+            repo_selection: 0,
+            package_selection: 0,
+            pane: Pane::Repos,
+            filter: String::new(),
+            searching: false,
+            detail: false,
+            repo_error: false,
+            repo_generation: 0,
+            repo_loading: false,
+            repo_reload_pending: false,
+            package_generations: HashMap::new(),
+            pending_refresh: HashSet::new(),
+            tx,
+            rx,
+        }
+    }
+
+    #[cfg(test)]
+    fn synthetic(repos: Vec<RepoEntry>, packages: Vec<(String, Vec<PackageRow>)>) -> Self {
+        let mut state = Self::new(PathBuf::new(), None, true);
+        state.started = true;
+        state.repos = repos;
+        state.packages = packages
+            .into_iter()
+            .map(|(name, rows)| (name, Packages::Ready(rows)))
+            .collect();
+        state
+    }
+
+    pub(crate) fn activate(&mut self) {
+        if !self.started {
+            self.reload_repos();
+        }
+    }
+
+    fn reload_repos(&mut self) {
+        self.started = true;
+        if self.repo_loading {
+            self.repo_reload_pending = true;
+            return;
+        }
+        self.repo_loading = true;
+        self.repo_error = false;
+        self.repo_generation += 1;
+        let generation = self.repo_generation;
+        let root = self.root.clone();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(LoadResult::Repos(generation, data::load_repos(&root)));
+        });
+    }
+
+    fn load_selected(&mut self, refresh: bool) {
+        let Some(repo) = self.selected_repo() else {
+            return;
+        };
+        let name = repo.name.clone();
+        if matches!(self.packages.get(&name), Some(Packages::Loading)) {
+            if refresh {
+                self.pending_refresh.insert(name);
+            }
+            return;
+        }
+        if !refresh && self.packages.contains_key(&name) {
+            return;
+        }
+        let repo = repo.clone();
+        let offline = self.offline;
+        let tx = self.tx.clone();
+        let generation = self.package_generations.entry(name.clone()).or_default();
+        *generation += 1;
+        let generation = *generation;
+        self.packages.insert(name.clone(), Packages::Loading);
+        std::thread::spawn(move || {
+            let _ = tx.send(LoadResult::Packages(
+                name,
+                generation,
+                data::load_packages(&repo, offline, refresh),
+            ));
+        });
+    }
+
+    pub(super) fn poll(&mut self) -> bool {
+        let mut arrived = false;
+        while let Ok(result) = self.rx.try_recv() {
+            arrived = true;
+            match result {
+                LoadResult::Repos(generation, result) if generation == self.repo_generation => {
+                    self.repo_loading = false;
+                    if self.repo_reload_pending {
+                        self.repo_reload_pending = false;
+                        self.reload_repos();
+                        continue;
+                    }
+                    match result {
+                        Ok(repos) => {
+                            let selected = self
+                                .initial
+                                .take()
+                                .or_else(|| self.selected_repo().map(|r| r.name.clone()));
+                            self.repos = repos;
+                            self.restore_selection(selected.as_deref());
+                            self.repo_error = false;
+                            self.load_selected(false);
+                        }
+                        Err(_) => self.repo_error = true,
+                    }
+                }
+                LoadResult::Packages(name, generation, result)
+                    if self.package_generations.get(&name) == Some(&generation) =>
+                {
+                    let refresh = self.pending_refresh.remove(&name);
+                    self.packages.insert(
+                        name.clone(),
+                        match result {
+                            Ok(rows) => Packages::Ready(rows),
+                            Err(_) => Packages::Error,
+                        },
+                    );
+                    if refresh {
+                        if self.selected_repo().is_some_and(|repo| repo.name == name) {
+                            self.load_selected(true);
+                        } else {
+                            self.packages.remove(&name);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        arrived
+    }
+
+    fn restore_selection(&mut self, alias: Option<&str>) {
+        let visible = self.visible_repos();
+        self.repo_selection = alias
+            .and_then(|name| visible.iter().position(|&i| self.repos[i].name == name))
+            .unwrap_or(0);
+    }
+
+    fn visible_repos(&self) -> Vec<usize> {
+        let filter = if self.pane == Pane::Repos {
+            self.filter.to_lowercase()
+        } else {
+            String::new()
+        };
+        self.repos
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| {
+                filter.is_empty()
+                    || format!(
+                        "{} {} {}",
+                        safe(&r.name),
+                        r.kind.badge(),
+                        safe(&r.channel_or_source)
+                    )
+                    .to_lowercase()
+                    .contains(&filter)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+    fn selected_repo(&self) -> Option<&RepoEntry> {
+        self.visible_repos()
+            .get(self.repo_selection)
+            .and_then(|i| self.repos.get(*i))
+    }
+    fn visible_packages(&self) -> Vec<&PackageRow> {
+        let Some(repo) = self.selected_repo() else {
+            return Vec::new();
+        };
+        let Some(Packages::Ready(rows)) = self.packages.get(&repo.name) else {
+            return Vec::new();
+        };
+        let filter = if self.pane == Pane::Packages {
+            self.filter.to_lowercase()
+        } else {
+            String::new()
+        };
+        rows.iter()
+            .filter(|p| {
+                filter.is_empty()
+                    || format!(
+                        "{} {} {} {}",
+                        safe(&p.group),
+                        safe(&p.name),
+                        safe(&p.version),
+                        safe(&p.description)
+                    )
+                    .to_lowercase()
+                    .contains(&filter)
+            })
+            .collect()
+    }
+    pub(crate) fn captures_keys(&self) -> bool {
+        self.searching || self.detail
+    }
+    pub(crate) fn handle(&mut self, key: KeyEvent, lang: UiLang) -> bool {
+        self.poll();
+        input::handle(self, key, lang)
+    }
+    pub(crate) fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        render::draw(self, area, buf, theme, lang);
+    }
+}
+
+// Treat untrusted metadata conservatively: URLs and credential-bearing text are
+// never painted, even if a loader unexpectedly returns an unsafe label.
+fn safe(value: &str) -> String {
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("://")
+        || lower.contains("t.me/+")
+        || lower.contains("joinchat/")
+        || lower.contains("token=")
+        || lower.contains("key=")
+        || lower.contains("hash=")
+        || lower.contains("@+")
+    {
+        return "[redacted]".to_owned();
+    }
+    value.chars().filter(|c| !c.is_control()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    fn fixture() -> ReposState {
+        use data::RepoKind;
+        let repo = |name: &str| RepoEntry {
+            name: name.into(),
+            kind: RepoKind::Local,
+            enabled: true,
+            channel_or_source: "https://t.me/+private".into(),
+            account: None,
+            depth: None,
+            repo_id: None,
+            source_scope: "global".into(),
+            registry: None,
+            root: PathBuf::new(),
+        };
+        let package = PackageRow {
+            group: "group".into(),
+            name: "needle".into(),
+            version: "1.0".into(),
+            kind: "module".into(),
+            description: "token=secret".into(),
+            content_sha256: None,
+            repo: "second".into(),
+        };
+        ReposState::synthetic(
+            vec![repo("first"), repo("second")],
+            vec![("second".into(), vec![package])],
+        )
+    }
+
+    fn snapshot(state: &mut ReposState, lang: UiLang, width: u16, height: u16) -> String {
+        use ratatui_core::layout::Position;
+        let area = Rect::new(0, 0, width, height);
+        let mut buf = Buffer::empty(area);
+        state.draw(area, &mut buf, &Theme::default(), lang);
+        (0..height)
+            .map(|y| {
+                (0..width)
+                    .map(|x| buf[Position::new(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn synthetic_filter_modal_and_redaction() {
+        for lang in [UiLang::En, UiLang::Ru] {
+            let mut state = fixture();
+            let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+            state.handle(key(KeyCode::Char('/')), lang);
+            for c in "second".chars() {
+                state.handle(key(KeyCode::Char(c)), lang);
+            }
+            state.handle(key(KeyCode::Enter), lang);
+            assert_eq!(
+                state.selected_repo().map(|r| r.name.as_str()),
+                Some("second")
+            );
+            state.handle(key(KeyCode::Tab), lang);
+            assert_eq!(
+                state.selected_repo().map(|r| r.name.as_str()),
+                Some("second")
+            );
+            state.handle(key(KeyCode::Char('/')), lang);
+            for c in "needle".chars() {
+                state.handle(key(KeyCode::Char(c)), lang);
+            }
+            state.handle(key(KeyCode::Enter), lang);
+            assert_eq!(state.visible_packages().len(), 1);
+            state.handle(key(KeyCode::Enter), lang);
+            assert!(state.captures_keys());
+            let text = snapshot(&mut state, lang, 100, 40);
+            assert!(text.contains(lang.tr("Package details", "Сведения о пакете")));
+            assert!(!text.contains("private"));
+            assert!(!text.contains("secret"));
+            state.handle(key(KeyCode::Esc), lang);
+            assert!(!state.captures_keys());
+            for (w, h) in [(0, 0), (1, 1), (10, 3), (40, 8)] {
+                let _ = snapshot(&mut state, lang, w, h);
+            }
+        }
+    }
+
+    #[test]
+    fn secrets_are_not_rendered_as_labels() {
+        for value in [
+            "https://t.me/+private",
+            "token=secret",
+            "key=secret",
+            "joinchat/secret",
+        ] {
+            assert_eq!(safe(value), "[redacted]");
+        }
+        assert_eq!(safe("public channel"), "public channel");
+    }
+
+    #[test]
+    fn search_captures_switch_keys_and_escape_closes_it_in_both_languages() {
+        for lang in [UiLang::En, UiLang::Ru] {
+            let mut state = ReposState::synthetic(Vec::new(), Vec::new());
+            let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+            assert!(!state.handle(key(KeyCode::Char('/')), lang));
+            assert!(state.captures_keys());
+            assert!(!state.handle(key(KeyCode::Char('1')), lang));
+            assert_eq!(state.filter, "1");
+            assert!(!state.handle(key(KeyCode::Esc), lang));
+            assert!(!state.captures_keys());
+            assert!(state.handle(key(KeyCode::Char('q')), lang));
+        }
+    }
+}

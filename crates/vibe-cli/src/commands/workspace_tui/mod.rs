@@ -1,0 +1,284 @@
+//! Shared rat-salsa shell for the project tree and repository browser.
+
+pub(crate) mod repos;
+mod shell;
+
+use std::{path::PathBuf, time::Duration};
+
+use anyhow::Result;
+use rat_salsa::{
+    Control, RunConfig, SalsaAppContext, SalsaContext,
+    poll::{PollCrossterm, PollTimers},
+    run_tui,
+    timer::{TimeOut, TimerDef},
+};
+use ratatui_core::{buffer::Buffer, layout::Rect};
+use ratatui_crossterm::crossterm::event::Event;
+
+use super::tg_i18n::{UiLang, current_lang};
+use super::tree::model::PackageTree;
+use super::tree::tui::{settings::TreeSettings, state::App as TreeApp, theme::Theme};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Screen {
+    Tree,
+    Repos,
+}
+
+pub(crate) struct WorkspaceApp {
+    pub active: Screen,
+    pub tree: Option<TreeApp>,
+    pub repos: repos::ReposState,
+    pub theme: Theme,
+    pub lang: UiLang,
+    pub flash: Option<String>,
+    pub quit: bool,
+    fatal: Option<anyhow::Error>,
+}
+
+impl WorkspaceApp {
+    fn new(
+        active: Screen,
+        tree: Option<PackageTree>,
+        root: PathBuf,
+        selected: Option<String>,
+        offline: bool,
+    ) -> Self {
+        let settings = TreeSettings::new();
+        let theme = settings.theme(&settings.load());
+        let tree = tree.map(|tree| {
+            let mut app = TreeApp::new(tree);
+            app.apply_prefs(TreeSettings::new());
+            if !app.rows.is_empty() {
+                app.table.select(Some(0));
+            }
+            app
+        });
+        let mut repos = repos::ReposState::new(root, selected, offline);
+        if active == Screen::Repos {
+            repos.activate();
+        }
+        Self {
+            active,
+            tree,
+            repos,
+            theme,
+            lang: current_lang(),
+            flash: None,
+            quit: false,
+            fatal: None,
+        }
+    }
+}
+
+/// Start on a requested screen, detecting a project only in the current directory.
+pub(crate) fn run(screen: Screen, selected: Option<String>, offline: bool) -> Result<()> {
+    let root = std::env::current_dir()?;
+    let tree = super::resolve_project_root(&root)
+        .ok()
+        .and_then(|root| super::tree::workspace_tree(&root).ok());
+    let active = if screen == Screen::Tree && tree.is_none() {
+        Screen::Repos
+    } else {
+        screen
+    };
+    launch(WorkspaceApp::new(active, tree, root, selected, offline))
+}
+
+/// Start with the exact tree already resolved by `vibe tree`.
+pub(crate) fn run_with_tree(tree: PackageTree, offline: bool) -> Result<()> {
+    let root = PathBuf::from(&tree.project.root);
+    launch(WorkspaceApp::new(
+        Screen::Tree,
+        Some(tree),
+        root,
+        None,
+        offline,
+    ))
+}
+
+#[derive(Debug)]
+enum AppEvent {
+    Terminal(Event),
+    Tick,
+}
+impl From<Event> for AppEvent {
+    fn from(event: Event) -> Self {
+        Self::Terminal(event)
+    }
+}
+impl From<TimeOut> for AppEvent {
+    fn from(_: TimeOut) -> Self {
+        Self::Tick
+    }
+}
+type Global = SalsaAppContext<AppEvent, anyhow::Error>;
+
+fn launch(mut app: WorkspaceApp) -> Result<()> {
+    let mut global = Global::default();
+    run_tui(
+        init,
+        render,
+        event,
+        error,
+        &mut global,
+        &mut app,
+        RunConfig::default()?
+            .poll(PollTimers::new())
+            .poll(PollCrossterm),
+    )?;
+    if let Some(err) = app.fatal.take() {
+        return Err(err);
+    }
+    Ok(())
+}
+fn init(_: &mut WorkspaceApp, ctx: &mut Global) -> Result<()> {
+    ctx.add_timer(
+        TimerDef::new()
+            .timer(Duration::from_millis(100))
+            .repeat_forever(),
+    );
+    Ok(())
+}
+fn render(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp, _: &mut Global) -> Result<()> {
+    shell::draw(area, buf, app);
+    Ok(())
+}
+fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Control<AppEvent>> {
+    match event {
+        AppEvent::Terminal(event) => shell::handle(event, app),
+        AppEvent::Tick => Ok(if app.repos.poll() && app.active == Screen::Repos {
+            Control::Changed
+        } else {
+            Control::Continue
+        }),
+    }
+}
+fn error(err: anyhow::Error, app: &mut WorkspaceApp, _: &mut Global) -> Result<Control<AppEvent>> {
+    app.fatal = Some(err);
+    Ok(Control::Quit)
+}
+
+/// Render a workspace after driving the real shell with terminal events.
+#[cfg(test)]
+fn snapshot_headless(
+    app: &mut WorkspaceApp,
+    cols: u16,
+    rows: u16,
+    events: &[Event],
+) -> Result<String> {
+    for event in events {
+        let _ = shell::handle(event, app)?;
+    }
+    let area = Rect::new(0, 0, cols, rows);
+    let mut buf = Buffer::empty(area);
+    shell::draw(area, &mut buf, app);
+    let mut out = String::new();
+    for y in 0..rows {
+        for x in 0..cols {
+            out.push_str(buf[(x, y)].symbol());
+        }
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::tree::model::{Boot, IndexLane, Project, SCHEMA_VERSION};
+    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    fn tree() -> PackageTree {
+        PackageTree {
+            schema_version: SCHEMA_VERSION,
+            generated_at: None,
+            tool_version: None,
+            project: Project {
+                root: "/tmp".into(),
+                name: None,
+                is_workspace: false,
+                self_coord: "test/project".into(),
+            },
+            roots: vec![],
+            packages: vec![],
+            boot: Boot {
+                static_lane_name: "STATIC.md".into(),
+                static_md: None,
+                index_md: IndexLane {
+                    present: false,
+                    path: String::new(),
+                    static_pointer: None,
+                    entries: vec![],
+                },
+            },
+            in_place_specs: vec![],
+            diagnostics: vec![],
+        }
+    }
+    fn key(code: KeyCode) -> Event {
+        Event::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    }
+    fn app(tree: Option<PackageTree>, lang: UiLang) -> WorkspaceApp {
+        let mut app = WorkspaceApp::new(
+            Screen::Repos,
+            tree,
+            PathBuf::from("/nonexistent"),
+            None,
+            true,
+        );
+        app.lang = lang;
+        app
+    }
+    #[test]
+    fn resize_repaints_on_both_screens() -> Result<()> {
+        let mut app = app(Some(tree()), UiLang::En);
+        assert!(matches!(
+            shell::handle(&Event::Resize(80, 24), &mut app)?,
+            Control::Changed
+        ));
+        app.active = Screen::Tree;
+        assert!(matches!(
+            shell::handle(&Event::Resize(100, 30), &mut app)?,
+            Control::Changed
+        ));
+        Ok(())
+    }
+    #[test]
+    fn disabled_tree_and_notice_are_localized() -> Result<()> {
+        for (lang, label, notice) in [
+            (UiLang::En, "Project Tree", "No Vibe project"),
+            (UiLang::Ru, "Дерево проекта", "В текущей директории"),
+        ] {
+            let mut app = app(None, lang);
+            let text = snapshot_headless(&mut app, 160, 24, &[key(KeyCode::Char('1'))])?;
+            assert_eq!(app.active, Screen::Repos);
+            assert!(text.contains(label));
+            assert!(text.contains(notice));
+            let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
+            assert_eq!(app.active, Screen::Repos);
+            assert!(app.flash.is_some());
+        }
+        Ok(())
+    }
+    #[test]
+    fn available_tree_switches_and_search_captures_digits() -> Result<()> {
+        for lang in [UiLang::En, UiLang::Ru] {
+            let mut app = app(Some(tree()), lang);
+            let _ = shell::handle(&key(KeyCode::Char('1')), &mut app)?;
+            assert_eq!(app.active, Screen::Tree);
+            let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
+            assert_eq!(app.active, Screen::Repos);
+            let _ = shell::handle(&key(KeyCode::Char('/')), &mut app)?;
+            assert!(app.repos.captures_keys());
+            let _ = shell::handle(&key(KeyCode::Char('1')), &mut app)?;
+            assert_eq!(app.active, Screen::Repos);
+            let _ = shell::handle(&key(KeyCode::Esc), &mut app)?;
+            let _ = shell::handle(&key(KeyCode::Char('1')), &mut app)?;
+            assert_eq!(app.active, Screen::Tree);
+            let _ = shell::handle(&key(KeyCode::Char('2')), &mut app)?;
+            assert_eq!(app.active, Screen::Repos);
+        }
+        Ok(())
+    }
+}

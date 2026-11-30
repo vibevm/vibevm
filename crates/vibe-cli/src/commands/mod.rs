@@ -109,6 +109,7 @@ pub mod vars;
 pub mod vvm;
 pub mod why;
 pub mod workspace;
+pub(crate) mod workspace_tui;
 
 mod tg_share_install;
 

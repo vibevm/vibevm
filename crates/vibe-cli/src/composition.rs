@@ -409,6 +409,7 @@ pub(crate) fn needs_global_registry(cmd: &crate::cli::Command) -> bool {
             | Command::Outdated(_)
             | Command::Search(_)
             | Command::Publish(_)
+            | Command::Repo(_)
             | Command::Registry(_)
             | Command::Cache(_)
     )

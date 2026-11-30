@@ -18,7 +18,13 @@ pub use alias::{RegistryAliasAction, RegistryAliasArgs};
 #[derive(Debug, clap::Args)]
 pub struct RegistryArgs {
     #[command(subcommand)]
-    pub command: RegistrySubcommand,
+    pub command: Option<RegistrySubcommand>,
+}
+
+/// Open the repository browser and optionally select one configured alias.
+#[derive(Debug, clap::Args)]
+pub struct RepoArgs {
+    pub repo: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]

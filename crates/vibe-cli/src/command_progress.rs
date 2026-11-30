@@ -59,6 +59,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "registry",
     "reinstall",
     "remap",
+    "repo",
     "requirements",
     "run",
     "scrape",
@@ -393,26 +394,30 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Lang { .. } => FastMetadata,
         Command::Tg(args) => crate::commands::tg_progress::policy(args),
         Command::Publish(_) => InteractiveFallback("Publishing package"),
+        Command::Repo(_) => FastMetadata,
         Command::Registry(args) => match &args.command {
-            RegistrySubcommand::Spot { spot, .. } => {
-                crate::commands::tg_progress::spot_policy(&spot.command)
-            }
-            RegistrySubcommand::Publish(_) => InteractiveFallback("Publishing package"),
-            RegistrySubcommand::Sync(_)
-            | RegistrySubcommand::List(_)
-            | RegistrySubcommand::Add(_)
-            | RegistrySubcommand::SetMirror(_)
-            | RegistrySubcommand::Test(_)
-            | RegistrySubcommand::Redirect(_)
-            | RegistrySubcommand::RedirectSync(_)
-            | RegistrySubcommand::RedirectUpdate(_)
-            | RegistrySubcommand::Mirror(_)
-            | RegistrySubcommand::Alias(_)
-            | RegistrySubcommand::Vendor(_) => FiniteFallback("Command registry"),
-            RegistrySubcommand::Remove(remove) => match &remove.target {
-                RegistryRemoveTarget::Registry(_) | RegistryRemoveTarget::Mirror(_) => {
-                    FiniteFallback("Command registry")
+            None => FastMetadata,
+            Some(sub) => match sub {
+                RegistrySubcommand::Spot { spot, .. } => {
+                    crate::commands::tg_progress::spot_policy(&spot.command)
                 }
+                RegistrySubcommand::Publish(_) => InteractiveFallback("Publishing package"),
+                RegistrySubcommand::Sync(_)
+                | RegistrySubcommand::List(_)
+                | RegistrySubcommand::Add(_)
+                | RegistrySubcommand::SetMirror(_)
+                | RegistrySubcommand::Test(_)
+                | RegistrySubcommand::Redirect(_)
+                | RegistrySubcommand::RedirectSync(_)
+                | RegistrySubcommand::RedirectUpdate(_)
+                | RegistrySubcommand::Mirror(_)
+                | RegistrySubcommand::Alias(_)
+                | RegistrySubcommand::Vendor(_) => FiniteFallback("Command registry"),
+                RegistrySubcommand::Remove(remove) => match &remove.target {
+                    RegistryRemoveTarget::Registry(_) | RegistryRemoveTarget::Mirror(_) => {
+                        FiniteFallback("Command registry")
+                    }
+                },
             },
         },
         Command::Cache(args) => match &args.command {

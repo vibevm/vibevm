@@ -133,6 +133,10 @@ pub enum SpotPeerKindArg {
 
 #[derive(Debug, Subcommand)]
 pub enum TgSpotSubcommand {
+    /// Open the repository browser, optionally selecting a repository.
+    Browse {
+        repo: Option<String>,
+    },
     /// Search verified package indexes across enrolled Spot repositories.
     Search {
         #[arg(default_value = "")]

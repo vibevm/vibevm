@@ -288,7 +288,7 @@ pub(super) fn info(
     Ok(())
 }
 
-pub(super) fn cached_catalog(
+pub(crate) fn cached_catalog(
     settings: &Path,
     reg: &RegistrySection,
 ) -> Result<(

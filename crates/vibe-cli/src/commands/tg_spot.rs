@@ -116,6 +116,7 @@ pub(crate) fn run_spot_repo_cmd(
             yes,
             offline,
         ),
+        TgSpotSubcommand::Browse { repo } => super::registry::browse(ctx, repo, offline),
         TgSpotSubcommand::List => run_list(ctx, &reg_path),
         TgSpotSubcommand::Share {
             image,
@@ -487,7 +488,7 @@ mod create;
 use create::run_create;
 
 #[path = "tg_spot_info.rs"]
-mod info;
+pub(crate) mod info;
 
 #[path = "tg_spot_gc.rs"]
 mod gc;

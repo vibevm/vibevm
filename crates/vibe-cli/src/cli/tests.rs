@@ -380,3 +380,33 @@ fn telegram_help_localizes_without_changing_english_grammar() {
         assert!(ru.contains("Использование:") && ru.contains("Примеры:"))
     }
 }
+
+#[test]
+fn repository_browser_aliases_preserve_selection_and_offline_flag() {
+    use super::{RegistrySubcommand, TgSpotSubcommand};
+    assert!(
+        matches!(Cli::try_parse_from(["vibe","registry"]).unwrap().command,Command::Registry(r) if r.command.is_none())
+    );
+    for (verbs, expected) in [
+        (vec!["repo"], None),
+        (vec!["repo", "demo"], Some("demo")),
+        (vec!["registry", "spot", "browse"], None),
+        (vec!["registry", "spot", "browse", "demo"], Some("demo")),
+    ] {
+        let cli =
+            Cli::try_parse_from(std::iter::once("vibe").chain(verbs).chain(["--offline"])).unwrap();
+        assert!(cli.offline);
+        let selected = match cli.command {
+            Command::Repo(a) => a.repo,
+            Command::Registry(a) => match a.command.unwrap() {
+                RegistrySubcommand::Spot { spot, .. } => match spot.command {
+                    TgSpotSubcommand::Browse { repo } => repo,
+                    _ => panic!("expected browse"),
+                },
+                _ => panic!("expected spot"),
+            },
+            _ => panic!("expected browser"),
+        };
+        assert_eq!(selected.as_deref(), expected);
+    }
+}

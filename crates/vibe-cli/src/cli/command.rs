@@ -227,6 +227,9 @@ pub enum Command {
     /// Manage the registry cache (clone, sync).
     Registry(RegistryArgs),
 
+    /// Browse configured repositories and packages.
+    Repo(RepoArgs),
+
     /// Publish a package (short form of `vibe registry publish`).
     Publish(RegistryPublishArgs),
 
