@@ -48,6 +48,7 @@ fn home(dir: &Path) -> SettingsRoot {
     index.installations.insert(
         package.key(),
         Installation {
+            content_hash: None,
             source_evidence: None,
             configuration: None,
             pending: None,

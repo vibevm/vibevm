@@ -142,6 +142,7 @@ impl LifecycleArgs {
             git_auth: None,
             git_token_env: None,
             force: self.force,
+            refresh: false,
             // The one flag that must survive the conversion: a phase verb's
             // prerequisite install is part of the SAME traced run, so dropping
             // it here would leave the install's compiles out of the trace the

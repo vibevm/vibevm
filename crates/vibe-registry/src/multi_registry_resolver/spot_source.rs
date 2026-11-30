@@ -145,6 +145,29 @@ impl SpotRegistrySource {
                 ))
             })
     }
+    pub(super) fn entry_content_hash(
+        &self,
+        group: &Group,
+        name: &str,
+        version: &semver::Version,
+    ) -> Result<Option<String>, RegistryError> {
+        let head = self.client()?.resolve_head(None).map_err(|_| {
+            invalid(format!(
+                "cannot read verified Spot catalog {}",
+                self.locator
+            ))
+        })?;
+        Ok(head
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.group == group.as_str()
+                    && entry.name == name
+                    && entry.version == version.to_string()
+            })
+            .map(|entry| format!("sha256:{}", entry.content_sha256)))
+    }
     pub(super) fn resolve(
         &self,
         pkg: &PackageRef,
@@ -221,6 +244,15 @@ impl SpotRegistrySource {
         root: &Path,
         pin: Option<&str>,
     ) -> Result<CachedPackage, RegistryError> {
+        self.fetch_with_refresh(r, root, pin, false)
+    }
+    pub(super) fn fetch_with_refresh(
+        &self,
+        r: &ResolvedPackage,
+        root: &Path,
+        pin: Option<&str>,
+        refresh: bool,
+    ) -> Result<CachedPackage, RegistryError> {
         let f = self.package(r)?;
         let hash = format!("sha256:{}", f.content_sha256);
         let stage = tempfile::tempdir().map_err(|source| RegistryError::Io {
@@ -237,6 +269,7 @@ impl SpotRegistrySource {
             hash,
             self.locator.clone(),
             Some(self.name.clone()),
+            refresh,
         )
     }
 }
@@ -291,12 +324,91 @@ impl MultiRegistryResolver {
         alias: Option<&str>,
         store: &Path,
     ) -> Result<CachedPackage, RegistryError> {
+        self.fetch_spot_update_with_refresh(pkg, locator, alias, store, false)
+    }
+    /// Fetch from the held Spot source, optionally replacing stale verified bytes.
+    pub fn fetch_spot_update_with_refresh(
+        &self,
+        pkg: &PackageRef,
+        locator: &str,
+        alias: Option<&str>,
+        store: &Path,
+        refresh: bool,
+    ) -> Result<CachedPackage, RegistryError> {
         let group = pkg
             .group
             .as_ref()
             .ok_or_else(|| RegistryError::UnqualifiedPkgref(pkg.to_string()))?;
         let spot = self.spot_owner(locator, alias, group, pkg.name.as_str())?;
-        spot.fetch(&spot.resolve(pkg, group)?.resolved, store, None)
+        spot.fetch_with_refresh(&spot.resolve(pkg, group)?.resolved, store, None, refresh)
+    }
+    /// Inspect the selected upstream without downloading a Spot package archive.
+    pub fn inspect_upstream_version_and_hash(
+        &self,
+        pkg: &PackageRef,
+        held_spot: Option<(&str, Option<&str>)>,
+    ) -> Result<(semver::Version, Option<String>), RegistryError> {
+        let group = pkg
+            .group
+            .as_ref()
+            .ok_or_else(|| RegistryError::UnqualifiedPkgref(pkg.to_string()))?;
+        if let Some((locator, alias)) = held_spot {
+            let spot = self.spot_owner(locator, alias, group, pkg.name.as_str())?;
+            let version = spot.resolve(pkg, group)?.resolved.version;
+            let hash = spot.entry_content_hash(group, pkg.name.as_str(), &version)?;
+            return Ok((version, hash));
+        }
+        let resolution = self.resolve(pkg)?;
+        let version = resolution.resolved.version.clone();
+        let hash = match self
+            .sources()?
+            .iter()
+            .find(|s| Some(s.name()) == resolution.registry_name.as_deref())
+        {
+            Some(RegistrySource::Spot(spot)) => {
+                spot.entry_content_hash(group, pkg.name.as_str(), &version)?
+            }
+            Some(RegistrySource::Local(_)) => Some(crate::compute_content_hash(
+                &resolution.resolved.source_dir,
+            )?),
+            _ => None,
+        };
+        Ok((version, hash))
+    }
+    pub(super) fn fetch_local_refresh(
+        &self,
+        registry: &crate::LocalRegistry,
+        resolved: &ResolvedPackage,
+        root: &Path,
+    ) -> Result<CachedPackage, RegistryError> {
+        let stage = tempfile::tempdir().map_err(|source| RegistryError::Io {
+            path: root.into(),
+            source,
+        })?;
+        crate::copy_dir_recursive(&resolved.source_dir, stage.path())?;
+        let hash = crate::compute_content_hash(stage.path())?;
+        let manifest = Manifest::read(stage.path().join(Manifest::FILENAME))?;
+        let package = manifest.require_package()?;
+        if package.group != resolved.group
+            || package.name != resolved.name
+            || package.version != resolved.version
+        {
+            return Err(invalid(
+                "local package manifest coordinates do not match the selected package",
+            ));
+        }
+        if let Some(existing) =
+            store::lookup_at(root, &resolved.group, &resolved.name, &resolved.version)
+            && crate::compute_content_hash(&existing).map_or(true, |old| old != hash)
+        {
+            store::remove_entry_at(root, &resolved.group, &resolved.name, &resolved.version)?;
+        }
+        let mut staged = resolved.clone();
+        staged.source_dir = stage.path().into();
+        let mut cached = registry.fetch(&staged, root)?;
+        cached.resolved = resolved.clone();
+        cached.source_uri = crate::local_registry::source_uri_for_local(&resolved.source_dir);
+        Ok(cached)
     }
     fn spot_owner(
         &self,
@@ -336,7 +448,18 @@ fn store_verified(
     hash: String,
     uri: String,
     alias: Option<String>,
+    refresh: bool,
 ) -> Result<CachedPackage, RegistryError> {
+    // Validate both identity and content before ever reclaiming the existing entry.
+    verify_spot_tree(stage, r, Some(&hash))?;
+    let manifest = Manifest::read(stage.join(Manifest::FILENAME))?;
+    manifest.require_package()?;
+    if refresh
+        && let Some(existing) = store::lookup_at(root, &r.group, &r.name, &r.version)
+        && verify_spot_tree(&existing, r, Some(&hash)).is_err()
+    {
+        store::remove_entry_at(root, &r.group, &r.name, &r.version)?;
+    }
     let inserted = store::insert_at(root, stage, &r.group, &r.name, &r.version)?;
     let reused = matches!(inserted, store::InsertOutcome::AlreadyPresent(_));
     let dest = inserted.into_entry();
@@ -382,6 +505,14 @@ impl crate::spot::share_link::FetchedMessagePackage {
         };
         let hash = format!("sha256:{}", self.stage.content_sha256());
         verify_spot_tree(self.stage.root(), &r, Some(&hash))?;
-        store_verified(self.stage.root(), &r, root, hash, self.canonical_url, None)
+        store_verified(
+            self.stage.root(),
+            &r,
+            root,
+            hash,
+            self.canonical_url,
+            None,
+            false,
+        )
     }
 }

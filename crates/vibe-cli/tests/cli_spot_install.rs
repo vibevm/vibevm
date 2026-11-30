@@ -172,6 +172,56 @@ force_uninstall='true'
         ],
         "",
     ));
+    // A publisher may withdraw and republish the same version. The reader must
+    // distinguish Spot's canonical package digest from the machine-store digest.
+    let hashes = reader.path().join("applications/content-hashes.json");
+    let installed = fs::read(&hashes).unwrap();
+    ok(
+        author.path(),
+        &[
+            "registry", "spot", "pkg", "remove", "demo", "org.demo", "spot-app", "1.0.0",
+        ],
+        "",
+    );
+    fs::write(
+        package.join("vibevm/vibespecs/common/HELLO.xml"),
+        "<spec>replacement</spec>\n",
+    )
+    .unwrap();
+    ok(
+        author.path(),
+        &[
+            "registry",
+            "spot",
+            "pkg",
+            "publish",
+            "demo",
+            package.to_str().unwrap(),
+        ],
+        "",
+    );
+    for args in [
+        vec!["app", "outdated", "-g"],
+        vec!["install", "-g", "org.demo/spot-app@=1.0.0"],
+        vec!["update", "-g", "org.demo/spot-app"],
+    ] {
+        let warning = ok(reader.path(), &args, "");
+        assert!(warning.contains("--refresh"), "{warning}");
+        assert_eq!(fs::read(&hashes).unwrap(), installed);
+    }
+    ok(
+        reader.path(),
+        &[
+            "update",
+            "-g",
+            "org.demo/spot-app",
+            "--refresh",
+            "--assume-yes",
+        ],
+        "",
+    );
+    assert_ne!(fs::read(&hashes).unwrap(), installed);
+    assert!(!ok(reader.path(), &["app", "outdated", "-g"], "").contains("--refresh"));
     ok(reader.path(), &["tg", "spot", "forget", "demo"], "");
     let before = fs::read(&state).unwrap();
     surface.push_str(&ok(

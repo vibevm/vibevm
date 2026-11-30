@@ -140,6 +140,7 @@ pub struct MultiRegistryResolver {
     /// package and the recovery recipes (`OFFLINE-HARD-ERROR`).
     /// Toggled by [`MultiRegistryResolver::with_offline`].
     offline: bool,
+    refresh_store: bool,
     spot_settings_dir: Option<PathBuf>,
     spot_login_hook: Option<Arc<dyn SpotLoginHook>>,
     spot_transport: Option<Arc<dyn crate::spot::transport::TelegramTransport>>,
@@ -207,6 +208,7 @@ impl MultiRegistryResolver {
             cache_root,
             strict_auth: false,
             offline: false,
+            refresh_store: false,
             spot_settings_dir: None,
             spot_transport: None,
             spot_login_hook: None,
@@ -222,6 +224,12 @@ impl MultiRegistryResolver {
             progress: vibe_core::progress::Progress::default(),
             misses: walk::RemoteMisses::default(),
         }
+    }
+
+    /// Permit replacement of a stale store entry after validating its replacement.
+    pub fn with_refresh_store(mut self, refresh: bool) -> Self {
+        self.refresh_store = refresh;
+        self
     }
 
     /// Attach the invocation-owned progress tree used by registry operations.

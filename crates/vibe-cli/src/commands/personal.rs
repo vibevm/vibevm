@@ -208,6 +208,58 @@ pub(crate) fn automatic_install(
     for spelling in &args.packages {
         ctx.progress().checkpoint()?;
         let reference = source.qualify(&vibe_core::PackageRef::parse(spelling)?, &lock)?;
+        // A same-version Spot republication can collide even during routing acquisition.
+        // Inspect the held application source first; never refresh dependencies or a preview.
+        if args.packages.len() == 1 && !args.plan_only && !args.stop_requested {
+            let home = super::app::global::settings_root()?;
+            if vibe_app::Index::load(&home)?
+                .installations
+                .values()
+                .any(|r| {
+                    r.package.name == reference.name.as_str()
+                        && reference
+                            .group
+                            .as_ref()
+                            .is_some_and(|g| g.as_str() == r.package.group)
+                        && r.content_hash.is_some()
+                })
+            {
+                let authored = if vibe_core::PackageRef::parse(spelling)?.group.is_some() {
+                    spelling.clone()
+                } else {
+                    reference.to_string()
+                };
+                let narrowed = super::app::global::install_reference(
+                    ctx,
+                    &args,
+                    embedded.as_deref(),
+                    &authored,
+                    offline || args.offline,
+                )?;
+                let op = super::app::global::source_operation(args.source_policy.declaration())?;
+                let packages = super::app::global::Packages::for_request(
+                    &home,
+                    args.registry.as_deref(),
+                    embedded.as_deref(),
+                    offline || args.offline,
+                    &op,
+                );
+                match packages.drift(ctx, &narrowed, args.refresh)? {
+                    super::app::global::refresh::Drift::Warned => return Ok(()),
+                    super::app::global::refresh::Drift::Replace(r) => {
+                        let legacy = stop_input.bind_legacy(ctx, network)?;
+                        return super::app::global::install_with_selected(
+                            &legacy,
+                            args,
+                            embedded,
+                            offline,
+                            Some(*r),
+                        );
+                    }
+                    super::app::global::refresh::Drift::None => {}
+                }
+            }
+        }
         let mut candidate = source
             .resolver()
             .select_top_level(&reference)
@@ -346,16 +398,7 @@ pub(crate) fn automatic_install(
         let vibe_registry::PackageAcquisition::Cached(cached) = acquired else {
             bail!("application routing requires an acquired package tree");
         };
-        let mut resolved = vibe_app::from_manifest(
-            cached.manifest.clone(),
-            cached.cache_dir.clone(),
-            vibe_app::PackageCoordinate {
-                group: candidate.group().to_string(),
-                name: candidate.name().into(),
-                version: candidate.version().to_string(),
-            },
-        )?;
-        resolved.source_evidence = Some(cached.source_evidence());
+        let resolved = vibe_app::ResolvedPackage::from_cached(*cached, &args.packages[0])?;
         return super::app::global::install_with_selected(
             ctx,
             args,

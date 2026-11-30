@@ -390,6 +390,10 @@ pub struct InstallArgs {
     #[arg(long)]
     pub force: bool,
 
+    /// Re-fetch a changed same-version global application from its current source and reinstall it.
+    #[arg(long)]
+    pub refresh: bool,
+
     /// PROP-054 `##OBS-TRACE`: record every compiler pass this invocation runs
     /// into `.vibe/trace/<run-id>/`. The flag is one half of the activation —
     /// the selected project's own `[compile] trace = true` is the other, and
@@ -476,6 +480,10 @@ pub struct UpdateArgs {
     /// Ask the selected application installer to force its update operation.
     #[arg(long)]
     pub force: bool,
+
+    /// Re-fetch a changed same-version global application from its current source and reinstall it.
+    #[arg(long)]
+    pub refresh: bool,
 
     /// Remove the replaced application installation at once instead of
     /// keeping it hidden for `vibe app rollback` (PROP-065

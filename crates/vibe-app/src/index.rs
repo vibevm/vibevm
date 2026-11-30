@@ -184,6 +184,8 @@ pub struct AuthoredCommands {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#index")]
 pub struct Installation {
+    /// Package content identity, persisted in the application hash sidecar.
+    pub content_hash: Option<String>,
     /// Captured package source display facts; absent means unknown history.
     pub source_evidence: Option<vibe_wire::generated::shared::SourceEvidence>,
     /// Captured value-free secret origins; absent/empty legacy state is unknown history.
@@ -395,6 +397,7 @@ impl Index {
             return Ok((index, protocol));
         }
         index.read_declared_version_files(settings);
+        index.read_content_hashes(settings);
         Ok((index, protocol))
     }
 
@@ -519,6 +522,7 @@ impl Index {
     }
 }
 
+mod content_hashes;
 mod env_record;
 #[path = "index/launcher_wire.rs"]
 mod launcher_wire;
@@ -536,6 +540,7 @@ mod upgrade_seven;
 mod upgrade_six;
 #[path = "index/version_files.rs"]
 mod version_files;
+pub use content_hashes::ContentHashes;
 #[path = "index/wire.rs"]
 mod wire_form;
 

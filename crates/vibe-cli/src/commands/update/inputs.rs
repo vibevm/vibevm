@@ -63,6 +63,7 @@ pub(super) fn install_args_from(args: &UpdateArgs) -> InstallArgs {
         git_auth: None,
         git_token_env: None,
         force: false,
+        refresh: args.refresh,
         prefer_embedded: false,
         no_prefer_embedded: false,
         no_default_registry: false,

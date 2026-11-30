@@ -351,6 +351,7 @@ pub(super) fn installation_from_wire(record: wire::Installation) -> Result<Insta
         }
     };
     Ok(Installation {
+        content_hash: None,
         source_evidence: record.source_evidence,
         secret_origins: record.secret_origins,
         configuration: record.configuration,

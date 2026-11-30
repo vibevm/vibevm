@@ -79,6 +79,7 @@ fn installation(slot: &str, group: &str, name: &str, version: &str) -> (String, 
     (
         key,
         Installation {
+            content_hash: None,
             source_evidence: None,
             secret_origins: BTreeMap::new(),
             configuration: None,

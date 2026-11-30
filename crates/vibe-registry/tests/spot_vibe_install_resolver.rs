@@ -293,7 +293,7 @@ fn spot_resolve_fetch_and_replay_at_held_repository() {
         }
     }
     assert_eq!(before, server.recorded_calls().unwrap().len());
-    let updated = make(&[row])
+    let updated = make(std::slice::from_ref(&row))
         .with_locked_packages(vec![held.clone()])
         .with_locked_updates();
     let newer = updated.resolve(&latest).unwrap();
@@ -303,7 +303,114 @@ fn spot_resolve_fetch_and_replay_at_held_repository() {
         updated.fetch(&newer, &store).unwrap().content_hash,
         format!("sha256:{}", snap.entries[1].content_sha256)
     );
-    std::fs::write(got.cache_dir.join("vibevm/vibespecs/README.md"), "tampered").unwrap();
+    // Republish the same coordinate with different, independently verified content.
+    let replacement = TempDir::new().unwrap();
+    std::fs::write(
+        replacement.path().join("vibe.toml"),
+        "[package]\ngroup='org.demo'\nname='demo'\nversion='1.0.0'\nkind='flow'\n",
+    )
+    .unwrap();
+    std::fs::write(replacement.path().join("payload"), "new bytes").unwrap();
+    let (archive, new_hash) = pack_package_dir(replacement.path()).unwrap();
+    let (parts, doc_hash) = encode_document_parts(
+        &EncodeOptions {
+            repo_id: repo_id.into(),
+            pub_id: "replacement".into(),
+            kind: SpotDocumentKind::Package,
+            max_chunk_plaintext: 1024 * 1024,
+            cover: CoverSpec::Package {
+                name: "org.demo/demo".into(),
+                version: "1.0.0".into(),
+            },
+        },
+        &key,
+        &archive,
+    )
+    .unwrap();
+    let msg = server
+        .send_document(
+            &account.session,
+            &peer_id,
+            "replacement.png",
+            "image/png",
+            &parts[0],
+            "spot:package",
+        )
+        .unwrap();
+    snap.entries[0].content_sha256 = new_hash.clone();
+    snap.entries[0].doc_sha256 = doc_hash;
+    snap.entries[0].pub_id = "replacement".into();
+    snap.entries[0].part_locators = vec![format!("msg:{}", msg.local_msg_id)];
+    snap.generation = 2;
+    snap.predecessor_doc_sha256 = Some(digest.clone());
+    let (parts, meta_hash) = encode_document_parts(
+        &EncodeOptions {
+            repo_id: repo_id.into(),
+            pub_id: "meta-2".into(),
+            kind: SpotDocumentKind::Meta,
+            max_chunk_plaintext: 1024 * 1024,
+            cover: CoverSpec::Meta,
+        },
+        &key,
+        &snap.to_json_bytes().unwrap(),
+    )
+    .unwrap();
+    let msg = server
+        .send_document(
+            &account.session,
+            &peer_id,
+            "meta2.png",
+            "image/png",
+            &parts[0],
+            "spot:meta",
+        )
+        .unwrap();
+    let pointer = SpotHeadPointer::for_peer(&peer, "meta-2", &meta_hash, 1, Some(msg.local_msg_id));
+    server
+        .edit_peer_about(
+            &account.session,
+            &peer_id,
+            &splice_head_pointer("", &pointer, peer.about_limit).unwrap(),
+        )
+        .unwrap();
+    let refresh = make(&[row]);
+    let (_, inspected) = refresh
+        .inspect_upstream_version_and_hash(
+            &old,
+            Some(("spot://telegram/install-test", Some("demo"))),
+        )
+        .unwrap();
+    assert_eq!(inspected, Some(format!("sha256:{new_hash}")));
+    assert!(
+        refresh
+            .fetch_spot_update_with_refresh(
+                &old,
+                "spot://telegram/install-test",
+                Some("demo"),
+                &store,
+                false
+            )
+            .is_err()
+    );
+    assert_eq!(
+        std::fs::read_to_string(got.cache_dir.join("vibevm/vibespecs/README.md")).unwrap(),
+        "# demo 1.0.0\n"
+    );
+    let fresh = refresh
+        .fetch_spot_update_with_refresh(
+            &old,
+            "spot://telegram/install-test",
+            Some("demo"),
+            &store,
+            true,
+        )
+        .unwrap();
+    assert_eq!(fresh.content_hash, format!("sha256:{new_hash}"));
+    assert_eq!(
+        std::fs::read_to_string(fresh.cache_dir.join("payload")).unwrap(),
+        "new bytes"
+    );
+    std::fs::write(got.cache_dir.join("payload"), "tampered").unwrap();
     let replay = make(&[])
         .with_locked_packages(vec![held])
         .with_offline(true);

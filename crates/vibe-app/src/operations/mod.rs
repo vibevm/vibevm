@@ -36,7 +36,7 @@ mod update;
 pub use lifecycle::{Change, ChangeVerb, expose, hide, hold, mark, rollback};
 pub use listing::{installed, list};
 pub use modify::{ModifyRequest, modify};
-pub use outdated::outdated;
+pub use outdated::{LatestVersion, outdated, outdated_detailed};
 pub use remove::{Removal, RemoveRequest, autoremove, remove_unrecorded, uninstall};
 pub use update::update;
 
@@ -229,6 +229,8 @@ pub struct InstallRequest {
     pub choice: InstallChoice,
     pub library: Option<String>,
     pub force: bool,
+    /// Reinstall the selected version from refreshed content.
+    pub refresh: bool,
     /// `--profile`, `--feature` / `--no-feature`.
     pub features: FeatureRequest,
     /// `--set ID=VALUE` (`PROP-065#parameters`).

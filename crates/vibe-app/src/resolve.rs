@@ -39,6 +39,7 @@ pub struct ResolvedPackage {
     pub suggests: vibe_core::manifest::Suggests,
     pub package: PackageCoordinate,
     pub root: PathBuf,
+    pub content_hash: Option<String>,
     pub application: ApplicationDecl,
     pub options: Vec<InstallerOptionDecl>,
 }
@@ -136,6 +137,7 @@ pub fn from_local_registry(
         version: selected.version.to_string(),
     };
     let mut resolved = from_manifest(manifest, package_root, coordinate)?;
+    resolved.content_hash = vibe_registry::compute_content_hash(&resolved.root).ok();
     resolved.source_evidence = Some(vibe_wire::generated::shared::SourceEvidence {
         store_reused: Some(false),
         registry: None,
@@ -403,6 +405,13 @@ pub fn from_global_with_operation(
     ResolvedPackage::from_cached(cached, spelling)
 }
 impl ResolvedPackage {
+    /// Hash of the acquired content, or a best-effort hash of its tree.
+    pub fn effective_content_hash(&self) -> Option<String> {
+        self.content_hash
+            .clone()
+            .or_else(|| vibe_registry::compute_content_hash(&self.root).ok())
+    }
+
     /// Convert an already verified store acquisition without reselecting its source.
     /// ```no_run
     /// # fn load(c: vibe_registry::CachedPackage) -> Result<(), vibe_app::ResolveError> {
@@ -424,8 +433,10 @@ impl ResolvedPackage {
             version: cached.resolved.version.to_string(),
         };
         let evidence = cached.source_evidence();
+        let content_hash = cached.content_hash.clone();
         let mut resolved = from_manifest(cached.manifest, root, coordinate)?;
         resolved.source_evidence = Some(evidence);
+        resolved.content_hash = Some(content_hash);
         resolved.source.kind =
             vibe_wire::generated::shared::ApplicationPendingSourceKind::AcquiredStore;
         Ok(resolved)
@@ -470,6 +481,7 @@ pub fn from_manifest(
         project: None,
     };
     Ok(ResolvedPackage {
+        content_hash: None,
         source_evidence: None,
         source,
         kind: package.kind,

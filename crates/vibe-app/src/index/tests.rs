@@ -6,6 +6,7 @@ use vibe_core::manifest::{
 
 fn sample() -> Index {
     let owned = Installation {
+        content_hash: None,
         source_evidence: None,
         secret_origins: Default::default(),
         configuration: None,
@@ -57,6 +58,7 @@ fn sample() -> Index {
         lifecycle: Lifecycle::default(),
     };
     let external = Installation {
+        content_hash: None,
         source_evidence: None,
         package: PackageCoordinate {
             group: "org.example".into(),
@@ -480,4 +482,60 @@ fn a_weak_edge_is_reported_weak_and_an_owner_of_both_edges_is_not() {
     let edges = index.required_by(&target);
     assert_eq!(edges.len(), 1);
     assert!(!edges[0].weak);
+}
+
+#[test]
+fn content_hash_sidecar_roundtrip_and_drift_report() {
+    let temp = tempfile::tempdir().unwrap();
+    let settings = SettingsRoot::new(temp.path());
+    let mut index = sample();
+    let key = index.installations.keys().next().unwrap().clone();
+    let old = "sha256:1234567890abcdef";
+    let record = index.installations.get_mut(&key).unwrap();
+    record.lifecycle.held = false;
+    record.content_hash = Some(old.into());
+    index
+        .save(&settings, &crate::HomeEvent::new(crate::EventKind::Updated))
+        .unwrap();
+    let loaded = Index::load(&settings).unwrap();
+    assert_eq!(
+        loaded.installations[&key].content_hash.as_deref(),
+        Some(old)
+    );
+    let index_bytes = std::fs::read_to_string(settings.index_path()).unwrap();
+    assert!(!index_bytes.contains("content_hash"));
+    assert!(index_bytes.contains("vibe-user-applications/"));
+    let sidecar =
+        std::fs::read_to_string(settings.applications_dir().join("content-hashes.json")).unwrap();
+    assert!(sidecar.contains("vibe-user-application-hashes/1"));
+    let report = crate::outdated_detailed(&settings, &|record| {
+        Ok(crate::LatestVersion {
+            version: record.package.version.clone(),
+            content_hash: Some("sha256:fedcba0987654321".into()),
+        })
+    })
+    .unwrap();
+    let row = report
+        .installations
+        .iter()
+        .find(|row| row.key == key)
+        .unwrap();
+    assert_eq!(
+        row.status,
+        vibe_wire::generated::application_outdated::Status::Current
+    );
+    let reason = row.reason.as_ref().unwrap();
+    assert!(reason.contains("sha256:1234567890ab"));
+    assert!(reason.contains("sha256:fedcba098765"));
+    assert!(reason.contains("--refresh"));
+    index.installations.remove(&key);
+    index
+        .save(&settings, &crate::HomeEvent::new(crate::EventKind::Updated))
+        .unwrap();
+    assert!(
+        !settings
+            .applications_dir()
+            .join("content-hashes.json")
+            .exists()
+    );
 }

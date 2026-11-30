@@ -29,6 +29,7 @@ use super::{Command, OperationContext};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
     Install,
+    Refresh,
     Update,
 }
 
@@ -86,6 +87,7 @@ pub(super) fn admit_agents(
             start: request.start.clone(),
             force: request.force,
             update_in_place: false,
+            allow_install_fallback: false,
             replaces: None,
             paths: StepPaths::default(),
         },
@@ -108,7 +110,7 @@ pub(super) fn apply(
             method: method.as_str(),
         });
     }
-    let update_in_place = selected.mode == Mode::Update
+    let update_in_place = selected.mode != Mode::Install
         && !owned
         && selected
             .prior
@@ -123,6 +125,7 @@ pub(super) fn apply(
             start: selected.start.clone(),
             force: selected.force,
             update_in_place,
+            allow_install_fallback: selected.mode == Mode::Refresh,
             replaces: selected.replaces.clone(),
             paths: selected.paths.clone(),
         },
@@ -194,6 +197,7 @@ pub(super) fn apply(
     }
     Ok(Applied {
         installation: Installation {
+            content_hash: selected.resolved.effective_content_hash(),
             source_evidence: selected.resolved.source_evidence.clone(),
             secret_origins: run.secret_origins(),
             configuration: plan.configuration.clone(),

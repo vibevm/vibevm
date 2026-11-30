@@ -119,9 +119,9 @@ pub use export::{
 pub use exposure::{Exposure, expose_for_session};
 pub use icons::{ResolvedIcon, ResolvedIconFile};
 pub use index::{
-    AcceptedLicense, ApplicationMenu, AuthoredCommands, EnvEntry, EnvOp, INDEX_PROTOCOL, Index,
-    Installation, Lifecycle, Location, Mark, Method, PackageCoordinate, Requirement, SlotState,
-    StepOutcome, StepRecord, ValueKind,
+    AcceptedLicense, ApplicationMenu, AuthoredCommands, ContentHashes, EnvEntry, EnvOp,
+    INDEX_PROTOCOL, Index, Installation, Lifecycle, Location, Mark, Method, PackageCoordinate,
+    Requirement, SlotState, StepOutcome, StepRecord, ValueKind,
 };
 pub use installer::programs::{windows_cmd, windows_powershell, windows_system_program};
 pub use installer::{
@@ -137,13 +137,13 @@ pub use migrate::{
     migration_offer, migration_plan, slot_migration_work,
 };
 pub use operations::{
-    Change, ChangeVerb, Command, InstallPreparation, InstallRequest, ModifyRequest,
+    Change, ChangeVerb, Command, InstallPreparation, InstallRequest, LatestVersion, ModifyRequest,
     NodeRemediation, OperationContext, Outcome, PackageResolver, Recommendation,
     RecommendationOutcome, Removal, RemoveRequest, ResolverScope, ResumeInfo, ResumeRequest,
     SavedSourceReader, SlotExposure, autoremove, configuration_plan, continue_after_node, expose,
     hide, hold, import_cohort, import_resume_info, install, install_preparing_node, installed,
-    list, mark, modify, outdated, plan, remove_unrecorded, resume, resume_import, resume_info,
-    rollback, uninstall, update,
+    list, mark, modify, outdated, outdated_detailed, plan, remove_unrecorded, resume,
+    resume_import, resume_info, rollback, uninstall, update,
 };
 pub use paths::{
     PATH_LINK_STEP, PathSync, SlotPaths, env_tag as slot_path_env_tag,

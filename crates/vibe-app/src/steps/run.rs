@@ -47,6 +47,7 @@ pub(crate) struct RunFlags {
     /// An update re-running external steps in place: shell steps run their
     /// `update` command when they declare one.
     pub update_in_place: bool,
+    pub allow_install_fallback: bool,
     /// The installation key an update replaces, named in the run record.
     pub replaces: Option<String>,
     /// What the requirements put first on each step's PATH
@@ -125,17 +126,7 @@ impl<'a> Run<'a> {
                 reason: "the native installer declares no force_arguments",
             });
         }
-        let shells: Vec<_> = pending()
-            .filter_map(|planned| match &planned.step.kind {
-                StepKind::Shell { update, .. } if planned.step.origin == StepOrigin::Authored => {
-                    Some(update.is_some())
-                }
-                _ => None,
-            })
-            .collect();
-        if flags.update_in_place && !flags.force && !shells.is_empty() && !shells.contains(&true) {
-            return Err(AppError::MissingUpdate { key });
-        }
+        shell_update::check(&flags, pending(), &key)?;
         Ok(Self {
             ctx,
             resolved,
@@ -597,3 +588,5 @@ impl<'a> Run<'a> {
         outcome
     }
 }
+
+mod shell_update;

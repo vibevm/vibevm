@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 fn record(name: &str, mark: Mark, hidden: bool) -> Installation {
     Installation {
+        content_hash: None,
         source_evidence: None,
         secret_origins: BTreeMap::new(),
         configuration: None,

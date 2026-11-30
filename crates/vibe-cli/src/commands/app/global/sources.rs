@@ -203,7 +203,7 @@ pub(crate) fn resolve_package_newest(
     )
 }
 
-fn open_local(root: &Path) -> Result<vibe_registry::LocalRegistry> {
+pub(super) fn open_local(root: &Path) -> Result<vibe_registry::LocalRegistry> {
     crate::registry::application_local_registry(root.to_path_buf())
         .with_context(|| format!("opening the application registry `{}`", root.display()))
 }
@@ -236,29 +236,6 @@ impl Packages {
         self.lift(
             spelling,
             resolve_package_with_operation(
-                &self.settings,
-                self.registry.as_deref(),
-                self.embedded.as_deref(),
-                spelling,
-                self.offline,
-                &self.operation,
-            ),
-        )
-    }
-
-    /// Resolve with **no** `[versions] select` policy applied — what a
-    /// reader whose question is "what is newest upstream" asks
-    /// (`vibe app outdated`, PROP-075 `#VERSIONS-SELECT`). What is newer
-    /// upstream is a fact about upstream, not about this machine's drop,
-    /// and under `drop-only` the policy path would refuse to answer at
-    /// all for a package the drop does not carry.
-    pub(crate) fn resolve_newest(
-        &self,
-        spelling: &str,
-    ) -> Result<ResolvedPackage, vibe_app::AppError> {
-        self.lift(
-            spelling,
-            resolve_package_newest(
                 &self.settings,
                 self.registry.as_deref(),
                 self.embedded.as_deref(),

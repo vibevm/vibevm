@@ -25,6 +25,7 @@ fn home(versions: &[&str], default: Option<&str>, off: bool) -> Index {
         index.installations.insert(
             package.key(),
             Installation {
+                content_hash: None,
                 source_evidence: None,
                 secret_origins: BTreeMap::new(),
                 configuration: None,

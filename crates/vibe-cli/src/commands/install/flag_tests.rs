@@ -73,6 +73,7 @@ fn base_args() -> InstallArgs {
         git_auth: None,
         git_token_env: None,
         force: false,
+        refresh: false,
         prefer_embedded: false,
         no_prefer_embedded: false,
         no_default_registry: false,

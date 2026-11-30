@@ -219,7 +219,12 @@ pub(super) fn update_locked(
             prior: target_prior.as_ref(),
             library: library.as_deref(),
             force: request.force,
-            mode: Mode::Update,
+            // Refreshing the same external payload is a reinstall, not a forced upgrade.
+            mode: if request.refresh && prior_key == key {
+                Mode::Refresh
+            } else {
+                Mode::Update
+            },
             start: &request.start,
             command: Command::Update,
             replaces: moved.then(|| prior_key.clone()),

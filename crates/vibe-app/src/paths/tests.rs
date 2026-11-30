@@ -8,6 +8,7 @@ use crate::index::{
 
 fn record(name: &str, slot: &str, dirs: &[&str], root: &Path) -> Installation {
     Installation {
+        content_hash: None,
         source_evidence: None,
         secret_origins: Default::default(),
         configuration: None,

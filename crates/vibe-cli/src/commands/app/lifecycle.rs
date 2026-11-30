@@ -107,13 +107,13 @@ pub(crate) fn outdated(
     // which is a fact about upstream and not about this machine's drop —
     // and under `[versions] select = "drop-only"` the policy path would
     // refuse to answer at all for a package the drop does not carry.
-    let latest = |package: &vibe_app::PackageCoordinate| {
+    let latest = |record: &vibe_app::Installation| {
+        let p = &record.package;
         packages
-            .resolve_newest(&format!("{}/{}", package.group, package.name))
-            .map(|resolved| resolved.package.version)
-            .map_err(|error| error.to_string())
+            .inspect(&format!("{}/{}", p.group, p.name), record)
+            .map_err(|e| e.to_string())
     };
-    let report = ctx.suspend_progress(|| vibe_app::outdated(home, &latest))?;
+    let report = ctx.suspend_progress(|| vibe_app::outdated_detailed(home, &latest))?;
     render_outdated(ctx, &report)
 }
 
@@ -205,14 +205,28 @@ pub(crate) fn update_all(
             skipped.push(spelling);
             continue;
         }
-        let resolved = global::resolve_installed_update(
+        let packages = Packages::for_request(
             &settings,
             args.registry.as_deref(),
             embedded_root.as_deref(),
-            &spelling,
             offline,
             &source_operation,
-        )?;
+        );
+        let (resolved, drift) = match packages.drift(ctx, &spelling, args.refresh)? {
+            global::refresh::Drift::Warned => continue,
+            global::refresh::Drift::Replace(r) => (*r, true),
+            global::refresh::Drift::None => (
+                global::resolve_installed_update(
+                    &settings,
+                    args.registry.as_deref(),
+                    embedded_root.as_deref(),
+                    &spelling,
+                    offline,
+                    &source_operation,
+                )?,
+                false,
+            ),
+        };
         let installed_newest = index
             .installations
             .values()
@@ -220,7 +234,7 @@ pub(crate) fn update_all(
             .filter_map(|other| semver::Version::parse(&other.package.version).ok())
             .max();
         let offered = semver::Version::parse(&resolved.package.version).ok();
-        if offered <= installed_newest {
+        if !drift && offered <= installed_newest {
             continue;
         }
         candidates.push(resolved);

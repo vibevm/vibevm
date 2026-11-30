@@ -218,9 +218,12 @@ impl MultiRegistryResolver {
         // `LocalRegistry::fetch` already populates the `CachedPackage`
         // provenance correctly for a registry-served local source.
         match src {
-            RegistrySource::Spot(spot) => {
-                spot.fetch(&resolution.resolved, store_root, expected_hash)
-            }
+            RegistrySource::Spot(spot) => spot.fetch_with_refresh(
+                &resolution.resolved,
+                store_root,
+                expected_hash,
+                self.refresh_store && expected_hash.is_none(),
+            ),
             RegistrySource::Git(reg) => {
                 match reg.fetch_on_route(
                     &resolution.resolved,
@@ -239,7 +242,11 @@ impl MultiRegistryResolver {
                 }
             }
             RegistrySource::Local(ls) => {
-                let mut cached = ls.registry.fetch(&resolution.resolved, store_root)?;
+                let mut cached = if self.refresh_store && expected_hash.is_none() {
+                    self.fetch_local_refresh(&ls.registry, &resolution.resolved, store_root)?
+                } else {
+                    ls.registry.fetch(&resolution.resolved, store_root)?
+                };
                 // The directory fetch owner has no catalog alias; this resolver does.
                 cached.registry_name = resolution.registry_name.clone();
                 Ok(cached)

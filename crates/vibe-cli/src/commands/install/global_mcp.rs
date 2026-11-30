@@ -153,6 +153,7 @@ pub(crate) fn update(
         git_auth: None,
         git_token_env: None,
         force: false,
+        refresh: false,
         trace_compile: args.trace_compile,
     };
     super::run_user_project(

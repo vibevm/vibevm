@@ -90,6 +90,7 @@ fn runtime_refuses_programmatic_plan_collisions_without_values_or_work_publicati
                 start: Start::Fresh,
                 force: false,
                 update_in_place: false,
+                allow_install_fallback: false,
                 replaces: None,
                 paths: StepPaths::default(),
             },
@@ -124,6 +125,7 @@ fn runtime_refuses_programmatic_plan_collisions_without_values_or_work_publicati
                     start: Start::Fresh,
                     force: false,
                     update_in_place: false,
+                    allow_install_fallback: false,
                     replaces: None,
                     paths: StepPaths::default(),
                 }

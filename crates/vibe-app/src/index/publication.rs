@@ -76,6 +76,7 @@ impl Index {
         // uninstalled key stops being declared without a second mechanism
         // (`PROP-075#VERSION-FILE-FORMATS`).
         self.declared_version_files().save(settings)?;
+        self.content_hashes().save(settings)?;
         crate::catalog::bump_revision(settings, event).map(|_| ())
     }
 }

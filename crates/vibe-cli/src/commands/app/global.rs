@@ -15,6 +15,7 @@ use vibe_app::{
 mod node_remediation;
 #[path = "global/observation.rs"]
 mod observation;
+pub(crate) mod refresh;
 mod removal;
 mod system_python;
 pub(crate) use observation::Observation;
@@ -315,6 +316,7 @@ pub(crate) fn install_with_selected(
         installer: args.installer,
     };
     let request = InstallRequest {
+        refresh: args.refresh,
         hidden: args.hidden,
         recommends: !ctx.no_recommends(),
         ..request(choice, args.library, args.force, &args.steps)?
@@ -490,14 +492,25 @@ pub fn update(
     // answers the short name (PROP-008 `#INSTALLED-STATE-RESOLVES-LOCALLY`).
     let spelling =
         super::short_name::installed(ctx, "vibe update -g", &settings, &args.packages[0])?;
-    let resolved = resolve_installed_update(
+    let packages = Packages::for_request(
         &settings,
         args.registry.as_deref(),
         embedded_root.as_deref(),
-        &spelling,
         root_offline,
         &source_operation,
-    )?;
+    );
+    let resolved = match packages.drift(ctx, &spelling, args.refresh)? {
+        refresh::Drift::Warned => return Ok(()),
+        refresh::Drift::Replace(r) => *r,
+        refresh::Drift::None => resolve_installed_update(
+            &settings,
+            args.registry.as_deref(),
+            embedded_root.as_deref(),
+            &spelling,
+            root_offline,
+            &source_operation,
+        )?,
+    };
     let before = installed_keys(&settings);
     let outcome = update_one(
         ctx,
@@ -543,6 +556,7 @@ pub(crate) fn update_one(
         installer: args.installer.clone(),
     };
     let request = InstallRequest {
+        refresh: args.refresh,
         purge_previous: args.purge_previous,
         recommends: !ctx.no_recommends(),
         ..request(choice, args.library.clone(), args.force, &args.steps)?

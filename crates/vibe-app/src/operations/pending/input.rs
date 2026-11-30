@@ -158,6 +158,7 @@ pub(crate) fn restore(
         Start::Resume
     };
     Ok(InstallRequest {
+        refresh: false,
         transfer: None,
         configuration: None,
         choice: InstallChoice {

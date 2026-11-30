@@ -129,6 +129,7 @@ fn inert_args() -> InstallArgs {
         git_auth: None,
         git_token_env: None,
         force: false,
+        refresh: false,
         trace_compile: false,
     }
 }
