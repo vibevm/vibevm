@@ -65,11 +65,7 @@ impl CallControl {
     }
 }
 
-/// The MCP tool seam (PROP-015 §2.2): a tool describes itself (name,
-/// human description, JSON-Schema input shape) and runs against parsed
-/// `arguments` plus the read-only [`ServerContext`]. Every tool is a cell
-/// behind this seam; the dispatcher routes by registered name and does
-/// not know a tool's identity beyond it.
+/// Registered MCP tools describe their input schema and run against the server context.
 ///
 /// ```
 /// use vibe_mcp::tools::{McpTool, QueryPackageMcpTool};
@@ -93,6 +89,10 @@ pub trait McpTool {
     /// ran. A typed structured-preflight error retains its registered report;
     /// other failures render text only. See [`ToolOutput`] for the full distinction.
     fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError>;
+    /// Opt into controlled execution: per-row process kill, async HTTP and required native helpers.
+    fn controls_cancellation(&self) -> bool {
+        false
+    }
     fn run_controlled(
         &self,
         args: &Value,

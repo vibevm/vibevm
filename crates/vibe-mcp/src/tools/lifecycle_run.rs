@@ -72,6 +72,10 @@ struct LifecycleRunArgs {
 }
 
 impl McpTool for LifecycleRunMcpTool {
+    fn controls_cancellation(&self) -> bool {
+        true
+    }
+
     fn descriptor(&self) -> ToolDescriptor {
         // The enum is derived from DEFAULT_PHASES — the same table the
         // chain derivation walks — so a future phase lands in both or

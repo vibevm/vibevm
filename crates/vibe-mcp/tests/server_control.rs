@@ -78,6 +78,152 @@ impl McpTool for GateTool {
     }
 }
 
+struct PollTool {
+    entered: Mutex<mpsc::Sender<()>>,
+    release: Mutex<mpsc::Receiver<()>>,
+}
+impl McpTool for PollTool {
+    fn descriptor(&self) -> ToolDescriptor {
+        ToolDescriptor {
+            name: "poll".into(),
+            description: "test cancellation".into(),
+            input_schema: json!({"type":"object"}),
+        }
+    }
+    fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
+        self.run_controlled(args, ctx, &vibe_mcp::tools::CallControl::inert())
+    }
+    fn run_controlled(
+        &self,
+        _: &Value,
+        _: &ServerContext,
+        control: &vibe_mcp::tools::CallControl,
+    ) -> Result<ToolOutput, ToolError> {
+        self.entered.lock().unwrap().send(()).unwrap();
+        let deadline = Instant::now() + WAIT;
+        let release = self.release.lock().unwrap();
+        let text = loop {
+            if control.cancellation().is_cancelled() {
+                break "stopped";
+            }
+            match release.recv_timeout(Duration::from_millis(5)) {
+                Ok(()) => break "released",
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => continue,
+                Err(_) => break "timed out",
+            }
+        };
+        Ok(ToolOutput::executed(json!({}), text))
+    }
+}
+
+fn cancel(input: &mpsc::Sender<String>, id: u64) {
+    input.send(json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":id,"reason":"test"}}).to_string()).unwrap();
+}
+
+fn poll_call() -> Script {
+    let script = Script::with_poll(true);
+    script.input.send(json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"poll","arguments":{}}}).to_string()).unwrap();
+    script.entered.recv_timeout(WAIT).unwrap();
+    script
+}
+
+#[test]
+fn cancelled_notification_stops_the_in_flight_call() {
+    let script = poll_call();
+    cancel(&script.input, 1);
+    let response = script.response();
+    assert_eq!(response["id"], 1);
+    assert_eq!(response["result"]["content"][0]["text"], "stopped");
+    drop(script.input);
+    script.server.join().unwrap().unwrap();
+}
+
+#[test]
+fn cancel_for_another_request_id_is_ignored() {
+    let script = poll_call();
+    cancel(&script.input, 99);
+    // The ping reply confirms the reader processed the unrelated cancellation.
+    script
+        .input
+        .send(json!({"jsonrpc":"2.0","method":"ping","id":2}).to_string())
+        .unwrap();
+    assert_eq!(script.response()["id"], 2);
+    script.release.send(()).unwrap();
+    let response = script.response();
+    assert_eq!(response["id"], 1);
+    assert_eq!(response["result"]["content"][0]["text"], "released");
+    drop(script.input);
+    script.server.join().unwrap().unwrap();
+}
+
+#[test]
+fn lifecycle_run_cancelled_mid_script_returns_a_cancelled_report() {
+    let (input, incoming) = mpsc::channel();
+    let (outgoing, output) = mpsc::channel();
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("vibe.toml"), "[package]\ngroup='org.demo'\nname='demo'\nkind='flow'\nversion='0.1.0'\n[[extension]]\nid='slow'\npoint='phase:build'\nhandler={kind='script',base='scripts/run'}\ninputs=['scripts/**']\n").unwrap();
+    std::fs::create_dir(root.path().join("scripts")).unwrap();
+    std::fs::write(root.path().join("scripts/run.sh"), "sleep 30\n").unwrap();
+    std::fs::write(
+        root.path().join("scripts/run.ps1"),
+        "Start-Sleep -Seconds 30\n",
+    )
+    .unwrap();
+    let server = thread::spawn(move || {
+        let transport = ScriptedTransport {
+            input: incoming,
+            sink: Arc::new(ScriptedSink(Mutex::new(outgoing))),
+        };
+        let ctx = ServerContext::new(root.path()).with_lifecycle_execution(
+            vibe_orchestrator::InstallPolicy {
+                offline: true,
+                ..Default::default()
+            },
+            None,
+            false,
+        );
+        Server::new(transport, ctx).run()
+    });
+    input.send(json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"lifecycle_run","arguments":{"phase":"build"},"_meta":{"progressToken":"tok"}}}).to_string()).unwrap();
+    let read = |deadline: Instant| -> Value {
+        serde_json::from_str(
+            &output
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let frame = read(deadline);
+        assert_eq!(frame["method"], "notifications/progress", "{frame}");
+        let event = &frame["params"]["_meta"]["org.vibevm/progress-event"];
+        if event["kind"] == "start" && event["label"] == "Running contribution org.demo/demo#slow" {
+            break;
+        }
+    }
+    cancel(&input, 7);
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let response = loop {
+        let frame = read(deadline);
+        if frame.get("id").is_some() {
+            break frame;
+        }
+    };
+    assert_eq!(response["id"], 7);
+    assert_eq!(response["result"]["isError"], true);
+    assert!(
+        response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("cancelled: "),
+        "{response}"
+    );
+    assert_eq!(response["result"]["structuredContent"]["ok"], false);
+    drop(input);
+    server.join().unwrap().unwrap();
+}
+
 struct Script {
     input: mpsc::Sender<String>,
     output: mpsc::Receiver<String>,
@@ -88,6 +234,9 @@ struct Script {
 }
 impl Script {
     fn start() -> Self {
+        Self::with_poll(false)
+    }
+    fn with_poll(poll: bool) -> Self {
         let (input, incoming) = mpsc::channel();
         let (outgoing, output) = mpsc::channel();
         let (notify, entered) = mpsc::channel();
@@ -106,7 +255,14 @@ impl Script {
                 sink: Arc::new(ScriptedSink(Mutex::new(outgoing))),
             };
             let mut server = Server::new(transport, ServerContext::new(root.path()));
-            server.register_tool(Box::new(tool));
+            if poll {
+                server.register_tool(Box::new(PollTool {
+                    entered: tool.entered,
+                    release: tool.release,
+                }));
+            } else {
+                server.register_tool(Box::new(tool));
+            }
             server.run()
         });
         Self {

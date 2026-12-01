@@ -59,6 +59,7 @@ close that loop:</close-the-loop></p>
   sees empty state through the normal tool response.</SERVER-MISSING-LOCK>
         <SERVER-PING-WHILE-BUSY fact="true" status="impl/work">A reader thread answers `ping` at once, even while a `tools/call` executes; tool calls run strictly one at a time in arrival order. End of input lets queued and in-flight calls finish and write their responses, then the server exits — end of input is not a cancellation.</SERVER-PING-WHILE-BUSY>
         <SERVER-PROGRESS fact="true" status="impl/work">A `tools/call` whose `params._meta.progressToken` is a string or integer receives `notifications/progress` while it runs: `progress` is the event's sequence number, `message` a short text, and `_meta["org.vibevm/progress-event"]` the same `vibe-progress-event/1` object the CLI machine stream writes. Without a token no notification is sent.</SERVER-PROGRESS>
+        <SERVER-CANCEL fact="true" status="impl/work">`notifications/cancelled` naming the in-flight request id requests cooperative cancellation of that call; any other id is ignored. The call still returns its response; a cancelled `lifecycle_run` returns its lifecycle report with `isError: true` and text starting `cancelled: `.</SERVER-CANCEL>
       </facts>
     </server>
     <tools title="2.2 The tool surface: one seam, three tools">

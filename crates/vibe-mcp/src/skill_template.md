@@ -111,7 +111,11 @@ Tools:
   algorithmic rows run locally. An agent row parks without an API/provider
   call and returns a successful generated report with a durable delegation;
   call `lifecycle_tasks()`, complete the exact task, then call
-  `lifecycle_run` again with the same phase.
+  `lifecycle_run` again with the same phase. Send `_meta.progressToken` with the
+  call to receive `notifications/progress` (each carries the `vibe-progress-event/1`
+  event under `_meta["org.vibevm/progress-event"]`). Send `notifications/cancelled`
+  with the call's id to stop it at the next safe point; the response then starts
+  with `cancelled:` and still carries the report.
 - **`lifecycle_tasks()`** — read the exact durable hosted-agent handoff for
   this selected workspace node. It takes no arguments and returns generated
   structured status `absent`, `idle`, or `parked`; a parked result carries

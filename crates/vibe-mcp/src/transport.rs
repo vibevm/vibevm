@@ -31,11 +31,45 @@ pub(crate) fn write_response(
     Ok(())
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct InFlight(
+    Arc<
+        Mutex<
+            Option<(
+                serde_json::Value,
+                vibe_core::cancellation::CancellationToken,
+            )>,
+        >,
+    >,
+);
+
+impl InFlight {
+    pub(crate) fn set(
+        &self,
+        call: Option<(
+            serde_json::Value,
+            vibe_core::cancellation::CancellationToken,
+        )>,
+    ) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = call;
+    }
+
+    fn cancel(&self, request_id: &serde_json::Value) {
+        let current = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((id, token)) = current.as_ref()
+            && id == request_id
+        {
+            token.cancel();
+        }
+    }
+}
+
 /// Handle transport-level messages immediately; queue other requests in arrival order.
 pub(crate) fn read_requests(
     transport: &mut impl Transport,
     sink: &dyn LineSink,
     queue: mpsc::Sender<JsonRpcMessage>,
+    in_flight: &InFlight,
 ) -> Result<(), ServerError> {
     while let Some(line) = transport.read_line()? {
         let line = line.trim();
@@ -47,7 +81,17 @@ pub(crate) fn read_requests(
                 serde_json::Value::Null,
                 JsonRpcError::parse_error(&e.to_string()),
             ),
-            Ok(JsonRpcMessage::Notification(_)) => continue,
+            Ok(JsonRpcMessage::Notification(note)) => {
+                if note.method == "notifications/cancelled"
+                    && let Some(id) = note
+                        .params
+                        .as_ref()
+                        .and_then(|params| params.get("requestId"))
+                {
+                    in_flight.cancel(id);
+                }
+                continue;
+            }
             Ok(JsonRpcMessage::Request(req)) if req.method == "ping" => {
                 JsonRpcResponse::ok(req.id, serde_json::json!({}))
             }

@@ -201,9 +201,11 @@ pub struct Server<T: Transport> {
     transport: T,
     sink: Option<std::sync::Arc<dyn LineSink>>,
     core: Dispatcher,
+    in_flight: transport::InFlight,
 }
 
 struct Dispatcher {
+    in_flight: transport::InFlight,
     sink: Option<std::sync::Arc<dyn LineSink>>,
     context: ServerContext,
     tools: BTreeMap<String, Box<dyn McpTool>>,
@@ -213,11 +215,14 @@ impl<T: Transport> Server<T> {
     #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#server")]
     pub fn new(transport: T, context: ServerContext) -> Self {
         let sink = transport.sink();
+        let in_flight = transport::InFlight::default();
         let mut s = Server {
             sink: sink.clone(),
+            in_flight: in_flight.clone(),
             transport,
             core: Dispatcher {
                 sink,
+                in_flight,
                 context,
                 tools: BTreeMap::new(),
             },
@@ -255,8 +260,10 @@ impl<T: Transport> Server<T> {
         std::thread::scope(|scope| {
             let transport = &mut self.transport;
             let writer = sink.clone();
-            let reader =
-                scope.spawn(move || transport::read_requests(transport, writer.as_ref(), sender));
+            let in_flight = &self.in_flight;
+            let reader = scope.spawn(move || {
+                transport::read_requests(transport, writer.as_ref(), sender, in_flight)
+            });
             for message in receiver {
                 if let Some(response) = self.core.dispatch(message) {
                     transport::write_response(sink.as_ref(), &response)?;
@@ -355,14 +362,18 @@ impl Dispatcher {
                 );
             }
         };
-        let control = progress_notify::call_control(&params, self.sink.as_ref());
-        match tool.run_controlled(&args, &self.context, &control) {
+        let token = if tool.controls_cancellation() {
+            vibe_core::cancellation::CancellationToken::new()
+        } else {
+            Default::default()
+        };
+        let control = progress_notify::call_control(&params, self.sink.as_ref(), token.clone());
+        self.in_flight.set(Some((req.id.clone(), token)));
+        let outcome = tool.run_controlled(&args, &self.context, &control);
+        self.in_flight.set(None);
+        match outcome {
             Ok(output) => {
-                // The constructor owns the text projection (fixed at
-                // construction — mandatory on both shapes), so the
-                // dispatcher only assembles the result, moving the
-                // optional structured value via `into_render_parts` rather than
-                // cloning it out.
+                // ToolOutput owns the text projection and optional structured report.
                 let (structured, text, is_error) = output.into_render_parts();
                 let mut result = serde_json::json!({
                     "content": [

@@ -9,7 +9,11 @@ use vibe_wire::behaviour::progress_event::ProgressEventEncoder;
 
 use crate::{LineSink, tools::CallControl};
 
-pub(crate) fn call_control(params: &Value, sink: Option<&Arc<dyn LineSink>>) -> CallControl {
+pub(crate) fn call_control(
+    params: &Value,
+    sink: Option<&Arc<dyn LineSink>>,
+    cancellation: vibe_core::cancellation::CancellationToken,
+) -> CallControl {
     let token = &params["_meta"]["progressToken"];
     let progress = match sink {
         Some(sink) if token.is_string() || token.is_i64() || token.is_u64() => Progress::new(
@@ -17,7 +21,7 @@ pub(crate) fn call_control(params: &Value, sink: Option<&Arc<dyn LineSink>>) -> 
         ),
         _ => Progress::default(),
     };
-    CallControl::new(progress, Default::default())
+    CallControl::new(progress, cancellation)
 }
 
 pub(crate) struct McpProgressObserver {
