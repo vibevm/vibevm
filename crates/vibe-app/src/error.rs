@@ -240,6 +240,7 @@ pub enum StepError {
         during: String,
         step: Option<String>,
         work: String,
+        stopped_by: Option<String>,
     },
     #[error(
         "--resume has nothing to continue for `{key}`: {reason} (violates spec://org.vibevm.core/vibevm/common/PROP-065#resume; \

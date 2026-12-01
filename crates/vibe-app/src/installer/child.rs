@@ -45,6 +45,11 @@ pub trait Interrupt: Sync {
     /// child (`None` between children) and report whether an interrupt
     /// has been requested at all during this command.
     fn poll(&self, child: Option<u32>) -> bool;
+
+    /// Who requested the stop: `stop-file` or `signal`, or `None` when this owner does not say.
+    fn stopped_by(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// The caller's interactive step panel (`PROP-065#display`).

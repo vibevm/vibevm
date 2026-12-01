@@ -55,6 +55,7 @@ fn a_failure_names_the_step_whose_log_tail_is_shown() {
         during: "during step `build`".into(),
         step: Some("build".into()),
         work: "/tmp/work".into(),
+        stopped_by: None,
     });
     assert_eq!(failing_step(&interrupted), Some("build"));
     let before = AppError::Step(StepError::Interrupted {
@@ -62,6 +63,7 @@ fn a_failure_names_the_step_whose_log_tail_is_shown() {
         during: "before the payload was placed".into(),
         step: None,
         work: "/tmp/work".into(),
+        stopped_by: None,
     });
     assert_eq!(failing_step(&before), None);
     let hook = AppError::Hook {

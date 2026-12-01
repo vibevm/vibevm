@@ -300,6 +300,11 @@ impl<'a> Run<'a> {
             },
             step,
             work: self.work.display().to_string(),
+            stopped_by: self
+                .ctx
+                .interrupt
+                .and_then(|interrupt| interrupt.stopped_by())
+                .map(str::to_owned),
         }
         .into()
     }

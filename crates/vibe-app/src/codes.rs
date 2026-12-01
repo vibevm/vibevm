@@ -312,6 +312,14 @@ impl AppError {
         }
     }
 
+    /// Who stopped an interrupted run (`stop-file` or `signal`), when reported by the interrupt owner.
+    pub fn stopped_by(&self) -> Option<&str> {
+        match self {
+            Self::Step(StepError::Interrupted { stopped_by, .. }) => stopped_by.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The kept work directory, when one is.
     pub fn work(&self) -> Option<&str> {
         match self {
@@ -402,9 +410,36 @@ mod tests {
             during: "between steps".into(),
             step: None,
             work: "/w".into(),
+            stopped_by: None,
         }
         .into();
         assert_eq!(interrupted.step(), None);
         assert_eq!(interrupted.work(), Some("/w"));
+    }
+
+    #[test]
+    fn an_interrupted_error_names_who_stopped_it() {
+        for origin in [Some("stop-file"), Some("signal"), None] {
+            let interrupted: AppError = StepError::Interrupted {
+                key: "k".into(),
+                during: "during step `build`".into(),
+                step: Some("build".into()),
+                work: "/w".into(),
+                stopped_by: origin.map(str::to_owned),
+            }
+            .into();
+            assert_eq!(interrupted.stopped_by(), origin);
+            assert_eq!(interrupted.code(), "interrupted");
+            assert_eq!(interrupted.work(), Some("/w"));
+        }
+        let failed: AppError = StepError::Failed {
+            key: "k".into(),
+            step: "build".into(),
+            kind: "recipe",
+            work: "/w".into(),
+            source: Box::new(AppError::UnknownSlot { slot: "s".into() }),
+        }
+        .into();
+        assert_eq!(failed.stopped_by(), None);
     }
 }
