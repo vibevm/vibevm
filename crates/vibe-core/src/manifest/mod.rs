@@ -106,12 +106,12 @@ pub use migration::{
 };
 pub use package::application::{
     ARG_PLACEHOLDERS, AgentMode, ArchiveFormatDecl, ChoiceDecl, Condition,
-    ECOSYSTEM_MIGRATION_PREFIX, EcosystemDecl, EcosystemRecommendDecl, EcosystemVerb,
-    ExternalResult, FeatureDecl, FeatureOrigin, IconDecl, IconFinding, IconSet, IconSlot,
-    InstallerMethod, InstallerOptionDecl, KeyedComment, KeyedExtra, KeyedSeparator, KeyedSyntax,
-    LAUNCHER_COMMAND_PREFIX, LauncherActionDecl, LauncherDecl, LauncherKind, LauncherSource,
-    LicenseDecl, MENU_CATEGORIES, MigrationDecl, MigrationSide, NativeFormatDecl, Need,
-    NpmRuntimeDecl, OwnedWord, ParamEquals, ParameterDecl, ParameterType, ParameterValue,
+    ECOSYSTEM_MIGRATION_PREFIX, EcosystemDecl, EcosystemRecommendDecl, EcosystemScope,
+    EcosystemVerb, ExternalResult, FeatureDecl, FeatureOrigin, IconDecl, IconFinding, IconSet,
+    IconSlot, InstallerMethod, InstallerOptionDecl, KeyedComment, KeyedExtra, KeyedSeparator,
+    KeyedSyntax, LAUNCHER_COMMAND_PREFIX, LauncherActionDecl, LauncherDecl, LauncherKind,
+    LauncherSource, LicenseDecl, MENU_CATEGORIES, MigrationDecl, MigrationSide, NativeFormatDecl,
+    Need, NpmRuntimeDecl, OwnedWord, ParamEquals, ParameterDecl, ParameterType, ParameterValue,
     ProfileDecl, PublicCommandDecl, RecipeDecl, RequirementDecl, RequirementScope,
     RequirementTable, ResultDecl, ShellInterpreter, SourceInputDecl, StepDecl, StepEnvironment,
     StepEnvironmentError, StepKind, StepOrigin, StepPhase, StepVar, SystemPythonDecl,

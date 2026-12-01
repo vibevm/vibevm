@@ -589,6 +589,8 @@ mod tests_run_commands;
 #[cfg(test)]
 mod tests_steps;
 #[cfg(test)]
+mod tests_system_adapter;
+#[cfg(test)]
 mod tests_version_file;
 #[cfg(test)]
 mod tests_visibility;

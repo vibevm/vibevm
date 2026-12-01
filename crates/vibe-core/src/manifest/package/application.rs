@@ -27,7 +27,8 @@ mod wizard;
 mod wizard_validation;
 
 pub use ecosystem::{
-    ECOSYSTEM_MIGRATION_PREFIX, EcosystemDecl, EcosystemRecommendDecl, EcosystemVerb,
+    ECOSYSTEM_MIGRATION_PREFIX, EcosystemDecl, EcosystemRecommendDecl, EcosystemScope,
+    EcosystemVerb,
 };
 pub use environment::{StepEnvironment, StepEnvironmentError, step_env_name};
 pub use icon_files::{IconFinding, icon_findings};

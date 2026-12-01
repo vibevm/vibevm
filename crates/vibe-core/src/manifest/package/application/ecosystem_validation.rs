@@ -16,8 +16,8 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#ECOSYSTEM-RECOMM
 use std::collections::BTreeSet;
 
 use crate::manifest::{
-    ApplicationDecl, EcosystemDecl, EcosystemVerb, FieldError, FieldPath, StepDecl, StepKind,
-    StepPhase, is_portable_token,
+    ApplicationDecl, EcosystemDecl, EcosystemScope, EcosystemVerb, FieldError, FieldPath, StepDecl,
+    StepKind, StepPhase, is_portable_token,
 };
 
 impl ApplicationDecl {
@@ -69,6 +69,7 @@ impl ApplicationDecl {
                     validate_verb(&row_at, row, verb, step)?;
                 }
             }
+            validate_platform(&row_at, row)?;
             self.validate_recommends(&row_at, row)?;
         }
         Ok(())
@@ -156,6 +157,43 @@ fn declared_ids(application: &ApplicationDecl) -> String {
         .map(|row| format!("`{}`", row.id))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// A platform adapter's own rules (PROP-075 `#PLATFORM-ADAPTER`): every
+/// `elevated` verb is one the row declares, and a `system` adapter
+/// declares no `recommends`.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-075#PLATFORM-ADAPTER")]
+fn validate_platform(row_at: &FieldPath, row: &EcosystemDecl) -> Result<(), FieldError> {
+    let refuse = |name: &str, message: String| {
+        let at = row_at.field(name);
+        FieldError::new(at.clone(), format!("{at}: {message}"))
+    };
+    if let Some(verb) = row.elevated.iter().find(|verb| row.verb(**verb).is_none()) {
+        let declared = row
+            .declared_verbs()
+            .into_iter()
+            .map(|verb| format!("`{}`", verb.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(refuse(
+            "elevated",
+            format!(
+                "ecosystem `{}` lists `{}` in `elevated` but declares no such verb; declared: {declared}",
+                row.id,
+                verb.as_str()
+            ),
+        ));
+    }
+    if row.scope == EcosystemScope::System && !row.recommends.is_empty() {
+        return Err(refuse(
+            "recommends",
+            format!(
+                "ecosystem `{}` is `scope = \"system\"` and declares `recommends`; a recommendation is a feature of one installed version, and a system adapter manages the packages of the machine",
+                row.id
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// One verb of one adapter: a `recipe` or `shell` step of the ordinary

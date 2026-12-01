@@ -40,7 +40,8 @@ pub const ECOSYSTEM_MIGRATION_PREFIX: &str = "ecosystem:";
 /// three are optional, and a command that asks for an undeclared verb is
 /// told which the package declares.
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-075#ECOSYSTEM-ADAPTER")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EcosystemVerb {
     Install,
     List,
@@ -70,6 +71,23 @@ impl EcosystemVerb {
     pub fn all() -> [Self; 4] {
         [Self::Install, Self::List, Self::Remove, Self::SelfUpgrade]
     }
+}
+
+/// Where an adapter's packages live (PROP-075 `#PLATFORM-ADAPTER`).
+/// `version`, the default, is the adapter of `#ECOSYSTEM-ADAPTER` inside
+/// the installed version that declares it; `system` manages the packages
+/// of the machine.
+#[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-075#PLATFORM-ADAPTER")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EcosystemScope {
+    #[default]
+    Version,
+    System,
+}
+
+fn is_version_scope(scope: &EcosystemScope) -> bool {
+    *scope == EcosystemScope::Version
 }
 
 /// One `[[application.ecosystem]]` row.
@@ -103,6 +121,13 @@ pub struct EcosystemDecl {
     /// between versions.
     #[serde(default = "migration_default", skip_serializing_if = "is_default")]
     pub migration: bool,
+    /// `system` for a platform adapter (`#PLATFORM-ADAPTER`).
+    #[serde(default, skip_serializing_if = "is_version_scope")]
+    pub scope: EcosystemScope,
+    /// The declared verbs that need administrator rights
+    /// (`#PLATFORM-ADAPTER`); running one needs the invocation's consent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elevated: Vec<EcosystemVerb>,
     /// The required verb: install the items it is handed as argv.
     pub install: StepDecl,
     /// Observe what one installed version carries; its answer is a file,
@@ -152,6 +177,12 @@ impl EcosystemDecl {
             .collect()
     }
 
+    /// Whether running `verb` needs administrator rights (`#PLATFORM-ADAPTER`).
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-075#PLATFORM-ADAPTER")]
+    pub fn needs_elevation(&self, verb: EcosystemVerb) -> bool {
+        self.elevated.contains(&verb)
+    }
+
     /// The id of this adapter's synthesised migration entry.
     pub fn migration_id(&self) -> String {
         format!("{ECOSYSTEM_MIGRATION_PREFIX}{}", self.id)
@@ -165,6 +196,11 @@ impl EcosystemDecl {
     /// synthesis with `migration = false`.
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-075#ECOSYSTEM-MIGRATION")]
     pub fn migration_entry(&self) -> Option<MigrationDecl> {
+        // The machine's packages do not travel between versions of the
+        // adapter package (`#PLATFORM-ADAPTER`).
+        if self.scope == EcosystemScope::System {
+            return None;
+        }
         let list = self.list.as_ref()?;
         self.migration.then(|| MigrationDecl {
             id: self.migration_id(),
