@@ -123,6 +123,7 @@ pub fn default_tools() -> Vec<Box<dyn McpTool>> {
         Box::new(LifecycleTasksMcpTool),
         Box::new(LifecycleRunMcpTool),
         Box::new(RequirementsQueryMcpTool),
+        Box::new(ChangeQueryMcpTool),
         Box::new(ReadDocMcpTool),
         Box::new(ReadSpecMcpTool),
     ]
@@ -579,9 +580,8 @@ pub mod lifecycle_run;
 pub use lifecycle_run::LifecycleRunMcpTool;
 pub mod requirements_query;
 pub use requirements_query::RequirementsQueryMcpTool;
-// ---------------------------------------------------------------------------
-// shared helpers
-// ---------------------------------------------------------------------------
+pub mod change_query;
+pub use change_query::ChangeQueryMcpTool;
 
 /// Parse a package reference into its `(group, name)` identity. The
 /// reference must be group-qualified (`<group>/<name>`, e.g.

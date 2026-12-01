@@ -125,6 +125,12 @@ Tools:
   only when `relations=true` — current/carried specmap relation provenance.
   It returns no fact prose, recommendation, ranking or next task. The tool is
   algorithmic and read-only: no sync, project write, provider or LLM call.
+- **`change_query(mode, id?, ids?)`** — read authored changes of the
+  selected workspace node (PROP-071): `list` names every change, `show`
+  returns one change's digests, documents, work items and origin drift,
+  `check` reports whether each change still matches the installed origin
+  bytes. It returns the same document `vibe change ... --json` prints. The
+  tool is read-only: no sync, install, project write or network.
 - **`query_package(name)`** — returns the lockfile entry for an
   installed package: kind, name, version, content_hash, registry,
   source_url, source_ref, resolved_commit, files_written, features,
