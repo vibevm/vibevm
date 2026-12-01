@@ -52,6 +52,8 @@ pub mod specmap_authority;
 /// The cache-stable system-prompt prefix (PROP-076).
 pub mod system_prompt;
 pub mod tools;
+/// The package-tree model and builder (PROP-036), shared by `vibe tree` and the MCP `tree` tool.
+pub mod tree;
 /// The personal user project's observation and initialization (PROP-074).
 pub mod user_project;
 pub mod vibedeps;

@@ -6,18 +6,14 @@
 //! `C`ondition / `S`TATIC.md). Three surfaces: `--json` (the machine model,
 //! §2.7), a plain ASCII tree (non-tty / `--plain`; `--quiet` reduces it to a
 //! single summary line), and — Phase 2 — the
-//! interactive TUI. This module owns the command flow; the engine lives in
-//! [`build`], the serde model in [`model`], the artifact decompilers in
-//! [`artifacts`], and the renderer in [`plain`].
+//! interactive TUI. This module owns the command flow; the engine, the serde model and the
+//! artifact decompilers live in `vibe_workspace::tree`, and the renderer in
+//! [`plain`].
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#command");
 
-mod artifacts;
-mod build;
-mod diagnostics;
 mod host;
 mod layers;
-pub(crate) mod model;
 mod picker;
 mod plain;
 // `pub(crate)` so the `vibe prefs` settings TUI (PROP-041) composes the same
@@ -31,6 +27,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 use vibe_settings::resolver::ResolvedPrefs;
+use vibe_workspace::tree as build;
+pub(crate) use vibe_workspace::tree::model;
 
 use crate::cli::TreeArgs;
 use crate::output;

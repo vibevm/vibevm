@@ -8,21 +8,25 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#effective-load");
 
+mod artifacts;
+mod diagnostics;
+pub mod model;
+pub use model::PackageTree;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::boot_artifacts;
 use anyhow::{Context, Result};
 use vibe_core::manifest::{LinkType, LockedPackage, Lockfile, Manifest};
 use vibe_spec::Directives;
-use vibe_workspace::boot_artifacts;
 
-use super::artifacts::{self, IndexParse};
-use super::diagnostics;
-use super::model::{
+use self::artifacts::IndexParse;
+use self::model::{
     Boot, Carrier, Condition, ConditionKind, DeclaredLink, InPlaceSpec, IndexLane, LaneState, Load,
-    LoadOrigin, LoadType, Package, PackageTree, Project, SCHEMA_VERSION, Source, SourceKind,
-    StaticLane, Upstream, UpstreamSource,
+    LoadOrigin, LoadType, Package, Project, SCHEMA_VERSION, Source, SourceKind, StaticLane,
+    Upstream, UpstreamSource,
 };
 
 /// The host-authored boot files that seed the in-place `@spec` scan
@@ -45,7 +49,7 @@ pub fn build_tree(root: &Path) -> Result<PackageTree> {
 }
 
 /// Bind declared installed input to the operator's independently selected format.
-pub(super) fn build_tree_bound(
+pub fn build_tree_bound(
     root: &Path,
     format: vibe_core::manifest::SpecFormat,
 ) -> Result<PackageTree> {
@@ -82,9 +86,12 @@ fn build_tree_impl(
         .and_then(Path::file_name)
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| {
-            boot_artifacts::static_file(crate::commands::install::resolve_spec_format(
-                &manifest, None,
-            ))
+            boot_artifacts::static_file(
+                manifest
+                    .consumer_node()
+                    .and_then(|node| node.spec_format)
+                    .unwrap_or_default(),
+            )
             .to_string()
         });
     let index_read = read_lane(&root.join(vibe_core::layout::current_boot_index()));
@@ -114,7 +121,7 @@ fn build_tree_impl(
         .map(|c| (c.origin.as_str(), c.source_path.as_str()))
         .collect();
     // INDEX.md slot (group, name) → the entry, for the packages it names.
-    let mut index_by_slot: BTreeMap<(String, String), &super::model::IndexEntry> = BTreeMap::new();
+    let mut index_by_slot: BTreeMap<(String, String), &model::IndexEntry> = BTreeMap::new();
     for entry in &index.entries {
         if let Some((group, name)) = artifacts::slot_package(&entry.path) {
             index_by_slot.insert((group, name), entry);
@@ -268,7 +275,7 @@ fn build_package(
     manifest: &Manifest,
     p: &LockedPackage,
     static_origins: &BTreeMap<&str, &str>,
-    index_by_slot: &BTreeMap<(String, String), &super::model::IndexEntry>,
+    index_by_slot: &BTreeMap<(String, String), &model::IndexEntry>,
     declarers: &BTreeSet<String>,
     st_closure: &BTreeSet<String>,
     suggested: Option<LinkType>,
@@ -582,5 +589,4 @@ fn load_lockfile(root: &Path) -> Result<Lockfile> {
 }
 
 #[cfg(test)]
-#[path = "build/tests.rs"]
 mod tests;

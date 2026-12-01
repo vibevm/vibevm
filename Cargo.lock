@@ -7424,6 +7424,8 @@ dependencies = [
 name = "vibe-workspace"
 version = "1.0.13"
 dependencies = [
+ "anyhow",
+ "chrono",
  "command-group",
  "core-ai-native-specmap",
  "core-ai-native-specmark",

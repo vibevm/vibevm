@@ -5,6 +5,7 @@ specmark::scope!(
 );
 
 use super::*;
+use crate::{Workspace, vibedeps};
 use std::sync::Arc;
 use vibe_core::manifest::{SelectedSource, SourceInterpretation, SpecFormat, select_source_rows};
 use vibe_safefs::{Project as HeldProject, SourceObservation};
@@ -12,7 +13,6 @@ use vibe_spec::source_policy::{
     PackagePolicyObservation, PackageSourceMode, observe_package_policy,
 };
 use vibe_spec::{FileResolver, InstalledSourceExpectation, SelectedPackage, SelfCoordinate};
-use vibe_workspace::{Workspace, vibedeps};
 
 pub(super) fn refused(reason: impl std::fmt::Display) -> anyhow::Error {
     anyhow::anyhow!(
@@ -375,7 +375,7 @@ impl<'a> SelectedReads<'a> {
         }
         if let Some(format) = self.format
             && let Some(manifest) = self.hosts[self.root].policy.manifest()
-            && crate::commands::reinstall::effective_rederive_format(manifest)? != format
+            && effective_rederive_format(manifest)? != format
         {
             return Err(refused(
                 "selected materialized format changed during tree read",
@@ -410,6 +410,16 @@ fn legacy(path: &Path) -> Option<(String, bool)> {
     vibe_specdoc::load_spec_text(path)
         .ok()
         .map(|(text, _)| (text, false))
+}
+
+/// Select the re-derive format from the manifest pin, user default, then built-in default.
+fn effective_rederive_format(manifest: &Manifest) -> anyhow::Result<SpecFormat> {
+    let user = vibe_core::user_config::UserConfig::load().context("loading the user config")?;
+    Ok(manifest
+        .consumer_node()
+        .and_then(|node| node.spec_format)
+        .or(user.install.spec_format)
+        .unwrap_or_default())
 }
 
 #[cfg(test)]

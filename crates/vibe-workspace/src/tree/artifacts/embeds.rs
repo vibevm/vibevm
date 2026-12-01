@@ -3,7 +3,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#EMBED-SPAN-ATTRIBUTION");
 
 use super::StaticDecompileError;
-use crate::commands::tree::model::EmbedSpan;
+use crate::tree::model::EmbedSpan;
 
 fn malformed(line: usize, reason: impl Into<String>) -> StaticDecompileError {
     StaticDecompileError::MalformedEmbed {
