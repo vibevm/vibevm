@@ -95,6 +95,12 @@ pub fn freshness_prepared(
     {
         return Err(configured::mixed_flags());
     }
+    if request.features.all || request.features.no_defaults || !request.features.explicit.is_empty()
+    {
+        return Ok(Freshness::Stale(
+            "legacy feature flags require resolution".into(),
+        ));
+    }
     crate::submission::verify_submitted_replay(project_root, manifest, lock)?;
     let freshness = vibe_workspace::freshness::check(workspace, lock);
     if !freshness.is_fresh() {

@@ -29,14 +29,10 @@ use vibe_resolver::{
 };
 use vibe_workspace::Workspace;
 
-/// A source that RECORDS the root set planning handed it, then refuses.
-///
-/// Refusing is the point. Whether the solve ran at all, and with which roots,
-/// is the only observable that distinguishes "planning read the prepared tree"
-/// from "planning re-read disk" — and a refusal reaches it without a registry,
-/// a network, or a fixture package.
+/// Records the solve's roots, optionally checks progress has started, then refuses.
 #[derive(Default)]
 struct RecordingSource {
+    require_started: Option<Arc<AtomicBool>>,
     solves: Mutex<Vec<Vec<String>>>,
 }
 
@@ -66,80 +62,6 @@ impl PlanObserver for ObservedPlan {
     }
 }
 
-struct StartCheckingSource {
-    started: Arc<AtomicBool>,
-}
-
-impl StartCheckingSource {
-    fn refuse(&self) -> SolveError {
-        assert!(
-            self.started.load(Ordering::SeqCst),
-            "progress must start before the blocking resolver call"
-        );
-        SolveError::CapabilityUnmet {
-            capability: "expected refusal".into(),
-            requirer: "progress fixture".into(),
-        }
-    }
-}
-
-impl InstallSource for StartCheckingSource {
-    fn source_solve_limits(&self) -> Result<SourceSolveLimits, SolveError> {
-        Ok(SourceSolveLimits::standard_operation())
-    }
-
-    fn solve_metadata(
-        &self,
-        _request: &SourceSolveRequest<'_>,
-    ) -> Result<SourceResolvedGraph, SolveError> {
-        Err(self.refuse())
-    }
-
-    fn acquire_candidate_for_install(
-        &self,
-        _candidate: &RetainedSourceCandidate,
-        _store_root: &Path,
-        _expected_hash: Option<&str>,
-        _slot: &Path,
-        _progress: &Progress,
-    ) -> Result<PackageAcquisition, RegistryError> {
-        unreachable!()
-    }
-
-    fn solve(&self, _roots: &[PackageRef]) -> Result<ResolvedGraph, SolveError> {
-        Err(self.refuse())
-    }
-
-    fn resolve_and_fetch(
-        &self,
-        _pkgref: &PackageRef,
-        _store_root: &Path,
-        _expected_hash: Option<&str>,
-    ) -> Result<CachedPackage, RegistryError> {
-        unreachable!()
-    }
-
-    fn manifest_of(&self, _pkg: &PackageRef) -> Result<Manifest, SolveError> {
-        unreachable!()
-    }
-
-    fn solve_masked(
-        &self,
-        roots: &[PackageRef],
-        _blocked: &BTreeSet<(String, String)>,
-    ) -> Result<ResolvedGraph, SolveError> {
-        self.solve(roots)
-    }
-
-    fn materialise_in_place(
-        &self,
-        _pkgref: &PackageRef,
-        _slot: &Path,
-    ) -> Result<vibe_registry::InPlaceMaterialised, RegistryError> {
-        unreachable!()
-    }
-}
-
 impl RecordingSource {
     /// Every solve this source was asked to run, as sorted `group/name` lists.
     fn solves(&self) -> Vec<Vec<String>> {
@@ -154,6 +76,12 @@ impl RecordingSource {
 
     /// Record one solve's roots, then refuse it.
     fn record(&self, roots: &[PackageRef]) -> SolveError {
+        if let Some(started) = &self.require_started {
+            assert!(
+                started.load(Ordering::SeqCst),
+                "progress must start before the blocking resolver call"
+            );
+        }
         let mut seen: Vec<String> = roots
             .iter()
             .map(|root| match root.group.as_ref() {
@@ -267,6 +195,40 @@ fn request() -> InstallRequest {
     }
 }
 
+#[test]
+fn legacy_feature_flags_make_a_declared_world_stale() {
+    use vibe_workspace::freshness::Freshness;
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    std::fs::write(root.join("vibe.toml"), "[project]\nname = \"demo\"\ngroup = \"org.demo\"\nversion = \"0.1.0\"\n\n[requires.packages]\n'org.demo/tools' = '^1.0'\n").unwrap();
+    let (manifest, workspace) = prepare(root);
+    let lock = Lockfile::empty("vibe test", "2026-01-01T00:00:00Z");
+    let stale_reason = |req: InstallRequest| match vibe_install::freshness_prepared(
+        root,
+        &manifest,
+        &workspace,
+        &req,
+        &lock,
+        vibe_core::manifest::SpecFormat::Mixed,
+    )
+    .unwrap()
+    {
+        Freshness::Stale(reason) => reason,
+        Freshness::Fresh => panic!("the empty lock cannot satisfy the declared dependency"),
+    };
+    let reason = "legacy feature flags require resolution";
+    let mut explicit = request();
+    explicit.features.explicit = vec!["extra".into()];
+    let mut no_defaults = request();
+    no_defaults.features.no_defaults = true;
+    let mut all = request();
+    all.features.all = true;
+    for req in [explicit, no_defaults, all] {
+        assert_eq!(stale_reason(req), reason);
+    }
+    assert_ne!(stale_reason(request()), reason);
+}
+
 fn tools_ref() -> PackageRef {
     PackageRef::parse("flow:org.demo/tools@^1.0").expect("a well-formed pkgref")
 }
@@ -285,7 +247,10 @@ fn progress_starts_before_the_resolver_blocks_and_fails_honestly() {
     let observer = ObservedPlan {
         progress: Progress::new(recorder.clone()),
     };
-    let source = StartCheckingSource { started };
+    let source = RecordingSource {
+        require_started: Some(started),
+        ..Default::default()
+    };
 
     let error = vibe_install::plan_prepared_with_spec_format(
         &source,
@@ -297,7 +262,7 @@ fn progress_starts_before_the_resolver_blocks_and_fails_honestly() {
         &observer,
     )
     .expect_err("the fixture resolver refuses");
-    assert!(error.to_string().contains("expected refusal"));
+    assert!(error.to_string().contains("recorded"));
     let events = recorder.events.lock().unwrap();
     assert!(matches!(
         events.first(),
