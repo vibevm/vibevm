@@ -1,0 +1,51 @@
+{
+  "metadata": {
+    "description": "Wire format for `vibe cache list --json`: every package version the machine store holds.",
+    "spec": {
+      "implements": "spec://org.vibevm.core/vibevm/common/PROP-000#JTD-SSOT"
+    },
+    "rustOptions": {
+      "package": "vibe_wire::cache_list_report"
+    }
+  },
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "command": {
+      "type": "string",
+      "metadata": {
+        "description": "Always `\"cache:list\"` for this report."
+      }
+    },
+    "root": {
+      "type": "string"
+    },
+    "count": {
+      "type": "uint32"
+    },
+    "packages": {
+      "elements": {
+        "ref": "cached_package"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    }
+  },
+  "definitions": {
+    "cached_package": {
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

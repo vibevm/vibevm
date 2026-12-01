@@ -827,6 +827,33 @@ foreign_parsers = "many"
 corpus = "none"
 sunset = "none"
 
+# `vibe check --json`
+[format.cli-check-report]
+epoch = 1
+schema = "schemas/check_report.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+corpus = "none"
+sunset = "none"
+
+# `vibe cache add --json`
+[format.cli-cache-add-report]
+epoch = 1
+schema = "schemas/cache_add_report.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+corpus = "none"
+sunset = "none"
+
+# `vibe cache list --json`
+[format.cli-cache-list-report]
+epoch = 1
+schema = "schemas/cache_list_report.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+corpus = "none"
+sunset = "none"
+
 # The sole CLI format on JSON Schema 2020-12 (not JTD); the generator does not
 # touch it — codegen routing keys on the `*.jtd.json` suffix (Ф1.1 ruling 4).
 [format.cli-package-tree]

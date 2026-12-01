@@ -1,0 +1,70 @@
+{
+  "metadata": {
+    "description": "Wire format for `vibe cache add --json`: what the pre-warm put into the machine store.",
+    "spec": {
+      "implements": "spec://org.vibevm.core/vibevm/common/PROP-000#JTD-SSOT"
+    },
+    "rustOptions": {
+      "package": "vibe_wire::cache_add_report"
+    }
+  },
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "command": {
+      "type": "string",
+      "metadata": {
+        "description": "Always `\"cache:add\"` for this report."
+      }
+    },
+    "store": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string",
+      "metadata": {
+        "description": "`project` when the registries came from a project, `user` otherwise."
+      }
+    },
+    "inserted": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    },
+    "already_present": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    },
+    "unwarmed_subjects": {
+      "elements": {
+        "ref": "unwarmed_subject"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    },
+    "count": {
+      "type": "uint32"
+    }
+  },
+  "definitions": {
+    "unwarmed_subject": {
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

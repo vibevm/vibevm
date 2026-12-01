@@ -1,0 +1,108 @@
+{
+  "metadata": {
+    "description": "Wire format for `vibe check --json`: the project's consistency findings and their counts, printed on stdout whether or not the check found errors.",
+    "spec": {
+      "implements": "spec://org.vibevm.core/vibevm/common/PROP-000#JTD-SSOT"
+    },
+    "rustOptions": {
+      "package": "vibe_wire::check_report"
+    }
+  },
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "command": {
+      "type": "string",
+      "metadata": {
+        "description": "Always `\"check\"` for this report."
+      }
+    },
+    "project": {
+      "type": "string"
+    },
+    "summary": {
+      "ref": "summary"
+    },
+    "findings": {
+      "elements": {
+        "ref": "finding"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    }
+  },
+  "definitions": {
+    "summary": {
+      "properties": {
+        "error": {
+          "type": "uint32"
+        },
+        "warning": {
+          "type": "uint32"
+        },
+        "info": {
+          "type": "uint32"
+        }
+      }
+    },
+    "finding": {
+      "properties": {
+        "check": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "optionalProperties": {
+        "path": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        },
+        "line": {
+          "type": "uint32",
+          "metadata": {
+            "x-default": null
+          }
+        },
+        "column": {
+          "type": "uint32",
+          "metadata": {
+            "x-default": null
+          }
+        },
+        "field": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        },
+        "package": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        },
+        "why": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        },
+        "fix": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        }
+      }
+    }
+  }
+}
