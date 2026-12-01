@@ -102,3 +102,67 @@ fn detect_scan_reads_one_level_below_only_without_root_marker() {
     let mixed = fixture(&[("Cargo.toml", "[package]\n"), ("site/package.json", "{}\n")]);
     assert_eq!(plan(&user, mixed.path())["stacks"], rust_stack());
 }
+
+#[test]
+fn plan_writes_list_matches_what_init_creates() {
+    let user = UserScratch::new();
+    let dir = fixture(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+        ),
+        ("CLAUDE.md", "# Notes\nmine\n"),
+        (".gitignore", "target/\n"),
+    ]);
+    let before = snapshot(dir.path());
+    let proposal = plan(&user, dir.path());
+    assert_eq!(snapshot(dir.path()), before);
+    assert_eq!(
+        proposal["agent_files"],
+        json!([
+            {"path":"CLAUDE.md", "action":"keep"},
+            {"path":"AGENTS.md", "action":"create"},
+            {"path":"GEMINI.md", "action":"create"}
+        ])
+    );
+    let writes = proposal["writes"].as_array().unwrap();
+    assert_eq!(writes.len(), 8);
+    assert!(writes.contains(&json!({"path":".gitignore", "action":"append"})));
+    assert!(writes.contains(&json!({"path":"vibe.toml", "action":"create"})));
+    let predicted: BTreeMap<_, _> = writes
+        .iter()
+        .chain(proposal["agent_files"].as_array().unwrap())
+        .map(|row| {
+            let action = match row["action"].as_str().unwrap() {
+                "keep" => "kept",
+                "create" | "append" => "created",
+                other => panic!("unknown planned action: {other}"),
+            };
+            (row["path"].as_str().unwrap(), action)
+        })
+        .collect();
+    let out = user
+        .vibe()
+        .args(["init", "--json", "--path"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let actual: BTreeMap<_, _> = report["outcomes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["path"].as_str().unwrap(),
+                row["action"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(predicted, actual);
+}

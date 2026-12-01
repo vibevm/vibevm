@@ -3,6 +3,66 @@ specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initializati
 
 use super::detect::{DetectedStack, Detection, SkippedPath};
 use crate::output::Context;
+use std::path::Path;
+use vibe_core::{
+    layout, machine_json_path,
+    manifest::{Lockfile, Manifest},
+};
+
+#[derive(serde::Serialize)]
+pub(super) struct PlannedFile {
+    path: String,
+    action: &'static str,
+}
+
+fn planned_file(root: &Path, path: &Path) -> PlannedFile {
+    let action = if root.join(path).exists() {
+        "keep"
+    } else {
+        "create"
+    };
+    PlannedFile {
+        path: machine_json_path(path),
+        action,
+    }
+}
+
+fn planned_writes(root: &Path) -> Vec<PlannedFile> {
+    let boot = layout::current_boot_dir();
+    [
+        boot.join("00-core.md"),
+        boot.join("90-user.md"),
+        Manifest::FILENAME.into(),
+        Lockfile::FILENAME.into(),
+        ".vibe/.gitignore".into(),
+        ".gitignore".into(),
+        layout::current_boot_index(),
+        boot.join(layout::BOOT_ARTIFACTS_LOCK),
+    ]
+    .into_iter()
+    .map(|path| {
+        let mut file = planned_file(root, &path);
+        if path == Path::new(".gitignore")
+            && file.action == "keep"
+            && std::fs::read_to_string(root.join(path)).is_ok_and(|text| {
+                !text
+                    .lines()
+                    .any(|line| line.contains("settings.local.toml"))
+            })
+        {
+            file.action = "append";
+        }
+        file
+    })
+    .collect()
+}
+
+fn planned_agent_files(root: &Path) -> Vec<PlannedFile> {
+    ["CLAUDE.md", "AGENTS.md", "GEMINI.md"]
+        .into_iter()
+        .map(|path| planned_file(root, Path::new(path)))
+        .collect()
+}
 
 #[derive(serde::Serialize)]
 pub(super) struct Proposal {
@@ -10,17 +70,21 @@ pub(super) struct Proposal {
     command: &'static str,
     plan_only: bool,
     stacks: Vec<DetectedStack>,
+    agent_files: Vec<PlannedFile>,
+    writes: Vec<PlannedFile>,
     skipped: Vec<SkippedPath>,
     assumptions: Vec<String>,
 }
 
 impl Proposal {
-    pub(super) fn new(detection: Detection) -> Self {
+    pub(super) fn new(detection: Detection, root: &Path) -> Self {
         Self {
             ok: true,
             command: "init",
             plan_only: true,
             stacks: detection.stacks,
+            agent_files: planned_agent_files(root),
+            writes: planned_writes(root),
             skipped: detection.skipped,
             assumptions: detection.assumptions,
         }
@@ -44,6 +108,12 @@ impl Proposal {
                 "stack: {name} ({coordinate}) · evidence: {}",
                 evidence.join(", ")
             ));
+        }
+        for PlannedFile { path, action } in &self.agent_files {
+            ctx.hint(&format!("agent file: {path} · {action}"));
+        }
+        for PlannedFile { path, action } in &self.writes {
+            ctx.hint(&format!("would write: {path} · {action}"));
         }
         for SkippedPath { path, reason } in &self.skipped {
             ctx.hint(&format!("skipped: {path} · {reason}"));

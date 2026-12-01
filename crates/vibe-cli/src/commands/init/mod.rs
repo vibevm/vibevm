@@ -116,7 +116,7 @@ pub fn run(ctx: &output::Context, args: InitArgs) -> Result<()> {
         if args.plan_only {
             let root = helpers::canonical_no_unc(&project_path)?;
             let detection = detect::detect(&root)?;
-            return proposal::Proposal::new(detection)
+            return proposal::Proposal::new(detection, &root)
                 .report(ctx, &helpers::normalize_display(&project_path, &root));
         }
     }
