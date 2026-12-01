@@ -350,3 +350,7 @@ mod tests;
 #[cfg(test)]
 #[path = "ecosystem/extras_tests.rs"]
 mod extras_tests;
+
+#[cfg(test)]
+#[path = "ecosystem/system_tests.rs"]
+mod system_tests;

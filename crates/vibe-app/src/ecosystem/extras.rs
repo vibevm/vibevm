@@ -290,10 +290,11 @@ pub(super) fn remember(
                 record.applied_at = at;
                 record.applied_outcome = Some(outcome);
             }
-            // `remove` and `self_upgrade` change what the version carries
-            // without being an apply, so the *applied* list is untouched
-            // and only a fresh `list` can say what is there now.
-            wire::Verb::Remove | wire::Verb::SelfUpgrade => continue,
+            // These verbs change or probe what is there; none is an apply.
+            wire::Verb::Remove
+            | wire::Verb::SelfUpgrade
+            | wire::Verb::Upgrade
+            | wire::Verb::Detect => continue,
         }
         changed = true;
     }

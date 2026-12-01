@@ -163,11 +163,13 @@
     "install",
     "list",
     "remove",
-    "self_upgrade"
+    "self_upgrade",
+    "upgrade",
+    "detect"
    ],
    "metadata": {
     "x-vocabulary": "closed",
-    "description": "The four verbs of an adapter; install is required of every one."
+    "description": "The six verbs of an adapter; install is required of every one."
    }
   },
   "ecosystem_recommendation": {

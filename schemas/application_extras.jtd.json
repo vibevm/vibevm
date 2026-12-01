@@ -48,11 +48,23 @@
         "install",
         "list",
         "remove",
-        "self_upgrade"
+        "self_upgrade",
+        "upgrade",
+        "detect"
       ],
       "metadata": {
         "x-vocabulary": "closed",
-        "description": "The four verbs of an adapter; install is required of every one."
+        "description": "The six verbs of an adapter; install is required of every one."
+      }
+    },
+    "scope": {
+      "enum": [
+        "version",
+        "system"
+      ],
+      "metadata": {
+        "x-vocabulary": "closed",
+        "description": "version: the adapter manages packages inside the installed version that declares it; system: a platform adapter that manages the packages of the machine."
       }
     },
     "recommendation": {
@@ -119,6 +131,8 @@
           "name",
           "description",
           "verbs",
+          "scope",
+          "elevated",
           "recommendations",
           "add",
           "drop",
@@ -168,6 +182,22 @@
         }
       },
       "optionalProperties": {
+        "scope": {
+          "ref": "scope",
+          "metadata": {
+            "x-default": null,
+            "description": "system for a platform adapter, which manages the packages of the machine (PROP-075 #PLATFORM-ADAPTER). Absent means version: the adapter inside one installed version."
+          }
+        },
+        "elevated": {
+          "elements": {
+            "ref": "verb"
+          },
+          "metadata": {
+            "x-empty": "omit",
+            "description": "The declared verbs that need administrator rights; a run of one is refused unless the invocation passed --elevate."
+          }
+        },
         "description": {
           "type": "string",
           "metadata": {

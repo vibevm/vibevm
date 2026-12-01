@@ -176,6 +176,8 @@ fn verb_name(verb: wire::Verb) -> &'static str {
         wire::Verb::List => "list",
         wire::Verb::Remove => "remove",
         wire::Verb::SelfUpgrade => "self_upgrade",
+        wire::Verb::Upgrade => "upgrade",
+        wire::Verb::Detect => "detect",
     }
 }
 

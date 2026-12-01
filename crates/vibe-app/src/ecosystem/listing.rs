@@ -21,7 +21,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#SLOT-EXTRAS");
 
 use specmark::spec;
-use vibe_core::manifest::{EcosystemDecl, EcosystemVerb};
+use vibe_core::manifest::{EcosystemDecl, EcosystemScope, EcosystemVerb};
 use vibe_wire::generated::application_extras as wire;
 
 use crate::error::AppError;
@@ -162,13 +162,10 @@ pub(super) fn describe(
         verbs: adapter
             .declared_verbs()
             .into_iter()
-            .map(|verb| match verb {
-                EcosystemVerb::Install => wire::Verb::Install,
-                EcosystemVerb::List => wire::Verb::List,
-                EcosystemVerb::Remove => wire::Verb::Remove,
-                EcosystemVerb::SelfUpgrade => wire::Verb::SelfUpgrade,
-            })
+            .map(extras_verb)
             .collect(),
+        scope: (adapter.scope == EcosystemScope::System).then_some(wire::Scope::System),
+        elevated: adapter.elevated.iter().copied().map(extras_verb).collect(),
         recommendations,
         add: computed.add,
         drop: computed.drop,
@@ -177,5 +174,15 @@ pub(super) fn describe(
         applied_at: None,
         observed: Vec::new(),
         observed_failed: None,
+    }
+}
+
+/// The extras listing's spelling of a verb.
+fn extras_verb(verb: EcosystemVerb) -> wire::Verb {
+    match verb {
+        EcosystemVerb::Install => wire::Verb::Install,
+        EcosystemVerb::List => wire::Verb::List,
+        EcosystemVerb::Remove => wire::Verb::Remove,
+        EcosystemVerb::SelfUpgrade => wire::Verb::SelfUpgrade,
     }
 }

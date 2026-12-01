@@ -93,12 +93,18 @@ pub enum Outcome {
     Skipped,
 }
 
-/// The four verbs of an adapter. install takes the item list as argv and is
+/// The six verbs of an adapter. install takes the item list as argv and is
 /// required of every adapter; list observes what one installed version carries
 /// and answers with a file; remove takes the item list as argv; self_upgrade
-/// upgrades the bundled manager itself and takes no items.
+/// upgrades the bundled manager itself and takes no items; upgrade takes the
+/// item list as argv and with an empty list upgrades everything the manager
+/// manages; detect takes no items and succeeds when the manager is present on
+/// this machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Verb {
+    #[serde(rename = "detect")]
+    Detect,
+
     #[serde(rename = "install")]
     Install,
 
@@ -110,4 +116,7 @@ pub enum Verb {
 
     #[serde(rename = "self_upgrade")]
     SelfUpgrade,
+
+    #[serde(rename = "upgrade")]
+    Upgrade,
 }

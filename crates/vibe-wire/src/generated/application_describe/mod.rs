@@ -168,9 +168,12 @@ pub struct EcosystemRecommendation {
     pub reason: Option<String>,
 }
 
-/// The four verbs of an adapter; install is required of every one.
+/// The six verbs of an adapter; install is required of every one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EcosystemVerb {
+    #[serde(rename = "detect")]
+    Detect,
+
     #[serde(rename = "install")]
     Install,
 
@@ -182,6 +185,9 @@ pub enum EcosystemVerb {
 
     #[serde(rename = "self_upgrade")]
     SelfUpgrade,
+
+    #[serde(rename = "upgrade")]
+    Upgrade,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

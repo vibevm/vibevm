@@ -41,6 +41,17 @@ pub struct Ecosystem {
     /// The verbs this adapter declares, in verb order.
     pub verbs: Vec<Verb>,
 
+    /// system for a platform adapter, which manages the packages of the machine
+    /// (PROP-075 #PLATFORM-ADAPTER). Absent means version: the adapter inside
+    /// one installed version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
+
+    /// The declared verbs that need administrator rights; a run of one is
+    /// refused unless the invocation passed --elevate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elevated: Vec<Verb>,
+
     /// The author's recommended items in declaration order.
     pub recommendations: Vec<Recommendation>,
 
@@ -116,9 +127,24 @@ pub struct Recommendation {
     pub reason: Option<String>,
 }
 
-/// The four verbs of an adapter; install is required of every one.
+/// version: the adapter manages packages inside the installed version that
+/// declares it; system: a platform adapter that manages the packages of the
+/// machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Scope {
+    #[serde(rename = "system")]
+    System,
+
+    #[serde(rename = "version")]
+    Version,
+}
+
+/// The six verbs of an adapter; install is required of every one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Verb {
+    #[serde(rename = "detect")]
+    Detect,
+
     #[serde(rename = "install")]
     Install,
 
@@ -130,4 +156,7 @@ pub enum Verb {
 
     #[serde(rename = "self_upgrade")]
     SelfUpgrade,
+
+    #[serde(rename = "upgrade")]
+    Upgrade,
 }
