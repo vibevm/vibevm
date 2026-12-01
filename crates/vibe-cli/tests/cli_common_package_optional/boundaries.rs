@@ -172,3 +172,74 @@ fn configured_uninstall_owner_removes_requires_record_and_selected_closure() {
     }
     fixture.install_ok();
 }
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-009#UNINSTALL-CLOSURE"
+)]
+fn configured_uninstall_selected_dependency_refuses_naming_owner_and_feature() {
+    let fixture = Fixture::new(true);
+    fixture.install_ok();
+    let lock = fs::read(fixture.project.join("vibe.lock")).unwrap();
+    let manifest = fs::read(fixture.project.join("vibe.toml")).unwrap();
+    let boot = fixture.static_boot();
+    let output = uninstall(&fixture, EXTRA);
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(1), "{diagnostic}");
+    assert!(
+        diagnostic.contains("is selected by configured package `org.vibevm/oracle-driver`"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("(feature `enabled`)"), "{diagnostic}");
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert!(
+        envelope["error"]
+            .as_str()
+            .unwrap()
+            .contains("[requires.packages.\"org.vibevm/oracle-driver\".configuration]"),
+        "{diagnostic}"
+    );
+    assert_eq!(fs::read(fixture.project.join("vibe.lock")).unwrap(), lock);
+    assert_eq!(
+        fs::read(fixture.project.join("vibe.toml")).unwrap(),
+        manifest
+    );
+    assert_eq!(fixture.static_boot(), boot);
+    assert!(fixture.slot(EXTRA).exists());
+}
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-009#UNINSTALL-CLOSURE"
+)]
+fn configured_uninstall_selected_dependency_declared_root_is_retained() {
+    let fixture = Fixture::new(true);
+    add_root(&fixture, EXTRA, None);
+    fixture.install_ok();
+    let configuration = fixture.lock().configurations;
+    let output = uninstall(&fixture, EXTRA);
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest = Manifest::read(fixture.project.join("vibe.toml")).unwrap();
+    assert!(
+        !manifest
+            .requires
+            .iter_pkgrefs()
+            .any(|(_, name)| name == EXTRA)
+    );
+    assert!(fixture.slot(EXTRA).exists());
+    let lock = fixture.lock();
+    assert!(
+        lock.find(&vibe_core::Group::parse(GROUP).unwrap(), EXTRA)
+            .is_some()
+    );
+    assert_eq!(lock.configurations, configuration);
+}

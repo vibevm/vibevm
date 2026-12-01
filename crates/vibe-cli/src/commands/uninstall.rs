@@ -64,6 +64,25 @@ pub fn run(ctx: &output::Context, args: UninstallArgs) -> Result<()> {
     })?;
     let version = locked.version.clone();
     let selected_slot = plan::slot(locked);
+    let selected_key = format!("{group}/{}", pkgref.name);
+    let declared = manifest
+        .requires
+        .iter_pkgrefs()
+        .any(|(g, n)| g == Some(group) && n == pkgref.name);
+    if !declared {
+        for (owner, record) in &lockfile.configurations {
+            if owner != &selected_key
+                && record.active_dependencies.contains(&selected_key)
+                && let Some(causes) = record.dependency_causes.get(&selected_key)
+                && !causes.is_empty()
+            {
+                let features = causes.join("`, `");
+                bail!(
+                    "`{selected_key}` is selected by configured package `{owner}` (feature `{features}`); turn that feature off in [requires.packages.\"{owner}\".configuration] or uninstall `{owner}`"
+                );
+            }
+        }
+    }
     let plan = plan::build(
         &workspace,
         &project_root,
@@ -72,7 +91,6 @@ pub fn run(ctx: &output::Context, args: UninstallArgs) -> Result<()> {
         group,
         &pkgref.name,
     )?;
-    let selected_key = format!("{group}/{}", pkgref.name);
     let removed_keys: std::collections::BTreeSet<String> = plan
         .removed
         .iter()
