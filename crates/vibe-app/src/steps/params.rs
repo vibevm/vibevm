@@ -100,6 +100,8 @@ pub(crate) fn resolve_parameters(
         option: option.id.clone(),
         parameter: parameter.into(),
         reason,
+        absent: false,
+        secret: false,
     };
     for (id, _) in set {
         if !option
@@ -167,10 +169,14 @@ pub(crate) fn resolve_parameters(
             (None, None, None) => (default, false),
         };
         if needs_resupply && !provided {
-            return Err(invalid(
-                &parameter.id,
-                "a previously supplied secret must be provided again for this operation".into(),
-            ));
+            return Err(StepError::ParameterInvalid {
+                option: option.id.clone(),
+                parameter: parameter.id.clone(),
+                reason: "a previously supplied secret must be provided again for this operation"
+                    .into(),
+                absent: true,
+                secret: true,
+            });
         }
         if parameter.secret {
             use vibe_wire::generated::shared as w;
@@ -191,10 +197,13 @@ pub(crate) fn resolve_parameters(
         }
         let Some(raw) = raw else {
             if parameter.required {
-                return Err(invalid(
-                    &parameter.id,
-                    "it is required and has no value".into(),
-                ));
+                return Err(StepError::ParameterInvalid {
+                    option: option.id.clone(),
+                    parameter: parameter.id.clone(),
+                    reason: "it is required and has no value".into(),
+                    absent: true,
+                    secret: parameter.secret,
+                });
             }
             continue;
         };

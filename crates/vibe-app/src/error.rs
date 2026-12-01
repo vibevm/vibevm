@@ -129,6 +129,10 @@ pub enum StepError {
         option: String,
         parameter: String,
         reason: String,
+        /// No value was given and nobody could be asked (PROP-065 #needs-input).
+        absent: bool,
+        /// The parameter is declared secret.
+        secret: bool,
     },
     #[error(
         "installing `{key}` needs acceptance of the license `{license}` ({file}); nothing was downloaded or run \

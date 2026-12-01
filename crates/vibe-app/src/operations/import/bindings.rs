@@ -300,6 +300,8 @@ impl<'a> ImportScope<'a> {
                         return Err(crate::StepError::ParameterInvalid {
                             option: option.id.clone(),
                             parameter: missing.join(", "),
+                            absent: false,
+                            secret: true,
                             reason: "full import requires scoped secret resupply before execution"
                                 .into(),
                         }
