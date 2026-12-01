@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "description": "Version 1 answer of vibe operations list --json (PROP-073#OPERATION-RECORD-FORMAT): the machine and settings root asked, and every operation record under it, newest first by started.",
+    "spec": {"implements": "spec://org.vibevm.core/vibevm/common/PROP-073#OPERATION-RECORD-FORMAT"},
+    "rustOptions": {"package": "vibe_wire::operations_listing"},
+    "x-rust-type": "OperationsListing",
+    "x-wire-order": ["protocol", "machine", "home", "operations"]
+  },
+  "properties": {
+    "protocol": { "type": "string" },
+    "machine": { "type": "string" },
+    "home": { "type": "string" },
+    "operations": { "elements": { "ref": "record" }, "metadata": { "x-empty": "emit" } }
+  },
+  "definitions": {
+    "state": {
+      "enum": ["running", "finished", "failed", "stopped", "lost"],
+      "metadata": { "x-vocabulary": "closed" }
+    },
+    "record": {
+      "metadata": { "x-wire-order": ["protocol", "id", "state", "machine", "home", "cwd", "pid", "argv", "invoked_by", "started", "ended", "exit_code", "documents", "error"] },
+      "properties": {
+        "protocol": { "type": "string" },
+        "id": { "type": "string" },
+        "state": { "ref": "state" },
+        "machine": { "type": "string" },
+        "home": { "type": "string" },
+        "cwd": { "type": "string" },
+        "pid": { "type": "uint32" },
+        "argv": { "elements": { "type": "string" }, "metadata": { "x-empty": "emit" } },
+        "invoked_by": { "type": "string", "nullable": true },
+        "started": { "type": "string" },
+        "ended": { "type": "string", "nullable": true },
+        "exit_code": { "type": "uint32", "nullable": true },
+        "documents": { "elements": {}, "metadata": { "x-empty": "emit" } },
+        "error": {}
+      }
+    }
+  }
+}

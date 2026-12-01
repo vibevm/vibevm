@@ -468,6 +468,26 @@ foreign_parsers = "many"
 corpus = "none"
 sunset = "none"
 
+# A record of one operation started with `--operation-id` (PROP-073
+# `#OPERATION-RECORD-FORMAT`): `SETTINGS/operations/ID.json` and
+# `vibe operations show ID --json`.
+[format.cli-operation-record]
+epoch = 1
+schema = "schemas/operation_record.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+corpus = "none"
+sunset = "none"
+
+# `vibe operations list --json` (PROP-073 `#OPERATION-RECORD-FORMAT`).
+[format.cli-operations-listing]
+epoch = 1
+schema = "schemas/operations_listing.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+corpus = "none"
+sunset = "none"
+
 [format.cli-application-alternatives]
 epoch = 1
 schema = "schemas/application_alternatives.jtd.json"

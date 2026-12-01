@@ -1,0 +1,31 @@
+{
+  "metadata": {
+    "description": "Version 1 record of one operation started with --operation-id (PROP-073#OPERATION-RECORD-FORMAT): what ran, on which machine and under which settings root, and its outcome once the process ended. Kept at SETTINGS/operations/ID.json and answered by vibe operations show ID --json.",
+    "spec": { "implements": "spec://org.vibevm.core/vibevm/common/PROP-073#OPERATION-RECORD-FORMAT" },
+    "rustOptions": { "package": "vibe_wire::operation_record" },
+    "x-rust-type": "OperationRecord",
+    "x-wire-order": ["protocol", "id", "state", "machine", "home", "cwd", "pid", "argv", "invoked_by", "started", "ended", "exit_code", "documents", "error"]
+  },
+  "properties": {
+    "protocol": { "type": "string" },
+    "id": { "type": "string" },
+    "state": { "ref": "state" },
+    "machine": { "type": "string" },
+    "home": { "type": "string" },
+    "cwd": { "type": "string" },
+    "pid": { "type": "uint32" },
+    "argv": { "elements": { "type": "string" }, "metadata": { "x-empty": "emit" } },
+    "invoked_by": { "type": "string", "nullable": true },
+    "started": { "type": "string" },
+    "ended": { "type": "string", "nullable": true },
+    "exit_code": { "type": "uint32", "nullable": true },
+    "documents": { "elements": {}, "metadata": { "x-empty": "emit" } },
+    "error": {}
+  },
+  "definitions": {
+    "state": {
+      "enum": ["running", "finished", "failed", "stopped", "lost"],
+      "metadata": { "x-vocabulary": "closed" }
+    }
+  }
+}

@@ -95,6 +95,8 @@ pub enum FormatId {
     CliLifecyclePlan,
     CliLifecycleReport,
     CliListReport,
+    CliOperationRecord,
+    CliOperationsListing,
     CliPackageTree,
     CliProgressEvent,
     CliProjectCancellation,
