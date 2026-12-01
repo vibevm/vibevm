@@ -404,108 +404,81 @@ impl std::error::Error for SetError {}
 /// `check`/…) sees exactly the keys the TUIs declare — one registration point,
 /// no second handwritten key list.
 ///
-/// The `.expect()` calls are on `KeyMeta::new` (which validates a non-empty
-/// description) and `Schema::register` (which rejects duplicates). Both are
-/// unreachable here: every description is a non-empty string literal and every
-/// path is a unique `const`. This is the single schema-registration point, so
-/// the invariant is asserted once rather than threaded fallibly through every
-/// caller.
-#[specmark::spec(
-    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "no-unwrap-gate: the eight vibe.tree.* KeyMeta are built from static \
-              non-empty literal descriptions and unique dotted paths — KeyMeta::new \
-              and Schema::register cannot fail on these inputs; asserting the \
-              invariant once at this single registration point is clearer than \
-              propagating an unreachable Result through every caller"
-)]
+/// Invalid built-in metadata is a programming error, not a bad settings file.
 pub(crate) fn build_schema() -> Schema {
-    let mut schema = Schema::new();
-    let language = KeyMeta::new(
-        KEY_UI_LANGUAGE,
-        KeyType::String,
-        Scope::User,
-        "CLI/TUI interface language (en, ru)",
-    );
-    if let Ok(meta) = language {
-        debug_assert!(!schema.contains(KEY_UI_LANGUAGE));
-        let _ = schema.register(meta.with_default(toml::Value::String("en".into())));
+    match builtin_schema() {
+        Ok(schema) => schema,
+        Err(err) => panic!("invalid built-in settings schema: {err}"),
     }
-    schema
-        .register(
-            KeyMeta::new(
-                KEY_PALETTE,
-                KeyType::String,
-                Scope::User,
-                "the Vibe Tree colour palette (rose-pine, catppuccin-mocha, …)",
-            )
-            .expect("non-empty palette doc")
-            .with_default(toml::Value::String(DEFAULT_PALETTE.into())),
-        )
-        .expect("unique palette key");
-    schema
-        .register(
-            KeyMeta::new(
-                KEY_TIER,
-                KeyType::Int,
-                Scope::User,
-                "rendering-tier override (0=mono, 1=16-colour, 2=256, 3=truecolour); \
+}
+
+fn builtin_schema() -> Result<Schema, vibe_settings::schema::SchemaError> {
+    let mut schema = Schema::new();
+    schema.register(
+        KeyMeta::new(
+            KEY_UI_LANGUAGE,
+            KeyType::String,
+            Scope::User,
+            "CLI/TUI interface language (en, ru)",
+        )?
+        .with_default(toml::Value::String("en".into())),
+    )?;
+    schema.register(
+        KeyMeta::new(
+            KEY_PALETTE,
+            KeyType::String,
+            Scope::User,
+            "the Vibe Tree colour palette (rose-pine, catppuccin-mocha, …)",
+        )?
+        .with_default(toml::Value::String(DEFAULT_PALETTE.into())),
+    )?;
+    schema.register(KeyMeta::new(
+        KEY_TIER,
+        KeyType::Int,
+        Scope::User,
+        "rendering-tier override (0=mono, 1=16-colour, 2=256, 3=truecolour); \
                  absent = auto-detect from COLORTERM/TERM",
-            )
-            .expect("non-empty tier doc"),
-        )
-        .expect("unique tier key");
-    schema
-        .register(
-            KeyMeta::new(
-                KEY_MODE,
-                KeyType::String,
-                Scope::User,
-                "the Vibe Tree display mode (all, sub-tables, tabs)",
-            )
-            .expect("non-empty mode doc")
-            .with_default(toml::Value::String(mode_label(DisplayMode::All).into())),
-        )
-        .expect("unique mode key");
-    schema
-        .register(
-            KeyMeta::new(
-                KEY_SORT,
-                KeyType::String,
-                Scope::User,
-                "the Vibe Tree row ordering (topological, alphabetical)",
-            )
-            .expect("non-empty sort doc")
-            .with_default(toml::Value::String(
-                sort_label(Ordering::Topological).into(),
-            )),
-        )
-        .expect("unique sort key");
-    schema
-        .register(
-            KeyMeta::new(
-                KEY_SHAPE,
-                KeyType::String,
-                Scope::User,
-                "the Vibe Tree forest shape (members-as-roots, load-type-forest, pruned-tree)",
-            )
-            .expect("non-empty shape doc")
-            .with_default(toml::Value::String(
-                shape_label(TreeShape::MembersAsRoots).into(),
-            )),
-        )
-        .expect("unique shape key");
-    schema
-        .register(
-            KeyMeta::new(
-                KEY_STATIC_FIRST,
-                KeyType::Bool,
-                Scope::User,
-                "in the partitioned modes, whether `static` sorts before `dynamic`",
-            )
-            .expect("non-empty static-first doc")
-            .with_default(toml::Value::Boolean(true)),
-        )
-        .expect("unique static-first key");
+    )?)?;
+    schema.register(
+        KeyMeta::new(
+            KEY_MODE,
+            KeyType::String,
+            Scope::User,
+            "the Vibe Tree display mode (all, sub-tables, tabs)",
+        )?
+        .with_default(toml::Value::String(mode_label(DisplayMode::All).into())),
+    )?;
+    schema.register(
+        KeyMeta::new(
+            KEY_SORT,
+            KeyType::String,
+            Scope::User,
+            "the Vibe Tree row ordering (topological, alphabetical)",
+        )?
+        .with_default(toml::Value::String(
+            sort_label(Ordering::Topological).into(),
+        )),
+    )?;
+    schema.register(
+        KeyMeta::new(
+            KEY_SHAPE,
+            KeyType::String,
+            Scope::User,
+            "the Vibe Tree forest shape (members-as-roots, load-type-forest, pruned-tree)",
+        )?
+        .with_default(toml::Value::String(
+            shape_label(TreeShape::MembersAsRoots).into(),
+        )),
+    )?;
+    schema.register(
+        KeyMeta::new(
+            KEY_STATIC_FIRST,
+            KeyType::Bool,
+            Scope::User,
+            "in the partitioned modes, whether `static` sorts before `dynamic`",
+        )?
+        .with_default(toml::Value::Boolean(true)),
+    )?;
     schema
         .register(
             KeyMeta::new(
@@ -513,13 +486,11 @@ pub(crate) fn build_schema() -> Schema {
                 KeyType::String,
                 Scope::User,
                 "where a bare `vibe tree` opens (console = the in-terminal TUI, vibeterm = the desktop terminal)",
-            )
-            .expect("non-empty launch-mode doc")
+            )?
             .with_default(toml::Value::String(
                 launch_mode_label(LaunchMode::Console).into(),
             )),
-        )
-        .expect("unique launch-mode key");
+        )?;
     schema
         .register(
             KeyMeta::new(
@@ -527,11 +498,9 @@ pub(crate) fn build_schema() -> Schema {
                 KeyType::String,
                 Scope::User,
                 "the last project opened in `vibe tree`; recorded on open so a context-free VibeTree launch reopens it (no default — absent until the first open)",
-            )
-            .expect("non-empty last-project doc"),
-        )
-        .expect("unique last-project key");
-    schema
+            )?,
+        )?;
+    Ok(schema)
 }
 
 // ── private helpers ─────────────────────────────────────────────────────────
