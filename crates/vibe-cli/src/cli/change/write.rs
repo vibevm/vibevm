@@ -21,3 +21,15 @@ pub struct ChangeNewArgs {
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
 }
+
+#[derive(Debug, clap::Args)]
+pub struct ChangeRebaseArgs {
+    /// The change id.
+    pub id: String,
+    /// Rewrite the origin captures to the installed packages.
+    #[arg(long)]
+    pub apply: bool,
+    /// Project root; defaults to the current directory.
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}

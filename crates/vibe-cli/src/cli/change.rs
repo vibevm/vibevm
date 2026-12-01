@@ -15,6 +15,8 @@ pub struct ChangeArgs {
 pub enum ChangeSubcommand {
     /// Create a change from a cited fact of an installed package.
     New(ChangeNewArgs),
+    /// Compare origin captures with the installed packages; --apply moves them.
+    Rebase(ChangeRebaseArgs),
     /// List the authored changes under the selected node's spec root.
     List(ChangeListArgs),
     /// Show one authored change: digests, documents, work items and origin drift.
