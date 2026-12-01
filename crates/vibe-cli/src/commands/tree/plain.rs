@@ -12,7 +12,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#tui");
 use specmark::spec;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::model::{LoadType, Package, PackageTree};
+use super::model::{LaneState, LoadType, Package, PackageTree};
 use crate::output::language::TreeGlyphs;
 
 /// One rendered row: the drawn name cell plus the value + checkbox columns.
@@ -179,15 +179,25 @@ fn load_label(load: LoadType) -> &'static str {
 fn header(tree: &PackageTree, out: &mut String) {
     let lane_name = tree.boot.static_lane_name.as_str();
     out.push_str(&format!("project: {}\n", tree.project.root));
-    if let Some(lane) = &tree.boot.static_md {
-        out.push_str(&format!(
+    match &tree.boot.static_md {
+        Some(lane) if lane.state == LaneState::Unreadable => out.push_str(&format!(
+            "{lane_name}: unreadable: {}\n",
+            lane.error.as_deref().unwrap_or("")
+        )),
+        Some(lane) => out.push_str(&format!(
             "{lane_name}: {} bytes, {} lines, {} contribution(s)\n",
             lane.bytes,
             lane.lines,
             lane.contributions.len()
+        )),
+        None => out.push_str(&format!("{lane_name}: (none)\n")),
+    }
+    let index = &tree.boot.index_md;
+    if index.state == LaneState::Unreadable {
+        out.push_str(&format!(
+            "INDEX.md: unreadable: {}\n",
+            index.error.as_deref().unwrap_or("")
         ));
-    } else {
-        out.push_str(&format!("{lane_name}: (none)\n"));
     }
     out.push_str(&format!(
         "packages: {}   roots: {}\n",
@@ -400,6 +410,34 @@ mod tests {
             }
         }
         header
+    }
+
+    #[test]
+    fn unreadable_static_lane_and_index_render_with_their_errors() {
+        let mut t = tree(
+            vec![pkg("g/a", LoadType::Static, false, true, &[])],
+            &["g/a"],
+        );
+        t.boot.static_lane_name = vibe_core::layout::STATIC_XML.to_string();
+        t.boot.static_md = Some(StaticLane {
+            present: false,
+            path: vibe_core::machine_json_path(&vibe_core::layout::current_boot_static_xml()),
+            bytes: 0,
+            lines: 0,
+            contributions: Vec::new(),
+            state: LaneState::Unreadable,
+            error: Some("Permission denied (os error 13)".into()),
+        });
+        t.boot.index_md.state = LaneState::Unreadable;
+        t.boot.index_md.error = Some("stream did not contain valid UTF-8".into());
+        assert_eq!(
+            header_of(&render(&t)),
+            "project: /tmp/x\n\
+            STATIC.xml: unreadable: Permission denied (os error 13)\n\
+            INDEX.md: unreadable: stream did not contain valid UTF-8\n\
+            packages: 1   roots: 1\n\
+            columns: load  T=transitive  C=condition  S=in STATIC.xml\n\n"
+        );
     }
 
     /// A Markdown-lane project's header is what it has always been, byte for

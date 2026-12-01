@@ -108,9 +108,12 @@ fn render_status(area: Rect, buf: &mut Buffer, app: &App) {
     if area.width == 0 {
         return;
     }
-    let (bytes, lines) = match &app.tree.boot.static_md {
-        Some(lane) => (lane.bytes, lane.lines),
-        None => (0, 0),
+    let lane_value = match &app.tree.boot.static_md {
+        Some(lane) if lane.state == super::super::model::LaneState::Unreadable => {
+            "unreadable".to_string()
+        }
+        Some(lane) => format!("{}b / {}L", lane.bytes, lane.lines),
+        None => "0b / 0L".to_string(),
     };
     let label = app.theme.status_bar();
     let value = app.theme.status_value();
@@ -120,7 +123,7 @@ fn render_status(area: Rect, buf: &mut Buffer, app: &App) {
         Span::styled("   mode ", label),
         Span::styled(app.display_mode.label(), value),
         Span::styled(format!("   {} ", app.tree.boot.static_lane_name), label),
-        Span::styled(format!("{bytes}b / {lines}L"), value),
+        Span::styled(lane_value, value),
         Span::styled("   packages ", label),
         Span::styled(app.tree.packages.len().to_string(), value),
         Span::styled("   @spec ", label),

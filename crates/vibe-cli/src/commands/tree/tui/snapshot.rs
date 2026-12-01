@@ -218,6 +218,27 @@ mod tests {
         assert!(!status.contains("STATIC.md"), "{status:?}");
     }
 
+    #[test]
+    fn the_status_line_reports_an_unreadable_static_lane() {
+        use crate::commands::tree::model::{LaneState, StaticLane};
+
+        let mut tree = fixture_tree();
+        tree.boot.static_lane_name = vibe_core::layout::STATIC_XML.to_string();
+        tree.boot.static_md = Some(StaticLane {
+            present: false,
+            path: vibe_core::machine_json_path(&vibe_core::layout::current_boot_static_xml()),
+            bytes: 0,
+            lines: 0,
+            contributions: Vec::new(),
+            state: LaneState::Unreadable,
+            error: Some("Permission denied (os error 13)".into()),
+        });
+        let got = snapshot_headless(tree, 74, 22, "", false).expect("render");
+        let status = got.lines().next().expect("the status line");
+        assert!(status.contains("STATIC.xml unreadable"), "{status:?}");
+        assert!(!status.contains("0b / 0L"), "{status:?}");
+    }
+
     /// The `cells` format is well-formed JSON with `{cols, rows, grid[rows]}`.
     #[test]
     fn cells_snapshot_is_structured() {

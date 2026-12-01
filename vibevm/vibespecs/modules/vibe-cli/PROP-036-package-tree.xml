@@ -121,6 +121,7 @@ from the committed artifacts (REQ):</EFFECTIVE-FROM-ARTIFACTS></p>
   and line count of `STATIC.md` (REQ).</STATIC-SIZE-INDICATOR>
         <static-size-purpose fact="true" status="spec/done">This is the "how much am I loading verbatim
   every session" budget the human watches.</static-size-purpose>
+        <UNREADABLE-LANE-SHOWN fact="true" status="spec/done">When a committed lane exists but cannot be read, the plain header prints `&lt;lane file name&gt;: unreadable: &lt;error&gt;` in place of the static lane's size line, adds `INDEX.md: unreadable: &lt;error&gt;` after it for an unreadable index, and the TUI status line shows `unreadable` in place of `&lt;bytes&gt;b / &lt;lines&gt;L`.</UNREADABLE-LANE-SHOWN>
       </facts>
     </static-size>
     <json title="2.7 JSON output">
