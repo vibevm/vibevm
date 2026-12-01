@@ -58,6 +58,7 @@ use anyhow::{Context, Result, bail};
 use crate::codegen::format_id::load_format_registry;
 use crate::epochs::Epochs;
 use crate::rebuild;
+mod citations;
 
 /// The five-row verdict table, as a pure function of the regime and the
 /// two facts git established — so the tests walk exactly the rows the
@@ -305,6 +306,11 @@ pub(crate) fn run_wire_diff() -> Result<()> {
     let shifted: Vec<String> = wire_shift(&root)?.unwrap_or_default();
     let epochs = Epochs::load(&root)?;
     let notes = fresh_break_notes(&root)?;
+    if !notes.is_empty() {
+        let changelog = std::fs::read_to_string(root.join("CHANGELOG.md"))
+            .context("wire-diff: reading CHANGELOG.md to check break-note citations")?;
+        citations::check_break_note_citations(&notes, &changelog)?;
+    }
 
     match verdict(&epochs, !shifted.is_empty(), !notes.is_empty()) {
         Verdict::Quiet => {
