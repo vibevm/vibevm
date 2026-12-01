@@ -60,6 +60,19 @@ pub struct InitArgs {
     #[arg(long)]
     pub stack: Option<String>,
 
+    /// Detect the project's stack from its marker files (Cargo.toml,
+    /// package.json, tsconfig.json, go.mod) instead of naming it with --stack.
+    #[arg(
+        long = "detect-stack",
+        conflicts_with = "stack",
+        requires = "plan_only"
+    )]
+    pub detect_stack: bool,
+
+    /// With --detect-stack: print what init would detect and write, and write nothing.
+    #[arg(long = "plan-only", requires = "detect_stack")]
+    pub plan_only: bool,
+
     /// Root project/package name; defaults to the basename of the target directory.
     #[arg(long)]
     pub name: Option<String>,

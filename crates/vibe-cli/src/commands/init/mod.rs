@@ -11,11 +11,13 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initialization");
 
 mod app;
+mod detect;
 mod doc;
 mod helpers;
 mod kinds;
 mod package;
 mod prompts;
+mod proposal;
 mod root_role;
 
 use specmark::spec;
@@ -102,6 +104,22 @@ pub fn run(ctx: &output::Context, args: InitArgs) -> Result<()> {
     } else {
         path
     };
+
+    if args.detect_stack {
+        if !matches!(mode, InitMode::Project)
+            || args.init_type == Some(crate::cli::InitType::Package)
+        {
+            bail!(
+                "`--detect-stack` starts a project root; it cannot be combined with `init package`, `init group` or `--type package`"
+            );
+        }
+        if args.plan_only {
+            let root = helpers::canonical_no_unc(&project_path)?;
+            let detection = detect::detect(&root)?;
+            return proposal::Proposal::new(detection)
+                .report(ctx, &helpers::normalize_display(&project_path, &root));
+        }
+    }
 
     // Load user config for defaults (last_author).
     let mut user_config = UserConfig::load_own().unwrap_or_default();
