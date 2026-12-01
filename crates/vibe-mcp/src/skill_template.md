@@ -185,6 +185,12 @@ cannot do:
   block numbers the website shows, so `…/<document>#p12` means one block
   everywhere. The usual shape is `explain` to find the page, `read_doc`
   to read it.
+- **`read_spec(address, expand_embeds?)`** — one spec section by its
+  `spec://<group>/<name>[@<version>]/<document>[#anchor]` address, read from
+  the version `vibe.lock` selects. Returns `package`, `version`, `file`,
+  `format`, `disposition`, `sha256` and `text` — the object
+  `vibe show section --json` prints. Use it instead of guessing a
+  `vibedeps` path.
 
 If the user asks about installed packages — what's installed, what
 version, what features are active, what files a package contributed
