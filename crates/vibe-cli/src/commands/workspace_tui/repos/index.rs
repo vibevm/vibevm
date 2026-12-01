@@ -1,0 +1,262 @@
+//! Offline inventory snapshots. Workers never mutate browser selection or start transports.
+use std::sync::mpsc::{self, Receiver, Sender};
+
+use super::{Packages, Pane, ReposState, data, profile_flow::ProfileFlow};
+use crate::commands::workspace_tui::{
+    published::PublishedLink,
+    search_everywhere::{Category, Item, Target},
+};
+use data::{PackageRow, RepoEntry};
+
+#[derive(Clone)]
+pub(super) struct IndexedRepo {
+    pub(super) repo: RepoEntry,
+    pub(super) rows: Vec<PackageRow>,
+}
+
+pub(super) struct OfflineIndex {
+    generation: u64,
+    started: bool,
+    entries: Vec<IndexedRepo>,
+    tx: Sender<(u64, Vec<IndexedRepo>)>,
+    rx: Receiver<(u64, Vec<IndexedRepo>)>,
+}
+impl Default for OfflineIndex {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            generation: 0,
+            started: false,
+            entries: Vec::new(),
+            tx,
+            rx,
+        }
+    }
+}
+
+fn alias(repo: &RepoEntry) -> &str {
+    repo.registry
+        .as_ref()
+        .map(|r| r.name.as_str())
+        .unwrap_or(&repo.name)
+}
+fn same_repo(a: &RepoEntry, b: &RepoEntry) -> bool {
+    alias(a) == alias(b) && a.source_scope == b.source_scope
+}
+fn same_declaration(a: &RepoEntry, b: &RepoEntry) -> bool {
+    same_repo(a, b)
+        && a.root == b.root
+        && a.kind == b.kind
+        && a.registry
+            .as_ref()
+            .and_then(super::actions::registry_identity)
+            == b.registry
+                .as_ref()
+                .and_then(super::actions::registry_identity)
+}
+fn coordinate(row: &PackageRow) -> String {
+    format!("{}/{}@{}", row.group, row.name, row.version)
+}
+
+impl ReposState {
+    /// Call at workspace startup, even when the Repositories screen is not active.
+    pub(crate) fn start_index(&mut self) {
+        if self.index.started {
+            return;
+        }
+        self.index.started = true;
+        let root = self.root.clone();
+        let tx = self.index.tx.clone();
+        let generation = self.index.generation;
+        // Synthetic states have no project root and must not consult user configuration.
+        if root.as_os_str().is_empty() {
+            return;
+        }
+        std::thread::spawn(move || {
+            let entries = data::all_repos(&root)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|repo| {
+                    let rows = data::load_packages(&repo, true, false).unwrap_or_default();
+                    IndexedRepo { repo, rows }
+                })
+                .collect();
+            let _ = tx.send((generation, entries));
+        });
+    }
+    pub(super) fn restart_index(&mut self) {
+        self.index.generation = self.index.generation.wrapping_add(1);
+        self.index.started = false;
+        self.index.entries.clear();
+        self.start_index();
+    }
+    pub(crate) fn poll_index(&mut self) -> bool {
+        let mut changed = false;
+        while let Ok((generation, entries)) = self.index.rx.try_recv() {
+            if generation == self.index.generation {
+                self.index.entries = entries;
+                changed = true;
+            }
+        }
+        changed
+    }
+    /// Overlay loaded/synthetic inventories without discarding still-unactivated scopes.
+    pub(super) fn indexed_repos(&self) -> Vec<IndexedRepo> {
+        let mut entries = self.index.entries.clone();
+        for repo in &self.repos {
+            let old = entries
+                .iter()
+                .position(|entry| same_repo(&entry.repo, repo));
+            let rows = match self.packages.get(&repo.name) {
+                Some(Packages::Ready(rows)) => rows.clone(),
+                _ => old
+                    .and_then(|i| {
+                        same_declaration(&entries[i].repo, repo).then(|| entries[i].rows.clone())
+                    })
+                    .unwrap_or_default(),
+            };
+            let entry = IndexedRepo {
+                repo: repo.clone(),
+                rows,
+            };
+            if let Some(i) = old {
+                entries[i] = entry;
+            } else {
+                entries.push(entry);
+            }
+        }
+        entries
+    }
+    pub(crate) fn search_rows(&self) -> Vec<Item> {
+        let mut rows = Vec::new();
+        for entry in self.indexed_repos() {
+            let repo = &entry.repo;
+            let name = alias(repo).to_owned();
+            rows.push(Item {
+                title: data::safe_text(&repo.name),
+                subtitle: format!(
+                    "{} · {} · {}",
+                    repo.kind.badge(),
+                    data::safe_text(&repo.source_scope),
+                    data::safe_text(&repo.channel_or_source)
+                ),
+                aliases: vec!["repository репозиторий".into()],
+                category: Category::Repo,
+                target: Target::Repo {
+                    repo: name.clone(),
+                    scope: repo.source_scope.clone(),
+                },
+            });
+            for package in entry.rows {
+                rows.push(Item {
+                    title: data::safe_text(&coordinate(&package)),
+                    subtitle: format!(
+                        "{} · {} · {}",
+                        data::safe_text(&repo.name),
+                        repo.kind.badge(),
+                        data::safe_text(&package.description)
+                    ),
+                    aliases: vec!["package пакет".into()],
+                    category: Category::Package,
+                    target: Target::Package {
+                        repo: name.clone(),
+                        scope: repo.source_scope.clone(),
+                        coordinate: coordinate(&package),
+                    },
+                });
+            }
+        }
+        rows
+    }
+    fn indexed_target(&self, repo: &str, scope: &str) -> Option<IndexedRepo> {
+        self.indexed_repos()
+            .into_iter()
+            .find(|entry| alias(&entry.repo) == repo && entry.repo.source_scope == scope)
+    }
+    /// Install a pinned snapshot; outstanding browser loads cannot redirect this selection.
+    fn teleport(&mut self, entry: IndexedRepo) {
+        self.repo_generation = self.repo_generation.wrapping_add(1);
+        self.repo_loading = false;
+        self.repo_reload_pending = false;
+        self.initial = None;
+        self.global_selection = None;
+        self.started = true;
+        self.repo_error = false;
+        self.filter.clear();
+        self.searching = false;
+        self.profile = ProfileFlow::default();
+        self.form = None;
+        self.menu_selection = None;
+        self.preview.clear();
+        let name = entry.repo.name.clone();
+        // Browser package caches are alias-keyed: keep only the chosen scope for this alias.
+        self.repos.retain(|r| r.name != name);
+        self.repos.push(entry.repo);
+        self.repo_selection = self.repos.len().saturating_sub(1);
+        self.package_selection = 0;
+        let generation = self.package_generations.entry(name.clone()).or_default();
+        *generation = generation.wrapping_add(1);
+        self.pending_refresh.remove(&name);
+        self.packages.insert(name, Packages::Ready(entry.rows));
+        self.pane = Pane::Repos;
+    }
+    pub(crate) fn jump_repo(&mut self, repo: &str, scope: &str) -> bool {
+        let Some(entry) = self.indexed_target(repo, scope) else {
+            return false;
+        };
+        self.teleport(entry);
+        true
+    }
+    pub(crate) fn jump_package(&mut self, repo: &str, scope: &str, coord: &str) -> bool {
+        let Some(entry) = self.indexed_target(repo, scope) else {
+            return false;
+        };
+        let Some(pos) = entry.rows.iter().position(|row| coordinate(row) == coord) else {
+            return false;
+        };
+        self.teleport(entry);
+        self.package_selection = pos;
+        self.pane = Pane::Packages;
+        // Search/jump opens metadata only, never starts image preview I/O.
+        let Some(repo) = self.selected_repo().cloned() else {
+            return false;
+        };
+        let Some(row) = self.visible_packages().get(pos).copied().cloned() else {
+            return false;
+        };
+        let mut target = self.action_target();
+        target.repo = alias(&repo).to_owned();
+        self.profile.card = Some(super::package_card::PackageCard::new(
+            repo,
+            row,
+            target,
+            self.root.clone(),
+        ));
+        true
+    }
+    pub(crate) fn published_matches(&self, project_coord: &str) -> Vec<PublishedLink> {
+        self.indexed_repos()
+            .into_iter()
+            .filter_map(|entry| {
+                let version = super::super::published::newest(
+                    entry
+                        .rows
+                        .iter()
+                        .filter(|row| format!("{}/{}", row.group, row.name) == project_coord)
+                        .map(|row| row.version.as_str()),
+                )?;
+                Some(PublishedLink {
+                    repo: alias(&entry.repo).to_owned(),
+                    scope: entry.repo.source_scope,
+                    coordinate: format!("{project_coord}@{version}"),
+                    version,
+                    kind: entry.repo.kind.badge().into(),
+                })
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+#[path = "index_tests.rs"]
+mod tests;

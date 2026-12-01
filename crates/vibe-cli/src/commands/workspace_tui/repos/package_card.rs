@@ -50,6 +50,7 @@ pub(super) struct PackageCard {
     delete_old: bool,
     new_meta: bool,
     editing: bool,
+    pub(super) tree_link: bool,
     focus: usize,
     scroll: u16,
     dialog: Option<Dialog>,
@@ -98,6 +99,7 @@ impl PackageCard {
             delete_old: false,
             new_meta: false,
             editing: false,
+            tree_link: false,
             focus: 0,
             scroll: 0,
             dialog: None,
@@ -106,6 +108,9 @@ impl PackageCard {
         }
     }
 
+    pub(super) fn in_view(&self) -> bool {
+        !self.editing && self.dialog.is_none()
+    }
     pub(super) fn target(&self) -> &ActionTarget {
         &self.target
     }

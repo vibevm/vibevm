@@ -112,6 +112,17 @@ pub(super) fn draw(
     } else {
         lang.tr("Read only · [I] Install  [s] Share  [v] Cover  [V] Zoom  [Esc] Close", "Только чтение · [I] Установить  [s] Поделиться  [v] Обложка  [V] Увеличить  [Esc] Закрыть")
     };
+    let help = if card.tree_link && !card.editing {
+        format!(
+            "{} · {help}",
+            lang.tr(
+                "[g] ↩ Open in Project Tree",
+                "[g] ↩ Открыть в дереве проекта"
+            )
+        )
+    } else {
+        help.to_owned()
+    };
     Paragraph::new(help)
         .style(theme.key())
         .wrap(Wrap { trim: true })

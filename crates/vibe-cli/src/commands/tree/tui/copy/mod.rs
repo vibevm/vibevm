@@ -63,7 +63,7 @@ pub fn tree_markdown(app: &App) -> (String, usize) {
                 };
                 body.push_str(&format!("{}   {}{}\n", r.name.trim_end(), r.load, tail));
             }
-            RowNode::Subheader | RowNode::Separator => {
+            RowNode::InPlace(_) | RowNode::Subheader | RowNode::Separator => {
                 body.push_str(r.name.trim_end());
                 body.push('\n');
             }

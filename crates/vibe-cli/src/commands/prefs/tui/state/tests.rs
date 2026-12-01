@@ -219,3 +219,46 @@ fn switching_pages_stashes_the_open_form_and_builds_the_new_body_once() {
     );
     assert_eq!(app.open_page.as_deref(), Some("a"));
 }
+
+#[test]
+fn workspace_jump_unfolds_and_focuses_exact_field_without_touching_drafts() {
+    use super::super::form::control::FieldControl;
+    let mut app = app();
+    app.folded.insert("vibe.prefs.appearance".into());
+    app.rebuild();
+    assert!(app.select_search_target("vibe.prefs.appearance.palette", Some("vibe.tree.palette")));
+    assert_eq!(
+        app.selected_row().map(|r| r.id.as_str()),
+        Some("vibe.prefs.appearance.palette")
+    );
+    assert_eq!(
+        app.form
+            .as_ref()
+            .and_then(|f| f.focused_field())
+            .map(|f| f.key.as_str()),
+        Some("vibe.tree.palette")
+    );
+    if let Some(field) = app.form.as_mut().and_then(|f| f.focused_field_mut())
+        && let FieldControl::Selection(selection) = &mut field.control
+    {
+        selection.cycle_next();
+    }
+    assert!(app.has_unsaved_changes());
+    let draft = app
+        .form
+        .as_ref()
+        .and_then(|f| f.focused_field())
+        .map(|f| f.control.current_value());
+    assert!(!app.select_search_target("vibe.prefs.tree.mode", None));
+    assert_eq!(
+        app.open_page.as_deref(),
+        Some("vibe.prefs.appearance.palette")
+    );
+    assert_eq!(
+        app.form
+            .as_ref()
+            .and_then(|f| f.focused_field())
+            .map(|f| f.control.current_value()),
+        draft
+    );
+}

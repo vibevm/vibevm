@@ -1,0 +1,300 @@
+//! Pure rendering for universal search; no provider loading or transport work.
+use ratatui_core::{
+    buffer::Buffer,
+    layout::{Constraint, Layout, Rect},
+    style::{Modifier, Style},
+    text::{Line, Span},
+    widgets::Widget,
+};
+
+use super::super::{
+    tg_i18n::UiLang,
+    tree::tui::{
+        theme::{Role, Theme},
+        ui::Window,
+    },
+};
+use super::{
+    Screen,
+    search_everywhere::{Category, Match, SearchState, Target},
+};
+
+pub(crate) fn draw(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme, lang: UiLang) {
+    if !state.is_open() || area.width < 8 || area.height < 6 {
+        return;
+    }
+    let width = area.width.saturating_sub(4).clamp(68, 108).min(area.width);
+    let height = area.height.saturating_sub(2).clamp(16, 26).min(area.height);
+    let inner = Window::centered(
+        area,
+        buf,
+        Line::styled(
+            lang.tr(" Search Everywhere ", " Поиск везде "),
+            theme.title(),
+        ),
+        width,
+        height,
+        theme,
+    );
+    let padded = Rect::new(
+        inner.x + 1,
+        inner.y,
+        inner.width.saturating_sub(2),
+        inner.height,
+    );
+    let [query, tabs, hint, results, preview, keys] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(padded);
+    let count = format!(
+        " {} {} ",
+        state.matches.len(),
+        lang.tr("matches", "совпадений")
+    );
+    let count_width = Line::raw(count.clone()).width() as u16;
+    let [input, count_area] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(count_width)]).areas(query);
+    Widget::render(
+        Line::from(vec![
+            Span::styled("> ", theme.accent()),
+            Span::styled(state.query.clone(), theme.text()),
+            Span::styled("_", theme.accent()),
+        ]),
+        input,
+        buf,
+    );
+    Widget::render(Line::styled(count, theme.selection()), count_area, buf);
+    let spans: Vec<_> = state
+        .tabs
+        .iter()
+        .enumerate()
+        .map(|(index, category)| {
+            Span::styled(
+                format!(" {} ", tab_label(*category, lang)),
+                if index == state.tab_idx {
+                    theme.selection()
+                } else {
+                    theme.dim()
+                },
+            )
+        })
+        .collect();
+    Widget::render(Line::from(spans), tabs, buf);
+    let context = screen_label(state.context, lang);
+    let description = if state.tab_idx == 0 {
+        format!(
+            "{} {context}",
+            lang.tr(
+                "Searching everywhere · boosting",
+                "Поиск везде · приоритет:"
+            )
+        )
+    } else {
+        lang.tr("Searching selected category", "Поиск в выбранной категории")
+            .to_owned()
+    };
+    Widget::render(Line::styled(description, theme.dim()), hint, buf);
+    draw_results(results, buf, state, theme, lang);
+    let preview_text = state
+        .selected_item()
+        .map(|item| target_hint(&item.target, lang))
+        .unwrap_or_else(|| {
+            lang.tr(
+                "Type to search across the workspace",
+                "Введите запрос для поиска в рабочей области",
+            )
+            .to_owned()
+        });
+    Widget::render(Line::styled(preview_text, theme.accent()), preview, buf);
+    Widget::render(
+        Line::styled(
+            lang.tr(
+                "↑/↓ select · Tab scope · Enter open · Esc close",
+                "↑/↓ выбор · Tab категория · Enter открыть · Esc закрыть",
+            ),
+            theme.dim(),
+        ),
+        keys,
+        buf,
+    );
+}
+
+fn tab_label(category: Option<Category>, lang: UiLang) -> &'static str {
+    match category {
+        None => lang.tr("All", "Все"),
+        Some(Category::Package) => lang.tr("Packages", "Пакеты"),
+        Some(Category::Repo) => lang.tr("Repos", "Репозитории"),
+        Some(Category::Telegram) => "Telegram",
+        Some(Category::Setting) => lang.tr("Settings", "Настройки"),
+        Some(Category::Tree) => lang.tr("Tree", "Дерево"),
+        Some(Category::Action) => lang.tr("Actions", "Действия"),
+    }
+}
+
+fn screen_label(screen: Screen, lang: UiLang) -> &'static str {
+    match screen {
+        Screen::Tree => lang.tr("Project Tree", "Дерево проекта"),
+        Screen::Repos => lang.tr("Repositories", "Репозитории"),
+        Screen::Telegram => "Telegram",
+        Screen::Settings => lang.tr("Settings", "Настройки"),
+    }
+}
+
+fn draw_results(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme, lang: UiLang) {
+    if area.height == 0 {
+        return;
+    }
+    if state.matches.is_empty() {
+        Widget::render(
+            Line::styled(lang.tr("No matches", "Совпадений нет"), theme.dim()),
+            area,
+            buf,
+        );
+        return;
+    }
+    let start = state
+        .selected
+        .saturating_sub(area.height.saturating_sub(1) as usize);
+    for (offset, hit) in state
+        .matches
+        .iter()
+        .skip(start)
+        .take(area.height as usize)
+        .enumerate()
+    {
+        let rect = Rect::new(area.x, area.y + offset as u16, area.width, 1);
+        draw_hit(
+            rect,
+            buf,
+            hit,
+            start + offset == state.selected,
+            theme,
+            lang,
+        );
+    }
+}
+
+fn draw_hit(
+    area: Rect,
+    buf: &mut Buffer,
+    hit: &Match,
+    selected: bool,
+    theme: &Theme,
+    lang: UiLang,
+) {
+    let base = if selected {
+        theme.selection()
+    } else {
+        theme.text()
+    };
+    buf.set_style(area, base);
+    let role = match hit.item.category {
+        Category::Package => Role::Accent,
+        Category::Repo => Role::Rose,
+        Category::Telegram => Role::Foam,
+        Category::Setting => Role::Gold,
+        Category::Tree => Role::Muted,
+        Category::Action => Role::Gold,
+    };
+    let badge_style = Style::new()
+        .fg(theme.color(Role::Base))
+        .bg(theme.color(role))
+        .add_modifier(Modifier::BOLD);
+    let badge = format!(" {} ", hit.item.category.badge());
+    let [badge_area, title_area] = Layout::horizontal([
+        Constraint::Length(badge.len() as u16 + 1),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    Widget::render(Line::styled(badge, badge_style), badge_area, buf);
+    let secondary = if hit.recent {
+        format!("{} · {}", lang.tr("recent", "недавно"), hit.item.subtitle)
+    } else {
+        hit.item.subtitle.clone()
+    };
+    let secondary_width = (Line::raw(secondary.clone()).width() as u16).min(title_area.width / 2);
+    let [title, subtitle] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(secondary_width)])
+            .areas(title_area);
+    let highlight = if selected {
+        base.add_modifier(Modifier::UNDERLINED)
+    } else {
+        theme
+            .accent()
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+    };
+    let spans = hit
+        .item
+        .title
+        .char_indices()
+        .map(|(start, ch)| {
+            let matched = hit
+                .highlights
+                .iter()
+                .any(|&(from, to)| from <= start && start < to);
+            Span::styled(
+                ch.to_string(),
+                if matched {
+                    highlight
+                } else {
+                    base.add_modifier(Modifier::BOLD)
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    Widget::render(Line::from(spans), title, buf);
+    Widget::render(
+        Line::styled(secondary, if selected { base } else { theme.dim() }),
+        subtitle,
+        buf,
+    );
+}
+
+fn target_hint(target: &Target, lang: UiLang) -> String {
+    match target {
+        Target::Package { .. } => lang
+            .tr(
+                "Enter: open Package Card in [2] Repositories",
+                "Enter: открыть карточку пакета в [2] Репозитории",
+            )
+            .to_owned(),
+        Target::Repo { .. } => lang
+            .tr(
+                "Enter: select repository in [2] Repositories",
+                "Enter: выбрать репозиторий в [2] Репозитории",
+            )
+            .to_owned(),
+        Target::Telegram { .. } => lang
+            .tr(
+                "Enter: open target in [3] Telegram",
+                "Enter: открыть в [3] Telegram",
+            )
+            .to_owned(),
+        Target::Setting { page, key } => format!(
+            "{} {}{}",
+            lang.tr("Enter: jump to setting", "Enter: перейти к настройке"),
+            page,
+            key.as_ref()
+                .map(|key| format!(" · {key}"))
+                .unwrap_or_default()
+        ),
+        Target::Tree(_) => lang
+            .tr(
+                "Enter: select node in [1] Project Tree",
+                "Enter: выбрать узел в [1] Дерево проекта",
+            )
+            .to_owned(),
+        Target::Action(_) => lang
+            .tr("Enter: run action", "Enter: выполнить действие")
+            .to_owned(),
+    }
+}
+
+#[cfg(test)]
+#[path = "search_render_tests.rs"]
+mod tests;

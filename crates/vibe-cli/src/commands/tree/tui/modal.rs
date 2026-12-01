@@ -48,6 +48,15 @@ pub(super) fn detail_card(app: &App) -> Option<Card> {
         // Label rows carry no detail; `open_modal` never opens them, and a
         // `None` here keeps the modal closed if one ever slips through.
         RowNode::Separator | RowNode::Subheader => None,
+        RowNode::InPlace(i) => {
+            let spec = app.tree.in_place_specs.get(i)?;
+            let mut card = Card::new(Line::styled(" in-place spec ", app.theme.title()));
+            card.push("address", &spec.address);
+            card.push("file", &spec.file);
+            card.push("line", spec.line.to_string());
+            card.push("resolved", spec.resolved.to_string());
+            Some(card)
+        }
         RowNode::Missing => {
             let mut card = Card::new(Line::styled(" detail ", app.theme.title()));
             card.push("id", &row.id);

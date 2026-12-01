@@ -1,0 +1,376 @@
+//! In-session universal search model. Providers supply data; the shell executes targets.
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+use super::Screen;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Action {
+    Publish,
+    Create,
+    Add,
+    Gc,
+    Sync,
+    Refresh,
+    Login,
+    StartDaemon,
+    StopDaemon,
+    Palette,
+    Language,
+    Open(Screen),
+    Sort,
+    Shape,
+    Mode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Target {
+    Repo {
+        repo: String,
+        scope: String,
+    },
+    Package {
+        repo: String,
+        scope: String,
+        coordinate: String,
+    },
+    Telegram {
+        account: Option<String>,
+        repo: Option<String>,
+    },
+    Setting {
+        page: String,
+        key: Option<String>,
+    },
+    Tree(String),
+    Action(Action),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Category {
+    Package,
+    Repo,
+    Telegram,
+    Setting,
+    Tree,
+    Action,
+}
+
+impl Category {
+    pub(crate) fn screen(self) -> Option<Screen> {
+        match self {
+            Self::Package | Self::Repo => Some(Screen::Repos),
+            Self::Telegram => Some(Screen::Telegram),
+            Self::Setting => Some(Screen::Settings),
+            Self::Tree => Some(Screen::Tree),
+            Self::Action => None,
+        }
+    }
+
+    pub(crate) fn badge(self) -> &'static str {
+        match self {
+            Self::Package => "PKG",
+            Self::Repo => "REPO",
+            Self::Telegram => "TG",
+            Self::Setting => "SET",
+            Self::Tree => "TREE",
+            Self::Action => "ACT",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Item {
+    pub title: String,
+    pub subtitle: String,
+    pub aliases: Vec<String>,
+    pub category: Category,
+    pub target: Target,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Match {
+    pub item: Item,
+    pub score: i64,
+    /// UTF-8 byte ranges in the original title, always on character boundaries.
+    pub highlights: Vec<(usize, usize)>,
+    pub recent: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SearchOutcome {
+    Ignored,
+    Changed,
+    Closed,
+    Selected(Target),
+}
+
+pub(crate) struct SearchState {
+    pub is_open: bool,
+    pub query: String,
+    pub context: Screen,
+    /// None denotes All; Tree is omitted when no project is open.
+    pub tabs: Vec<Option<Category>>,
+    pub tab_idx: usize,
+    pub selected: usize,
+    pub matches: Vec<Match>,
+    items: Vec<Item>,
+    recents: Vec<Item>,
+}
+
+impl Default for SearchState {
+    fn default() -> Self {
+        Self {
+            is_open: false,
+            query: String::new(),
+            context: Screen::Tree,
+            tabs: vec![None],
+            tab_idx: 0,
+            selected: 0,
+            matches: Vec::new(),
+            items: Vec::new(),
+            recents: Vec::new(),
+        }
+    }
+}
+
+impl SearchState {
+    pub(crate) fn open(&mut self, context: Screen, has_tree: bool, items: Vec<Item>) {
+        self.context = context;
+        self.items = items;
+        self.query.clear();
+        self.selected = 0;
+        self.tab_idx = 0;
+        self.tabs = vec![
+            None,
+            Some(Category::Package),
+            Some(Category::Repo),
+            Some(Category::Telegram),
+            Some(Category::Setting),
+        ];
+        if has_tree {
+            self.tabs.push(Some(Category::Tree));
+        }
+        self.tabs.push(Some(Category::Action));
+        self.is_open = true;
+        self.refresh();
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.is_open
+    }
+
+    /// Refresh asynchronously loaded providers without disturbing the current search.
+    pub(crate) fn replace_items(&mut self, items: Vec<Item>) {
+        let selected = self.selected_item().map(|item| item.target.clone());
+        let old_index = self.selected;
+        self.items = items;
+        self.refresh();
+        self.selected = selected
+            .and_then(|target| {
+                self.matches
+                    .iter()
+                    .position(|hit| hit.item.target == target)
+            })
+            .unwrap_or(old_index.min(self.matches.len().saturating_sub(1)));
+    }
+
+    pub(crate) fn selected_item(&self) -> Option<&Item> {
+        self.matches.get(self.selected).map(|hit| &hit.item)
+    }
+
+    pub(crate) fn handle(&mut self, key: KeyEvent) -> SearchOutcome {
+        if !self.is_open || key.kind == KeyEventKind::Release {
+            return SearchOutcome::Ignored;
+        }
+        match key.code {
+            KeyCode::Esc => {
+                self.is_open = false;
+                return SearchOutcome::Closed;
+            }
+            KeyCode::Enter => {
+                if let Some(item) = self.selected_item().cloned() {
+                    self.recents.retain(|old| old.target != item.target);
+                    self.recents.insert(0, item.clone());
+                    self.recents.truncate(5);
+                    self.is_open = false;
+                    return SearchOutcome::Selected(item.target);
+                }
+            }
+            KeyCode::Tab | KeyCode::BackTab => {
+                let reverse =
+                    key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT);
+                self.tab_idx = if reverse {
+                    (self.tab_idx + self.tabs.len() - 1) % self.tabs.len()
+                } else {
+                    (self.tab_idx + 1) % self.tabs.len()
+                };
+                self.selected = 0;
+                self.refresh();
+            }
+            KeyCode::Up => self.selected = self.selected.saturating_sub(1),
+            KeyCode::Down => {
+                self.selected = (self.selected + 1).min(self.matches.len().saturating_sub(1));
+            }
+            KeyCode::Home => self.selected = 0,
+            KeyCode::End => self.selected = self.matches.len().saturating_sub(1),
+            KeyCode::PageUp => self.selected = self.selected.saturating_sub(10),
+            KeyCode::PageDown => {
+                self.selected = (self.selected + 10).min(self.matches.len().saturating_sub(1));
+            }
+            KeyCode::Backspace => {
+                self.query.pop();
+                self.selected = 0;
+                self.refresh();
+            }
+            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.query.clear();
+                self.selected = 0;
+                self.refresh();
+            }
+            KeyCode::Char(ch)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                self.query.push(ch);
+                self.selected = 0;
+                self.refresh();
+            }
+            _ => return SearchOutcome::Ignored,
+        }
+        SearchOutcome::Changed
+    }
+
+    fn refresh(&mut self) {
+        let scope = self.tabs.get(self.tab_idx).copied().flatten();
+        let empty = self.query.trim().is_empty();
+        let tokens: Vec<_> = self.query.split_whitespace().collect();
+        self.matches = self
+            .items
+            .iter()
+            .filter(|item| scope.is_none_or(|cat| cat == item.category))
+            .filter_map(|item| {
+                let (score, highlights) = match_item(item, &tokens)?;
+                Some(Match {
+                    item: item.clone(),
+                    score,
+                    highlights,
+                    recent: self.recents.iter().any(|old| old.target == item.target),
+                })
+            })
+            .collect();
+        let context = self.context;
+        let recents = &self.recents;
+        self.matches.sort_by(|a, b| {
+            let contextual = |hit: &Match| hit.item.category.screen() == Some(context);
+            let recent_rank = |hit: &Match| {
+                recents
+                    .iter()
+                    .position(|old| old.target == hit.item.target)
+                    .unwrap_or(usize::MAX)
+            };
+            if empty {
+                recent_rank(a)
+                    .cmp(&recent_rank(b))
+                    .then_with(|| contextual(b).cmp(&contextual(a)))
+                    .then_with(|| {
+                        (b.item.category == Category::Action)
+                            .cmp(&(a.item.category == Category::Action))
+                    })
+            } else {
+                b.score
+                    .cmp(&a.score)
+                    .then_with(|| contextual(b).cmp(&contextual(a)))
+            }
+        });
+    }
+}
+
+fn match_item(item: &Item, tokens: &[&str]) -> Option<(i64, Vec<(usize, usize)>)> {
+    let mut total = 0;
+    let mut highlights = Vec::new();
+    for token in tokens {
+        let title_match = fuzzy(&item.title, token);
+        let mut best = title_match.as_ref().map(|(score, _)| *score + 40);
+        for field in std::iter::once(&item.subtitle).chain(item.aliases.iter()) {
+            if let Some((score, _)) = fuzzy(field, token) {
+                best = Some(best.map_or(score, |old| old.max(score)));
+            }
+        }
+        total += best?;
+        if let Some((_, ranges)) = title_match {
+            highlights.extend(ranges);
+        }
+    }
+    highlights.sort_unstable();
+    highlights.dedup();
+    Some((total, highlights))
+}
+
+/// Unicode-aware subsequence scoring with contiguous and word-boundary rewards.
+/// Lowercase expansions retain source byte offsets (e.g. dotted capital I).
+fn fuzzy(text: &str, query: &str) -> Option<(i64, Vec<(usize, usize)>)> {
+    let needle: Vec<_> = query.chars().flat_map(char::to_lowercase).collect();
+    if needle.is_empty() {
+        return Some((0, Vec::new()));
+    }
+    let mut chars = Vec::new();
+    let mut boundary = true;
+    for (offset, ch) in text.char_indices() {
+        for folded in ch.to_lowercase() {
+            chars.push((folded, offset, offset + ch.len_utf8(), boundary));
+        }
+        boundary = !ch.is_alphanumeric();
+    }
+    // Dynamic programming keeps the strongest path ending at each character;
+    // a greedy subsequence can miss a later contiguous match entirely.
+    type Path = (i64, Vec<(usize, usize)>);
+    let mut previous: Vec<Option<Path>> = vec![None; chars.len()];
+    for (part, wanted) in needle.iter().enumerate() {
+        let mut current: Vec<Option<Path>> = vec![None; chars.len()];
+        let mut best_prefix: Option<Path> = None;
+        for (index, &(ch, start, end, word)) in chars.iter().enumerate() {
+            if ch == *wanted {
+                let reward = 10 + if word { 8 } else { 0 };
+                let candidate = if part == 0 {
+                    Some((reward - index as i64, Vec::new()))
+                } else {
+                    let contiguous = index
+                        .checked_sub(1)
+                        .and_then(|i| previous[i].as_ref())
+                        .map(|(score, path)| (*score + reward + 12, path.clone()));
+                    let gap = best_prefix
+                        .as_ref()
+                        .map(|(score, path)| (*score + reward - index as i64, path.clone()));
+                    match (contiguous, gap) {
+                        (Some(a), Some(b)) => Some(if a.0 >= b.0 { a } else { b }),
+                        (a, b) => a.or(b),
+                    }
+                };
+                current[index] = candidate.map(|(score, mut path)| {
+                    path.push((start, end));
+                    (score, path)
+                });
+            }
+            if let Some((score, path)) = &previous[index] {
+                let adjusted = *score + index as i64;
+                if best_prefix.as_ref().is_none_or(|best| adjusted > best.0) {
+                    best_prefix = Some((adjusted, path.clone()));
+                }
+            }
+        }
+        previous = current;
+    }
+    previous
+        .into_iter()
+        .flatten()
+        .max_by_key(|(score, _)| *score)
+        .map(|(score, mut path)| {
+            path.dedup();
+            (score, path)
+        })
+}
+
+#[cfg(test)]
+#[path = "search_everywhere_tests.rs"]
+mod tests;

@@ -487,7 +487,7 @@ fn move_down(app: &mut App) {
 fn open_modal(app: &mut App) {
     let has_detail = matches!(
         app.selected_row().map(|r| r.node),
-        Some(RowNode::Package(_)) | Some(RowNode::Missing)
+        Some(RowNode::Package(_)) | Some(RowNode::Missing) | Some(RowNode::InPlace(_))
     );
     if has_detail {
         app.modal_open = true;

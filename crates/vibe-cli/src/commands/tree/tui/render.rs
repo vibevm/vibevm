@@ -249,7 +249,7 @@ fn build_rows(app: &App) -> Vec<Row<'static>> {
                 r.name.chars().skip(app.h_offset).collect()
             };
             match r.node {
-                RowNode::Package(_) => Row::new([
+                RowNode::Package(_) | RowNode::InPlace(_) => Row::new([
                     Cell::from(name),
                     Cell::from(r.load.to_string()).style(Some(theme.load(r.load))),
                     // Column order S, T, C; each flag's ON colour is its column's

@@ -7,6 +7,7 @@ pub(super) mod executor;
 mod form_fields;
 mod forms;
 mod forms_render;
+mod index;
 mod input;
 mod menu;
 mod message_source;
@@ -16,6 +17,7 @@ mod preparation;
 mod preview;
 mod preview_data;
 mod profile_flow;
+mod project_jump;
 mod publish_defaults;
 mod render;
 
@@ -49,6 +51,7 @@ enum Packages {
 
 pub(crate) struct ReposState {
     root: PathBuf,
+    index: index::OfflineIndex,
     initial: Option<String>,
     global_selection: Option<String>,
     offline: bool,
@@ -82,6 +85,7 @@ impl ReposState {
         let (tx, rx) = mpsc::channel();
         Self {
             root,
+            index: Default::default(),
             initial: selected,
             global_selection: None,
             offline,
@@ -129,6 +133,7 @@ impl ReposState {
         let mut clean = Self::new(self.root.clone(), alias, self.offline);
         clean.has_project = self.has_project;
         *self = clean;
+        self.start_index();
     }
     pub(super) fn select_telegram_repo(&mut self, name: &str) {
         if self.global_selection.as_deref() != Some(name) {
@@ -163,6 +168,7 @@ impl ReposState {
     }
 
     fn reload_repos(&mut self) {
+        self.restart_index();
         self.started = true;
         if self.repo_loading {
             self.repo_reload_pending = true;
@@ -214,7 +220,8 @@ impl ReposState {
     }
 
     pub(super) fn poll(&mut self) -> bool {
-        let mut arrived = self.preview.poll();
+        let mut arrived = self.poll_index();
+        arrived |= self.preview.poll();
         arrived |= preparation::poll(self);
         while let Ok(result) = self.rx.try_recv() {
             arrived = true;
@@ -412,6 +419,44 @@ impl ReposState {
         render::draw(self, area, buf, theme, lang);
         preparation::draw(self, area, buf, theme, lang);
     }
+}
+
+#[cfg(test)]
+pub(super) fn profile_nav_fixture(multiple: bool) -> ReposState {
+    let mut repos = Vec::new();
+    let mut packages = Vec::new();
+    for (name, version) in [("one", "1.10.0"), ("two", "2.0.0")]
+        .into_iter()
+        .take(if multiple { 2 } else { 1 })
+    {
+        repos.push(RepoEntry {
+            name: name.into(),
+            kind: data::RepoKind::Local,
+            enabled: true,
+            channel_or_source: String::new(),
+            account: None,
+            depth: None,
+            repo_id: None,
+            peer_id: None,
+            source_scope: "project".into(),
+            registry: None,
+            root: PathBuf::new(),
+        });
+        packages.push((
+            name.into(),
+            vec![PackageRow {
+                group: "group".into(),
+                name: "needle".into(),
+                version: version.into(),
+                kind: "feat".into(),
+                description: String::new(),
+                content_sha256: None,
+                post_msg_id: None,
+                repo: name.into(),
+            }],
+        ));
+    }
+    ReposState::synthetic(repos, packages)
 }
 
 // Treat untrusted metadata conservatively: URLs and credential-bearing text are

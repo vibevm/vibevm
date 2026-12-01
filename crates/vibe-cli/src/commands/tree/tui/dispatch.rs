@@ -32,7 +32,12 @@ pub(super) fn dispatch_by_addr(app: &mut App, addr: &ActionAddr) -> Control<AppE
         "card.open" => {
             if app
                 .selected_row()
-                .map(|r| matches!(r.node, RowNode::Package(_) | RowNode::Missing))
+                .map(|r| {
+                    matches!(
+                        r.node,
+                        RowNode::Package(_) | RowNode::Missing | RowNode::InPlace(_)
+                    )
+                })
                 .unwrap_or(false)
             {
                 app.modal_open = true;

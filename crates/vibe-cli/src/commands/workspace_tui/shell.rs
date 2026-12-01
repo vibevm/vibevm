@@ -13,6 +13,13 @@ use super::{AppEvent, Screen, UiLang, WorkspaceApp};
 use crate::commands::tree::tui;
 
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
+    if app.active == Screen::Repos {
+        app.repos.set_return_hint(
+            app.tree
+                .as_ref()
+                .map(|t| t.tree.project.self_coord.as_str()),
+        );
+    }
     let regions = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(0)])
@@ -69,6 +76,9 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
                 )
                 .0;
         }
+        if app.active == Screen::Tree && app.flash.is_none() {
+            app.draw_published_pill(bar, x, buf, theme);
+        }
         if let Some(notice) = &app.flash {
             let x = x.saturating_add(2);
             if x < bar.right() {
@@ -99,6 +109,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
             }
         }
     }
+    app.draw_navigation(area, buf);
     app.draw_jobs(area, buf);
 }
 
@@ -125,6 +136,9 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 || tree.confirm_quit
         }),
     };
+    if let Some(result) = app.navigation_event(event, captures)? {
+        return Ok(result);
+    }
     if let Event::Key(key) = event {
         if key.kind == KeyEventKind::Release {
             return Ok(Control::Continue);

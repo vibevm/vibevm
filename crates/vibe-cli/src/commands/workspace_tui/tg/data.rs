@@ -16,6 +16,7 @@ pub(super) struct Snapshot {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Account {
     pub alias: String,
+    pub display_name: String,
     pub id: String,
     pub is_default: bool,
     pub storage: String,
@@ -62,6 +63,15 @@ pub(super) fn label(value: &str) -> String {
 }
 
 pub(super) fn load() -> Result<Snapshot> {
+    load_snapshot(true)
+}
+
+/// Search warm-up reads only local metadata; it never creates a transport.
+pub(super) fn load_for_search() -> Result<Snapshot> {
+    load_snapshot(false)
+}
+
+fn load_snapshot(probe_daemon: bool) -> Result<Snapshot> {
     let settings = crate::commands::secrets::admitted_settings()?;
     let manager = crate::commands::tg::account_manager(&settings);
     let accounts = manager
@@ -69,6 +79,7 @@ pub(super) fn load() -> Result<Snapshot> {
         .into_iter()
         .map(|account| Account {
             alias: account.alias,
+            display_name: account.display_name,
             id: account.account_id,
             is_default: account.is_default,
             storage: match account.protection {
@@ -123,7 +134,8 @@ pub(super) fn load() -> Result<Snapshot> {
         }
     }
     // This is a local IPC status request only; it never starts a daemon.
-    if settings.join("tg/private/daemon.json").is_file()
+    if probe_daemon
+        && settings.join("tg/private/daemon.json").is_file()
         && let Ok(client) = vibe_registry::spot::daemon::DaemonTelegramTransport::connect(&settings)
         && let Ok(status) = client.status()
     {

@@ -5,6 +5,7 @@ mod data;
 pub(super) mod executor;
 mod input;
 mod render;
+mod search;
 
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
 use ratatui_core::{buffer::Buffer, layout::Rect};

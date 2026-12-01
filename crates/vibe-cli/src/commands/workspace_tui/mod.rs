@@ -3,8 +3,14 @@
 pub(crate) use super::tree::tui::ui::image_view;
 mod clipboard;
 mod jobs;
+mod omni;
+mod published;
+mod quick_actions;
 pub(crate) mod repos;
 mod result_view;
+mod search_everywhere;
+mod search_providers;
+mod search_render;
 mod settings_screen;
 mod share_modal;
 mod shell;
@@ -45,6 +51,7 @@ enum PendingAction {
 
 pub(crate) struct WorkspaceApp {
     pub active: Screen,
+    omni: omni::Navigation,
     pub tree: Option<TreeApp>,
     pub repos: repos::ReposState,
     tg: tg::TgState,
@@ -99,6 +106,7 @@ impl WorkspaceApp {
             repos,
             theme,
             lang: current_lang(),
+            omni: Default::default(),
             flash: None,
             quit: false,
             login: None,
@@ -170,6 +178,8 @@ impl From<TimeOut> for AppEvent {
 type Global = SalsaAppContext<AppEvent, anyhow::Error>;
 
 fn launch(mut app: WorkspaceApp) -> Result<()> {
+    app.repos.start_index();
+    app.tg.prepare_search();
     loop {
         // Each run owns a new timer context and restores the terminal before returning.
         let mut global = Global::default();
@@ -237,19 +247,19 @@ fn render(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp, _: &mut Global) 
 fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Control<AppEvent>> {
     match event {
         AppEvent::Terminal(event) => shell::handle(event, app),
-        AppEvent::Tick => Ok(
-            if app.poll_jobs()
-                | match app.active {
-                    Screen::Repos => app.repos.poll(),
-                    Screen::Telegram => app.tg.poll(),
-                    Screen::Tree | Screen::Settings => false,
-                }
-            {
+        AppEvent::Tick => {
+            let changed = match app.active {
+                Screen::Repos => app.repos.poll(),
+                Screen::Telegram => app.tg.poll(),
+                _ => false,
+            };
+            let navigation = app.poll_navigation(changed);
+            Ok(if app.poll_jobs() || changed || navigation {
                 Control::Changed
             } else {
                 Control::Continue
-            },
-        ),
+            })
+        }
     }
 }
 fn error(err: anyhow::Error, app: &mut WorkspaceApp, _: &mut Global) -> Result<Control<AppEvent>> {
@@ -289,6 +299,10 @@ mod tests {
     use super::*;
     use crate::commands::tree::model::{Boot, IndexLane, Project, SCHEMA_VERSION};
     use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    mod navigation {
+        include!("navigation_tests.rs");
+    }
 
     fn tree() -> PackageTree {
         PackageTree {

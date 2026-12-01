@@ -120,6 +120,15 @@ fn from_registry(reg: RegistrySection, scope: &str, root: &Path) -> RepoEntry {
 }
 
 pub(super) fn load_repos(root: &Path, global_selection: Option<&str>) -> Result<Vec<RepoEntry>> {
+    inventory(root, global_selection, false)
+}
+
+/// The search index includes shadowed declarations, identified by scope.
+pub(super) fn all_repos(root: &Path) -> Result<Vec<RepoEntry>> {
+    inventory(root, None, true)
+}
+
+fn inventory(root: &Path, global_selection: Option<&str>, all: bool) -> Result<Vec<RepoEntry>> {
     let mut entries = Vec::new();
     let mut names = HashSet::new();
     let manifest = root.join("vibe.toml");
@@ -136,7 +145,7 @@ pub(super) fn load_repos(root: &Path, global_selection: Option<&str>) -> Result<
         }
     }
     for reg in GlobalRegistryConfig::load()?.registries {
-        if names.insert(reg.name.clone()) {
+        if all || names.insert(reg.name.clone()) {
             entries.push(from_registry(reg, "global", root));
         }
     }

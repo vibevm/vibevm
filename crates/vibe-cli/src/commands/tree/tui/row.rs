@@ -14,6 +14,8 @@ use super::super::model::LoadType;
 pub enum RowNode {
     /// A resolved package — an index into the model's package list.
     Package(usize),
+    /// A locally collected in-place spec, shown after explicit search navigation.
+    InPlace(usize),
     /// A dependency edge whose target is not in the lockfile.
     Missing,
     /// The "not reached from a declared root" divider (§2.12 orphan pass).

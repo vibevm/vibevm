@@ -29,6 +29,8 @@ pub use super::row::{RowNode, VisibleRow};
 /// The number of partition tabs: `static`, `dynamic`, `no-boot`.
 const TAB_COUNT: usize = 3;
 
+mod search_jump;
+
 /// Row ordering, shown in the status line (PROP-036 §2.11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ordering {
@@ -131,6 +133,8 @@ pub struct App {
     pub static_first: bool,
     /// The active tab index in [`DisplayMode::Tabs`] (`Shift+←`/`Shift+→`).
     pub tab: usize,
+    /// A search-revealed spec row; absent on the standalone/default tree path.
+    search_spec: Option<usize>,
 }
 
 impl App {
@@ -162,6 +166,7 @@ impl App {
             display_mode: DisplayMode::All,
             static_first: true,
             tab: 0,
+            search_spec: None,
         };
         app.rebuild();
         app
@@ -293,6 +298,7 @@ impl App {
                 )
             }
         };
+        self.append_search_spec();
         self.max_name_width = self
             .rows
             .iter()
@@ -403,7 +409,7 @@ mod tests {
     use super::*;
     use crate::commands::tree::model::*;
 
-    fn pkg(id: &str, deps: &[&str]) -> Package {
+    pub(super) fn pkg(id: &str, deps: &[&str]) -> Package {
         let (group, name) = id.split_once('/').unwrap_or(("g", id));
         Package {
             id: id.to_string(),
@@ -431,7 +437,7 @@ mod tests {
         }
     }
 
-    fn tree(packages: Vec<Package>, roots: &[&str]) -> PackageTree {
+    pub(super) fn tree(packages: Vec<Package>, roots: &[&str]) -> PackageTree {
         PackageTree {
             schema_version: SCHEMA_VERSION,
             generated_at: None,

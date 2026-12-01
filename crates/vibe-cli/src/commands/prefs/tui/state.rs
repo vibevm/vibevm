@@ -334,6 +334,47 @@ impl PrefsApp {
         }
     }
 
+    /// Navigate without applying, discarding, or rebuilding any edited draft.
+    pub(crate) fn select_search_target(&mut self, page_id: &str, key: Option<&str>) -> bool {
+        if self.has_unsaved_changes() {
+            self.flash = Some(
+                self.lang
+                    .tr(
+                        "Save or reset changes first",
+                        "Сначала сохраните или сбросьте изменения",
+                    )
+                    .into(),
+            );
+            return false;
+        }
+        if !self.registry.pages().iter().any(|p| p.id == page_id) {
+            return false;
+        }
+        let mut current = Some(page_id.to_owned());
+        let mut seen = BTreeSet::new();
+        while let Some(id) = current {
+            if !seen.insert(id.clone()) {
+                break;
+            }
+            self.folded.remove(&id);
+            current = self
+                .registry
+                .pages()
+                .iter()
+                .find(|p| p.id == id)
+                .and_then(|p| p.parent_id.clone());
+        }
+        self.rebuild();
+        if let Some(index) = self.rows.iter().position(|row| row.id == page_id) {
+            self.table.select(Some(index));
+            self.table.scroll_to_selected();
+        } else {
+            return false;
+        }
+        self.open_page_focused(page_id, key.unwrap_or(""));
+        true
+    }
+
     /// The action-enablement snapshot for the `vibe.prefs` catalogue (PROP-039
     /// §6.2, PROP-041 §8 `#commands-are-actions`). Read by the keymap resolver
     /// gate + the footer + the search ActionProvider.

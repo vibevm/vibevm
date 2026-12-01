@@ -161,6 +161,7 @@ fn row_kind(r: &VisibleRow) -> &'static str {
     match r.node {
         RowNode::Package(_) => "package",
         RowNode::Missing => "missing",
+        RowNode::InPlace(_) => "in-place-spec",
         RowNode::Separator => "separator",
         RowNode::Subheader => "subheader",
     }
