@@ -93,8 +93,11 @@ pub(crate) fn classify(err: &anyhow::Error) -> Classified {
         if cause.is::<vibe_core::manifest::LockedRemapSourceError>() {
             return (&LOCKED_REMAP_SOURCE).into();
         }
-        if cause.is::<crate::commands::remap::ConsentRequired>() {
-            return (&CONSENT_REQUIRED).into();
+        if let Some(consent) = cause.downcast_ref::<crate::commands::remap::ConsentRequired>() {
+            return Classified {
+                remedy: Some(serde_json::json!({"args": consent.remedy_args})),
+                ..(&CONSENT_REQUIRED).into()
+            };
         }
         if cause.is::<crate::commands::remap::RemapPackageMissing>() {
             return (&REMAP_PACKAGE_MISSING).into();
@@ -105,11 +108,13 @@ pub(crate) fn classify(err: &anyhow::Error) -> Classified {
     }
     if let Some(app_err) = crate::output::app_error(err) {
         let class = app_err.class();
+        let code = app_err.code();
         return Classified {
-            code: app_err.code(),
+            code,
             exit: super::app_exit_code(class),
             refusal: class == vibe_app::ErrorClass::Refusal,
-            remedy: None,
+            remedy: (code == "license_required")
+                .then(|| serde_json::json!({"args": ["--accept-license"]})),
         };
     }
     // Transparent wrappers may forward source() past the inner error.

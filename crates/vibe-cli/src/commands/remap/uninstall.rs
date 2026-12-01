@@ -99,6 +99,7 @@ fn decide(
                 .join("; "),
             accept: "vibe uninstall … --keep-remap".to_owned(),
             reject: "vibe uninstall … --drop-remap".to_owned(),
+            remedy_args: vec!["--keep-remap".to_owned()],
         }
         .into());
     }

@@ -294,6 +294,34 @@ fn an_installed_remap_package_is_an_offer_and_applies_nothing() {
     );
 }
 
+fn envelope(output: &Output) -> Value {
+    let stderr = failed(output);
+    let line = stderr
+        .lines()
+        .rfind(|line| !line.trim().is_empty())
+        .expect("stderr has an error envelope");
+    serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {stderr}"))
+}
+
+#[test]
+fn remedy_args_of_an_unanswered_offer_under_json() {
+    let (url, _) = serve(b"payload-bytes\n".to_vec());
+    let world = World::new(&url);
+    world.remap_package("org.corp/intranet", "the corp network");
+    let user = UserScratch::new();
+    ok(&world.install(&user, "org.corp/intranet", &["--unattended"]));
+
+    let output = world.install(&user, "org.example/remapped", &["--unattended", "--json"]);
+    assert_eq!(output.status.code(), Some(2));
+    let doc = envelope(&output);
+    assert_eq!(doc["code"], "consent_required");
+    assert_eq!(doc["refusal"], true);
+    assert_eq!(
+        doc["remedy"]["args"],
+        serde_json::json!(["--accept-remap=org.corp/intranet"])
+    );
+}
+
 #[test]
 fn an_unattended_run_refuses_an_unanswered_offer_and_names_the_verb() {
     let (url, hits) = serve(b"payload-bytes\n".to_vec());

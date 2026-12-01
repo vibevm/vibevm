@@ -320,8 +320,7 @@ fn a_runtime_requirement_is_exposed_and_blocks_its_removal_unless_cascaded() {
     assert!(!apps.settings().join("opt/bin/vibe-test-tcc").exists());
 }
 
-#[test]
-fn a_licensed_requirement_is_accepted_like_the_package_that_requires_it() {
+fn licensed_consumer() -> AppRegistry {
     let apps = AppRegistry::new();
     let toolchain = add_toolchain(
         &apps,
@@ -329,7 +328,39 @@ fn a_licensed_requirement_is_accepted_like_the_package_that_requires_it() {
     );
     std::fs::write(toolchain.join("LICENSE.txt"), "Compile kindly.\n").unwrap();
     add_consumer(&apps);
+    apps
+}
 
+fn envelope(output: &std::process::Output) -> serde_json::Value {
+    let stderr = failed(output);
+    let line = stderr
+        .lines()
+        .rfind(|line| !line.trim().is_empty())
+        .expect("stderr has an error envelope");
+    serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {stderr}"))
+}
+
+#[test]
+fn remedy_args_of_an_unaccepted_license_under_json() {
+    let apps = licensed_consumer();
+    let output = apps.app(
+        &["install", "-g"],
+        "org.example/consumer",
+        &["--assume-yes", "--json"],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let doc = envelope(&output);
+    assert_eq!(doc["code"], "license_required");
+    assert_eq!(doc["refusal"], true);
+    assert_eq!(
+        doc["remedy"]["args"],
+        serde_json::json!(["--accept-license"])
+    );
+}
+
+#[test]
+fn a_licensed_requirement_is_accepted_like_the_package_that_requires_it() {
+    let apps = licensed_consumer();
     // `--assume-yes` alone accepts no license: the plan of the requiring
     // package refuses before anything is fetched or run.
     for (verb, extra) in [

@@ -89,6 +89,8 @@ pub(crate) struct ConsentRequired {
     pub(crate) accept: String,
     /// The exact command that answers no.
     pub(crate) reject: String,
+    /// Flags that answer yes on the same command line.
+    pub(crate) remedy_args: Vec<String>,
 }
 
 /// Decide which offers of `home` apply to this run, asking or refusing as
@@ -139,6 +141,7 @@ pub(crate) fn resolve(
                 packages: keys.join(", "),
                 accept: format!("vibe remap accept {}", keys.join(" ")),
                 reject: format!("vibe remap reject {}", keys.join(" ")),
+                remedy_args: keys.iter().map(|k| format!("--accept-remap={k}")).collect(),
             }
             .into());
         }
@@ -194,6 +197,7 @@ pub(crate) fn preview(
             packages: keys.join(", "),
             accept: format!("vibe remap accept {}", keys.join(" ")),
             reject: format!("vibe remap reject {}", keys.join(" ")),
+            remedy_args: keys.iter().map(|k| format!("--accept-remap={k}")).collect(),
         }
         .into());
     }

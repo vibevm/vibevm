@@ -1083,7 +1083,7 @@ The CLI defaults to a structured human-readable format that is also LLM-readable
 
 A `--json` flag produces fully machine-readable output. Skills consuming the CLI use `--json`. Humans use the default.
 
-Under `--json`, a failed command's last stderr line is one JSON error envelope: `ok: false`, `error` (the prose), `code` (a stable snake_case string; a failure vibe has not classified carries `unclassified`) and `refusal` (`true` only when the command stopped before any effect). Fields are only ever added; the exit codes of §9.4 do not change.
+Under `--json`, a failed command's last stderr line is one JSON error envelope: `ok: false`, `error` (the prose), `code` (a stable snake_case string; a failure vibe has not classified carries `unclassified`) and `refusal` (`true` only when the command stopped before any effect). Fields are only ever added; the exit codes of §9.4 do not change. When the fix is a flag the envelope also carries `remedy.args`, the flags to add to the same command line (for example `["--accept-license"]`).
 
 A `--quiet` flag reduces output to one line of summary. Useful in CI and in scripts.
 

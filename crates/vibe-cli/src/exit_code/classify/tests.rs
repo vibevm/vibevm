@@ -65,6 +65,45 @@ fn failure_code_of_an_app_error_follows_its_class() {
 }
 
 #[test]
+fn remedy_args_of_unanswered_remap_offers() {
+    let consent = crate::commands::remap::ConsentRequired {
+        count: 1,
+        what: "remap package offer(s)",
+        packages: "org.corp/intranet".into(),
+        accept: "vibe remap accept org.corp/intranet".into(),
+        reject: "vibe remap reject org.corp/intranet".into(),
+        remedy_args: vec!["--accept-remap=org.corp/intranet".into()],
+    };
+    let c = classify(&anyhow::Error::from(consent).context("wrapped"));
+    assert_eq!(
+        (c.code, c.exit, c.refusal),
+        ("consent_required", USAGE, true)
+    );
+    assert_eq!(
+        c.remedy,
+        Some(serde_json::json!({"args": ["--accept-remap=org.corp/intranet"]}))
+    );
+}
+
+#[test]
+fn remedy_args_of_a_license_refusal() {
+    let err = vibe_app::AppError::from(vibe_app::StepError::LicenseRequired {
+        key: "k".into(),
+        license: "L".into(),
+        file: "LICENSE".into(),
+    });
+    let c = classify(&err.into());
+    assert_eq!(
+        (c.code, c.exit, c.refusal),
+        ("license_required", USAGE, true)
+    );
+    assert_eq!(
+        c.remedy,
+        Some(serde_json::json!({"args": ["--accept-license"]}))
+    );
+}
+
+#[test]
 fn failure_code_catalog_rows_are_unique_snake_case() {
     let codes: BTreeSet<_> = CLI_CODES.iter().map(|row| row.code).collect();
     assert_eq!(CLI_CODES.len(), codes.len());
