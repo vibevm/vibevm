@@ -7,11 +7,13 @@ use std::{
     path::{Path, PathBuf},
 };
 mod migration;
+mod rebase;
 mod validation;
 pub use migration::{
     CHANGE_IDENTITY, CHANGE_UPGRADE, ChangeMigrationPlan, ChangeMigrationSelection,
     plan_change_migration,
 };
+pub use rebase::{ChangeRebasePlan, OriginRebase, plan_origin_rebase};
 pub const CHANGE_SCHEMA: u32 = 1;
 pub const CHANGES_DIR: &str = "changes";
 pub const CHANGE_MANIFEST: &str = "change.toml";
@@ -389,3 +391,5 @@ pub use identity::{
 pub use work::{WorkGraph, WorkItem, WorkNeed, WorkNeedKind};
 #[cfg(test)]
 mod m_02_b_2_cases;
+#[cfg(test)]
+mod rebase_cases;
