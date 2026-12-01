@@ -19,6 +19,7 @@ pub(super) struct Jobs {
 // Keep only completion metadata in the UI. PIN-bearing actions move into the
 // worker without cloning secret input or retaining it until the next redraw.
 enum Completion {
+    Copy(Box<super::repos::cherry_pick::CopyPlan>),
     Cache(ResultKind),
     Repo(Repo),
     ProfileBatch,
@@ -32,6 +33,7 @@ enum Completion {
 impl Completion {
     fn for_action(action: &PendingAction) -> Self {
         match action {
+            PendingAction::Copy(_, plan) => Self::Copy(plan.clone()),
             PendingAction::Cache(_, job) => Self::Cache(job.result_kind()),
             PendingAction::Repo(a) => Self::Repo(a.clone()),
             PendingAction::ProfileBatch(_) => Self::ProfileBatch,
@@ -57,6 +59,7 @@ impl Completion {
 impl Completion {
     fn result_kind(&self) -> Option<ResultKind> {
         Some(match self {
+            Self::Copy(_) => ResultKind::Copy,
             Self::Cache(kind) => *kind,
             Self::Repo(Repo::InfoAndLink(_)) => ResultKind::InfoAndLink,
             Self::Repo(Repo::Gc(_)) => ResultKind::Gc,
@@ -166,6 +169,23 @@ impl WorkspaceApp {
                 if self.active == Screen::Network {
                     self.tg.reload();
                     self.tg.record_activity(None, result.error.is_none());
+                }
+            }
+            Completion::Copy(plan) => {
+                self.repos.resume_after_copy(plan);
+                if result.payloads.iter().any(|p| p["copied"].is_array()) {
+                    self.jobs.result = Some(ResultView::new(
+                        ResultKind::Copy,
+                        &result.payloads,
+                        self.lang,
+                    ));
+                    if result.error.is_some() {
+                        self.jobs.batch_warning = Some(self.lang.tr(
+                            "Copy incomplete; review the destination before retrying.",
+                            "Копирование не завершено. Проверьте назначение перед повтором.",
+                        ));
+                    }
+                    return;
                 }
             }
             Completion::Cache(kind) => {

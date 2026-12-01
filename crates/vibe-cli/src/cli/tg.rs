@@ -133,6 +133,8 @@ pub enum SpotPeerKindArg {
 
 #[derive(Debug, Subcommand)]
 pub enum TgSpotSubcommand {
+    /// Copy selected verified package versions into a Spot repository in one batch.
+    Copy(super::SpotCopyArgs),
     /// Inspect, warm, or selectively clean local Spot recovery data.
     Cache {
         #[command(subcommand)]

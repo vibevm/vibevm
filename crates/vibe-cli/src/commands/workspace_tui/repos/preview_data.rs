@@ -168,6 +168,7 @@ mod tests {
                 enabled: true,
                 channel_or_source: String::new(),
                 account: None,
+                account_id: None,
                 depth: None,
                 repo_id: None,
                 peer_id: None,

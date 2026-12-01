@@ -10,6 +10,7 @@ fn card(root: &Path) -> PackageCard {
         enabled: true,
         channel_or_source: "Public channel".into(),
         account: Some("default".into()),
+        account_id: None,
         depth: None,
         repo_id: None,
         peer_id: None,

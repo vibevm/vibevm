@@ -1,6 +1,8 @@
 //! Repository browser state. Disk and network work is kept off the render path.
 
 pub(super) mod actions;
+pub(crate) mod cherry_pick;
+mod cherry_pick_render;
 pub(crate) mod data;
 pub(super) use data::safe_text;
 pub(super) mod executor;
@@ -72,6 +74,8 @@ pub(crate) struct ReposState {
     form: Option<forms::Form>,
     preparation: Option<preparation::Preparation>,
     action: Option<actions::PendingAction>,
+    cherry_pick: Option<cherry_pick::CherryPick>,
+    copy_plan: Option<cherry_pick::CopyPlan>,
     preview: preview::PreviewState,
     has_project: bool,
     repo_error: bool,
@@ -109,6 +113,8 @@ impl ReposState {
             form: None,
             preparation: None,
             action: None,
+            cherry_pick: None,
+            copy_plan: None,
             preview: preview::PreviewState::default(),
             has_project: false,
             repo_error: false,
@@ -290,6 +296,9 @@ impl ReposState {
                 _ => {}
             }
         }
+        if arrived {
+            self.sync_cherry_snapshots();
+        }
         arrived |= self.restore_profile();
         arrived
     }
@@ -438,7 +447,8 @@ impl ReposState {
                 && self.preparation.is_none())
     }
     pub(crate) fn captures_keys(&self) -> bool {
-        self.searching
+        self.cherry_pick.is_some()
+            || self.searching
             || self.profile.active()
             || self.menu_selection.is_some()
             || self.form.is_some()
@@ -449,6 +459,10 @@ impl ReposState {
         input::handle(self, key, lang)
     }
     pub(crate) fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        if let Some(mode) = &self.cherry_pick {
+            cherry_pick_render::draw(mode, area, buf, theme, lang);
+            return;
+        }
         render::draw(self, area, buf, theme, lang);
         preparation::draw(self, area, buf, theme, lang);
     }
@@ -468,6 +482,7 @@ pub(super) fn profile_nav_fixture(multiple: bool) -> ReposState {
             enabled: true,
             channel_or_source: String::new(),
             account: None,
+            account_id: None,
             depth: None,
             repo_id: None,
             peer_id: None,

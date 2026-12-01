@@ -7,6 +7,10 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
     if key.kind == KeyEventKind::Release {
         return false;
     }
+    if state.cherry_pick.is_some() {
+        state.cherry_key(key);
+        return false;
+    }
     if state.preparation.is_some() {
         if matches!(key.code, KeyCode::Esc | KeyCode::Enter) {
             state.preparation = None;
@@ -72,6 +76,10 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
             state.set_sort(column);
             return false;
         }
+    }
+    if key.code == KeyCode::F(5) {
+        state.open_cherry_pick();
+        return false;
     }
     if key.code == KeyCode::Char('s') && key.modifiers.is_empty() {
         state.open_share();

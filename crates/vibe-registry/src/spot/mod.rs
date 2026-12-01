@@ -3,7 +3,9 @@
 pub mod access_source;
 pub mod accounts;
 pub mod cache_ops;
+pub mod copy;
 pub mod daemon;
+pub mod pacing;
 pub mod restore;
 pub mod social;
 pub use social::{format_social_telegram_url, normalize_social_spot_url};

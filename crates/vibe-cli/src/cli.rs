@@ -53,6 +53,8 @@ mod specmap;
 mod storage;
 pub use source_policy::SourcePolicyArgs;
 mod spot_cache;
+mod spot_copy;
+pub use spot_copy::SpotCopyArgs;
 mod term;
 pub use spot_cache::*;
 mod tg;

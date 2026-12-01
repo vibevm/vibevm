@@ -2,6 +2,7 @@
 //! captions, extensions, and the absence of a message ID from META are not such evidence.
 use super::super::{
     catalog::{HistoryScanStatus, SpotCatalogClient, SpotCatalogError, scan_history_window},
+    pacing::{BunchPacer, PacingPolicy, TelegramBunchQueue, system_entropy},
     peers::VerifiedHead,
     progress::safe_basename,
     publish::{CreateRepoReceipt, PublishReceipt},
@@ -383,6 +384,24 @@ pub fn execute_channel_gc(
     plan: &GcPlan,
     t: &dyn TelegramTransport,
 ) -> Result<Vec<u64>, Error> {
+    execute_channel_gc_with_pacing(
+        c,
+        plan,
+        t,
+        PacingPolicy::default(),
+        &mut std::thread::sleep,
+        &mut system_entropy,
+    )
+}
+/// Injectable pacing; preserves GC evidence checks and separately gated deletes.
+pub fn execute_channel_gc_with_pacing(
+    c: &SpotCatalogClient,
+    plan: &GcPlan,
+    t: &dyn TelegramTransport,
+    policy: PacingPolicy,
+    sleep: &mut impl FnMut(std::time::Duration),
+    entropy: &mut impl FnMut() -> u64,
+) -> Result<Vec<u64>, Error> {
     if c.offline
         || plan.account_id != c.account.account_id
         || plan.peer_id != c.peer.id
@@ -399,36 +418,48 @@ pub fn execute_channel_gc(
     }
     let ids = plan.orphans.iter().map(|p| p.msg_id).collect::<Vec<_>>();
     let mut deleted = Vec::new();
-    for batch in ids.chunks(100) {
-        let head = c.resolve_head_fresh(Some(plan.meta_generation))?;
-        if head.doc_sha256 != plan.head_sha {
-            return Err(Error::Io(format!(
-                "META changed during GC; {} deletions confirmed; preview again",
-                deleted.len()
-            )));
-        }
-        let out = t
-            .delete_messages(&c.account.session, &c.peer.id, batch)
-            .map_err(|e| {
-                Error::Io(format!(
-                    "GC stopped after {} confirmed deletions: {e}",
+    let mut pacer = BunchPacer::new(policy, sleep, entropy);
+    let result = TelegramBunchQueue::new(ids.chunks(100)).process(
+        &mut pacer,
+        true,
+        |_| "GC messages".into(),
+        |batch, _, pacer| {
+            let head = c.resolve_head_fresh(Some(plan.meta_generation))?;
+            if head.doc_sha256 != plan.head_sha {
+                return Err(Error::Io(format!(
+                    "META changed during GC; {} deletions confirmed; preview again",
                     deleted.len()
-                ))
-            })?;
-        let confirmed: BTreeSet<_> = out
-            .deleted
-            .into_iter()
-            .filter(|id| batch.contains(id))
-            .collect();
-        let complete = out.refused.is_empty() && confirmed.len() == batch.len();
-        deleted.extend(confirmed);
-        if !complete {
-            return Err(Error::Io(format!(
-                "Telegram did not confirm every deletion; {} of {} confirmed",
-                deleted.len(),
-                ids.len()
-            )));
-        }
+                )));
+            }
+            let out = t
+                .delete_messages(&c.account.session, &c.peer.id, batch)
+                .map_err(|e| {
+                    // delete_messages can fail during post-delete verification: never replay it.
+                    pacer.wait_after_error(&e);
+                    Error::Io(format!(
+                        "GC stopped after {} confirmed deletions: {e}",
+                        deleted.len()
+                    ))
+                })?;
+            let confirmed: BTreeSet<_> = out
+                .deleted
+                .into_iter()
+                .filter(|id| batch.contains(id))
+                .collect();
+            let complete = out.refused.is_empty() && confirmed.len() == batch.len();
+            deleted.extend(confirmed);
+            if !complete {
+                return Err(Error::Io(format!(
+                    "Telegram did not confirm every deletion; {} of {} confirmed",
+                    deleted.len(),
+                    ids.len()
+                )));
+            }
+            Ok(())
+        },
+    );
+    if let Some((_, error)) = result.failed.into_iter().next() {
+        return Err(error);
     }
     Ok(deleted)
 }

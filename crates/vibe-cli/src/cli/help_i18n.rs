@@ -81,6 +81,7 @@ fn tree(mut c: Command, parent: &str) -> Command {
         (_, "edit-message") => "Изменить подпись сообщения с пакетом",
         (_, "delete-messages") => "Удалить сообщения выбранной версии пакета",
         (_, "update-meta") => "Обновить описание или обложку пакета",
+        ("spot", "copy") => "Скопировать выбранные версии пакетов в репозиторий Spot одной партией",
         ("spot", "gc") => "Удалить проверенные осиротевшие публикации",
         ("spot", "search") => "Искать пакеты по индексам Spot",
         ("spot", "info") => "Показать состояние репозитория и индекса META",
@@ -114,6 +115,12 @@ fn tree(mut c: Command, parent: &str) -> Command {
 }
 fn arg(a: clap::Arg, parent: &str, command: &str) -> clap::Arg {
     let scoped = match (parent, command, a.get_id().as_str()) {
+        ("spot", "copy", "source") => Some("Исходный репозиторий или локальный каталог"),
+        ("spot", "copy", "target") => Some("Целевой репозиторий Spot"),
+        ("spot", "copy", "coordinates") => Some("Точные координаты: group/name@version"),
+        ("spot", "copy", "replace") => Some("Заменить конфликтующие версии в назначении"),
+        ("spot", "copy", "delay_min_ms") => Some("Минимальная пауза между пакетами, мс"),
+        ("spot", "copy", "delay_max_ms") => Some("Максимальная базовая пауза между пакетами, мс"),
         ("", "list" | "search", "kind") => Some("Тип пакета"),
         ("", "list", "global") => Some("Показать пакеты пользовательского проекта"),
         ("", "install" | "update", "registry") => Some("Путь к локальному реестру"),

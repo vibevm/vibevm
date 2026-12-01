@@ -40,6 +40,7 @@ fn publish_and_local_detail_render_actual_png_in_both_languages() {
             enabled: true,
             channel_or_source: String::new(),
             account: None,
+            account_id: None,
             depth: None,
             repo_id: None,
             peer_id: None,

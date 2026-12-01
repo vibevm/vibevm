@@ -9,11 +9,13 @@ mod batch_cleanup;
 mod batch_prepare;
 mod batch_types;
 mod batch_upload;
-pub use batch::{publish_batch, publish_batch_with_repo_label, publish_batch_with_sleeper};
+pub use batch::{
+    publish_batch, publish_batch_with_pacing, publish_batch_with_repo_label,
+    publish_batch_with_sleeper,
+};
 pub use batch_types::{
     BatchItemFailure, BatchItemSuccess, BatchPublishItem, BatchPublishOutcome, BatchPublishRequest,
 };
-mod batch_delay;
 #[cfg(test)]
 mod batch_tests;
 mod create;

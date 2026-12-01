@@ -1,4 +1,6 @@
 //! Batch contracts exercised through the real stateful Telegram mock and archive wire.
+#[path = "batch_pacing_tests.rs"]
+mod pacing_tests;
 use super::{
     BatchPublishItem, BatchPublishOutcome, BatchPublishRequest, CreateRepoRequest,
     SpotPublishError, publish_batch_with_sleeper,

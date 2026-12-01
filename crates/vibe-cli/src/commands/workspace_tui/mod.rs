@@ -53,6 +53,7 @@ pub(crate) enum Screen {
 }
 
 enum PendingAction {
+    Copy(PathBuf, Box<repos::cherry_pick::CopyPlan>),
     Cache(PathBuf, cache_bridge::CacheJob),
     Deploy(contrib::deploy::DeployPlan),
     Repo(repos::actions::PendingAction),

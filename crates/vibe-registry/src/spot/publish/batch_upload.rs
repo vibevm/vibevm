@@ -1,12 +1,13 @@
 //! Upload precomputed batch payloads and verify their complete readback.
-use std::{collections::BTreeMap, time::Duration};
+use std::collections::BTreeMap;
 
 use super::{SpotPublishError, batch_prepare::PreparedItem, batch_types::BatchPublishRequest};
 use crate::spot::{
     accounts::{PinnedAccount, SpotStorageLayout},
+    pacing::BunchPacer,
     peers::VerifiedHead,
     progress::{self, Phase},
-    transport::{TelegramError, TelegramTransport, flood::retry_flood_wait},
+    transport::{TelegramError, TelegramTransport},
     wire::{self, SpotDocumentKind, SpotProtection},
 };
 
@@ -20,7 +21,7 @@ pub(super) fn upload(
     prepared: &mut PreparedItem,
     sent: &mut Vec<u64>,
     transport: &dyn TelegramTransport,
-    sleep: &mut impl FnMut(Duration),
+    pacer: &mut BunchPacer<'_>,
     target: Option<&progress::RepoContext>,
 ) -> Result<(), SpotPublishError> {
     let mut receipt = super::receipt::PublishReceipt {
@@ -74,33 +75,30 @@ pub(super) fn upload(
         } else {
             "application/gzip"
         };
-        let sent_result = retry_flood_wait(
-            || {
-                if key.is_raw() {
-                    transport.send_document_with_thumb(
-                        &account.session,
-                        &req.peer_id,
-                        filename,
-                        mime,
-                        bytes,
-                        caption,
-                        entities,
-                        prepared.thumbnail.as_deref(),
-                    )
-                } else {
-                    transport.send_document_formatted(
-                        &account.session,
-                        &req.peer_id,
-                        filename,
-                        mime,
-                        bytes,
-                        caption,
-                        entities,
-                    )
-                }
-            },
-            &mut *sleep,
-        );
+        let sent_result = pacer.retry_rpc(|| {
+            if key.is_raw() {
+                transport.send_document_with_thumb(
+                    &account.session,
+                    &req.peer_id,
+                    filename,
+                    mime,
+                    bytes,
+                    caption,
+                    entities,
+                    prepared.thumbnail.as_deref(),
+                )
+            } else {
+                transport.send_document_formatted(
+                    &account.session,
+                    &req.peer_id,
+                    filename,
+                    mime,
+                    bytes,
+                    caption,
+                    entities,
+                )
+            }
+        });
         let mid = match sent_result {
             Ok(message) => message.local_msg_id,
             Err(TelegramError::TimeoutAfterWrite) if !key.is_raw() => {

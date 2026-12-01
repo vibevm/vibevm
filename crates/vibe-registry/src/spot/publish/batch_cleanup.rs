@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use super::{batch_types::BatchPublishRequest, rebase::MetaMutationReport};
 use crate::spot::{
     accounts::{PinnedAccount, SpotStorageLayout},
+    pacing::{BunchPacer, TelegramBunchQueue},
     peers::resolve_head,
     transport::TelegramTransport,
     wire::{SpotMetaEntry, SpotProtection},
@@ -18,6 +19,7 @@ pub(super) fn cleanup(
     mutation: &MetaMutationReport,
     superseded: &[SpotMetaEntry],
     transport: &dyn TelegramTransport,
+    pacer: &mut BunchPacer<'_>,
 ) -> (Vec<u64>, Vec<String>) {
     let mut deleted = Vec::new();
     let mut errors = Vec::new();
@@ -70,34 +72,45 @@ pub(super) fn cleanup(
         }
         candidates.retain(|id| !protected.contains(id));
         // Consent can take time. Resolve the head again before each separately gated delete.
-        for id in candidates {
-            let current = resolve_head(
-                account,
-                &req.peer_id,
-                &req.repo_id,
-                key,
-                Some(storage),
-                None,
-                false,
-                transport,
-            )?;
-            if current.doc_sha256 != live.doc_sha256 || current.pointer != live.pointer {
-                return Err(super::SpotPublishError::Io(
-                    "cleanup stopped: concurrent META head change".into(),
-                ));
-            }
-            let outcome = transport.delete_messages(&account.session, &req.peer_id, &[id])?;
-            deleted.extend(
-                outcome
-                    .deleted
-                    .into_iter()
-                    .filter(|deleted_id| *deleted_id == id),
-            );
-            if !outcome.refused.is_empty() {
-                errors.push(format!(
-                    "Telegram refused deletion of superseded message {id}"
-                ));
-            }
+        let result = TelegramBunchQueue::new(candidates).process(
+            pacer,
+            true,
+            |_| "Superseded message".into(),
+            |id, _, pacer| {
+                let current = resolve_head(
+                    account,
+                    &req.peer_id,
+                    &req.repo_id,
+                    key,
+                    Some(storage),
+                    None,
+                    false,
+                    transport,
+                )?;
+                if current.doc_sha256 != live.doc_sha256 || current.pointer != live.pointer {
+                    return Err(super::SpotPublishError::Io(
+                        "cleanup stopped: concurrent META head change".into(),
+                    ));
+                }
+                let outcome = transport
+                    .delete_messages(&account.session, &req.peer_id, &[id])
+                    .inspect_err(|error| pacer.wait_after_error(error))?;
+                deleted.extend(
+                    outcome
+                        .deleted
+                        .into_iter()
+                        .filter(|deleted_id| *deleted_id == id),
+                );
+                if !outcome.refused.is_empty() {
+                    errors.push(format!(
+                        "Telegram refused deletion of superseded message {id}"
+                    ));
+                }
+                Ok::<(), super::SpotPublishError>(())
+            },
+        );
+        if let Some((_, error)) = result.failed.into_iter().next() {
+            return Err(error);
         }
         Ok::<(), super::SpotPublishError>(())
     })();

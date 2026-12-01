@@ -310,6 +310,16 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         }
         if app.active == Screen::Repos {
             let quit = app.repos.handle(*key, app.lang);
+            if let Some(plan) = app.repos.take_copy_plan() {
+                if let Some(layout) = &app.layout {
+                    return Ok(app.submit(super::PendingAction::Copy(
+                        layout.settings_dir().into(),
+                        Box::new(plan),
+                    )));
+                }
+                app.unavailable();
+                return Ok(Control::Changed);
+            }
             if let Some(batch) = app.repos.take_profile_batch() {
                 return Ok(app.submit(super::PendingAction::ProfileBatch(batch)));
             }

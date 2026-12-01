@@ -9,6 +9,7 @@ fn repo(name: &str, scope: &str) -> RepoEntry {
         enabled: true,
         channel_or_source: "https://t.me/+private".into(),
         account: None,
+        account_id: None,
         depth: None,
         repo_id: None,
         peer_id: None,

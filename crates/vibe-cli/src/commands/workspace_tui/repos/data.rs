@@ -36,6 +36,7 @@ pub(super) struct RepoEntry {
     pub enabled: bool,
     pub channel_or_source: String,
     pub account: Option<String>,
+    pub account_id: Option<String>,
     pub depth: Option<u32>,
     pub repo_id: Option<String>,
     pub peer_id: Option<String>,
@@ -110,6 +111,20 @@ fn from_registry(reg: RegistrySection, scope: &str, root: &Path) -> RepoEntry {
         enabled: reg.enabled,
         channel_or_source: label,
         account: spot.and_then(|s| s.account.as_deref()).map(safe_text),
+        account_id: spot.and_then(|s| {
+            let settings = vibe_core::settings::settings_dir()?;
+            let accounts =
+                vibe_registry::spot::accounts::AccountManager::from_settings_dir(settings)
+                    .list_accounts()
+                    .ok()?;
+            accounts
+                .into_iter()
+                .find(|a| match s.account.as_deref() {
+                    None | Some("default") => a.is_default,
+                    Some(alias) => a.alias == alias || a.account_id == alias,
+                })
+                .map(|a| a.account_id)
+        }),
         depth: spot.and_then(|s| s.depth),
         peer_id: cached_peer.map(|(_, id)| id),
         repo_id: spot.and_then(|s| s.repo_id.as_deref()).map(safe_text),
@@ -157,6 +172,7 @@ fn inventory(root: &Path, global_selection: Option<&str>, all: bool) -> Result<V
             enabled: true,
             channel_or_source: "Embedded packages".into(),
             account: None,
+            account_id: None,
             depth: None,
             repo_id: None,
             peer_id: None,
@@ -341,7 +357,10 @@ fn local_inventory(path: &Path, repo: &str) -> Result<Vec<PackageRow>> {
                 .map(safe_text)
                 .unwrap_or_default(),
             post_msg_id: None,
-            content_sha256: None,
+            content_sha256: vibe_registry::spot::wire::canonical_package_content_sha256(
+                &registry.root().join(item.path()),
+            )
+            .ok(),
             repo: repo.into(),
         });
     }
@@ -393,6 +412,7 @@ mod tests {
             enabled: true,
             channel_or_source: "Remote registry".into(),
             account: None,
+            account_id: None,
             depth: None,
             repo_id: None,
             peer_id: None,

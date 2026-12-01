@@ -36,11 +36,13 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) {
     let Some(selection) = state.menu_selection else {
         return;
     };
-    let count = ActionKind::ALL.len();
+    let count = ActionKind::ALL.len() + 1;
     match key.code {
         KeyCode::Esc => state.menu_selection = None,
         KeyCode::Up if count > 0 => state.menu_selection = Some(selection.saturating_sub(1)),
         KeyCode::Down if count > 0 => state.menu_selection = Some((selection + 1).min(count - 1)),
+        KeyCode::F(5) => state.open_cherry_pick(),
+        KeyCode::Enter if selection == ActionKind::ALL.len() => state.open_cherry_pick(),
         KeyCode::Enter => {
             if let Some(kind) = ActionKind::ALL.get(selection).copied() {
                 start(state, kind, lang);
@@ -73,7 +75,7 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
     let target = state.action_target();
     let height = usize::from(inner.height);
     let start = selection.saturating_sub(height.saturating_sub(1));
-    let lines: Vec<_> = ActionKind::ALL
+    let mut lines: Vec<_> = ActionKind::ALL
         .iter()
         .enumerate()
         .skip(start)
@@ -95,5 +97,18 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
             Line::styled(format!("{shortcut:>5}  {}", kind.label(lang)), style)
         })
         .collect();
+    if ActionKind::ALL.len() >= start && lines.len() < height {
+        lines.push(Line::styled(
+            lang.tr(
+                "   F5  Dual-pane copy / Cherry-pick",
+                "   F5  Две панели / Копирование",
+            ),
+            if selection == ActionKind::ALL.len() {
+                theme.row_selection()
+            } else {
+                theme.text()
+            },
+        ));
+    }
     Paragraph::new(lines).render(inner, buf);
 }

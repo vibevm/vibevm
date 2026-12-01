@@ -47,6 +47,9 @@ fn same_declaration(a: &RepoEntry, b: &RepoEntry) -> bool {
     same_repo(a, b)
         && a.root == b.root
         && a.kind == b.kind
+        && a.account_id == b.account_id
+        && a.repo_id == b.repo_id
+        && a.peer_id == b.peer_id
         && a.registry
             .as_ref()
             .and_then(super::actions::registry_identity)
@@ -81,6 +84,55 @@ impl ReposState {
                     IndexedRepo { repo, rows }
                 })
                 .collect();
+            let _ = tx.send((generation, entries));
+        });
+    }
+    /// Refresh only the reviewed endpoints, retaining all other scoped snapshots.
+    pub(super) fn refresh_copy_index(&mut self, plan: &super::cherry_pick::CopyPlan) {
+        let mut entries = self.indexed_repos();
+        let pins = [plan.source.clone(), plan.target.clone()];
+        for pin in &pins {
+            if self
+                .repos
+                .iter()
+                .any(|r| super::cherry_pick::CopyRepoPin::of(r) == *pin)
+            {
+                self.packages.remove(&pin.alias);
+                let generation = self
+                    .package_generations
+                    .entry(pin.alias.clone())
+                    .or_default();
+                *generation = generation.wrapping_add(1);
+                self.pending_refresh.remove(&pin.alias);
+            }
+        }
+        self.index.generation = self.index.generation.wrapping_add(1);
+        let generation = self.index.generation;
+        let tx = self.index.tx.clone();
+        let offline = self.offline;
+        std::thread::spawn(move || {
+            // Re-resolve declarations before making contact: a changed alias is not
+            // authority to refresh a different account/channel after a job.
+            for entry in &mut entries {
+                let pin = super::cherry_pick::CopyRepoPin::of(&entry.repo);
+                if pins.contains(&pin) {
+                    if entry.repo.kind == data::RepoKind::Embedded {
+                        entry.rows =
+                            data::load_packages(&entry.repo, true, false).unwrap_or_default();
+                        continue;
+                    }
+                    let current = data::all_repos(&entry.repo.root).ok().and_then(|repos| {
+                        repos
+                            .into_iter()
+                            .find(|r| super::cherry_pick::CopyRepoPin::of(r) == pin)
+                    });
+                    if let Some(repo) = current {
+                        entry.rows = data::load_packages(&repo, offline, true).unwrap_or_default();
+                    } else {
+                        entry.rows.clear();
+                    }
+                }
+            }
             let _ = tx.send((generation, entries));
         });
     }

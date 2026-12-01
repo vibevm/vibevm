@@ -8,7 +8,8 @@ use super::{
 };
 use crate::spot::{
     accounts::{PinnedAccount, SpotStorageLayout},
-    progress::{self, Phase},
+    pacing::{BunchPacer, PacingPolicy, TelegramBunchQueue, system_entropy},
+    progress,
     transport::TelegramTransport,
     wire::{SpotMetaEntry, SpotProtection},
 };
@@ -50,6 +51,7 @@ pub fn publish_batch_with_repo_label(
         offline,
         transport,
         &mut std::thread::sleep,
+        &mut system_entropy,
         target,
     )
 }
@@ -73,6 +75,32 @@ pub fn publish_batch_with_sleeper(
         offline,
         transport,
         sleep,
+        &mut system_entropy,
+        None,
+    )
+}
+
+/// Deterministic between-item pacing and RPC waits for transport tests.
+#[allow(clippy::too_many_arguments)]
+pub fn publish_batch_with_pacing(
+    account: &PinnedAccount,
+    storage: &SpotStorageLayout,
+    key: impl Into<SpotProtection>,
+    req: &BatchPublishRequest,
+    offline: bool,
+    transport: &dyn TelegramTransport,
+    sleep: &mut impl FnMut(Duration),
+    entropy: &mut impl FnMut() -> u64,
+) -> Result<BatchPublishOutcome, SpotPublishError> {
+    run(
+        account,
+        storage,
+        &key.into(),
+        req,
+        offline,
+        transport,
+        sleep,
+        entropy,
         None,
     )
 }
@@ -86,6 +114,7 @@ fn run(
     offline: bool,
     transport: &dyn TelegramTransport,
     sleep: &mut impl FnMut(Duration),
+    entropy: &mut impl FnMut() -> u64,
     target: Option<&progress::RepoContext>,
 ) -> Result<BatchPublishOutcome, SpotPublishError> {
     if offline {
@@ -110,63 +139,69 @@ fn run(
         cleanup_errors: Vec::new(),
     };
     let mut uploaded = Vec::new();
-    let total = prepared.items.len();
-    for (index, item) in prepared.items.iter_mut().enumerate() {
-        progress::emit(Phase::BatchItem {
-            index: index + 1,
-            total,
-            package: progress::safe_label(&format!(
-                "{}/{}@{}",
-                item.entry.group, item.entry.name, item.entry.version
-            )),
-        });
-        let mut sent = Vec::new();
-        let result = if item.noop {
-            Ok(())
-        } else {
-            super::batch_upload::upload(
-                account,
-                storage,
-                key,
-                req,
-                &prepared.head,
-                item,
-                &mut sent,
-                scoped,
-                sleep,
-                target,
-            )
-        };
-        match result {
-            Ok(()) => {
-                outcome.succeeded.push(BatchItemSuccess {
-                    index: index + 1,
-                    package_dir: item.item.package_dir.clone(),
-                    group: item.entry.group.clone(),
-                    name: item.entry.name.clone(),
-                    version: item.entry.version.clone(),
-                    pub_id: item.entry.pub_id.clone(),
-                    content_sha256: item.entry.content_sha256.clone(),
-                    doc_sha256: item.entry.doc_sha256.clone(),
-                    part_msg_ids: sent,
-                    replaced_existing: false,
-                    idempotent_noop: item.noop,
-                });
-                if !item.noop {
-                    uploaded.push(index);
+    let mut pacer = BunchPacer::new(
+        PacingPolicy::new(req.delay_min_ms, req.delay_max_ms),
+        sleep,
+        entropy,
+    );
+    let queue = TelegramBunchQueue::new(prepared.items.iter_mut().enumerate());
+    let _: crate::spot::pacing::BunchOutcome<()> = queue.process(
+        &mut pacer,
+        false,
+        |(_, item)| progress::coordinate(&item.entry.group, &item.entry.name, &item.entry.version),
+        |(index, item), _, pacer| {
+            let mut sent = Vec::new();
+            let result = if item.noop {
+                Ok(())
+            } else {
+                super::batch_upload::upload(
+                    account,
+                    storage,
+                    key,
+                    req,
+                    &prepared.head,
+                    item,
+                    &mut sent,
+                    scoped,
+                    pacer,
+                    target,
+                )
+            };
+            match result {
+                Ok(()) => {
+                    outcome.succeeded.push(BatchItemSuccess {
+                        index: index + 1,
+                        package_dir: item.item.package_dir.clone(),
+                        group: item.entry.group.clone(),
+                        name: item.entry.name.clone(),
+                        version: item.entry.version.clone(),
+                        pub_id: item.entry.pub_id.clone(),
+                        content_sha256: item.entry.content_sha256.clone(),
+                        doc_sha256: item.entry.doc_sha256.clone(),
+                        part_msg_ids: sent,
+                        replaced_existing: false,
+                        idempotent_noop: item.noop,
+                    });
+                    if !item.noop {
+                        uploaded.push(index);
+                    }
+                }
+                Err(error) => {
+                    if let SpotPublishError::Transport(error) = &error {
+                        pacer.wait_after_error(error);
+                    }
+                    outcome.failed.push(BatchItemFailure {
+                        index: index + 1,
+                        package_dir: item.item.package_dir.clone(),
+                        error: error.to_string(),
+                        sent_part_msg_ids: sent,
+                    });
+                    return Err(());
                 }
             }
-            Err(error) => outcome.failed.push(BatchItemFailure {
-                index: index + 1,
-                package_dir: item.item.package_dir.clone(),
-                error: error.to_string(),
-                sent_part_msg_ids: sent,
-            }),
-        }
-        if index + 1 < total {
-            super::batch_delay::pause(req.delay_min_ms, req.delay_max_ms, index + 2, total, sleep);
-        }
-    }
+            Ok(())
+        },
+    );
     if uploaded.is_empty() {
         return Ok(outcome);
     }
@@ -297,6 +332,7 @@ fn run(
         &mutation,
         &superseded,
         transport,
+        &mut pacer,
     );
     outcome.deleted_old_msg_ids = deleted;
     outcome.cleanup_errors.extend(cleanup_errors);

@@ -109,6 +109,33 @@ pub(super) fn populate(view: &mut ResultView, payloads: &[Value]) {
                 }
             }
         }
+        ResultKind::Copy => {
+            if let Some(p) = find(payloads, "copied") {
+                text(view, &p, "source", "Source", "Источник");
+                text(view, &p, "target", "Destination", "Назначение");
+                for (key, en, ru) in [
+                    ("copied", "Copied", "Скопировано"),
+                    ("skipped", "Skipped", "Пропущено"),
+                    ("failed", "Failed", "Ошибок"),
+                    (
+                        "deleted_old_msg_ids",
+                        "Old messages removed",
+                        "Удалено старых сообщений",
+                    ),
+                ] {
+                    if let Some(items) = p[key].as_array() {
+                        row(view, en, ru, items.len().to_string());
+                    }
+                }
+                number(
+                    view,
+                    &p,
+                    "meta_generation",
+                    "META generation",
+                    "Поколение META",
+                );
+            }
+        }
         ResultKind::Gc => gc(view, payloads),
         ResultKind::TgStatus => status(view, payloads),
         ResultKind::Publish => {
