@@ -230,6 +230,10 @@ pub enum Command {
     /// Browse configured repositories and packages.
     Repo(RepoArgs),
 
+    /// Open Contribute, or summarize managed areas and packages without a terminal.
+    #[command(visible_alias = "contribute")]
+    Contrib,
+
     /// Publish a package (short form of `vibe registry publish`).
     Publish(RegistryPublishArgs),
 

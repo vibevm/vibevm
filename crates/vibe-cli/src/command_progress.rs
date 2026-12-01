@@ -30,6 +30,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "check",
     "clean",
     "command",
+    "contrib",
     "create",
     "deploy",
     "deployments",
@@ -397,6 +398,8 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Tg(args) => crate::commands::tg_progress::policy(args),
         Command::Publish(_) => InteractiveFallback("Publishing package"),
         Command::Repo(_) => FastMetadata,
+        Command::Contrib if terminal_attached => Interactive,
+        Command::Contrib => FastMetadata,
         Command::Registry(args) => match &args.command {
             None => FastMetadata,
             Some(sub) => match sub {

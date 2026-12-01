@@ -21,6 +21,7 @@ pub(super) struct Jobs {
 enum Completion {
     Repo(Repo),
     ProfileBatch,
+    Deploy,
     Network {
         alias: Option<String>,
         status: bool,
@@ -32,6 +33,7 @@ impl Completion {
         match action {
             PendingAction::Repo(a) => Self::Repo(a.clone()),
             PendingAction::ProfileBatch(_) => Self::ProfileBatch,
+            PendingAction::Deploy(_) => Self::Deploy,
             PendingAction::Tg(a) => {
                 let alias = match a {
                     Tg::Status { account }
@@ -102,6 +104,34 @@ impl WorkspaceApp {
         false
     }
     fn finish_job(&mut self, action: Completion, result: TaskResult) {
+        if matches!(&action, Completion::Deploy) {
+            self.repos.invalidate_until_activated();
+            // A Spot command can return exit-success with failed batch items.
+            // Preserve the typed summary even on a later dispatch error.
+            let has_summary = result
+                .payloads
+                .iter()
+                .any(|p| p.get("deploy_summary").is_some());
+            self.jobs.result = Some(if has_summary {
+                ResultView::new(ResultKind::Deploy, &result.payloads, self.lang)
+            } else {
+                ResultView::error("", self.lang)
+            });
+            if result.error.is_some() {
+                self.jobs.batch_warning = Some(self.lang.tr(
+                    "Deployment incomplete. Earlier operations may have succeeded; no automatic retry.",
+                    "Публикация не завершена. Часть операций могла выполниться; автоповтора нет.",
+                ));
+            } else {
+                self.jobs.toast = Some(Toast::new(
+                    self.lang
+                        .tr("Staged packages deployed", "Выбранные пакеты опубликованы"),
+                    ToastKind::Success,
+                    Duration::from_secs(4),
+                ));
+            }
+            return;
+        }
         if matches!(&action, Completion::ProfileBatch) {
             self.repos.finish_profile_batch(result.error.is_none());
             if let Some(err) = result.error {
@@ -135,7 +165,7 @@ impl WorkspaceApp {
                     self.tg.record_activity(None, result.error.is_none());
                 }
             }
-            Completion::ProfileBatch => {}
+            Completion::ProfileBatch | Completion::Deploy => {}
             Completion::Network {
                 alias,
                 status,

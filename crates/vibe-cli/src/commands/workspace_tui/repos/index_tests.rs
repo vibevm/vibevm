@@ -155,3 +155,16 @@ fn local_inventory_worker_is_offline_and_does_not_activate_browser() {
     }));
     assert!(!s.started);
 }
+
+#[test]
+fn contributor_defaults_use_only_matching_cached_packages() {
+    let mut repos = state();
+    for (i, entry) in repos.index.entries.iter_mut().enumerate() {
+        entry.repo.registry=Some(serde_json::from_value(serde_json::json!({"name":"shared", "type":"localdir", "url":format!("/registries/{i}")})).unwrap());
+    }
+    assert_eq!(repos.publish_choices(None).len(), 2);
+    assert!(repos.publish_choices(Some("org.test/absent")).is_empty());
+    assert_eq!(repos.publish_choices(Some("org.test/needle")).len(), 2);
+    repos.index.entries.pop();
+    assert_eq!(repos.publish_choices(Some("org.test/needle")).len(), 1);
+}

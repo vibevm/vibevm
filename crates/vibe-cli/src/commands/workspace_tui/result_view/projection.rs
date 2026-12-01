@@ -141,7 +141,67 @@ pub(super) fn populate(view: &mut ResultView, payloads: &[Value]) {
             }
         }
         ResultKind::Install => install(view, payloads),
+        ResultKind::Deploy => deploy(view, payloads),
     }
+}
+
+fn deploy(view: &mut ResultView, payloads: &[Value]) {
+    let Some(document) = find(payloads, "deploy_summary") else {
+        return;
+    };
+    let summary = &document["deploy_summary"];
+    boolean(view, summary, "complete", "Complete", "Завершено");
+    number(
+        view,
+        summary,
+        "packages",
+        "Staged packages",
+        "Выбранные пакеты",
+    );
+    number(view, summary, "targets", "Targets", "Назначения");
+    number(
+        view,
+        summary,
+        "meta_updates_planned",
+        "Planned META updates",
+        "Плановые обновления META",
+    );
+    if let Some(operations) = summary["operations"].as_array() {
+        for operation in operations {
+            text(view, operation, "target", "Target", "Назначение");
+            // Status is a closed local vocabulary, never raw backend error text.
+            let status = match operation["status"].as_str() {
+                Some("published") => view.lang.tr("Published", "Опубликовано"),
+                Some("not_started") => view.lang.tr("Not started", "Не запускалось"),
+                _ => view.lang.tr(
+                    "Partial or unknown; inspect before retrying",
+                    "Частично или неизвестно; проверьте перед повтором",
+                ),
+            };
+            row(view, "Status", "Статус", status);
+            number(view, operation, "succeeded", "Published", "Опубликовано");
+            number(view, operation, "failed", "Failed", "Ошибки");
+            number(
+                view,
+                operation,
+                "cleanup_warnings",
+                "Cleanup warnings",
+                "Предупреждения очистки",
+            );
+            if let Some(packages) = operation["packages"].as_array() {
+                for package in packages {
+                    text(view, package, "coordinate", "Package", "Пакет");
+                    text(view, package, "version", "Version", "Версия");
+                }
+            }
+        }
+    }
+    row(
+        view,
+        "Automatic retry",
+        "Автоматический повтор",
+        view.lang.tr("Disabled", "Выключен"),
+    );
 }
 
 fn info(view: &mut ResultView, payloads: &[Value]) {

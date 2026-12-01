@@ -85,6 +85,7 @@ fn publish_and_local_detail_render_actual_png_in_both_languages() {
                 && rendered.contains(lang.tr("Preview", "Превью")),
             "{rendered}"
         );
+        key(&mut s, KeyCode::Enter, lang); // Finish the cover path edit.
         key(&mut s, KeyCode::Esc, lang);
         s.repos[0].kind = data::RepoKind::Embedded;
         s.repos[0].registry = None;

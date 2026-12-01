@@ -61,13 +61,13 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
             Palette,
             "Switch color palette",
             "Сменить цветовую палитру",
-            "[4]",
+            "[5]",
         ),
         (
             Language,
             "Toggle EN/RU language",
             "Переключить язык EN/RU",
-            "[4]",
+            "[5]",
         ),
     ] {
         add(act, en, ru, keys);
@@ -86,7 +86,13 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
             "2",
         ),
         (Screen::Network, "Open Network", "Открыть сеть", "3"),
-        (Screen::Settings, "Open Settings", "Открыть настройки", "4"),
+        (
+            Screen::Contribute,
+            "Open Contribute",
+            "Открыть контрибьютор",
+            "4",
+        ),
+        (Screen::Settings, "Open Settings", "Открыть настройки", "5"),
     ] {
         if screen != Screen::Tree || app.tree.is_some() {
             add(
@@ -186,6 +192,7 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
                     Screen::Repos => app.repos.activate(),
                     Screen::Network => app.tg.activate(),
                     Screen::Settings => settings_screen::activate(app)?,
+                    Screen::Contribute => app.activate_contrib(),
                     Screen::Tree => {}
                 }
                 app.active = screen;

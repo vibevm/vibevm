@@ -82,3 +82,22 @@ fn rendering_clips_and_does_not_read_file() {
         UiLang::En,
     );
 }
+
+#[test]
+fn file_edit_escape_and_repeat_do_not_escape_to_parent() {
+    let mut source = MessageSource::new("");
+    source.mode = MessageMode::File;
+    source.row = 1;
+    source.file_path = "old.md".into();
+    assert!(source.handle(key(KeyCode::Enter), UiLang::En));
+    source.handle(key(KeyCode::Home), UiLang::En);
+    source.handle(key(KeyCode::Char('Ж')), UiLang::En);
+    assert_eq!(source.file_path, "Жold.md");
+    assert!(source.handle(key(KeyCode::Esc), UiLang::En));
+    assert_eq!(source.file_path, "old.md");
+    let mut repeat = key(KeyCode::Enter);
+    repeat.kind = KeyEventKind::Repeat;
+    assert!(source.handle(repeat, UiLang::En));
+    assert!(source.file_edit.is_none());
+    assert!(!source.handle(key(KeyCode::Esc), UiLang::En));
+}

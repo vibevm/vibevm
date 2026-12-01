@@ -28,6 +28,7 @@ pub(super) struct MessageSource {
     validation: Option<Result<(usize, usize), String>>,
     editor: Option<RefCell<MarkdownEditor>>,
     discard: bool,
+    file_edit: Option<super::forms::TextEdit>,
 }
 
 impl MessageSource {
@@ -41,6 +42,7 @@ impl MessageSource {
             validation: None,
             editor: None,
             discard: false,
+            file_edit: None,
         }
     }
 
@@ -114,8 +116,8 @@ impl MessageSource {
     }
 
     pub(super) fn handle(&mut self, key: KeyEvent, lang: UiLang) -> bool {
-        if key.kind == KeyEventKind::Release {
-            return self.editor_active();
+        if key.kind != KeyEventKind::Press {
+            return true;
         }
         if self.discard {
             match key.code {
@@ -139,6 +141,13 @@ impl MessageSource {
                 EditorOutcome::PromptDiscard => self.discard = true,
                 EditorOutcome::Keep => {}
             }
+            return true;
+        }
+        if self.mode == MessageMode::File
+            && self.row == 1
+            && super::forms::edit_text(&mut self.file_path, &mut self.file_edit, key)
+        {
+            self.refresh_file();
             return true;
         }
         if key
@@ -173,16 +182,9 @@ impl MessageSource {
                     config,
                 )));
             }
-            KeyCode::Enter if self.mode == MessageMode::File => self.row = 1,
-            KeyCode::Backspace if self.mode == MessageMode::File && self.row == 1 => {
-                self.file_path.pop();
-                self.refresh_file();
-            }
-            KeyCode::Char(c)
-                if self.mode == MessageMode::File && self.row == 1 && !c.is_control() =>
-            {
-                self.file_path.push(c);
-                self.refresh_file();
+            KeyCode::Enter if self.mode == MessageMode::File => {
+                self.row = 1;
+                super::forms::edit_text(&mut self.file_path, &mut self.file_edit, key);
             }
             _ => return false,
         }

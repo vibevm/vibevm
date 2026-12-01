@@ -52,6 +52,7 @@ pub(super) struct PackageCard {
     editing: bool,
     pub(super) tree_link: bool,
     focus: usize,
+    text_edit: Option<super::forms::TextEdit>,
     scroll: u16,
     dialog: Option<Dialog>,
     // Destructive/discard and remote apply both default to cancellation.
@@ -103,6 +104,7 @@ impl PackageCard {
             editing: false,
             tree_link: false,
             focus: 0,
+            text_edit: None,
             scroll: 0,
             dialog: None,
             confirm: false,
@@ -242,14 +244,14 @@ impl PackageCard {
             || self.delete_old
     }
     fn fields(&self) -> usize {
-        if self.replace { 9 } else { 6 }
+        if self.replace { 10 } else { 7 }
     }
     fn save_focus(&self) -> usize {
-        self.fields() - 1
+        self.fields() - 2
     }
 
     pub(super) fn handle(&mut self, key: KeyEvent, lang: UiLang) -> CardEvent {
-        if key.kind == KeyEventKind::Release {
+        if key.kind != KeyEventKind::Press {
             return CardEvent::Keep;
         }
         if self.dialog.is_some() {
@@ -259,11 +261,32 @@ impl PackageCard {
             self.message.handle(key, lang);
             return CardEvent::Keep;
         }
+        if self.editing {
+            let value = match self.focus {
+                1 => Some(&mut self.description),
+                2 => Some(&mut self.image),
+                4 if self.replace => Some(&mut self.package_dir),
+                _ => None,
+            };
+            if let Some(value) = value
+                && super::forms::edit_text(value, &mut self.text_edit, key)
+            {
+                self.error = None;
+                return CardEvent::Keep;
+            }
+            if self.focus == 0 && self.message.handle(key, lang) {
+                return CardEvent::Keep;
+            }
+        }
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         if key.code == KeyCode::Esc {
             if self.dirty() {
                 self.dialog = Some(Dialog::Discard);
                 self.confirm = false;
+                return CardEvent::Keep;
+            }
+            if self.editing {
+                self.editing = false;
                 return CardEvent::Keep;
             }
             return CardEvent::Close;
@@ -272,6 +295,8 @@ impl PackageCard {
             return match key.code {
                 KeyCode::Char('e') if self.writable() => {
                     self.restore_draft();
+                    self.discarded = false;
+                    self.focus = 0;
                     self.editing = true;
                     CardEvent::Keep
                 }
@@ -291,23 +316,27 @@ impl PackageCard {
                 _ => CardEvent::Keep,
             };
         }
-        if (key.code == KeyCode::Char('s') && control)
-            || (self.focus == self.save_focus() && key.code == KeyCode::Enter)
-        {
+        if self.focus == self.save_focus() && key.code == KeyCode::Enter {
             self.request_save(lang);
             return CardEvent::Keep;
         }
-        if self.focus == 0 && !matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-            self.message.handle(key, lang);
-            self.error = None;
+        if self.focus == self.save_focus() + 1 && key.code == KeyCode::Enter {
+            if self.dirty() {
+                self.dialog = Some(Dialog::Discard);
+                self.confirm = false;
+            } else {
+                self.editing = false;
+            }
             return CardEvent::Keep;
         }
         match key.code {
-            KeyCode::Up | KeyCode::BackTab => self.focus = self.focus.saturating_sub(1),
-            KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
-                self.focus = self.focus.saturating_sub(1)
+            KeyCode::Up | KeyCode::BackTab => {
+                self.focus = (self.focus + self.fields() - 1) % self.fields()
             }
-            KeyCode::Down | KeyCode::Tab => self.focus = (self.focus + 1).min(self.save_focus()),
+            KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.focus = (self.focus + self.fields() - 1) % self.fields()
+            }
+            KeyCode::Down | KeyCode::Tab => self.focus = (self.focus + 1) % self.fields(),
             _ if self.focus == 0 => {
                 self.message.handle(key, lang);
             }
@@ -337,27 +366,6 @@ impl PackageCard {
         }
         if self.replace && self.focus == 6 && toggle {
             self.delete_old = !self.delete_old;
-            return;
-        }
-        let value = match self.focus {
-            1 => &mut self.description,
-            2 => &mut self.image,
-            4 if self.replace => &mut self.package_dir,
-            _ => return,
-        };
-        match key.code {
-            KeyCode::Backspace => {
-                value.pop();
-            }
-            KeyCode::Char(c)
-                if !c.is_control()
-                    && !key
-                        .modifiers
-                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-            {
-                value.push(c)
-            }
-            _ => {}
         }
     }
 
@@ -394,6 +402,19 @@ impl PackageCard {
                 if dialog == Some(Dialog::Discard) {
                     self.discarded = true;
                     self.draft = None;
+                    if self.editing {
+                        self.description = self.package.description.clone();
+                        self.message = MessageSource::new(self.package.description.clone());
+                        self.message.set_base_dir(self.root.clone());
+                        self.image.clear();
+                        self.replace = false;
+                        self.zip = false;
+                        self.delete_old = false;
+                        self.new_meta = false;
+                        self.text_edit = None;
+                        self.editing = false;
+                        return CardEvent::Keep;
+                    }
                     return CardEvent::Close;
                 }
                 // Revalidate after confirmation, without discarding the draft.

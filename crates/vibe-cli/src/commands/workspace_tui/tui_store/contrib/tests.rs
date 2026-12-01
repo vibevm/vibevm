@@ -13,6 +13,7 @@ fn area(id: &str, members: &[&str]) -> ContribArea {
         id: id.into(),
         name: id.into(),
         package_ids: members.iter().map(|s| (*s).into()).collect(),
+        unstaged_package_ids: Vec::new(),
     }
 }
 
@@ -30,7 +31,7 @@ fn default_builtins_and_load_are_read_only() {
     assert!(!dir.path().join("tui").exists());
     assert_eq!(store.areas[0].name, "Everything");
     assert_eq!(store.areas[1].name, "Default");
-    assert_eq!(store.default_area_id, DEFAULT_AREA_ID);
+    assert_eq!(store.default_area_id, EVERYTHING_AREA_ID);
 }
 
 #[test]
@@ -38,7 +39,7 @@ fn membership_and_staging_roundtrip() {
     let (_dir, layout) = fixture();
     let mut store = ContribStore::default();
     store.areas.push(area("release", &[]));
-    assert!(store.manage(package("one"), None));
+    assert!(store.manage(package("one"), Some(DEFAULT_AREA_ID)));
     assert!(store.manage(package("two"), Some("release")));
     assert!(store.set_staged("two", true));
     assert!(!store.set_staged("missing", true));
@@ -96,10 +97,10 @@ fn repair_builtins_deduplicate_and_prune_references() {
     assert_eq!(store.areas.len(), 3);
     assert_eq!(store.areas[0].name, "Everything");
     assert_eq!(store.areas[0].package_ids, ["one", "two"]);
-    assert_eq!(store.areas[1].name, "Default");
+    assert_eq!(store.areas[1].name, "default");
     assert_eq!(store.areas[1].package_ids, ["one"]);
     assert_eq!(store.areas[2].package_ids, ["two", "one"]);
-    assert_eq!(store.default_area_id, DEFAULT_AREA_ID);
+    assert_eq!(store.default_area_id, EVERYTHING_AREA_ID);
     assert!(store.area_publish_defaults.is_empty());
     assert!(store.package_publish_defaults.is_empty());
     let clean = store.clone();
@@ -107,14 +108,14 @@ fn repair_builtins_deduplicate_and_prune_references() {
     assert_eq!(store, clean);
     store.default_area_id = EVERYTHING_AREA_ID.into();
     store.sanitize();
-    assert_eq!(store.default_area_id, DEFAULT_AREA_ID);
+    assert_eq!(store.default_area_id, EVERYTHING_AREA_ID);
 }
 
 #[test]
 fn manage_updates_preserve_membership_and_reject_bad_targets() {
     let mut store = ContribStore::default();
     store.areas.push(area("release", &[]));
-    assert!(store.manage(package("one"), None));
+    assert!(store.manage(package("one"), Some(DEFAULT_AREA_ID)));
     let mut changed = package("one");
     changed.path = "/workspace/moved".into();
     changed.staged = true;
@@ -123,7 +124,7 @@ fn manage_updates_preserve_membership_and_reject_bad_targets() {
     assert_eq!(store.areas[1].package_ids, ["one"]);
     assert_eq!(store.areas[2].package_ids, ["one"]);
     assert!(!store.manage(package("two"), Some("absent")));
-    assert!(!store.manage(package("two"), Some(EVERYTHING_AREA_ID)));
+    assert!(store.manage(package("two"), Some(EVERYTHING_AREA_ID)));
     assert!(!store.manage(
         ManagedPackage {
             id: "two".into(),
@@ -133,7 +134,7 @@ fn manage_updates_preserve_membership_and_reject_bad_targets() {
         None
     ));
     assert!(!store.manage(package("token"), None));
-    assert_eq!(store.managed_packages.len(), 1);
+    assert_eq!(store.managed_packages.len(), 2);
 }
 
 #[test]
@@ -217,6 +218,7 @@ fn sanitize_every_untrusted_field_before_write_and_after_load() {
             id: "label".into(),
             name: hostile.into(),
             package_ids: vec![],
+            unstaged_package_ids: Vec::new(),
         });
         store.default_area_id = hostile.into();
         store.area_publish_defaults = vec![
@@ -254,7 +256,7 @@ fn sanitize_every_untrusted_field_before_write_and_after_load() {
         let loaded = ContribStore::load(&layout);
         assert_eq!(loaded.managed_packages, [package("one")], "{hostile}");
         assert_eq!(loaded.areas.len(), 2, "{hostile}");
-        assert_eq!(loaded.default_area_id, DEFAULT_AREA_ID);
+        assert_eq!(loaded.default_area_id, EVERYTHING_AREA_ID);
         assert_eq!(loaded.area_publish_defaults.len(), 1);
         assert_eq!(loaded.package_publish_defaults.len(), 1);
         assert!(
@@ -301,7 +303,7 @@ fn bounded_collections_and_duplicate_defaults() {
     store.sanitize();
     assert_eq!(store.managed_packages.len(), MAX_PACKAGES);
     assert_eq!(store.areas.len(), MAX_AREAS);
-    assert_eq!(store.area_publish_defaults.len(), MAX_AREAS - 2);
+    assert_eq!(store.area_publish_defaults.len(), MAX_AREAS - 1);
     assert_eq!(store.package_publish_defaults.len(), MAX_PACKAGES);
     assert_eq!(store.areas[0].package_ids.len(), MAX_PACKAGES);
     assert!(!store.manage(package("extra"), None));

@@ -27,17 +27,60 @@ pub(crate) struct ContribArea {
     pub id: String,
     pub name: String,
     pub package_ids: Vec<String>,
+    pub unstaged_package_ids: Vec<String>,
 }
 
-/// The target is a configured repository alias, never a URL or account secret.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Independent local paths and Spot aliases; Git always references configured transport.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum PublishTarget {
+    Spot { alias: String },
+    Local { path: String },
+    Git { alias: String },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MessageMode {
+    #[default]
+    Text,
+    File,
+}
+
+/// Preferences contain source references only, never inline caption contents.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct PublishSettings {
+    /// Legacy single Spot target, retained for schema-1 readers.
     pub target_alias: String,
+    pub targets: Vec<PublishTarget>,
     pub zip: bool,
     pub replace: bool,
     pub delete_old: bool,
     pub new_meta: bool,
+    pub image: String,
+    pub message_source: MessageMode,
+    pub message_file: String,
+    pub min_ms: u64,
+    pub max_ms: u64,
+}
+
+impl Default for PublishSettings {
+    fn default() -> Self {
+        Self {
+            target_alias: String::new(),
+            targets: Vec::new(),
+            zip: false,
+            replace: false,
+            delete_old: false,
+            new_meta: false,
+            image: String::new(),
+            message_source: MessageMode::Text,
+            message_file: String::new(),
+            min_ms: 1500,
+            max_ms: 3500,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +102,8 @@ pub(crate) struct PackagePublishDefaults {
 pub(crate) struct ContribStore {
     #[serde(default)]
     pub schema: u32,
+    #[serde(default)]
+    pub per_area_staging: bool,
     pub managed_packages: Vec<ManagedPackage>,
     pub areas: Vec<ContribArea>,
     pub default_area_id: String,
@@ -70,12 +115,13 @@ impl Default for ContribStore {
     fn default() -> Self {
         Self {
             schema: 1,
+            per_area_staging: true,
             managed_packages: Vec::new(),
             areas: vec![
                 builtin(EVERYTHING_AREA_ID, "Everything"),
                 builtin(DEFAULT_AREA_ID, "Default"),
             ],
-            default_area_id: DEFAULT_AREA_ID.into(),
+            default_area_id: EVERYTHING_AREA_ID.into(),
             area_publish_defaults: Vec::new(),
             package_publish_defaults: Vec::new(),
         }
@@ -87,6 +133,7 @@ fn builtin(id: &str, name: &str) -> ContribArea {
         id: id.into(),
         name: name.into(),
         package_ids: Vec::new(),
+        unstaged_package_ids: Vec::new(),
     }
 }
 
@@ -138,12 +185,46 @@ fn label(value: &str) -> bool {
             .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'))
 }
 
+impl PublishTarget {
+    pub(crate) fn is_safe(&self) -> bool {
+        match self {
+            Self::Spot { alias } | Self::Git { alias } => identifier(alias),
+            Self::Local { path } => {
+                !path.is_empty() && safe_path(Path::new(path)) && non_secret(path)
+            }
+        }
+    }
+}
+
 impl PublishSettings {
-    fn sanitize(&mut self) {
+    pub(crate) fn sanitize(&mut self) {
         if !identifier(&self.target_alias) {
             self.target_alias.clear();
         }
+        let mut seen = BTreeSet::new();
+        self.targets.retain(|target| {
+            let key = match target {
+                PublishTarget::Spot { alias } => format!("spot:{alias}"),
+                PublishTarget::Local { path } => format!("local:{path}"),
+                PublishTarget::Git { alias } => format!("git:{alias}"),
+            };
+            target.is_safe() && seen.len() < 32 && seen.insert(key)
+        });
+        // Preserve legacy alias-only snapshots unchanged on a read/save roundtrip.
+        if !self.targets.is_empty() {
+            self.target_alias = match self.targets.first() {
+                Some(PublishTarget::Spot { alias }) => alias.clone(),
+                _ => String::new(),
+            };
+        }
+        for path in [&mut self.image, &mut self.message_file] {
+            if !path.is_empty() && (!safe_path(Path::new(path)) || !non_secret(path)) {
+                path.clear();
+            }
+        }
         self.delete_old &= self.replace;
+        self.min_ms = self.min_ms.min(60_000);
+        self.max_ms = self.max_ms.clamp(self.min_ms, 60_000);
     }
 }
 
@@ -184,17 +265,14 @@ impl ContribStore {
                 }
         });
         let mut area_ids = BTreeSet::new();
-        // Reserve both built-ins before admitting bounded custom areas.
+        // Everything is the only undeletable area.
         area_ids.insert(EVERYTHING_AREA_ID.to_owned());
-        area_ids.insert(DEFAULT_AREA_ID.to_owned());
         let mut everything = builtin(EVERYTHING_AREA_ID, "Everything");
         everything.package_ids = self.managed_packages.iter().map(|p| p.id.clone()).collect();
-        let mut default = builtin(DEFAULT_AREA_ID, "Default");
-        if let Some(area) = self.areas.iter().find(|a| a.id == DEFAULT_AREA_ID) {
-            default.package_ids = area.package_ids.clone();
-            clean_members(&mut default.package_ids, &package_ids);
+        if let Some(area) = self.areas.iter().find(|a| a.id == EVERYTHING_AREA_ID) {
+            everything.unstaged_package_ids = area.unstaged_package_ids.clone();
         }
-        let mut areas = vec![everything, default];
+        let mut areas = vec![everything];
         for mut area in std::mem::take(&mut self.areas) {
             if !identifier(&area.id)
                 || !label(&area.name)
@@ -207,9 +285,27 @@ impl ContribStore {
             area_ids.insert(area.id.clone());
             areas.push(area);
         }
+        // A release excluded by the old global switch must not be deployed after upgrade.
+        if !self.per_area_staging {
+            for area in &mut areas {
+                area.unstaged_package_ids.extend(
+                    self.managed_packages
+                        .iter()
+                        .filter(|p| !p.staged)
+                        .map(|p| p.id.clone()),
+                );
+            }
+            self.per_area_staging = true;
+        }
+        for area in &mut areas {
+            clean_members(
+                &mut area.unstaged_package_ids,
+                &area.package_ids.iter().cloned().collect(),
+            );
+        }
         self.areas = areas;
-        if self.default_area_id == EVERYTHING_AREA_ID || !area_ids.contains(&self.default_area_id) {
-            self.default_area_id = DEFAULT_AREA_ID.into();
+        if !area_ids.contains(&self.default_area_id) {
+            self.default_area_id = EVERYTHING_AREA_ID.into();
         }
         let mut seen = BTreeSet::new();
         self.area_publish_defaults.retain_mut(|entry| {
@@ -241,7 +337,7 @@ impl ContribStore {
             return false;
         }
         let target = area_id.unwrap_or(&self.default_area_id).to_owned();
-        if target == EVERYTHING_AREA_ID || !self.areas.iter().any(|a| a.id == target) {
+        if !self.areas.iter().any(|a| a.id == target) {
             return false;
         }
         if self
@@ -263,6 +359,30 @@ impl ContribStore {
             area.package_ids.push(id);
         }
         self.sanitize();
+        true
+    }
+
+    pub(crate) fn is_staged_in(&self, area_id: &str, package_id: &str) -> bool {
+        self.areas
+            .iter()
+            .find(|a| a.id == area_id)
+            .is_some_and(|a| {
+                a.package_ids.iter().any(|id| id == package_id)
+                    && !a.unstaged_package_ids.iter().any(|id| id == package_id)
+            })
+    }
+
+    pub(crate) fn set_staged_in(&mut self, area_id: &str, package_id: &str, staged: bool) -> bool {
+        let Some(area) = self.areas.iter_mut().find(|a| a.id == area_id) else {
+            return false;
+        };
+        if !area.package_ids.iter().any(|id| id == package_id) {
+            return false;
+        }
+        area.unstaged_package_ids.retain(|id| id != package_id);
+        if !staged {
+            area.unstaged_package_ids.push(package_id.into());
+        }
         true
     }
 

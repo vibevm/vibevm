@@ -397,6 +397,29 @@ fn telegram_help_localizes_without_changing_english_grammar() {
 }
 
 #[test]
+fn contribute_shortcuts_preserve_global_flags_and_visible_alias() {
+    use clap::CommandFactory;
+    for verb in ["contrib", "contribute"] {
+        let cli = Cli::try_parse_from(["vibe", verb, "--offline", "--json"]).unwrap();
+        assert!(matches!(cli.command, Command::Contrib));
+        assert!(cli.offline && cli.json);
+        assert!(Cli::try_parse_from(["vibe", verb, "unexpected"]).is_err());
+    }
+    let mut command = Cli::command();
+    let contrib = command.find_subcommand_mut("contrib").unwrap();
+    assert_eq!(
+        contrib.get_visible_aliases().collect::<Vec<_>>(),
+        ["contribute"]
+    );
+    assert!(
+        command
+            .render_long_help()
+            .to_string()
+            .contains("contribute")
+    );
+}
+
+#[test]
 fn repository_browser_aliases_preserve_selection_and_offline_flag() {
     use super::{RegistrySubcommand, TgSpotSubcommand};
     assert!(

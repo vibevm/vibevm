@@ -52,6 +52,9 @@ impl TaskRunner {
             PendingAction::ProfileBatch(_) => {
                 lang.tr("Save package profile", "Сохранить профиль пакета")
             }
+            PendingAction::Deploy(_) => {
+                lang.tr("Deploy staged packages", "Публикация выбранных пакетов")
+            }
         };
         Self::spawn_contexts(title.into(), lang, move |context| match action {
             PendingAction::Repo(action) => {
@@ -63,6 +66,7 @@ impl TaskRunner {
             PendingAction::Tg(action) => {
                 super::tg::executor::run_task(action, &root, offline, context)
             }
+            PendingAction::Deploy(plan) => plan.run_task(&root, offline, context),
         })
     }
 

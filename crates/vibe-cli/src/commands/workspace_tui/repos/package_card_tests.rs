@@ -44,10 +44,8 @@ fn key(card: &mut PackageCard, code: KeyCode) -> CardEvent {
     card.handle(KeyEvent::new(code, KeyModifiers::NONE), UiLang::En)
 }
 fn save(card: &mut PackageCard) -> CardEvent {
-    card.handle(
-        KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
-        UiLang::En,
-    )
+    card.focus = card.save_focus();
+    key(card, KeyCode::Enter)
 }
 fn kinds(actions: &[PendingAction]) -> Vec<ActionKind> {
     actions.iter().map(|action| action.parts().0).collect()
@@ -157,8 +155,9 @@ fn safe_default_confirmation_and_dirty_exit_never_dispatch_implicitly() {
     assert!(matches!(key(&mut c, KeyCode::Enter), CardEvent::Keep));
     key(&mut c, KeyCode::Esc);
     key(&mut c, KeyCode::Right);
-    assert!(matches!(key(&mut c, KeyCode::Enter), CardEvent::Close));
-    assert!(c.discarded());
+    assert!(matches!(key(&mut c, KeyCode::Enter), CardEvent::Keep));
+    assert!(!c.editing && c.discarded());
+    assert!(matches!(key(&mut c, KeyCode::Esc), CardEvent::Close));
 }
 
 #[test]
@@ -201,7 +200,11 @@ fn caption_editor_uses_telegram_utf8_context_and_accepts_back_into_draft() {
     key(&mut c, KeyCode::Enter);
     assert!(c.message.editor_active());
     key(&mut c, KeyCode::Char('Ж'));
-    save(&mut c); // Ctrl+S is consumed by the editor, not card confirmation.
+    c.handle(
+        KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
+        UiLang::En,
+    );
+    // Ctrl+S is consumed by the editor, not card confirmation.
     assert!(!c.message.editor_active());
     assert!(c.message.text_buffer.contains('Ж'));
     assert!(c.dialog.is_none());
@@ -274,5 +277,59 @@ fn profile_renders_markdown_badges_cover_and_edit_state_in_both_languages() {
         );
         let text: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
         assert!(text.contains(lang.tr("EDIT MODE", "РЕДАКТИРОВАНИЕ")));
+        assert!(text.contains(lang.tr("[ OK", "[ ОК")));
+        assert!(text.contains(lang.tr("[ Cancel ]", "[ Отмена ]")));
     }
+}
+
+#[test]
+fn card_fields_buttons_review_and_nested_escape_are_explicit() {
+    let root = tempfile::tempdir().unwrap();
+    let mut c = card(root.path());
+    key(&mut c, KeyCode::Char('e'));
+    c.focus = 1;
+    key(&mut c, KeyCode::Enter);
+    key(&mut c, KeyCode::Home);
+    key(&mut c, KeyCode::Char('Ж'));
+    assert!(c.description.starts_with('Ж'));
+    assert!(matches!(key(&mut c, KeyCode::Esc), CardEvent::Keep));
+    assert_eq!(c.description, c.package.description);
+    assert!(c.editing && c.dialog.is_none());
+    c.description = "Changed META".into();
+    c.focus = 1;
+    for _ in 0..2 {
+        assert!(matches!(key(&mut c, KeyCode::Enter), CardEvent::Keep));
+    }
+    assert!(c.dialog.is_none());
+    c.handle(
+        KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
+        UiLang::En,
+    );
+    assert!(c.dialog.is_none());
+    save(&mut c);
+    assert!(c.dialog == Some(Dialog::Save));
+    key(&mut c, KeyCode::Esc);
+    assert!(c.dialog.is_none() && c.editing);
+    let mut repeat = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    repeat.kind = KeyEventKind::Repeat;
+    c.handle(repeat, UiLang::En);
+    assert!(c.dialog.is_none());
+    c.focus = c.save_focus() + 1;
+    key(&mut c, KeyCode::Enter);
+    assert!(c.dialog == Some(Dialog::Discard));
+    key(&mut c, KeyCode::Esc);
+    assert!(c.editing && c.dialog.is_none());
+    save(&mut c);
+    key(&mut c, KeyCode::Tab);
+    assert!(matches!(key(&mut c, KeyCode::Enter), CardEvent::Save(_)));
+}
+
+#[test]
+fn escape_from_clean_card_edit_returns_to_view_before_close() {
+    let root = tempfile::tempdir().unwrap();
+    let mut c = card(root.path());
+    key(&mut c, KeyCode::Char('e'));
+    assert!(matches!(key(&mut c, KeyCode::Esc), CardEvent::Keep));
+    assert!(c.in_view());
+    assert!(matches!(key(&mut c, KeyCode::Esc), CardEvent::Close));
 }

@@ -47,6 +47,8 @@ fn permitted(t: &Target) -> bool {
         Target::Telegram { repo, account } => {
             account.as_deref().is_none_or(safe_alias) && repo.as_deref().is_none_or(safe_alias)
         }
+        // Area names and local paths can contain private information; keep these session-only.
+        Target::Contrib { .. } => false,
         Target::Action(_) => true,
     }
 }

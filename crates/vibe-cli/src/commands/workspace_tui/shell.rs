@@ -40,6 +40,14 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     } else {
         tree_label.to_owned()
     };
+    let tree_label = if app.from_contrib && app.active == Screen::Tree {
+        format!(
+            "{tree_label} {}",
+            app.lang.tr("← [4] Contribute", "← [4] Контрибьютор")
+        )
+    } else {
+        tree_label
+    };
     let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
     let base = theme.status_bar();
     let active = theme.status_value().add_modifier(Modifier::BOLD);
@@ -59,8 +67,12 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
             (Screen::Repos, repos_label),
             (Screen::Network, app.lang.tr("[3] Network", "[3] Сеть")),
             (
+                Screen::Contribute,
+                app.lang.tr("[4] Contribute", "[4] Контрибьютор"),
+            ),
+            (
                 Screen::Settings,
-                app.lang.tr("[4] Settings", "[4] Настройки"),
+                app.lang.tr("[5] Settings", "[5] Настройки"),
             ),
         ] {
             if x >= bar.right() {
@@ -103,12 +115,15 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         }
         Screen::Network => app.tg.draw(regions[1], buf, theme, app.lang),
         Screen::Repos => app.repos.draw(regions[1], buf, theme, app.lang),
+        Screen::Contribute => app.contrib.draw(regions[1], buf, theme, app.lang),
         Screen::Settings => {
             if let Some(settings) = &mut app.settings {
                 super::super::prefs::tui::render::draw(regions[1], buf, settings);
             }
         }
     }
+    app.draw_project_picker(area, buf);
+    app.draw_composer(area, buf);
     app.draw_navigation(area, buf);
     app.draw_jobs(area, buf);
 }
@@ -120,7 +135,20 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     if let Some(result) = app.job_event(event) {
         return Ok(result);
     }
+    if let Some(result) = app.composer_event(event)? {
+        return Ok(result);
+    }
+    if let Some(result) = app.project_picker_event(event) {
+        return Ok(result);
+    }
+    if let Event::Paste(text) = event
+        && app.active == Screen::Contribute
+        && app.contrib.paste(text)
+    {
+        return Ok(Control::Changed);
+    }
     let captures = match app.active {
+        Screen::Contribute => app.contrib.captures_keys(),
         Screen::Network => app.tg.captures_keys(),
         Screen::Repos => app.repos.captures_keys(),
         Screen::Settings => app
@@ -140,22 +168,38 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         return Ok(result);
     }
     if let Event::Key(key) = event {
-        if key.kind == KeyEventKind::Release {
+        if key.kind == KeyEventKind::Release
+            || (key.kind != KeyEventKind::Press && key.code == KeyCode::Enter)
+        {
             return Ok(Control::Continue);
         }
         if !captures {
+            if key.code == KeyCode::Char('o')
+                && key.modifiers == KeyModifiers::CONTROL
+                && matches!(
+                    app.active,
+                    Screen::Tree | Screen::Repos | Screen::Contribute
+                )
+            {
+                app.project_picker = Some(Default::default());
+                return Ok(Control::Changed);
+            }
             let target = match (key.code, key.modifiers) {
                 (KeyCode::Char('1'), KeyModifiers::NONE | KeyModifiers::ALT) => Some(Screen::Tree),
                 (KeyCode::Char('2'), KeyModifiers::NONE | KeyModifiers::ALT) => Some(Screen::Repos),
                 (KeyCode::Char('3'), KeyModifiers::NONE | KeyModifiers::ALT) => {
                     Some(Screen::Network)
                 }
-                (KeyCode::Char('4'), KeyModifiers::NONE | KeyModifiers::ALT)
+                (KeyCode::Char('4'), KeyModifiers::NONE | KeyModifiers::ALT) => {
+                    Some(Screen::Contribute)
+                }
+                (KeyCode::Char('5'), KeyModifiers::NONE | KeyModifiers::ALT)
                 | (KeyCode::F(9), KeyModifiers::NONE) => Some(Screen::Settings),
                 (KeyCode::F(4), KeyModifiers::NONE) => Some(match app.active {
                     Screen::Tree => Screen::Repos,
                     Screen::Repos => Screen::Network,
-                    Screen::Network => Screen::Settings,
+                    Screen::Network => Screen::Contribute,
+                    Screen::Contribute => Screen::Settings,
                     Screen::Settings if app.tree.is_some() => Screen::Tree,
                     Screen::Settings => Screen::Repos,
                 }),
@@ -182,13 +226,20 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 if target == Screen::Tree && app.tree.is_none() {
                     app.flash = Some(
                         match app.lang {
-                            UiLang::En => "No Vibe project in current directory",
-                            UiLang::Ru => "В текущей директории нет проекта Vibe",
+                            UiLang::En => {
+                                "No Vibe project in current directory · Ctrl+O: open project"
+                            }
+                            UiLang::Ru => {
+                                "В текущей директории нет проекта Vibe · Ctrl+O: открыть проект"
+                            }
                         }
                         .to_owned(),
                     );
                 } else {
                     app.flash = None;
+                    if target == Screen::Contribute {
+                        app.activate_contrib();
+                    }
                     if target == Screen::Settings {
                         super::settings_screen::activate(app)?;
                     }
@@ -204,6 +255,9 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             }
         }
         app.flash = None;
+        if app.active == Screen::Contribute {
+            return app.contrib_key(*key);
+        }
         if app.active == Screen::Settings {
             return super::settings_screen::handle(event, app);
         }

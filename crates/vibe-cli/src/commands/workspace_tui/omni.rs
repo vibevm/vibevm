@@ -274,6 +274,14 @@ impl WorkspaceApp {
                 search_providers::jump_setting(self, &page, key.as_deref())?
             }
             Target::Tree(id) => search_providers::jump_tree(self, &id),
+            Target::Contrib { area, package } => {
+                let selected = self.contrib.focus(&area, package.as_deref());
+                if selected {
+                    self.activate_contrib();
+                    self.active = Screen::Contribute;
+                }
+                selected
+            }
             Target::Action(action) => return quick_actions::run(self, action),
         };
         if !ok {

@@ -127,6 +127,55 @@ impl ReposState {
         }
         entries
     }
+    /// Only known matches can be automatic defaults. Project-scoped aliases are
+    /// not interchangeable across the managed package and the active tree.
+    pub(crate) fn publish_choices(
+        &self,
+        coordinate: Option<&str>,
+    ) -> Vec<super::super::tui_store::contrib::PublishTarget> {
+        use super::super::tui_store::contrib::PublishTarget as T;
+        let mut choices = Vec::new();
+        for entry in self.indexed_repos() {
+            if coordinate.is_some_and(|coord| {
+                !entry
+                    .rows
+                    .iter()
+                    .any(|row| format!("{}/{}", row.group, row.name) == coord)
+            }) {
+                continue;
+            }
+            let r = entry.repo;
+            let Some(reg) = r.registry else {
+                continue;
+            };
+            let target = match r.kind {
+                data::RepoKind::SpotRaw
+                | data::RepoKind::SpotPlain
+                | data::RepoKind::SpotEncrypted
+                    if r.source_scope == "global" =>
+                {
+                    T::Spot { alias: reg.name }
+                }
+                data::RepoKind::Git if coordinate.is_none() => T::Git { alias: reg.name },
+                data::RepoKind::Local => {
+                    let p = r
+                        .root
+                        .join(reg.url.strip_prefix("file://").unwrap_or(&reg.url));
+                    if !p.is_absolute() {
+                        continue;
+                    }
+                    T::Local {
+                        path: p.to_string_lossy().into_owned(),
+                    }
+                }
+                _ => continue,
+            };
+            if target.is_safe() && !choices.contains(&target) {
+                choices.push(target);
+            }
+        }
+        choices
+    }
     pub(crate) fn search_rows(&self) -> Vec<Item> {
         let mut rows = Vec::new();
         for entry in self.indexed_repos() {

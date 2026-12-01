@@ -156,6 +156,17 @@ fn fast_metadata_is_silent_while_passthrough_commands_allow_plain_stages() {
 }
 
 #[test]
+fn contribute_policy_owns_terminal_without_progress_for_redirected_summaries() {
+    for verb in ["contrib", "contribute"] {
+        let argv = ["vibe", verb];
+        assert_eq!(parsed_policy(&argv, true), CommandPolicy::Interactive);
+        assert_eq!(parsed_policy(&argv, false), CommandPolicy::FastMetadata);
+        assert_eq!(parsed_policy(&argv, true).fallback_label(), None);
+        assert_eq!(parsed_policy(&argv, false).fallback_label(), None);
+    }
+}
+
+#[test]
 fn tree_and_doc_serve_special_cases_follow_actual_typed_flags() {
     assert_eq!(
         parsed_policy(&["vibe", "tree"], true),

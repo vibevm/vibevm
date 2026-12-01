@@ -44,6 +44,10 @@ pub(crate) enum Target {
         key: Option<String>,
     },
     Tree(String),
+    Contrib {
+        area: String,
+        package: Option<String>,
+    },
     Action(Action),
 }
 
@@ -54,6 +58,7 @@ pub(crate) enum Category {
     Telegram,
     Setting,
     Tree,
+    Contrib,
     Action,
 }
 
@@ -64,6 +69,7 @@ impl Category {
             Self::Telegram => Some(Screen::Network),
             Self::Setting => Some(Screen::Settings),
             Self::Tree => Some(Screen::Tree),
+            Self::Contrib => Some(Screen::Contribute),
             Self::Action => None,
         }
     }
@@ -75,6 +81,7 @@ impl Category {
             Self::Telegram => "TG",
             Self::Setting => "SET",
             Self::Tree => "TREE",
+            Self::Contrib => "CONTRIB",
             Self::Action => "ACT",
         }
     }
@@ -148,6 +155,7 @@ impl SearchState {
             Some(Category::Repo),
             Some(Category::Telegram),
             Some(Category::Setting),
+            Some(Category::Contrib),
         ];
         if has_tree {
             self.tabs.push(Some(Category::Tree));

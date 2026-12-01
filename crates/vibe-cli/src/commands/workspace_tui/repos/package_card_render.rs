@@ -104,8 +104,8 @@ pub(super) fn draw(
     }
     let help = if card.editing {
         lang.tr(
-            "↑/↓/Tab Fields · Enter Edit · Ctrl+S Review changes · Esc Close",
-            "↑/↓/Tab Поля · Enter Изменить · Ctrl+S Проверить · Esc Закрыть",
+            "↑/↓/Tab Fields · Enter Edit / OK / Cancel · Esc Back",
+            "↑/↓/Tab Поля · Enter Изменить / ОК / Отмена · Esc Назад",
         )
     } else if card.writable() {
         lang.tr("[e] Edit Profile  [I] Install  [s] Share  [v] Cover  [V] Zoom  [d] Remove  [Esc] Close", "[e] Редактировать  [I] Установить  [s] Поделиться  [v] Обложка  [V] Увеличить  [d] Удалить  [Esc] Закрыть")
@@ -203,13 +203,20 @@ fn hero_panel(
 }
 
 fn edit(card: &PackageCard, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
-    let caption_height = 6;
-    let mut rows = vec![Constraint::Length(caption_height)];
-    rows.extend((1..card.fields()).map(|_| Constraint::Length(2)));
-    let layout = Layout::vertical(rows).split(area);
-    if let Some(caption) = layout.first() {
+    let [body, actions] = Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).areas(area);
+    let height = |index: usize| if index == 0 { 4usize } else { 1 };
+    let mut start = 0;
+    let focused = card.focus.min(card.save_focus().saturating_sub(1));
+    while start < focused && (start..=focused).map(height).sum::<usize>() > usize::from(body.height)
+    {
+        start += 1;
+    }
+    let mut y = body.y;
+    if start == 0 {
+        let caption = Rect::new(body.x, y, body.width, body.height.min(4));
         card.message
-            .draw_focused(*caption, buf, theme, lang, card.focus == 0);
+            .draw_focused(caption, buf, theme, lang, card.focus == 0);
+        y = y.saturating_add(caption.height);
     }
     let on = |value| if value { "[x]" } else { "[ ]" };
     let mut fields = vec![
@@ -247,24 +254,35 @@ fn edit(card: &PackageCard, area: Rect, buf: &mut Buffer, theme: &Theme, lang: U
         on(card.new_meta),
         lang.tr("Publish new META post", "Опубликовать новый пост META")
     ));
-    fields.push(
-        lang.tr(
-            "[ Save changes · Ctrl+S ]",
-            "[ Сохранить изменения · Ctrl+S ]",
-        )
-        .into(),
-    );
-    for (index, text) in fields.into_iter().enumerate() {
-        if let Some(row) = layout.get(index + 1) {
-            Paragraph::new(text)
-                .style(if card.focus == index + 1 {
-                    theme.selection()
-                } else {
-                    theme.text()
-                })
-                .render(*row, buf);
+    for (index, text) in fields.into_iter().enumerate().skip(start.saturating_sub(1)) {
+        if y >= body.bottom() {
+            break;
         }
+        Paragraph::new(text)
+            .style(if card.focus == index + 1 {
+                theme.selection()
+            } else {
+                theme.text()
+            })
+            .render(Rect::new(body.x, y, body.width, 1), buf);
+        y += 1;
     }
+    let [ok, cancel] =
+        Layout::horizontal([Constraint::Percentage(65), Constraint::Percentage(35)]).areas(actions);
+    Paragraph::new(lang.tr("[ OK · Review changes ]", "[ ОК · Проверить изменения ]"))
+        .style(if card.focus == card.save_focus() {
+            theme.selection()
+        } else {
+            theme.text()
+        })
+        .render(ok, buf);
+    Paragraph::new(lang.tr("[ Cancel ]", "[ Отмена ]"))
+        .style(if card.focus == card.save_focus() + 1 {
+            theme.selection()
+        } else {
+            theme.text()
+        })
+        .render(cancel, buf);
 }
 
 fn confirmation(
@@ -351,7 +369,7 @@ fn confirmation(
         .wrap(Wrap { trim: false })
         .render(summary, buf);
     let accept = if dialog == Dialog::Save {
-        lang.tr("Save & Apply", "Сохранить и применить")
+        lang.tr("OK · Save & Apply", "ОК · Сохранить и применить")
     } else {
         lang.tr("Discard", "Сбросить")
     };

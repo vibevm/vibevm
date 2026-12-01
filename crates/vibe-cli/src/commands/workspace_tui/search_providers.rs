@@ -18,6 +18,7 @@ use anyhow::Result;
 /// Initialize cold snapshots once on startup/reload, never from a draw function.
 /// No settings body is opened, so existing or cached form drafts are untouched.
 pub(super) fn prepare(app: &mut WorkspaceApp) -> Result<()> {
+    app.activate_contrib();
     app.tg.prepare_search();
     if app.settings.is_none() {
         let loaded = prefs::load(&app.root)?;
@@ -68,6 +69,7 @@ pub(super) fn collect(app: &WorkspaceApp) -> Vec<Item> {
         category: Category::Telegram,
         target: Target::Telegram { account: entry.account, repo: entry.repo },
     }));
+    contrib_items(app, &mut items);
     if let Some(settings) = &app.settings {
         settings_items(settings, app.lang, &mut items);
     }
@@ -75,6 +77,61 @@ pub(super) fn collect(app: &WorkspaceApp) -> Vec<Item> {
         tree_items(tree, app.lang, &mut items);
     }
     items
+}
+
+fn contrib_items(app: &WorkspaceApp, items: &mut Vec<Item>) {
+    for area in &app.contrib.store.areas {
+        let title = if area.id == "everything" {
+            app.lang.tr("Everything", "Всё")
+        } else {
+            &area.name
+        };
+        let target = |package| Target::Contrib {
+            area: area.id.clone(),
+            package,
+        };
+        let aliases = vec![
+            "contribute contributor area package контрибьютор область пакет".into(),
+            area.name.clone(),
+            area.id.clone(),
+            if area.id == "everything" {
+                "Everything Всё".into()
+            } else {
+                String::new()
+            },
+        ];
+        items.push(Item {
+            title: title.into(),
+            subtitle: app
+                .lang
+                .tr("Contribute area", "Область контрибьютора")
+                .into(),
+            aliases: aliases.clone(),
+            category: Category::Contrib,
+            target: target(None),
+        });
+        for id in &area.package_ids {
+            if let Some(package) = app
+                .contrib
+                .store
+                .managed_packages
+                .iter()
+                .find(|p| &p.id == id)
+            {
+                let coordinate = app.contrib.coordinate(id).unwrap_or(&package.id);
+                let mut package_aliases = aliases.clone();
+                package_aliases.push(package.path.clone());
+                package_aliases.push(package.id.clone());
+                items.push(Item {
+                    title: coordinate.into(),
+                    subtitle: format!("{} · {}", title, package.path),
+                    aliases: package_aliases,
+                    category: Category::Contrib,
+                    target: target(Some(package.id.clone())),
+                });
+            }
+        }
+    }
 }
 
 fn settings_items(app: &PrefsApp, lang: UiLang, items: &mut Vec<Item>) {

@@ -20,6 +20,10 @@ fn item(title: &str, category: Category) -> Item {
             key: None,
         },
         Category::Tree => Target::Tree(title.into()),
+        Category::Contrib => Target::Contrib {
+            area: title.into(),
+            package: None,
+        },
         Category::Action => Target::Action(Action::Refresh),
     };
     Item {
@@ -47,16 +51,17 @@ fn opens_with_context_for_every_screen_and_hides_absent_tree_tab() {
         Screen::Tree,
         Screen::Repos,
         Screen::Network,
+        Screen::Contribute,
         Screen::Settings,
     ] {
         let mut state = SearchState::default();
         state.open(screen, false, vec![]);
         assert!(state.is_open());
         assert_eq!(state.context, screen);
-        assert_eq!(state.tabs.len(), 6);
+        assert_eq!(state.tabs.len(), 7);
         assert!(!state.tabs.contains(&Some(Category::Tree)));
         state.open(screen, true, vec![]);
-        assert_eq!(state.tabs.len(), 7);
+        assert_eq!(state.tabs.len(), 8);
     }
 }
 
@@ -143,6 +148,7 @@ fn selected_targets_are_not_modified_by_search() {
         Category::Telegram,
         Category::Setting,
         Category::Tree,
+        Category::Contrib,
         Category::Action,
     ] {
         let entry = item("target", category);

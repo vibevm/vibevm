@@ -186,10 +186,46 @@ pub(super) fn draw(
         row += 1;
     }
     if inner.height >= 2 {
-        let msg = form.error.as_deref().unwrap_or(lang.tr(
-            "Ctrl+S: submit · Enter: edit/submit · Esc: cancel",
-            "Enter/Ctrl+S: сохранить · Esc: отмена",
-        ));
+        let y = inner.y + inner.height - 2;
+        let ok = lang.tr("[ OK ]", "[ ОК ]");
+        let cancel = lang.tr("[ Cancel ]", "[ Отмена ]");
+        buf.set_stringn(
+            inner.x,
+            y,
+            ok,
+            usize::from(inner.width),
+            if form.focus == form.fields.len() {
+                theme.selection()
+            } else {
+                theme.text()
+            },
+        );
+        let x = inner.x.saturating_add(ok.chars().count() as u16 + 2);
+        buf.set_stringn(
+            x,
+            y,
+            cancel,
+            usize::from(inner.right().saturating_sub(x)),
+            if form.focus == form.fields.len() + 1 {
+                theme.selection()
+            } else {
+                theme.text()
+            },
+        );
+        let msg = form
+            .error
+            .as_deref()
+            .unwrap_or(if form.text_edit.is_some() {
+                lang.tr(
+                    "Enter: finish edit · Esc: undo edit · Tab: next",
+                    "Enter: закончить · Esc: отменить правку · Tab: далее",
+                )
+            } else {
+                lang.tr(
+                    "Tab/↑/↓: focus · Enter: edit / activate · Esc: cancel",
+                    "Tab/↑/↓: выбор · Enter: изменить / выбрать · Esc: отмена",
+                )
+            });
         buf.set_stringn(
             inner.x,
             inner.y + inner.height - 1,

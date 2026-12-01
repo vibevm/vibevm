@@ -131,6 +131,7 @@ fn tab_label(category: Option<Category>, lang: UiLang) -> &'static str {
         Some(Category::Repo) => lang.tr("Repos", "Репозитории"),
         Some(Category::Telegram) => "Telegram",
         Some(Category::Setting) => lang.tr("Settings", "Настройки"),
+        Some(Category::Contrib) => lang.tr("Contribute", "Контрибьютор"),
         Some(Category::Tree) => lang.tr("Tree", "Дерево"),
         Some(Category::Action) => lang.tr("Actions", "Действия"),
     }
@@ -141,6 +142,7 @@ fn screen_label(screen: Screen, lang: UiLang) -> &'static str {
         Screen::Tree => lang.tr("Project Tree", "Дерево проекта"),
         Screen::Repos => lang.tr("Repositories", "Репозитории"),
         Screen::Network => lang.tr("Network", "Сеть"),
+        Screen::Contribute => lang.tr("Contribute", "Контрибьютор"),
         Screen::Settings => lang.tr("Settings", "Настройки"),
     }
 }
@@ -199,6 +201,7 @@ fn draw_hit(
         Category::Telegram => Role::Foam,
         Category::Setting => Role::Gold,
         Category::Tree => Role::Muted,
+        Category::Contrib => Role::Foam,
         Category::Action => Role::Gold,
     };
     let badge_style = Style::new()
@@ -273,6 +276,12 @@ fn target_hint(target: &Target, lang: UiLang) -> String {
             .tr(
                 "Enter: open target in [3] Network",
                 "Enter: открыть в [3] Сеть",
+            )
+            .to_owned(),
+        Target::Contrib { .. } => lang
+            .tr(
+                "Enter: open in [4] Contribute",
+                "Enter: открыть в [4] Контрибьютор",
             )
             .to_owned(),
         Target::Setting { page, key } => format!(

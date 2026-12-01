@@ -25,6 +25,87 @@ use crate::commands::{
     },
 };
 
+/// A single-line edit is a child interaction: Esc restores its original value.
+pub(super) struct TextEdit {
+    original: String,
+    cursor: usize,
+}
+
+pub(super) fn edit_text(value: &mut String, edit: &mut Option<TextEdit>, key: KeyEvent) -> bool {
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    if edit.is_none() {
+        if key.code == KeyCode::Enter
+            || matches!(key.code, KeyCode::Char(c) if !c.is_control() && !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT))
+        {
+            *edit = Some(TextEdit {
+                original: value.clone(),
+                cursor: value.len(),
+            });
+            if key.code == KeyCode::Enter {
+                return true;
+            }
+        } else {
+            return false;
+        }
+    }
+    let Some(state) = edit.as_mut() else {
+        return false;
+    };
+    match key.code {
+        KeyCode::Esc => {
+            *value = state.original.clone();
+            *edit = None;
+        }
+        KeyCode::Enter => *edit = None,
+        KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down => {
+            *edit = None;
+            return false;
+        }
+        KeyCode::Home => state.cursor = 0,
+        KeyCode::End => state.cursor = value.len(),
+        KeyCode::Char('a') if control => state.cursor = 0,
+        KeyCode::Char('e') if control => state.cursor = value.len(),
+        KeyCode::Char('u') if control => {
+            value.drain(..state.cursor);
+            state.cursor = 0;
+        }
+        KeyCode::Char('k') if control => value.truncate(state.cursor),
+        KeyCode::Left => {
+            state.cursor = value[..state.cursor]
+                .char_indices()
+                .next_back()
+                .map_or(0, |(i, _)| i);
+        }
+        KeyCode::Right => {
+            if let Some(c) = value[state.cursor..].chars().next() {
+                state.cursor += c.len_utf8();
+            }
+        }
+        KeyCode::Backspace => {
+            if let Some((i, _)) = value[..state.cursor].char_indices().next_back() {
+                value.drain(i..state.cursor);
+                state.cursor = i;
+            }
+        }
+        KeyCode::Delete => {
+            if let Some(c) = value[state.cursor..].chars().next() {
+                value.drain(state.cursor..state.cursor + c.len_utf8());
+            }
+        }
+        KeyCode::Char(c)
+            if !c.is_control()
+                && !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
+            value.insert(state.cursor, c);
+            state.cursor += c.len_utf8();
+        }
+        _ => {}
+    }
+    true
+}
+
 pub(super) enum FormEvent {
     Keep,
     Cancel,
@@ -37,6 +118,7 @@ pub(super) struct Form {
     pub(super) fields: Vec<Field>,
     pub(super) focus: usize,
     pub(super) error: Option<String>,
+    pub(super) text_edit: Option<TextEdit>,
     danger: Option<DangerModalState>,
     pub(super) message: MessageSource,
     root: PathBuf,
@@ -54,6 +136,7 @@ impl Form {
             fields,
             focus: 0,
             error: None,
+            text_edit: None,
             message: MessageSource::new(""),
             root: PathBuf::from("."),
             selected: None,
@@ -193,6 +276,9 @@ impl Form {
     }
 
     pub(super) fn handle(&mut self, key: KeyEvent, lang: UiLang) -> FormEvent {
+        if key.kind != KeyEventKind::Press {
+            return FormEvent::Keep;
+        }
         if let Some(state) = &mut self.danger {
             return match state.handle_key(key) {
                 DangerOutcome::Pending => FormEvent::Keep,
@@ -203,11 +289,19 @@ impl Form {
                 }
             };
         }
-        if key.kind == KeyEventKind::Release {
-            return FormEvent::Keep;
-        }
         if self.message.editor_active() {
             self.message.handle(key, lang);
+            return FormEvent::Keep;
+        }
+        if let Some(Field {
+            kind: FieldKind::Text { value, .. },
+            ..
+        }) = self.fields.get_mut(self.focus)
+            && edit_text(value, &mut self.text_edit, key)
+        {
+            self.refresh_defaults();
+            self.refresh_base();
+            self.error = None;
             return FormEvent::Keep;
         }
         if self
@@ -221,10 +315,13 @@ impl Form {
         if key.code == KeyCode::Esc {
             return FormEvent::Cancel;
         }
-        if key.code == KeyCode::Enter
-            || (key.code == KeyCode::Char('s') && key.modifiers.contains(KeyModifiers::CONTROL))
-        {
-            return self.submit(lang);
+        if key.code == KeyCode::Enter {
+            if self.focus == self.fields.len() {
+                return self.submit(lang);
+            }
+            if self.focus == self.fields.len() + 1 {
+                return FormEvent::Cancel;
+            }
         }
         match key.code {
             KeyCode::Up | KeyCode::BackTab => self.move_focus(false),
@@ -233,24 +330,13 @@ impl Form {
             _ => {
                 if let Some(field) = self.fields.get_mut(self.focus) {
                     match &mut field.kind {
-                        FieldKind::Text { value, .. } => match key.code {
-                            KeyCode::Backspace => {
-                                value.pop();
-                            }
-                            KeyCode::Char(c)
-                                if !c.is_control()
-                                    && !key
-                                        .modifiers
-                                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-                            {
-                                value.push(c)
-                            }
-                            _ => {}
-                        },
                         FieldKind::Toggle(value)
                             if matches!(
                                 key.code,
-                                KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')
+                                KeyCode::Left
+                                    | KeyCode::Right
+                                    | KeyCode::Enter
+                                    | KeyCode::Char(' ')
                             ) =>
                         {
                             *value = !*value
@@ -259,7 +345,7 @@ impl Form {
                             .code
                         {
                             KeyCode::Left => *index = (*index + options.len() - 1) % options.len(),
-                            KeyCode::Right | KeyCode::Char(' ') => {
+                            KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') => {
                                 *index = (*index + 1) % options.len()
                             }
                             _ => {}
@@ -269,6 +355,13 @@ impl Form {
                 }
             }
         }
+        self.refresh_defaults();
+        self.refresh_base();
+        self.error = None;
+        FormEvent::Keep
+    }
+
+    fn refresh_defaults(&mut self) {
         let dir = self
             .fields
             .iter()
@@ -307,9 +400,6 @@ impl Form {
             self.apply_defaults();
             self.defaults = Some(automatic);
         }
-        self.refresh_base();
-        self.error = None;
-        FormEvent::Keep
     }
 
     pub(super) fn field_visible(&self, field: &Field) -> bool {
@@ -329,17 +419,17 @@ impl Form {
     }
 
     fn move_focus(&mut self, forward: bool) {
-        if forward {
-            if let Some(index) =
-                ((self.focus + 1)..self.fields.len()).find(|i| self.field_visible(&self.fields[*i]))
-            {
+        let count = self.fields.len() + 2;
+        for step in 1..=count {
+            let index = if forward {
+                (self.focus + step) % count
+            } else {
+                (self.focus + count - step) % count
+            };
+            if index >= self.fields.len() || self.field_visible(&self.fields[index]) {
                 self.focus = index;
+                break;
             }
-        } else if let Some(index) = (0..self.focus)
-            .rev()
-            .find(|i| self.field_visible(&self.fields[*i]))
-        {
-            self.focus = index;
         }
     }
 
@@ -475,71 +565,8 @@ impl Form {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
-
-    #[test]
-    fn printable_input_and_required_validation() {
-        let mut form = Form::new(ActionKind::CreateSpot, ActionTarget::default(), UiLang::En);
-        assert!(matches!(
-            form.handle(key(KeyCode::Enter), UiLang::En),
-            FormEvent::Keep
-        ));
-        assert!(form.error.is_some());
-        for c in "qc12/ad".chars() {
-            assert!(matches!(
-                form.handle(key(KeyCode::Char(c)), UiLang::En),
-                FormEvent::Keep
-            ));
-        }
-        assert_eq!(form.fields[0].value(), "qc12/ad");
-        form.handle(key(KeyCode::Down), UiLang::En);
-        form.handle(key(KeyCode::Char('T')), UiLang::En);
-        form.handle(key(KeyCode::Down), UiLang::En);
-        form.handle(key(KeyCode::Right), UiLang::En);
-        assert_eq!(form.fields[2].value(), "plain");
-        assert!(matches!(
-            form.handle(key(KeyCode::Enter), UiLang::En),
-            FormEvent::Submit(PendingAction::CreateSpot(_))
-        ));
-    }
-
-    #[test]
-    fn publish_confirmation_preserves_flags_and_image_hook() {
-        let mut f = Form::new(ActionKind::Publish, ActionTarget::default(), UiLang::Ru);
-        let toggle = |form: &mut Form, id: &str| {
-            form.focus = form.fields.iter().position(|v| v.id == id).unwrap();
-            form.handle(key(KeyCode::Right), UiLang::Ru);
-        };
-        toggle(&mut f, "delete_old");
-        assert!(matches!(f.submit(UiLang::Ru), FormEvent::Keep));
-        toggle(&mut f, "replace");
-        let FormEvent::Submit(PendingAction::Publish(v)) = f.submit(UiLang::Ru) else {
-            panic!("expected publication")
-        };
-        assert_eq!(v.values["replace"], "true");
-        assert_eq!(v.values["delete_old"], "true");
-        assert_eq!(v.values["package_dir"], ".");
-        assert_eq!(f.image_preview_path(), None);
-    }
-    #[test]
-    fn install_project_choice_depends_on_project() {
-        let mut target = ActionTarget::default();
-        let form = Form::new(ActionKind::Install, target.clone(), UiLang::En);
-        assert!(
-            matches!(&form.fields[0].kind, FieldKind::Choice { options, .. } if options.len() == 1)
-        );
-        target.has_project = true;
-        let form = Form::new(ActionKind::Install, target, UiLang::Ru);
-        assert!(
-            matches!(&form.fields[0].kind, FieldKind::Choice { options, .. } if options.len() == 2)
-        );
-    }
-}
+#[path = "forms_field_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "danger_tests.rs"]

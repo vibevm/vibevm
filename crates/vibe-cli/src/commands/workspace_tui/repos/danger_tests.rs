@@ -69,6 +69,7 @@ fn cold_cache_remote_delete_retains_declaration_without_peer_typing() {
 fn gc_is_inspection_only_and_benign_actions_have_no_danger() {
     let mut f = Form::new(ActionKind::Gc, target(), UiLang::En);
     assert!(f.danger.is_none());
+    f.focus = f.fields.len();
     let FormEvent::Submit(action) = f.handle(key(KeyCode::Enter), UiLang::En) else {
         panic!("inspection");
     };

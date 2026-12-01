@@ -107,6 +107,8 @@ fn action_menu_and_form_capture_keys_in_both_languages() {
         }
         assert!(state.take_action().is_none());
         state.handle(key(KeyCode::Esc), lang);
+        assert!(state.captures_keys()); // Esc first cancels the field edit.
+        state.handle(key(KeyCode::Esc), lang);
         assert!(!state.captures_keys());
     }
 }

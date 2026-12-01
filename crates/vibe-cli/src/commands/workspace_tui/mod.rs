@@ -2,13 +2,17 @@
 
 pub(crate) use super::tree::tui::ui::image_view;
 mod clipboard;
+pub(crate) mod contrib;
+mod contrib_bridge;
 mod jobs;
 mod omni;
 mod persistence;
+mod project_picker;
 mod published;
 mod quick_actions;
 pub(crate) mod repos;
 mod result_view;
+mod runtime_project;
 mod search_everywhere;
 mod search_providers;
 mod search_render;
@@ -42,10 +46,12 @@ pub(crate) enum Screen {
     Tree,
     Repos,
     Network,
+    Contribute,
     Settings,
 }
 
 enum PendingAction {
+    Deploy(contrib::deploy::DeployPlan),
     Repo(repos::actions::PendingAction),
     ProfileBatch(Vec<repos::actions::PendingAction>),
     Tg(tg::actions::PendingAction),
@@ -53,6 +59,11 @@ enum PendingAction {
 
 pub(crate) struct WorkspaceApp {
     pub active: Screen,
+    contrib: contrib::ContribState,
+    composer: contrib_bridge::Composer,
+    layout: Option<tui_store::TuiStoreLayout>,
+    from_contrib: bool,
+    project_picker: Option<project_picker::ProjectPicker>,
     last_screen: Option<Screen>,
     omni: omni::Navigation,
     pub tree: Option<TreeApp>,
@@ -104,6 +115,11 @@ impl WorkspaceApp {
         Self {
             active,
             last_screen: None,
+            contrib: Default::default(),
+            composer: Default::default(),
+            layout: None,
+            from_contrib: false,
+            project_picker: None,
             tg,
             settings: None,
             tree,
@@ -183,8 +199,12 @@ type Global = SalsaAppContext<AppEvent, anyhow::Error>;
 
 fn launch(mut app: WorkspaceApp) -> Result<()> {
     let store = tui_store::TuiStoreLayout::discover();
+    app.layout = store.clone();
     if let Some(layout) = &store {
         app.restore_ui(layout);
+    }
+    if app.active == Screen::Contribute {
+        app.activate_contrib();
     }
     app.repos.start_index();
     app.tg.prepare_search();
@@ -264,6 +284,7 @@ fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Con
                 Screen::Network => app.tg.poll(),
                 _ => false,
             };
+            let changed = app.poll_composer() || changed;
             let navigation = app.poll_navigation(changed);
             Ok(if app.poll_jobs() || changed || navigation {
                 Control::Changed
@@ -383,6 +404,8 @@ mod tests {
             assert!(text.contains(notice));
             let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
             assert_eq!(app.active, Screen::Network);
+            let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
+            assert_eq!(app.active, Screen::Contribute);
             let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
             assert_eq!(app.active, Screen::Settings);
             let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
