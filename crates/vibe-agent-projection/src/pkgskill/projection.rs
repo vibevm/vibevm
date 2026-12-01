@@ -42,6 +42,9 @@ pub use binding::{
     reconcile_project_skill_binding, reconcile_vanished_project_skill_bindings,
     recover_project_skill_bindings,
 };
+#[path = "projection/closure.rs"]
+mod closure;
+pub use closure::UnresolvedReference;
 
 /// A package or project `[[skill]]` declaration lowered to its absolute
 /// source path and a stable human-facing origin label.
