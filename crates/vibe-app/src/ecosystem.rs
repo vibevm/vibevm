@@ -1,13 +1,12 @@
-//! Ecosystem adapters (PROP-075 `#ECOSYSTEM-ADAPTER`): the four verbs by
-//! which a runtime package installs, lists, removes and self-upgrades the
-//! packages of its **own** ecosystem, run inside one installed version.
+//! Ecosystem adapters (PROP-075 `#ECOSYSTEM-ADAPTER`): the verbs an installed
+//! runtime or platform adapter declares to manage its packages.
 //!
 //! Nothing in this module knows one ecosystem word. An adapter `id` is an
 //! opaque token this crate only ever echoes, and an item string is handed
 //! on **verbatim**: never parsed, split, quoted, escaped, validated or
-//! reordered. The `install` and `remove` verbs receive the items as
+//! reordered. The `install`, `remove` and `upgrade` verbs receive the items as
 //! separate argv elements of a `recipe` script — the manifest layer
-//! refuses a `shell` spelling of either, which is what makes that
+//! refuses a `shell` spelling of these verbs, which is what makes that
 //! structural rather than hopeful.
 //!
 //! What this module does *not* do is decide, except where the design put
@@ -53,8 +52,7 @@ pub(super) struct Target<'a> {
 
 /// Where one adapter's item list comes from.
 enum Items<'a> {
-    /// Already decided by the caller: `vibe app extras remove ITEM…`, and
-    /// the two verbs that take no items at all.
+    /// Supplied by the caller; empty for a verb that takes no items.
     Given(&'a [String]),
     /// Computed per adapter by the arithmetic of `#SLOT-EXTRAS` over the
     /// author's recommendations, the installation's chosen feature set and
@@ -64,8 +62,8 @@ enum Items<'a> {
 
 /// What one adapter run was asked to do. The selection is already
 /// decided: `items` is the exact, ordered, opaque list the verb receives,
-/// and an empty list for a verb that takes items means the adapter is not
-/// run at all.
+/// with an empty list skipping `install` and `remove` but running `upgrade`
+/// for all managed items.
 #[derive(Debug, Clone)]
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-075#ECOSYSTEM-ADAPTER")]
 pub struct EcosystemRequest<'a> {
@@ -76,7 +74,7 @@ pub struct EcosystemRequest<'a> {
     /// One adapter by `id`; `None` is every adapter the package declares.
     pub ecosystem: Option<&'a str>,
     pub verb: EcosystemVerb,
-    /// The items of an `install` or `remove` verb, verbatim and in order.
+    /// The items of an `install`, `remove` or `upgrade` verb, verbatim and in order.
     pub items: &'a [String],
 }
 
@@ -102,9 +100,11 @@ impl Target<'_> {
             EcosystemVerb::List => format!("vibe app extras list {}", self.slot),
             EcosystemVerb::Remove => format!("vibe app extras remove {}", self.slot),
             EcosystemVerb::SelfUpgrade => format!("vibe app extras self-upgrade {}", self.slot),
+            EcosystemVerb::Upgrade => format!("vibe app extras upgrade {}", self.slot),
+            EcosystemVerb::Detect => format!("vibe app extras detect {}", self.slot),
         };
         text.push_str(&format!(" --ecosystem {ecosystem}"));
-        if self.verb == EcosystemVerb::Remove {
+        if matches!(self.verb, EcosystemVerb::Remove | EcosystemVerb::Upgrade) {
             for item in items {
                 text.push(' ');
                 text.push_str(item);
@@ -340,6 +340,8 @@ pub(crate) fn wire_verb(verb: EcosystemVerb) -> wire::Verb {
         EcosystemVerb::List => wire::Verb::List,
         EcosystemVerb::Remove => wire::Verb::Remove,
         EcosystemVerb::SelfUpgrade => wire::Verb::SelfUpgrade,
+        EcosystemVerb::Upgrade => wire::Verb::Upgrade,
+        EcosystemVerb::Detect => wire::Verb::Detect,
     }
 }
 

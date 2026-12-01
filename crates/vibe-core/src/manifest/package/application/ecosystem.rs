@@ -6,9 +6,9 @@
 //! Nothing in this module knows one ecosystem word. An `id` is an opaque
 //! token vibe only ever echoes, and an `item` is an opaque string vibe
 //! never parses, splits, quotes, escapes, validates or reorders: the
-//! items reach the `install` and `remove` verbs as **separate argv
+//! items reach `install`, `remove` and `upgrade` as **separate argv
 //! elements** appended to the step's own argv and are never interpolated
-//! into a command string, which is why those two verbs must declare
+//! into a command string, which is why those three verbs must declare
 //! `kind = "recipe"` — a `recipe` step is a script invoked with
 //! arguments, while a `shell` step is a command *string* into which a
 //! list could only be spliced.
@@ -36,8 +36,8 @@ use super::{ApplicationDecl, FeatureDecl, FeatureOrigin, MigrationDecl, StepDecl
 /// never be shadowed.
 pub const ECOSYSTEM_MIGRATION_PREFIX: &str = "ecosystem:";
 
-/// One of the four verbs of an adapter. `install` is required; the other
-/// three are optional, and a command that asks for an undeclared verb is
+/// One of the six verbs of an adapter. `install` is required; the other
+/// five are optional, and a command that asks for an undeclared verb is
 /// told which the package declares.
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-075#ECOSYSTEM-ADAPTER")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -47,6 +47,8 @@ pub enum EcosystemVerb {
     List,
     Remove,
     SelfUpgrade,
+    Upgrade,
+    Detect,
 }
 
 impl EcosystemVerb {
@@ -58,18 +60,40 @@ impl EcosystemVerb {
             Self::List => "list",
             Self::Remove => "remove",
             Self::SelfUpgrade => "self_upgrade",
+            Self::Upgrade => "upgrade",
+            Self::Detect => "detect",
         }
     }
 
-    /// Whether the verb is handed the item list as argv. Exactly the two
+    /// Whether the verb is handed the item list as argv. Exactly the three
     /// verbs that must be `recipe` steps.
     pub fn takes_items(self) -> bool {
+        matches!(self, Self::Install | Self::Remove | Self::Upgrade)
+    }
+
+    /// Whether an empty item list means the verb is not run at all
+    /// (`#SLOT-EXTRAS`). `upgrade` still runs, and then upgrades
+    /// everything the manager manages (`#PLATFORM-ADAPTER`).
+    ///
+    /// ```
+    /// use vibe_core::manifest::EcosystemVerb;
+    /// assert!(EcosystemVerb::Install.skips_empty_list());
+    /// assert!(!EcosystemVerb::Upgrade.skips_empty_list());
+    /// ```
+    pub fn skips_empty_list(self) -> bool {
         matches!(self, Self::Install | Self::Remove)
     }
 
     /// Every verb in declaration order.
-    pub fn all() -> [Self; 4] {
-        [Self::Install, Self::List, Self::Remove, Self::SelfUpgrade]
+    pub fn all() -> [Self; 6] {
+        [
+            Self::Install,
+            Self::List,
+            Self::Remove,
+            Self::SelfUpgrade,
+            Self::Upgrade,
+            Self::Detect,
+        ]
     }
 }
 
@@ -140,6 +164,14 @@ pub struct EcosystemDecl {
     /// Upgrade the bundled manager itself; takes no items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub self_upgrade: Option<StepDecl>,
+    /// Upgrade the items it is handed as argv; an empty list upgrades
+    /// everything the manager manages (`#PLATFORM-ADAPTER`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade: Option<StepDecl>,
+    /// Exit status 0 means the manager is present and usable on this
+    /// machine; takes no items (`#PLATFORM-ADAPTER`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detect: Option<StepDecl>,
     /// `[[application.ecosystem.recommends]]` — the author's recommended
     /// items, each shorthand for one installer feature
     /// (`#ECOSYSTEM-RECOMMENDS`).
@@ -165,6 +197,8 @@ impl EcosystemDecl {
             EcosystemVerb::List => self.list.as_ref(),
             EcosystemVerb::Remove => self.remove.as_ref(),
             EcosystemVerb::SelfUpgrade => self.self_upgrade.as_ref(),
+            EcosystemVerb::Upgrade => self.upgrade.as_ref(),
+            EcosystemVerb::Detect => self.detect.as_ref(),
         }
     }
 

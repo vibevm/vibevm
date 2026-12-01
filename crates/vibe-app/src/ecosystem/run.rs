@@ -81,7 +81,7 @@ impl Session<'_> {
                 ),
             ));
         };
-        if verb.takes_items() && items.is_empty() {
+        if verb.skips_empty_list() && items.is_empty() {
             // "With an empty final list, the adapter is not run at all"
             // (`PROP-075#SLOT-EXTRAS`).
             return Ok(skipped(

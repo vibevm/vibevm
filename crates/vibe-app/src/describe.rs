@@ -497,6 +497,8 @@ fn describe_ecosystem(row: &EcosystemDecl) -> wire::Ecosystem {
                 EcosystemVerb::List => wire::EcosystemVerb::List,
                 EcosystemVerb::Remove => wire::EcosystemVerb::Remove,
                 EcosystemVerb::SelfUpgrade => wire::EcosystemVerb::SelfUpgrade,
+                EcosystemVerb::Upgrade => wire::EcosystemVerb::Upgrade,
+                EcosystemVerb::Detect => wire::EcosystemVerb::Detect,
             })
             .collect(),
         recommends: row

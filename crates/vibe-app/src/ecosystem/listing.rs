@@ -184,5 +184,7 @@ fn extras_verb(verb: EcosystemVerb) -> wire::Verb {
         EcosystemVerb::List => wire::Verb::List,
         EcosystemVerb::Remove => wire::Verb::Remove,
         EcosystemVerb::SelfUpgrade => wire::Verb::SelfUpgrade,
+        EcosystemVerb::Upgrade => wire::Verb::Upgrade,
+        EcosystemVerb::Detect => wire::Verb::Detect,
     }
 }
