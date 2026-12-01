@@ -171,7 +171,7 @@ fn duplicate_id_never_overwrites_or_runs() {
     fs::write(&path, b"pre-existing history\n").unwrap();
     let out = f.install("reserved").output().unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("operation_id_exists"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("operation_record_unreadable"));
     assert_eq!(fs::read(path).unwrap(), b"pre-existing history\n");
     f.untouched();
 }
@@ -189,7 +189,9 @@ fn concurrent_id_is_exclusive_before_any_work() {
     drop(guard);
     assert!(f.install("held").output().unwrap().status.success());
     let bytes = fs::read(f.path("held")).unwrap();
-    assert_eq!(f.install("held").output().unwrap().status.code(), Some(2));
+    fs::remove_file(f.project.path().join(".vibe/lifecycle.toml")).unwrap();
+    assert_eq!(f.install("held").output().unwrap().status.code(), Some(0));
+    f.untouched();
     assert_eq!(fs::read(f.path("held")).unwrap(), bytes);
 }
 

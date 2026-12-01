@@ -184,29 +184,29 @@ pub(crate) fn begin(cli: &Cli) -> Result<(), ExitCode> {
             .skip(1)
             .map(|s| s.to_string_lossy().into_owned()),
     );
-    // These are exact scope/lookup fields. If redacting one would change its
-    // identity, refuse rather than persisting the secret or inventing a scope.
+    let project = vibe_safefs::Project::open(home).map_err(|_| unwritable())?;
+    let guard = project
+        .try_lock(&format!("operation-{id}.lock"))
+        .map_err(|_| unwritable())?
+        .ok_or_else(|| refusal("operation_running", 2))?;
+    let path = record_path(home, id);
+    let holder = vibe_lifecycle::LeaseHolder::current();
+    if let Some(record) =
+        read(&path, home).map_err(|_| refusal("operation_record_unreadable", 2))?
+    {
+        return Err(history_exit(record, &holder.machine, cwd_str, &argv));
+    }
+    // Never persist a redacted lookup key or substitute a different scope.
     if [home_str, cwd_str, id]
         .iter()
         .any(|v| scrubber.text(v) != **v)
     {
         return Err(unwritable());
     }
-    let project = vibe_safefs::Project::open(home).map_err(|_| unwritable())?;
-    let guard = project
-        .try_lock(&format!("operation-{id}.lock"))
-        .map_err(|_| unwritable())?
-        .ok_or_else(|| refusal("operation_running", 2))?;
     let directory = project
         .dir(&["operations"], true)
         .map_err(|_| unwritable())?;
     let path = directory.join(&format!("{id}.json"));
-    match fs::symlink_metadata(&path) {
-        Ok(_) => return Err(refusal("operation_id_exists", 2)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-        Err(_) => return Err(unwritable()),
-    }
-    let holder = vibe_lifecycle::LeaseHolder::current();
     let record = OperationRecord {
         protocol: "vibe-operation/1".into(),
         id: id.clone(),
@@ -231,6 +231,65 @@ pub(crate) fn begin(cli: &Cli) -> Result<(), ExitCode> {
     });
     sink::start_capture(scrubber);
     Ok(())
+}
+
+/// Retrieve recorded output only. The caller still owns the ID guard, and
+/// returning from `begin` here bypasses both command dispatch and capture.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-073#OPERATION-RETRY")]
+fn history_exit(record: OperationRecord, machine: &str, cwd: &str, argv: &[String]) -> ExitCode {
+    let record = observed(record, machine);
+    let reject = |code: &str, why: &str| {
+        sink::err_line(
+            &serde_json::json!({"ok":false, "code":code, "error":why,
+            "fix":format!("vibe operations show {} --json", record.id)})
+            .to_string(),
+        );
+        ExitCode::from(2)
+    };
+    if argv
+        .iter()
+        .chain(&record.argv)
+        .any(|s| s == "--set" || s.starts_with("--set=") || s.contains("://***@"))
+        || std::env::args_os()
+            .skip(1)
+            .ne(argv.iter().map(std::ffi::OsString::from))
+    {
+        return reject(
+            "operation_identity_unverifiable",
+            "redacted arguments cannot establish invocation identity",
+        );
+    }
+    if record.machine != machine || record.cwd != cwd || record.argv != argv {
+        return reject(
+            "operation_id_conflict",
+            "the invocation scope or arguments differ",
+        );
+    }
+    match record.state {
+        State::Running => {
+            return reject(
+                "operation_running",
+                "completion is unconfirmed; inspect the operation owner's state before any further action",
+            );
+        }
+        State::Lost => {
+            return reject(
+                "operation_outcome_unknown",
+                "effects may be partial; inspect the operation owner's state and recovery procedure",
+            );
+        }
+        State::Finished | State::Failed | State::Stopped => (),
+    }
+    let Some(code) = record.exit_code.and_then(|n| u8::try_from(n).ok()) else {
+        return refusal("operation_record_unreadable", 2);
+    };
+    for doc in record.documents {
+        sink::out_line(&serde_json::Value::from(doc).to_string());
+    }
+    if let Some(error) = record.error {
+        sink::err_line(&error.to_string());
+    }
+    ExitCode::from(code)
 }
 
 fn publish(path: &Path, record: &OperationRecord, initial: bool) -> io::Result<()> {
