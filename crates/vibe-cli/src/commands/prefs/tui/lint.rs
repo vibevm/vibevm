@@ -110,14 +110,32 @@ impl LintState {
 /// `ui::Window` centered popup lists every violation as `[L2] path — message`,
 /// with the selected row highlighted in the accent style. A clean tree shows a
 /// "no warnings" line. The footer hint cites the navigation keys.
+#[cfg(test)]
 pub fn render_lint(area: Rect, buf: &mut Buffer, state: &LintState, theme: &Theme) {
+    render_lint_localized(
+        area,
+        buf,
+        state,
+        theme,
+        crate::commands::tg_i18n::UiLang::En,
+    );
+}
+
+pub(crate) fn render_lint_localized(
+    area: Rect,
+    buf: &mut Buffer,
+    state: &LintState,
+    theme: &Theme,
+    lang: crate::commands::tg_i18n::UiLang,
+) {
     let height = modal_height(state, area);
     let width = modal_width(area);
     let title = Line::styled(
-        format!(
+        lang.tr(
             " Check all layers \u{2014} {} warning(s) ",
-            state.entries.len()
-        ),
+            " Проверка всех слоёв \u{2014} предупреждений: {} ",
+        )
+        .replace("{}", &state.entries.len().to_string()),
         theme.title(),
     );
     let inner = Window::centered(area, buf, title, width, height, theme);
@@ -131,7 +149,10 @@ pub fn render_lint(area: Rect, buf: &mut Buffer, state: &LintState, theme: &Them
     buf.set_style(inner, theme.panel());
 
     if state.is_empty() {
-        let body = " No warnings \u{2014} every layer is clean. ";
+        let body = lang.tr(
+            " No warnings \u{2014} every layer is clean. ",
+            " Предупреждений нет \u{2014} все слои чисты. ",
+        );
         let line = Line::styled(body, theme.dim());
         Widget::render(line, inner, buf);
         return;
@@ -189,7 +210,10 @@ pub fn render_lint(area: Rect, buf: &mut Buffer, state: &LintState, theme: &Them
     // Footer hint.
     let footer_y = inner.y + inner.height.saturating_sub(footer_h.min(inner.height));
     if footer_y < inner.y + inner.height {
-        let hint = " \u{2191}\u{2193} move   Enter jump   Esc close ";
+        let hint = lang.tr(
+            " \u{2191}\u{2193} move   Enter jump   Esc close ",
+            " \u{2191}\u{2193} выбор   Enter перейти   Esc закрыть ",
+        );
         buf.set_stringn(
             inner.x,
             footer_y,

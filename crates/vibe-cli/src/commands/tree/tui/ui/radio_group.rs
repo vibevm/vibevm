@@ -79,6 +79,7 @@ impl RadioGroup {
     /// option's label in the title style — the composing surface builds a
     /// per-frame focused copy so render stays pure (the same pattern the
     /// prefs form uses for the `TextField` cursor).
+    #[cfg(test)]
     #[must_use]
     pub fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;

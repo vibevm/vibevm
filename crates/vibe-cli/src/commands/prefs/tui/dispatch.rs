@@ -35,13 +35,16 @@ pub(super) fn dispatch_by_addr(app: &mut PrefsApp, addr: &ActionAddr) -> Control
         "page.open" => app.open_selected(),
         "search" => app.open_search(),
         "lint" => app.open_lint(),
-        "quit" => return Control::Quit,
+        "quit" => return app.request_leave(true),
         // Form actions — no-op when no form is open (defensive; the keymap gates
         // them off and the search provider marks them disabled).
-        "apply" => apply_form(app),
+        "apply" => {
+            app.save();
+        }
         "reset" => {
             if let Some(form) = app.form.as_mut() {
                 form.reset(&app.prefs);
+                app.refresh_appearance();
             }
         }
         "layer.next" => {
@@ -57,29 +60,6 @@ pub(super) fn dispatch_by_addr(app: &mut PrefsApp, addr: &ActionAddr) -> Control
         _ => {}
     }
     Control::Changed
-}
-
-/// Run the form's `apply` (PROP-041 §4 `#configurable-lifecycle`), gated on a
-/// blocking validation error (§6 `#validation-feedback` — a field in error
-/// reports why and does not persist). A failure is logged and the change is not
-/// persisted; the surface still repaints so the warning style is visible.
-fn apply_form(app: &mut PrefsApp) {
-    let Some(form) = app.form.as_mut() else {
-        return;
-    };
-    if form.has_blocking_error() {
-        tracing::warn!(
-            "vibe prefs form: apply blocked \u{2014} a field has a validation error \
-             (violates spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#validation)"
-        );
-        return;
-    }
-    if let Err(err) = form.apply(&app.schema) {
-        tracing::warn!(
-            %err,
-            "vibe prefs form: apply failed \u{2014} the change is not persisted"
-        );
-    }
 }
 
 /// Whether `addr` is live in the base screen (no overlay open) — the keymap

@@ -61,7 +61,6 @@ impl LayerPaths {
     /// Build from the three explicit paths (the test entry point — production
     /// builds use [`LayerPaths::from_env`]).
     #[must_use]
-    #[cfg(test)]
     pub(crate) fn new(l1: PathBuf, l2: PathBuf, l3: PathBuf) -> Self {
         Self { l1, l2, l3 }
     }
@@ -143,7 +142,7 @@ pub struct Form {
     /// block renders under whichever field is focused.
     pub provenance_open: bool,
     /// The three layer file paths.
-    paths: LayerPaths,
+    pub(super) paths: LayerPaths,
 }
 
 /// The default lazy body constructor (PROP-041 §2 `#page-lazy-body`, §4
@@ -219,7 +218,18 @@ impl Form {
     }
 
     /// The file path for the chosen write-layer.
-    #[must_use]
+    pub(super) fn reload(
+        &self,
+        schema: &vibe_settings::schema::Schema,
+    ) -> anyhow::Result<vibe_settings::resolver::ResolvedPrefs> {
+        let raw = vibe_settings::loader::load_all(&self.paths.l1, &self.paths.l2, &self.paths.l3)?;
+        Ok(vibe_settings::resolver::resolve(
+            raw,
+            schema,
+            toml::Table::new(),
+            toml::Table::new(),
+        ))
+    }
     pub(crate) fn write_path(&self) -> &Path {
         self.paths.path(self.write_layer)
     }

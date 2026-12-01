@@ -190,6 +190,39 @@ pub fn builtin_pages() -> Vec<PageDecl> {
     ]
 }
 
+/// Translate built-in names only, leaving contributed names intact.
+pub(crate) fn localized_page_name<'a>(
+    id: &str,
+    name: &'a str,
+    lang: crate::commands::tg_i18n::UiLang,
+) -> &'a str {
+    match (id, name) {
+        (GROUP_APPEARANCE, "Appearance") => lang.tr("Appearance", "Внешний вид"),
+        ("vibe.prefs.appearance.language", "Language / Язык") => {
+            lang.tr("Language / Язык", "Язык")
+        }
+        ("vibe.prefs.spot.accounts", "Telegram accounts" | "Учётные записи Telegram") => {
+            lang.tr("Telegram accounts", "Учётные записи Telegram")
+        }
+        ("vibe.prefs.spot.repositories", "Spot repositories" | "Репозитории Spot") => {
+            lang.tr("Spot repositories", "Репозитории Spot")
+        }
+        ("vibe.prefs.spot.packages", "Spot packages" | "Пакеты Spot") => {
+            lang.tr("Spot packages", "Пакеты Spot")
+        }
+        (GROUP_TREE, "Tree") => lang.tr("Tree", "Дерево"),
+        ("vibe.prefs.appearance.palette", "Palette") => lang.tr("Palette", "Палитра"),
+        ("vibe.prefs.appearance.tier", "Rendering tier") => {
+            lang.tr("Rendering tier", "Уровень отображения")
+        }
+        ("vibe.prefs.tree.mode", "Display mode") => lang.tr("Display mode", "Режим отображения"),
+        ("vibe.prefs.tree.sort", "Row ordering") => lang.tr("Row ordering", "Порядок строк"),
+        ("vibe.prefs.tree.shape", "Tree shape") => lang.tr("Tree shape", "Форма дерева"),
+        ("vibe.prefs.tree.static-first", "Block order") => lang.tr("Block order", "Порядок блоков"),
+        _ => name,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::registry::{OTHER_GROUP_ID, PageScope};

@@ -35,7 +35,7 @@ pub(super) fn write_language(code: &str) -> anyhow::Result<std::path::PathBuf> {
     })?;
     Ok(path)
 }
-mod tui;
+pub(super) mod tui;
 mod ui;
 
 use specmark::spec;
@@ -49,15 +49,31 @@ use crate::cli::{PrefsArgs, PrefsSubcommand};
 use crate::output;
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-040#prefs-command")]
-pub fn run(ctx: &output::Context, args: PrefsArgs) -> Result<()> {
+pub fn run(ctx: &output::Context, args: PrefsArgs, offline: bool) -> Result<()> {
     match args.command {
-        PrefsSubcommand::Get(a) => get::run(ctx, a),
-        PrefsSubcommand::Set(a) => set::run(ctx, a),
-        PrefsSubcommand::List(a) => list::run(ctx, a),
-        PrefsSubcommand::Check(a) => check::run(ctx, a),
-        PrefsSubcommand::Migrate(a) => migrate::run(ctx, a),
-        PrefsSubcommand::ShowOrigins(a) => origins::run(ctx, a),
-        PrefsSubcommand::Ui(a) => ui::run(ctx, a),
+        Some(PrefsSubcommand::Get(a)) => get::run(ctx, a),
+        Some(PrefsSubcommand::Set(a)) => set::run(ctx, a),
+        Some(PrefsSubcommand::List(a)) => list::run(ctx, a),
+        Some(PrefsSubcommand::Check(a)) => check::run(ctx, a),
+        Some(PrefsSubcommand::Migrate(a)) => migrate::run(ctx, a),
+        Some(PrefsSubcommand::ShowOrigins(a)) => origins::run(ctx, a),
+        None if !ui::attended(ctx) => {
+            use clap::CommandFactory;
+            let command = crate::cli::Cli::command();
+            if let Some(prefs) = command.find_subcommand("prefs") {
+                let result = prefs
+                    .clone()
+                    .bin_name("vibe prefs")
+                    .subcommand_required(true)
+                    .try_get_matches_from(["vibe prefs"]);
+                if let Err(error) = result {
+                    error.exit();
+                }
+            }
+            bail!("a prefs subcommand is required")
+        }
+        None => super::workspace_tui::run(super::workspace_tui::Screen::Settings, None, offline),
+        Some(PrefsSubcommand::Ui(a)) => ui::run(ctx, a, offline),
     }
 }
 

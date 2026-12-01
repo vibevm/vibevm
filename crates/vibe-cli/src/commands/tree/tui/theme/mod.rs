@@ -92,14 +92,12 @@ impl Theme {
 
     /// The active palette's display name (e.g. `"rose-pine"`,
     /// `"catppuccin-mocha"`).
-    #[cfg(test)]
     #[must_use]
     pub fn palette_name(&self) -> &'static str {
         self.palette.name()
     }
 
     /// The active rendering tier.
-    #[cfg(test)]
     #[must_use]
     pub fn tier(&self) -> Tier {
         self.tier

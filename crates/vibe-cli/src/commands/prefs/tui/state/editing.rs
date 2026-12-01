@@ -1,0 +1,169 @@
+//! Settings drafts never write until explicitly applied.
+use super::*;
+use crate::commands::tg_i18n::UiLang;
+use crate::commands::tree::tui::theme::Tier;
+use rat_salsa::Control;
+use ratatui_crossterm::crossterm::event::KeyCode;
+pub(super) fn language(prefs: &ResolvedPrefs) -> UiLang {
+    if prefs.get("vibe.ui.language").and_then(toml::Value::as_str) == Some("ru") {
+        UiLang::Ru
+    } else {
+        UiLang::En
+    }
+}
+impl PrefsApp {
+    pub(crate) fn captures_keys(&self) -> bool {
+        self.dialog.is_some()
+            || self.search.is_some()
+            || self.lint.is_some()
+            || (self.form_focused
+                && self.form.as_ref().is_some_and(|f| {
+                    f.provenance_open
+                        || f.focused_field()
+                            .is_some_and(|field| field.control.is_text())
+                }))
+    }
+    pub(crate) fn has_unsaved_changes(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| f.is_modified())
+    }
+    pub(crate) fn unsaved_choice(&self) -> Option<usize> {
+        self.dialog.map(|(_, i)| i)
+    }
+    pub(crate) fn preview_leaf(&mut self) {
+        let id = self
+            .selected_row()
+            .filter(|r| r.is_openable())
+            .map(|r| r.id.clone());
+        match id {
+            Some(id) if self.open_page.as_ref() != Some(&id) => self.open_page_by_id(&id),
+            None => self.close_page(),
+            _ => {}
+        }
+        self.form_focused = false;
+    }
+    pub(in crate::commands::prefs::tui) fn refresh_appearance(&mut self) {
+        self.theme = build_theme(&self.prefs);
+        self.lang = language(&self.prefs);
+        let Some(form) = self.form.as_ref() else {
+            return;
+        };
+        let mut palette = tree_settings::parse_palette(
+            self.prefs
+                .get("vibe.tree.palette")
+                .and_then(toml::Value::as_str),
+        );
+        let mut tier = self.theme.tier();
+        for field in &form.fields {
+            let v = field.control.current_value();
+            match field.key.as_str() {
+                "vibe.tree.palette" => palette = tree_settings::parse_palette(v.as_str()),
+                "vibe.tree.tier" => {
+                    tier = match v.as_integer() {
+                        Some(0) => Tier::T0,
+                        Some(1) => Tier::T1,
+                        Some(2) => Tier::T2,
+                        Some(3) => Tier::T3,
+                        _ => tier,
+                    }
+                }
+                "vibe.ui.language" => {
+                    self.lang = if v.as_str() == Some("ru") {
+                        UiLang::Ru
+                    } else {
+                        UiLang::En
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.theme = Theme::new(palette, tier);
+    }
+    pub(in crate::commands::prefs::tui) fn save(&mut self) -> bool {
+        let Some(f) = self.form.as_mut() else {
+            return true;
+        };
+        if f.has_blocking_error() {
+            self.flash = Some(
+                self.lang
+                    .tr(
+                        "Check the highlighted value",
+                        "Проверьте выделенное значение",
+                    )
+                    .into(),
+            );
+            return false;
+        }
+        let result = f
+            .apply(&self.schema)
+            .map_err(anyhow::Error::from)
+            .and_then(|_| f.reload(&self.schema));
+        match result {
+            Ok(prefs) => {
+                self.prefs = prefs;
+                f.reset(&self.prefs);
+                self.bodies.clear();
+                self.refresh_appearance();
+                self.rebuild_keep_selection();
+                self.flash = Some(self.lang.tr("✓ Saved", "✓ Сохранено").into());
+                true
+            }
+            Err(e) => {
+                self.flash = Some(format!(
+                    "{}: {e}",
+                    self.lang.tr("Save failed", "Не удалось сохранить")
+                ));
+                false
+            }
+        }
+    }
+    pub(in crate::commands::prefs::tui) fn request_leave(
+        &mut self,
+        quit: bool,
+    ) -> Control<super::super::AppEvent> {
+        if self.has_unsaved_changes() {
+            self.dialog = Some((quit, 2));
+            Control::Changed
+        } else if quit {
+            Control::Quit
+        } else {
+            self.close_page();
+            self.preview_leaf();
+            Control::Changed
+        }
+    }
+    pub(in crate::commands::prefs::tui) fn dialog_key(
+        &mut self,
+        key: KeyCode,
+    ) -> Control<super::super::AppEvent> {
+        let Some((quit, mut i)) = self.dialog else {
+            return Control::Unchanged;
+        };
+        match key {
+            KeyCode::Up | KeyCode::Left => i = (i + 2) % 3,
+            KeyCode::Down | KeyCode::Right | KeyCode::Tab => i = (i + 1) % 3,
+            KeyCode::Esc => {
+                self.dialog = None;
+                return Control::Changed;
+            }
+            KeyCode::Enter => {
+                self.dialog = None;
+                if i == 2 {
+                    return Control::Changed;
+                }
+                if i == 0 && !self.save() {
+                    return Control::Changed;
+                }
+                if i == 1 {
+                    if let Some(form) = self.form.as_mut() {
+                        form.reset(&self.prefs);
+                    }
+                    self.refresh_appearance();
+                }
+                return self.request_leave(quit);
+            }
+            _ => return Control::Unchanged,
+        }
+        self.dialog = Some((quit, i));
+        Control::Changed
+    }
+}

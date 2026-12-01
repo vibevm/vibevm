@@ -390,7 +390,7 @@ fn run() -> ExitCode {
             Command::Secrets(args) => commands::secrets::run(&ctx, args, &cancellation),
             Command::Lang { lang } => commands::lang::run(&ctx, lang.as_deref()),
             Command::Tg(args) => commands::tg::run(&ctx, args, cli.offline),
-            Command::Prefs(args) => commands::prefs::run(&ctx, args),
+            Command::Prefs(args) => commands::prefs::run(&ctx, args, cli.offline),
             Command::Tree(args) => commands::tree::run(&ctx, args, cli.offline),
             Command::Publish(args) => commands::registry::run(
                 &ctx,

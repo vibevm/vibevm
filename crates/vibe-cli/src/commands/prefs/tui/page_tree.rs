@@ -38,6 +38,7 @@ pub struct PageRow {
     /// The drawn label: connector prefix + fold glyph (for a group) + display
     /// name + origin hint (for a shadowed leaf).
     pub label: String,
+    pub display_name: String,
     /// The winning layer for this page, when one of its keys is shadowed (§3
     /// `#tree-shows-origin-hint`). `None` for groups and pages whose every key
     /// is still at its built-in default.
@@ -128,6 +129,7 @@ fn walk(
     rows.push(PageRow {
         id: node.id.clone(),
         is_group: node.is_group,
+        display_name: node.display_name.clone(),
         label: format!("{connector}{indicator}{}{hint_str}", node.display_name),
         origin_hint,
     });

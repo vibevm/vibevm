@@ -377,13 +377,15 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             | ShowSubcommand::SourcePath(_) => FiniteFallback("Command show"),
         },
         Command::Prefs(args) => match &args.command {
-            PrefsSubcommand::Ui(_) => Interactive,
-            PrefsSubcommand::Set(_) => FiniteFallback("Command prefs set"),
-            PrefsSubcommand::Migrate(_) => FiniteFallback("Command prefs migrate"),
-            PrefsSubcommand::Get(_)
-            | PrefsSubcommand::List(_)
-            | PrefsSubcommand::Check(_)
-            | PrefsSubcommand::ShowOrigins(_) => FastMetadata,
+            None | Some(PrefsSubcommand::Ui(_)) => Interactive,
+            Some(PrefsSubcommand::Set(_)) => FiniteFallback("Command prefs set"),
+            Some(PrefsSubcommand::Migrate(_)) => FiniteFallback("Command prefs migrate"),
+            Some(
+                PrefsSubcommand::Get(_)
+                | PrefsSubcommand::List(_)
+                | PrefsSubcommand::Check(_)
+                | PrefsSubcommand::ShowOrigins(_),
+            ) => FastMetadata,
         },
         Command::Tree(args) if args.terminal && !args.plain => TerminalPassthrough,
         Command::Tree(args) if args.plain || !terminal_attached => FiniteFallback("Command tree"),

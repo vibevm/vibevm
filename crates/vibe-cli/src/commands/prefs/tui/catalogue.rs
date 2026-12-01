@@ -145,7 +145,7 @@ pub const PREFS_ACTIONS: &[PrefsActionSpec] = &[
         addr: "action://vibe.prefs/layer.next",
         name: "Cycle write-layer",
         desc: "Switch the form's write layer (L1 \u{2192} L2 \u{2192} L3).",
-        key: "Tab",
+        key: "l",
         synonyms: &["layer", "write", "target", "scope"],
         capability: Capability::Mutating,
         enablement: |c| {
@@ -231,6 +231,7 @@ pub fn key_for(addr: &str) -> &'static str {
 /// The `(key, description)` pairs for the actions **enabled** in `ctx`, in
 /// catalogue order — the footer (PROP-037 §5.2) renders these so the surface
 /// shows only what the current context can do.
+#[cfg(test)]
 pub fn enabled_footer_keys(ctx: PrefsActionCtx) -> Vec<(&'static str, &'static str)> {
     PREFS_ACTIONS
         .iter()
@@ -438,7 +439,7 @@ mod tests {
         let labels: Vec<&str> = keys.iter().map(|(k, _)| *k).collect();
         assert!(labels.contains(&"a"), "apply is live on the form");
         assert!(labels.contains(&"r"), "reset is live on the form");
-        assert!(labels.contains(&"Tab"), "layer.next is live on the form");
+        assert!(labels.contains(&"l"), "layer.next is live on the form");
         assert!(
             labels.contains(&"?"),
             "provenance.toggle is live on the form"

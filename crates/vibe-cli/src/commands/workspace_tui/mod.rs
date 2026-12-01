@@ -2,6 +2,7 @@
 
 mod image_view;
 pub(crate) mod repos;
+mod settings_screen;
 mod shell;
 mod tg;
 
@@ -26,6 +27,7 @@ pub(crate) enum Screen {
     Tree,
     Repos,
     Telegram,
+    Settings,
 }
 
 enum PendingAction {
@@ -38,6 +40,7 @@ pub(crate) struct WorkspaceApp {
     pub tree: Option<TreeApp>,
     pub repos: repos::ReposState,
     tg: tg::TgState,
+    settings: Option<super::prefs::tui::state::PrefsApp>,
     pub theme: Theme,
     pub lang: UiLang,
     pub flash: Option<String>,
@@ -82,6 +85,7 @@ impl WorkspaceApp {
         Self {
             active,
             tg,
+            settings: None,
             tree,
             repos,
             theme,
@@ -98,7 +102,19 @@ impl WorkspaceApp {
 
 /// Start on a requested screen, detecting a project only in the current directory.
 pub(crate) fn run(screen: Screen, selected: Option<String>, offline: bool) -> Result<()> {
-    let root = std::env::current_dir()?;
+    run_with_root(screen, selected, std::env::current_dir()?, offline)
+}
+
+pub(crate) fn run_at(screen: Screen, root: PathBuf, offline: bool) -> Result<()> {
+    run_with_root(screen, None, root, offline)
+}
+
+fn run_with_root(
+    screen: Screen,
+    selected: Option<String>,
+    root: PathBuf,
+    offline: bool,
+) -> Result<()> {
     let tree = super::resolve_project_root(&root)
         .ok()
         .and_then(|root| super::tree::workspace_tree(&root).ok());
@@ -107,7 +123,11 @@ pub(crate) fn run(screen: Screen, selected: Option<String>, offline: bool) -> Re
     } else {
         screen
     };
-    launch(WorkspaceApp::new(active, tree, root, selected, offline))
+    let mut app = WorkspaceApp::new(active, tree, root, selected, offline);
+    if active == Screen::Settings {
+        settings_screen::activate(&mut app)?;
+    }
+    launch(app)
 }
 
 /// Start with the exact tree already resolved by `vibe tree`.
@@ -232,7 +252,7 @@ fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Con
             if match app.active {
                 Screen::Repos => app.repos.poll(),
                 Screen::Telegram => app.tg.poll(),
-                Screen::Tree => false,
+                Screen::Tree | Screen::Settings => false,
             } {
                 Control::Changed
             } else {
@@ -345,8 +365,50 @@ mod tests {
             let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
             assert_eq!(app.active, Screen::Telegram);
             let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
+            assert_eq!(app.active, Screen::Settings);
+            let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
             assert_eq!(app.active, Screen::Repos);
         }
+        Ok(())
+    }
+    #[test]
+    fn settings_switches_and_propagates_language_and_theme() -> Result<()> {
+        let mut app = app(Some(tree()), UiLang::En);
+        let _ = shell::handle(&key(KeyCode::F(9)), &mut app)?;
+        assert_eq!(app.active, Screen::Settings);
+        let tmp = tempfile::tempdir()?;
+        let settings = app.settings.as_mut().unwrap();
+        settings.bind_paths(
+            tmp.path().join("user.toml"),
+            tmp.path().join("settings.toml"),
+            tmp.path().join("settings.local.toml"),
+        );
+        settings.open_page_focused("vibe.prefs.appearance.language", "vibe.ui.language");
+        let _ = shell::handle(&key(KeyCode::Right), &mut app)?;
+        assert_eq!(app.lang, UiLang::Ru);
+        let screen = snapshot_headless(&mut app, 160, 30, &[])?;
+        assert!(
+            screen.contains("Палитра") && screen.contains("Страницы") && screen.contains("Язык")
+        );
+        let ctrl_s = Event::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        let _ = shell::handle(&ctrl_s, &mut app)?;
+        app.settings
+            .as_mut()
+            .unwrap()
+            .open_page_focused("vibe.prefs.appearance.palette", "vibe.tree.palette");
+        let _ = shell::handle(&key(KeyCode::Right), &mut app)?;
+        assert_eq!(app.theme.palette_name(), "catppuccin-mocha");
+        let _ = shell::handle(&ctrl_s, &mut app)?;
+        let _ = shell::handle(&key(KeyCode::Char('2')), &mut app)?;
+        assert_eq!(app.active, Screen::Repos);
+        assert_eq!(
+            app.theme.palette_name(),
+            app.tree
+                .as_ref()
+                .map(|t| t.theme.palette_name())
+                .unwrap_or("")
+        );
+        assert!(snapshot_headless(&mut app, 160, 24, &[])?.contains("Настройки"));
         Ok(())
     }
     #[test]

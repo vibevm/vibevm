@@ -17,6 +17,7 @@ use ratatui_widgets::block::Block;
 use ratatui_widgets::borders::BorderType;
 
 use super::state::PrefsApp;
+use crate::commands::tree::tui::ui::Window;
 
 /// Draw the whole settings surface for this frame.
 pub fn draw(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
@@ -34,14 +35,18 @@ pub fn draw(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
     render_body(body, buf, app);
     render_footer(footer, buf, app);
 
+    if let Some(choice) = app.unsaved_choice() {
+        render_unsaved(area, buf, app, choice);
+        return;
+    }
     // The lint modal overlays the surface when open (PROP-041 §6 #lint-all).
     if let Some(lint) = &app.lint {
-        super::lint::render_lint(area, buf, lint, &app.theme);
+        super::lint::render_lint_localized(area, buf, lint, &app.theme, app.lang);
     }
     // The Search Everywhere window overlays the surface when open (PROP-041 §7
     // #settings-search) — drawn last so it sits above the lint modal too.
     if let Some(search) = &app.search {
-        super::search::render::draw(area, buf, search, &app.theme);
+        super::search::render::draw(area, buf, search, &app.theme, app.lang);
     }
 }
 
@@ -54,9 +59,9 @@ fn render_status(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
     let label = app.theme.status_bar();
     let value = app.theme.status_value();
     let ctx_label = if app.ctx.has_project {
-        "project (L1+L2+L3)"
+        app.lang.tr("project (L1+L2+L3)", "проект (L1+L2+L3)")
     } else {
-        "user-machine (L1 only)"
+        app.lang.tr("user-machine (L1 only)", "пользователь (L1)")
     };
     let page_count = app
         .registry
@@ -66,10 +71,17 @@ fn render_status(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
         .count();
     let spans = vec![
         Span::styled(" vibe prefs ", label),
-        Span::styled("  session ", label),
+        Span::styled(app.lang.tr("  session ", "  сеанс "), label),
         Span::styled(ctx_label, value),
-        Span::styled("  pages ", label),
+        Span::styled(app.lang.tr("  pages ", "  страниц "), label),
         Span::styled(page_count.to_string(), value),
+        Span::styled(
+            app.flash
+                .as_deref()
+                .map(|s| format!("  {s}"))
+                .unwrap_or_default(),
+            app.theme.accent(),
+        ),
     ];
     buf.set_style(area, label);
     Widget::render(Line::from(spans), area, buf);
@@ -80,8 +92,11 @@ fn render_body(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let [tree_pane, page_pane] =
-        Layout::horizontal([Constraint::Length(40), Constraint::Min(0)]).areas(area);
+    let [tree_pane, page_pane] = Layout::horizontal([
+        Constraint::Length((area.width / 3).clamp(16, 40)),
+        Constraint::Min(0),
+    ])
+    .areas(area);
     render_tree(tree_pane, buf, app);
     render_open_page(page_pane, buf, app);
 }
@@ -92,8 +107,19 @@ fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
     // title-in-accent recipe the tree TUI uses for its chrome.
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(app.theme.border())
-        .title(Line::styled(" Pages ", app.theme.title()))
+        .border_style(if !app.form_focused {
+            app.theme.accent()
+        } else {
+            app.theme.border()
+        })
+        .title(Line::styled(
+            format!(
+                " {}{} ",
+                if !app.form_focused { "● " } else { "" },
+                app.lang.tr("Pages", "Страницы")
+            ),
+            app.theme.title(),
+        ))
         .style(app.theme.panel());
     let inner = block.inner(area);
     Widget::render(block, area, buf);
@@ -104,7 +130,7 @@ fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
     let rows = build_rows(app);
     let table = Table::default()
         .rows(rows)
-        .widths([Constraint::Fill(1)])
+        .widths([Constraint::Fill(1), Constraint::Length(8)])
         .style(app.theme.text())
         .select_row_style(Some(app.theme.row_selection()));
     StatefulWidget::render(table, inner, buf, &mut app.table);
@@ -117,18 +143,24 @@ fn build_rows(app: &PrefsApp) -> Vec<Row<'static>> {
     app.rows
         .iter()
         .map(|r| {
+            let hint = r
+                .origin_hint
+                .map(|o| format!("[{}]", o.label()))
+                .unwrap_or_default();
+            let bare = r
+                .label
+                .strip_suffix(&format!("  {hint}"))
+                .unwrap_or(&r.label);
+            let prefix = bare.strip_suffix(&r.display_name).unwrap_or("");
+            let name = super::settings::localized_page_name(&r.id, &r.display_name, app.lang);
+            let row = Row::new([
+                Cell::from(format!("{prefix}{name}")),
+                Cell::from(hint).style(Some(app.theme.accent())),
+            ]);
             if r.is_group {
-                Row::new([Cell::from(r.label.clone())]).style(Some(app.theme.accent()))
+                row.style(Some(app.theme.accent()))
             } else {
-                // Split the label from the origin hint so the hint gets the
-                // accent colour while the name stays plain.
-                match r.origin_hint {
-                    Some(o) => Row::new([
-                        Cell::from(r.label.clone()),
-                        Cell::from(format!("[{}]", o.label())).style(Some(app.theme.accent())),
-                    ]),
-                    None => Row::new([Cell::from(r.label.clone()), Cell::from("")]),
-                }
+                row
             }
         })
         .collect()
@@ -140,9 +172,17 @@ fn build_rows(app: &PrefsApp) -> Vec<Row<'static>> {
 fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(app.theme.border())
+        .border_style(if app.form_focused {
+            app.theme.accent()
+        } else {
+            app.theme.border()
+        })
         .title(Line::styled(
-            format!(" {} ", open_title(app)),
+            format!(
+                " {}{} ",
+                if app.form_focused { "● " } else { "" },
+                open_title(app)
+            ),
             app.theme.title(),
         ))
         .style(app.theme.panel());
@@ -152,9 +192,14 @@ fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
         return;
     }
     match app.form.as_mut() {
-        Some(form) => super::form::render::render_form(inner, buf, form, &app.prefs, &app.theme),
+        Some(form) => super::form::render::render_with_lang(
+            inner, buf, form, &app.prefs, &app.theme, app.lang,
+        ),
         None => {
-            let body = " Select a page and press Enter to open it.";
+            let body = app.lang.tr(
+                " Select a page to preview its settings.",
+                " Выберите страницу для просмотра настроек.",
+            );
             if inner.height >= 1 {
                 buf.set_stringn(
                     inner.x,
@@ -170,7 +215,16 @@ fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
 
 /// The right pane's title: the open page's display name, or "Settings".
 fn open_title(app: &PrefsApp) -> String {
-    app.open_page_title().unwrap_or("Settings").to_owned()
+    app.open_page_title()
+        .map(|name| {
+            super::settings::localized_page_name(
+                app.open_page.as_deref().unwrap_or(""),
+                name,
+                app.lang,
+            )
+        })
+        .unwrap_or(app.lang.tr("Settings", "Настройки"))
+        .to_owned()
 }
 
 /// The action-aware footer (PROP-041 §8 `#commands-are-actions`, PROP-037 §5.2):
@@ -183,20 +237,46 @@ fn render_footer(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
     if area.width == 0 {
         return;
     }
-    // The enabled vibe.prefs actions for the current context (PROP-037 §5.2).
-    let mut keys: Vec<(&str, &str)> = super::catalogue::enabled_footer_keys(app.action_ctx());
-    // Navigation hints (not in the action catalogue — direct handlers).
-    if app.open_page.is_some() {
-        keys.insert(0, ("\u{2191}\u{2193}", " move  "));
-        keys.push(("Esc", " back"));
-    } else {
-        keys.insert(0, ("\u{2191}\u{2193}", " move  "));
-        keys.insert(1, ("\u{2190}\u{2192}", " fold  "));
+    let hint = app.lang.tr(
+        " ↑↓ Move · Tab Switch pane · Ctrl+S Save · ←/→ Change · Esc Back · q Quit",
+        " ↑↓ Выбор · Tab Панель · Ctrl+S Сохранить · ←/→ Изменить · Esc Назад · q Выход",
+    );
+    Widget::render(Line::styled(hint, app.theme.key_desc()), area, buf);
+}
+
+fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize) {
+    let title = app
+        .lang
+        .tr(" Unsaved changes ", " Несохранённые изменения ");
+    let inner = Window::centered(
+        area,
+        buf,
+        Line::styled(title, app.theme.title()),
+        area.width.min(42),
+        area.height.min(7),
+        &app.theme,
+    );
+    let options = [
+        app.lang.tr("Save & exit", "Сохранить и выйти"),
+        app.lang.tr("Discard & exit", "Выйти без сохранения"),
+        app.lang.tr("Cancel", "Отмена"),
+    ];
+    for (i, option) in options.iter().enumerate() {
+        if i >= inner.height as usize {
+            break;
+        }
+        let style = if i == choice {
+            app.theme.accent()
+        } else {
+            app.theme.text()
+        };
+        let marker = if i == choice { "●" } else { "○" };
+        buf.set_stringn(
+            inner.x,
+            inner.y + i as u16,
+            format!(" {marker} {option}"),
+            inner.width as usize,
+            style,
+        );
     }
-    let mut spans: Vec<Span<'static>> = vec![Span::raw(" ")];
-    for (k, desc) in keys {
-        spans.push(Span::styled(k.to_string(), app.theme.key()));
-        spans.push(Span::styled(desc.to_string(), app.theme.key_desc()));
-    }
-    Widget::render(Line::from(spans), area, buf);
 }

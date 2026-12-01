@@ -17,11 +17,12 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#form-per-type");
 
-use ratatui_core::buffer::Buffer;
-use ratatui_core::layout::Rect;
+#[cfg(test)]
+use ratatui_core::{buffer::Buffer, layout::Rect};
 use specmark::spec;
 use vibe_settings::schema::{KeyMeta, KeyType};
 
+#[cfg(test)]
 use crate::commands::tree::tui::theme::Theme;
 use crate::commands::tree::tui::ui::RadioGroup;
 use crate::commands::tree::tui::ui::TextField;
@@ -103,11 +104,17 @@ impl Selection {
         self.group.select_down();
     }
 
+    /// Cycle to the previous option.
+    pub fn cycle_prev(&mut self) {
+        self.group.select_up();
+    }
+
     /// Render through the composed `RadioGroup` (§1 `#built-on-tree-tui` — the
     /// widget owns the draw: its label as the title row, then one marked row
     /// per option). A per-frame copy carries the focus flag — render is pure,
     /// the stored group keeps the edit state — the same pattern the form's
     /// `TextField` cursor follows.
+    #[cfg(test)]
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme, focused: bool) {
         self.group.clone().focused(focused).render(area, buf, theme);
     }
@@ -168,6 +175,20 @@ impl FieldControl {
             FieldControl::Selection(s) => s.cycle_next(),
             FieldControl::Text { .. } | FieldControl::NotEditable(_) => {}
         }
+    }
+
+    /// Move to the preceding choice, or flip a toggle.
+    pub fn step_prev(&mut self) {
+        match self {
+            Self::Toggle(value) => *value = !*value,
+            Self::Selection(selection) => selection.cycle_prev(),
+            Self::Text { .. } | Self::NotEditable(_) => {}
+        }
+    }
+
+    /// Move to the next choice, or flip a toggle.
+    pub fn step_next(&mut self) {
+        self.activate();
     }
 
     /// The current TOML value of the control (for `is_modified` / `apply`). An

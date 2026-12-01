@@ -24,7 +24,13 @@ use crate::commands::tree::tui::ui::Window;
 use super::SearchState;
 
 /// Draw the window centered over `area`.
-pub(crate) fn draw(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme) {
+pub(crate) fn draw(
+    area: Rect,
+    buf: &mut Buffer,
+    state: &SearchState,
+    theme: &Theme,
+    lang: crate::commands::tg_i18n::UiLang,
+) {
     if area.width < 40 || area.height < 10 {
         return;
     }
@@ -36,7 +42,10 @@ pub(crate) fn draw(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Th
     let inner = Window::centered(
         area,
         buf,
-        Line::styled(" Search settings ", theme.title()),
+        Line::styled(
+            lang.tr(" Search settings ", " Поиск настроек "),
+            theme.title(),
+        ),
         w,
         h,
         theme,
@@ -59,7 +68,7 @@ pub(crate) fn draw(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Th
     .areas(pad);
 
     draw_query(query, buf, state, theme);
-    draw_tabs(tabs, buf, state, theme);
+    draw_tabs(tabs, buf, state, theme, lang);
     // A subtle rule between the tab strip and the results.
     buf.set_string(
         rule.x,
@@ -67,8 +76,8 @@ pub(crate) fn draw(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Th
         "\u{2500}".repeat(rule.width as usize),
         theme.border(),
     );
-    draw_results(results, buf, state, theme);
-    draw_footer(footer, buf, theme);
+    draw_results(results, buf, state, theme, lang);
+    draw_footer(footer, buf, theme, lang);
 }
 
 /// The query line: an accent prompt glyph, the typed text, and a block cursor.
@@ -82,11 +91,17 @@ fn draw_query(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme) 
 }
 
 /// The tab strip: the active tab a filled accent pill, the rest dim.
-fn draw_tabs(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme) {
+fn draw_tabs(
+    area: Rect,
+    buf: &mut Buffer,
+    state: &SearchState,
+    theme: &Theme,
+    lang: crate::commands::tg_i18n::UiLang,
+) {
     let mut spans: Vec<Span<'static>> = Vec::new();
     for (i, tab) in state.tabs.iter().enumerate() {
         let active = i == state.tab_idx;
-        let label = format!(" {} ", tab.title);
+        let label = format!(" {} ", chrome_title(&tab.title, lang));
         let style = if active {
             theme.selection()
         } else {
@@ -109,7 +124,13 @@ fn provider_color(provider: &str, theme: &Theme) -> Color {
 
 /// The grouped results list with a scroll window that keeps the selection in
 /// view.
-fn draw_results(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme) {
+fn draw_results(
+    area: Rect,
+    buf: &mut Buffer,
+    state: &SearchState,
+    theme: &Theme,
+    lang: crate::commands::tg_i18n::UiLang,
+) {
     if area.height == 0 || state.rows.is_empty() {
         return;
     }
@@ -136,7 +157,10 @@ fn draw_results(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme
                     .bg(provider_color(provider, theme))
                     .add_modifier(Modifier::BOLD);
                 let line = Line::from(vec![
-                    Span::styled(format!(" {} ", title.to_uppercase()), badge),
+                    Span::styled(
+                        format!(" {} ", chrome_title(title, lang).to_uppercase()),
+                        badge,
+                    ),
                     Span::styled(format!("  {count}"), theme.dim()),
                 ]);
                 Widget::render(line, rect, buf);
@@ -212,16 +236,30 @@ fn draw_hit(
 }
 
 /// The key hint.
-fn draw_footer(area: Rect, buf: &mut Buffer, theme: &Theme) {
+fn draw_footer(
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: crate::commands::tg_i18n::UiLang,
+) {
     let line = Line::from(vec![
         Span::styled("\u{2191}/\u{2193}", theme.key()),
-        Span::styled(" select   ", theme.key_desc()),
+        Span::styled(lang.tr(" select   ", " выбор   "), theme.key_desc()),
         Span::styled("Tab", theme.key()),
-        Span::styled(" category   ", theme.key_desc()),
+        Span::styled(lang.tr(" category   ", " категория   "), theme.key_desc()),
         Span::styled("Enter", theme.key()),
-        Span::styled(" open   ", theme.key_desc()),
+        Span::styled(lang.tr(" open   ", " открыть   "), theme.key_desc()),
         Span::styled("Esc", theme.key()),
-        Span::styled(" close", theme.key_desc()),
+        Span::styled(lang.tr(" close", " закрыть"), theme.key_desc()),
     ]);
     Widget::render(line, area, buf);
+}
+
+fn chrome_title(title: &str, lang: crate::commands::tg_i18n::UiLang) -> &str {
+    match title {
+        "All" => lang.tr("All", "Все"),
+        "Settings" => lang.tr("Settings", "Настройки"),
+        "Actions" => lang.tr("Actions", "Действия"),
+        _ => title,
+    }
 }

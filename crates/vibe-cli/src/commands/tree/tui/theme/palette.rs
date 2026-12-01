@@ -110,6 +110,5 @@ pub trait Palette: Send + Sync {
     /// inversion, PROP-037 §2.2.1).
     fn is_light(&self) -> bool;
     /// The palette's display name (e.g. `"rose-pine"`).
-    #[cfg(test)]
     fn name(&self) -> &'static str;
 }

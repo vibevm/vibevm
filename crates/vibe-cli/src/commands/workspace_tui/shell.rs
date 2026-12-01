@@ -51,6 +51,10 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         for (screen, label) in [
             (Screen::Repos, repos_label),
             (Screen::Telegram, "[3] Telegram"),
+            (
+                Screen::Settings,
+                app.lang.tr("[4] Settings", "[4] Настройки"),
+            ),
         ] {
             if x >= bar.right() {
                 break;
@@ -86,6 +90,11 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         }
         Screen::Telegram => app.tg.draw(regions[1], buf, theme, app.lang),
         Screen::Repos => app.repos.draw(regions[1], buf, theme, app.lang),
+        Screen::Settings => {
+            if let Some(settings) = &mut app.settings {
+                super::super::prefs::tui::render::draw(regions[1], buf, settings);
+            }
+        }
     }
 }
 
@@ -96,6 +105,10 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     let captures = match app.active {
         Screen::Telegram => app.tg.captures_keys(),
         Screen::Repos => app.repos.captures_keys(),
+        Screen::Settings => app
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.captures_keys()),
         Screen::Tree => app.tree.as_ref().is_some_and(|tree| {
             tree.modal_open
                 || tree.search.is_some()
@@ -116,15 +129,35 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 (KeyCode::Char('3'), KeyModifiers::NONE | KeyModifiers::ALT) => {
                     Some(Screen::Telegram)
                 }
+                (KeyCode::Char('4'), KeyModifiers::NONE | KeyModifiers::ALT)
+                | (KeyCode::F(9), KeyModifiers::NONE) => Some(Screen::Settings),
                 (KeyCode::F(4), KeyModifiers::NONE) => Some(match app.active {
                     Screen::Tree => Screen::Repos,
                     Screen::Repos => Screen::Telegram,
-                    Screen::Telegram if app.tree.is_some() => Screen::Tree,
-                    Screen::Telegram => Screen::Repos,
+                    Screen::Telegram => Screen::Settings,
+                    Screen::Settings if app.tree.is_some() => Screen::Tree,
+                    Screen::Settings => Screen::Repos,
                 }),
                 _ => None,
             };
             if let Some(target) = target {
+                if target != Screen::Settings
+                    && app.active == Screen::Settings
+                    && app
+                        .settings
+                        .as_ref()
+                        .is_some_and(|settings| settings.has_unsaved_changes())
+                {
+                    app.flash = Some(
+                        app.lang
+                            .tr(
+                                "Save or discard settings before switching",
+                                "Сохраните или отмените изменения перед переходом",
+                            )
+                            .to_owned(),
+                    );
+                    return Ok(Control::Changed);
+                }
                 if target == Screen::Tree && app.tree.is_none() {
                     app.flash = Some(
                         match app.lang {
@@ -135,6 +168,9 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                     );
                 } else {
                     app.flash = None;
+                    if target == Screen::Settings {
+                        super::settings_screen::activate(app)?;
+                    }
                     app.active = target;
                     if target == Screen::Telegram {
                         app.tg.activate();
@@ -147,6 +183,9 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             }
         }
         app.flash = None;
+        if app.active == Screen::Settings {
+            return super::settings_screen::handle(event, app);
+        }
         if app.active == Screen::Telegram {
             use super::tg::Outcome;
             match app.tg.handle(*key, app.lang) {

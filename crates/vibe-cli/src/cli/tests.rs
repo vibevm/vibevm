@@ -3,7 +3,22 @@
 use clap::Parser;
 use specmark::verifies;
 
-use super::{CleanChain, Cli, Command, UserCommand};
+use super::{CleanChain, Cli, Command, PrefsSubcommand, UserCommand};
+
+#[test]
+fn prefs_supports_bare_and_typed_subcommands() {
+    let bare = Cli::try_parse_from(["vibe", "prefs"]).unwrap();
+    assert!(matches!(bare.command, Command::Prefs(args) if args.command.is_none()));
+    let ui = Cli::try_parse_from(["vibe", "prefs", "ui", "--path", "/tmp"]).unwrap();
+    assert!(
+        matches!(ui.command, Command::Prefs(args) if matches!(&args.command, Some(PrefsSubcommand::Ui(a)) if a.path == std::path::Path::new("/tmp")))
+    );
+    let set = Cli::try_parse_from(["vibe", "prefs", "set", "vibe.ui.language", "ru"]).unwrap();
+    assert!(
+        matches!(set.command, Command::Prefs(args) if matches!(&args.command, Some(PrefsSubcommand::Set(a)) if a.key == "vibe.ui.language" && a.value == "ru"))
+    );
+    assert!(Cli::try_parse_from(["vibe", "prefs", "unknown"]).is_err());
+}
 
 #[test]
 fn verbose_is_global_and_composes_with_silent_output_modes() {

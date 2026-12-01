@@ -21,6 +21,7 @@ use ratatui_core::layout::Rect;
 use ratatui_core::text::{Line, Span};
 use vibe_settings::resolver::ResolvedPrefs;
 
+use crate::commands::tg_i18n::UiLang;
 use crate::commands::tree::tui::theme::Theme;
 use crate::commands::tree::tui::ui::TextField;
 
@@ -34,6 +35,7 @@ use super::validation::DiagnosticLevel;
 /// there is room. `prefs` is read-only — the provenance view (§5) reads
 /// `inspect` through it; the surface owns no preference logic (§1
 /// `#surface-not-engine`).
+#[cfg(test)]
 pub fn render_form(
     area: Rect,
     buf: &mut Buffer,
@@ -41,19 +43,100 @@ pub fn render_form(
     prefs: &ResolvedPrefs,
     theme: &Theme,
 ) {
+    render_with_lang(area, buf, form, prefs, theme, UiLang::En);
+}
+
+/// Render a localized form, scrolling the focused control into view.
+pub(crate) fn render_with_lang(
+    area: Rect,
+    buf: &mut Buffer,
+    form: &Form,
+    prefs: &ResolvedPrefs,
+    theme: &Theme,
+    lang: UiLang,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
     buf.set_style(area, theme.panel());
+    let footer_height = area.height.min(3);
+    let body_height = area.height.saturating_sub(footer_height);
+    if body_height > 0 {
+        // Compose into an off-screen buffer so partial radio groups and provenance
+        // blocks scroll without ever writing outside the actual viewport.
+        let diagnostics = form.diagnostics();
+        let mut cursor = if form.description.is_empty() {
+            0
+        } else {
+            form.description.lines().count() + 1
+        };
+        for (idx, field) in form.fields.iter().enumerate() {
+            let control_rows = match &field.control {
+                FieldControl::Selection(s) => 1 + s.options().len(),
+                _ => 1,
+            };
+            cursor += 3 + control_rows + 1;
+            cursor += diagnostics.iter().filter(|d| d.field_idx == idx).count() * 2;
+            if idx == form.focus && form.provenance_open {
+                cursor += 32;
+            }
+        }
+        let virtual_height = cursor.saturating_add(32).min(u16::MAX as usize) as u16;
+        let virtual_area = Rect::new(0, 0, area.width, virtual_height.max(body_height));
+        let mut virtual_buf = Buffer::empty(virtual_area);
+        let (actual_end, actual_start, actual_focus_end) =
+            render_body(virtual_area, &mut virtual_buf, form, prefs, theme, lang);
+        let indicators = body_height >= 4;
+        let visible = body_height.saturating_sub(if indicators { 2 } else { 0 }) as usize;
+        let (focus_start, focus_end) = if actual_focus_end.saturating_sub(actual_start) > visible {
+            (actual_focus_end.saturating_sub(1), actual_focus_end)
+        } else {
+            (actual_start, actual_focus_end)
+        };
+        let offset = focus_end.saturating_sub(visible).min(focus_start);
+        for row in 0..visible as u16 {
+            let source_y = offset + row as usize;
+            if source_y >= virtual_area.height as usize {
+                break;
+            }
+            for x in 0..area.width {
+                let src = ratatui_core::layout::Position::new(x, source_y as u16);
+                let dst = ratatui_core::layout::Position::new(
+                    area.x + x,
+                    area.y + row + u16::from(indicators),
+                );
+                buf[dst] = virtual_buf[src].clone();
+            }
+        }
+        if offset > 0 && indicators {
+            let text = lang.tr("▲ more", "▲ выше");
+            buf.set_stringn(area.x, area.y, text, area.width as usize, theme.accent());
+        }
+        if actual_end > offset + visible && indicators {
+            let text = lang.tr("▼ more", "▼ ниже");
+            buf.set_stringn(
+                area.x,
+                area.y + body_height - 1,
+                text,
+                area.width as usize,
+                theme.accent(),
+            );
+        }
+    }
+    render_footer(area, area.y + body_height, form, theme, lang, buf);
+}
 
-    // Reserve the bottom rows for the write-layer selector + hints.
-    let footer_height: u16 = 3; // blank + layer + hints
-    let body_height = area.height.saturating_sub(footer_height.min(area.height));
-    let body = Rect {
-        height: body_height.max(1),
-        ..area
-    };
+fn render_body(
+    body: Rect,
+    buf: &mut Buffer,
+    form: &Form,
+    prefs: &ResolvedPrefs,
+    theme: &Theme,
+    lang: UiLang,
+) -> (usize, usize, usize) {
     let mut y = body.y;
+    let mut focus_start = 0;
+    let mut focus_end = 0;
 
     // Page description (dim, one row — wrapped/truncated to the pane width).
     if !form.description.is_empty() {
@@ -71,6 +154,9 @@ pub fn render_form(
     let diagnostics = form.diagnostics();
     for (idx, field) in form.fields.iter().enumerate() {
         let focused = idx == form.focus;
+        if focused {
+            focus_start = y as usize;
+        }
         let label = short_label(&field.key);
         let badge = field.applies_label();
 
@@ -89,7 +175,15 @@ pub fn render_form(
         y = advance(y, body);
 
         // Control rows.
-        y = render_control(body, y, &field.control, focused, theme, buf);
+        let control_y = y;
+        y = render_control(body, y, &field.control, focused, theme, lang, buf);
+        if focused {
+            focus_end = y as usize;
+            if let FieldControl::Selection(sel) = &field.control {
+                let selected = selection_selected_row(sel, body.width);
+                focus_end = control_y as usize + selected + 1;
+            }
+        }
         y = advance(y, body);
 
         // Inline validation warning (§6 #validation-feedback) — one line per
@@ -129,10 +223,7 @@ pub fn render_form(
             y = advance(y, body);
         }
     }
-
-    // Write-layer selector + keymap hint pinned to the bottom.
-    let footer_y = area.y + area.height.saturating_sub(footer_height.min(area.height));
-    render_footer(area, footer_y, form, theme, buf);
+    (y as usize, focus_start, focus_end)
 }
 
 /// Render an inline validation warning line under a field (PROP-041 §6
@@ -171,6 +262,25 @@ fn render_warning(
     write_line_obj(area, y, line, buf)
 }
 
+fn selection_selected_row(sel: &super::control::Selection, width: u16) -> usize {
+    let width = width.saturating_sub(2) as usize;
+    let (mut row, mut used) = (0usize, 0usize);
+    for option in sel.options() {
+        let len = option.chars().count() + 2;
+        if used > 0 && used + len > width {
+            row += 1;
+            used = 0;
+        }
+        if option == sel.selected_option() {
+            return row;
+        }
+        used = used
+            .saturating_add(len.min(width.saturating_sub(used)))
+            .saturating_add(2);
+    }
+    row
+}
+
 /// Render one field's control rows (the per-type surface, §4 `#form-per-type`).
 fn render_control(
     area: Rect,
@@ -178,6 +288,7 @@ fn render_control(
     control: &FieldControl,
     focused: bool,
     theme: &Theme,
+    lang: UiLang,
     buf: &mut Buffer,
 ) -> u16 {
     if y >= area.y + area.height {
@@ -185,36 +296,48 @@ fn render_control(
     }
     match control {
         FieldControl::Toggle(b) => {
-            // `● true` / `○ false` — the flag glyph + the bool, indented.
-            let glyph = if *b {
-                theme.glyphs().flag_on
+            let label = if *b {
+                lang.tr("[✓] Enabled", "[✓] Включено")
             } else {
-                theme.glyphs().flag_off
+                lang.tr("[ ] Disabled", "[ ] Выключено")
             };
-            let style = if *b { theme.accent() } else { theme.dim() };
-            let line = Line::from(vec![
-                Span::styled("  ", theme.text()),
-                Span::styled(glyph, style),
-                Span::styled(format!(" {b}"), theme.text()),
-            ]);
-            write_line_obj(area, y, line, buf) + 1
+            write_line(
+                area,
+                y,
+                &format!("  {label}"),
+                if *b { theme.accent() } else { theme.dim() },
+                buf,
+            )
         }
         FieldControl::Selection(sel) => {
-            // Composed through the shared `ui::RadioGroup` (PROP-041 §4
-            // `#form-per-type` + §1 `#built-on-tree-tui`): the widget owns the
-            // title row (the field's short name), the option marks, and the
-            // focused selected-option emphasis. The form hands it an indented
-            // block — one row for the title plus one per option.
-            let rows = 1 + sel.options().len() as u16;
-            let remaining = area.y + area.height - y;
-            let block = Rect {
-                x: area.x + 2,
-                y,
-                width: area.width.saturating_sub(2),
-                height: remaining.min(rows),
-            };
-            sel.render(block, buf, theme, focused);
-            y + block.height
+            let width = area.width.saturating_sub(2) as usize;
+            let mut row = y;
+            let mut used = 0usize;
+            for option in sel.options() {
+                let selected = option == sel.selected_option();
+                let text = format!("{} {}", if selected { "●" } else { "○" }, option);
+                let len = text.chars().count();
+                if used > 0 && used + len > width {
+                    row = row.saturating_add(1);
+                    used = 0;
+                }
+                if row >= area.y + area.height {
+                    break;
+                }
+                let available = width.saturating_sub(used);
+                let style = if selected {
+                    theme
+                        .accent()
+                        .add_modifier(ratatui_core::style::Modifier::BOLD)
+                } else {
+                    theme.dim()
+                };
+                if available > 0 {
+                    buf.set_stringn(area.x + 2 + used as u16, row, &text, available, style);
+                }
+                used = used.saturating_add(len.min(available)).saturating_add(2);
+            }
+            row.saturating_add(1)
         }
         FieldControl::Text { field, .. } => {
             // A one-row TextField; build a focused copy when this field is
@@ -232,55 +355,47 @@ fn render_control(
             y + 1
         }
         FieldControl::NotEditable(note) => {
-            write_line(area, y, &format!("  ({note})"), theme.dim(), buf) + 1
+            write_line(area, y, &format!("  ({note})"), theme.dim(), buf)
         }
     }
 }
 
 /// The write-layer selector + the keymap hint (PROP-041 §4 `#write-layer-choice`,
 /// §8 `#commands-are-actions`'s footer convention).
-fn render_footer(area: Rect, y: u16, form: &Form, theme: &Theme, buf: &mut Buffer) {
+fn render_footer(area: Rect, y: u16, form: &Form, theme: &Theme, lang: UiLang, buf: &mut Buffer) {
     if y >= area.y + area.height {
         return;
     }
-    // Write-layer line: `Write layer: L3 (user-project)`.
-    let layer_desc = layer_descriptor(form.write_layer);
+    let layer_desc = layer_descriptor(form.write_layer, lang);
     let line = Line::from(vec![
-        Span::styled(" Write layer: ", theme.dim()),
+        Span::styled(lang.tr(" Write layer: ", " Слой записи: "), theme.dim()),
         Span::styled(form.write_layer.label(), theme.accent()),
         Span::styled(format!(" ({layer_desc})"), theme.dim()),
     ]);
-    let next = write_line_obj(area, y, line, buf) + 1;
-
+    let next = write_line_obj(area, y, line, buf);
     if next < area.y + area.height {
-        let modified = form.is_modified();
-        // Keymap hint — adapts when a text field is focused (typing then apply/reset
-        // move to a non-text field first) and when the provenance view is open
-        // (x clears the focused layer). The `?` provenance toggle and `c`
-        // check-all-layers are always listed (§5 #provenance-view, §6 #lint-all).
-        let hint = if form
-            .focused_field()
-            .map(|f| f.control.is_text())
-            .unwrap_or(false)
-        {
-            " \u{2191}\u{2193} move   Backspace del   ? provenance   c check   Esc back   Tab layer"
-        } else if form.provenance_open {
-            " \u{2191}\u{2193} move   ? close provenance   x clear layer   c check   Esc back"
-        } else if modified {
-            " \u{2191}\u{2193} move   Space/Enter toggle   ? provenance   c check   Tab layer   a apply   r reset   Esc back"
+        let status = if form.is_modified() {
+            lang.tr("● Unsaved changes", "● Есть несохранённые изменения")
         } else {
-            " \u{2191}\u{2193} move   Space/Enter toggle   ? provenance   c check   Tab layer   r reset   Esc back"
+            ""
         };
-        write_line(area, next, hint, theme.key_desc(), buf);
+        write_line(area, next, status, theme.accent(), buf);
+    }
+    if next.saturating_add(1) < area.y + area.height {
+        let hint = lang.tr(
+            " ↑↓ move · Ctrl+S Save · r Reset · ←/→ Change · Tab Switch · Esc Back · q Quit",
+            " ↑↓ выбор · Ctrl+S Сохранить · r Сброс · ←/→ Изменить · Tab Панель · Esc Назад · q Выход",
+        );
+        write_line(area, next + 1, hint, theme.key_desc(), buf);
     }
 }
 
 /// The one-line descriptor for a layer (mirrors the role-marker wording, short).
-fn layer_descriptor(layer: vibe_settings::loader::Layer) -> &'static str {
+fn layer_descriptor(layer: vibe_settings::loader::Layer, lang: UiLang) -> &'static str {
     match layer {
-        vibe_settings::loader::Layer::L1 => "user-machine",
-        vibe_settings::loader::Layer::L2 => "repo-shared",
-        vibe_settings::loader::Layer::L3 => "user-project",
+        vibe_settings::loader::Layer::L1 => lang.tr("user-machine", "пользователь"),
+        vibe_settings::loader::Layer::L2 => lang.tr("repo-shared", "репозиторий"),
+        vibe_settings::loader::Layer::L3 => lang.tr("user-project", "пользователь проекта"),
     }
 }
 
@@ -335,196 +450,5 @@ fn advance(y: u16, area: Rect) -> u16 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::commands::prefs::tui::form::control::{FieldControl, Selection, TextKind};
-    use crate::commands::prefs::tui::form::{FormField, LayerPaths};
-    use crate::commands::tree::tui::ui::TextField;
-    use vibe_settings::loader::{Layer, LayeredRaw};
-    use vibe_settings::resolver::resolve;
-    use vibe_settings::schema::{Applies, KeyMeta, KeyType, Scope};
-
-    /// An empty resolved prefs (no layers set) — sufficient for the render tests,
-    /// which do not open the provenance view (so `inspect` is never read).
-    fn prefs() -> ResolvedPrefs {
-        resolve(
-            LayeredRaw::default(),
-            &vibe_settings::schema::Schema::new(),
-            toml::Table::new(),
-            toml::Table::new(),
-        )
-    }
-
-    fn bool_field(name: &str, value: bool, applies: Applies) -> FormField {
-        let meta = KeyMeta::new(name, KeyType::Bool, Scope::User, "a bool")
-            .unwrap()
-            .with_applies(applies)
-            .with_default(toml::Value::Boolean(value));
-        FormField {
-            key: name.to_owned(),
-            meta,
-            control: FieldControl::Toggle(value),
-            baseline: toml::Value::Boolean(value),
-        }
-    }
-
-    fn selection_field(name: &str, opts: &[&str], selected: usize) -> FormField {
-        let meta = KeyMeta::new(name, KeyType::String, Scope::User, "a selection")
-            .unwrap()
-            .with_default(toml::Value::String(opts[selected].into()));
-        // The label is the key's short name — what `build_control` derives, and
-        // what the composed `RadioGroup` titles its block by.
-        let label = name.rsplit('.').next().unwrap_or(name);
-        let sel = Selection::new(
-            label,
-            opts.iter().map(|s| (*s).to_owned()).collect(),
-            selected,
-        );
-        FormField {
-            key: name.to_owned(),
-            meta,
-            control: FieldControl::Selection(sel),
-            baseline: toml::Value::String(opts[selected].into()),
-        }
-    }
-
-    fn text_field(name: &str, value: &str, kind: TextKind) -> FormField {
-        let ty = match kind {
-            TextKind::Int => KeyType::Int,
-            TextKind::String => KeyType::String,
-            TextKind::Enum => KeyType::Enum,
-        };
-        let meta = KeyMeta::new(name, ty, Scope::User, "a text field").unwrap();
-        FormField {
-            key: name.to_owned(),
-            meta,
-            control: FieldControl::Text {
-                field: TextField::new().with_value(value),
-                kind,
-            },
-            baseline: toml::Value::String(value.into()),
-        }
-    }
-
-    fn paths() -> LayerPaths {
-        LayerPaths::new(
-            std::path::PathBuf::from("/tmp/l1.toml"),
-            std::path::PathBuf::from("/tmp/l2.toml"),
-            std::path::PathBuf::from("/tmp/l3.toml"),
-        )
-    }
-
-    #[test]
-    fn render_form_draws_label_badge_and_toggle_control() {
-        let theme = Theme::default();
-        let form = Form::for_test(
-            "block order",
-            vec![bool_field("vibe.tree.flag", true, Applies::Live)],
-            Layer::L3,
-            paths(),
-        );
-        let area = Rect::new(0, 0, 40, 12);
-        let mut buf = Buffer::empty(area);
-        render_form(area, &mut buf, &form, &prefs(), &theme);
-        // The label 'flag' appears somewhere, and the toggle shows '● true'.
-        let rendered = buffer_string(&buf, area);
-        assert!(rendered.contains("flag"), "label present: {rendered}");
-        assert!(rendered.contains("[live]"), "applies badge present");
-        assert!(rendered.contains("true"), "toggle value present");
-        assert!(rendered.contains('\u{25CF}'), "flag_on glyph (●) present");
-    }
-
-    #[test]
-    fn render_form_draws_selection_options_with_on_off_glyphs() {
-        let theme = Theme::default();
-        let form = Form::for_test(
-            "the mode",
-            vec![selection_field("vibe.tree.mode", &["all", "tabs"], 0)],
-            Layer::L3,
-            paths(),
-        );
-        let area = Rect::new(0, 0, 40, 14);
-        let mut buf = Buffer::empty(area);
-        render_form(area, &mut buf, &form, &prefs(), &theme);
-        let rendered = buffer_string(&buf, area);
-        assert!(rendered.contains("all"));
-        assert!(rendered.contains("tabs"));
-        // Both on (●) and off (○) glyphs appear.
-        assert!(rendered.contains('\u{25CF}'));
-        assert!(rendered.contains('\u{25CB}'));
-    }
-
-    #[test]
-    fn render_form_draws_text_field_value() {
-        let theme = Theme::default();
-        let form = Form::for_test(
-            "the tier",
-            vec![text_field("vibe.tree.tier", "3", TextKind::Int)],
-            Layer::L3,
-            paths(),
-        );
-        let area = Rect::new(0, 0, 40, 12);
-        let mut buf = Buffer::empty(area);
-        render_form(area, &mut buf, &form, &prefs(), &theme);
-        let rendered = buffer_string(&buf, area);
-        assert!(rendered.contains("tier"));
-        assert!(rendered.contains("3"));
-    }
-
-    #[test]
-    fn render_form_shows_write_layer_and_hints_at_the_bottom() {
-        let theme = Theme::default();
-        let form = Form::for_test(
-            "the palette",
-            vec![bool_field("vibe.tree.flag", true, Applies::Live)],
-            Layer::L3,
-            paths(),
-        );
-        let area = Rect::new(0, 0, 60, 12);
-        let mut buf = Buffer::empty(area);
-        render_form(area, &mut buf, &form, &prefs(), &theme);
-        let rendered = buffer_string(&buf, area);
-        assert!(rendered.contains("Write layer:"), "selector present");
-        assert!(rendered.contains("L3"), "layer label present");
-        assert!(
-            rendered.contains("user-project"),
-            "layer descriptor present"
-        );
-        assert!(rendered.contains("move"), "keymap hint present");
-    }
-
-    #[test]
-    fn focused_field_label_carries_the_fold_glyph_marker() {
-        let theme = Theme::default();
-        let form = Form::for_test(
-            "two fields",
-            vec![
-                bool_field("vibe.tree.a", true, Applies::Live),
-                bool_field("vibe.tree.b", false, Applies::Live),
-            ],
-            Layer::L3,
-            paths(),
-        );
-        let area = Rect::new(0, 0, 40, 16);
-        let mut buf = Buffer::empty(area);
-        render_form(area, &mut buf, &form, &prefs(), &theme);
-        // The focused field (index 0) has the fold-collapsed marker (▸ at T≥1).
-        let rendered = buffer_string(&buf, area);
-        assert!(
-            rendered.contains('\u{25B8}'),
-            "focused field carries the fold marker: {rendered}"
-        );
-    }
-
-    /// Flatten a buffer to its visible string (one line per row).
-    fn buffer_string(buf: &Buffer, area: Rect) -> String {
-        let mut out = String::new();
-        for y in area.y..area.y + area.height {
-            for x in area.x..area.x + area.width {
-                out.push_str(buf[ratatui_core::layout::Position::new(x, y)].symbol());
-            }
-            out.push('\n');
-        }
-        out
-    }
-}
+#[path = "render_tests.rs"]
+mod tests;

@@ -55,6 +55,11 @@ pub struct PrefsApp {
     /// The active theme — colours + glyphs flow through this (PROP-037 §2.2),
     /// built from the resolved `vibe.tree.palette`/`vibe.tree.tier`.
     pub theme: Theme,
+    pub lang: crate::commands::tg_i18n::UiLang,
+    pub flash: Option<String>,
+    pub form_focused: bool,
+    dialog: Option<(bool, usize)>,
+
     /// The page registry (the enumerable source, PROP-041 §2).
     pub registry: PageRegistry,
     /// The flattened visible rows — recomputed on every fold change.
@@ -86,8 +91,10 @@ pub struct PrefsApp {
     pub search: Option<SearchState>,
     /// A fatal error captured by the error handler, re-raised after the loop
     /// restores the terminal.
-    pub fatal: Option<anyhow::Error>,
+    paths: super::form::LayerPaths,
 }
+
+mod editing;
 
 impl PrefsApp {
     /// Build the app over a resolved snapshot + schema + context. The theme is
@@ -100,6 +107,10 @@ impl PrefsApp {
         let theme = build_theme(&prefs);
         let registry = builtin_registry();
         let mut app = PrefsApp {
+            lang: editing::language(&prefs),
+            flash: None,
+            form_focused: false,
+            dialog: None,
             prefs,
             schema,
             ctx,
@@ -113,7 +124,7 @@ impl PrefsApp {
             bodies: BTreeMap::new(),
             lint: None,
             search: None,
-            fatal: None,
+            paths: super::form::LayerPaths::from_env(),
         };
         app.rebuild();
         app
@@ -130,6 +141,14 @@ impl PrefsApp {
     }
 
     /// Select the first row (called by `init` on launch).
+    pub(crate) fn bind_paths(
+        &mut self,
+        l1: std::path::PathBuf,
+        l2: std::path::PathBuf,
+        l3: std::path::PathBuf,
+    ) {
+        self.paths = super::form::LayerPaths::new(l1, l2, l3);
+    }
     pub fn select_first(&mut self) {
         if !self.rows.is_empty() {
             self.table.select(Some(0));
@@ -207,6 +226,7 @@ impl PrefsApp {
     /// to the cache — re-opening reuses it instead of re-calling the lazy
     /// constructor (§2 `#page-lazy-body`: created on first open).
     pub fn close_page(&mut self) {
+        self.form_focused = false;
         self.stash_open_form();
         self.open_page = None;
     }
@@ -216,6 +236,7 @@ impl PrefsApp {
     /// directly), then take the cached body or build it through the page's
     /// lazy constructor.
     fn open_page_by_id(&mut self, id: &str) {
+        self.form_focused = true;
         self.stash_open_form();
         self.open_page = Some(id.to_owned());
         self.form = self.take_or_build_body(id);
@@ -233,7 +254,9 @@ impl PrefsApp {
             schema: &self.schema,
             has_project: self.ctx.has_project,
         };
-        Some((decl.body)(decl, &ctx).form)
+        let mut form = (decl.body)(decl, &ctx).form;
+        form.paths = self.paths.clone();
+        Some(form)
     }
 
     /// Return the open form to the body cache (close or page switch).
@@ -247,8 +270,7 @@ impl PrefsApp {
     /// Builds the modal state by running `schema::validate` over each loaded
     /// layer file (L1/L2/L3). The modal captures input while open.
     pub fn open_lint(&mut self) {
-        let paths = super::form::LayerPaths::from_env();
-        self.lint = Some(super::lint::LintState::build(&self.schema, &paths));
+        self.lint = Some(super::lint::LintState::build(&self.schema, &self.paths));
     }
 
     /// Close the lint modal (`Esc` from the modal).
@@ -290,8 +312,8 @@ impl PrefsApp {
     #[must_use]
     pub fn action_ctx(&self) -> PrefsActionCtx {
         PrefsActionCtx {
-            at_base: self.open_page.is_none() && self.lint.is_none() && self.search.is_none(),
-            page_open: self.open_page.is_some(),
+            at_base: !self.form_focused && self.lint.is_none() && self.search.is_none(),
+            page_open: self.form_focused,
             leaf_selected: self
                 .selected_row()
                 .map(|r| r.is_openable())
@@ -344,6 +366,17 @@ impl PrefsApp {
             .find(|d| d.keys.iter().any(|k| k == &entry.path))
             .map(|d| d.id.clone());
         if let Some(id) = page_id {
+            if self.has_unsaved_changes() && self.open_page.as_deref() != Some(id.as_str()) {
+                self.flash = Some(
+                    self.lang
+                        .tr(
+                            "Save or reset changes first",
+                            "Сначала сохраните или сбросьте изменения",
+                        )
+                        .into(),
+                );
+                return;
+            }
             self.open_page_focused(&id, &entry.path);
         }
     }

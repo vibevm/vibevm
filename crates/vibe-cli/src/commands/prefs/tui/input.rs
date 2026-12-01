@@ -53,6 +53,18 @@ pub fn handle(event: &Event, app: &mut PrefsApp) -> Result<Control<super::AppEve
 
     // The Search Everywhere window captures input while open (PROP-041 §7
     // #settings-search) — checked first so it overlays the lint modal + the form.
+    if app.unsaved_choice().is_some() {
+        if let Event::Key(k) = event
+            && k.kind == KeyEventKind::Press
+        {
+            return Ok(app.dialog_key(k.code));
+        }
+        return Ok(Control::Unchanged);
+    }
+    if is_press_fkey(event, 5) && app.lint.is_none() && app.search.is_none() {
+        app.open_lint();
+        return Ok(Control::Changed);
+    }
     if app.search.is_some() {
         return Ok(handle_search(event, app));
     }
@@ -64,8 +76,10 @@ pub fn handle(event: &Event, app: &mut PrefsApp) -> Result<Control<super::AppEve
     }
 
     // When a page is open, the form captures input (PROP-041 §4).
-    if app.form.is_some() {
-        return Ok(handle_form(event, app));
+    if app.form_focused && app.form.is_some() {
+        let result = handle_form(event, app);
+        app.refresh_appearance();
+        return Ok(result);
     }
 
     // F1 opens Search Everywhere (the tree-TUI-aligned entry point; `/` is
@@ -96,10 +110,20 @@ pub fn handle(event: &Event, app: &mut PrefsApp) -> Result<Control<super::AppEve
     let control = match event {
         ct_event!(keycode press Up) => {
             app.move_up();
+            app.preview_leaf();
             Control::Changed
         }
         ct_event!(keycode press Down) => {
             app.move_down();
+            app.preview_leaf();
+            Control::Changed
+        }
+        ct_event!(keycode press Tab) | ct_event!(keycode press BackTab) => {
+            app.open_selected();
+            Control::Changed
+        }
+        ct_event!(keycode press Right) if app.selected_row().is_some_and(|r| r.is_openable()) => {
+            app.open_selected();
             Control::Changed
         }
         ct_event!(keycode press Left) | ct_event!(keycode press Right) => {
@@ -163,9 +187,45 @@ fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
         return Control::Unchanged;
     }
 
+    if k.modifiers
+        .contains(ratatui_crossterm::crossterm::event::KeyModifiers::CONTROL)
+    {
+        match k.code {
+            KeyCode::Char('s' | 'S') => {
+                app.save();
+                return Control::Changed;
+            }
+            KeyCode::Char('l' | 'L') => {
+                if let Some(form) = app.form.as_mut() {
+                    form.cycle_write_layer();
+                }
+                return Control::Changed;
+            }
+            _ => return Control::Unchanged,
+        }
+    }
+    if app.has_unsaved_changes()
+        && (is_press_fkey(event, 1) || matches!(k.code, KeyCode::Char('/')) && !app.captures_keys())
+    {
+        app.flash = Some(
+            app.lang
+                .tr(
+                    "Save or reset changes first",
+                    "Сначала сохраните или сбросьте изменения",
+                )
+                .into(),
+        );
+        return Control::Changed;
+    }
     // `c` opens the lint modal — handled before borrowing the form so `app.lint`
     // can be set without a borrow conflict (PROP-041 §6 #lint-all).
-    if matches!(k.code, KeyCode::Char('c') | KeyCode::Char('C')) {
+    if matches!(k.code, KeyCode::Char('c') | KeyCode::Char('C'))
+        && !app
+            .form
+            .as_ref()
+            .and_then(|f| f.focused_field())
+            .is_some_and(|f| f.control.is_text())
+    {
         app.open_lint();
         return Control::Changed;
     }
@@ -198,7 +258,7 @@ fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
             if provenance_open {
                 form.provenance_open = false;
             } else {
-                app.close_page();
+                return app.request_leave(false);
             }
             Control::Changed
         }
@@ -220,7 +280,9 @@ fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
             Control::Changed
         }
         // Tab cycles the write-layer (never types).
-        KeyCode::Tab => {
+        KeyCode::Tab | KeyCode::BackTab => app.request_leave(false),
+        KeyCode::Char('q' | 'Q') if !focused_is_text => app.request_leave(true),
+        KeyCode::Char('l' | 'L') if !focused_is_text => {
             form.cycle_write_layer();
             Control::Changed
         }
@@ -248,8 +310,18 @@ fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
                 }
             }
         }
+        KeyCode::Left | KeyCode::Right if !focused_is_text => {
+            if let Some(field) = form.focused_field_mut() {
+                if k.code == KeyCode::Left {
+                    field.control.step_prev();
+                } else {
+                    field.control.step_next();
+                }
+            }
+            Control::Changed
+        }
         // Space/Enter: toggle a bool / cycle a selection / no-op on text.
-        KeyCode::Char(' ') | KeyCode::Enter => {
+        KeyCode::Char(' ') | KeyCode::Enter if !focused_is_text => {
             if let Some(field) = form.focused_field_mut() {
                 field.control.activate();
             }
@@ -279,24 +351,8 @@ fn handle_form(event: &Event, app: &mut PrefsApp) -> Control<super::AppEvent> {
         // Apply is gated on `has_blocking_error` (§6 #validation-feedback) — a
         // field in error reports why and does not persist.
         KeyCode::Char('a') | KeyCode::Char('A') if !focused_is_text => {
-            if form.has_blocking_error() {
-                tracing::warn!(
-                    "vibe prefs form: apply blocked — a field has a validation error \
-                     (violates spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#validation)"
-                );
-                Control::Changed
-            } else {
-                match form.apply(&app.schema) {
-                    Ok(()) => Control::Changed,
-                    Err(err) => {
-                        tracing::warn!(
-                            %err,
-                            "vibe prefs form: apply failed — the change is not persisted"
-                        );
-                        Control::Changed
-                    }
-                }
-            }
+            app.save();
+            Control::Changed
         }
         KeyCode::Char('r') | KeyCode::Char('R') if !focused_is_text => {
             form.reset(&app.prefs);
@@ -347,205 +403,5 @@ fn is_press_fkey(event: &Event, n: u8) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::commands::prefs::tui::state::{PrefsApp, PrefsCtx};
-    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-    use vibe_settings::loader::LayeredRaw;
-    use vibe_settings::resolver::resolve;
-    use vibe_settings::schema::{KeyMeta, KeyType, Schema, Scope};
-
-    fn schema() -> Schema {
-        let mut s = Schema::new();
-        s.register(
-            KeyMeta::new("vibe.tree.palette", KeyType::String, Scope::User, "p")
-                .unwrap()
-                .with_default(toml::Value::String("rose-pine".into())),
-        )
-        .unwrap();
-        s
-    }
-
-    fn app() -> PrefsApp {
-        let prefs = resolve(
-            LayeredRaw::default(),
-            &schema(),
-            toml::Table::new(),
-            toml::Table::new(),
-        );
-        let mut a = PrefsApp::new(prefs, schema(), PrefsCtx::new(true));
-        a.select_first();
-        a
-    }
-
-    fn press(code: KeyCode) -> Event {
-        Event::Key(KeyEvent {
-            code,
-            modifiers: KeyModifiers::NONE,
-            kind: KeyEventKind::Press,
-            state: ratatui_crossterm::crossterm::event::KeyEventState::NONE,
-        })
-    }
-
-    #[test]
-    fn down_then_enter_opens_a_leaf_page() {
-        let mut app = app();
-        // Row 0 is the Appearance group; row 1 is the Palette leaf.
-        app.table.select(Some(1));
-        let ev = press(KeyCode::Enter);
-        let ctrl = handle(&ev, &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-        assert!(app.open_page.is_some(), "Enter opened the leaf page");
-    }
-
-    #[test]
-    fn esc_at_the_tree_quits() {
-        let mut app = app();
-        let ctrl = handle(&press(KeyCode::Esc), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Quit));
-    }
-
-    #[test]
-    fn q_quits() {
-        let mut app = app();
-        let ctrl = handle(&press(KeyCode::Char('q')), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Quit));
-    }
-
-    #[test]
-    fn space_toggles_a_group_fold() {
-        let mut app = app();
-        app.table.select(Some(0)); // Appearance group.
-        let before = app.rows.len();
-        let ctrl = handle(&press(KeyCode::Char(' ')), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-        assert!(app.rows.len() < before, "folding hid children");
-    }
-
-    #[test]
-    fn esc_on_an_open_page_closes_it() {
-        let mut app = app();
-        // Open the Palette leaf via Enter (builds the form — open_page + form are
-        // set together by `open_selected`).
-        app.table.select(Some(1));
-        let _ = handle(&press(KeyCode::Enter), &mut app).unwrap();
-        assert!(app.open_page.is_some());
-        assert!(app.form.is_some(), "opening a page builds the form");
-        // Esc closes the page (and drops the form).
-        let ctrl = handle(&press(KeyCode::Esc), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-        assert!(app.open_page.is_none(), "Esc closed the open page");
-        assert!(app.form.is_none(), "the form dropped with the page");
-    }
-
-    #[test]
-    fn resize_repaints() {
-        let mut app = app();
-        let ctrl = handle(&Event::Resize(80, 24), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-    }
-
-    #[test]
-    fn space_on_an_open_form_cycles_the_focused_selection() {
-        // Open the Palette page (a closed-set string → Selection); Space cycles
-        // the option; the form reads modified (PROP-041 §4 #form-per-type).
-        let mut app = app();
-        app.table.select(Some(1)); // Palette leaf.
-        let _ = handle(&press(KeyCode::Enter), &mut app).unwrap();
-        let form = app.form.as_ref().unwrap();
-        let before = form
-            .focused_field()
-            .map(|f| f.control.current_value())
-            .unwrap();
-        // The palette starts at its default "rose-pine".
-        assert_eq!(before, toml::Value::String("rose-pine".into()));
-        // Space cycles to the next option.
-        let ctrl = handle(&press(KeyCode::Char(' ')), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-        let form = app.form.as_ref().unwrap();
-        let after = form
-            .focused_field()
-            .map(|f| f.control.current_value())
-            .unwrap();
-        assert_eq!(after, toml::Value::String("catppuccin-mocha".into()));
-        assert!(form.is_modified(), "the edit marked the form modified");
-    }
-
-    #[test]
-    fn tab_on_an_open_form_cycles_the_write_layer() {
-        let mut app = app();
-        app.table.select(Some(1));
-        let _ = handle(&press(KeyCode::Enter), &mut app).unwrap();
-        let before = app.form.as_ref().unwrap().write_layer;
-        let ctrl = handle(&press(KeyCode::Tab), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-        let after = app.form.as_ref().unwrap().write_layer;
-        assert_ne!(before, after, "Tab cycled the write-layer");
-    }
-
-    // ── S3: provenance toggle + clear ───────────────────────────────────────
-
-    #[test]
-    fn question_mark_toggles_the_provenance_view() {
-        let mut app = app();
-        app.table.select(Some(1)); // Palette leaf.
-        let _ = handle(&press(KeyCode::Enter), &mut app).unwrap();
-        let form = app.form.as_ref().unwrap();
-        assert!(!form.provenance_open, "provenance starts closed");
-        // `?` opens it.
-        let ctrl = handle(&press(KeyCode::Char('?')), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-        assert!(
-            app.form.as_ref().unwrap().provenance_open,
-            "provenance is open after ?"
-        );
-        // `?` again closes it.
-        let ctrl = handle(&press(KeyCode::Char('?')), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-        assert!(
-            !app.form.as_ref().unwrap().provenance_open,
-            "provenance is closed after second ?"
-        );
-    }
-
-    // ── S4: check-all-layers modal ──────────────────────────────────────────
-
-    #[test]
-    fn c_at_the_base_opens_the_lint_modal() {
-        let mut app = app();
-        assert!(app.lint.is_none());
-        let ctrl = handle(&press(KeyCode::Char('c')), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-        assert!(app.lint.is_some(), "c opened the lint modal");
-    }
-
-    #[test]
-    fn c_on_an_open_form_also_opens_the_lint_modal() {
-        let mut app = app();
-        app.table.select(Some(1));
-        let _ = handle(&press(KeyCode::Enter), &mut app).unwrap();
-        let ctrl = handle(&press(KeyCode::Char('c')), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-        assert!(app.lint.is_some(), "c opened the lint modal from the form");
-    }
-
-    #[test]
-    fn esc_closes_the_lint_modal() {
-        let mut app = app();
-        app.open_lint();
-        assert!(app.lint.is_some());
-        let ctrl = handle(&press(KeyCode::Esc), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-        assert!(app.lint.is_none(), "Esc closed the lint modal");
-    }
-
-    #[test]
-    fn lint_modal_captures_arrow_keys_for_navigation() {
-        let mut app = app();
-        app.open_lint();
-        // The lint modal has no entries (clean layers in the test env) — the
-        // navigation is a clamped no-op but still returns Changed (repaint).
-        let ctrl = handle(&press(KeyCode::Down), &mut app).unwrap();
-        assert!(matches!(ctrl, Control::Changed));
-    }
-}
+#[path = "input_tests.rs"]
+mod tests;

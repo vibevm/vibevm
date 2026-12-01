@@ -17,7 +17,7 @@ use clap::{Args, Subcommand};
 #[derive(Debug, Args)]
 pub struct PrefsArgs {
     #[command(subcommand)]
-    pub command: PrefsSubcommand,
+    pub command: Option<PrefsSubcommand>,
 }
 
 #[derive(Debug, Subcommand)]
