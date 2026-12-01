@@ -45,10 +45,33 @@ const HELP_SUBCOMMAND: &str = "help";
 /// The root comes first and its children follow in the order the help
 /// lists them, which is the order a reader meets them.
 pub fn tree(env: &SurfaceEnv) -> Result<Vec<SurfaceCommand>> {
-    let root = program_name(env);
+    tree_from(&program_name(env), &mut |path| help_of(env, path))
+}
+
+/// Walk a command tree using help screens supplied by the caller.
+///
+/// `help` receives the subcommand path without `root` or `--help`; an empty
+/// path requests the root screen. On failure, return the reason without a
+/// command prefix: the walk adds the spelling of the command that failed.
+///
+/// ```
+/// use vibe_doc::surface::commands::tree_from;
+///
+/// let commands = tree_from("demo", &mut |path| {
+///     assert!(path.is_empty());
+///     Ok("Usage: demo\n\nOptions:\n      --json  Machine output\n".into())
+/// })?;
+/// assert_eq!(commands[0].path, "demo");
+/// assert_eq!(commands[0].flags[0].name, "--json");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn tree_from(
+    root: &str,
+    help: &mut dyn FnMut(&[String]) -> std::result::Result<String, String>,
+) -> Result<Vec<SurfaceCommand>> {
     let mut out = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    walk(env, &root, &[], String::new(), &mut out, &mut seen)?;
+    walk(help, root, &[], String::new(), &mut out, &mut seen)?;
     Ok(out)
 }
 
@@ -64,7 +87,7 @@ fn program_name(env: &SurfaceEnv) -> String {
 }
 
 fn walk(
-    env: &SurfaceEnv,
+    help: &mut dyn FnMut(&[String]) -> std::result::Result<String, String>,
     root: &str,
     path: &[String],
     summary: String,
@@ -79,8 +102,10 @@ fn walk(
     if !seen.insert(spelling.clone()) {
         return Ok(());
     }
-    let help = help_of(env, path, &spelling)?;
-    let parsed = parse(&help);
+    let screen = help(path).map_err(|message| DocError::Surface {
+        message: format!("`{spelling} --help`: {message}"),
+    })?;
+    let parsed = parse(&screen);
     out.push(SurfaceCommand {
         path: spelling,
         summary,
@@ -95,16 +120,13 @@ fn walk(
         }
         let mut child = path.to_vec();
         child.push(name);
-        walk(env, root, &child, child_summary, out, seen)?;
+        walk(help, root, &child, child_summary, out, seen)?;
     }
     Ok(())
 }
 
 /// Run one `--help` and hand back what it printed.
-fn help_of(env: &SurfaceEnv, path: &[String], spelling: &str) -> Result<String> {
-    let fail = |message: String| DocError::Surface {
-        message: format!("`{spelling} --help`: {message}"),
-    };
+fn help_of(env: &SurfaceEnv, path: &[String]) -> std::result::Result<String, String> {
     let output = Command::new(&env.binary)
         .args(path)
         .arg("--help")
@@ -118,13 +140,13 @@ fn help_of(env: &SurfaceEnv, path: &[String], spelling: &str) -> Result<String> 
         .env_remove("VIBETERM")
         .env_remove("VIBEFRAME")
         .output()
-        .map_err(|e| fail(format!("cannot run `{}`: {e}", env.binary.display())))?;
+        .map_err(|e| format!("cannot run `{}`: {e}", env.binary.display()))?;
     if !output.status.success() {
-        return Err(fail(format!(
+        return Err(format!(
             "exited {}: {}",
             output.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&output.stderr).trim()
-        )));
+        ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"))
 }
