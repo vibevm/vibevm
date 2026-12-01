@@ -18,7 +18,7 @@ fn a_second_same_process_acquisition_is_a_typed_busy() {
     let dir = tempfile::tempdir().unwrap();
     let lease = LifecycleLease::acquire(dir.path()).expect("the first holder owns it");
     match LifecycleLease::acquire(dir.path()) {
-        Err(LifecycleLeaseError::Busy { root }) => {
+        Err(LifecycleLeaseError::Busy { root, .. }) => {
             assert_eq!(root, dir.path(), "the refusal names the contended root");
         }
         other => panic!("a nested acquisition is a typed Busy, not {other:?}"),
@@ -33,6 +33,36 @@ fn a_second_same_process_acquisition_is_a_typed_busy() {
     );
     drop(lease);
     drop(LifecycleLease::acquire(dir.path()).expect("release follows the last owner"));
+}
+
+#[test]
+#[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-073#LEASE-HOLDER")]
+fn a_busy_refusal_names_its_holder_and_release_removes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let lease = LifecycleLease::acquire(dir.path()).unwrap();
+    let file = dir.path().join(".vibe").join(HOLDER_NAME);
+    assert!(file.is_file());
+    let me = LeaseHolder::current();
+    match LifecycleLease::acquire(dir.path()) {
+        Err(LifecycleLeaseError::Busy {
+            root,
+            holder: Some(holder),
+        }) => {
+            assert_eq!(root, dir.path());
+            assert_eq!(holder.pid, std::process::id());
+            assert_eq!(holder.machine, me.machine);
+            assert!(!holder.started.is_empty());
+        }
+        other => panic!("expected a busy refusal with its holder, got {other:?}"),
+    }
+    let message = LifecycleLease::acquire(dir.path()).unwrap_err().to_string();
+    assert!(
+        message.contains(&format!("by process {} on `{}`", me.pid, me.machine)),
+        "{message}"
+    );
+    assert!(message.contains("before any run id"), "{message}");
+    drop(lease);
+    assert!(!file.exists());
 }
 
 #[test]

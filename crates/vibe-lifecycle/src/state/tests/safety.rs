@@ -315,7 +315,7 @@ fn an_over_cap_candidate_is_refused_before_publication() {
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         // The mutation lease's own lock file is infrastructure of the
         // acquiring command, not state — see `support::vibe_names`.
-        .filter(|name| name != crate::lease::LOCK_NAME)
+        .filter(|name| name != crate::lease::LOCK_NAME && name != crate::lease::HOLDER_NAME)
         .collect();
     names.sort();
     assert_eq!(

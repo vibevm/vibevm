@@ -13,6 +13,7 @@ description = "Deterministic lifecycle phase model and request chaining for vibe
 [dependencies]
 command-group = "=5.0.1"
 glob.workspace = true
+gethostname.workspace = true
 getrandom.workspace = true
 libc.workspace = true
 serde.workspace = true

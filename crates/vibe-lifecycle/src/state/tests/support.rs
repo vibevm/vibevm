@@ -80,7 +80,7 @@ pub(super) fn vibe_names(root: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(root.join(".vibe"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name != crate::lease::LOCK_NAME)
+        .filter(|name| name != crate::lease::LOCK_NAME && name != crate::lease::HOLDER_NAME)
         .collect();
     names.sort();
     names

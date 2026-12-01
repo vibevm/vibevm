@@ -39,6 +39,68 @@ use vibe_safefs::Project;
 /// The lock file name, relative to `.vibe/` under the canonical workspace
 /// root. A bare component on purpose: `Project::try_lock` owns the path law.
 pub(crate) const LOCK_NAME: &str = "lifecycle.lock";
+pub(crate) const HOLDER_NAME: &str = "lifecycle.holder.json";
+
+/// The process that holds a workspace's lifecycle lease: what a Busy
+/// refusal names (PROP-073 `#LEASE-HOLDER`).
+///
+/// ```
+/// let me = vibe_lifecycle::LeaseHolder::current();
+/// assert_eq!(me.pid, std::process::id());
+/// assert!(!me.machine.is_empty());
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-073#LEASE-HOLDER")]
+pub struct LeaseHolder {
+    pub pid: u32,
+    pub machine: String,
+    pub started: String,
+}
+
+impl LeaseHolder {
+    /// Capture this process's identity and the time of acquisition.
+    #[must_use]
+    pub fn current() -> Self {
+        Self {
+            pid: std::process::id(),
+            machine: gethostname::gethostname().to_string_lossy().into_owned(),
+            started: vibe_core::timestamp::now_utc(),
+        }
+    }
+}
+
+fn held_by(holder: Option<&LeaseHolder>) -> String {
+    holder.map_or_else(String::new, |h| {
+        format!(
+            " by process {} on `{}` since {}",
+            h.pid, h.machine, h.started
+        )
+    })
+}
+
+fn record_holder(root: &Path) {
+    use std::fs::{File, remove_file, rename};
+    use std::io::Write;
+    let holder = LeaseHolder::current();
+    let Ok(bytes) = serde_json::to_vec(&holder) else {
+        return;
+    };
+    let dir = root.join(".vibe");
+    let staged = dir.join(format!(".{HOLDER_NAME}.{}.tmp", holder.pid));
+    let _ = remove_file(&staged);
+    let result = File::create_new(&staged)
+        .and_then(|mut file| file.write_all(&bytes))
+        .and_then(|()| rename(&staged, dir.join(HOLDER_NAME)));
+    if result.is_err() {
+        let _ = remove_file(staged);
+    }
+}
+
+fn read_holder(root: &Path) -> Option<LeaseHolder> {
+    use std::io::Read;
+    let file = std::fs::File::open(root.join(".vibe").join(HOLDER_NAME)).ok()?;
+    serde_json::from_reader(file.take(4096)).ok()
+}
 
 /// Why a mutating lifecycle command could not take ownership of the
 /// workspace. Every variant names the root and cites the state-home law, so
@@ -57,15 +119,19 @@ pub enum LifecycleLeaseError {
     /// outbox byte moved. The persistent empty `.vibe/lifecycle.lock` may
     /// have been created — it is infrastructure, not lifecycle state.
     #[error(
-        "another mutating lifecycle command owns `{root}` (`.vibe/{lock}` is held); this \
+        "another mutating lifecycle command owns `{root}` (`.vibe/{lock}` is held{held}); this \
          invocation refused before any run id, state row or outbox byte moved \
          (governed by spec://org.vibevm.core/vibevm/common/PROP-054#PHASE-STATE-HOME; \
           fix: wait for the other command to finish, then rerun — the lock is released by \
           its completion or its process death, and nested acquisition by the same process \
           is likewise a refusal, never a reentry)",
         lock = LOCK_NAME,
+        held = held_by(holder.as_ref()),
     )]
-    Busy { root: PathBuf },
+    Busy {
+        root: PathBuf,
+        holder: Option<LeaseHolder>,
+    },
     /// The root itself could not be pinned as a project capability, or the
     /// lock could not be opened/verified. A root problem, never a
     /// state-cache problem: nothing here advises removing `.vibe/`.
@@ -156,12 +222,16 @@ impl LifecycleLease {
             reason: format!("{error:#}"),
         })?;
         match project.try_lock(LOCK_NAME) {
-            Ok(Some(guard)) => Ok(Self {
-                project,
-                _guard: guard,
-            }),
+            Ok(Some(guard)) => {
+                record_holder(project.root_path());
+                Ok(Self {
+                    project,
+                    _guard: guard,
+                })
+            }
             Ok(None) => Err(LifecycleLeaseError::Busy {
                 root: root.to_path_buf(),
+                holder: read_holder(project.root_path()),
             }),
             Err(error) => Err(LifecycleLeaseError::Directory {
                 root: root.to_path_buf(),
@@ -232,6 +302,13 @@ impl LifecycleLease {
     /// the tree a leased command mutates is the tree it pinned.
     pub(crate) fn project(&self) -> &Project {
         &self.project
+    }
+}
+
+impl Drop for LifecycleLease {
+    fn drop(&mut self) {
+        // The guard is still held; the next holder cannot publish its record yet.
+        let _ = std::fs::remove_file(self.project.root_path().join(".vibe").join(HOLDER_NAME));
     }
 }
 

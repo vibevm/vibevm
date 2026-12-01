@@ -6941,6 +6941,7 @@ version = "1.0.13"
 dependencies = [
  "command-group",
  "core-ai-native-specmark",
+ "gethostname",
  "getrandom 0.3.4",
  "glob",
  "libc",

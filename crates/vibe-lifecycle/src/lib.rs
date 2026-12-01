@@ -121,7 +121,7 @@ pub use handlers::{
     NativeBackend, NativeBackendRequest, NoNativeBackend, NoPackageBindingBackend,
     PackageBindingArtifact, PackageBindingBackend, PackageBindingOutcome,
 };
-pub use lease::{LifecycleLease, LifecycleLeaseError};
+pub use lease::{LeaseHolder, LifecycleLease, LifecycleLeaseError};
 pub use mechanism::{
     ARTIFACT_RECORD_DIR, BuildError, BuildExecution, BuildOutcome, ClientExecutable,
     ClientExecutables, ClientProjectionError, DEPLOY_STATE_DIR, DeployError, DeployExecution,
