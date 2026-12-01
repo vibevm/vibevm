@@ -103,3 +103,31 @@ fn library_application_verbs_conform_to_their_registered_formats() {
     read::<TransfersListing>(&apps, &["transfers", "--json"]);
     run(&apps, &["uninstall", "-g", EDITOR]);
 }
+
+#[test]
+fn library_installer_options_conform() {
+    let apps = fixture();
+    let registry = apps.registry();
+    let (doc, _) = one(
+        &apps,
+        &[
+            "app",
+            "installers",
+            EDITOR,
+            "--registry",
+            registry.to_str().unwrap(),
+            "--json",
+        ],
+    );
+    conforms::<vibe_wire::generated::application_installer_options::ApplicationInstallerOptions>(
+        &doc,
+    );
+    let installer = doc
+        .pointer("/platforms/0/architectures/0/installers/0")
+        .and_then(Value::as_object)
+        .expect("the editor fixture has an installer");
+    assert!(
+        !installer.contains_key("portable"),
+        "an undeclared portable flag must be omitted: {installer:?}"
+    );
+}

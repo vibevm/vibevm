@@ -359,23 +359,26 @@ pub fn options_listing(package: &str, options: &[InstallerOptionDecl]) -> Value 
     let host_arch = detected_arch();
     let mut grouped: BTreeMap<&str, BTreeMap<&str, Vec<Value>>> = BTreeMap::new();
     for option in options {
+        let mut row = json!({
+            "id": option.id,
+            "name": option.name,
+            "installation": option.installation,
+            "step_ids": steps_of(option).iter().map(|step| step.id.as_str()).collect::<Vec<_>>(),
+            "pre_install": option.pre_install,
+            "post_install": option.post_install,
+            "launchers": option.launchers.iter().map(listed_launcher).collect::<Vec<_>>(),
+            "public_commands": option.public_commands,
+            "detected": Some(option.platform.as_str()) == host_platform && option.arch == host_arch,
+        });
+        if let (Some(portable), Some(object)) = (option.portable, row.as_object_mut()) {
+            object.insert("portable".into(), Value::Bool(portable));
+        }
         grouped
             .entry(&option.platform)
             .or_default()
             .entry(&option.arch)
             .or_default()
-            .push(json!({
-                "id": option.id,
-                "name": option.name,
-                "portable": option.portable,
-                "installation": option.installation,
-                "step_ids": steps_of(option).iter().map(|step| step.id.as_str()).collect::<Vec<_>>(),
-                "pre_install": option.pre_install,
-                "post_install": option.post_install,
-                "launchers": option.launchers.iter().map(listed_launcher).collect::<Vec<_>>(),
-                "public_commands": option.public_commands,
-                "detected": Some(option.platform.as_str()) == host_platform && option.arch == host_arch,
-            }));
+            .push(row);
     }
     let mut platforms: Vec<(bool, Value)> = grouped
         .into_iter()
