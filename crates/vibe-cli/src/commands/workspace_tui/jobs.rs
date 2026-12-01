@@ -10,13 +10,47 @@ use tg::actions::PendingAction as Tg;
 
 #[derive(Default)]
 pub(super) struct Jobs {
-    running: Option<(TaskRunner, PendingAction)>,
+    running: Option<(TaskRunner, Completion)>,
     result: Option<ResultView>,
     gc_preview: Option<repos::actions::ActionValues>,
     toast: Option<Toast>,
     batch_warning: Option<&'static str>,
 }
-impl PendingAction {
+// Keep only completion metadata in the UI. PIN-bearing actions move into the
+// worker without cloning secret input or retaining it until the next redraw.
+enum Completion {
+    Repo(Repo),
+    ProfileBatch,
+    Network {
+        alias: Option<String>,
+        status: bool,
+        health: bool,
+    },
+}
+impl Completion {
+    fn for_action(action: &PendingAction) -> Self {
+        match action {
+            PendingAction::Repo(a) => Self::Repo(a.clone()),
+            PendingAction::ProfileBatch(_) => Self::ProfileBatch,
+            PendingAction::Tg(a) => {
+                let alias = match a {
+                    Tg::Status { account }
+                    | Tg::Default { account }
+                    | Tg::Rename { account, .. }
+                    | Tg::Remove { account, .. }
+                    | Tg::Revoke { account, .. } => Some(account.clone()),
+                    _ => None,
+                };
+                Self::Network {
+                    alias,
+                    status: matches!(a, Tg::Status { .. }),
+                    health: matches!(a, Tg::CheckAll { .. }),
+                }
+            }
+        }
+    }
+}
+impl Completion {
     fn result_kind(&self) -> Option<ResultKind> {
         Some(match self {
             Self::Repo(Repo::InfoAndLink(_)) => ResultKind::InfoAndLink,
@@ -26,7 +60,7 @@ impl PendingAction {
             Self::Repo(Repo::Export(_)) => ResultKind::ExportAccess,
             Self::Repo(Repo::CreateSpot(_)) => ResultKind::CreateSpot,
             Self::Repo(Repo::Install(_)) => ResultKind::Install,
-            Self::Tg(Tg::Status { .. }) => ResultKind::TgStatus,
+            Self::Network { status: true, .. } => ResultKind::TgStatus,
             _ => return None,
         })
     }
@@ -44,9 +78,10 @@ impl WorkspaceApp {
         self.jobs.gc_preview = None;
         self.jobs.toast = None;
         self.jobs.batch_warning = None;
+        let completion = Completion::for_action(&action);
         self.jobs.running = Some((
-            TaskRunner::start(action.clone(), self.root.clone(), self.offline, self.lang),
-            action,
+            TaskRunner::start(action, self.root.clone(), self.offline, self.lang),
+            completion,
         ));
         Control::Changed
     }
@@ -66,8 +101,8 @@ impl WorkspaceApp {
         }
         false
     }
-    fn finish_job(&mut self, action: PendingAction, result: TaskResult) {
-        if matches!(&action, PendingAction::ProfileBatch(_)) {
+    fn finish_job(&mut self, action: Completion, result: TaskResult) {
+        if matches!(&action, Completion::ProfileBatch) {
             self.repos.finish_profile_batch(result.error.is_none());
             if let Some(err) = result.error {
                 let warning = self.lang.tr(
@@ -87,15 +122,59 @@ impl WorkspaceApp {
             return;
         }
         if result.error.is_none()
-            && let PendingAction::Repo(a @ Repo::Publish(_)) = &action
+            && let Completion::Repo(a @ Repo::Publish(_)) = &action
         {
             self.repos.remember_publish(a);
         }
         // Even a failed sequence may have completed an earlier step.
         match &action {
-            PendingAction::Repo(a) => self.repos.resume_after_action(a.preferred_alias()),
-            PendingAction::ProfileBatch(_) => {}
-            PendingAction::Tg(_) => {
+            Completion::Repo(a) => {
+                self.repos.resume_after_action(a.preferred_alias());
+                if self.active == Screen::Network {
+                    self.tg.reload();
+                    self.tg.record_activity(None, result.error.is_none());
+                }
+            }
+            Completion::ProfileBatch => {}
+            Completion::Network {
+                alias,
+                status,
+                health,
+            } => {
+                self.tg
+                    .record_activity(alias.as_deref(), result.error.is_none());
+                if *status && let Some(alias) = alias {
+                    let verdict = result
+                        .payloads
+                        .iter()
+                        .find_map(|v| v.get("live_state"))
+                        .and_then(|v| {
+                            if v.get("Active").is_some() {
+                                Some(true)
+                            } else if v == "Revoked" {
+                                Some(false)
+                            } else {
+                                None
+                            }
+                        });
+                    self.tg.record_account_check(alias, verdict);
+                }
+                if *health {
+                    for v in &result.payloads {
+                        if let Some(row) = v.get("telegram_check")
+                            && let Some(a) = row["account"].as_str()
+                        {
+                            self.tg.record_account_check(
+                                a,
+                                match row["verdict"].as_str() {
+                                    Some("verified") => Some(true),
+                                    Some("needs_login") => Some(false),
+                                    _ => None,
+                                },
+                            );
+                        }
+                    }
+                }
                 self.tg.reload();
                 self.repos.invalidate_until_activated();
             }
@@ -105,7 +184,7 @@ impl WorkspaceApp {
             return;
         }
         if let Some(kind) = action.result_kind() {
-            if let PendingAction::Repo(Repo::Gc(values)) = action {
+            if let Completion::Repo(Repo::Gc(values)) = action {
                 self.jobs.gc_preview = Some(values);
             }
             self.jobs.result = Some(ResultView::new(kind, &result.payloads, self.lang));
@@ -190,7 +269,7 @@ mod tests {
         let mut app = WorkspaceApp::new(Screen::Settings, None, tmp.path().into(), None, true);
         app.lang = UiLang::En;
         app.finish_job(
-            PendingAction::ProfileBatch(Vec::new()),
+            Completion::ProfileBatch,
             TaskResult {
                 payloads: vec![],
                 error: Some("private error details".into()),

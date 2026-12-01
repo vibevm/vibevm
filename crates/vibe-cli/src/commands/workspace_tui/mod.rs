@@ -38,11 +38,10 @@ use super::tree::tui::{settings::TreeSettings, state::App as TreeApp, theme::The
 pub(crate) enum Screen {
     Tree,
     Repos,
-    Telegram,
+    Network,
     Settings,
 }
 
-#[derive(Clone)]
 enum PendingAction {
     Repo(repos::actions::PendingAction),
     ProfileBatch(Vec<repos::actions::PendingAction>),
@@ -95,7 +94,7 @@ impl WorkspaceApp {
             repos.activate();
         }
         let mut tg = tg::TgState::default();
-        if active == Screen::Telegram {
+        if active == Screen::Network {
             tg.activate();
         }
         Self {
@@ -209,7 +208,7 @@ fn launch(mut app: WorkspaceApp) -> Result<()> {
         }
         app.repos.invalidate_until_activated();
         app.tg.reload();
-        app.active = Screen::Telegram;
+        app.active = Screen::Network;
         app.quit = false;
     }
     Ok(())
@@ -250,7 +249,7 @@ fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Con
         AppEvent::Tick => {
             let changed = match app.active {
                 Screen::Repos => app.repos.poll(),
-                Screen::Telegram => app.tg.poll(),
+                Screen::Network => app.tg.poll(),
                 _ => false,
             };
             let navigation = app.poll_navigation(changed);
@@ -371,7 +370,7 @@ mod tests {
             assert!(text.contains(label));
             assert!(text.contains(notice));
             let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
-            assert_eq!(app.active, Screen::Telegram);
+            assert_eq!(app.active, Screen::Network);
             let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;
             assert_eq!(app.active, Screen::Settings);
             let _ = shell::handle(&key(KeyCode::F(4)), &mut app)?;

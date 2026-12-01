@@ -93,6 +93,10 @@ impl TgState {
         account: Option<&str>,
         repo: Option<&str>,
     ) -> bool {
+        // An exact jump is never constrained by an old inline filter or root fold.
+        self.reset_filter();
+        self.provider_collapsed = false;
+        self.focus = super::NetworkFocus::Tree;
         if let Some(name) = repo {
             let owner = self.snapshot.accounts.iter().position(|a| {
                 account.is_none_or(|alias| a.alias == alias)
@@ -107,7 +111,7 @@ impl TgState {
             }
             let position = self.rows().iter().position(|row| {
                 matches!(row,
-                Row::Repo(a, j) if *a == owner && self.repo(*a, *j).is_some_and(|r| r.name == name))
+                Row::SpotRepo(a, j) if *a == owner && self.repo(*a, *j).is_some_and(|r| r.name == name))
             });
             if let Some(index) = position {
                 self.selected = index;
@@ -118,7 +122,7 @@ impl TgState {
         if let Some(alias) = account {
             let position = self.rows().iter().position(|row| {
                 matches!(row,
-                Row::Account(i) if self.snapshot.accounts[*i].alias == alias)
+                Row::TelegramAccount(i) if self.snapshot.accounts[*i].alias == alias)
             });
             if let Some(index) = position {
                 self.selected = index;
@@ -126,6 +130,7 @@ impl TgState {
             }
             return false;
         }
+        self.selected = 0;
         true
     }
 }

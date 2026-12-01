@@ -29,6 +29,7 @@ pub struct DaemonTelegramTransport {
     handler: Option<Arc<dyn TtyConfirmHandler>>,
     keyring: Option<Arc<dyn crate::spot::accounts::OsKeyringStore>>,
     scope: Mutex<Option<String>>,
+    prefer_inband_confirm: bool,
 }
 enum Backend {
     Resident(DaemonStateFile),
@@ -41,6 +42,7 @@ impl DaemonTelegramTransport {
             handler: None,
             keyring: None,
             scope: Mutex::default(),
+            prefer_inband_confirm: false,
         }
     }
     /// Start only on the first actual online catalog read. Never re-execute an embedding application.
@@ -101,7 +103,15 @@ impl DaemonTelegramTransport {
             handler: None,
             keyring: None,
             scope: Mutex::default(),
+            prefer_inband_confirm: false,
         })
+    }
+    /// Prefer the existing in-band challenge in Auto mode; never grants approval.
+    /// The daemon requires its own PIN policy before replacing a host GUI approval.
+    /// Embedders should enable this for an active in-TUI handler or an SSH client.
+    pub fn with_inband_confirmation(mut self, prefer: bool) -> Self {
+        self.prefer_inband_confirm = prefer;
+        self
     }
     pub fn with_handler(mut self, h: Arc<dyn TtyConfirmHandler>) -> Self {
         self.handler = Some(h);
@@ -150,6 +160,7 @@ impl DaemonTelegramTransport {
         frame::write(
             &mut stream,
             &AuthEnvelope {
+                prefer_inband_confirm: self.prefer_inband_confirm,
                 report_progress: crate::spot::progress::enabled(),
                 schema: SCHEMA,
                 token: state.token.clone(),

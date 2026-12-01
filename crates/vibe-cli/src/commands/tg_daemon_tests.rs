@@ -1,6 +1,15 @@
 //! Confirmation bridge scopes never leak between embedded invocations.
 use super::*;
 
+#[test]
+fn all_ssh_indicators_are_detected_without_os_gating() {
+    assert!(!remote_ssh_with(|_| false));
+    for indicator in ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"] {
+        assert!(remote_ssh_with(|name| name == indicator));
+    }
+    assert!(!remote_ssh_with(|name| name == "DISPLAY"));
+}
+
 struct Answer(Option<Option<String>>);
 impl TtyConfirmHandler for Answer {
     fn confirm_challenge(

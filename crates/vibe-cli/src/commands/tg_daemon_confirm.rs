@@ -55,15 +55,15 @@ pub(crate) fn describe_in(s: &WriteOpSummary, l: UiLang) -> String {
         target
     )
 }
-#[specmark::spec(
-    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-    reason = "ambient-env: select a local presentation surface for Telegram write approval (PROP-088#TG-ACCOUNT)"
-)]
 fn desktop() -> bool {
-    let set = |k| std::env::var_os(k).is_some_and(|v| !v.is_empty());
-    set("DISPLAY")
-        || set("WAYLAND_DISPLAY")
-        || cfg!(any(windows, target_os = "macos")) && !set("SSH_CONNECTION")
+    desktop_available(
+        super::tg_daemon::is_remote_ssh(),
+        cfg!(any(windows, target_os = "macos")),
+        |name| crate::read_env_opt(name).is_some(),
+    )
+}
+fn desktop_available(ssh: bool, native: bool, present: impl Fn(&str) -> bool) -> bool {
+    !ssh && (native || present("DISPLAY") || present("WAYLAND_DISPLAY"))
 }
 impl WriteConfirmGate for Presentation {
     fn confirm_write(&self, s: &WriteOpSummary, _: bool) -> GateDecision {
@@ -164,6 +164,19 @@ fn foreground_input() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ssh_suppresses_native_x11_and_wayland_dialogs_on_every_os() {
+        for native in [false, true] {
+            for display in [None, Some("DISPLAY"), Some("WAYLAND_DISPLAY")] {
+                let present = |name: &str| display == Some(name);
+                assert!(!desktop_available(true, native, present));
+                assert_eq!(
+                    desktop_available(false, native, present),
+                    native || display.is_some()
+                );
+            }
+        }
+    }
     #[test]
     fn localized_descriptions_preserve_specifics() {
         let summary = WriteOpSummary {

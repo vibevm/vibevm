@@ -2,6 +2,47 @@ use super::{ReposState, actions::ActionKind, menu};
 use crate::commands::tg_i18n::UiLang;
 
 impl ReposState {
+    pub(in crate::commands::workspace_tui) fn create_for_account(
+        &mut self,
+        alias: &str,
+        lang: UiLang,
+    ) {
+        self.profile = Default::default();
+        self.preparation = None;
+        self.menu_selection = None;
+        self.searching = false;
+        self.open_action_form(ActionKind::CreateSpot, Default::default(), lang);
+        if let Some(field) = self
+            .form
+            .as_mut()
+            .and_then(|f| f.fields.iter_mut().find(|f| f.id == "account"))
+            && let super::form_fields::FieldKind::Text { value, .. } = &mut field.kind
+        {
+            *value = alias.to_owned();
+        }
+    }
+    pub(in crate::commands::workspace_tui) fn network_action(
+        &mut self,
+        repo: &str,
+        toggle: Option<bool>,
+    ) -> Option<super::actions::PendingAction> {
+        if !self.jump_repo(repo, "global") {
+            return None;
+        }
+        let target = self.action_target();
+        let kind = if toggle.is_some() {
+            ActionKind::Toggle
+        } else {
+            ActionKind::InfoAndLink
+        };
+        if !kind.available(&target)
+            || target.repo != repo
+            || toggle.is_some_and(|desired| target.enabled == desired)
+        {
+            return None;
+        }
+        Some(kind.pending(target, Default::default()))
+    }
     /// A read-only profile is navigable; drafts, share, cover zoom and forms remain captive.
     fn navigable_card(&self) -> bool {
         !self.preview.full

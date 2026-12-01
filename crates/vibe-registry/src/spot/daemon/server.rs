@@ -232,7 +232,12 @@ impl Shared {
                 Value::Null
             }
             _ if rpc::write_target(&r).is_some() => {
-                let decision = self.authorize(&r, auth.scope_id.as_deref(), auth.approval);
+                let decision = self.authorize(
+                    &r,
+                    auth.scope_id.as_deref(),
+                    auth.approval,
+                    auth.prefer_inband_confirm,
+                );
                 match decision {
                     Err(e) => {
                         self.denied.fetch_add(1, Relaxed);
@@ -258,7 +263,12 @@ impl Shared {
         r: &DaemonRequest,
         scope: Option<&str>,
         approval: Option<ChallengeApproval>,
+        prefer_inband_confirm: bool,
     ) -> Result<Option<DaemonResponse>, TelegramError> {
+        // Lockdown is daemon policy, independent of presentation gates or client hints.
+        if self.state.confirm_mode == ConfirmMode::DenyAll {
+            return Err(denied());
+        }
         let (session, peer, kind) = rpc::write_target(r).ok_or_else(denied)?;
         let (account, alias, pin) = self
             .accounts
@@ -322,7 +332,15 @@ impl Shared {
                     self.accounts.verify_write_pin(id, p).unwrap_or(false)
                 })?
         } else {
-            match self.gate.confirm_write(&summary, pin) {
+            // An untrusted client hint cannot replace independent host approval without
+            // a daemon-verified PIN. Headless/TTY policy remains the gate's decision.
+            let decision =
+                if self.state.confirm_mode == ConfirmMode::Auto && prefer_inband_confirm && pin {
+                    GateDecision::RequireTtyChallenge
+                } else {
+                    self.gate.confirm_write(&summary, pin)
+                };
+            match decision {
                 GateDecision::Denied(_) => return Err(denied()),
                 GateDecision::Approved if !pin => {
                     // GUI interaction can outlast a policy change or local logout.

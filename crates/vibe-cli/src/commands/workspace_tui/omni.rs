@@ -35,7 +35,7 @@ impl WorkspaceApp {
     }
     pub(super) fn poll_navigation(&mut self, changed: bool) -> bool {
         let index = self.repos.poll_index();
-        let provider = if self.active != Screen::Telegram {
+        let provider = if self.active != Screen::Network {
             search_providers::poll(self)
         } else {
             false

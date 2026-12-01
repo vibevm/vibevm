@@ -6,7 +6,7 @@ fn universal_keys_open_and_close_on_every_screen() -> Result<()> {
     for screen in [
         Screen::Tree,
         Screen::Repos,
-        Screen::Telegram,
+        Screen::Network,
         Screen::Settings,
     ] {
         a.active = screen;

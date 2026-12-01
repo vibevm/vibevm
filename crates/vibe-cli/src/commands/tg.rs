@@ -60,7 +60,7 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
         && !ctx.is_quiet()
         && !ctx.is_unattended()
     {
-        return super::workspace_tui::run(super::workspace_tui::Screen::Telegram, None, offline);
+        return super::workspace_tui::run(super::workspace_tui::Screen::Network, None, offline);
     }
     if let Some(TgSubcommand::SocialLink { url }) = &args.command {
         return ui::social_link(ctx, url);

@@ -46,7 +46,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     {
         match settings.open_page.as_deref() {
             Some("vibe.prefs.spot.accounts") => {
-                app.active = Screen::Telegram;
+                app.active = Screen::Network;
                 app.tg.activate();
                 return Ok(Control::Changed);
             }

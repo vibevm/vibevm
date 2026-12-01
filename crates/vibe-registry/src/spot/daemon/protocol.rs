@@ -99,6 +99,10 @@ impl fmt::Debug for ChallengeApproval {
 use crate::spot::transport::*;
 #[derive(Serialize, Deserialize)]
 pub struct AuthEnvelope {
+    /// Routing hint only: Auto may use the existing challenge ledger when daemon
+    /// PIN policy protects it. Never substitutes for independent PIN-less host approval.
+    #[serde(default)]
+    pub prefer_inband_confirm: bool,
     #[serde(default)]
     pub report_progress: bool,
     pub schema: u32,
@@ -306,6 +310,27 @@ impl From<QrWire> for QrLoginState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_envelopes_default_to_host_confirmation_policy() {
+        let legacy = serde_json::json!({
+            "schema": SCHEMA,
+            "token": "synthetic",
+            "request": "Status",
+            "scope_id": null,
+            "approval": null
+        });
+        let parsed: AuthEnvelope = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(!parsed.prefer_inband_confirm);
+        assert!(!parsed.report_progress);
+        let mut preferred = legacy;
+        preferred["prefer_inband_confirm"] = true.into();
+        let parsed: AuthEnvelope = serde_json::from_value(preferred).unwrap();
+        assert!(parsed.prefer_inband_confirm);
+        assert_eq!(
+            serde_json::to_value(parsed).unwrap()["prefer_inband_confirm"],
+            true
+        );
+    }
     #[test]
     fn wire_error_preserves_safe_rpc_and_redacts_arbitrary_internal() {
         let rpc = TelegramError::Internal("Telegram RPC USERNAME_OCCUPIED (code 400)".into());

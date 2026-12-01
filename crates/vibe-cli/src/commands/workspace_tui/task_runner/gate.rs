@@ -76,7 +76,7 @@ pub(in crate::commands::workspace_tui) struct GatePrompt {
 }
 impl GatePrompt {
     pub fn masked_pin(&self) -> String {
-        "*".repeat(self.pin.chars().count())
+        "•".repeat(self.pin.chars().count())
     }
     pub fn key(&mut self, key: KeyEvent) -> bool {
         match key.code {

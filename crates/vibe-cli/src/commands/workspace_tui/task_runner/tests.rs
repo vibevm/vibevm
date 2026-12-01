@@ -61,9 +61,9 @@ fn required_pin_is_masked_and_empty_pin_cannot_approve() {
     for c in "1234".chars() {
         prompt.key(key(KeyCode::Char(c)));
     }
-    assert_eq!(prompt.masked_pin(), "****");
+    assert_eq!(prompt.masked_pin(), "••••");
     prompt.key(key(KeyCode::Backspace));
-    assert_eq!(prompt.masked_pin(), "***");
+    assert_eq!(prompt.masked_pin(), "•••");
     assert!(prompt.key(key(KeyCode::Enter)));
     assert_eq!(worker.join().unwrap(), Some(Some("123".into())));
 }

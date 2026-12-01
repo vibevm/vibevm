@@ -209,7 +209,7 @@ pub(super) fn jump_telegram(
     if !app.tg.select_search_target(account, repo) {
         return false;
     }
-    app.active = Screen::Telegram;
+    app.active = Screen::Network;
     true
 }
 

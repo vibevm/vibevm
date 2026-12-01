@@ -15,16 +15,45 @@ pub(super) fn render(
     lang: UiLang,
 ) {
     if let Some(gate) = &runner.gate {
-        let title = lang.tr(" Telegram Write-Gate ", " Разрешение записи в Telegram ");
-        let inner = Window::centered(
-            area,
-            buf,
-            Line::styled(title, theme.title()),
-            area.width.min(78),
-            area.height.min(15),
-            theme,
+        use ratatui_core::widgets::Widget;
+        use ratatui_widgets::{block::Block, borders::BorderType, clear::Clear};
+        let danger = gate.summary.kind.destructive();
+        let title = if danger {
+            lang.tr(
+                " ⚠ DANGER ZONE · TELEGRAM WRITE-GATE ",
+                " ⚠ ОПАСНО · TELEGRAM WRITE-GATE ",
+            )
+        } else {
+            " 🛡 TELEGRAM WRITE-GATE "
+        };
+        let width = area.width.min(84);
+        let height = area.height.min(16);
+        let popup = Rect::new(
+            area.x + (area.width - width) / 2,
+            area.y + (area.height - height) / 2,
+            width,
+            height,
         );
-        if inner.width == 0 || inner.height == 0 {
+        Clear.render(popup, buf);
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .style(theme.panel())
+            .border_style(if danger {
+                theme.danger_border()
+            } else {
+                theme.border()
+            })
+            .title(Line::styled(
+                title,
+                if danger {
+                    theme.danger_badge()
+                } else {
+                    theme.title()
+                },
+            ));
+        let inner = block.inner(popup);
+        block.render(popup, buf);
+        if inner.is_empty() {
             return;
         }
         // Never allow account ids or any untrusted metadata to bypass the common redactor.
@@ -36,7 +65,27 @@ pub(super) fn render(
         summary.detail_ru = summary.detail_ru.as_deref().map(clean);
         let description = crate::commands::tg_daemon_confirm::describe_in(&summary, lang);
         let mut rows: Vec<String> = description.lines().map(clean).collect();
-        rows.push(String::new());
+        rows.push(
+            lang.tr("In-band TUI challenge", "Подтверждение внутри TUI")
+                .into(),
+        );
+        if gate.pin_required {
+            rows.push(
+                lang.tr(
+                    "🔒 Daemon-verified Write-PIN",
+                    "🔒 PIN записи проверяет демон",
+                )
+                .into(),
+            );
+        } else if runner.remote_ssh {
+            rows.push(
+                lang.tr(
+                    "SSH: configure a Write-PIN in [3] Network",
+                    "SSH: настройте PIN записи в [3] Сеть",
+                )
+                .into(),
+            );
+        }
         if gate.pin_required {
             rows.push(format!("PIN: {}", gate.masked_pin()));
         }

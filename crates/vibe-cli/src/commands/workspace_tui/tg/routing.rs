@@ -1,0 +1,178 @@
+//! Transport tree, context hints and local filter projection. No transport calls.
+use super::{TgState, data};
+use crate::commands::{
+    tg_i18n::UiLang,
+    tree::tui::{theme::Theme, ui::Window},
+};
+use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TransportKind {
+    Telegram,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NetworkNode {
+    Provider(TransportKind),
+    TelegramAccount(usize),
+    TelegramUnbound,
+    SpotRepo(Option<usize>, usize),
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum NetworkFocus {
+    #[default]
+    Tree,
+    Details,
+}
+impl TgState {
+    pub(super) fn selected_node(&self) -> Option<NetworkNode> {
+        self.rows().get(self.selected).copied()
+    }
+    pub(super) fn rows(&self) -> Vec<NetworkNode> {
+        let mut rows = vec![NetworkNode::Provider(TransportKind::Telegram)];
+        let filtering = !self.filter.is_empty();
+        if self.provider_collapsed && !filtering {
+            return rows;
+        }
+        for (i, account) in self.snapshot.accounts.iter().enumerate() {
+            let matches = self.matches(&account.alias) || self.matches(&account.display_name);
+            let repos: Vec<_> = account
+                .repos
+                .iter()
+                .enumerate()
+                .filter(|(_, repo)| !filtering || matches || self.repo_matches(repo))
+                .map(|(j, _)| NetworkNode::SpotRepo(Some(i), j))
+                .collect();
+            if !filtering || matches || !repos.is_empty() {
+                rows.push(NetworkNode::TelegramAccount(i));
+                if filtering || !self.collapsed.contains(&account.alias) {
+                    rows.extend(repos);
+                }
+            }
+        }
+        let repos: Vec<_> = self
+            .snapshot
+            .unbound
+            .iter()
+            .enumerate()
+            .filter(|(_, repo)| !filtering || self.repo_matches(repo))
+            .map(|(j, _)| NetworkNode::SpotRepo(None, j))
+            .collect();
+        if !repos.is_empty() {
+            rows.push(NetworkNode::TelegramUnbound);
+            if filtering || !self.unbound_collapsed {
+                rows.extend(repos);
+            }
+        }
+        rows
+    }
+    fn matches(&self, value: &str) -> bool {
+        // Match only the sanitized projection that the user is allowed to see.
+        data::label(value)
+            .to_lowercase()
+            .contains(&self.filter.to_lowercase())
+    }
+    fn repo_matches(&self, repo: &data::Repo) -> bool {
+        self.matches(&repo.name) || self.matches(&repo.channel_label)
+    }
+    pub(super) fn context_help(&self, lang: UiLang) -> &'static str {
+        match self.selected_node() {
+            Some(NetworkNode::Provider(_)) | None => lang.tr(
+                "l login · S check all · D/K daemon · X stop all · m mode · P PIN · C cache · u social-link · a/F2 actions",
+                "l вход · S проверить все · D/K демон · X стоп все · m режим · P PIN · C кэш · u ссылка · a/F2 действия"),
+            Some(NetworkNode::TelegramAccount(_)) => lang.tr(
+                "d default · s status · n rename · c create Spot · x remove · X revoke · Space fold · a/F2 actions",
+                "d основная · s статус · n имя · c создать Spot · x удалить · X отозвать · Пробел свернуть · a/F2 действия"),
+            Some(NetworkNode::SpotRepo(..)) => lang.tr(
+                "Enter open in Repos · s share · b rebind · t toggle · i info · a/F2 actions",
+                "Enter открыть · s поделиться · b привязать · t вкл/выкл · i сведения · a/F2 действия"),
+            Some(NetworkNode::TelegramUnbound) => lang.tr(
+                "f rebind all · Space fold · a/F2 actions",
+                "f привязать все · Пробел свернуть · a/F2 действия"),
+        }
+    }
+    pub(super) fn global_help(&self, lang: UiLang) -> &'static str {
+        lang.tr(
+            "F1 Search · / Filter · ? Help · Tab focus · q Quit",
+            "F1 Поиск · / Фильтр · ? Справка · Tab фокус · q Выход",
+        )
+    }
+    pub(super) fn reset_filter(&mut self) {
+        let selected = self.row_key();
+        self.filter.clear();
+        self.filter_active = false;
+        self.restore_selection(selected);
+    }
+    pub(super) fn restore_selection(&mut self, selected: Option<(u8, String)>) {
+        let rows = self.rows();
+        self.selected = selected
+            .and_then(|key| rows.iter().position(|row| self.key(row) == key))
+            .unwrap_or_else(|| self.selected.min(rows.len().saturating_sub(1)));
+    }
+    pub(super) fn fold(&mut self, expand: Option<bool>) {
+        match self.selected_node() {
+            Some(NetworkNode::Provider(_)) => {
+                self.provider_collapsed = !expand.unwrap_or(self.provider_collapsed);
+            }
+            Some(NetworkNode::TelegramAccount(i)) => {
+                let alias = self.snapshot.accounts[i].alias.clone();
+                let expanded = expand.unwrap_or(self.collapsed.contains(&alias));
+                if expanded {
+                    self.collapsed.remove(&alias);
+                } else {
+                    self.collapsed.insert(alias);
+                }
+            }
+            Some(NetworkNode::TelegramUnbound) => {
+                self.unbound_collapsed = !expand.unwrap_or(self.unbound_collapsed);
+            }
+            Some(NetworkNode::SpotRepo(owner, _)) if expand == Some(false) => {
+                let parent = owner
+                    .map(NetworkNode::TelegramAccount)
+                    .unwrap_or(NetworkNode::TelegramUnbound);
+                if let Some(index) = self.rows().iter().position(|node| *node == parent) {
+                    self.selected = index;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn draw_inline(
+    state: &TgState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+) {
+    if state.help_open {
+        let inner = Window::centered(
+            area,
+            buf,
+            Line::styled(lang.tr(" Network Help ", " Справка: сеть "), theme.title()),
+            area.width.min(100),
+            area.height.min(10),
+            theme,
+        );
+        for (i, text) in [
+            state.context_help(lang),
+            state.global_help(lang),
+            lang.tr(
+                "↑/↓ select · ←/→ fold · Esc close help",
+                "↑/↓ выбор · ←/→ свернуть · Esc закрыть справку",
+            ),
+        ]
+        .iter()
+        .enumerate()
+        .take(usize::from(inner.height))
+        {
+            buf.set_stringn(
+                inner.x,
+                inner.y + i as u16,
+                text,
+                usize::from(inner.width),
+                theme.text(),
+            );
+        }
+    }
+}

@@ -57,7 +57,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         let mut x = end;
         for (screen, label) in [
             (Screen::Repos, repos_label),
-            (Screen::Telegram, "[3] Telegram"),
+            (Screen::Network, app.lang.tr("[3] Network", "[3] Сеть")),
             (
                 Screen::Settings,
                 app.lang.tr("[4] Settings", "[4] Настройки"),
@@ -101,7 +101,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
                 tui::render::draw(regions[1], buf, tree);
             }
         }
-        Screen::Telegram => app.tg.draw(regions[1], buf, theme, app.lang),
+        Screen::Network => app.tg.draw(regions[1], buf, theme, app.lang),
         Screen::Repos => app.repos.draw(regions[1], buf, theme, app.lang),
         Screen::Settings => {
             if let Some(settings) = &mut app.settings {
@@ -121,7 +121,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         return Ok(result);
     }
     let captures = match app.active {
-        Screen::Telegram => app.tg.captures_keys(),
+        Screen::Network => app.tg.captures_keys(),
         Screen::Repos => app.repos.captures_keys(),
         Screen::Settings => app
             .settings
@@ -148,14 +148,14 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 (KeyCode::Char('1'), KeyModifiers::NONE | KeyModifiers::ALT) => Some(Screen::Tree),
                 (KeyCode::Char('2'), KeyModifiers::NONE | KeyModifiers::ALT) => Some(Screen::Repos),
                 (KeyCode::Char('3'), KeyModifiers::NONE | KeyModifiers::ALT) => {
-                    Some(Screen::Telegram)
+                    Some(Screen::Network)
                 }
                 (KeyCode::Char('4'), KeyModifiers::NONE | KeyModifiers::ALT)
                 | (KeyCode::F(9), KeyModifiers::NONE) => Some(Screen::Settings),
                 (KeyCode::F(4), KeyModifiers::NONE) => Some(match app.active {
                     Screen::Tree => Screen::Repos,
-                    Screen::Repos => Screen::Telegram,
-                    Screen::Telegram => Screen::Settings,
+                    Screen::Repos => Screen::Network,
+                    Screen::Network => Screen::Settings,
                     Screen::Settings if app.tree.is_some() => Screen::Tree,
                     Screen::Settings => Screen::Repos,
                 }),
@@ -193,7 +193,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                         super::settings_screen::activate(app)?;
                     }
                     app.active = target;
-                    if target == Screen::Telegram {
+                    if target == Screen::Network {
                         app.tg.activate();
                     }
                     if target == Screen::Repos {
@@ -207,7 +207,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         if app.active == Screen::Settings {
             return super::settings_screen::handle(event, app);
         }
-        if app.active == Screen::Telegram {
+        if app.active == Screen::Network {
             use super::tg::Outcome;
             match app.tg.handle(*key, app.lang) {
                 Outcome::None => {}
@@ -216,6 +216,23 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                     return Ok(Control::Quit);
                 }
                 Outcome::Jump(repo) => app.jump_to_repo(&repo),
+                Outcome::CreateSpot(alias) => {
+                    app.active = Screen::Repos;
+                    app.repos.activate();
+                    app.repos.create_for_account(&alias, app.lang);
+                }
+                Outcome::RepoToggle(repo, enabled) => {
+                    if let Some(a) = app.repos.network_action(&repo, Some(enabled)) {
+                        return Ok(app.submit(super::PendingAction::Repo(a)));
+                    }
+                    app.unavailable();
+                }
+                Outcome::RepoInfo(repo) => {
+                    if let Some(a) = app.repos.network_action(&repo, None) {
+                        return Ok(app.submit(super::PendingAction::Repo(a)));
+                    }
+                    app.unavailable();
+                }
                 Outcome::Action(a) => {
                     return Ok(app.submit(super::PendingAction::Tg(a)));
                 }

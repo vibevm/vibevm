@@ -1,4 +1,6 @@
 //! Approval rules and real loopback IPC using isolated settings and a synthetic keyring.
+#[path = "spot_daemon_and_guard/inband.rs"]
+mod inband;
 use std::{sync::Arc, time::Duration};
 use vibe_registry::spot::{
     daemon::{

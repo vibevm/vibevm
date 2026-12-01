@@ -140,7 +140,7 @@ fn screen_label(screen: Screen, lang: UiLang) -> &'static str {
     match screen {
         Screen::Tree => lang.tr("Project Tree", "Дерево проекта"),
         Screen::Repos => lang.tr("Repositories", "Репозитории"),
-        Screen::Telegram => "Telegram",
+        Screen::Network => lang.tr("Network", "Сеть"),
         Screen::Settings => lang.tr("Settings", "Настройки"),
     }
 }
@@ -271,8 +271,8 @@ fn target_hint(target: &Target, lang: UiLang) -> String {
             .to_owned(),
         Target::Telegram { .. } => lang
             .tr(
-                "Enter: open target in [3] Telegram",
-                "Enter: открыть в [3] Telegram",
+                "Enter: open target in [3] Network",
+                "Enter: открыть в [3] Сеть",
             )
             .to_owned(),
         Target::Setting { page, key } => format!(

@@ -46,7 +46,7 @@ fn opens_with_context_for_every_screen_and_hides_absent_tree_tab() {
     for screen in [
         Screen::Tree,
         Screen::Repos,
-        Screen::Telegram,
+        Screen::Network,
         Screen::Settings,
     ] {
         let mut state = SearchState::default();
@@ -210,7 +210,7 @@ fn async_replacement_preserves_query_tab_context_and_selected_target() {
     let mut state = SearchState::default();
     let a = item("repo alpha", Category::Repo);
     let b = item("repo beta", Category::Repo);
-    state.open(Screen::Telegram, false, vec![a.clone(), b.clone()]);
+    state.open(Screen::Network, false, vec![a.clone(), b.clone()]);
     state.handle(key(KeyCode::Tab));
     state.handle(key(KeyCode::Tab));
     type_query(&mut state, "repo");
@@ -219,7 +219,7 @@ fn async_replacement_preserves_query_tab_context_and_selected_target() {
     state.replace_items(vec![b, item("repo other", Category::Repo), a]);
     assert_eq!(state.query, "repo");
     assert_eq!(state.tabs[state.tab_idx], Some(Category::Repo));
-    assert_eq!(state.context, Screen::Telegram);
+    assert_eq!(state.context, Screen::Network);
     assert_eq!(state.selected_item().unwrap().target, target);
     state.replace_items(vec![]);
     assert_eq!(state.selected, 0);

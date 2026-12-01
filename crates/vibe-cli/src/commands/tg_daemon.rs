@@ -41,6 +41,16 @@ pub(crate) fn with_confirm_handler(handler: Arc<dyn TtyConfirmHandler>) -> Confi
 pub(crate) fn has_confirm_handler() -> bool {
     CONFIRM_HANDLER.with(|slot| slot.borrow().is_some())
 }
+/// Nonempty SSH indicators select in-band approval on every host OS.
+/// Values are only inspected as booleans and never retained or displayed.
+pub(crate) fn is_remote_ssh() -> bool {
+    remote_ssh_with(|name| crate::read_env_opt(name).is_some())
+}
+fn remote_ssh_with(present: impl Fn(&str) -> bool) -> bool {
+    ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"]
+        .into_iter()
+        .any(present)
+}
 fn confirm_handler() -> Arc<dyn TtyConfirmHandler> {
     CONFIRM_HANDLER
         .with(|slot| slot.borrow().clone())
@@ -88,6 +98,7 @@ pub(super) fn open(settings: &Path) -> Result<Arc<dyn TelegramTransport>> {
         vibe_registry::spot::progress::emit(vibe_registry::spot::progress::Phase::Daemon);
         proc::start(settings, DaemonMode::Auto)?
     };
+    c = c.with_inband_confirmation(is_remote_ssh() || has_confirm_handler());
     if attended {
         c = c.with_handler(confirm_handler())
     }

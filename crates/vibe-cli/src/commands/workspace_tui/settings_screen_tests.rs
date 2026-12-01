@@ -51,7 +51,7 @@ fn palette_selection_repaints_panel_cells_and_shows_all_swatches() -> Result<()>
         }
         let expected = Theme::new(parse_palette(Some(name)), Tier::T3);
         assert_eq!(app.theme.palette_name(), name);
-        for screen in [Screen::Settings, Screen::Repos, Screen::Telegram] {
+        for screen in [Screen::Settings, Screen::Repos, Screen::Network] {
             app.active = screen;
             shell::draw(area, &mut buf, &mut app);
             for x in [9, 79] {
@@ -100,7 +100,7 @@ fn palette_selection_repaints_panel_cells_and_shows_all_swatches() -> Result<()>
 fn inventory_enter_opens_manager_only_when_focused_and_unobstructed() -> Result<()> {
     let (_tmp, mut app) = fixture()?;
     for (id, screen) in [
-        ("accounts", Screen::Telegram),
+        ("accounts", Screen::Network),
         ("repositories", Screen::Repos),
         ("packages", Screen::Repos),
     ] {

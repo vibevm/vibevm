@@ -59,7 +59,7 @@ impl Category {
     pub(crate) fn screen(self) -> Option<Screen> {
         match self {
             Self::Package | Self::Repo => Some(Screen::Repos),
-            Self::Telegram => Some(Screen::Telegram),
+            Self::Telegram => Some(Screen::Network),
             Self::Setting => Some(Screen::Settings),
             Self::Tree => Some(Screen::Tree),
             Self::Action => None,

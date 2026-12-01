@@ -3,33 +3,44 @@ pub(super) mod actions;
 mod danger;
 mod data;
 pub(super) mod executor;
+mod health;
 mod input;
 mod render;
+mod routing;
+#[cfg(test)]
+mod routing_tests;
 mod search;
 
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
+use health::{AccountHealth, RecentActivity};
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::KeyEvent;
-use std::collections::HashSet;
+use routing::{NetworkFocus, NetworkNode, TransportKind};
+use std::collections::{HashMap, HashSet};
+type Row = NetworkNode;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 pub(super) enum Outcome {
     None,
     Quit,
     Jump(String),
+    CreateSpot(String),
+    RepoToggle(String, bool),
+    RepoInfo(String),
     Action(actions::PendingAction),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Row {
-    Account(usize),
-    Unbound,
-    Repo(Option<usize>, usize),
 }
 
 pub(super) struct TgState {
     snapshot: data::Snapshot,
     selected: usize,
+    provider_collapsed: bool,
+    focus: NetworkFocus,
+    remote_ssh: bool,
+    filter: String,
+    filter_active: bool,
+    help_open: bool,
+    health: HashMap<String, AccountHealth>,
+    activity: HashMap<Option<String>, RecentActivity>,
     collapsed: HashSet<String>,
     unbound_collapsed: bool,
     refreshed: Option<std::time::Instant>,
@@ -47,6 +58,14 @@ impl Default for TgState {
         Self {
             snapshot: data::Snapshot::default(),
             selected: 0,
+            provider_collapsed: false,
+            focus: NetworkFocus::Tree,
+            remote_ssh: crate::commands::tg_daemon::is_remote_ssh(),
+            filter: String::new(),
+            filter_active: false,
+            help_open: false,
+            health: HashMap::new(),
+            activity: HashMap::new(),
             collapsed: HashSet::new(),
             unbound_collapsed: false,
             refreshed: None,
@@ -108,22 +127,6 @@ impl TgState {
         }
         changed
     }
-    fn rows(&self) -> Vec<Row> {
-        let mut rows = Vec::new();
-        for (i, account) in self.snapshot.accounts.iter().enumerate() {
-            rows.push(Row::Account(i));
-            if !self.collapsed.contains(&account.alias) {
-                rows.extend((0..account.repos.len()).map(|j| Row::Repo(Some(i), j)));
-            }
-        }
-        if !self.snapshot.unbound.is_empty() {
-            rows.push(Row::Unbound);
-            if !self.unbound_collapsed {
-                rows.extend((0..self.snapshot.unbound.len()).map(|j| Row::Repo(None, j)));
-            }
-        }
-        rows
-    }
     fn repo(&self, account: Option<usize>, index: usize) -> Option<&data::Repo> {
         match account {
             Some(i) => self.snapshot.accounts.get(i)?.repos.get(index),
@@ -132,9 +135,10 @@ impl TgState {
     }
     fn key(&self, row: &Row) -> (u8, String) {
         match row {
-            Row::Account(i) => (0, self.snapshot.accounts[*i].alias.clone()),
-            Row::Unbound => (1, String::new()),
-            Row::Repo(a, i) => (
+            Row::Provider(TransportKind::Telegram) => (3, "telegram".into()),
+            Row::TelegramAccount(i) => (0, self.snapshot.accounts[*i].alias.clone()),
+            Row::TelegramUnbound => (1, String::new()),
+            Row::SpotRepo(a, i) => (
                 2,
                 self.repo(*a, *i)
                     .map(|r| r.name.clone())
@@ -153,15 +157,35 @@ impl TgState {
                 .iter()
                 .map(|a| a.alias.clone())
                 .collect(),
+            account_ids: self
+                .snapshot
+                .accounts
+                .iter()
+                .filter(|a| !a.account_id.is_empty())
+                .map(|a| (a.alias.clone(), a.account_id.clone()))
+                .collect(),
+            context: match self.selected_node() {
+                Some(Row::TelegramAccount(_)) => actions::Context::Account,
+                Some(Row::SpotRepo(..)) => actions::Context::Repo,
+                Some(Row::TelegramUnbound) => actions::Context::Unbound,
+                _ => actions::Context::Provider,
+            },
+            unbound_repos: self
+                .snapshot
+                .unbound
+                .iter()
+                .map(|repo| repo.name.clone())
+                .collect(),
             ..Default::default()
         };
         match self.rows().get(self.selected) {
-            Some(Row::Account(i)) => {
+            Some(Row::TelegramAccount(i)) => {
                 target.account = Some(self.snapshot.accounts[*i].alias.clone())
             }
-            Some(Row::Repo(a, i)) => {
+            Some(Row::SpotRepo(a, i)) => {
                 if let Some(repo) = self.repo(*a, *i) {
                     target.repo = Some(repo.name.clone());
+                    target.repo_enabled = repo.enabled;
                     target.account = a.map(|index| self.snapshot.accounts[index].alias.clone());
                 }
             }
@@ -176,10 +200,11 @@ impl TgState {
         target
     }
     pub(super) fn captures_keys(&self) -> bool {
-        self.share.is_some() || self.overlay.active()
+        self.share.is_some() || self.overlay.active() || self.filter_active || self.help_open
     }
     pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         render::draw(self, area, buf, theme, lang);
+        routing::draw_inline(self, area, buf, theme, lang);
         self.overlay.draw(area, buf, theme, lang);
         if let Some(share) = &self.share {
             share.draw(area, buf, theme, lang);
@@ -201,13 +226,13 @@ mod tests {
         use ratatui_crossterm::crossterm::event::Event;
         let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
         for (lang, cols, rows, title) in [
-            (UiLang::En, 100, 30, "Telegram accounts"),
-            (UiLang::Ru, 72, 24, "Учётные записи Telegram"),
+            (UiLang::En, 100, 30, "Routing & Transports"),
+            (UiLang::Ru, 72, 24, "Маршруты и транспорт"),
         ] {
             let root = tempfile::tempdir().unwrap();
             let mut app = WorkspaceApp::new(Screen::Tree, None, root.path().into(), None, true);
             app.lang = lang;
-            app.active = Screen::Telegram;
+            app.active = Screen::Network;
             app.tg.snapshot.accounts.push(data::Account {
                 alias: "+12025550123".into(),
                 is_default: true,
@@ -222,7 +247,13 @@ mod tests {
                 }],
                 ..Default::default()
             });
-            let image = snapshot_headless(&mut app, cols, rows, &[key(KeyCode::Down)]).unwrap();
+            let image = snapshot_headless(
+                &mut app,
+                cols,
+                rows,
+                &[key(KeyCode::Down), key(KeyCode::Down)],
+            )
+            .unwrap();
             assert!(image.contains(title));
             assert!(image.contains("demo"));
             assert!(!image.contains("12025550123") && !image.contains("INVITE_SENTINEL"));
@@ -247,6 +278,7 @@ mod tests {
             ..Default::default()
         });
         let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        state.handle(key(KeyCode::Down), UiLang::En);
         state.handle(key(KeyCode::Down), UiLang::En);
         state.handle(key(KeyCode::Char('s')), UiLang::En);
         assert!(state.share.is_some());
@@ -280,11 +312,13 @@ mod tests {
             enabled: true,
             depth: 0,
             account_alias: None,
+            ..Default::default()
         });
-        assert_eq!(state.rows().len(), 2);
+        assert_eq!(state.rows().len(), 3);
+        state.selected = 1;
         let lang = UiLang::En;
         state.handle(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE), lang);
-        assert_eq!(state.rows().len(), 1);
+        assert_eq!(state.rows().len(), 2);
         state.handle(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE), lang);
         state.handle(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), lang);
         assert!(

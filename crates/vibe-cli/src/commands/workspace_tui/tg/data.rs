@@ -2,7 +2,13 @@
 
 use anyhow::Result;
 use vibe_core::{GlobalRegistryConfig, manifest::RegistryType};
-use vibe_registry::spot::accounts::AccountProtection;
+#[path = "data/cache.rs"]
+mod cache;
+#[path = "data/local.rs"]
+mod local;
+#[cfg(test)]
+#[path = "data/tests.rs"]
+mod passive_tests;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Snapshot {
@@ -18,6 +24,9 @@ pub(super) struct Account {
     pub alias: String,
     pub display_name: String,
     pub id: String,
+    /// Immutable local routing identity, never a display label.
+    pub account_id: String,
+    pub write_pin_enabled: bool,
     pub is_default: bool,
     pub storage: String,
     pub cache_bytes: u64,
@@ -36,6 +45,9 @@ pub(super) struct Repo {
     pub public_source: Option<String>,
     pub depth: u32,
     pub account_alias: Option<String>,
+    pub via_default: bool,
+    pub cached_package_count: Option<usize>,
+    pub cached_generation: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -43,13 +55,17 @@ pub(super) struct Daemon {
     pub running: bool,
     pub pid: Option<u32>,
     pub mode: Option<String>,
+    /// A descriptor does not report session counts; only an explicit check can.
+    pub active_sessions: Option<usize>,
 }
 
 /// Sanitize every user-controlled name at the rendering boundary.
 pub(super) fn label(value: &str) -> String {
-    let digits = value.chars().filter(|c| c.is_ascii_digit()).count();
+    let digits = value.chars().filter(|c| c.is_numeric()).count();
     let lower = value.to_ascii_lowercase();
-    let suspicious = digits >= 7
+    let numeric = digits > 0 && value.chars().all(|c| c.is_numeric() || "+- ()".contains(c));
+    let suspicious = numeric
+        || digits >= 7
         || value.len() > 32
         || lower.contains("token")
         || lower.contains("secret")
@@ -73,45 +89,28 @@ pub(super) fn load_for_search() -> Result<Snapshot> {
 
 fn load_snapshot(probe_daemon: bool) -> Result<Snapshot> {
     let settings = crate::commands::secrets::admitted_settings()?;
-    let manager = crate::commands::tg::account_manager(&settings);
-    let accounts = manager
-        .list_accounts()?
-        .into_iter()
-        .map(|account| Account {
-            alias: account.alias,
-            display_name: account.display_name,
-            id: account.account_id,
-            is_default: account.is_default,
-            storage: match account.protection {
-                AccountProtection::OsKeyring => "keyring",
-                AccountProtection::FileOnly => "file",
-            }
-            .into(),
-            cache_bytes: account.cache_bytes,
-            session_present: account.session_present,
-            repos: Vec::new(),
-        })
-        .collect::<Vec<_>>();
-    let cache_bytes = manager.layout().total_cache_bytes()?;
+    load_at(&settings, probe_daemon)
+}
+
+fn load_at(settings: &std::path::Path, probe_daemon: bool) -> Result<Snapshot> {
+    let layout = vibe_registry::spot::accounts::SpotStorageLayout::from_settings_dir(settings);
+    let (accounts, cache_bytes) = local::accounts(&layout)?;
     let mut snapshot = Snapshot {
         accounts,
         cache_bytes,
         ..Snapshot::default()
     };
-    let path = settings.join("registry.toml");
-    if path.is_file() {
-        for registry in GlobalRegistryConfig::load_from(&path)?.registries {
+    if let Some(bytes) = local::read_bounded(&settings.join("registry.toml"), local::MAX_CONFIG)? {
+        let config: GlobalRegistryConfig = toml::from_str(std::str::from_utf8(&bytes)?)
+            .map_err(|_| anyhow::anyhow!("invalid local registry metadata"))?;
+        let mut budget = cache::Budget::default();
+        for registry in config.registries {
             if registry.effective_type() != RegistryType::Spot {
                 continue;
             }
             let Some(spot) = registry.spot.as_ref() else {
                 continue;
             };
-            let channel_label = crate::commands::tg_spot::info::cached_peer(&settings, &registry)
-                .ok()
-                .and_then(|(name, _)| name)
-                .map(|name| label(&name))
-                .unwrap_or_else(|| "—".into());
             let mode = if spot.carrier.is_some() {
                 "raw"
             } else if spot.key_ref.is_some() {
@@ -119,31 +118,27 @@ fn load_snapshot(probe_daemon: bool) -> Result<Snapshot> {
             } else {
                 "plain"
             };
-            let depth = spot.effective_depth();
-            // Do not display the endpoint: it may contain a private invite.
+            let cached = cache::repo(&layout, &snapshot, spot, mode, &mut budget);
             let repo = Repo {
                 name: registry.name,
                 mode: mode.into(),
                 enabled: registry.enabled,
-                channel_label,
+                channel_label: cached
+                    .as_ref()
+                    .map(|c| c.label.clone())
+                    .unwrap_or_else(|| "—".into()),
                 public_source: share_source(spot.registry.url.as_deref(), spot.key_ref.is_some()),
-                depth,
+                depth: spot.effective_depth(),
                 account_alias: spot.account.clone(),
+                via_default: matches!(spot.account.as_deref(), None | Some("default")),
+                cached_package_count: cached.as_ref().map(|c| c.packages),
+                cached_generation: cached.as_ref().map(|c| c.generation),
             };
             bind(&mut snapshot, repo);
         }
     }
-    // This is a local IPC status request only; it never starts a daemon.
-    if probe_daemon
-        && settings.join("tg/private/daemon.json").is_file()
-        && let Ok(client) = vibe_registry::spot::daemon::DaemonTelegramTransport::connect(&settings)
-        && let Ok(status) = client.status()
-    {
-        snapshot.daemon = Daemon {
-            running: true,
-            pid: Some(status.pid),
-            mode: Some(format!("{:?}", status.confirm_mode).to_ascii_lowercase()),
-        };
+    if probe_daemon {
+        snapshot.daemon = local::daemon(settings);
     }
     Ok(snapshot)
 }
@@ -157,6 +152,7 @@ fn share_source(url: Option<&str>, encrypted: bool) -> Option<String> {
 }
 
 fn bind(snapshot: &mut Snapshot, mut repo: Repo) {
+    repo.via_default = matches!(repo.account_alias.as_deref(), None | Some("default"));
     let target = match repo.account_alias.as_deref() {
         None | Some("default") => snapshot.accounts.iter().position(|a| a.is_default),
         Some(alias) => snapshot
@@ -245,6 +241,8 @@ mod tests {
         for input in [
             "+12025550123",
             "12025550123",
+            "123",
+            "１２３４５６７８９",
             "https://t.me/+secret",
             "token-abc",
             "abcdefghijklmnopqrstuvwxyz1234567890",

@@ -85,7 +85,7 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
             "Открыть репозитории",
             "2",
         ),
-        (Screen::Telegram, "Open Telegram", "Открыть Telegram", "3"),
+        (Screen::Network, "Open Network", "Открыть сеть", "3"),
         (Screen::Settings, "Open Settings", "Открыть настройки", "4"),
     ] {
         if screen != Screen::Tree || app.tree.is_some() {
@@ -144,7 +144,7 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
             }
         }
         Login | StartDaemon | StopDaemon => {
-            app.active = Screen::Telegram;
+            app.active = Screen::Network;
             app.tg.activate();
             let c = match action {
                 Login => 'l',
@@ -175,7 +175,7 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
             } else {
                 match screen {
                     Screen::Repos => app.repos.activate(),
-                    Screen::Telegram => app.tg.activate(),
+                    Screen::Network => app.tg.activate(),
                     Screen::Settings => settings_screen::activate(app)?,
                     Screen::Tree => {}
                 }
