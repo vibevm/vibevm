@@ -145,6 +145,7 @@ impl InstallDraft {
             complete: self.progress.complete && self.delegation.is_none(),
             unchanged: self.progress.fresh,
             materialised: self.progress.materialised.clone(),
+            conversion_fallbacks: Vec::new(),
             skipped: self.progress.skipped.clone(),
             pruned: self.progress.pruned.clone(),
             nodes_regenerated: self.progress.nodes_regenerated.clone(),

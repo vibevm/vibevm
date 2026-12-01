@@ -49,6 +49,13 @@ pub struct InstallReport {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contributions: Vec<InstallContributionReport>,
 
+    /// Spec documents a transformed install (spec_format xml or markdown) kept
+    /// in their source format because conversion failed, one row per file,
+    /// in materialisation order. A slot skipped as already current reports
+    /// no rows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conversion_fallbacks: Vec<InstallConversionFallback>,
+
     /// Present exactly when a hosted `agent` contribution parked this install.
     /// The install stopped there and `ok` stays true — a park is a durable
     /// handoff, not a failure — while `complete` records whether the apply had
@@ -134,6 +141,31 @@ pub struct InstallContributionReport {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+}
+
+/// One unconverted spec document: the package coordinate, its version, the
+/// slot-relative file, the format it was kept in, and the converter's error.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallConversionFallback {
+    pub package: String,
+
+    pub version: String,
+
+    pub file: String,
+
+    pub kept_format: InstallConversionKeptFormat,
+
+    pub reason: String,
+}
+
+/// The format an unconverted spec document was kept in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InstallConversionKeptFormat {
+    #[serde(rename = "markdown")]
+    Markdown,
+
+    #[serde(rename = "xml")]
+    Xml,
 }
 
 /// The hosted handoff, duplicated deliberately from `cli-lifecycle-report`'s

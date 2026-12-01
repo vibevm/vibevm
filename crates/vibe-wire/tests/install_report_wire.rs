@@ -56,6 +56,34 @@ fn a_pre_r73_install_report_parses_and_stays_delegation_free() {
     );
 }
 
+#[test]
+fn conversion_fallbacks_round_trip() {
+    use vibe_wire::generated::install_report::InstallConversionKeptFormat;
+
+    let authored = with_root_facts(serde_json::json!({
+        "command": "install", "ok": true, "project": "/p",
+        "conversion_fallbacks": [{
+            "package": "org.acme/pkg", "version": "1.2.0",
+            "file": "vibevm/vibespecs/PROP-001.md", "kept_format": "markdown",
+            "reason": "line 5: twice"
+        }]
+    }));
+    let mut report: InstallReport = serde_json::from_value(authored.clone()).unwrap();
+    assert_eq!(report.conversion_fallbacks.len(), 1);
+    let row = &report.conversion_fallbacks[0];
+    assert_eq!(row.kept_format, InstallConversionKeptFormat::Markdown);
+    assert_eq!(row.file, "vibevm/vibespecs/PROP-001.md");
+    assert_eq!(serde_json::to_value(&report).unwrap(), authored);
+
+    report.conversion_fallbacks.clear();
+    assert!(
+        serde_json::to_value(report)
+            .unwrap()
+            .get("conversion_fallbacks")
+            .is_none()
+    );
+}
+
 /// The weak account: a row per recommendation and per suggestion, with the
 /// closed outcome vocabulary spelled as the schema spells it — and both
 /// members ABSENT from a document that reached no weak table, so every
@@ -114,6 +142,7 @@ fn the_weak_members_are_rows_with_closed_outcomes_and_vanish_when_empty() {
         nodes_regenerated: Vec::new(),
         contributions: Vec::new(),
         notices: Vec::new(),
+        conversion_fallbacks: Vec::new(),
         recommended: Vec::new(),
         suggested: Vec::new(),
         trace: None,
@@ -201,6 +230,7 @@ fn a_partial_park_records_what_it_changed_and_says_it_did_not_finish() {
         nodes_regenerated: Vec::new(),
         contributions: Vec::new(),
         notices: Vec::new(),
+        conversion_fallbacks: Vec::new(),
         recommended: Vec::new(),
         suggested: Vec::new(),
         trace: None,

@@ -79,6 +79,13 @@
         "description": "Present exactly when a hosted `agent` contribution parked this install. The install stopped there and `ok` stays true \u2014 a park is a durable handoff, not a failure \u2014 while `complete` records whether the apply had finished first."
       }
     },
+    "conversion_fallbacks": {
+      "elements": { "ref": "install_conversion_fallback" },
+      "metadata": {
+        "x-empty": "omit",
+        "description": "Spec documents a transformed install (spec_format xml or markdown) kept in their source format because conversion failed, one row per file, in materialisation order. A slot skipped as already current reports no rows."
+      }
+    },
     "contributions": {
       "elements": {
         "ref": "install_contribution_report"
@@ -124,6 +131,26 @@
     }
   },
   "definitions": {
+    "install_conversion_fallback": {
+      "metadata": {
+        "x-wire-order": ["package", "version", "file", "kept_format", "reason"],
+        "description": "One unconverted spec document: the package coordinate, its version, the slot-relative file, the format it was kept in, and the converter's error."
+      },
+      "properties": {
+        "package": { "type": "string" },
+        "version": { "type": "string" },
+        "file": { "type": "string" },
+        "kept_format": { "ref": "install_conversion_kept_format" },
+        "reason": { "type": "string" }
+      }
+    },
+    "install_conversion_kept_format": {
+      "metadata": {
+        "x-vocabulary": "closed",
+        "description": "The format an unconverted spec document was kept in."
+      },
+      "enum": ["markdown", "xml"]
+    },
     "install_recommendation_outcome": {
       "metadata": {
         "x-vocabulary": "closed",
