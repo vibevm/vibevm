@@ -146,11 +146,17 @@ pub(crate) fn release_request(source: &SourceRelease) -> CreateRelease {
         tag_name: source.tag.clone(),
         name: format!("vibevm {}", source.version),
         target_commitish: source.source_commit.clone(),
-        body: format!(
-            "vibevm {} distribution, mirrored from the GitHub release. Verify downloads through \
-             `{DISTRIBUTION_AGGREGATE_MANIFEST_FILENAME}`.",
-            source.version
-        ),
+        body: match &source.notes {
+            Some(notes) => format!(
+                "vibevm {} distribution, mirrored from the GitHub release.\n\n{notes}",
+                source.version
+            ),
+            None => format!(
+                "vibevm {} distribution, mirrored from the GitHub release. Verify downloads through \
+                 `{DISTRIBUTION_AGGREGATE_MANIFEST_FILENAME}`.",
+                source.version
+            ),
+        },
         draft: false,
         prerelease: !source.version.pre.is_empty(),
         is_authorized_only: false,

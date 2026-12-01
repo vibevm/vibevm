@@ -47,6 +47,8 @@ pub(crate) struct SourceRelease {
     /// Upload order; the companion containing the manifest is last, so a reader that
     /// sees the manifest sees every asset it names.
     pub(crate) assets: Vec<SourceAsset>,
+    /// The GitHub release body, when the source is the published GitHub release.
+    pub(crate) notes: Option<String>,
 }
 
 /// `(name, content type, read limit)` in upload order.
@@ -114,6 +116,7 @@ pub(crate) fn from_github(
     if release.draft {
         bail!("GitHub release `{tag}` is still a draft; run `dist finalize --publish` first");
     }
+    let notes = release.body.clone().filter(|body| !body.trim().is_empty());
     let remote = unique_assets(client.list_assets(release.id)?)?;
     let mut files = BTreeMap::new();
     for (name, _, max) in expected_assets(version) {
@@ -137,7 +140,10 @@ pub(crate) fn from_github(
         }
         files.insert(name, bytes);
     }
-    verify(version, files)
+    verify(version, files).map(|mut source| {
+        source.notes = notes;
+        source
+    })
 }
 
 pub(crate) fn verify(
@@ -217,5 +223,6 @@ pub(crate) fn verify(
         tag,
         source_commit: aggregate.source_commit,
         assets,
+        notes: None,
     })
 }

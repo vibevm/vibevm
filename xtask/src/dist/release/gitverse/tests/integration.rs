@@ -354,6 +354,19 @@ fn dry_run_lists_every_request_without_a_token_or_a_connection() {
 
 #[test]
 fn source_mirrors_the_published_github_release() {
+    assert_eq!(published_source(None), fixture());
+}
+
+#[test]
+fn gitverse_notes_come_from_the_github_release_body() {
+    assert_eq!(
+        published_source(Some("- Changed X.")).notes,
+        Some("- Changed X.".to_owned())
+    );
+    assert_eq!(published_source(Some(" \n\t")).notes, None);
+}
+
+fn published_source(body: Option<&'static str>) -> SourceRelease {
     let files = Arc::new(fixture_files());
     let names = files.keys().cloned().collect::<Vec<_>>();
     let handler_files = files.clone();
@@ -364,10 +377,11 @@ fn source_mirrors_the_published_github_release() {
         );
         let path = request.path.as_str();
         if path == "/repos/vibevm/vibevm/releases/tags/v1.0.0" {
-            return (
-                200,
-                json(serde_json::json!({"id": 5, "tag_name": "v1.0.0", "draft": false})),
-            );
+            let mut release = serde_json::json!({"id": 5, "tag_name": "v1.0.0", "draft": false});
+            if let Some(notes) = body {
+                release["body"] = notes.into();
+            }
+            return (200, json(release));
         }
         if path == "/repos/vibevm/vibevm/releases/5/assets" {
             let items = names
@@ -396,7 +410,7 @@ fn source_mirrors_the_published_github_release() {
         &server.base,
     )
     .unwrap();
-    assert_eq!(from_github(&github, &version()).unwrap(), fixture());
+    from_github(&github, &version()).unwrap()
 }
 
 #[test]

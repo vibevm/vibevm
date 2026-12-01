@@ -60,6 +60,25 @@ fn fixture() -> SourceRelease {
     verify(&version(), fixture_files()).unwrap()
 }
 
+#[test]
+fn gitverse_notes_follow_the_mirrored_sentence() {
+    let mut source = fixture();
+    let notes = "- Changed X.\n\nMutable vibevm 1.0.0 distribution. Verify downloads through `DISTRIBUTIONS.json`.";
+    source.notes = Some(notes.to_owned());
+    assert_eq!(
+        release_request(&source).body,
+        format!("vibevm 1.0.0 distribution, mirrored from the GitHub release.\n\n{notes}")
+    );
+}
+
+#[test]
+fn gitverse_notes_absent_keep_the_fixed_body() {
+    assert_eq!(
+        release_request(&fixture()).body,
+        "vibevm 1.0.0 distribution, mirrored from the GitHub release. Verify downloads through `DISTRIBUTIONS.json`."
+    );
+}
+
 // ---------------------------------------------------------------- requests
 
 fn endpoint() -> Endpoint {
