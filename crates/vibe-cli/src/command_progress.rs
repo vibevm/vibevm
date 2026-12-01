@@ -278,8 +278,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             AiuiSubcommand::Scrollbar(_) => FiniteFallback("Command aiui scrollbar"),
         },
         Command::Term(_) | Command::Frame(_) | Command::Shell(_) => TerminalPassthrough,
-        // One startup file is read and replaced, or the block goes to
-        // stdout; nothing to show either way.
+        // Hook updates one startup file or prints the block to stdout.
         Command::Hook(_) => FastMetadata,
         Command::Storage(args) => match &args.command {
             StorageCommand::List => FastMetadata,
@@ -376,6 +375,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             | ShowSubcommand::Features(_)
             | ShowSubcommand::Subskills(_)
             | ShowSubcommand::Purls(_)
+            | ShowSubcommand::Section(_)
             | ShowSubcommand::SourcePath(_) => FiniteFallback("Command show"),
         },
         Command::Prefs(args) => match &args.command {

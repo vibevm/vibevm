@@ -28,6 +28,7 @@ mod configuration_view;
 mod effective;
 mod features;
 mod purls;
+mod section;
 mod source_path;
 mod subskills;
 
@@ -51,6 +52,7 @@ pub fn run(ctx: &output::Context, args: ShowArgs, offline: bool) -> Result<()> {
         ShowSubcommand::Features(sub) => features::run_features(ctx, sub),
         ShowSubcommand::Subskills(sub) => subskills::run_subskills(ctx, sub),
         ShowSubcommand::Purls(sub) => purls::run_purls(ctx, sub),
+        ShowSubcommand::Section(sub) => section::run_section(ctx, sub),
         ShowSubcommand::SourcePath(sub) => source_path::run_source_path(ctx, sub, offline),
     }
 }

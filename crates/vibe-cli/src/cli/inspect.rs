@@ -49,6 +49,9 @@ pub enum ShowSubcommand {
     /// Print the canonical on-disk root of an installed package or one of
     /// its authenticated embedded sources.
     SourcePath(ShowSourcePathArgs),
+
+    /// Print one spec section by its `spec://` address, from the version the lock selects.
+    Section(ShowSectionArgs),
 }
 
 #[derive(Debug, clap::Args)]
@@ -111,6 +114,18 @@ pub struct ShowSourcePathArgs {
     #[arg(long)]
     pub embedded: Option<String>,
 
+    /// Project root. Defaults to current directory.
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ShowSectionArgs {
+    /// `spec://<group>/<name>[@<version>]/<document>[#anchor]`.
+    pub address: String,
+    /// Expand `#embed` directives in the section text.
+    #[arg(long)]
+    pub expand_embeds: bool,
     /// Project root. Defaults to current directory.
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
