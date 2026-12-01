@@ -40,6 +40,9 @@ fn stamp_app_error(payload: &mut Value, err: &anyhow::Error) {
     if let Some(work) = error.work() {
         map.insert("work".into(), Value::String(work.into()));
     }
+    if let Some(by) = error.stopped_by() {
+        map.insert("stopped_by".into(), Value::String(by.into()));
+    }
     // A parked agent step (PROP-064 `#parking`): the task files and the
     // command the hosting agent re-invokes after answering.
     if let vibe_app::AppError::Agent(vibe_app::AgentError::Parked(parked)) = error {

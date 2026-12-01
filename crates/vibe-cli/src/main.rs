@@ -137,7 +137,8 @@ fn run() -> ExitCode {
             cli.agent_mode,
         )
         .with_plain(cli.plain)
-        .with_no_recommends(cli.no_recommends),
+        .with_no_recommends(cli.no_recommends)
+        .with_stop_file(cli.stop_file.clone()),
         &cli.command,
         cli.verbose,
         command_progress::Streams {

@@ -327,11 +327,6 @@ pub(crate) fn automatic_install(
         selected.push(candidate);
     }
     if personal == Some(false) {
-        if args.stop_requested {
-            bail!(
-                "--stop-file is not supported for global application installation; no application was installed"
-            );
-        }
         let legacy = stop_input.bind_legacy(ctx, network)?;
         let ctx = &legacy;
         if selected.len() != 1 {

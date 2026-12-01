@@ -8,12 +8,24 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-065#cancellation");
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+fn requested(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => true,
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
 
 /// Caught for the lifetime of the guard; dropping it restores the default
 /// termination for later signals.
 pub(crate) struct Signals {
     seen: AtomicBool,
+    stop_file: Option<PathBuf>,
+    cause: OnceLock<&'static str>,
+    stopped_child: AtomicU32,
     #[cfg(unix)]
     unix: unix::Flags,
     #[cfg(windows)]
@@ -21,9 +33,17 @@ pub(crate) struct Signals {
 }
 
 impl Signals {
+    pub(crate) fn with_stop_file(mut self, path: Option<PathBuf>) -> Self {
+        self.stop_file = path;
+        self
+    }
+
     pub(crate) fn install() -> std::io::Result<Self> {
         Ok(Self {
             seen: AtomicBool::new(false),
+            stop_file: None,
+            cause: OnceLock::new(),
+            stopped_child: AtomicU32::new(0),
             #[cfg(unix)]
             unix: unix::Flags::install()?,
             #[cfg(windows)]
@@ -36,19 +56,34 @@ impl vibe_app::Interrupt for Signals {
     fn poll(&self, child: Option<u32>) -> bool {
         #[cfg(unix)]
         if self.unix.forward(child) {
+            let _ = self.cause.set("signal");
             self.seen.store(true, Ordering::SeqCst);
         }
         #[cfg(windows)]
         {
             // The console delivers the event to the child itself.
-            let _ = child;
             if windows::take() {
+                let _ = self.cause.set("signal");
                 self.seen.store(true, Ordering::SeqCst);
             }
         }
-        #[cfg(not(any(unix, windows)))]
-        let _ = child;
+        if self.stop_file.as_deref().is_some_and(requested) {
+            let _ = self.cause.set("stop-file");
+            self.seen.store(true, Ordering::SeqCst);
+            if let Some(pid) = child
+                && self.stopped_child.swap(pid, Ordering::SeqCst) != pid
+            {
+                #[cfg(unix)]
+                let _ = unix::signal_child(pid, signal_hook::consts::SIGINT);
+                #[cfg(windows)]
+                let _ = vibe_app::ProcessTable::force_end(&super::processes::HostProcesses, pid);
+            }
+        }
         self.seen.load(Ordering::SeqCst)
+    }
+
+    fn stopped_by(&self) -> Option<&'static str> {
+        self.cause.get().copied()
     }
 }
 
@@ -111,7 +146,7 @@ mod unix {
         deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
         reason = "unsafe-gate: Rust has no standard-library API for sending a signal to a child; the process id comes from Child::id and the signal is a signal-hook platform constant (spec://org.vibevm.core/vibevm/common/PROP-065#cancellation)."
     )]
-    fn signal_child(pid: u32, signal: i32) -> io::Result<()> {
+    pub(super) fn signal_child(pid: u32, signal: i32) -> io::Result<()> {
         let pid = i32::try_from(pid).map_err(io::Error::other)?;
         // A captured child leads a process group of its own, so the whole
         // group is signalled: the shell and whatever it is waiting on. A

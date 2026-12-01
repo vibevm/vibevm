@@ -74,7 +74,11 @@ impl<'d> Observation<'d> {
                     .with_cancellation(ctx.progress().cancellation().clone())
             },
             signals: if mutating {
-                Some(Signals::install().context("catching interrupt signals")?)
+                Some(
+                    Signals::install()
+                        .context("catching interrupt signals")?
+                        .with_stop_file(ctx.stop_file().map(std::path::Path::to_path_buf)),
+                )
             } else {
                 None
             },

@@ -235,11 +235,11 @@ pub struct Context {
     /// `--plain`: blocks written once, when they end, and no child stream
     /// between them (PROP-067 `#plain`).
     plain: bool,
-    /// `--no-recommends` (`PROP-077#NO-RECOMMENDS-FLAG`): one answer for
-    /// the whole invocation — may vibe install things the user did not
-    /// name? It reads the same on every plane, so it is resolved here once
-    /// and read by each command that solves or installs.
+    /// Whether commands may install unrequested recommendations
+    /// (`PROP-077#NO-RECOMMENDS-FLAG`), resolved once per invocation.
     no_recommends: bool,
+    /// The invocation's `--stop-file`: the application interrupt owner polls it (PROP-065 `#cancellation`).
+    stop_file: Option<std::path::PathBuf>,
     /// The resolved handler-facing agent mode for this whole invocation,
     /// decided ONCE here. Every metadata constructor — ordinary lifecycle,
     /// clean, explicit install, update, reinstall — reads this rather than
@@ -296,6 +296,7 @@ impl Context {
             started: std::time::Instant::now(),
             plain: false,
             no_recommends: false,
+            stop_file: None,
             agent_mode,
             progress: Progress::default(),
             transfers: None,
@@ -320,6 +321,13 @@ impl Context {
             },
             verbose: false,
         }
+    }
+    pub fn with_stop_file(mut self, stop_file: Option<std::path::PathBuf>) -> Self {
+        self.stop_file = stop_file;
+        self
+    }
+    pub fn stop_file(&self) -> Option<&std::path::Path> {
+        self.stop_file.as_deref()
     }
     /// The invocation's `--no-recommends` posture
     /// (`PROP-077#NO-RECOMMENDS-FLAG`).
@@ -380,9 +388,7 @@ impl Context {
     /// Rendering policy stays invocation-owned and is not reconstructed.
     pub fn with_progress_scope(&self, progress: Progress) -> Self {
         let mut scoped = self.clone();
-        // A context with no renderer and no machine stream (`--quiet`,
-        // `--json`, `--no-progress`) observes nothing, but the scope still
-        // carries the invocation's cooperative stop and transfer journal.
+        // An unrendered scope still carries cancellation and the transfer journal.
         scoped.progress = if scoped.progress_renderer.is_some()
             || scoped.machine_progress
             || scoped.is_captured()
