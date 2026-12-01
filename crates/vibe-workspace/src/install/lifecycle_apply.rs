@@ -85,6 +85,7 @@ pub fn apply_resolution_with_spec_format_and_slot_lifecycle_traced_placements(
         materialised,
         skipped,
         integrity_warnings,
+        conversion_fallbacks,
         post_install_deps,
     } = match materialise_resolution_with_prepared(
         &workspace.root,
@@ -134,6 +135,7 @@ pub fn apply_resolution_with_spec_format_and_slot_lifecycle_traced_placements(
         materialised,
         skipped,
         integrity_warnings,
+        conversion_fallbacks,
         pruned,
         nodes_regenerated,
         post_install_plan: PostInstallPlan::new(&workspace.root, post_install_deps),
@@ -293,6 +295,7 @@ where
         materialised,
         skipped,
         integrity_warnings,
+        conversion_fallbacks,
         post_install_deps,
     } = match materialise_resolution_with_prepared(
         &workspace.root,
@@ -352,6 +355,7 @@ where
             materialised,
             skipped,
             integrity_warnings,
+            conversion_fallbacks,
             pruned,
             nodes_regenerated,
             post_install_plan: PostInstallPlan::new(&workspace.root, post_install_deps),

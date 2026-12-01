@@ -223,6 +223,47 @@ impl PostInstallPlan {
     }
 }
 
+/// A spec document kept in its original format when conversion failed.
+///
+/// ```
+/// use vibe_core::manifest::SpecFormat;
+/// use vibe_workspace::install::ConversionFallback;
+///
+/// let row = ConversionFallback {
+///     package: "org.acme/pkg".into(), version: "1.2.0".into(),
+///     file: "guide.xml".into(), kept_format: SpecFormat::Xml,
+///     reason: "invalid XML".into(),
+/// };
+/// assert_eq!(row.to_string(), "org.acme/pkg@1.2.0: guide.xml kept as XML (conversion failed: invalid XML)");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversionFallback {
+    /// Group-qualified package name.
+    pub package: String,
+    /// Resolved package version.
+    pub version: String,
+    /// Slot-relative source path with forward slashes.
+    pub file: String,
+    /// Format of the document retained in the slot.
+    pub kept_format: SpecFormat,
+    /// Read or parse error that prevented conversion.
+    pub reason: String,
+}
+
+impl std::fmt::Display for ConversionFallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let format = match self.kept_format {
+            SpecFormat::Xml => "XML",
+            SpecFormat::Markdown | SpecFormat::Mixed => "Markdown",
+        };
+        write!(
+            f,
+            "{}@{}: {} kept as {format} (conversion failed: {})",
+            self.package, self.version, self.file, self.reason
+        )
+    }
+}
+
 /// What [`apply_resolution_with_spec_format_and_slot_lifecycle_traced`] did —
 /// for the caller to report.
 ///
@@ -246,6 +287,8 @@ pub struct InstallOutcome {
     /// re-materialised; these lines are the record of why. Empty under
     /// `trust-presence` and on a clean `verify` pass.
     pub integrity_warnings: Vec<String>,
+    /// Documents kept in their original format after a conversion failure.
+    pub conversion_fallbacks: Vec<ConversionFallback>,
     /// Dependency-slot paths pruned — present before, absent from this
     /// resolution (a version bump, or a dropped dependency).
     pub pruned: Vec<String>,

@@ -323,13 +323,19 @@ fn collect_files(
     Ok(())
 }
 
+enum Transformed {
+    Copy,
+    Write(PathBuf, Vec<u8>),
+    Fallback(String),
+}
+
 fn transform_file(
     source: &Path,
     rel: &Path,
     format: SpecFormat,
     package: &str,
     overlay: &PackageOverlay,
-) -> Result<Option<(PathBuf, Vec<u8>)>, WorkspaceError> {
+) -> Result<Transformed, WorkspaceError> {
     // An instruction file is not a spec document and never enters the
     // pivot, but its managed boot block is still neutralised on the way
     // into the slot — the same rule the mixed walk applies, applied at the
@@ -338,10 +344,12 @@ fn transform_file(
     if super::instruction_block::is_instruction_file(rel) {
         let bytes = fs::read(source).map_err(|error| io_err(source, error))?;
         return Ok(super::instruction_block::neutralise(&bytes)
-            .map(|neutralised| (rel.to_path_buf(), neutralised)));
+            .map_or(Transformed::Copy, |neutralised| {
+                Transformed::Write(rel.to_path_buf(), neutralised)
+            }));
     }
     if !is_spec_document(rel) {
-        return Ok(None);
+        return Ok(Transformed::Copy);
     }
     let extension = rel.extension().and_then(|s| s.to_str());
     let opposite = matches!(
@@ -354,7 +362,7 @@ fn transform_file(
     );
     let overlay_applies = overlay.contains_document(&address_prefix);
     if !opposite && !overlay_applies {
-        return Ok(None);
+        return Ok(Transformed::Copy);
     }
     let text = match fs::read_to_string(source) {
         Ok(text) => text,
@@ -364,12 +372,16 @@ fn transform_file(
                 reason: format!("overlay-targeted spec cannot be read as text: {error}"),
             });
         }
-        Err(_) => return Ok(None),
+        Err(error) => {
+            return Ok(Transformed::Fallback(format!(
+                "cannot be read as UTF-8 text: {error}"
+            )));
+        }
     };
     let parsed = match extension {
         Some("md") => vibe_specdoc::from_markdown(&text),
         Some("xml") => vibe_specdoc::from_xml(&text),
-        _ => return Ok(None),
+        _ => return Ok(Transformed::Copy),
     };
     let mut doc = match parsed {
         Ok(doc) => doc,
@@ -379,15 +391,15 @@ fn transform_file(
                 reason: format!("overlay-targeted spec cannot enter the pivot: {error}"),
             });
         }
-        Err(_) => return Ok(None),
+        Err(error) => return Ok(Transformed::Fallback(error.to_string())),
     };
     apply_overlay(&mut doc, &address_prefix, overlay);
     let (converted, output) = match format {
         SpecFormat::Xml => (vibe_specdoc::to_xml(&doc), rel.with_extension("xml")),
         SpecFormat::Markdown => (vibe_specdoc::to_markdown(&doc), rel.with_extension("md")),
-        SpecFormat::Mixed => return Ok(None),
+        SpecFormat::Mixed => return Ok(Transformed::Copy),
     };
-    Ok(Some((output, converted.into_bytes())))
+    Ok(Transformed::Write(output, converted.into_bytes()))
 }
 
 fn apply_overlay(doc: &mut SpecDoc, address_prefix: &str, overlay: &PackageOverlay) {

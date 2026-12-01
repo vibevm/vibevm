@@ -13,6 +13,8 @@ pub struct SubtreeOutcome {
     pub materialised: Vec<String>,
     pub skipped: Vec<String>,
     pub integrity_warnings: Vec<String>,
+    /// Documents kept in their original format after a conversion failure.
+    pub conversion_fallbacks: Vec<ConversionFallback>,
     pub(super) post_install_plan: Option<PostInstallPlan>,
 }
 
@@ -50,6 +52,7 @@ pub fn materialise_subtree_with_spec_format_and_slot_lifecycle(
         materialised,
         skipped,
         integrity_warnings,
+        conversion_fallbacks,
         post_install_deps,
     } = materialise_resolution_with_spec_format(
         workspace_root,
@@ -67,6 +70,7 @@ pub fn materialise_subtree_with_spec_format_and_slot_lifecycle(
         materialised,
         skipped,
         integrity_warnings,
+        conversion_fallbacks,
         post_install_plan: PostInstallPlan::new(workspace_root, post_install_deps),
     })
 }

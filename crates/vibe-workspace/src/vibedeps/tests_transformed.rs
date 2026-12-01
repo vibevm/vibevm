@@ -177,6 +177,54 @@ fn markdown_format_converts_xml_and_copies_a_rejected_candidate_verbatim() {
 }
 
 #[test]
+fn xml_conversion_fallback_reports_unconverted_markdown() {
+    let workspace = TempDir::new().unwrap();
+    let source = TempDir::new().unwrap();
+    let malformed = "# H {#h}\n\n@fact:DUP one\n\n@fact:DUP two\n";
+    let rel = crate::layout_paths::specs_path("PROP-001.md");
+    write(source.path(), &rel, malformed);
+    write(
+        source.path(),
+        crate::layout_paths::specs_path("guide.md"),
+        "# Guide\n\nText.\n",
+    );
+    let group = group("org.acme");
+    let version = version("1.2.0");
+    let report = materialise_with_spec_format_report(
+        workspace.path(),
+        &group,
+        "pkg",
+        &version,
+        source.path(),
+        CopyMode::Copy,
+        SpecFormat::Xml,
+        &source_hash(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.conversion_fallbacks.len(), 1);
+    let row = &report.conversion_fallbacks[0];
+    assert_eq!(row.package, "org.acme/pkg");
+    assert_eq!(row.version, "1.2.0");
+    assert_eq!(row.file, crate::layout_paths::specs("PROP-001.md"));
+    assert_eq!(row.kept_format, SpecFormat::Markdown);
+    assert!(row.reason.contains("twice"), "{}", row.reason);
+    assert_eq!(
+        row.to_string(),
+        format!(
+            "org.acme/pkg@1.2.0: {} kept as Markdown (conversion failed: {})",
+            row.file, row.reason
+        )
+    );
+    let slot = slot_abs_path(workspace.path(), &group, "pkg", &version);
+    assert_eq!(fs::read(slot.join(rel)).unwrap(), malformed.as_bytes());
+    assert!(
+        slot.join(crate::layout_paths::specs_path("guide.xml"))
+            .is_file()
+    );
+}
+
+#[test]
 fn legacy_derived_manifest_remains_readable_without_a_slot_record() {
     let slot = TempDir::new().unwrap();
     let legacy = DerivedManifest {

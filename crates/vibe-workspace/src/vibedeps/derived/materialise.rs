@@ -90,11 +90,27 @@ pub(crate) fn materialise_with_spec_format_report(
     let mut outputs = BTreeSet::new();
     let mut incoming = Vec::new();
     let mut files = Vec::new();
+    let mut fallbacks = Vec::new();
     for (rel, source) in sources {
-        let transformed = transform_file(&source, &rel, spec_format, &package, &overlay)?;
-        let output_rel = transformed
-            .as_ref()
-            .map_or_else(|| rel.clone(), |(path, _)| path.clone());
+        let (output_rel, bytes) =
+            match transform_file(&source, &rel, spec_format, &package, &overlay)? {
+                Transformed::Write(path, bytes) => (path, Some(bytes)),
+                Transformed::Copy => (rel.clone(), None),
+                Transformed::Fallback(reason) => {
+                    fallbacks.push(crate::install::ConversionFallback {
+                        package: package.clone(),
+                        version: version.to_string(),
+                        file: path_to_slash(&rel),
+                        kept_format: if rel.extension().is_some_and(|ext| ext == "md") {
+                            SpecFormat::Markdown
+                        } else {
+                            SpecFormat::Xml
+                        },
+                        reason,
+                    });
+                    (rel.clone(), None)
+                }
+            };
         let output_wire = path_to_slash(&output_rel);
         if !outputs.insert(output_wire.clone()) {
             return Err(WorkspaceError::SpecMaterialization {
@@ -105,7 +121,7 @@ pub(crate) fn materialise_with_spec_format_report(
                 ),
             });
         }
-        let (prepared, disposition) = if let Some((_, bytes)) = transformed {
+        let (prepared, disposition) = if let Some(bytes) = bytes {
             (
                 PreparedSlotFile::from_bytes(output_rel.clone(), bytes),
                 SlotFileDisposition::Converted,
@@ -153,7 +169,9 @@ pub(crate) fn materialise_with_spec_format_report(
         files,
     };
     policy.validate_prepared(&incoming)?;
-    reconcile_slot(&slot, &incoming, &record)
+    let mut report = reconcile_slot(&slot, &incoming, &record)?;
+    report.conversion_fallbacks = fallbacks;
+    Ok(report)
 }
 
 pub(in crate::vibedeps) fn load_overlay(

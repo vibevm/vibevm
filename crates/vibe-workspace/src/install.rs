@@ -63,7 +63,9 @@ pub(crate) use bootgen::node_own_boot;
 pub(crate) use bootgen::read_durable_resolution;
 use bootgen::validate_redirect_blocks;
 /// The boot-graph integrity check (PROP-038 §3) — public API for `vibe check`.
-pub use model::{InstallOutcome, PostInstallPlan, ResolvedDep, SlotCheck, SlotVerifier};
+pub use model::{
+    ConversionFallback, InstallOutcome, PostInstallPlan, ResolvedDep, SlotCheck, SlotVerifier,
+};
 pub use placement::PreparedSlotPlacement;
 
 pub use lifecycle_apply::{
@@ -108,6 +110,7 @@ struct Materialised {
     materialised: Vec<String>,
     skipped: Vec<String>,
     integrity_warnings: Vec<String>,
+    conversion_fallbacks: Vec<ConversionFallback>,
     post_install_deps: Vec<ResolvedDep>,
 }
 
@@ -156,6 +159,7 @@ fn materialise_resolution_with_prepared(
     let mut materialised = Vec::new();
     let mut skipped = Vec::new();
     let mut integrity_warnings = Vec::new();
+    let mut conversion_fallbacks = Vec::new();
     let mut post_install_deps = Vec::new();
     let mut pre_install = PreInstallPlan::new_checked(
         &lifecycle,
@@ -372,6 +376,7 @@ fn materialise_resolution_with_prepared(
             post_install_deps.push(dep.clone());
             pre_install.defer(dep);
         }
+        conversion_fallbacks.extend(materialise_report.conversion_fallbacks);
         materialised.push(slot);
         package_task.finish();
         task.set_progress(
@@ -386,6 +391,7 @@ fn materialise_resolution_with_prepared(
         materialised,
         skipped,
         integrity_warnings,
+        conversion_fallbacks,
         post_install_deps,
     })
 }

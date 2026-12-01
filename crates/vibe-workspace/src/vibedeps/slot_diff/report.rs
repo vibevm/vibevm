@@ -13,6 +13,7 @@ use super::super::SlotRecord;
 /// payload regardless of whether each row needed placement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MaterialiseReport {
+    pub(crate) conversion_fallbacks: Vec<crate::install::ConversionFallback>,
     pub(crate) footprint: Vec<PathBuf>,
     pub(crate) written: Vec<PathBuf>,
     pub(crate) removed: Vec<PathBuf>,
@@ -36,6 +37,7 @@ impl MaterialiseReport {
                 || old.overlay_hash != next.overlay_hash
         });
         Self {
+            conversion_fallbacks: Vec::new(),
             footprint,
             written,
             removed,
