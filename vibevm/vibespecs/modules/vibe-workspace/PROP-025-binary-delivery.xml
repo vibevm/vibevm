@@ -72,6 +72,7 @@ crate = "crates/rust-ai-native-cli" # package-relative crate directory</fence>
   (building the declared package target if absent), then execute with the exit
   code passed through. This is the rustup dispatch model: the project's
   pinned version is what runs, always.</BIN-EXEC>
+      <DISPATCH-FRESHEST fact="true" status="impl/done">Dispatch (`vibe bin exec`, `vibe bin path` and the registration of a package's MCP server) launches the newest slot-resident build: when both `target/debug/&lt;name&gt;` and `target/release/&lt;name&gt;` exist, the one with the later filesystem mtime is selected, and a tie or an unreadable mtime selects debug. When only one exists it is selected; when neither exists the release path is reported.</DISPATCH-FRESHEST>
     </facts>
     <facts ordered="false">
       <SHIMS-SPEC fact="true" status="spec/done">Shims (`vibe bin sync`) are v1.5 surface, specified here: a per-user bin

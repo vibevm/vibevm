@@ -162,6 +162,25 @@ pub struct DeclaredBinary {
     pub slot: PathBuf,
 }
 
+/// The slot-resident build profile selected for dispatch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildProfile {
+    /// A build under `target/debug`.
+    Debug,
+    /// A build under `target/release`.
+    Release,
+}
+
+impl BuildProfile {
+    /// The profile's directory name under `target`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Debug => "debug",
+            Self::Release => "release",
+        }
+    }
+}
+
 impl DeclaredBinary {
     /// The bare artifact filename — `<name>.exe` on Windows, `<name>`
     /// elsewhere.
@@ -174,8 +193,8 @@ impl DeclaredBinary {
     }
 
     /// The slot-resident **release** artifact (PROP-025 §3) — where a
-    /// consent-gated `cargo build --release` lands, and the stable
-    /// fallback dispatch uses when no debug build is present.
+    /// consent-gated `cargo build --release` lands; dispatch selects it
+    /// when it is the newer build or the only one (see [`Self::artifact`]).
     ///
     /// ```
     /// # use vibe_workspace::bins::DeclaredBinary;
@@ -205,8 +224,8 @@ impl DeclaredBinary {
     }
 
     /// The slot-resident **debug** artifact — where a plain `cargo build`
-    /// (no `--release`) in the slot lands. Preferred over the release
-    /// build when it exists on disk (see [`Self::artifact`]).
+    /// (no `--release`) in the slot lands. Selected over the release
+    /// build when it is the newer of the two (see [`Self::artifact`]).
     #[spec(
         implements = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-025#SLOT-RESIDENT"
     )]
@@ -217,13 +236,34 @@ impl DeclaredBinary {
             .join(self.artifact_file())
     }
 
-    /// The artifact dispatch should launch: the **debug** build when one
-    /// exists in the slot, otherwise the **release** build. Debug wins so
-    /// an iterating developer who has run a plain `cargo build` in the
-    /// slot gets that fresh binary without a `--release` rebuild; release
-    /// is the stable fallback (and the only artifact `vibe` builds
-    /// itself). Both MCP-server registration and `vibe bin exec` resolve
-    /// through here, so the launched binary stays consistent across them.
+    /// Select the newest slot-resident profile, preferring debug on an inconclusive comparison.
+    #[spec(
+        implements = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-025#DISPATCH-FRESHEST"
+    )]
+    pub fn selected_profile(&self) -> BuildProfile {
+        let debug = self.debug_artifact();
+        let release = self.release_artifact();
+        if !debug.exists() {
+            return BuildProfile::Release;
+        }
+        if !release.exists() {
+            return BuildProfile::Debug;
+        }
+        let debug_mtime = std::fs::metadata(debug).and_then(|m| m.modified());
+        let release_mtime = std::fs::metadata(release).and_then(|m| m.modified());
+        match (debug_mtime, release_mtime) {
+            (Ok(d), Ok(r)) if r > d => BuildProfile::Release,
+            _ => BuildProfile::Debug,
+        }
+    }
+
+    /// The artifact dispatch should launch: the newest slot-resident build.
+    /// When both the debug and the release build exist, the one with the later
+    /// filesystem mtime wins; a tie or an unreadable mtime selects debug.
+    /// When only one exists it is selected; when neither exists this is the
+    /// release path (the only artifact `vibe bin build` produces). MCP-server
+    /// registration, `vibe bin exec`, `vibe bin path` and `vibe bin list` all
+    /// resolve through here.
     ///
     /// ```
     /// # use vibe_workspace::bins::DeclaredBinary;
@@ -245,13 +285,13 @@ impl DeclaredBinary {
     /// assert!(artifact.starts_with(&bin.slot));
     /// assert!(artifact.to_string_lossy().contains("release"));
     /// ```
-    #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-025#dispatch")]
+    #[spec(
+        implements = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-025#DISPATCH-FRESHEST"
+    )]
     pub fn artifact(&self) -> PathBuf {
-        let debug = self.debug_artifact();
-        if debug.exists() {
-            debug
-        } else {
-            self.release_artifact()
+        match self.selected_profile() {
+            BuildProfile::Debug => self.debug_artifact(),
+            BuildProfile::Release => self.release_artifact(),
         }
     }
 }

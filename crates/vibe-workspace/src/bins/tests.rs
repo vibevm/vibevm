@@ -94,7 +94,21 @@ fn collect_walks_lockfile_slots_and_sorts() {
 }
 
 #[test]
-fn artifact_prefers_debug_over_release() {
+fn artifact_prefers_newest_build() {
+    use super::BuildProfile;
+
+    fn set_mtime(path: &std::path::Path, secs: u64) {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_times(
+                std::fs::FileTimes::new()
+                    .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)),
+            )
+            .unwrap();
+    }
+
     let dir = tempfile::tempdir().expect("tempdir");
     let bin = DeclaredBinary {
         decl: vibe_core::manifest::BinaryDecl {
@@ -107,15 +121,34 @@ fn artifact_prefers_debug_over_release() {
         vibedeps_root: dir.path().to_path_buf(),
         slot: dir.path().to_path_buf(),
     };
-    assert_eq!(bin.artifact(), bin.release_artifact());
     let debug = bin.debug_artifact();
+    let release = bin.release_artifact();
+    assert_eq!(bin.artifact(), release);
+    assert_eq!(bin.selected_profile(), BuildProfile::Release);
+
     std::fs::create_dir_all(debug.parent().expect("debug parent")).expect("debug dir");
     std::fs::write(&debug, b"stub").expect("debug artifact");
     assert_eq!(bin.artifact(), debug);
-    let release = bin.release_artifact();
+    assert_eq!(bin.selected_profile(), BuildProfile::Debug);
+
     std::fs::create_dir_all(release.parent().expect("release parent")).expect("release dir");
     std::fs::write(&release, b"stub").expect("release artifact");
-    assert_eq!(bin.artifact(), bin.debug_artifact());
+    set_mtime(&debug, 2_000_000);
+    set_mtime(&release, 1_000_000);
+    assert_eq!(bin.artifact(), debug);
+
+    set_mtime(&release, 3_000_000);
+    assert_eq!(bin.artifact(), release);
+    assert_eq!(bin.selected_profile(), BuildProfile::Release);
+    assert_eq!(bin.selected_profile().as_str(), "release");
+
+    set_mtime(&debug, 3_000_000);
+    assert_eq!(bin.artifact(), debug);
+    assert_eq!(bin.selected_profile().as_str(), "debug");
+
+    std::fs::remove_file(debug).expect("remove debug artifact");
+    assert_eq!(bin.artifact(), release);
+    assert_eq!(bin.selected_profile(), BuildProfile::Release);
 }
 
 #[test]
