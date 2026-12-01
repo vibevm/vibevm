@@ -19,6 +19,8 @@ pub enum ChangeSubcommand {
     Rebase(ChangeRebaseArgs),
     /// Record a question in a change.
     Ask(ChangeAskArgs),
+    /// Answer a question as a normative refinement document.
+    Answer(ChangeAnswerArgs),
     /// List a change's questions and their state.
     Questions(ChangeQuestionsArgs),
     /// List the authored changes under the selected node's spec root.

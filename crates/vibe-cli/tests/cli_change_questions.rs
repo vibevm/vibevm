@@ -90,3 +90,67 @@ fn ask_about_upgraded_origin_lists_stale() {
     assert_eq!(doc["questions"][0]["state"], "answered");
     assert_eq!(doc["questions"][0]["answer"], "refinements/q-1.md");
 }
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-QUESTIONS")]
+fn answer_declares_refinement_and_changes_intent() {
+    let w = ChangeWorld::installed();
+    w.new_change();
+    let asked = w.vibe(&["change", "ask", ID, TEXT]);
+    assert!(
+        asked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&asked.stderr)
+    );
+    let intent = || {
+        vibe_requirements::change::read_saved_change(w.project.path(), ".", None, ID)
+            .unwrap()
+            .identity_analysis()
+            .unwrap()
+            .intent
+    };
+    let before = intent();
+    let dir = w.change_dir(ID);
+    let manifest = dir.join("change.toml");
+    let original = fs::read(&manifest).unwrap();
+    let answer = "No, idempotent verbs only";
+    let cmd = ["change", "answer", ID, "q-1", answer];
+    let out = w.vibe(&cmd);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim_end(),
+        "answered q-1 in refinements/q-1.md"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("refinements/q-1.md")).unwrap(),
+        format!("# Answer to q-1\n\nQuestion: {TEXT}\n\n{answer}\n")
+    );
+    let updated = fs::read(&manifest).unwrap();
+    assert_eq!(updated.strip_prefix(original.as_slice()), Some(&b"\n[[documents]]\nrole = \"refinement\"\npath = \"refinements/q-1.md\"\nnormative = true\ninput = true\n"[..]));
+    assert_ne!(before, intent());
+    let questions = questions_json(&w);
+    assert_eq!(questions["questions"][0]["state"], "answered");
+    assert_eq!(questions["questions"][0]["answer"], "refinements/q-1.md");
+    let snapshot = w.snapshot(ID);
+    let repeated = w.vibe(&cmd);
+    assert_eq!(repeated.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&repeated.stderr).contains("already answered"));
+    assert_eq!(w.snapshot(ID), snapshot);
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-QUESTIONS")]
+fn answer_refuses_unknown_question() {
+    let w = ChangeWorld::installed();
+    w.new_change();
+    let before = w.snapshot(ID);
+    let out = w.vibe(&["change", "answer", ID, "q-9", "x"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown question q-9"));
+    assert_eq!(w.snapshot(ID), before);
+    assert!(!w.change_dir(ID).join("refinements").exists());
+}

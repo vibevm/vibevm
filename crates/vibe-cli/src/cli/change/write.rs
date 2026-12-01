@@ -37,6 +37,19 @@ pub struct ChangeAskArgs {
 }
 
 #[derive(Debug, clap::Args)]
+pub struct ChangeAnswerArgs {
+    /// The change id.
+    pub id: String,
+    /// The question id, for example q-1.
+    pub question: String,
+    /// The answer text.
+    pub text: String,
+    /// Project root; defaults to the current directory.
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}
+
+#[derive(Debug, clap::Args)]
 pub struct ChangeQuestionsArgs {
     /// The change id.
     pub id: String,
