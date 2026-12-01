@@ -11,6 +11,7 @@ pub struct SegmentedSwitch {
     active: usize,
     focused: bool,
     label: Option<String>,
+    compact: bool,
 }
 
 impl SegmentedSwitch {
@@ -21,6 +22,7 @@ impl SegmentedSwitch {
             active: 0,
             focused: false,
             label: None,
+            compact: false,
         }
     }
 
@@ -33,6 +35,12 @@ impl SegmentedSwitch {
     #[must_use]
     pub fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
+        self
+    }
+
+    #[must_use]
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
         self
     }
 
@@ -82,8 +90,18 @@ impl SegmentedSwitch {
     }
 
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        self.render_segments(area, buf, theme);
+    }
+
+    pub(crate) fn render_segments(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+    ) -> Vec<(usize, Rect)> {
+        let mut segments = Vec::new();
         if area.width == 0 || area.height == 0 {
-            return;
+            return segments;
         }
         let mut x = area.x;
         let end = area.x.saturating_add(area.width);
@@ -102,15 +120,24 @@ impl SegmentedSwitch {
             } else {
                 theme.glyphs().flag_off
             };
-            let text = format!("[{glyph} {option}] ");
+            let text = if self.compact {
+                format!("[{option}] ")
+            } else {
+                format!("[{glyph} {option}] ")
+            };
             let style = if selected {
                 theme.selection()
             } else {
                 theme.surface()
             };
+            let width = ratatui_core::text::Line::raw(text.as_str()).width() as u16;
             let (next, _) = buf.set_stringn(x, area.y, text, usize::from(end - x), style);
+            if width <= end - x {
+                segments.push((i, Rect::new(x, area.y, width, 1)));
+            }
             x = next.min(end);
         }
+        segments
     }
 }
 

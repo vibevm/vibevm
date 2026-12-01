@@ -15,6 +15,7 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
         None => lang.tr(" Details ", " Подробности "),
     };
     let block = Block::bordered()
+        .border_type(BorderType::Rounded)
         .style(theme.panel())
         .title(title)
         .border_style(if matches!(state.focus, NetworkFocus::Details) {
@@ -341,7 +342,7 @@ fn activity(state: &TgState, account: Option<&str>, theme: &Theme, lang: UiLang)
     )
 }
 
-fn confirm_mode(mode: Option<&str>) -> &'static str {
+pub(super) fn confirm_mode(mode: Option<&str>) -> &'static str {
     match mode {
         Some("auto") => "Auto",
         Some("gui") => "GUI",

@@ -7,12 +7,25 @@ use crate::commands::{
 };
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
 
-pub(super) fn render(
+pub(super) fn render_with_hits(
     area: Rect,
     buf: &mut Buffer,
     runner: &TaskRunner,
     theme: &Theme,
     lang: UiLang,
+    hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
+) {
+    hits.block(area);
+    render_impl(area, buf, runner, theme, lang, Some(hits));
+}
+
+fn render_impl(
+    area: Rect,
+    buf: &mut Buffer,
+    runner: &TaskRunner,
+    theme: &Theme,
+    lang: UiLang,
+    hits: Option<&mut crate::commands::tree::tui::ui::hit_map::HitMap>,
 ) {
     if let Some(gate) = &runner.gate {
         use ratatui_core::widgets::Widget;
@@ -89,6 +102,7 @@ pub(super) fn render(
         if gate.pin_required {
             rows.push(format!("PIN: {}", gate.masked_pin()));
         }
+        let action_row = rows.len();
         rows.push(if gate.approve {
             lang.tr("  No     [Yes, approve]", "  Нет     [Да, разрешить]")
                 .into()
@@ -115,6 +129,31 @@ pub(super) fn render(
                     theme.text()
                 },
             );
+        }
+        if let Some(hits) = hits
+            && action_row < usize::from(inner.height)
+        {
+            use crate::commands::tree::tui::ui::hit_map::HitTarget;
+            let text = &rows[action_row];
+            // Include the complete visible label only, never padding or a clipped action.
+            for (label, approve) in [
+                (lang.tr("No", "Нет"), false),
+                (lang.tr("Yes, approve", "Да, разрешить"), true),
+            ] {
+                if let Some(byte) = text.find(label) {
+                    let x = Line::raw(&text[..byte]).width() as u16;
+                    let width = Line::raw(label).width() as u16;
+                    if x.saturating_add(width) <= inner.width {
+                        hits.push(
+                            Rect::new(inner.x + x, inner.y + action_row as u16, width, 1),
+                            HitTarget::WriteGate {
+                                prompt: gate.id,
+                                approve,
+                            },
+                        );
+                    }
+                }
+            }
         }
         return;
     }

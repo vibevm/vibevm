@@ -212,6 +212,18 @@ impl Toast {
             ttl,
         }
     }
+    pub(crate) fn pill(&self, area: Rect) -> Rect {
+        let w = (ratatui_core::text::Span::raw(&self.message)
+            .width()
+            .saturating_add(4))
+        .min(area.width as usize) as u16;
+        Rect::new(
+            area.right() - w,
+            area.bottom().saturating_sub(1),
+            w,
+            area.height.min(1),
+        )
+    }
     pub fn is_expired(&self) -> bool {
         self.is_expired_at(Instant::now())
     }

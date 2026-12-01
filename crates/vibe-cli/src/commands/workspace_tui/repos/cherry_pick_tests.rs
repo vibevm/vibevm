@@ -231,3 +231,21 @@ fn snapshot_review_draw_is_read_only_and_hides_credentials() {
     assert!(!text.contains("private"));
     assert!(text.contains("Copy Now"));
 }
+
+#[test]
+fn mouse_review_focus_never_executes_copy_or_bypasses_modal() {
+    let mut m = mode();
+    assert!(m.mouse_select(12, 2));
+    assert_eq!(m.panes[0].cursor, 2);
+    assert!(!m.mouse_select(13, 9));
+    assert!(m.mouse_focus(12));
+    assert!(m.key(key(KeyCode::Enter), true).is_none());
+    assert!(m.review.is_some());
+    assert!(!m.mouse_select(12, 0));
+    assert!(m.mouse_select(15, 1));
+    assert!(m.review.as_ref().unwrap().copy_focused);
+    assert!(m.review.is_some());
+    assert!(m.mouse_select(15, 0));
+    assert!(!m.review.as_ref().unwrap().copy_focused);
+    assert!(!m.mouse_select(15, 2));
+}

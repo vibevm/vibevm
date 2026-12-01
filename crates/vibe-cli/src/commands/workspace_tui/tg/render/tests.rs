@@ -253,3 +253,31 @@ fn tiny_and_offset_rectangles_do_not_touch_outside_their_region() {
         assert_eq!(buf[(0, 0)].symbol(), " ");
     }
 }
+
+#[test]
+fn tree_hits_follow_visible_rows_and_leave_details_out_of_the_tree() {
+    let state = populated();
+    let area = Rect::new(4, 3, 160, 40);
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 170, 48));
+    let mut hits = ui::hit_map::HitMap::default();
+    draw_with_hits(
+        &state,
+        area,
+        &mut buffer,
+        &Theme::default(),
+        UiLang::En,
+        &mut hits,
+    );
+    for (offset, index) in [(0, 0), (1, 1), (2, 2)] {
+        assert_eq!(
+            hits.hit(6, 4 + offset),
+            Some(ui::hit_map::HitTarget::Row { pane: 0, index })
+        );
+    }
+    assert!(!matches!(
+        hits.hit(165, 4),
+        Some(ui::hit_map::HitTarget::Row { .. })
+    ));
+    assert_eq!(buffer[(0, 0)].symbol(), " ");
+    assert!(!state.loading);
+}

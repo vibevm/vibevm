@@ -1,17 +1,27 @@
 //! Composer chrome: keep the writing measure independent of the embedding screen.
-use super::{MarkdownEditor, PreviewMode, body};
+use super::{EditorWidthMode, MarkdownEditor, PreviewMode, body};
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
+use ratatui_core::widgets::Widget;
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
     style::Style,
     text::{Line, Span},
 };
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
+use ratatui_widgets::clear::Clear;
 use vibe_registry::spot::markdown::TelegramIssueKind;
 
-fn column(area: Rect) -> Rect {
+fn column(area: Rect, mode: EditorWidthMode, column_width: u16) -> Rect {
     // Leave margins when possible, never sacrifice the last 56 usable columns.
-    let width = area.width.saturating_sub(4).clamp(56, 78).min(area.width);
+    let width = match mode {
+        EditorWidthMode::CenteredColumn => area
+            .width
+            .saturating_sub(4)
+            .max(area.width.min(40))
+            .min(column_width.clamp(40, 160)),
+        EditorWidthMode::FitToScreen => area.width,
+    };
     Rect::new(
         area.x + (area.width - width) / 2,
         area.y,
@@ -26,6 +36,10 @@ impl MarkdownEditor {
         if area.is_empty() {
             return;
         }
+        Clear.render(area, buf);
+        self.mouse_cells.clear();
+        self.mouse_keys.clear();
+        let measure = column(area, self.width_mode, self.column_width);
         let header_rows = if area.height >= 10 { 2 } else { 1 };
         let footer_rows = area
             .height
@@ -34,14 +48,13 @@ impl MarkdownEditor {
         let body_height = area.height.saturating_sub(header_rows + footer_rows);
         self.set_viewport(area.width, body_height);
         buf.set_style(area, theme.panel());
-        let header = Rect::new(area.x, area.y, area.width, header_rows);
+        let header = Rect::new(measure.x, area.y, measure.width, header_rows);
         self.toolbar(header, buf, theme);
-        let sheet = column(Rect::new(
-            area.x,
-            area.y + header_rows,
-            area.width,
-            body_height,
-        ));
+        let sheet = column(
+            Rect::new(area.x, area.y + header_rows, area.width, body_height),
+            self.width_mode,
+            self.column_width,
+        );
         buf.set_style(sheet, theme.surface());
         if sheet.x > area.x {
             for y in sheet.y..sheet.bottom() {
@@ -53,50 +66,107 @@ impl MarkdownEditor {
         }
         if footer_rows > 0 {
             self.status(
-                Rect::new(area.x, sheet.bottom(), area.width, footer_rows),
+                Rect::new(sheet.x, sheet.bottom(), sheet.width, footer_rows),
                 buf,
                 theme,
             );
         }
     }
 
-    fn toolbar(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    fn toolbar(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
         let l = self.lang;
         let mode = match self.mode {
-            PreviewMode::Live => l.tr("Live Preview", "Живой просмотр"),
+            PreviewMode::Live => l.tr("Live", "Живой"),
             PreviewMode::Source => l.tr("Source", "Исходник"),
-            PreviewMode::Reading => l.tr("Reading", "Чтение"),
+            PreviewMode::Reading => l.tr("Read", "Чтение"),
         };
-        let tg = self.telegram_mode();
+        Clear.render(area, buf);
         buf.set_style(area, theme.surface());
-        let bar = Line::from(vec![
-            Span::styled(
-                if tg { "[✓] Telegram" } else { "[ ] Telegram" },
-                if tg { theme.success() } else { theme.dim() },
+        let width = match self.width_mode {
+            EditorWidthMode::CenteredColumn => {
+                format!("[↔ {} {}]", l.tr("Col", "Колонка"), self.column_width)
+            }
+            EditorWidthMode::FitToScreen => format!("[↔ {}]", l.tr("Fit", "По ширине")),
+        };
+        let chips = [
+            (format!("[{mode}]"), KeyCode::F(3), KeyModifiers::NONE),
+            (
+                if self.telegram_mode() {
+                    "[✓] Telegram"
+                } else {
+                    "[ ] Telegram"
+                }
+                .into(),
+                KeyCode::Char('t'),
+                KeyModifiers::ALT,
             ),
-            Span::styled(format!("  {mode}  "), theme.title()),
-            Span::styled(&self.title, theme.text()),
-        ]);
-        buf.set_line(area.x, area.y, &bar, area.width);
+            (width, KeyCode::Char('z'), KeyModifiers::ALT),
+            ("−".into(), KeyCode::Char('['), KeyModifiers::ALT),
+            ("+".into(), KeyCode::Char(']'), KeyModifiers::ALT),
+            (
+                l.tr("[Save]", "[Принять]").into(),
+                KeyCode::Char('s'),
+                KeyModifiers::CONTROL,
+            ),
+            (
+                l.tr("[Close]", "[Закрыть]").into(),
+                KeyCode::Esc,
+                KeyModifiers::NONE,
+            ),
+        ];
+        self.chip_row(area, &chips, buf, theme);
         if area.height > 1 {
-            let tools = Line::from(vec![
-                Span::styled("Ctrl+T Telegram · F3 ", theme.key()),
-                Span::styled(l.tr("view", "вид"), theme.key_desc()),
-                Span::styled("   B I U S || ` > >! ↗  ", theme.accent()),
-                Span::styled(
-                    l.tr("H1–H6 · Table · Image", "H1–H6 · Таблица · Изображение"),
-                    if tg {
-                        theme.surface_muted()
-                    } else {
-                        theme.text()
-                    },
-                ),
-            ]);
-            buf.set_line(area.x, area.y + 1, &tools, area.width);
+            let tools: Vec<_> = [
+                ("B", 'b', KeyModifiers::CONTROL),
+                ("I", 'i', KeyModifiers::CONTROL),
+                ("U", 'u', KeyModifiers::CONTROL),
+                ("S", 's', KeyModifiers::ALT),
+                ("||", 'o', KeyModifiers::ALT),
+                ("Code", 'c', KeyModifiers::ALT),
+                ("H1", '1', KeyModifiers::ALT),
+                ("H2", '2', KeyModifiers::ALT),
+                ("H3", '3', KeyModifiers::ALT),
+                ("Quote", 'q', KeyModifiers::ALT),
+                ("Link", 'k', KeyModifiers::CONTROL),
+                ("Image", 'g', KeyModifiers::ALT),
+            ]
+            .into_iter()
+            .map(|(label, c, m)| (label.into(), KeyCode::Char(c), m))
+            .collect();
+            self.chip_row(
+                Rect::new(area.x, area.y + 1, area.width, 1),
+                &tools,
+                buf,
+                theme,
+            );
+        }
+    }
+
+    fn chip_row(
+        &mut self,
+        area: Rect,
+        chips: &[(String, KeyCode, KeyModifiers)],
+        buf: &mut Buffer,
+        theme: &Theme,
+    ) {
+        let mut x = area.x;
+        for (label, code, modifiers) in chips {
+            if x >= area.right() {
+                break;
+            }
+            x += self.chip(
+                Rect::new(x, area.y, area.right() - x, 1),
+                label,
+                *code,
+                *modifiers,
+                buf,
+                theme,
+            ) + 1;
         }
     }
 
     fn status(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        Clear.render(area, buf);
         buf.set_style(area, theme.status_bar());
         let l = self.lang;
         let mut spans = Vec::new();
@@ -138,6 +208,7 @@ impl MarkdownEditor {
                 spans.push(Span::styled(format!(" / {limit}"), theme.dim()));
             }
         }
+        spans.push(Span::styled(format!(" · {}", self.title), theme.dim()));
         spans.push(Span::styled(
             format!(
                 "   {} {}, {} {}",
@@ -150,8 +221,10 @@ impl MarkdownEditor {
         ));
         buf.set_line(area.x, area.y, &Line::from(spans), area.width);
         if area.height > 1 {
-            let text =
-                hint.unwrap_or(l.tr("Ctrl+S Accept · Esc Cancel", "Ctrl+S Принять · Esc Отмена"));
+            let text = hint.unwrap_or(l.tr(
+                "Ctrl+S Save · Ctrl+W/Esc Close · Ctrl+E/F3 View · Alt+Z Width",
+                "Ctrl+S Принять · Ctrl+W/Esc Закрыть · Ctrl+E/F3 Вид · Alt+Z Ширина",
+            ));
             buf.set_stringn(
                 area.x,
                 area.y + 1,
@@ -218,8 +291,8 @@ mod tests {
     use super::*;
     #[test]
     fn editorial_measure_centers_and_shrinks() {
-        for (w, expected) in [(0, 0), (26, 26), (52, 52), (60, 56), (100, 78), (220, 78)] {
-            let col = column(Rect::new(4, 3, w, 10));
+        for (w, expected) in [(0, 0), (26, 26), (52, 48), (60, 56), (100, 78), (220, 78)] {
+            let col = column(Rect::new(4, 3, w, 10), EditorWidthMode::CenteredColumn, 78);
             assert_eq!(col.width, expected);
             assert_eq!(col.x, 4 + (w - expected) / 2);
         }

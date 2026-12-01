@@ -211,9 +211,25 @@ impl WorkspaceApp {
         }
         Ok(Some(Control::Changed))
     }
+    pub(super) fn composer_open(&self) -> bool {
+        self.composer.overlay.is_some()
+    }
+    pub(super) fn composer_editor_mouse(
+        &mut self,
+        m: ratatui_crossterm::crossterm::event::MouseEvent,
+    ) -> bool {
+        if let Some(Overlay::Settings(_, ed)) = &mut self.composer.overlay {
+            ed.editor_mouse(m)
+        } else {
+            false
+        }
+    }
     pub(super) fn draw_composer(&self, area: Rect, buf: &mut Buffer) {
         match &self.composer.overlay {
-            Some(Overlay::Settings(_, editor)) => editor.draw(area, buf, &self.theme, self.lang),
+            Some(Overlay::Settings(_, editor)) => {
+                editor.draw(area, buf, &self.theme, self.lang);
+                editor.draw_editor_overlay(area, buf, &self.theme, self.lang);
+            }
             Some(Overlay::Confirm(confirm)) => confirm.draw(area, buf, &self.theme, self.lang),
             None => {}
         }

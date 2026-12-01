@@ -1,5 +1,6 @@
 //! Pure, bilingual Spot inventory rendering; all data is loaded before drawing.
 use super::spot_pages::{SpotInventoryView, visible};
+use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::theme::{Role, Theme},
@@ -24,13 +25,33 @@ pub(super) fn human_size(bytes: u64) -> String {
 }
 
 /// `page_id` preserves the CTA destination even when inventory loading failed.
-pub(crate) fn render(
+#[cfg(test)]
+fn render(
     view: &SpotInventoryView,
     area: Rect,
     buf: &mut Buffer,
     theme: &Theme,
     lang: UiLang,
     page_id: &str,
+) {
+    render_with_hits(
+        view,
+        area,
+        buf,
+        theme,
+        lang,
+        page_id,
+        &mut HitMap::default(),
+    );
+}
+pub(crate) fn render_with_hits(
+    view: &SpotInventoryView,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    page_id: &str,
+    hits: &mut HitMap,
 ) {
     if area.is_empty() {
         return;
@@ -266,6 +287,7 @@ pub(crate) fn render(
             );
         }
         button.render(action, buf);
+        hits.push(action, HitTarget::SettingsAction(2));
     }
 }
 

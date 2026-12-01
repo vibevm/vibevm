@@ -62,7 +62,7 @@ fn rendered_utf16_and_localized_notice_share_the_converter() {
             .count();
         assert!(screen.contains("[✓] Telegram") && screen.contains(&format!("UTF-16: {n} / 1024")));
         assert!(screen.contains(lang.tr("attach a cover", "приложите обложку")));
-        press(&mut ed, KeyCode::Char('t'), KeyModifiers::CONTROL);
+        press(&mut ed, KeyCode::Char('t'), KeyModifiers::ALT);
         let doc = rows(&mut ed).join("\n");
         assert!(doc.contains("[ ] Telegram") && !doc.contains("UTF-16:"));
     }

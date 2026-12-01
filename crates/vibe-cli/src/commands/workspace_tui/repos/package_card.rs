@@ -279,7 +279,7 @@ impl PackageCard {
             }
         }
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
-        if key.code == KeyCode::Esc {
+        if key.code == KeyCode::Esc || (control && key.code == KeyCode::Char('w')) {
             if self.dirty() {
                 self.dialog = Some(Dialog::Discard);
                 self.confirm = false;
@@ -429,6 +429,24 @@ impl PackageCard {
         CardEvent::Keep
     }
 
+    pub(super) fn draw_editor_overlay(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+    ) -> bool {
+        self.message.draw_editor(area, buf, theme, lang)
+    }
+
+    pub(super) fn editor_mouse(
+        &mut self,
+        event: ratatui_crossterm::crossterm::event::MouseEvent,
+    ) -> bool {
+        self.message.handle_editor_mouse(event)
+    }
+
+    #[cfg(test)]
     pub(super) fn draw(
         &mut self,
         area: Rect,
@@ -443,3 +461,6 @@ impl PackageCard {
         render::draw(self, area, buf, theme, lang, preview);
     }
 }
+
+#[path = "package_card_mouse.rs"]
+mod mouse;

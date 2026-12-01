@@ -3,7 +3,7 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
     },
     time::Duration,
@@ -12,6 +12,8 @@ use vibe_registry::spot::{
     daemon::{TtyConfirmHandler, WriteOpSummary},
     transport::TelegramError,
 };
+
+static NEXT_PROMPT: AtomicU64 = AtomicU64::new(1);
 
 type Reply = Option<Option<String>>;
 // Deliberately no Debug implementation on any type that can contain a PIN.
@@ -35,6 +37,7 @@ impl TtyConfirmHandler for GateBridge {
         }
         let (reply, receive) = mpsc::sync_channel(1);
         let prompt = GatePrompt {
+            id: NEXT_PROMPT.fetch_add(1, Ordering::Relaxed),
             summary: summary.clone(),
             pin_required,
             approve: false,
@@ -68,6 +71,7 @@ fn wait_reply(receive: Receiver<Reply>, alive: &AtomicBool, pin_required: bool) 
 }
 
 pub(in crate::commands::workspace_tui) struct GatePrompt {
+    pub id: u64,
     pub summary: WriteOpSummary,
     pub pin_required: bool,
     pub approve: bool,
@@ -75,6 +79,17 @@ pub(in crate::commands::workspace_tui) struct GatePrompt {
     reply: Option<SyncSender<Reply>>,
 }
 impl GatePrompt {
+    /// A fresh rendered action belongs to exactly one challenge, not its successor.
+    pub fn mouse_action(&mut self, prompt: u64, approve: bool) -> bool {
+        if self.id != prompt || self.reply.is_none() {
+            return false;
+        }
+        if approve && self.pin_required && self.pin.is_empty() {
+            return false;
+        }
+        self.finish(approve)
+    }
+
     pub fn masked_pin(&self) -> String {
         "•".repeat(self.pin.chars().count())
     }

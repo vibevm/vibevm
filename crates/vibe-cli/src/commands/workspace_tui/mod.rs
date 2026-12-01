@@ -3,10 +3,13 @@
 pub(crate) use super::tree::tui::ui::image_view;
 mod cache_bridge;
 mod cache_ui;
+mod chrome;
 mod clipboard;
 pub(crate) mod contrib;
 mod contrib_bridge;
+mod help_modal;
 mod jobs;
+mod mouse;
 mod omni;
 mod persistence;
 mod project_picker;
@@ -21,6 +24,7 @@ mod search_render;
 mod settings_screen;
 mod share_modal;
 mod shell;
+mod shortcut;
 mod task_render;
 mod task_runner;
 mod tg;
@@ -77,7 +81,10 @@ pub(crate) struct WorkspaceApp {
     settings: Option<super::prefs::tui::state::PrefsApp>,
     pub theme: Theme,
     pub lang: UiLang,
-    pub flash: Option<String>,
+    pub flash: Option<crate::commands::tree::tui::ui::Toast>,
+    mouse: mouse::MouseState,
+    help: help_modal::Help,
+    shift: shortcut::DoubleShiftDetector,
     pub quit: bool,
     login: Option<tg::actions::PendingAction>,
     jobs: jobs::Jobs,
@@ -134,6 +141,9 @@ impl WorkspaceApp {
             lang: current_lang(),
             omni: Default::default(),
             flash: None,
+            mouse: Default::default(),
+            help: Default::default(),
+            shift: Default::default(),
             quit: false,
             login: None,
             jobs: jobs::Jobs::default(),
@@ -283,16 +293,26 @@ fn render(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp, _: &mut Global) 
 }
 fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Control<AppEvent>> {
     match event {
-        AppEvent::Terminal(event) => shell::handle(event, app),
+        AppEvent::Terminal(event) => {
+            if !matches!(event, Event::Mouse(_)) {
+                app.mouse.invalidate();
+            }
+            shell::handle(event, app)
+        }
         AppEvent::Tick => {
             let changed = match app.active {
                 Screen::Repos => app.repos.poll(),
                 Screen::Network => app.tg.poll(),
                 _ => false,
             };
-            let changed = app.poll_cache() | app.poll_composer() | changed;
+            let expired = app.flash.as_ref().is_some_and(|t| t.is_expired());
+            if expired {
+                app.flash = None;
+            }
+            let changed = app.poll_cache() | app.poll_composer() | expired | changed;
             let navigation = app.poll_navigation(changed);
             Ok(if app.poll_jobs() || changed || navigation {
+                app.mouse.hits.clear();
                 Control::Changed
             } else {
                 Control::Continue

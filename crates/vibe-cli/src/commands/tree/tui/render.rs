@@ -69,6 +69,36 @@ pub fn draw(area: Rect, buf: &mut Buffer, app: &mut App) {
     }
 }
 
+/// Draw and record the actual rat-widget row geometry (including Tabs mode).
+pub(crate) fn draw_with_hits(
+    area: Rect,
+    buf: &mut Buffer,
+    app: &mut App,
+    hits: &mut super::ui::hit_map::HitMap,
+) {
+    use super::ui::hit_map::HitTarget;
+    if area.is_empty() {
+        return;
+    }
+    draw(area, buf, app);
+    hits.push(app.table.table_area, HitTarget::Pane(0));
+    for (visible, rect) in app.table.row_areas.iter().enumerate() {
+        let index = app.table.row_offset() + visible;
+        if index < app.rows.len() {
+            hits.push(*rect, HitTarget::Row { pane: 0, index });
+        }
+    }
+    if app.modal_open
+        || app.search.is_some()
+        || app.menu.is_some()
+        || app.confirm_quit
+        || app.copy_settings.is_some()
+        || app.file_dest.is_some()
+    {
+        hits.block(area);
+    }
+}
+
 /// The status line: ordering · display mode · the static lane's size under the
 /// name this project's lane actually carries (`STATIC.xml` on an XML spec
 /// target, else `STATIC.md` — `boot.static_lane_name`) · the package count ·

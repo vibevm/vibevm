@@ -19,7 +19,20 @@ use super::{
     search_everywhere::{Category, Match, SearchState, Target},
 };
 
+use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
+#[cfg(test)]
 pub(crate) fn draw(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme, lang: UiLang) {
+    draw_with_hits(area, buf, state, theme, lang, &mut HitMap::default());
+}
+pub(super) fn draw_with_hits(
+    area: Rect,
+    buf: &mut Buffer,
+    state: &SearchState,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut HitMap,
+) {
     if !state.is_open() || area.width < 8 || area.height < 6 {
         return;
     }
@@ -36,6 +49,13 @@ pub(crate) fn draw(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Th
         height,
         theme,
     );
+    hits.push(area, HitTarget::Key(KeyCode::Esc, KeyModifiers::NONE));
+    hits.block(Rect::new(
+        inner.x.saturating_sub(1),
+        inner.y.saturating_sub(1),
+        inner.width.saturating_add(2),
+        inner.height.saturating_add(2),
+    ));
     let padded = Rect::new(
         inner.x + 1,
         inner.y,
@@ -84,6 +104,15 @@ pub(crate) fn draw(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Th
             )
         })
         .collect();
+    let mut x = tabs.x;
+    for (index, span) in spans.iter().enumerate() {
+        let w = (span.width() as u16).min(tabs.right().saturating_sub(x));
+        hits.push(
+            Rect::new(x, tabs.y, w, tabs.height),
+            HitTarget::SearchTab(index),
+        );
+        x += w;
+    }
     Widget::render(Line::from(spans), tabs, buf);
     let context = screen_label(state.context, lang);
     let description = if state.tab_idx == 0 {
@@ -99,7 +128,7 @@ pub(crate) fn draw(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Th
             .to_owned()
     };
     Widget::render(Line::styled(description, theme.dim()), hint, buf);
-    draw_results(results, buf, state, theme, lang);
+    draw_results(results, buf, state, theme, lang, hits);
     let preview_text = state
         .selected_item()
         .map(|item| target_hint(&item.target, lang))
@@ -147,7 +176,14 @@ fn screen_label(screen: Screen, lang: UiLang) -> &'static str {
     }
 }
 
-fn draw_results(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme, lang: UiLang) {
+fn draw_results(
+    area: Rect,
+    buf: &mut Buffer,
+    state: &SearchState,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut HitMap,
+) {
     if area.height == 0 {
         return;
     }
@@ -170,6 +206,13 @@ fn draw_results(area: Rect, buf: &mut Buffer, state: &SearchState, theme: &Theme
         .enumerate()
     {
         let rect = Rect::new(area.x, area.y + offset as u16, area.width, 1);
+        hits.push(
+            rect,
+            HitTarget::Row {
+                pane: 30,
+                index: start + offset,
+            },
+        );
         draw_hit(
             rect,
             buf,

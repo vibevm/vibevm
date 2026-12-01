@@ -16,6 +16,28 @@ pub(super) fn draw(
     theme: &Theme,
     lang: UiLang,
 ) {
+    draw_impl(action, state, area, buf, theme, lang, None);
+}
+pub(super) fn draw_with_hits(
+    action: &PendingAction,
+    state: &DangerModalState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
+) {
+    draw_impl(action, state, area, buf, theme, lang, Some(hits));
+}
+fn draw_impl(
+    action: &PendingAction,
+    state: &DangerModalState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    hits: Option<&mut crate::commands::tree::tui::ui::hit_map::HitMap>,
+) {
     let (headline, summary) = match action {
         PendingAction::Remove {
             account,
@@ -93,11 +115,15 @@ pub(super) fn draw(
         ),
         _ => return,
     };
-    DangerModal::new(
+    let modal = DangerModal::new(
         headline,
         summary,
         lang.tr("No is selected by default", "По умолчанию выбрано Нет"),
         lang,
-    )
-    .render(area, buf, theme, state);
+    );
+    if let Some(hits) = hits {
+        modal.render_with_hits(area, buf, theme, state, hits);
+    } else {
+        modal.render(area, buf, theme, state);
+    }
 }

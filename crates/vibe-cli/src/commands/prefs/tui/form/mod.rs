@@ -116,6 +116,10 @@ pub struct FormField {
 impl FormField {
     /// An untouched, absent optional integer is not an invalid edit.
     pub(super) fn is_valid(&self) -> bool {
+        if self.key == "vibe.editor.column-width" {
+            return matches!(&self.control, FieldControl::Text { field, .. }
+                if field.value().parse::<i64>().is_ok_and(|n| (40..=160).contains(&n)));
+        }
         self.control.is_valid()
             || (self.meta.default.is_none()
                 && self.baseline == toml::Value::String(String::new())

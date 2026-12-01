@@ -77,6 +77,10 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
             return false;
         }
     }
+    if key.code == KeyCode::Char('i') && key.modifiers.is_empty() && state.pane == Pane::Repos {
+        state.open_repo_card();
+        return false;
+    }
     if key.code == KeyCode::F(5) {
         state.open_cherry_pick();
         return false;

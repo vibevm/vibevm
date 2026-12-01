@@ -101,6 +101,15 @@ pub fn builtin_pages() -> Vec<PageDecl> {
             body.form.write_layer = vibe_settings::loader::Layer::L1;
             body
         }),
+        PageDecl::new(
+            "vibe.prefs.appearance.editor",
+            "Editor",
+            "Default writing measure for newly opened documents.",
+        )
+        .with_parent(GROUP_APPEARANCE)
+        .with_weight(40)
+        .with_keys(&["vibe.editor.width", "vibe.editor.column-width"])
+        .with_body(default_body),
         // ── Tree group ──────────────────────────────────────────────────────
         PageDecl::new(
             GROUP_TREE,
@@ -208,6 +217,7 @@ pub(crate) fn localized_page_name<'a>(
     lang: crate::commands::tg_i18n::UiLang,
 ) -> &'a str {
     match (id, name) {
+        ("vibe.prefs.appearance.editor", "Editor") => lang.tr("Editor", "Редактор"),
         (GROUP_APPEARANCE, "Appearance") => lang.tr("Appearance", "Внешний вид"),
         ("vibe.prefs.appearance.language", "Language / Язык") => {
             lang.tr("Language / Язык", "Язык")
@@ -274,9 +284,9 @@ mod tests {
     fn builtin_registry_has_three_groups_and_eleven_leaf_pages() {
         let r = builtin_registry();
         // 3 group declarations (Appearance, Tree, Spot) + 11 leaf pages = 14 declarations.
-        assert_eq!(r.pages().len(), 14);
+        assert_eq!(r.pages().len(), 15);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 11, "eleven leaf pages under the three groups");
+        assert_eq!(leaves, 12, "eleven leaf pages under the three groups");
     }
 
     #[test]
@@ -293,7 +303,7 @@ mod tests {
         // Appearance has language + palette + tier; Tree has mode + sort + shape + static-first;
         // Spot has accounts + repositories + packages + local cache.
         let appearance = roots.iter().find(|n| n.id == GROUP_APPEARANCE).unwrap();
-        assert_eq!(appearance.children.len(), 3);
+        assert_eq!(appearance.children.len(), 4);
         let tree = roots.iter().find(|n| n.id == GROUP_TREE).unwrap();
         assert_eq!(tree.children.len(), 4);
         let spot = roots.iter().find(|n| n.id == GROUP_SPOT).unwrap();

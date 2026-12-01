@@ -5,6 +5,7 @@ use std::path::Path;
 pub(in crate::commands::workspace_tui) mod dispatch;
 mod identity;
 mod profile_batch;
+mod repo_batch;
 pub(in crate::commands::workspace_tui) use identity::prepare_delete_target;
 pub(in crate::commands::workspace_tui) use profile_batch::run_profile_batch;
 
@@ -193,15 +194,19 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
             spot_scope(v)?;
             let r = repo()?;
             let mut commands = Vec::new();
-            if value(v, "title").is_some() || value(v, "about").is_some() {
+            if v.values.contains_key("title") || v.values.contains_key("about") {
+                ensure!(
+                    !v.values.get("title").is_some_and(|s| s.trim().is_empty()),
+                    "channel title cannot be empty"
+                );
                 let mut cmd = vec![
                     "registry".into(),
                     "spot".into(),
                     "set-meta".into(),
                     r.clone(),
                 ];
-                option(&mut cmd, v, "title", "--title");
-                option(&mut cmd, v, "about", "--about");
+                text_option(&mut cmd, v, "title", "--title");
+                text_option(&mut cmd, v, "about", "--about");
                 commands.push(cmd);
             }
             if let Some(depth) = value(v, "depth") {

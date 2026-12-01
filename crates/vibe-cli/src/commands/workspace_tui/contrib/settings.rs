@@ -99,7 +99,9 @@ impl SettingsEditor {
             self.caption.handle(key, &self.base_dir, lang);
             return SettingsEvent::Keep;
         }
-        if key.code == KeyCode::Esc {
+        if key.code == KeyCode::Esc
+            || (key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('w'))
+        {
             return SettingsEvent::Cancel;
         }
         if key.code == KeyCode::Enter {
@@ -242,6 +244,23 @@ impl SettingsEditor {
         Ok(settings)
     }
 
+    pub(crate) fn editor_mouse(
+        &mut self,
+        event: ratatui_crossterm::crossterm::event::MouseEvent,
+    ) -> bool {
+        self.caption.handle_editor_mouse(event)
+    }
+
+    pub(crate) fn draw_editor_overlay(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+    ) {
+        self.caption.draw_editor(area, buf, theme, lang);
+    }
+
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         let inner = Window::centered(
             area,
@@ -254,6 +273,7 @@ impl SettingsEditor {
         if inner.is_empty() {
             return;
         }
+        let inner = inner.inner(ratatui_core::layout::Margin::new(2, 1));
         let preview_width = if inner.width >= 76 {
             inner.width / 3
         } else {
@@ -333,7 +353,7 @@ impl SettingsEditor {
         // Keep focused rows visible even in a short terminal. Caption occupies two rows.
         let start = self
             .focus
-            .saturating_sub(usize::from(inner.height.saturating_sub(4)));
+            .saturating_sub(usize::from(inner.height.saturating_sub(4) / 2));
         let mut y = inner.y;
         for (index, row) in rows.iter().enumerate().skip(start) {
             if y >= inner.bottom().saturating_sub(1) {
@@ -348,7 +368,7 @@ impl SettingsEditor {
             if index == 9 {
                 self.caption
                     .draw(rect, buf, theme, lang, self.focus == index);
-                y = y.saturating_add(2);
+                y = y.saturating_add(3);
             } else {
                 let clean: String = row.chars().filter(|c| !c.is_control()).collect();
                 buf.set_stringn(
@@ -362,7 +382,7 @@ impl SettingsEditor {
                         theme.text()
                     },
                 );
-                y = y.saturating_add(1);
+                y = y.saturating_add(2);
             }
         }
         if preview_width > 0 {

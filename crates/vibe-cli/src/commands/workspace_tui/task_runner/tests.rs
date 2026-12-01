@@ -177,3 +177,78 @@ fn context_observer_and_spot_scope_are_both_active_in_worker() {
     assert!(result.error.is_none());
     assert_eq!(runner.progress.transfer, Some((5, Some(10))));
 }
+
+#[test]
+fn mouse_gate_requires_current_identity_and_pin_and_replies_only_once() {
+    let (mut prompt, worker, _) = challenge(true);
+    let id = prompt.id;
+    assert!(!prompt.mouse_action(id.wrapping_add(1), true));
+    assert!(!prompt.mouse_action(id, true));
+    prompt.key(key(KeyCode::Char('4')));
+    assert!(prompt.mouse_action(id, true));
+    assert!(!prompt.mouse_action(id, true));
+    assert_eq!(worker.join().unwrap(), Some(Some("4".into())));
+    let (mut next, worker, _) = challenge(false);
+    assert!(!next.mouse_action(id, true));
+    assert!(next.mouse_action(next.id, false));
+    assert_eq!(worker.join().unwrap(), None);
+}
+
+#[test]
+fn gate_hits_are_exact_visible_labels_and_backdrop_blocks() {
+    use crate::commands::tree::tui::{
+        theme::Theme,
+        ui::hit_map::{HitMap, HitTarget},
+    };
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    let mut runner = TaskRunner::spawn("render".into(), UiLang::En, |_| Ok(()));
+    let (prompt, worker, _) = challenge(false);
+    let id = prompt.id;
+    runner.gate = Some(prompt);
+    for lang in [UiLang::En, UiLang::Ru] {
+        let area = Rect::new(0, 0, 90, 24);
+        let mut buf = Buffer::empty(area);
+        let mut hits = HitMap::default();
+        super::super::task_render::render_with_hits(
+            area,
+            &mut buf,
+            &runner,
+            &Theme::default(),
+            lang,
+            &mut hits,
+        );
+        assert_eq!(hits.hit(0, 0), Some(HitTarget::Block));
+        let label = lang.tr("Yes, approve", "Да, разрешить");
+        let mut found = false;
+        for y in 0..area.height {
+            for x in 0..area.width {
+                if hits.hit(x, y)
+                    == Some(HitTarget::WriteGate {
+                        prompt: id,
+                        approve: true,
+                    })
+                {
+                    found = true;
+                    assert!(label.contains(buf[(x, y)].symbol()));
+                }
+            }
+        }
+        assert!(found);
+    }
+    let area = Rect::new(0, 0, 6, 4);
+    let mut buf = Buffer::empty(area);
+    let mut hits = HitMap::default();
+    super::super::task_render::render_with_hits(
+        area,
+        &mut buf,
+        &runner,
+        &Theme::default(),
+        UiLang::En,
+        &mut hits,
+    );
+    assert!(
+        (0..area.height).all(|y| (0..area.width).all(|x| hits.hit(x, y) == Some(HitTarget::Block)))
+    );
+    drop(runner);
+    assert!(worker.join().unwrap().is_none());
+}

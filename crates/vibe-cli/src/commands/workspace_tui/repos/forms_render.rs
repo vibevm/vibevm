@@ -15,6 +15,39 @@ pub(super) fn draw(
     preview: &super::preview::View,
     raw: bool,
 ) {
+    draw_impl(form, area, buf, theme, lang, preview, raw, None);
+}
+#[expect(
+    clippy::too_many_arguments,
+    reason = "render context plus optional hit recorder"
+)]
+pub(super) fn draw_with_hits(
+    form: &Form,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    preview: &super::preview::View,
+    raw: bool,
+    hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
+) {
+    draw_impl(form, area, buf, theme, lang, preview, raw, Some(hits));
+}
+#[expect(
+    clippy::too_many_arguments,
+    reason = "render context plus optional hit recorder"
+)]
+fn draw_impl(
+    form: &Form,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    preview: &super::preview::View,
+    raw: bool,
+    mut hits: Option<&mut crate::commands::tree::tui::ui::hit_map::HitMap>,
+) {
+    use crate::commands::tree::tui::ui::hit_map::HitTarget;
     let visible: Vec<_> = form
         .fields
         .iter()
@@ -27,11 +60,11 @@ pub(super) fn draw(
             if matches!(f.kind, FieldKind::Message) {
                 4
             } else {
-                1
+                2
             }
         })
         .sum::<usize>()
-        .saturating_add(5)
+        .saturating_add(10)
         .min(u16::MAX as usize) as u16;
     let target = form.target_label();
     let title = if target.is_empty() {
@@ -56,6 +89,7 @@ pub(super) fn draw(
     if inner.width == 0 || inner.height == 0 {
         return;
     }
+    let inner = inner.inner(ratatui_core::layout::Margin::new(2, 1));
     let (body, panel) = if form.fields.iter().any(|f| f.id == "image") {
         super::preview::split(inner)
     } else {
@@ -92,6 +126,8 @@ pub(super) fn draw(
             body.y += 1;
             body.height -= 1;
         }
+        body.y += body.height.min(1);
+        body.height = body.height.saturating_sub(1);
     }
     let rows = usize::from(body.height.saturating_sub(2));
     let focused = visible
@@ -102,7 +138,7 @@ pub(super) fn draw(
         if matches!(f.kind, FieldKind::Message) {
             4usize
         } else {
-            1
+            2
         }
     };
     let mut start = 0;
@@ -115,12 +151,27 @@ pub(super) fn draw(
     {
         start += 1;
     }
+    let label_width = visible
+        .iter()
+        .map(|(_, f)| ratatui_core::text::Span::raw(&f.label).width())
+        .max()
+        .unwrap_or(0)
+        .min(usize::from(body.width / 2));
     let mut row = 0usize;
     for (index, field) in visible.iter().skip(start) {
         if row >= rows {
             break;
         }
         let selected = *index == form.focus;
+        if let Some(hits) = hits.as_deref_mut() {
+            hits.push(
+                Rect::new(body.x, body.y + row as u16, body.width, 1),
+                HitTarget::RepoForm {
+                    index: *index,
+                    option: None,
+                },
+            );
+        }
         if matches!(field.kind, FieldKind::Message) {
             let h = height(field).min(rows - row);
             form.message.draw_focused(
@@ -140,12 +191,39 @@ pub(super) fn draw(
             ])
             .focused(selected);
             switch.set_active(usize::from(field.value() == "chat"));
+            if let Some(hits) = hits.as_deref_mut() {
+                let mut x = body.x;
+                for (option, label) in [
+                    lang.tr("Save to file", "Сохранить в файл"),
+                    lang.tr("Post to chat", "Отправить в чат"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let glyph = if option == usize::from(field.value() == "chat") {
+                        theme.glyphs().flag_on
+                    } else {
+                        theme.glyphs().flag_off
+                    };
+                    let width = Line::raw(format!("[{glyph} {label}]")).width() as u16;
+                    if x.saturating_add(width) <= body.right() {
+                        hits.push(
+                            Rect::new(x, body.y + row as u16, width, 1),
+                            HitTarget::RepoForm {
+                                index: *index,
+                                option: Some(option),
+                            },
+                        );
+                    }
+                    x = x.saturating_add(width + 1);
+                }
+            }
             switch.render(
                 Rect::new(body.x, body.y + row as u16, body.width, 1),
                 buf,
                 theme,
             );
-            row += 1;
+            row += height(field);
             continue;
         }
         let value = match &field.kind {
@@ -156,34 +234,42 @@ pub(super) fn draw(
             } => "*".repeat(value.chars().count()),
             FieldKind::Text { value, .. } => super::safe(value),
             FieldKind::Toggle(value) => if *value {
-                lang.tr("Yes", "Да")
+                lang.tr("[✓] Yes", "[✓] Да")
             } else {
-                lang.tr("No", "Нет")
+                lang.tr("[ ] No", "[ ] Нет")
             }
             .into(),
-            FieldKind::Choice { options, index } => {
-                options.get(*index).map(|v| v.1.clone()).unwrap_or_default()
-            }
+            FieldKind::Choice { options, index } => options
+                .get(*index)
+                .map(|v| format!("[{}]", v.1))
+                .unwrap_or_default(),
             FieldKind::Message => String::new(),
         };
-        let line = format!(
-            "{} {}: {}",
-            if selected { ">" } else { " " },
-            field.label,
-            value
-        );
-        buf.set_stringn(
-            body.x,
-            body.y + row as u16,
-            line,
-            usize::from(body.width),
-            if selected {
-                theme.selection()
-            } else {
-                theme.text()
-            },
-        );
-        row += 1;
+        let marker = if selected { "▸" } else { " " };
+        let label = Line::from(vec![
+            ratatui_core::text::Span::styled(format!("{marker} "), theme.accent()),
+            ratatui_core::text::Span::styled(
+                format!(
+                    "{}{}: ",
+                    field.label,
+                    " ".repeat(
+                        label_width
+                            .saturating_sub(ratatui_core::text::Span::raw(&field.label).width())
+                    )
+                ),
+                theme.dim(),
+            ),
+            ratatui_core::text::Span::styled(
+                value,
+                if selected {
+                    theme.selection()
+                } else {
+                    theme.text()
+                },
+            ),
+        ]);
+        buf.set_line(body.x, body.y + row as u16, &label, body.width);
+        row += height(field);
     }
     if inner.height >= 2 {
         let y = inner.y + inner.height - 2;
@@ -201,6 +287,23 @@ pub(super) fn draw(
             },
         );
         let x = inner.x.saturating_add(ok.chars().count() as u16 + 2);
+        if let Some(hits) = hits {
+            for (x, label, index) in [
+                (inner.x, ok, form.fields.len()),
+                (x, cancel, form.fields.len() + 1),
+            ] {
+                let width = Line::raw(label).width() as u16;
+                if x.saturating_add(width) <= inner.right() {
+                    hits.push(
+                        Rect::new(x, y, width, 1),
+                        HitTarget::RepoForm {
+                            index,
+                            option: None,
+                        },
+                    );
+                }
+            }
+        }
         buf.set_stringn(
             x,
             y,

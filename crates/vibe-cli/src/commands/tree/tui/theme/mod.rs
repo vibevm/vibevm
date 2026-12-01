@@ -285,6 +285,7 @@ impl Theme {
 
     /// Secondary text on an elevated panel.
     #[must_use]
+    #[cfg(test)]
     pub fn surface_muted(&self) -> Style {
         Style::new()
             .bg(self.color(Role::Surface0))

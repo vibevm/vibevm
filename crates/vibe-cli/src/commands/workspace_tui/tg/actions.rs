@@ -405,6 +405,38 @@ impl Overlay {
         }
         Reply::Handled
     }
+    pub(super) fn mouse_danger(&mut self, prompt: u64, approve: bool) -> Option<PendingAction> {
+        let State::Danger(_, state) = &self.state else {
+            return None;
+        };
+        match state.mouse_action(prompt, approve) {
+            DangerOutcome::Pending => None,
+            DangerOutcome::Cancelled => {
+                self.state = State::Closed;
+                None
+            }
+            DangerOutcome::Confirmed => {
+                if let State::Danger(action, _) = std::mem::take(&mut self.state) {
+                    Some(action)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+    pub(super) fn draw_with_hits(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
+    ) {
+        self.draw(area, buf, theme, lang);
+        if let State::Danger(action, state) = &self.state {
+            super::danger::draw_with_hits(action, state, area, buf, theme, lang, hits);
+        }
+    }
     pub fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         match &self.state {
             State::Closed => {}
@@ -434,3 +466,9 @@ impl Overlay {
 #[cfg(test)]
 #[path = "action_tests.rs"]
 mod tests;
+
+impl super::TgState {
+    pub(crate) fn mouse_danger(&mut self, prompt: u64, approve: bool) -> Option<PendingAction> {
+        self.overlay.mouse_danger(prompt, approve)
+    }
+}

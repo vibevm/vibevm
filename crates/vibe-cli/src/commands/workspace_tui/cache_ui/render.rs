@@ -4,11 +4,19 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::Theme,
-        ui::{DangerModal, format_bytes},
+        ui::{
+            Column, DangerModal, DataTable, Width, format_bytes,
+            hit_map::{HitMap, HitTarget},
+        },
     },
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
-use ratatui_widgets::{block::Block, clear::Clear, paragraph::Paragraph};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    text::{Line, Span},
+    widgets::Widget,
+};
+use ratatui_widgets::{block::Block, borders::BorderType, clear::Clear, paragraph::Paragraph};
 
 fn text(value: &str) -> String {
     value
@@ -20,7 +28,20 @@ fn text(value: &str) -> String {
         .collect()
 }
 impl CacheUi {
+    #[cfg(test)]
     pub(crate) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        self.draw_with_hits(area, buf, theme, lang, &mut HitMap::default());
+    }
+    pub(crate) fn draw_with_hits(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        hits: &mut HitMap,
+    ) {
+        Clear.render(area, buf);
+        buf.set_style(area, theme.panel());
         if area.width < 12 || area.height < 6 {
             return;
         }
@@ -84,11 +105,12 @@ impl CacheUi {
             panes.width - left.width,
             panes.height,
         );
-        self.draw_repos(left, buf, theme, lang);
-        self.draw_packages(right, buf, theme, lang);
+        self.draw_repos(left, buf, theme, lang, hits);
+        self.draw_packages(right, buf, theme, lang, hits);
         buf.set_stringn(area.x, area.y + area.height - 1,
             lang.tr("Tab: pane  Space: select  a/u: all/none  d: delete  w: warm  R: restore  r: refresh  Esc: back", "Tab: панель  Пробел: выбор  a/u: всё/снять  d: очистить  w: снимок  R: восстановить  r: обновить  Esc: назад"), usize::from(area.width), theme.dim());
         if let Some(review) = &self.review {
+            hits.block(area);
             let lines = review
                 .labels
                 .iter()
@@ -115,144 +137,170 @@ impl CacheUi {
                 ),
                 lang,
             )
-            .render(area, buf, theme, &review.danger);
+            .render_with_hits(area, buf, theme, &review.danger, hits);
         }
         if self.wizard.is_some() {
-            self.draw_wizard(area, buf, theme, lang);
+            hits.block(area);
+            self.draw_wizard(area, buf, theme, lang, hits);
         }
     }
-    fn draw_repos(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+    fn draw_repos(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        hits: &mut HitMap,
+    ) {
         let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .style(theme.panel())
             .title(lang.tr("Repositories / Buckets", "Репозитории / Категории"))
             .border_style(if self.pane == Pane::Repos {
-                theme.selection()
+                theme.accent()
             } else {
-                theme.dim()
+                theme.border()
             });
         let inner = block.inner(area);
         block.render(area, buf);
-        if inner.height == 0 {
-            return;
-        }
-        buf.set_stringn(
-            inner.x,
-            inner.y,
-            lang.tr(
-                "[ ] Repo | Account | META | Cached | Size",
-                "[ ] Репо | Аккаунт | META | В кэше | Размер",
-            ),
-            usize::from(inner.width),
-            theme.dim(),
-        );
-        let height = usize::from(inner.height.saturating_sub(1));
-        let start = self.repo.saturating_sub(height.saturating_sub(1));
-        for (i, repo) in self
+        hits.push(area, HitTarget::Pane(10));
+        let rows = self
             .snapshot
             .repos
             .iter()
             .enumerate()
-            .skip(start)
-            .take(height)
-        {
-            let ready = repo.packages.iter().filter(|p| p.archive_present).count();
-            let generation = repo
-                .generation
-                .map_or_else(|| "—".into(), |g| g.to_string());
-            let row = format!(
-                "[{}] {} | {} | {} | {}/{} | {}",
-                if self.repos.contains(&i) { "✓" } else { " " },
-                text(&repo.label),
-                text(&repo.account),
-                generation,
-                ready,
-                repo.packages.len(),
-                format_bytes(repo.total_bytes, lang)
-            );
-            buf.set_stringn(
-                inner.x,
-                inner.y + 1 + (i - start) as u16,
-                row,
-                usize::from(inner.width),
-                if i == self.repo {
-                    theme.selection()
-                } else {
-                    theme.text()
-                },
-            );
-        }
-        if self.snapshot.repos.is_empty() && inner.height > 1 {
-            buf.set_stringn(
-                inner.x,
-                inner.y + 1,
-                lang.tr("No cached repositories", "Нет репозиториев в кэше"),
-                usize::from(inner.width),
-                theme.dim(),
-            );
+            .map(|(i, repo)| {
+                let ready = repo.packages.iter().filter(|p| p.archive_present).count();
+                vec![
+                    Line::styled(
+                        if self.repos.contains(&i) {
+                            "[✓]"
+                        } else {
+                            "[ ]"
+                        },
+                        theme.accent(),
+                    ),
+                    Line::styled(text(&repo.label), theme.title()),
+                    Line::styled(text(&repo.account), theme.dim()),
+                    Line::raw(
+                        repo.generation
+                            .map_or_else(|| "—".into(), |g| g.to_string()),
+                    ),
+                    Line::raw(format!("{ready}/{}", repo.packages.len())),
+                    Line::styled(format_bytes(repo.total_bytes, lang), theme.success()),
+                ]
+            })
+            .collect();
+        let columns = vec![
+            Column::new("", Width::Fixed(3)),
+            Column::new(lang.tr("Repository", "Репозиторий"), Width::Fill(1)),
+            Column::new(lang.tr("Account", "Аккаунт"), Width::Fixed(10)).visible_at(54),
+            Column::new("META", Width::Fixed(5)).right().visible_at(44),
+            Column::new(lang.tr("Cached", "В кэше"), Width::Fixed(7))
+                .right()
+                .visible_at(36),
+            Column::new(lang.tr("Size", "Размер"), Width::Fixed(10)).right(),
+        ];
+        let geometry = DataTable::new(columns, rows)
+            .selected(self.repo)
+            .render(inner, buf, theme);
+        for (rect, index) in geometry.rows {
+            hits.push(rect, HitTarget::Row { pane: 10, index });
+            if rect.width >= 3 {
+                hits.push(
+                    Rect::new(rect.x, rect.y, 3, 1),
+                    HitTarget::ToggleRow { pane: 10, index },
+                );
+            }
         }
     }
-    fn draw_packages(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+    fn draw_packages(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        hits: &mut HitMap,
+    ) {
         let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .style(theme.panel())
             .title(lang.tr("Cached packages", "Пакеты в кэше"))
             .border_style(if self.pane == Pane::Packages {
-                theme.selection()
+                theme.accent()
             } else {
-                theme.dim()
+                theme.border()
             });
         let inner = block.inner(area);
         block.render(area, buf);
-        if inner.height == 0 {
-            return;
-        }
-        buf.set_stringn(
-            inner.x,
-            inner.y,
-            lang.tr(
-                "[ ] group/name | Version | Size | Cover | Status",
-                "[ ] группа/имя | Версия | Размер | Обложка | Статус",
-            ),
-            usize::from(inner.width),
-            theme.dim(),
-        );
+        hits.push(area, HitTarget::Pane(11));
         let Some(repo) = self.current() else {
             return;
         };
-        let height = usize::from(inner.height.saturating_sub(1));
-        let start = self.package.saturating_sub(height.saturating_sub(1));
-        for (i, p) in repo.packages.iter().enumerate().skip(start).take(height) {
-            let checked =
-                self.repos.contains(&self.repo) || self.packages.contains(&(self.repo, i));
-            let row = format!(
-                "[{}] {}/{} | {} | {} | {} | {}",
-                if checked { "✓" } else { " " },
-                text(&p.group),
-                text(&p.name),
-                text(&p.version),
-                format_bytes(p.archive_bytes, lang),
-                if p.cover_present {
-                    lang.tr("Yes", "Да")
-                } else {
-                    "—"
-                },
-                if p.archive_present {
-                    lang.tr("Cached", "В кэше")
-                } else {
-                    lang.tr("Missing", "Отсутствует")
-                }
-            );
-            buf.set_stringn(
-                inner.x,
-                inner.y + 1 + (i - start) as u16,
-                row,
-                usize::from(inner.width),
-                if i == self.package && self.pane == Pane::Packages {
-                    theme.selection()
-                } else {
-                    theme.text()
-                },
-            );
+        let rows = repo
+            .packages
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let checked =
+                    self.repos.contains(&self.repo) || self.packages.contains(&(self.repo, i));
+                vec![
+                    Line::styled(if checked { "[✓]" } else { "[ ]" }, theme.accent()),
+                    Line::from(vec![
+                        Span::styled(format!("{}/", text(&p.group)), theme.dim()),
+                        Span::styled(text(&p.name), theme.title()),
+                    ]),
+                    Line::styled(text(&p.version), theme.success()),
+                    Line::raw(format_bytes(p.archive_bytes, lang)),
+                    Line::styled(if p.cover_present { "✓" } else { "—" }, theme.dim()),
+                    Line::styled(
+                        if p.archive_present {
+                            lang.tr("Cached", "В кэше")
+                        } else {
+                            lang.tr("Missing", "Отсутствует")
+                        },
+                        if p.archive_present {
+                            theme.success()
+                        } else {
+                            theme.warning()
+                        },
+                    ),
+                ]
+            })
+            .collect();
+        let columns = vec![
+            Column::new("", Width::Fixed(3)),
+            Column::new(lang.tr("Package", "Пакет"), Width::Fill(1)),
+            Column::new(lang.tr("Version", "Версия"), Width::Fixed(9)).right(),
+            Column::new(lang.tr("Size", "Размер"), Width::Fixed(10))
+                .right()
+                .visible_at(36),
+            Column::new(lang.tr("Cover", "Обложка"), Width::Fixed(7)).visible_at(64),
+            Column::new(lang.tr("Status", "Статус"), Width::Fixed(11)),
+        ];
+        let mut table = DataTable::new(columns, rows);
+        if self.pane == Pane::Packages {
+            table = table.selected(self.package);
+        }
+        let geometry = table.render(inner, buf, theme);
+        for (rect, index) in geometry.rows {
+            hits.push(rect, HitTarget::Row { pane: 11, index });
+            if rect.width >= 3 {
+                hits.push(
+                    Rect::new(rect.x, rect.y, 3, 1),
+                    HitTarget::ToggleRow { pane: 11, index },
+                );
+            }
         }
     }
-    fn draw_wizard(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+    fn draw_wizard(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        hits: &mut HitMap,
+    ) {
         let Some(w) = &self.wizard else {
             return;
         };
@@ -388,5 +436,20 @@ impl CacheUi {
         Paragraph::new(lines)
             .scroll((scroll as u16, 0))
             .render(inner, buf);
+        hits.push(inner, HitTarget::Pane(16));
+        for index in 0..=10 {
+            let position = prefix + index;
+            if position >= scroll && position - scroll < usize::from(inner.height) {
+                hits.push(
+                    Rect::new(
+                        inner.x,
+                        inner.y + (position - scroll) as u16,
+                        inner.width,
+                        1,
+                    ),
+                    HitTarget::Row { pane: 16, index },
+                );
+            }
+        }
     }
 }

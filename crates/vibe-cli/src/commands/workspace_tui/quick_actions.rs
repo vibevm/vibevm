@@ -145,14 +145,14 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
                 _ => R::Sync,
             };
             if !app.repos.quick_action(kind, app.lang) {
-                app.flash = Some(
-                    app.lang
-                        .tr(
-                            "Select an eligible repository first",
-                            "Сначала выберите подходящий репозиторий",
-                        )
-                        .into(),
-                );
+                app.flash = Some(crate::commands::tree::tui::ui::Toast::new(
+                    app.lang.tr(
+                        "Select an eligible repository first",
+                        "Сначала выберите подходящий репозиторий",
+                    ),
+                    crate::commands::tree::tui::ui::ToastKind::Info,
+                    std::time::Duration::from_secs(4),
+                ));
             }
             if let Some(a) = app.repos.take_action() {
                 return Ok(app.submit(PendingAction::Repo(a)));

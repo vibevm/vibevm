@@ -1,4 +1,9 @@
 //! Repository browser state. Disk and network work is kept off the render path.
+mod mouse;
+#[cfg(test)]
+use crate::commands::tree::tui::theme::Theme;
+#[cfg(test)]
+use ratatui_core::buffer::Buffer;
 
 pub(super) mod actions;
 pub(crate) mod cherry_pick;
@@ -23,16 +28,19 @@ mod profile_flow;
 mod project_jump;
 mod publish_defaults;
 mod render;
+mod repo_card;
+mod repo_card_data;
+mod repo_card_flow;
+mod repo_card_render;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
-use ratatui_core::{buffer::Buffer, layout::Rect};
+use ratatui_core::layout::Rect;
 use ratatui_crossterm::crossterm::event::KeyEvent;
 
 use crate::commands::tg_i18n::UiLang;
-use crate::commands::tree::tui::theme::Theme;
 use data::{PackageRow, RepoEntry};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,6 +52,7 @@ enum Pane {
 enum LoadResult {
     Repos(u64, anyhow::Result<Vec<RepoEntry>>),
     Packages(String, u64, anyhow::Result<Vec<PackageRow>>),
+    RepoCard(String, Option<repo_card_data::Snapshot>),
 }
 
 enum Packages {
@@ -246,6 +255,14 @@ impl ReposState {
         while let Ok(result) = self.rx.try_recv() {
             arrived = true;
             match result {
+                LoadResult::RepoCard(identity, Some(snapshot)) => {
+                    if let Some(card) = &mut self.profile.repo_card
+                        && card.target.registry_identity.as_deref() == Some(identity.as_str())
+                    {
+                        snapshot.apply(card);
+                    }
+                }
+                LoadResult::RepoCard(_, None) => {}
                 LoadResult::Repos(generation, result) if generation == self.repo_generation => {
                     self.repo_loading = false;
                     if self.repo_reload_pending {
@@ -440,7 +457,7 @@ impl ReposState {
 
     pub(super) fn cache_shortcut_available(&self) -> bool {
         !self.captures_keys()
-            || (self.profile.repo_detail
+            || (self.repo_card_dismissible()
                 && self.profile.share.is_none()
                 && self.form.is_none()
                 && self.menu_selection.is_none()
@@ -458,6 +475,7 @@ impl ReposState {
         self.poll();
         input::handle(self, key, lang)
     }
+    #[cfg(test)]
     pub(crate) fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         if let Some(mode) = &self.cherry_pick {
             cherry_pick_render::draw(mode, area, buf, theme, lang);

@@ -1,0 +1,198 @@
+//! Context help is passive: no settings loads, transport probes or action dispatch.
+use super::*;
+use crate::commands::tree::tui::ui::Window;
+use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind};
+#[derive(Default)]
+pub(super) struct Help {
+    pub open: bool,
+    offset: usize,
+}
+impl Help {
+    pub fn handle(&mut self, event: &Event) -> bool {
+        if !self.open {
+            return false;
+        }
+        if let Event::Key(key) = event
+            && key.kind == KeyEventKind::Press
+        {
+            match key.code {
+                KeyCode::Char('?') | KeyCode::Esc => {
+                    self.open = false;
+                    self.offset = 0;
+                }
+                KeyCode::Down => self.offset = self.offset.saturating_add(1),
+                KeyCode::Up => self.offset = self.offset.saturating_sub(1),
+                KeyCode::PageDown => self.offset = self.offset.saturating_add(5),
+                KeyCode::PageUp => self.offset = self.offset.saturating_sub(5),
+                _ => {}
+            }
+        }
+        true
+    }
+    pub fn draw(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        screen: Screen,
+        hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
+    ) {
+        if !self.open {
+            return;
+        }
+        let rows = lines(lang, screen);
+        let inner = Window::centered(
+            area,
+            buf,
+            lang.tr(
+                "Keyboard Shortcuts · Esc close",
+                "Сочетания клавиш · Esc закрыть",
+            ),
+            area.width.saturating_sub(4).min(88),
+            area.height.saturating_sub(2).min(rows.len() as u16 + 2),
+            theme,
+        );
+        use crate::commands::tree::tui::ui::hit_map::HitTarget;
+        hits.push(
+            area,
+            HitTarget::Key(
+                KeyCode::Esc,
+                ratatui_crossterm::crossterm::event::KeyModifiers::NONE,
+            ),
+        );
+        hits.block(Rect::new(
+            inner.x.saturating_sub(1),
+            inner.y.saturating_sub(1),
+            inner.width.saturating_add(2),
+            inner.height.saturating_add(2),
+        ));
+        let start = self
+            .offset
+            .min(rows.len().saturating_sub(inner.height as usize));
+        for (i, line) in rows
+            .iter()
+            .skip(start)
+            .take(inner.height as usize)
+            .enumerate()
+        {
+            buf.set_stringn(
+                inner.x,
+                inner.y + i as u16,
+                line,
+                inner.width as usize,
+                if line.starts_with('◆') {
+                    theme.accent()
+                } else {
+                    theme.text()
+                },
+            );
+        }
+    }
+}
+fn lines(l: UiLang, s: Screen) -> Vec<&'static str> {
+    let mut rows = vec![
+        l.tr("◆ Workspace", "◆ Рабочая область"),
+        l.tr(
+            "1–5 / F4   Switch screens       F9   Settings",
+            "1–5 / F4   Сменить экран       F9   Настройки",
+        ),
+        l.tr(
+            "F1 / Ctrl+P / Ctrl+Shift+P / Shift twice   Search everywhere",
+            "F1 / Ctrl+P / Ctrl+Shift+P / два Shift   Поиск везде",
+        ),
+        l.tr(
+            "?   Help       Esc / Ctrl+W   Back       q   Quit",
+            "?   Справка       Esc / Ctrl+W   Назад       q   Выход",
+        ),
+    ];
+    rows.extend(match s {
+        Screen::Tree => [
+            l.tr("◆ Project tree", "◆ Дерево проекта"),
+            l.tr(
+                "↑ ↓   Select     Enter   Inspect      /   Search",
+                "↑ ↓   Выбор     Enter   Карточка      /   Поиск",
+            ),
+            l.tr(
+                "g   Published package      Ctrl+O   Open project",
+                "g   Опубликованный пакет      Ctrl+O   Открыть проект",
+            ),
+        ],
+        Screen::Repos => [
+            l.tr("◆ Repositories", "◆ Репозитории"),
+            l.tr(
+                "Tab   Panes      Enter   Profile      a / F2   Actions",
+                "Tab   Панели      Enter   Карточка      a / F2   Действия",
+            ),
+            l.tr(
+                "F5   Copy between repos     C   Cache     /   Filter",
+                "F5   Копирование     C   Кэш     /   Фильтр",
+            ),
+        ],
+        Screen::Network => [
+            l.tr("◆ Network", "◆ Сеть"),
+            l.tr(
+                "Space   Fold     Enter   Open repository     a / F2   Actions",
+                "Пробел   Свернуть     Enter   Открыть репозиторий     a / F2   Действия",
+            ),
+            l.tr(
+                "l   Login     C   Local cache     /   Filter",
+                "l   Вход     C   Локальный кэш     /   Фильтр",
+            ),
+        ],
+        Screen::Contribute => [
+            l.tr("◆ Contribute", "◆ Контрибьютор"),
+            l.tr(
+                "Tab   Panes     Space   Stage     +   Add package",
+                "Tab   Панели     Пробел   Выбрать     +   Добавить пакет",
+            ),
+            l.tr(
+                "e   Publish settings     P   Review staged deployment",
+                "e   Настройки публикации     P   Просмотр плана публикации",
+            ),
+        ],
+        Screen::Settings => [
+            l.tr("◆ Settings", "◆ Настройки"),
+            l.tr(
+                "Tab   Tree/form     Enter   Edit     Ctrl+S   Save",
+                "Tab   Дерево/форма     Enter   Изменить     Ctrl+S   Сохранить",
+            ),
+            l.tr(
+                "Esc   Back or review unsaved changes",
+                "Esc   Назад или просмотр несохранённых изменений",
+            ),
+        ],
+    });
+    rows.extend([
+        l.tr("◆ Markdown editor", "◆ Редактор Markdown"),
+        l.tr(
+            "Ctrl+S   Accept draft     Ctrl+W / Esc   Close",
+            "Ctrl+S   Принять черновик     Ctrl+W / Esc   Закрыть",
+        ),
+        l.tr(
+            "Ctrl+Z   Undo     Ctrl+Y / Ctrl+Shift+Z   Redo",
+            "Ctrl+Z   Отменить     Ctrl+Y / Ctrl+Shift+Z   Повторить",
+        ),
+        l.tr(
+            "Ctrl+E / F3   Cycle view      Alt+T   Telegram mode",
+            "Ctrl+E / F3   Вид      Alt+T   Режим Telegram",
+        ),
+        l.tr(
+            "Alt+Z   Fit/column     Alt+[ / ] or Ctrl+- / =   Width",
+            "Alt+Z   Колонка/по ширине     Alt+[ / ] или Ctrl+- / =   Ширина",
+        ),
+        l.tr(
+            "Ctrl+B/I/U/K   Bold / italic / underline / link",
+            "Ctrl+B/I/U/K   Жирный / курсив / подчёркивание / ссылка",
+        ),
+        l.tr(
+            "Alt+S/O/C   Strike / spoiler / code     Alt+1/2/3   Heading",
+            "Alt+S/O/C   Зачёркивание / спойлер / код     Alt+1/2/3   Заголовок",
+        ),
+        l.tr(
+            "Alt+Q   Quote      Alt+G   Image",
+            "Alt+Q   Цитата      Alt+G   Изображение",
+        ),
+    ]);
+    rows
+}

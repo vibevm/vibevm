@@ -18,9 +18,10 @@ use ratatui_widgets::borders::BorderType;
 
 use super::state::PrefsApp;
 use crate::commands::tree::tui::ui::Window;
+use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 
 /// Draw the whole settings surface for this frame.
-pub fn draw(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
+pub(crate) fn draw_with_hits(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitMap) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -33,20 +34,37 @@ pub fn draw(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
     .areas(area);
 
     render_status(status, buf, app);
-    render_body(body, buf, app);
+    render_body(body, buf, app, hits);
     render_footer(footer, buf, app);
+    if footer.height > 0 {
+        let prefix = app
+            .lang
+            .tr(" ↑↓ Move · Tab Switch pane · ", " ↑↓ Выбор · Tab Панель · ");
+        let label = app.lang.tr("Ctrl+S Save", "Ctrl+S Сохранить");
+        let x = footer.x.saturating_add(Line::raw(prefix).width() as u16);
+        let width = Line::raw(label).width() as u16;
+        if x.saturating_add(width) <= footer.right() {
+            hits.push(
+                Rect::new(x, footer.y, width, 1),
+                HitTarget::SettingsAction(0),
+            );
+        }
+    }
 
     if let Some(choice) = app.unsaved_choice() {
-        render_unsaved(area, buf, app, choice);
+        hits.block(area);
+        render_unsaved(area, buf, app, choice, hits);
         return;
     }
     // The lint modal overlays the surface when open (PROP-041 §6 #lint-all).
     if let Some(lint) = &app.lint {
+        hits.block(area);
         super::lint::render_lint_localized(area, buf, lint, &app.theme, app.lang);
     }
     // The Search Everywhere window overlays the surface when open (PROP-041 §7
     // #settings-search) — drawn last so it sits above the lint modal too.
     if let Some(search) = &app.search {
+        hits.block(area);
         super::search::render::draw(area, buf, search, &app.theme, app.lang);
     }
 }
@@ -89,7 +107,7 @@ fn render_status(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
 }
 
 /// The two-pane body: the page tree on the left, the open page on the right.
-fn render_body(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
+fn render_body(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitMap) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -98,8 +116,16 @@ fn render_body(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
         Constraint::Min(0),
     ])
     .areas(area);
+    hits.push(tree_pane, HitTarget::Pane(0));
+    hits.push(page_pane, HitTarget::Pane(1));
     render_tree(tree_pane, buf, app);
-    render_open_page(page_pane, buf, app);
+    for (visible, rect) in app.table.row_areas.iter().enumerate() {
+        let index = app.table.row_offset() + visible;
+        if index < app.rows.len() {
+            hits.push(*rect, HitTarget::Row { pane: 0, index });
+        }
+    }
+    render_open_page(page_pane, buf, app, hits);
 }
 
 /// The flattened, scrollable, selectable page tree (PROP-041 §3 #tree-widget).
@@ -170,7 +196,7 @@ fn build_rows(app: &PrefsApp) -> Vec<Row<'static>> {
 /// The open page's pane (PROP-041 §4 `#edit-form`). When a page is open, a
 /// themed titled panel frames the per-type edit form (built in
 /// [`PrefsApp::open_selected`]); when none, a hint nudges the user to open one.
-fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
+fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp, hits: &mut HitMap) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(if app.form_focused {
@@ -193,12 +219,12 @@ fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
         return;
     }
     if let (Some(inventory), Some(id)) = (&app.inventory, &app.open_page) {
-        super::spot_render::render(inventory, inner, buf, &app.theme, app.lang, id);
+        super::spot_render::render_with_hits(inventory, inner, buf, &app.theme, app.lang, id, hits);
         return;
     }
     match app.form.as_mut() {
-        Some(form) => super::form::render::render_with_lang(
-            inner, buf, form, &app.prefs, &app.theme, app.lang,
+        Some(form) => super::form::render::render_with_hits(
+            inner, buf, form, &app.prefs, &app.theme, app.lang, hits,
         ),
         None => {
             let body = app.lang.tr(
@@ -250,7 +276,7 @@ fn render_footer(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
     Widget::render(Line::styled(hint, app.theme.key_desc()), area, buf);
 }
 
-fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize) {
+fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize, hits: &mut HitMap) {
     let title = app
         .lang
         .tr(" Unsaved changes ", " Несохранённые изменения ");
@@ -276,6 +302,13 @@ fn render_unsaved(area: Rect, buf: &mut Buffer, app: &PrefsApp, choice: usize) {
         } else {
             app.theme.text()
         };
+        let label_width = Line::raw(*option).width() as u16 + 3;
+        if label_width <= inner.width {
+            hits.push(
+                Rect::new(inner.x, inner.y + i as u16, label_width, 1),
+                HitTarget::UnsavedSettings(i),
+            );
+        }
         let marker = if i == choice { "●" } else { "○" };
         buf.set_stringn(
             inner.x,

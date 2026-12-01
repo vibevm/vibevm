@@ -5,6 +5,12 @@ mod data;
 pub(super) mod executor;
 mod health;
 mod input;
+mod mouse;
+#[cfg(test)]
+use crate::commands::tree::tui::theme::Theme;
+#[cfg(test)]
+use ratatui_core::{buffer::Buffer, layout::Rect};
+
 mod preferences;
 mod render;
 mod routing;
@@ -12,9 +18,8 @@ mod routing;
 mod routing_tests;
 mod search;
 
-use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
+use crate::commands::tg_i18n::UiLang;
 use health::{AccountHealth, RecentActivity};
-use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::KeyEvent;
 use routing::{NetworkFocus, NetworkNode, TransportKind};
 use std::collections::{HashMap, HashSet};
@@ -85,6 +90,9 @@ impl Default for TgState {
     }
 }
 impl TgState {
+    pub(super) fn daemon_running(&self) -> bool {
+        self.snapshot.daemon.running
+    }
     pub(super) fn activate(&mut self) {
         self.reload();
     }
@@ -208,6 +216,7 @@ impl TgState {
     pub(super) fn captures_keys(&self) -> bool {
         self.share.is_some() || self.overlay.active() || self.filter_active || self.help_open
     }
+    #[cfg(test)]
     pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         render::draw(self, area, buf, theme, lang);
         routing::draw_inline(self, area, buf, theme, lang);

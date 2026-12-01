@@ -20,6 +20,7 @@ struct Row {
     pixels: Vec<Cell>,
     source: usize,
     first: bool,
+    columns: Vec<usize>,
 }
 
 /// The caller supplies the centered writing column, excluding toolbar and footer.
@@ -191,7 +192,7 @@ pub(super) fn draw(editor: &mut MarkdownEditor, area: Rect, buf: &mut Buffer, th
         editor.scroll_row
     }
     .min(maximum);
-    if let Some((_, y)) = cursor {
+    if let Some((_, y)) = cursor.filter(|_| !editor.mouse_scrolled) {
         if y < start {
             start = y;
         } else if y >= start + height {
@@ -234,6 +235,16 @@ pub(super) fn draw(editor: &mut MarkdownEditor, area: Rect, buf: &mut Buffer, th
             );
         }
         let x = area.x + gutter as u16;
+        for dx in 0..width {
+            let col = row
+                .columns
+                .get(dx)
+                .copied()
+                .unwrap_or_else(|| editor.lines[row.source].chars().count());
+            editor
+                .mouse_cells
+                .push((Rect::new(x + dx as u16, y, 1, 1), row.source, col));
+        }
         if row.pixels.is_empty() {
             buf.set_line(x, y, &row.line, width as u16);
         } else {
@@ -269,6 +280,18 @@ fn append(
     let mut line = Vec::new();
     let mut used = 0;
     let mut total = 0;
+    let mut columns = Vec::new();
+    let mut inverse = vec![None; projection.map.iter().copied().max().unwrap_or(0) + 1];
+    for (character, cell) in projection.map.iter().copied().enumerate() {
+        if inverse[cell].is_none() {
+            inverse[cell] = Some(character);
+        }
+    }
+    let mut previous = 0;
+    for cell in &mut inverse {
+        previous = cell.unwrap_or(previous);
+        *cell = Some(previous);
+    }
     for span in &projection.spans {
         for g in span.styled_graphemes(ratatui_core::style::Style::default()) {
             let size = Span::raw(g.symbol).width();
@@ -281,6 +304,7 @@ fn append(
                     pixels: Vec::new(),
                     source,
                     first: false,
+                    columns: std::mem::take(&mut columns),
                 });
                 line = Vec::new();
                 used = 0;
@@ -288,6 +312,8 @@ fn append(
             if cursor_cell == Some(total) && cursor.is_none() {
                 *cursor = Some((used, rows.len()));
             }
+            let character = inverse.get(total).copied().flatten().unwrap_or(0);
+            columns.extend(std::iter::repeat_n(character, size));
             line.push(Span::styled(g.symbol.to_owned(), g.style));
             used += size;
             total += size;
@@ -300,6 +326,7 @@ fn append(
                 pixels: Vec::new(),
                 source,
                 first: false,
+                columns: std::mem::take(&mut columns),
             });
             line = Vec::new();
             used = 0;
@@ -311,6 +338,7 @@ fn append(
         pixels: Vec::new(),
         source,
         first: false,
+        columns: std::mem::take(&mut columns),
     });
 }
 
@@ -348,6 +376,8 @@ fn append_code(
         *cursor = Some((x + 2, rows.len() + y));
     }
     for row in inside {
+        let mut columns = vec![0; 2];
+        columns.extend(row.columns.iter().copied());
         let padding = (width - 4).saturating_sub(row.line.width());
         let mut spans = vec![Span::styled("│ ", theme.code())];
         spans.extend(row.line.spans);
@@ -360,6 +390,7 @@ fn append_code(
             pixels: Vec::new(),
             source,
             first: false,
+            columns,
         });
     }
 }
@@ -406,6 +437,8 @@ fn append_box(
         *cursor = Some((x + 2, rows.len() + y));
     }
     for row in inside {
+        let mut columns = vec![0; 2];
+        columns.extend(row.columns.iter().copied());
         let padding = (width - 4).saturating_sub(row.line.width());
         let mut spans = vec![Span::styled("│ ", theme.accent())];
         spans.extend(row.line.spans);
@@ -418,6 +451,7 @@ fn append_box(
             pixels: Vec::new(),
             source,
             first: false,
+            columns,
         });
     }
     append(
@@ -457,6 +491,7 @@ fn append_image(
                 pixels: cells,
                 source,
                 first: false,
+                columns: Vec::new(),
             });
         }
     } else {
@@ -506,6 +541,7 @@ fn append_image(
             pixels: Vec::new(),
             source,
             first: false,
+            columns: Vec::new(),
         });
     }
 }

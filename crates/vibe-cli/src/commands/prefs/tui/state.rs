@@ -96,6 +96,7 @@ pub struct PrefsApp {
 }
 
 mod editing;
+mod mouse;
 
 impl PrefsApp {
     /// Build the app over a resolved snapshot + schema + context. The theme is

@@ -16,11 +16,19 @@ pub use config::MarkdownEditorConfig;
 mod editing;
 #[path = "markdown_editor/history.rs"]
 mod history;
+#[path = "markdown_editor/mouse.rs"]
+mod mouse;
+#[cfg(test)]
+#[path = "markdown_editor/polish_tests.rs"]
+mod polish_tests;
 #[cfg(test)]
 #[path = "markdown_editor/tests.rs"]
 mod tests;
 #[path = "markdown_editor/view.rs"]
 mod view;
+#[path = "markdown_editor/width.rs"]
+mod width;
+pub use width::EditorWidthMode;
 
 /// Live and Source are editable; Reading is a distraction-free preview.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,6 +89,11 @@ pub struct MarkdownEditor {
     refreshed_revision: Option<u64>,
     undo: Vec<EditorSnapshot>,
     redo: Vec<EditorSnapshot>,
+    pub width_mode: EditorWidthMode,
+    pub column_width: u16,
+    mouse_cells: Vec<(ratatui_core::layout::Rect, usize, usize)>,
+    mouse_keys: Vec<(ratatui_core::layout::Rect, KeyEvent)>,
+    mouse_scrolled: bool,
 }
 
 impl MarkdownEditor {
@@ -90,6 +103,7 @@ impl MarkdownEditor {
 
     pub fn with_config(initial_text: impl Into<String>, config: MarkdownEditorConfig) -> Self {
         let original = initial_text.into();
+        let (width_mode, column_width) = width::saved_defaults();
         let mut editor = Self {
             lines: original.split('\n').map(str::to_owned).collect(),
             cursor_row: 0,
@@ -112,6 +126,11 @@ impl MarkdownEditor {
             refreshed_revision: None,
             undo: Vec::new(),
             redo: Vec::new(),
+            width_mode,
+            column_width,
+            mouse_cells: Vec::new(),
+            mouse_keys: Vec::new(),
+            mouse_scrolled: false,
         };
         editor.refresh_revision();
         editor
@@ -218,8 +237,15 @@ impl MarkdownEditor {
         if key.kind == KeyEventKind::Release {
             return EditorOutcome::Keep;
         }
+        self.mouse_scrolled = false;
+        self.mouse_cells.clear();
+        self.mouse_keys.clear();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        if key.code == KeyCode::Esc {
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if self.width_key(key) {
+            return EditorOutcome::Keep;
+        }
+        if key.code == KeyCode::Esc || (ctrl && key.code == KeyCode::Char('w')) {
             return if self.is_dirty() {
                 EditorOutcome::PromptDiscard
             } else {
@@ -233,7 +259,7 @@ impl MarkdownEditor {
         if command == Some('s') {
             return EditorOutcome::Accept(self.value());
         }
-        if key.code == KeyCode::F(3) || command == Some('p') {
+        if key.code == KeyCode::F(3) || command == Some('e') {
             self.mode = match self.mode {
                 PreviewMode::Live => PreviewMode::Source,
                 PreviewMode::Source => PreviewMode::Reading,
@@ -241,7 +267,7 @@ impl MarkdownEditor {
             };
             return EditorOutcome::Keep;
         }
-        if command == Some('t') {
+        if alt && key.code == KeyCode::Char('t') {
             self.telegram_mode = !self.telegram_mode;
             return EditorOutcome::Keep;
         }
@@ -283,9 +309,22 @@ impl MarkdownEditor {
             self.ensure_visible();
             return EditorOutcome::Keep;
         }
+        let command = if alt {
+            match key.code {
+                KeyCode::Char('s') => Some('d'),
+                KeyCode::Char('o') => Some('o'),
+                KeyCode::Char('c') => Some('c'),
+                KeyCode::Char('q') => Some('q'),
+                KeyCode::Char('g') => Some('g'),
+                KeyCode::Char('1' | '2' | '3') => Some('h'),
+                _ => None,
+            }
+        } else {
+            command
+        };
         let formatting = matches!(
             command,
-            Some('b' | 'i' | 'u' | 'd' | 'o' | 'k' | 'h' | 'q' | 'l')
+            Some('b' | 'i' | 'u' | 'd' | 'o' | 'c' | 'h' | 'q' | 'k')
         );
         let image = command == Some('g') && !self.telegram_mode;
         let plain_edit = command.is_none()
@@ -304,10 +343,18 @@ impl MarkdownEditor {
             (Some('u'), _) => self.wrap_word("__", "underline"),
             (Some('d'), _) => self.wrap_word("~~", "strike"),
             (Some('o'), _) => self.wrap_word("||", "spoiler"),
-            (Some('k'), _) => self.wrap_word("`", "code"),
+            (Some('c'), _) => self.wrap_word("`", "code"),
+            (Some('h'), KeyCode::Char(c)) if alt => {
+                let line = self.lines[self.cursor_row]
+                    .trim_start_matches('#')
+                    .trim_start();
+                let prefix = format!("{} ", "#".repeat(c.to_digit(10).unwrap_or(1) as usize));
+                self.lines[self.cursor_row] = format!("{prefix}{line}");
+                self.cursor_col = prefix.chars().count();
+            }
             (Some('h'), _) => self.cycle_heading(),
             (Some('q'), _) => self.cycle_quote(),
-            (Some('l'), _) => self.insert_link(),
+            (Some('k'), _) => self.insert_link(),
             (Some('g'), _) => {
                 let start = self.cursor_col;
                 self.insert("![alt](./image.png)");

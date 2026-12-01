@@ -280,14 +280,8 @@ impl Form {
             return FormEvent::Keep;
         }
         if let Some(state) = &mut self.danger {
-            return match state.handle_key(key) {
-                DangerOutcome::Pending => FormEvent::Keep,
-                DangerOutcome::Cancelled => FormEvent::Cancel,
-                DangerOutcome::Confirmed => {
-                    self.danger = None;
-                    self.submit(lang)
-                }
-            };
+            let outcome = state.handle_key(key);
+            return self.danger_outcome(outcome, lang);
         }
         if self.message.editor_active() {
             self.message.handle(key, lang);
@@ -514,6 +508,7 @@ impl Form {
         FormEvent::Submit(self.kind.pending(self.target.clone(), values))
     }
 
+    #[cfg(test)]
     pub(super) fn draw(
         &self,
         area: Rect,
@@ -522,6 +517,22 @@ impl Form {
         lang: UiLang,
         preview: &super::preview::View,
         raw: bool,
+    ) {
+        self.draw_impl(area, buf, theme, lang, preview, raw, None);
+    }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "render context plus optional hit recorder"
+    )]
+    fn draw_impl(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        preview: &super::preview::View,
+        raw: bool,
+        hits: Option<&mut crate::commands::tree::tui::ui::hit_map::HitMap>,
     ) {
         if let Some(state) = &self.danger {
             let scope = match self.kind {
@@ -542,7 +553,7 @@ impl Form {
                     "Удалит сообщения этого пакета в Telegram",
                 ),
             };
-            DangerModal::new(
+            let modal = DangerModal::new(
                 self.kind.label(lang),
                 vec![
                     format!("{}: {}", lang.tr("Target", "Цель"), self.target_label()),
@@ -555,11 +566,20 @@ impl Form {
                 ],
                 lang.tr("No is selected by default", "По умолчанию выбрано Нет"),
                 lang,
-            )
-            .render(area, buf, theme, state);
+            );
+            if let Some(hits) = hits {
+                modal.render_with_hits(area, buf, theme, state, hits);
+            } else {
+                modal.render(area, buf, theme, state);
+            }
             return;
         }
-        forms_render::draw(self, area, buf, theme, lang, preview, raw);
+        if let Some(hits) = hits {
+            hits.block(area);
+            forms_render::draw_with_hits(self, area, buf, theme, lang, preview, raw, hits);
+        } else {
+            forms_render::draw(self, area, buf, theme, lang, preview, raw);
+        }
         self.message.draw_editor(area, buf, theme, lang);
     }
 }
@@ -575,3 +595,6 @@ mod danger_tests;
 #[cfg(test)]
 #[path = "forms_source_tests.rs"]
 mod source_tests;
+
+#[path = "forms_mouse.rs"]
+mod mouse;

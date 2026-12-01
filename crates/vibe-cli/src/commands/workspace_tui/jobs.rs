@@ -94,6 +94,13 @@ impl WorkspaceApp {
         Control::Changed
     }
 
+    pub(super) fn dismiss_toasts(&mut self) {
+        self.flash = None;
+        self.jobs.toast = None;
+    }
+    pub(super) fn jobs_open(&self) -> bool {
+        self.jobs.running.is_some() || self.jobs.result.is_some()
+    }
     pub(super) fn poll_jobs(&mut self) -> bool {
         if let Some((runner, _)) = self.jobs.running.as_mut() {
             if let Some(result) = runner.poll()
@@ -149,8 +156,7 @@ impl WorkspaceApp {
                 self.jobs.result = Some(ResultView::error(&err, self.lang));
             } else {
                 self.jobs.toast = Some(Toast::new(
-                    self.lang
-                        .tr("Package profile saved", "Профиль пакета сохранён"),
+                    self.lang.tr("Profile saved", "Профиль сохранён"),
                     ToastKind::Success,
                     Duration::from_secs(4),
                 ));
@@ -258,6 +264,28 @@ impl WorkspaceApp {
             ));
         }
     }
+    pub(super) fn job_mouse_focus(&self, pane: u8) -> Option<bool> {
+        self.jobs.result.as_ref().map(|view| view.mouse_focus(pane))
+    }
+    pub(super) fn job_mouse_select(&mut self, pane: u8, index: usize) -> Option<bool> {
+        self.jobs
+            .result
+            .as_mut()
+            .map(|view| view.mouse_select(pane, index))
+    }
+    pub(super) fn job_mouse_gate(&mut self, prompt: u64, approve: bool) -> Control<AppEvent> {
+        if let Some((runner, _)) = self.jobs.running.as_mut()
+            && runner
+                .gate
+                .as_mut()
+                .is_some_and(|gate| gate.mouse_action(prompt, approve))
+        {
+            runner.gate = None;
+            return Control::Changed;
+        }
+        Control::Unchanged
+    }
+
     pub(super) fn job_event(&mut self, event: &Event) -> Option<Control<AppEvent>> {
         if let Some((runner, _)) = &mut self.jobs.running {
             if let Event::Key(key) = event {
@@ -267,40 +295,60 @@ impl WorkspaceApp {
         }
         let result = self.jobs.result.as_mut()?;
         if let Event::Key(key) = event {
-            match result.handle_key(*key) {
-                ResultEvent::Stay => {}
-                ResultEvent::Close => {
-                    self.jobs.result = None;
-                    self.jobs.gc_preview = None;
-                    self.jobs.batch_warning = None;
-                }
-                ResultEvent::PruneGc(approved) => {
-                    if let Some(mut action) = self.jobs.gc_preview.take()
-                        && action.target.repo == approved.repo
-                    {
-                        action.values.insert("prune".into(), "true".into());
-                        action.values.insert("dry_run".into(), "false".into());
-                        action.values.insert("confirm".into(), "true".into());
-                        action
-                            .values
-                            .insert("expected_plan".into(), approved.expected_plan);
-                        return Some(self.submit(PendingAction::Repo(Repo::Gc(action))));
-                    }
-                    self.jobs.result = Some(ResultView::error("", self.lang));
-                }
-            }
+            let event = result.handle_key(*key);
+            return Some(self.job_result_event(event));
         }
         Some(Control::Changed)
     }
-    pub(super) fn draw_jobs(&self, area: Rect, buf: &mut Buffer) {
+    pub(super) fn job_mouse_danger(
+        &mut self,
+        prompt: u64,
+        approve: bool,
+    ) -> Option<Control<AppEvent>> {
+        let result = self.jobs.result.as_mut()?;
+        let event = result.mouse_danger(prompt, approve);
+        Some(self.job_result_event(event))
+    }
+    fn job_result_event(&mut self, event: ResultEvent) -> Control<AppEvent> {
+        match event {
+            ResultEvent::Stay => {}
+            ResultEvent::Close => {
+                self.jobs.result = None;
+                self.jobs.gc_preview = None;
+                self.jobs.batch_warning = None;
+            }
+            ResultEvent::PruneGc(approved) => {
+                if let Some(mut action) = self.jobs.gc_preview.take()
+                    && action.target.repo == approved.repo
+                {
+                    action.values.insert("prune".into(), "true".into());
+                    action.values.insert("dry_run".into(), "false".into());
+                    action.values.insert("confirm".into(), "true".into());
+                    action
+                        .values
+                        .insert("expected_plan".into(), approved.expected_plan);
+                    return self.submit(PendingAction::Repo(Repo::Gc(action)));
+                }
+                self.jobs.result = Some(ResultView::error("", self.lang));
+            }
+        }
+        Control::Changed
+    }
+    pub(super) fn draw_jobs_with_hits(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
+    ) {
         if let Some((runner, _)) = &self.jobs.running {
-            task_render::render(area, buf, runner, &self.theme, self.lang);
+            task_render::render_with_hits(area, buf, runner, &self.theme, self.lang, hits);
         } else if let Some(card) = &self.jobs.result {
-            card.render(area, buf, &self.theme);
+            card.render_with_hits(area, buf, &self.theme, hits);
             if let Some(warning) = self.jobs.batch_warning {
                 use ratatui_widgets::paragraph::{Paragraph, Wrap};
                 let height = area.height.min(5);
                 let warning_area = Rect::new(area.x, area.bottom() - height, area.width, height);
+                hits.block(warning_area);
                 ratatui_core::widgets::Widget::render(
                     Paragraph::new(warning)
                         .style(self.theme.panel())
@@ -313,11 +361,11 @@ impl WorkspaceApp {
             && !toast.is_expired()
             && !area.is_empty()
         {
-            toast.render(
-                Rect::new(area.x, area.bottom() - 1, area.width, 1),
-                buf,
-                &self.theme,
+            hits.push(
+                toast.pill(area),
+                crate::commands::tree::tui::ui::hit_map::HitTarget::DismissToast,
             );
+            toast.render(toast.pill(area), buf, &self.theme);
         }
     }
 }
@@ -341,7 +389,7 @@ mod tests {
         assert!(app.jobs.toast.is_none());
         let area = Rect::new(0, 0, 100, 25);
         let mut buf = Buffer::empty(area);
-        app.draw_jobs(area, &mut buf);
+        app.draw_jobs_with_hits(area, &mut buf, &mut Default::default());
         let rendered: String = buf.content.iter().map(|cell| cell.symbol()).collect();
         assert!(rendered.contains("Some changes may already have been applied"));
         assert!(rendered.contains("not retried"));

@@ -28,6 +28,7 @@ use crate::commands::tree::tui::ui::TextField;
 use super::Form;
 use super::control::FieldControl;
 use super::validation::DiagnosticLevel;
+use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 
 /// Draw the form into `area` (the page pane's inner rect). No-op if `area`
 /// cannot hold a single row. Fields are laid out top-to-bottom with a y cursor;
@@ -47,6 +48,7 @@ pub fn render_form(
 }
 
 /// Render a localized form, scrolling the focused control into view.
+#[cfg(test)]
 pub(crate) fn render_with_lang(
     area: Rect,
     buf: &mut Buffer,
@@ -54,6 +56,18 @@ pub(crate) fn render_with_lang(
     prefs: &ResolvedPrefs,
     theme: &Theme,
     lang: UiLang,
+) {
+    render_with_hits(area, buf, form, prefs, theme, lang, &mut HitMap::default());
+}
+
+pub(crate) fn render_with_hits(
+    area: Rect,
+    buf: &mut Buffer,
+    form: &Form,
+    prefs: &ResolvedPrefs,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut HitMap,
 ) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -85,8 +99,16 @@ pub(crate) fn render_with_lang(
         let virtual_area = Rect::new(0, 0, area.width, virtual_height.max(body_height));
         let mut virtual_buf = Buffer::empty(virtual_area);
         virtual_buf.set_style(virtual_area, theme.panel());
-        let (actual_end, actual_start, actual_focus_end) =
-            render_body(virtual_area, &mut virtual_buf, form, prefs, theme, lang);
+        let mut virtual_hits = Vec::new();
+        let (actual_end, actual_start, actual_focus_end) = render_body(
+            virtual_area,
+            &mut virtual_buf,
+            form,
+            prefs,
+            theme,
+            lang,
+            &mut virtual_hits,
+        );
         let indicators = body_height >= 4;
         let visible = body_height.saturating_sub(if indicators { 2 } else { 0 }) as usize;
         let (focus_start, focus_end) = if actual_focus_end.saturating_sub(actual_start) > visible {
@@ -95,6 +117,20 @@ pub(crate) fn render_with_lang(
             (actual_start, actual_focus_end)
         };
         let offset = focus_end.saturating_sub(visible).min(focus_start);
+        for (rect, target) in virtual_hits {
+            let y = usize::from(rect.y);
+            if y >= offset && y < offset + visible {
+                hits.push(
+                    Rect::new(
+                        area.x + rect.x,
+                        area.y + (y - offset) as u16 + u16::from(indicators),
+                        rect.width,
+                        1,
+                    ),
+                    target,
+                );
+            }
+        }
         for row in 0..visible as u16 {
             let source_y = offset + row as usize;
             if source_y >= virtual_area.height as usize {
@@ -124,7 +160,28 @@ pub(crate) fn render_with_lang(
             );
         }
     }
-    render_footer(area, area.y + body_height, form, theme, lang, buf);
+    let y = area.y + body_height;
+    render_footer(area, y, form, theme, lang, buf);
+    if y < area.bottom() {
+        let width = Line::raw(format!(
+            "{}{} ({})",
+            lang.tr(" Write layer: ", " Слой записи: "),
+            form.write_layer.label(),
+            layer_descriptor(form.write_layer, lang)
+        ))
+        .width()
+        .min(usize::from(area.width)) as u16;
+        hits.push(Rect::new(area.x, y, width, 1), HitTarget::SettingsAction(1));
+    }
+    if y.saturating_add(2) < area.bottom() {
+        let prefix = lang.tr(" ↑↓ move · ", " ↑↓ выбор · ");
+        let label = lang.tr("Ctrl+S Save", "Ctrl+S Сохранить");
+        let x = area.x + Line::raw(prefix).width().min(usize::from(area.width)) as u16;
+        let width = Line::raw(label).width() as u16;
+        if x.saturating_add(width) <= area.right() {
+            hits.push(Rect::new(x, y + 2, width, 1), HitTarget::SettingsAction(0));
+        }
+    }
 }
 
 fn render_body(
@@ -134,6 +191,7 @@ fn render_body(
     prefs: &ResolvedPrefs,
     theme: &Theme,
     lang: UiLang,
+    hits: &mut Vec<(Rect, HitTarget)>,
 ) -> (usize, usize, usize) {
     let mut y = body.y;
     let mut focus_start = 0;
@@ -172,11 +230,29 @@ fn render_body(
             Span::styled("  ", theme.text()),
             Span::styled(format!("[{badge}]"), theme.dim()),
         ]);
+        hits.push((
+            Rect::new(body.x, y, body.width, 1),
+            HitTarget::Field {
+                index: idx,
+                option: None,
+            },
+        ));
         y = write_line_obj(body, y, line, buf);
 
         // Control rows.
         let control_y = y;
         y = render_control(body, y, field, focused, theme, lang, buf);
+        for row in control_y..y {
+            let option = match &field.control {
+                FieldControl::Selection(_) => Some(usize::from(row - control_y)),
+                FieldControl::Toggle(_) => Some(0),
+                _ => None,
+            };
+            hits.push((
+                Rect::new(body.x, row, body.width, 1),
+                HitTarget::Field { index: idx, option },
+            ));
+        }
         if focused {
             focus_end = y as usize;
             if let FieldControl::Selection(sel) = &field.control {
@@ -404,6 +480,14 @@ fn layer_descriptor(layer: vibe_settings::loader::Layer, lang: UiLang) -> &'stat
 
 /// The last segment of a dotted path (the field's short label).
 fn short_label(path: &str) -> &str {
+    let lang = crate::commands::tg_i18n::current_lang();
+    match path {
+        "vibe.editor.width" => return lang.tr("Editor width mode", "Режим ширины редактора"),
+        "vibe.editor.column-width" => {
+            return lang.tr("Editor column width", "Ширина центральной колонки");
+        }
+        _ => {}
+    }
     path.rsplit('.').next().unwrap_or(path)
 }
 

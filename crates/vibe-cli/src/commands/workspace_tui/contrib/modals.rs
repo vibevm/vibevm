@@ -1,4 +1,5 @@
 use super::{ContribState, PackageInfo, helpers};
+use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 use crate::commands::workspace_tui::tui_store::contrib::EVERYTHING_AREA_ID;
 use crate::commands::{
     tg_i18n::UiLang,
@@ -277,14 +278,16 @@ impl ContribState {
     }
 }
 
-pub(super) fn draw(
+pub(super) fn draw_with_hits(
     modal: &Modal,
     state: &ContribState,
     area: Rect,
     buf: &mut Buffer,
     theme: &Theme,
     lang: UiLang,
+    hits: &mut HitMap,
 ) {
+    hits.block(area);
     if let Modal::Danger { package, id, state } = modal {
         DangerModal::new(
             lang.tr(
@@ -344,8 +347,19 @@ pub(super) fn draw(
         )
     };
     let mut lines = Vec::new();
+    let mut targets: Vec<(usize, HitTarget)> = Vec::new();
+    let target = |focus, index, activate| HitTarget::ContribModal {
+        focus,
+        index,
+        activate,
+    };
     match modal {
         Modal::Name { value, focus, .. } => {
+            targets.extend([
+                (0, target(0, None, false)),
+                (1, target(1, None, true)),
+                (2, target(2, None, true)),
+            ]);
             lines.push(Line::styled(
                 format!(
                     "{} {}",
@@ -362,13 +376,17 @@ pub(super) fn draw(
             value,
             focus,
         } => {
+            targets.extend([
+                (1, target(1, None, false)),
+                (2, target(2, None, true)),
+                (3, target(3, None, true)),
+            ]);
             let mut switch = switch.clone();
             switch.set_focused(*focus == 0);
-            switch.render(
-                Rect::new(inner.x, inner.y, inner.width, inner.height.min(1)),
-                buf,
-                theme,
-            );
+            let switch_area = Rect::new(inner.x, inner.y, inner.width, inner.height.min(1));
+            for (index, rect) in switch.render_segments(switch_area, buf, theme) {
+                hits.push(rect, HitTarget::ContribSwitch(index));
+            }
             lines.push(Line::raw(""));
             lines.push(Line::styled(
                 format!(
@@ -399,6 +417,7 @@ pub(super) fn draw(
             let height = usize::from(inner.height.saturating_sub(4));
             let start = cursor.saturating_sub(height.saturating_sub(1));
             for (i, p) in packages.iter().enumerate().skip(start).take(height) {
+                targets.push((lines.len(), target(0, Some(i), true)));
                 lines.push(Line::styled(
                     format!(
                         "[{}] {} {}",
@@ -413,7 +432,9 @@ pub(super) fn draw(
                     },
                 ));
             }
+            targets.push((lines.len(), target(1, None, true)));
             lines.push(button(lang.tr("OK", "ОК"), *focus == 1));
+            targets.push((lines.len(), target(2, None, true)));
             lines.push(button(lang.tr("Cancel", "Отмена"), *focus == 2));
         }
         Modal::Members {
@@ -432,6 +453,7 @@ pub(super) fn draw(
                 .skip(start)
                 .take(height)
             {
+                targets.push((lines.len(), target(0, Some(i), true)));
                 lines.push(Line::styled(
                     format!(
                         "[{}] {}",
@@ -445,11 +467,29 @@ pub(super) fn draw(
                     },
                 ));
             }
+            targets.push((lines.len(), target(1, None, true)));
             lines.push(button(lang.tr("+ New path", "+ Новый путь"), *focus == 1));
+            targets.push((lines.len(), target(2, None, true)));
             lines.push(button(lang.tr("OK", "ОК"), *focus == 2));
+            targets.push((lines.len(), target(3, None, true)));
             lines.push(button(lang.tr("Cancel", "Отмена"), *focus == 3));
         }
         Modal::Danger { .. } => {}
+    }
+    for (row, target) in targets {
+        if row < usize::from(inner.height) {
+            hits.push(
+                Rect::new(
+                    inner.x,
+                    inner.y + row as u16,
+                    lines
+                        .get(row)
+                        .map_or(0, |line| line.width().min(usize::from(inner.width)) as u16),
+                    1,
+                ),
+                target,
+            );
+        }
     }
     let skip = usize::from(matches!(modal, Modal::Add { .. }));
     Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()).render(

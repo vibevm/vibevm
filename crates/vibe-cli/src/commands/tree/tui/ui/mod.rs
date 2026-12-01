@@ -87,6 +87,12 @@ pub(crate) use self::{
     segmented_switch::{ExclusiveGroup, SegmentedSwitch},
 };
 
+#[allow(dead_code)]
+pub mod data_table;
+pub(crate) mod hit_map;
+#[allow(unused_imports)]
+pub use data_table::{Align, Column, DataTable, TableGeometry, Width};
+
 pub mod button;
 pub mod card;
 pub mod coming_soon;

@@ -508,6 +508,24 @@ fn builtin_schema() -> Result<Schema, vibe_settings::schema::SchemaError> {
                 "the last project opened in `vibe tree`; recorded on open so a context-free VibeTree launch reopens it (no default — absent until the first open)",
             )?,
         )?;
+    schema.register(
+        KeyMeta::new(
+            "vibe.editor.width",
+            KeyType::String,
+            Scope::User,
+            "Editor width mode / Режим ширины редактора (centered-column, fit-to-screen)",
+        )?
+        .with_default(toml::Value::String("centered-column".into())),
+    )?;
+    schema.register(
+        KeyMeta::new(
+            "vibe.editor.column-width",
+            KeyType::Int,
+            Scope::User,
+            "Editor column width / Ширина центральной колонки (40..=160)",
+        )?
+        .with_default(toml::Value::Integer(78)),
+    )?;
     Ok(schema)
 }
 

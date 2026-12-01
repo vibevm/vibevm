@@ -146,6 +146,12 @@ pub(in crate::commands::workspace_tui) fn run_profile_batch(
     offline: bool,
     mut context: impl FnMut() -> crate::output::Context,
 ) -> Result<()> {
+    if actions
+        .first()
+        .is_some_and(|a| matches!(a.parts().0, ActionKind::EditSettings | ActionKind::Toggle))
+    {
+        return super::repo_batch::run(&actions, root, offline, context);
+    }
     execute(
         &actions,
         root,

@@ -5,7 +5,6 @@ use rat_salsa::Control;
 use ratatui_core::{
     buffer::Buffer,
     layout::{Constraint, Direction, Layout, Rect},
-    style::Modifier,
 };
 use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 
@@ -24,117 +23,138 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(0)])
         .split(area);
-    let (tree_label, repos_label) = match app.lang {
-        UiLang::En => ("[1] Project Tree", "[2] Repositories"),
-        UiLang::Ru => ("[1] Дерево проекта", "[2] Репозитории"),
-    };
-    let tree_label = if app.tree.is_none() {
-        format!(
-            "{} {}",
-            tree_label,
-            match app.lang {
-                UiLang::En => "(no project)",
-                UiLang::Ru => "(нет проекта)",
-            }
-        )
-    } else {
-        tree_label.to_owned()
-    };
-    let tree_label = if app.from_contrib && app.active == Screen::Tree {
-        format!(
-            "{tree_label} {}",
-            app.lang.tr("← [4] Contribute", "← [4] Контрибьютор")
-        )
-    } else {
-        tree_label
-    };
+    app.mouse.hits.clear();
+    app.draw_chrome(regions[0], buf);
     let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
-    let base = theme.status_bar();
-    let active = theme.status_value().add_modifier(Modifier::BOLD);
-    let tree_style = if app.tree.is_none() {
-        base.add_modifier(Modifier::DIM)
-    } else if app.active == Screen::Tree {
-        active
-    } else {
-        base
-    };
-    let bar = regions[0];
-    if bar.height > 0 {
-        buf.set_style(bar, base);
-        let (end, _) = buf.set_stringn(bar.x, bar.y, &tree_label, bar.width as usize, tree_style);
-        let mut x = end;
-        for (screen, label) in [
-            (Screen::Repos, repos_label),
-            (Screen::Network, app.lang.tr("[3] Network", "[3] Сеть")),
-            (
-                Screen::Contribute,
-                app.lang.tr("[4] Contribute", "[4] Контрибьютор"),
-            ),
-            (
-                Screen::Settings,
-                app.lang.tr("[5] Settings", "[5] Настройки"),
-            ),
-        ] {
-            if x >= bar.right() {
-                break;
-            }
-            x = buf
-                .set_stringn(
-                    x,
-                    bar.y,
-                    format!("  {label}"),
-                    bar.right().saturating_sub(x) as usize,
-                    if app.active == screen { active } else { base },
-                )
-                .0;
-        }
-        if app.active == Screen::Tree && app.flash.is_none() {
-            app.draw_published_pill(bar, x, buf, theme);
-        }
-        if let Some(notice) = &app.flash {
-            let x = x.saturating_add(2);
-            if x < bar.right() {
-                buf.set_stringn(
-                    x,
-                    bar.y,
-                    notice,
-                    bar.right().saturating_sub(x) as usize,
-                    active,
-                );
-            }
-        }
-    }
     if app.active != Screen::Tree {
         buf.set_style(regions[1], theme.panel());
+    }
+    if captures(app) {
+        app.mouse.hits.block(area);
     }
     match app.active {
         Screen::Tree => {
             if let Some(tree) = &mut app.tree {
-                tui::render::draw(regions[1], buf, tree);
+                tui::render::draw_with_hits(regions[1], buf, tree, &mut app.mouse.hits)
             }
         }
-        Screen::Network => app.tg.draw(regions[1], buf, theme, app.lang),
-        Screen::Repos => app.repos.draw(regions[1], buf, theme, app.lang),
-        Screen::Contribute => app.contrib.draw(regions[1], buf, theme, app.lang),
+        Screen::Network => {
+            app.tg
+                .draw_with_hits(regions[1], buf, theme, app.lang, &mut app.mouse.hits)
+        }
+        Screen::Repos => {
+            app.repos
+                .draw_with_hits(regions[1], buf, theme, app.lang, &mut app.mouse.hits);
+            if app.repos.draw_editor_overlay(area, buf, theme, app.lang) {
+                app.mouse.hits.block(area);
+            }
+        }
+        Screen::Contribute => {
+            app.contrib
+                .draw_with_hits(regions[1], buf, theme, app.lang, &mut app.mouse.hits)
+        }
         Screen::Settings => {
             if let Some(settings) = &mut app.settings {
-                super::super::prefs::tui::render::draw(regions[1], buf, settings);
+                super::super::prefs::tui::render::draw_with_hits(
+                    regions[1],
+                    buf,
+                    settings,
+                    &mut app.mouse.hits,
+                )
             }
         }
     }
+    if app.project_picker.is_some() {
+        app.mouse.hits.block(area);
+    }
     app.draw_project_picker(area, buf);
+    if app.composer_open() {
+        app.mouse.hits.block(area);
+    }
     app.draw_composer(area, buf);
+    if app.navigation_open() {
+        app.mouse.hits.block(area);
+    }
     app.draw_navigation(area, buf);
+    if app.cache_open() {
+        app.mouse.hits.block(area);
+    }
     app.draw_cache(area, buf);
-    app.draw_jobs(area, buf);
+    if app.help.open {
+        app.mouse.hits.block(area);
+    }
+    app.help.draw(
+        area,
+        buf,
+        &app.theme,
+        app.lang,
+        app.active,
+        &mut app.mouse.hits,
+    );
+    if app.jobs_open() {
+        app.mouse.hits.block(area);
+    }
+    let mut hits = std::mem::take(&mut app.mouse.hits);
+    app.draw_jobs_with_hits(area, buf, &mut hits);
+    app.mouse.hits = hits;
+    if let Some(toast) = &app.flash
+        && !toast.is_expired()
+        && !area.is_empty()
+    {
+        app.mouse
+            .hits
+            .push(toast.pill(area), tui::ui::hit_map::HitTarget::DismissToast);
+        toast.render(toast.pill(area), buf, &app.theme);
+    }
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
+    if let Event::Mouse(mouse) = event
+        && !app.jobs_open()
+        && !app.cache_open()
+        && !app.help.open
+        && !app.navigation_open()
+        && (app.composer_editor_mouse(*mouse)
+            || (!app.composer_open()
+                && app.active == Screen::Repos
+                && app.repos.editor_mouse(*mouse)))
+    {
+        return Ok(
+            if mouse.kind == ratatui_crossterm::crossterm::event::MouseEventKind::Moved {
+                Control::Continue
+            } else {
+                Control::Changed
+            },
+        );
+    }
+    if let Some(result) = super::mouse::handle(event, app) {
+        return result;
+    }
+    let double_shift = app.shift.observe(event, std::time::Instant::now());
+    // Approval, editing and unsaved-change decisions keep their original Esc behavior.
+    let normalized;
+    let event = if let Event::Key(k) = event
+        && k.modifiers == KeyModifiers::CONTROL
+        && matches!(k.code, KeyCode::Char('w' | 'W'))
+    {
+        normalized = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent {
+            code: KeyCode::Esc,
+            modifiers: KeyModifiers::NONE,
+            ..*k
+        });
+        &normalized
+    } else {
+        event
+    };
     if matches!(event, Event::Resize(..)) {
+        app.mouse.hits.clear();
         return Ok(Control::Changed);
     }
     if let Some(result) = app.job_event(event) {
         return Ok(result);
+    }
+    if app.help.handle(event) {
+        return Ok(Control::Changed);
     }
     if let Some(result) = app.cache_event(event) {
         return Ok(result);
@@ -151,23 +171,16 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     {
         return Ok(Control::Changed);
     }
-    let captures = match app.active {
-        Screen::Contribute => app.contrib.captures_keys(),
-        Screen::Network => app.tg.captures_keys(),
-        Screen::Repos => app.repos.captures_keys(),
-        Screen::Settings => app
-            .settings
-            .as_ref()
-            .is_some_and(|settings| settings.captures_keys()),
-        Screen::Tree => app.tree.as_ref().is_some_and(|tree| {
-            tree.modal_open
-                || tree.search.is_some()
-                || tree.menu.is_some()
-                || tree.copy_settings.is_some()
-                || tree.file_dest.is_some()
-                || tree.confirm_quit
-        }),
-    };
+    let captures = captures(app);
+    if double_shift && !captures {
+        let open = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent::new(
+            KeyCode::F(1),
+            KeyModifiers::NONE,
+        ));
+        if let Some(result) = app.navigation_event(&open, false)? {
+            return Ok(result);
+        }
+    }
     if let Some(result) = app.navigation_event(event, captures)? {
         return Ok(result);
     }
@@ -186,6 +199,16 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 || (app.active == Screen::Repos && app.repos.cache_shortcut_available()))
         {
             app.open_cache();
+            return Ok(Control::Changed);
+        }
+        if !captures
+            && key.kind == KeyEventKind::Press
+            && key.code == KeyCode::Char('?')
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            app.help.open = true;
             return Ok(Control::Changed);
         }
         if !captures {
@@ -228,18 +251,18 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                         .as_ref()
                         .is_some_and(|settings| settings.has_unsaved_changes())
                 {
-                    app.flash = Some(
-                        app.lang
-                            .tr(
-                                "Save or discard settings before switching",
-                                "Сохраните или отмените изменения перед переходом",
-                            )
-                            .to_owned(),
-                    );
+                    app.flash = Some(crate::commands::tree::tui::ui::Toast::new(
+                        app.lang.tr(
+                            "Save or discard settings before switching",
+                            "Сохраните или отмените изменения перед переходом",
+                        ),
+                        crate::commands::tree::tui::ui::ToastKind::Warning,
+                        std::time::Duration::from_secs(4),
+                    ));
                     return Ok(Control::Changed);
                 }
                 if target == Screen::Tree && app.tree.is_none() {
-                    app.flash = Some(
+                    app.flash = Some(crate::commands::tree::tui::ui::Toast::new(
                         match app.lang {
                             UiLang::En => {
                                 "No Vibe project in current directory · Ctrl+O: open project"
@@ -247,9 +270,10 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                             UiLang::Ru => {
                                 "В текущей директории нет проекта Vibe · Ctrl+O: открыть проект"
                             }
-                        }
-                        .to_owned(),
-                    );
+                        },
+                        crate::commands::tree::tui::ui::ToastKind::Warning,
+                        std::time::Duration::from_secs(4),
+                    ));
                 } else {
                     app.flash = None;
                     if target == Screen::Contribute {
@@ -269,7 +293,6 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 return Ok(Control::Changed);
             }
         }
-        app.flash = None;
         if app.active == Screen::Contribute {
             return app.contrib_key(*key);
         }
@@ -350,4 +373,24 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         });
     }
     Ok(Control::Continue)
+}
+
+fn captures(app: &WorkspaceApp) -> bool {
+    match app.active {
+        Screen::Contribute => app.contrib.captures_keys(),
+        Screen::Network => app.tg.captures_keys(),
+        Screen::Repos => app.repos.captures_keys(),
+        Screen::Settings => app
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.captures_keys()),
+        Screen::Tree => app.tree.as_ref().is_some_and(|tree| {
+            tree.modal_open
+                || tree.search.is_some()
+                || tree.menu.is_some()
+                || tree.copy_settings.is_some()
+                || tree.file_dest.is_some()
+                || tree.confirm_quit
+        }),
+    }
 }

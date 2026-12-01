@@ -26,6 +26,16 @@ impl PrefsApp {
     pub(crate) fn has_unsaved_changes(&self) -> bool {
         self.form.as_ref().is_some_and(|f| f.is_modified())
     }
+    pub(crate) fn mouse_unsaved_choice(&mut self, choice: usize) -> bool {
+        if let Some((_, i)) = &mut self.dialog
+            && choice < 3
+        {
+            *i = choice;
+            true
+        } else {
+            false
+        }
+    }
     pub(crate) fn unsaved_choice(&self) -> Option<usize> {
         self.dialog.map(|(_, i)| i)
     }

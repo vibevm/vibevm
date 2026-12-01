@@ -1,0 +1,73 @@
+//! Editor-owned pointer routing; hosts must route here before background controls.
+use super::{EditorOutcome, MarkdownEditor, PreviewMode};
+use crate::commands::tree::tui::theme::Theme;
+use ratatui_core::{buffer::Buffer, layout::Rect};
+use ratatui_crossterm::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+
+impl MarkdownEditor {
+    pub fn handle_mouse(&mut self, event: MouseEvent) -> EditorOutcome {
+        let point = (event.column, event.row).into();
+        match event.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                if let Some((_, key)) = self
+                    .mouse_keys
+                    .iter()
+                    .find(|(rect, _)| rect.contains(point))
+                {
+                    return self.handle_key(*key);
+                }
+                if let Some((_, row, col)) = self
+                    .mouse_cells
+                    .iter()
+                    .find(|(rect, _, _)| rect.contains(point))
+                {
+                    self.cursor_row = *row;
+                    self.cursor_col = *col;
+                    self.mouse_scrolled = false;
+                    self.mouse_cells.clear();
+                }
+            }
+            MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                let offset = if self.mode == PreviewMode::Reading {
+                    &mut self.preview_scroll
+                } else {
+                    &mut self.scroll_row
+                };
+                *offset = if event.kind == MouseEventKind::ScrollDown {
+                    offset.saturating_add(3)
+                } else {
+                    offset.saturating_sub(3)
+                };
+                self.mouse_scrolled = true;
+                self.mouse_cells.clear();
+            }
+            _ => {}
+        }
+        EditorOutcome::Keep
+    }
+
+    pub(super) fn chip(
+        &mut self,
+        area: Rect,
+        label: &str,
+        code: KeyCode,
+        modifiers: KeyModifiers,
+        buf: &mut Buffer,
+        theme: &Theme,
+    ) -> u16 {
+        if area.is_empty() {
+            return 0;
+        }
+        let width = ratatui_core::text::Span::raw(label)
+            .width()
+            .min(usize::from(area.width)) as u16;
+        buf.set_stringn(area.x, area.y, label, usize::from(width), theme.key());
+        self.mouse_keys.push((
+            Rect::new(area.x, area.y, width, 1),
+            KeyEvent::new(code, modifiers),
+        ));
+        width
+    }
+}

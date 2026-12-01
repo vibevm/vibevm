@@ -13,8 +13,10 @@ use super::{
 pub(super) struct ProfileFlow {
     pub(super) card: Option<PackageCard>,
     pub(super) repo_detail: bool,
+    pub(super) repo_card: Option<super::repo_card::RepoCard>,
+    pub(super) restore_repo: Option<(String, String, String, super::repo_card::Fields)>,
     pub(super) share: Option<ShareModal>,
-    batch: Option<Vec<PendingAction>>,
+    pub(super) batch: Option<Vec<PendingAction>>,
     restore: Option<ActionTarget>,
     defaults: Option<PublishDefaults>,
 }
@@ -25,6 +27,35 @@ impl ProfileFlow {
 }
 
 impl ReposState {
+    pub(crate) fn draw_editor_overlay(
+        &self,
+        area: ratatui_core::layout::Rect,
+        buf: &mut ratatui_core::buffer::Buffer,
+        theme: &crate::commands::tree::tui::theme::Theme,
+        lang: UiLang,
+    ) -> bool {
+        if let Some(form) = &self.form {
+            return form.message.draw_editor(area, buf, theme, lang);
+        }
+        self.profile
+            .card
+            .as_ref()
+            .is_some_and(|card| card.draw_editor_overlay(area, buf, theme, lang))
+    }
+
+    pub(crate) fn editor_mouse(
+        &mut self,
+        event: ratatui_crossterm::crossterm::event::MouseEvent,
+    ) -> bool {
+        if let Some(form) = &mut self.form {
+            return form.message.handle_editor_mouse(event);
+        }
+        self.profile
+            .card
+            .as_mut()
+            .is_some_and(|card| card.editor_mouse(event))
+    }
+
     pub(crate) fn restore_packs(&mut self, layout: &super::super::tui_store::TuiStoreLayout) {
         self.packs = super::super::tui_store::packs::PacksState::load(layout);
     }
@@ -99,6 +130,9 @@ impl ReposState {
         self.profile.batch.take()
     }
     pub(in crate::commands::workspace_tui) fn finish_profile_batch(&mut self, success: bool) {
+        if self.finish_repo_batch(success) {
+            return;
+        }
         if success && let Some(target) = self.profile.card.as_ref().map(|c| c.target().clone()) {
             if let Some(reference) = self
                 .profile
@@ -115,6 +149,9 @@ impl ReposState {
         }
     }
     pub(super) fn restore_profile(&mut self) -> bool {
+        if self.restore_repo_card() {
+            return true;
+        }
         let Some(target) = self.profile.restore.as_ref() else {
             return false;
         };
@@ -153,7 +190,7 @@ impl ReposState {
             return;
         };
         if self.pane == Pane::Repos {
-            self.profile.repo_detail = true;
+            self.open_repo_card();
             return;
         }
         let Some(row) = self
@@ -175,6 +212,7 @@ impl ReposState {
             .card
             .as_ref()
             .map(|c| (c.repo(), Some(c.package())))
+            .or_else(|| self.profile.repo_card.as_ref().map(|c| (&c.repo, None)))
             .or_else(|| {
                 let repo = self.selected_repo()?;
                 let row = (self.pane == Pane::Packages)
@@ -229,12 +267,11 @@ impl ReposState {
             }
             return;
         }
+        if self.profile.repo_card.is_some() {
+            self.repo_card_key(key, lang);
+            return;
+        }
         let Some(card) = self.profile.card.as_mut() else {
-            match key.code {
-                KeyCode::Esc | KeyCode::Enter => self.profile.repo_detail = false,
-                KeyCode::Char('s') => self.open_share(),
-                _ => {}
-            }
             return;
         };
         let old = card.preview_path().map(str::to_owned);
@@ -247,6 +284,12 @@ impl ReposState {
                     .package(card.repo(), card.package(), self.offline, false);
             }
         }
+        self.profile_event(event, lang);
+    }
+    pub(super) fn profile_event(&mut self, event: CardEvent, lang: UiLang) {
+        let Some(card) = self.profile.card.as_mut() else {
+            return;
+        };
         match event {
             CardEvent::Keep => {}
             CardEvent::Close => {

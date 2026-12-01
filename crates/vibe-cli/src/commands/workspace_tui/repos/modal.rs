@@ -1,22 +1,19 @@
-use super::{ReposState, safe};
+use super::ReposState;
 use crate::commands::{
     tg_i18n::UiLang,
-    tree::tui::{
-        theme::Theme,
-        ui::{Card, Window},
-    },
+    tree::tui::{theme::Theme, ui::Window},
 };
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
-
 pub(super) fn draw(
     state: &mut ReposState,
     area: Rect,
     buf: &mut Buffer,
     theme: &Theme,
     lang: UiLang,
+    hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
 ) {
     if let Some(share) = &mut state.profile.share {
-        share.draw(area, buf, theme, lang);
+        share.draw_with_hits(area, buf, theme, lang, hits);
         return;
     }
     if state.preview.full {
@@ -35,51 +32,10 @@ pub(super) fn draw(
         return;
     }
     if let Some(card) = &mut state.profile.card {
-        card.draw(area, buf, theme, lang, &state.preview.view);
+        card.draw_with_hits(area, buf, theme, lang, &state.preview.view, hits);
         return;
     }
-    if !state.profile.repo_detail {
-        return;
+    if let Some(card) = &state.profile.repo_card {
+        super::repo_card_render::draw(card, area, buf, theme, lang);
     }
-    let Some(repo) = state.selected_repo() else {
-        return;
-    };
-    let inner = Window::centered(
-        area,
-        buf,
-        Line::styled(
-            lang.tr(" Repository details ", " Репозиторий "),
-            theme.title(),
-        ),
-        area.width.min(78),
-        area.height.min(20),
-        theme,
-    );
-    let mut details = Card::new(Line::styled(safe(&repo.name), theme.title()));
-    details.push(
-        lang.tr("Repository type", "Тип репозитория"),
-        repo.kind.badge(),
-    );
-    details.push(lang.tr("Scope", "Область"), safe(&repo.source_scope));
-    details.push(
-        lang.tr("Channel / source", "Канал / источник"),
-        safe(&repo.channel_or_source),
-    );
-    if let Some(a) = &repo.account {
-        details.push(lang.tr("Account", "Аккаунт"), safe(a));
-    }
-    if let Some(depth) = repo.depth {
-        details.push(lang.tr("History depth", "Глубина истории"), depth);
-    }
-    if let Some(id) = &repo.repo_id {
-        details.push(lang.tr("Repository ID", "ID репозитория"), safe(id));
-    }
-    details.push(
-        lang.tr("Actions", "Действия"),
-        lang.tr(
-            "[C] Cache & Restore · [s] ↗ Share · Esc Close",
-            "[C] Кэш и восстановление · [s] ↗ Поделиться · Esc Закрыть",
-        ),
-    );
-    details.render(inner, buf, theme);
 }

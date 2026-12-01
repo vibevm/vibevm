@@ -55,10 +55,8 @@ impl WorkspaceApp {
         used: u16,
         buf: &mut Buffer,
         theme: &Theme,
-    ) {
-        let Some(link) = self.omni.links.first() else {
-            return;
-        };
+    ) -> Option<Rect> {
+        let link = self.omni.links.first()?;
         let full = if self.omni.links.len() == 1 {
             format!(
                 " ↗ {} @{}  [g] ",
@@ -87,11 +85,23 @@ impl WorkspaceApp {
                 width as usize,
                 theme.status_value(),
             );
+            return Some(Rect::new(bar.right() - width, bar.y, width, 1));
         }
+        None
     }
-    pub(super) fn draw_navigation(&self, area: Rect, buf: &mut Buffer) {
+    pub(super) fn navigation_open(&self) -> bool {
+        self.omni.search.is_open() || self.omni.chooser.is_some()
+    }
+    pub(super) fn draw_navigation(&mut self, area: Rect, buf: &mut Buffer) {
         if self.omni.search.is_open() {
-            search_render::draw(area, buf, &self.omni.search, &self.theme, self.lang);
+            search_render::draw_with_hits(
+                area,
+                buf,
+                &self.omni.search,
+                &self.theme,
+                self.lang,
+                &mut self.mouse.hits,
+            );
         } else if let Some((links, idx)) = &self.omni.chooser {
             let inner = Window::centered(
                 area,
@@ -148,14 +158,14 @@ impl WorkspaceApp {
         }
     }
     pub(super) fn unavailable(&mut self) {
-        self.flash = Some(
-            self.lang
-                .tr(
-                    "Target unavailable; refresh and try again",
-                    "Цель недоступна; обновите данные и повторите",
-                )
-                .into(),
-        );
+        self.flash = Some(crate::commands::tree::tui::ui::Toast::new(
+            self.lang.tr(
+                "Target unavailable; refresh and try again",
+                "Цель недоступна; обновите данные и повторите",
+            ),
+            crate::commands::tree::tui::ui::ToastKind::Warning,
+            std::time::Duration::from_secs(4),
+        ));
     }
     pub(super) fn navigation_event(
         &mut self,
@@ -194,6 +204,10 @@ impl WorkspaceApp {
             (k.code, k.modifiers),
             (KeyCode::F(1), KeyModifiers::NONE) | (KeyCode::Char('k' | 'K'), KeyModifiers::CONTROL)
         );
+        let trigger = trigger
+            || (matches!(k.code, KeyCode::Char('p' | 'P'))
+                && (k.modifiers == KeyModifiers::CONTROL
+                    || k.modifiers == (KeyModifiers::CONTROL | KeyModifiers::SHIFT)));
         if trigger && k.kind == KeyEventKind::Press {
             if captures && !(self.active == Screen::Repos && self.repos.palette_allowed()) {
                 return Ok(None);
@@ -204,14 +218,14 @@ impl WorkspaceApp {
                     .as_ref()
                     .is_some_and(|s| s.has_unsaved_changes())
             {
-                self.flash = Some(
-                    self.lang
-                        .tr(
-                            "Save or reset settings before searching",
-                            "Сохраните или сбросьте изменения перед поиском",
-                        )
-                        .into(),
-                );
+                self.flash = Some(crate::commands::tree::tui::ui::Toast::new(
+                    self.lang.tr(
+                        "Save or reset settings before searching",
+                        "Сохраните или сбросьте изменения перед поиском",
+                    ),
+                    crate::commands::tree::tui::ui::ToastKind::Warning,
+                    std::time::Duration::from_secs(4),
+                ));
             } else {
                 search_providers::prepare(self)?;
                 self.repos.start_index();

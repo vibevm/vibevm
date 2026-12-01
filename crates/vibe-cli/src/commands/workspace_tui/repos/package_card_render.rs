@@ -16,6 +16,7 @@ use ratatui_core::{
 };
 use ratatui_widgets::paragraph::{Paragraph, Wrap};
 
+#[cfg(test)]
 pub(super) fn draw(
     card: &PackageCard,
     area: Rect,
@@ -24,6 +25,36 @@ pub(super) fn draw(
     lang: UiLang,
     preview: &preview::View,
 ) {
+    draw_impl(card, area, buf, theme, lang, preview, None);
+}
+pub(super) fn draw_with_hits(
+    card: &PackageCard,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    preview: &preview::View,
+    hits: &mut crate::commands::tree::tui::ui::hit_map::HitMap,
+) {
+    draw_impl(card, area, buf, theme, lang, preview, Some(hits));
+}
+fn draw_impl(
+    card: &PackageCard,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    preview: &preview::View,
+    mut hits: Option<&mut crate::commands::tree::tui::ui::hit_map::HitMap>,
+) {
+    use crate::commands::tree::tui::ui::hit_map::HitTarget;
+    use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
+    if let Some(hits) = hits.as_deref_mut() {
+        hits.block(area);
+        if card.in_view() && !card.dirty() {
+            hits.push(area, HitTarget::Key(KeyCode::Esc, KeyModifiers::NONE));
+        }
+    }
     let inner = Window::centered(
         area,
         buf,
@@ -35,6 +66,7 @@ pub(super) fn draw(
         area.height.saturating_sub(2).min(36),
         theme,
     );
+    let inner = inner.inner(ratatui_core::layout::Margin::new(2, 1));
     let [header, status, body, error, footer] = Layout::vertical([
         Constraint::Length(2),
         Constraint::Length(2),
@@ -43,6 +75,9 @@ pub(super) fn draw(
         Constraint::Length(2),
     ])
     .areas(inner);
+    if let Some(hits) = hits.as_deref_mut() {
+        hits.block(inner);
+    }
     heading(card, header, buf, theme, lang);
     let changes = card.changes(lang);
     let label = if changes.is_empty() {
@@ -78,7 +113,7 @@ pub(super) fn draw(
     };
     hero_panel(card, hero, buf, theme, lang, preview);
     if card.editing {
-        edit(card, main, buf, theme, lang);
+        edit(card, main, buf, theme, lang, hits.as_deref_mut());
     } else {
         let [title, content] =
             Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(main);
@@ -127,8 +162,42 @@ pub(super) fn draw(
         .style(theme.key())
         .wrap(Wrap { trim: true })
         .render(footer, buf);
+    if let Some(hits) = hits.as_deref_mut()
+        && !card.editing
+    {
+        for (label, code) in [
+            (
+                lang.tr("[e] Edit Profile", "[e] Редактировать"),
+                KeyCode::Char('e'),
+            ),
+            (lang.tr("[I] Install", "[I] Установить"), KeyCode::Char('I')),
+            (lang.tr("[s] Share", "[s] Поделиться"), KeyCode::Char('s')),
+            (lang.tr("[v] Cover", "[v] Обложка"), KeyCode::Char('v')),
+            (lang.tr("[V] Zoom", "[V] Увеличить"), KeyCode::Char('V')),
+            (lang.tr("[d] Remove", "[d] Удалить"), KeyCode::Char('d')),
+            (lang.tr("[Esc] Close", "[Esc] Закрыть"), KeyCode::Esc),
+            (
+                lang.tr(
+                    "[g] ↩ Open in Project Tree",
+                    "[g] ↩ Открыть в дереве проекта",
+                ),
+                KeyCode::Char('g'),
+            ),
+        ] {
+            super::mouse::label_hits(
+                footer,
+                buf,
+                label,
+                HitTarget::Key(code, KeyModifiers::NONE),
+                hits,
+            );
+        }
+    }
     if let Some(dialog) = card.dialog {
-        confirmation(card, dialog, area, buf, theme, lang);
+        if let Some(hits) = hits.as_deref_mut() {
+            hits.block(area);
+        }
+        confirmation(card, dialog, area, buf, theme, lang, hits);
     }
 }
 
@@ -202,9 +271,17 @@ fn hero_panel(
     details.render(stats, buf, theme);
 }
 
-fn edit(card: &PackageCard, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+fn edit(
+    card: &PackageCard,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    mut hits: Option<&mut crate::commands::tree::tui::ui::hit_map::HitMap>,
+) {
+    let area = area.inner(ratatui_core::layout::Margin::new(1, 0));
     let [body, actions] = Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).areas(area);
-    let height = |index: usize| if index == 0 { 4usize } else { 1 };
+    let height = |index: usize| if index == 0 { 5usize } else { 2 };
     let mut start = 0;
     let focused = card.focus.min(card.save_focus().saturating_sub(1));
     while start < focused && (start..=focused).map(height).sum::<usize>() > usize::from(body.height)
@@ -216,9 +293,9 @@ fn edit(card: &PackageCard, area: Rect, buf: &mut Buffer, theme: &Theme, lang: U
         let caption = Rect::new(body.x, y, body.width, body.height.min(4));
         card.message
             .draw_focused(caption, buf, theme, lang, card.focus == 0);
-        y = y.saturating_add(caption.height);
+        y = y.saturating_add(caption.height + 1);
     }
-    let on = |value| if value { "[x]" } else { "[ ]" };
+    let on = |value| if value { "[✓]" } else { "[ ]" };
     let mut fields = vec![
         format!(
             "{}: {}",
@@ -258,6 +335,12 @@ fn edit(card: &PackageCard, area: Rect, buf: &mut Buffer, theme: &Theme, lang: U
         if y >= body.bottom() {
             break;
         }
+        if let Some(hits) = hits.as_deref_mut() {
+            hits.push(
+                Rect::new(body.x, y, body.width, 1),
+                crate::commands::tree::tui::ui::hit_map::HitTarget::PackageField(index + 1),
+            );
+        }
         Paragraph::new(text)
             .style(if card.focus == index + 1 {
                 theme.selection()
@@ -265,7 +348,7 @@ fn edit(card: &PackageCard, area: Rect, buf: &mut Buffer, theme: &Theme, lang: U
                 theme.text()
             })
             .render(Rect::new(body.x, y, body.width, 1), buf);
-        y += 1;
+        y += 2;
     }
     let [ok, cancel] =
         Layout::horizontal([Constraint::Percentage(65), Constraint::Percentage(35)]).areas(actions);
@@ -283,6 +366,23 @@ fn edit(card: &PackageCard, area: Rect, buf: &mut Buffer, theme: &Theme, lang: U
             theme.text()
         })
         .render(cancel, buf);
+    if let Some(hits) = hits {
+        use crate::commands::tree::tui::ui::hit_map::HitTarget;
+        super::mouse::label_hits(
+            ok,
+            buf,
+            lang.tr("[ OK · Review changes ]", "[ ОК · Проверить изменения ]"),
+            HitTarget::PackageField(card.save_focus()),
+            hits,
+        );
+        super::mouse::label_hits(
+            cancel,
+            buf,
+            lang.tr("[ Cancel ]", "[ Отмена ]"),
+            HitTarget::PackageField(card.save_focus() + 1),
+            hits,
+        );
+    }
 }
 
 fn confirmation(
@@ -292,6 +392,7 @@ fn confirmation(
     buf: &mut Buffer,
     theme: &Theme,
     lang: UiLang,
+    hits: Option<&mut crate::commands::tree::tui::ui::hit_map::HitMap>,
 ) {
     let title = match dialog {
         Dialog::Save => lang.tr(" Confirm Batch Changes ", " Подтвердить изменения "),
@@ -386,4 +487,9 @@ fn confirmation(
     Paragraph::new(buttons)
         .style(theme.key())
         .render(actions, buf);
+    if let Some(hits) = hits {
+        use crate::commands::tree::tui::ui::hit_map::HitTarget;
+        super::mouse::label_hits(actions, buf, accept, HitTarget::PackageDialog(true), hits);
+        super::mouse::label_hits(actions, buf, cancel, HitTarget::PackageDialog(false), hits);
+    }
 }

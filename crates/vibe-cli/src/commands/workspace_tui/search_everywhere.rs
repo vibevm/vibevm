@@ -251,6 +251,13 @@ impl SearchState {
         SearchOutcome::Changed
     }
 
+    pub(super) fn mouse_tab(&mut self, index: usize) {
+        if index < self.tabs.len() {
+            self.tab_idx = index;
+            self.selected = 0;
+            self.refresh();
+        }
+    }
     fn refresh(&mut self) {
         let scope = self.tabs.get(self.tab_idx).copied().flatten();
         let empty = self.query.trim().is_empty();

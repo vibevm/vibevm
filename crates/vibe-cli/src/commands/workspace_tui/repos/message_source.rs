@@ -1,8 +1,14 @@
 //! Shared non-destructive caption source for forms and package profiles.
-use std::{cell::RefCell, collections::BTreeMap, path::PathBuf};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    path::PathBuf,
+};
 
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
-use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui_crossterm::crossterm::event::{
+    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent,
+};
 
 use crate::commands::{
     tg_i18n::UiLang,
@@ -28,6 +34,8 @@ pub(super) struct MessageSource {
     validation: Option<Result<(usize, usize), String>>,
     editor: Option<RefCell<MarkdownEditor>>,
     discard: bool,
+    discard_buttons: Cell<[Rect; 2]>,
+    mouse_area: Cell<Rect>,
     file_edit: Option<super::forms::TextEdit>,
 }
 
@@ -42,6 +50,8 @@ impl MessageSource {
             validation: None,
             editor: None,
             discard: false,
+            discard_buttons: Cell::new([Rect::default(); 2]),
+            mouse_area: Cell::new(Rect::default()),
             file_edit: None,
         }
     }
@@ -160,9 +170,9 @@ impl MessageSource {
             let mut switch = self.switch(lang, true);
             if switch.handle_key(key) {
                 self.mode = if switch.active() == 0 {
-                    MessageMode::Text
-                } else {
                     MessageMode::File
+                } else {
+                    MessageMode::Text
                 };
                 self.refresh_file();
                 return true;
@@ -193,11 +203,12 @@ impl MessageSource {
 
     fn switch(&self, lang: UiLang, focused: bool) -> SegmentedSwitch {
         let mut switch = SegmentedSwitch::new(vec![
-            lang.tr("Write text", "Написать текст").into(),
-            lang.tr("Load from file", "Из файла").into(),
+            lang.tr("File", "Файл").into(),
+            lang.tr("Text", "Текст").into(),
         ])
-        .focused(focused);
-        switch.set_active(usize::from(self.mode == MessageMode::File));
+        .focused(focused)
+        .compact();
+        switch.set_active(usize::from(self.mode == MessageMode::Text));
         switch
     }
 
@@ -214,11 +225,32 @@ impl MessageSource {
         lang: UiLang,
         focused: bool,
     ) {
+        self.mouse_area.set(area);
         if area.is_empty() {
             return;
         }
-        self.switch(lang, focused && self.row == 0)
-            .render(area, buf, theme);
+        let label = lang.tr("Description:", "Описание:");
+        let label_width = ratatui_core::text::Span::raw(label).width() as u16;
+        buf.set_stringn(
+            area.x,
+            area.y,
+            label,
+            usize::from(area.width),
+            theme.title(),
+        );
+        let offset = (label_width + 1).min(area.width);
+        self.switch(lang, focused && self.row == 0).render(
+            Rect::new(area.x + offset, area.y, area.width - offset, 1),
+            buf,
+            theme,
+        );
+        let preview = Rect::new(
+            area.x + area.width.min(2),
+            area.y + 1,
+            area.width.saturating_sub(2),
+            area.height.saturating_sub(1),
+        );
+        buf.set_style(preview, theme.surface());
         let lines: Vec<String> = match self.mode {
             MessageMode::Text => {
                 let mut lines: Vec<_> = self.text_buffer.lines().take(2).map(super::safe).collect();
@@ -249,10 +281,10 @@ impl MessageSource {
             .enumerate()
         {
             buf.set_stringn(
-                area.x,
-                area.y + 1 + i as u16,
+                preview.x,
+                preview.y + i as u16,
                 line,
-                usize::from(area.width),
+                usize::from(preview.width),
                 if focused && self.row == 1 {
                     theme.selection()
                 } else {
@@ -260,6 +292,65 @@ impl MessageSource {
                 },
             );
         }
+    }
+
+    pub(super) fn handle_editor_mouse(&mut self, event: MouseEvent) -> bool {
+        if self.editor.is_none() {
+            let area = self.mouse_area.get();
+            if !area.contains((event.column, event.row).into()) {
+                return false;
+            }
+            use ratatui_crossterm::crossterm::event::{MouseButton, MouseEventKind};
+            if event.kind == MouseEventKind::Down(MouseButton::Left) {
+                let lang = crate::commands::tg_i18n::current_lang();
+                let label = lang.tr("Description:", "Описание:");
+                let start = area.x + ratatui_core::text::Span::raw(label).width() as u16 + 1;
+                if event.row == area.y && event.column >= start {
+                    let file_end = start
+                        + ratatui_core::text::Span::raw(lang.tr("[File] ", "[Файл] ")).width()
+                            as u16;
+                    self.mode = if event.column < file_end {
+                        MessageMode::File
+                    } else {
+                        MessageMode::Text
+                    };
+                } else if event.row > area.y && self.mode == MessageMode::Text {
+                    self.handle(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), lang);
+                }
+            }
+            return true;
+        }
+        // A dirty-discard confirmation blocks every pointer event behind it.
+        if self.discard {
+            use ratatui_crossterm::crossterm::event::{MouseButton, MouseEventKind};
+            if event.kind == MouseEventKind::Down(MouseButton::Left) {
+                let [discard, keep] = self.discard_buttons.get();
+                let point = (event.column, event.row).into();
+                if discard.contains(point) {
+                    self.editor = None;
+                    self.discard = false;
+                    self.discard_buttons.set([Rect::default(); 2]);
+                } else if keep.contains(point) {
+                    self.discard = false;
+                    self.discard_buttons.set([Rect::default(); 2]);
+                }
+            }
+            return true;
+        }
+        let outcome = self
+            .editor
+            .as_mut()
+            .map(|editor| editor.get_mut().handle_mouse(event));
+        match outcome {
+            Some(EditorOutcome::Accept(text)) => {
+                self.text_buffer = text;
+                self.editor = None;
+            }
+            Some(EditorOutcome::Cancel) => self.editor = None,
+            Some(EditorOutcome::PromptDiscard) => self.discard = true,
+            _ => {}
+        }
+        true
     }
 
     pub(super) fn draw_editor(
@@ -282,18 +373,8 @@ impl MessageSource {
                 5,
                 theme,
             );
-            if !inner.is_empty() {
-                buf.set_stringn(
-                    inner.x,
-                    inner.y,
-                    lang.tr(
-                        "[d] Discard · [Enter/Esc/k] Keep editing",
-                        "[d] Отменить · [Enter/Esc/k] Продолжить",
-                    ),
-                    usize::from(inner.width),
-                    theme.text(),
-                );
-            }
+            self.discard_buttons
+                .set(draw_discard_buttons(inner, buf, theme, lang));
         }
         true
     }
@@ -302,3 +383,38 @@ impl MessageSource {
 #[cfg(test)]
 #[path = "message_source_tests.rs"]
 mod tests;
+
+fn draw_discard_buttons(inner: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) -> [Rect; 2] {
+    let mut buttons = [Rect::default(); 2];
+    if inner.is_empty() {
+        return buttons;
+    }
+    let mut x = inner.x;
+    for (index, label) in [
+        lang.tr("[d] Discard", "[d] Отменить"),
+        lang.tr("[Enter/Esc] Keep editing", "[Enter/Esc] Продолжить"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let width = ratatui_core::text::Span::raw(label).width() as u16;
+        // Never register a clipped destructive control.
+        if width > inner.right().saturating_sub(x) {
+            break;
+        }
+        buttons[index] = Rect::new(x, inner.y, width, 1);
+        buf.set_stringn(
+            x,
+            inner.y,
+            label,
+            usize::from(width),
+            if index == 0 {
+                theme.danger()
+            } else {
+                theme.key()
+            },
+        );
+        x = x.saturating_add(width + 2);
+    }
+    buttons
+}

@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn app_schema_declares_the_tree_keys_with_their_defaults() {
         let schema = app_schema();
-        assert_eq!(schema.len(), 9, "tree and UI preferences");
+        assert_eq!(schema.len(), 11, "tree, editor and UI preferences");
         let palette = schema.get("vibe.tree.palette").expect("palette declared");
         assert_eq!(
             palette.default.as_ref().and_then(toml::Value::as_str),

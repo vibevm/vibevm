@@ -12,8 +12,10 @@ use super::super::tg_i18n::UiLang;
 use super::super::tree::tui::{
     theme::Theme,
     ui::{
-        Badge, DangerModal, DangerModalState, DangerOutcome, SectionHeader, StatusPill,
-        StatusState, Window, inner_pad,
+        Badge, Column, DangerModal, DangerModalState, DangerOutcome, DataTable, SectionHeader,
+        StatusPill, StatusState, Width, Window,
+        hit_map::{HitMap, HitTarget},
+        inner_pad,
     },
 };
 
@@ -127,21 +129,10 @@ impl ResultView {
             return ResultEvent::Stay;
         }
         if let Some(state) = self.danger.as_mut() {
-            return match state.handle_key(key) {
-                DangerOutcome::Pending => ResultEvent::Stay,
-                DangerOutcome::Cancelled => {
-                    self.danger = None;
-                    ResultEvent::Stay
-                }
-                DangerOutcome::Confirmed => {
-                    self.danger = None;
-                    self.gc
-                        .take()
-                        .map(ResultEvent::PruneGc)
-                        .unwrap_or(ResultEvent::Stay)
-                }
-            };
+            let outcome = state.handle_key(key);
+            return self.danger_outcome(outcome);
         }
+
         match key.code {
             KeyCode::Esc | KeyCode::Enter => ResultEvent::Close,
             KeyCode::Char('d') if self.gc.is_some() => {
@@ -163,7 +154,49 @@ impl ResultView {
         }
     }
 
+    pub(crate) fn mouse_focus(&self, pane: u8) -> bool {
+        pane == 14 && self.danger.is_none()
+    }
+    pub(crate) fn mouse_select(&mut self, pane: u8, index: usize) -> bool {
+        if !self.mouse_focus(pane) || index >= self.rows.len() {
+            return false;
+        }
+        self.scroll = index;
+        true
+    }
+
+    pub fn mouse_danger(&mut self, prompt: u64, approve: bool) -> ResultEvent {
+        let outcome = self
+            .danger
+            .as_ref()
+            .map_or(DangerOutcome::Pending, |state| {
+                state.mouse_action(prompt, approve)
+            });
+        self.danger_outcome(outcome)
+    }
+    fn danger_outcome(&mut self, outcome: DangerOutcome) -> ResultEvent {
+        match outcome {
+            DangerOutcome::Pending => ResultEvent::Stay,
+            DangerOutcome::Cancelled => {
+                self.danger = None;
+                ResultEvent::Stay
+            }
+            DangerOutcome::Confirmed => {
+                self.danger = None;
+                self.gc
+                    .take()
+                    .map(ResultEvent::PruneGc)
+                    .unwrap_or(ResultEvent::Stay)
+            }
+        }
+    }
+
+    #[cfg(test)]
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        self.render_with_hits(area, buf, theme, &mut HitMap::default());
+    }
+    pub fn render_with_hits(&self, area: Rect, buf: &mut Buffer, theme: &Theme, hits: &mut HitMap) {
+        hits.block(area);
         if area.width < 8 || area.height < 6 {
             return;
         }
@@ -200,32 +233,43 @@ impl ResultView {
         if let Some((label, state)) = &self.status {
             StatusPill::new(label, *state).render(row(2), buf, theme);
         }
-        let available = usize::from(content.height.saturating_sub(5));
-        let label_width = self
+        let columns = vec![
+            Column::new(
+                self.lang.tr("Field", "Поле"),
+                Width::Fixed((content.width / 3).min(24)),
+            ),
+            Column::new(self.lang.tr("Value", "Значение"), Width::Fill(1)),
+        ];
+        let rows = self
             .rows
             .iter()
-            .map(|(k, _)| k.chars().count())
-            .max()
-            .unwrap_or(0);
-        for (i, (key, value)) in self
-            .rows
-            .iter()
-            .skip(self.scroll)
-            .take(available)
-            .enumerate()
-        {
-            let text = format!("{key:label_width$}  {value}");
-            buf.set_stringn(
+            .map(|(key, value)| {
+                vec![
+                    Line::styled(key.clone(), theme.dim()),
+                    Line::styled(
+                        value.clone(),
+                        if self.failed {
+                            theme.danger()
+                        } else {
+                            theme.text()
+                        },
+                    ),
+                ]
+            })
+            .collect();
+        let geometry = DataTable::new(columns, rows).offset(self.scroll).render(
+            Rect::new(
                 content.x,
-                content.y + 3 + i as u16,
-                text,
-                usize::from(content.width),
-                if self.failed {
-                    theme.danger()
-                } else {
-                    theme.text()
-                },
-            );
+                content.y + 3,
+                content.width,
+                content.height.saturating_sub(4),
+            ),
+            buf,
+            theme,
+        );
+        hits.push(geometry.body, HitTarget::Pane(14));
+        for (rect, index) in geometry.rows {
+            hits.push(rect, HitTarget::Row { pane: 14, index });
         }
         let footer = if self.gc.is_some() {
             self.lang.tr(
@@ -246,7 +290,7 @@ impl ResultView {
             theme.dim(),
         );
         if let (Some(state), Some(gc)) = (&self.danger, &self.gc) {
-            DangerModal::new(
+            let modal = DangerModal::new(
                 self.lang.tr(
                     "Delete only the previewed posts?",
                     "Удалить только показанные посты?",
@@ -270,8 +314,8 @@ impl ResultView {
                     "Удаление в Telegram необратимо.",
                 ),
                 self.lang,
-            )
-            .render(area, buf, theme, state);
+            );
+            modal.render_with_hits(area, buf, theme, state, hits);
         }
     }
 }

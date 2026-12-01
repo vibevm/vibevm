@@ -18,10 +18,32 @@ use ratatui_core::{
 };
 use ratatui_widgets::{
     block::Block,
+    borders::BorderType,
+    clear::Clear,
     paragraph::{Paragraph, Wrap},
 };
 
+#[cfg(test)]
 pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+    draw_with_hits(
+        state,
+        area,
+        buf,
+        theme,
+        lang,
+        &mut ui::hit_map::HitMap::default(),
+    );
+}
+
+pub(super) fn draw_with_hits(
+    state: &TgState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut ui::hit_map::HitMap,
+) {
+    Clear.render(area, buf);
     buf.set_style(area, theme.panel());
     let [body, footer_area] =
         Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).areas(area);
@@ -51,15 +73,40 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
         ])
         .areas(body)
     };
-    draw_tree(state, tree, buf, theme, lang);
-    details::draw(state, context, buf, theme, lang);
-    footer::draw(state, footer_area, buf, theme, lang);
+    draw_tree(state, tree, buf, theme, lang, hits);
+    if context.height >= 17 {
+        let [daemon, detail] =
+            Layout::vertical([Constraint::Length(8), Constraint::Min(0)]).areas(context);
+        draw_daemon(state, daemon, buf, theme, lang, hits);
+        hits.push(detail, ui::hit_map::HitTarget::Pane(1));
+        details::draw(state, detail, buf, theme, lang);
+    } else {
+        hits.push(context, ui::hit_map::HitTarget::Pane(1));
+        details::draw(state, context, buf, theme, lang);
+    }
+    footer::draw_with_hits(state, footer_area, buf, theme, lang, hits);
 }
 
-fn draw_tree(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+fn draw_tree(
+    state: &TgState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut ui::hit_map::HitMap,
+) {
     let block = Block::bordered()
+        .border_type(BorderType::Rounded)
         .style(theme.panel())
-        .title(lang.tr(" Routing & Transports ", " Маршруты и транспорт "))
+        .title(format!(
+            " {}{} ",
+            if matches!(state.focus, NetworkFocus::Tree) {
+                "● "
+            } else {
+                ""
+            },
+            lang.tr("Routing & Transports", "Маршруты и транспорт")
+        ))
         .border_style(if matches!(state.focus, NetworkFocus::Tree) {
             theme.accent()
         } else {
@@ -67,40 +114,156 @@ fn draw_tree(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme, lang:
         });
     let inner = block.inner(area);
     block.render(area, buf);
+    hits.push(area, ui::hit_map::HitTarget::Pane(0));
     let rows = state.rows();
-    let status_rows = usize::from(state.error || state.loading);
-    let height = usize::from(inner.height).saturating_sub(status_rows);
-    let start = state.selected.saturating_sub(height.saturating_sub(1));
-    let mut lines = Vec::new();
-    for (pos, row) in rows.iter().enumerate().skip(start).take(height) {
-        let spans = tree_row(state, row, inner.width, theme, lang);
-        let style = if pos == state.selected {
-            theme.row_selection()
-        } else {
-            theme.text()
+    let status_rows = u16::from(state.error || state.loading);
+    let body = Rect::new(
+        inner.x,
+        inner.y,
+        inner.width,
+        inner.height.saturating_sub(status_rows),
+    );
+    let cells = rows
+        .iter()
+        .map(|row| vec![Line::from(tree_row(state, row, inner.width, theme, lang))])
+        .collect();
+    let geometry = ui::DataTable::new(vec![ui::Column::new("", ui::Width::Fill(1))], cells)
+        .without_header()
+        .selected(state.selected)
+        .render(body, buf, theme);
+    for (rect, index) in geometry.rows {
+        hits.push(rect, ui::hit_map::HitTarget::Row { pane: 0, index });
+        let fold_offset = match rows.get(index) {
+            Some(NetworkNode::Provider(_)) => Some(0),
+            Some(NetworkNode::TelegramAccount(_) | NetworkNode::TelegramUnbound) => Some(2),
+            _ => None,
         };
-        let spans = if pos == state.selected {
-            spans
-                .into_iter()
-                .map(|span| Span::styled(span.content, style))
-                .collect()
+        if let Some(offset) = fold_offset.filter(|offset| *offset < rect.width.saturating_sub(1)) {
+            hits.push(
+                Rect::new(rect.x + offset, rect.y, 1, 1),
+                ui::hit_map::HitTarget::ToggleRow { pane: 0, index },
+            );
+        }
+    }
+    if status_rows > 0 && inner.height > 0 {
+        Paragraph::new(Line::styled(
+            if state.error {
+                lang.tr("Could not load local state", "Не удалось загрузить данные")
+            } else {
+                lang.tr("Loading local metadata…", "Загрузка локальных данных…")
+            },
+            if state.error {
+                theme.warning()
+            } else {
+                theme.dim()
+            },
+        ))
+        .render(Rect::new(inner.x, inner.bottom() - 1, inner.width, 1), buf);
+    }
+}
+
+fn draw_daemon(
+    state: &TgState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut ui::hit_map::HitMap,
+) {
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .style(theme.panel())
+        .title(lang.tr(" Daemon & Cache ", " Служба и кэш "))
+        .border_style(theme.border());
+    let inner = block.inner(area);
+    block.render(area, buf);
+    hits.push(area, ui::hit_map::HitTarget::Pane(2));
+    let daemon = &state.snapshot.daemon;
+    if inner.height == 0 {
+        return;
+    }
+    ui::StatusPill::new(
+        if daemon.running {
+            lang.tr("Running", "Работает")
         } else {
-            spans
-        };
-        lines.push(Line::from(spans).style(style));
+            lang.tr("Stopped", "Остановлена")
+        },
+        if daemon.running {
+            ui::StatusState::Active
+        } else {
+            ui::StatusState::Inactive
+        },
+    )
+    .render(Rect::new(inner.x, inner.y, inner.width, 1), buf, theme);
+    let rows = vec![
+        vec![
+            Line::raw("PID"),
+            Line::raw(daemon.pid.map_or_else(|| "—".into(), |pid| pid.to_string())),
+        ],
+        vec![
+            Line::raw(lang.tr("Confirm mode", "Подтверждение")),
+            Line::styled(
+                details::confirm_mode(daemon.mode.as_deref()),
+                theme.accent(),
+            ),
+        ],
+        vec![
+            Line::raw(lang.tr("Cache", "Кэш")),
+            Line::styled(
+                ui::format_bytes(state.snapshot.cache_bytes, lang),
+                theme.success(),
+            ),
+        ],
+    ];
+    ui::DataTable::new(
+        vec![
+            ui::Column::new("", ui::Width::Fixed(15)),
+            ui::Column::new("", ui::Width::Fill(1)),
+        ],
+        rows,
+    )
+    .without_header()
+    .render(
+        Rect::new(
+            inner.x,
+            inner.y + 1,
+            inner.width,
+            inner.height.saturating_sub(2),
+        ),
+        buf,
+        theme,
+    );
+    if inner.height > 1
+        && matches!(
+            state.rows().get(state.selected),
+            Some(NetworkNode::Provider(_))
+        )
+    {
+        let footer = Rect::new(inner.x, inner.bottom() - 1, inner.width, 1);
+        let actions = [
+            ('D', lang.tr("Start", "Запуск")),
+            ('K', lang.tr("Stop", "Стоп")),
+            ('C', lang.tr("Clear", "Очистить")),
+        ];
+        let mut x = footer.x;
+        for (key, label) in actions {
+            let line = Line::styled(format!("[{key}] {label}  "), theme.key());
+            let width =
+                (line.width().min(u16::MAX as usize) as u16).min(footer.right().saturating_sub(x));
+            if width == 0 {
+                break;
+            }
+            buf.set_line(x, footer.y, &line, width);
+            hits.push(
+                Rect::new(x, footer.y, width, 1),
+                ui::hit_map::HitTarget::Key(
+                    ratatui_crossterm::crossterm::event::KeyCode::Char(key),
+                    ratatui_crossterm::crossterm::event::KeyModifiers::NONE,
+                ),
+            );
+            x += width;
+        }
     }
-    if state.error {
-        lines.push(Line::styled(
-            lang.tr("Could not load local state", "Не удалось загрузить данные"),
-            theme.warning(),
-        ));
-    } else if state.loading {
-        lines.push(Line::styled(
-            lang.tr("Loading local metadata…", "Загрузка локальных данных…"),
-            theme.dim(),
-        ));
-    }
-    Paragraph::new(lines).render(inner, buf);
 }
 
 fn tree_row(
@@ -144,7 +307,7 @@ fn tree_row(
                 account_name(account, *i, lang)
             )));
             if account.is_default {
-                spans.push(chip(lang.tr("★ Default", "★ Основная"), theme.accent()));
+                spans.push(chip(lang.tr("★ Default", "★ Основная"), theme.warning()));
             }
             spans.push(chip(
                 if account.session_present {

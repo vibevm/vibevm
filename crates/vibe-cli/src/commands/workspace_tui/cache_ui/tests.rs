@@ -186,3 +186,25 @@ fn empty_and_small_render_and_repeat_never_mutate() {
         }
     }
 }
+
+#[test]
+fn mouse_selection_and_modal_focus_cannot_submit_mutations() {
+    let mut ui = CacheUi::new(snapshot());
+    assert!(ui.mouse_select(11, 1));
+    assert_eq!(ui.package, 1);
+    assert!(!ui.mouse_select(11, 9));
+    assert!(!ui.mouse_select(12, 0));
+    ui.handle(key(KeyCode::Char(' ')));
+    ui.handle(key(KeyCode::Char('d')));
+    assert!(ui.review.is_some());
+    assert!(!ui.mouse_select(10, 0));
+    assert!(ui.mouse_select(17, 1));
+    assert!(ui.review.as_ref().unwrap().danger.confirmed_selected);
+    assert!(ui.review.is_some());
+    ui.handle(key(KeyCode::Esc));
+    ui.handle(key(KeyCode::Char('R')));
+    assert!(ui.mouse_select(16, 9));
+    assert_eq!(ui.wizard.as_ref().unwrap().focus, 9);
+    assert!(!ui.mouse_select(11, 0));
+    assert!(ui.wizard.is_some());
+}

@@ -159,11 +159,12 @@ pub(super) struct CachePanel {
 impl WorkspaceApp {
     pub(super) fn open_cache(&mut self) {
         let Some(layout) = &self.layout else {
-            self.flash = Some(
+            self.flash = Some(crate::commands::tree::tui::ui::Toast::new(
                 self.lang
-                    .tr("Cache location unavailable", "Каталог кэша недоступен")
-                    .into(),
-            );
+                    .tr("Cache location unavailable", "Каталог кэша недоступен"),
+                crate::commands::tree::tui::ui::ToastKind::Error,
+                std::time::Duration::from_secs(4),
+            ));
             return;
         };
         let settings = layout.settings_dir().to_owned();
@@ -182,22 +183,37 @@ impl WorkspaceApp {
             Ok(Ok(s)) => self.cache.ui = Some(CacheUi::new(s)),
             Err(TryRecvError::Empty) => return false,
             _ => {
-                self.flash = Some(
-                    self.lang
-                        .tr(
-                            "Cannot inspect local cache",
-                            "Не удалось прочитать локальный кэш",
-                        )
-                        .into(),
-                )
+                self.flash = Some(crate::commands::tree::tui::ui::Toast::new(
+                    self.lang.tr(
+                        "Cannot inspect local cache",
+                        "Не удалось прочитать локальный кэш",
+                    ),
+                    crate::commands::tree::tui::ui::ToastKind::Error,
+                    std::time::Duration::from_secs(4),
+                ))
             }
         };
         self.cache.load = None;
         true
     }
-    pub(super) fn draw_cache(&self, area: Rect, buf: &mut Buffer) {
+    pub(super) fn focus_cache(&mut self, p: u8) -> bool {
+        self.cache.ui.as_mut().is_some_and(|u| u.mouse_focus(p))
+    }
+    pub(super) fn select_cache(&mut self, p: u8, i: usize) -> bool {
+        self.cache.ui.as_mut().is_some_and(|u| u.mouse_select(p, i))
+    }
+    pub(super) fn focus_cache_danger(&mut self, p: u64, a: bool) -> bool {
+        self.cache
+            .ui
+            .as_mut()
+            .is_some_and(|u| u.mouse_danger_focus(p, a))
+    }
+    pub(super) fn cache_open(&self) -> bool {
+        self.cache.ui.is_some() || self.cache.load.is_some()
+    }
+    pub(super) fn draw_cache(&mut self, area: Rect, buf: &mut Buffer) {
         if let Some(ui) = &self.cache.ui {
-            ui.draw(area, buf, &self.theme, self.lang);
+            ui.draw_with_hits(area, buf, &self.theme, self.lang, &mut self.mouse.hits);
         } else if self.cache.load.is_some() {
             let inner = super::super::tree::tui::ui::Window::centered(
                 area,

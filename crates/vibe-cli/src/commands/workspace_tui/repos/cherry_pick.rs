@@ -159,6 +159,40 @@ pub(super) struct CherryPick {
     pub notice: String,
 }
 impl CherryPick {
+    /// Mouse interaction only selects rows or confirmation focus; it cannot copy.
+    pub(crate) fn mouse_focus(&mut self, pane: u8) -> bool {
+        if pane == 15 {
+            return self.review.is_some();
+        }
+        if self.review.is_some() || self.panes[self.active].searching {
+            return false;
+        }
+        let Some(side) = pane.checked_sub(12).filter(|side| *side < 2) else {
+            return false;
+        };
+        self.active = usize::from(side);
+        true
+    }
+    pub(crate) fn mouse_select(&mut self, pane: u8, index: usize) -> bool {
+        if !self.mouse_focus(pane) {
+            return false;
+        }
+        if pane == 15 {
+            if index > 1 {
+                return false;
+            }
+            if let Some(review) = &mut self.review {
+                review.copy_focused = index == 1;
+            }
+            return true;
+        }
+        if index >= self.visible(self.active).len() {
+            return false;
+        }
+        self.panes[self.active].cursor = index;
+        true
+    }
+
     pub fn visible(&self, side: usize) -> Vec<&PackageRow> {
         let pane = &self.panes[side];
         let Some(entry) = self.entries.get(pane.repo) else {

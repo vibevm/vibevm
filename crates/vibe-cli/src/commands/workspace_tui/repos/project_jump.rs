@@ -75,14 +75,23 @@ impl ReposState {
     pub(in crate::commands::workspace_tui) fn palette_allowed(&self) -> bool {
         !self.captures_keys()
             || self.navigable_card()
-            || (self.profile.repo_detail && self.profile.share.is_none() && self.form.is_none())
+            || (self.repo_card_dismissible() && self.profile.share.is_none() && self.form.is_none())
     }
     pub(in crate::commands::workspace_tui) fn quick_action(
         &mut self,
         kind: ActionKind,
         lang: UiLang,
     ) -> bool {
+        if self
+            .profile
+            .repo_card
+            .as_ref()
+            .is_some_and(|c| !c.dismissible())
+        {
+            return false;
+        }
         self.profile.card = None;
+        self.profile.repo_card = None;
         self.profile.repo_detail = false;
         if !kind.available(&self.action_target()) {
             return false;

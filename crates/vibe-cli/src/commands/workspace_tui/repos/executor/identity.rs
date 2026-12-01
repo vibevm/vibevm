@@ -3,6 +3,27 @@ use super::super::actions::{self, ActionTarget};
 use anyhow::{Context, Result, ensure};
 use vibe_core::{global_registry::GlobalRegistryConfig, manifest::RegistrySection};
 
+pub(super) fn load_repo_declaration(target: &ActionTarget) -> Result<RegistrySection> {
+    ensure!(
+        target.is_spot && matches!(target.scope.as_str(), "user" | "global"),
+        "unsupported repository scope"
+    );
+    let settings = crate::commands::secrets::admitted_settings()?;
+    GlobalRegistryConfig::load_from(&settings.join("registry.toml"))
+        .map_err(|_| anyhow::anyhow!("cannot verify selected repository"))?
+        .registries
+        .into_iter()
+        .find(|r| r.name == target.repo)
+        .context("selected repository is no longer available")
+}
+pub(super) fn validate_repo_target(target: &ActionTarget) -> Result<()> {
+    let (_, registry) = selected(target)?;
+    ensure!(
+        registry.r#type == Some(vibe_core::manifest::RegistryType::Spot),
+        "selected repository is not Spot"
+    );
+    Ok(())
+}
 fn selected(target: &ActionTarget) -> Result<(std::path::PathBuf, RegistrySection)> {
     ensure!(
         target.is_spot && matches!(target.scope.as_str(), "user" | "global"),

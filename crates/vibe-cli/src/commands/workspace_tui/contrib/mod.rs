@@ -3,6 +3,12 @@ pub(super) mod deploy;
 mod helpers;
 mod input;
 mod modals;
+mod mouse;
+#[cfg(test)]
+use crate::commands::tree::tui::theme::Theme;
+#[cfg(test)]
+use ratatui_core::{buffer::Buffer, layout::Rect};
+
 mod render;
 pub(super) mod settings;
 mod state;
@@ -10,8 +16,7 @@ mod state;
 mod tests;
 
 use super::tui_store::{TuiStoreLayout, contrib::ContribStore};
-use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
-use ratatui_core::{buffer::Buffer, layout::Rect};
+use crate::commands::tg_i18n::UiLang;
 use ratatui_crossterm::crossterm::event::KeyEvent;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -90,6 +95,7 @@ impl ContribState {
     pub(crate) fn handle(&mut self, key: KeyEvent, lang: UiLang) -> Outcome {
         input::handle(self, key, lang)
     }
+    #[cfg(test)]
     pub(crate) fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         render::draw(self, area, buf, theme, lang);
     }

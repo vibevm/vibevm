@@ -219,6 +219,55 @@ impl CacheUi {
         }
         CacheOutcome::None
     }
+    pub(crate) fn mouse_danger_focus(&mut self, prompt: u64, approve: bool) -> bool {
+        self.review
+            .as_mut()
+            .is_some_and(|review| review.danger.mouse_focus(prompt, approve))
+    }
+
+    /// Mouse focus never submits a prune or restore request.
+    pub(crate) fn mouse_focus(&mut self, pane: u8) -> bool {
+        match pane {
+            10 | 11 if self.review.is_none() && self.wizard.is_none() => {
+                self.pane = if pane == 10 {
+                    Pane::Repos
+                } else {
+                    Pane::Packages
+                };
+                true
+            }
+            16 => self.wizard.is_some(),
+            17 => self.review.is_some(),
+            _ => false,
+        }
+    }
+    pub(crate) fn mouse_select(&mut self, pane: u8, index: usize) -> bool {
+        if !self.mouse_focus(pane) {
+            return false;
+        }
+        match pane {
+            10 if index < self.snapshot.repos.len() => {
+                if self.repo != index {
+                    self.package = 0;
+                }
+                self.repo = index;
+            }
+            11 if self.current().is_some_and(|r| index < r.packages.len()) => self.package = index,
+            16 if index <= 10 => {
+                if let Some(wizard) = &mut self.wizard {
+                    wizard.focus = index;
+                }
+            }
+            17 if index <= 1 => {
+                if let Some(review) = &mut self.review {
+                    review.danger.confirmed_selected = index == 1;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn current(&self) -> Option<&CacheRepo> {
         self.snapshot.repos.get(self.repo)
     }

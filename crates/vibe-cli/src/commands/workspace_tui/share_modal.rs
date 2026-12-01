@@ -1,5 +1,6 @@
 //! Share only explicitly public, validated sources; never retain raw configuration.
 use super::clipboard::{self, ClipboardMode};
+use crate::commands::tree::tui::ui::hit_map::{HitMap, HitTarget};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
@@ -202,7 +203,20 @@ impl ShareModal {
         false
     }
 
+    #[cfg(test)]
     pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+        self.draw_with_hits(area, buf, theme, lang, &mut HitMap::default());
+    }
+
+    pub(super) fn draw_with_hits(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        lang: UiLang,
+        hits: &mut HitMap,
+    ) {
+        hits.push(area, HitTarget::Key(KeyCode::Esc, KeyModifiers::NONE));
         let inner = Window::centered(
             area,
             buf,
@@ -210,6 +224,15 @@ impl ShareModal {
             area.width.min(92),
             area.height.min(26),
             theme,
+        );
+        hits.block(
+            Rect::new(
+                inner.x.saturating_sub(1),
+                inner.y.saturating_sub(1),
+                inner.width.saturating_add(2),
+                inner.height.saturating_add(2),
+            )
+            .intersection(area),
         );
         if inner.height < 3 || inner.width == 0 {
             return;
@@ -233,6 +256,7 @@ impl ShareModal {
                 "Инвайты скрыты. [x] Экспорт файла доступа в действиях репозитория.",
             )));
         }
+        let mut copy_lines = Vec::new();
         for (i, row) in self.rows.iter().enumerate() {
             let label = match row.slot {
                 1 => lang.tr("Regular link", "Обычная ссылка"),
@@ -244,6 +268,7 @@ impl ShareModal {
                 ClipboardMode::Osc52 => lang.tr("[Copy (OSC 52)]", "[Копировать (OSC 52)]"),
                 ClipboardMode::Unavailable => "",
             };
+            copy_lines.push((lines.len(), row.slot));
             lines.push(Line::styled(
                 format!(
                     "{} [{}] {label} {button}",
@@ -285,11 +310,25 @@ impl ShareModal {
             height: inner.height - 2,
             ..inner
         };
-        let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
+        let paragraph = Paragraph::new(lines.clone()).wrap(Wrap { trim: false });
         let max_scroll = paragraph
             .line_count(body.width)
             .saturating_sub(usize::from(body.height))
             .min(u16::MAX as usize) as u16;
+        let scroll = usize::from(self.scroll.min(max_scroll));
+        if self.clipboard != ClipboardMode::Unavailable {
+            for (line, slot) in copy_lines {
+                let offset = Paragraph::new(lines[..line].to_vec())
+                    .wrap(Wrap { trim: false })
+                    .line_count(body.width);
+                if offset >= scroll && offset - scroll < usize::from(body.height) {
+                    hits.push(
+                        Rect::new(body.x, body.y + (offset - scroll) as u16, body.width, 1),
+                        HitTarget::Key(KeyCode::Char(char::from(b'0' + slot)), KeyModifiers::NONE),
+                    );
+                }
+            }
+        }
         paragraph
             .scroll((self.scroll.min(max_scroll), 0))
             .render(body, buf);

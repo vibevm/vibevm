@@ -9,7 +9,10 @@ use ratatui_widgets::{
     paragraph::{Paragraph, Wrap},
 };
 
+use super::hit_map::{HitMap, HitTarget};
 use super::{super::theme::Theme, PAD_X, PAD_Y};
+use std::sync::atomic::{AtomicU64, Ordering};
+static NEXT_PROMPT: AtomicU64 = AtomicU64::new(1);
 use crate::commands::tg_i18n::UiLang;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,15 +23,44 @@ pub enum DangerOutcome {
 }
 
 /// The safe choice is selected on every fresh state.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DangerModalState {
     pub confirmed_selected: bool,
+    id: u64,
+}
+
+impl Default for DangerModalState {
+    fn default() -> Self {
+        Self {
+            confirmed_selected: false,
+            id: NEXT_PROMPT.fetch_add(1, Ordering::Relaxed),
+        }
+    }
 }
 
 impl DangerModalState {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn mouse_focus(&mut self, prompt: u64, approve: bool) -> bool {
+        if self.id != prompt {
+            return false;
+        }
+        self.confirmed_selected = approve;
+        true
+    }
+
+    pub(crate) fn mouse_action(&self, prompt: u64, approve: bool) -> DangerOutcome {
+        if self.id != prompt {
+            return DangerOutcome::Pending;
+        }
+        if approve {
+            DangerOutcome::Confirmed
+        } else {
+            DangerOutcome::Cancelled
+        }
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> DangerOutcome {
@@ -79,6 +111,29 @@ impl DangerModal {
 
     /// Draws a centered dialog. Content is clipped safely in small areas.
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme, state: &DangerModalState) {
+        self.render_impl(area, buf, theme, state, None);
+    }
+
+    pub(crate) fn render_with_hits(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        state: &DangerModalState,
+        hits: &mut HitMap,
+    ) {
+        hits.block(area);
+        self.render_impl(area, buf, theme, state, Some(hits));
+    }
+
+    fn render_impl(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        state: &DangerModalState,
+        mut hits: Option<&mut HitMap>,
+    ) {
         if area.width < 8 || area.height < 6 {
             return;
         }
@@ -149,9 +204,34 @@ impl DangerModal {
         };
         let (next, _) = buf.set_stringn(x, button_y, no, usize::from(w), no_style);
         let end = x.saturating_add(w);
+        if let Some(hits) = hits.as_deref_mut() {
+            let full = Line::raw(no).width() as u16;
+            if next.saturating_sub(x) == full {
+                hits.push(
+                    Rect::new(x, button_y, full, 1),
+                    HitTarget::Danger {
+                        prompt: state.id,
+                        approve: false,
+                    },
+                );
+            }
+        }
         let yes_x = next.saturating_add(2).min(end);
         if yes_x < end {
-            buf.set_stringn(yes_x, button_y, yes, usize::from(end - yes_x), yes_style);
+            let (after, _) =
+                buf.set_stringn(yes_x, button_y, yes, usize::from(end - yes_x), yes_style);
+            let full = Line::raw(yes).width() as u16;
+            if after.saturating_sub(yes_x) == full
+                && let Some(hits) = hits
+            {
+                hits.push(
+                    Rect::new(yes_x, button_y, full, 1),
+                    HitTarget::Danger {
+                        prompt: state.id,
+                        approve: true,
+                    },
+                );
+            }
         }
     }
 }
@@ -193,6 +273,39 @@ mod tests {
             state.handle_key(key(KeyCode::Char(' '))),
             DangerOutcome::Cancelled
         );
+    }
+
+    #[test]
+    fn rendered_buttons_are_exact_and_prompt_bound() {
+        for lang in [UiLang::En, UiLang::Ru] {
+            let area = Rect::new(0, 0, 80, 24);
+            let mut buf = Buffer::empty(area);
+            let mut hits = HitMap::default();
+            let state = DangerModalState::new();
+            let modal = DangerModal::new("Delete", vec![], "Irreversible", lang);
+            modal.render_with_hits(area, &mut buf, &Theme::default(), &state, &mut hits);
+            assert_eq!(hits.hit(0, 0), Some(HitTarget::Block));
+            let mut yes = None;
+            for y in 0..area.height {
+                for x in 0..area.width {
+                    if let Some(HitTarget::Danger {
+                        prompt,
+                        approve: true,
+                    }) = hits.hit(x, y)
+                    {
+                        yes.get_or_insert((x, y, prompt));
+                    }
+                }
+            }
+            let (x, y, prompt) = yes.unwrap();
+            assert_eq!(buf[(x, y)].symbol(), "[");
+            assert_eq!(hits.hit(x - 1, y), Some(HitTarget::Block));
+            assert_eq!(state.mouse_action(prompt, true), DangerOutcome::Confirmed);
+            let mut next = DangerModalState::new();
+            assert_eq!(next.mouse_action(prompt, true), DangerOutcome::Pending);
+            assert!(!next.mouse_focus(prompt, true));
+            assert!(!next.confirmed_selected);
+        }
     }
 
     #[test]

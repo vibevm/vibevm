@@ -69,7 +69,11 @@ impl Form {
                     super::control::FieldControl::Text { field, .. } => field.value().to_owned(),
                     _ => String::from("(current value)"),
                 };
-                let kind = int_kind_label(&field.control);
+                let kind = if field.key == "vibe.editor.column-width" {
+                    "column width (40..=160)"
+                } else {
+                    int_kind_label(&field.control)
+                };
                 out.push(FieldDiagnostic {
                     field_idx: idx,
                     key: field.key.clone(),

@@ -5,7 +5,13 @@ use super::{
 };
 use crate::commands::{
     tg_i18n::UiLang,
-    tree::tui::{theme::Theme, ui::Window},
+    tree::tui::{
+        theme::Theme,
+        ui::{
+            Column, DataTable, Width, Window,
+            hit_map::{HitMap, HitTarget},
+        },
+    },
 };
 use ratatui_core::{
     buffer::Buffer,
@@ -13,12 +19,28 @@ use ratatui_core::{
     text::Line,
     widgets::Widget,
 };
-use ratatui_widgets::{block::Block, paragraph::Paragraph};
+use ratatui_widgets::{block::Block, borders::BorderType, paragraph::Paragraph};
 
+#[cfg(test)]
 pub(super) fn draw(mode: &CherryPick, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+    draw_with_hits(mode, area, buf, theme, lang, &mut HitMap::default());
+}
+
+pub(super) fn draw_with_hits(
+    mode: &CherryPick,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+    hits: &mut HitMap,
+) {
+    hits.block(area);
     let [body, footer] = Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).areas(area);
-    let panes =
-        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).split(body);
+    let panes = if body.width >= 80 {
+        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).split(body)
+    } else {
+        Layout::vertical([Constraint::Percentage(50), Constraint::Percentage(50)]).split(body)
+    };
     for (side, area) in panes.iter().enumerate() {
         let pane = &mode.panes[side];
         let Some(entry) = mode.entries.get(pane.repo) else {
@@ -33,6 +55,7 @@ pub(super) fn draw(mode: &CherryPick, area: Rect, buf: &mut Buffer, theme: &Them
             safe_text(&entry.repo.source_scope)
         );
         let block = Block::bordered()
+            .border_type(BorderType::Rounded)
             .style(theme.panel())
             .title(title)
             .border_style(if side == mode.active {
@@ -48,55 +71,68 @@ pub(super) fn draw(mode: &CherryPick, area: Rect, buf: &mut Buffer, theme: &Them
             .get(mode.panes[1 - side].repo)
             .map(|e| e.rows.as_slice())
             .unwrap_or_default();
-        let mut lines = vec![Line::styled(
+        hits.push(*area, HitTarget::Pane(12 + side as u8));
+        let [filter, table] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
+        Paragraph::new(Line::styled(
             format!(
-                "{} {} /{}",
+                "[n] {} /{}",
                 if pane.missing {
-                    "[n] missing/newer"
+                    lang.tr("missing/newer", "новые/новее")
                 } else {
-                    "[n] all"
+                    lang.tr("all", "все")
                 },
-                if side == mode.active { "●" } else { " " },
                 safe_text(&pane.filter)
             ),
             theme.dim(),
-        )];
-        let height = usize::from(inner.height.saturating_sub(1));
-        let start = pane.cursor.saturating_sub(height.saturating_sub(1));
-        for (i, row) in rows.iter().enumerate().skip(start).take(height) {
-            let status = diff(row, other);
-            let badge = match status {
-                Diff::New => "★ new",
-                Diff::Update => "↑ upd",
-                Diff::Same => "✓ same",
-                Diff::Older => "↓ older",
-            };
-            let style = if side == mode.active && i == pane.cursor {
-                theme.row_selection()
-            } else {
-                match status {
-                    Diff::New => theme.accent(),
-                    Diff::Update => theme.warning(),
-                    _ => theme.dim(),
-                }
-            };
-            let mark = if pane.marked.contains(&coordinate(row)) {
-                "✓"
-            } else {
-                " "
-            };
-            lines.push(Line::styled(
-                format!("[{mark}] {badge} {}", safe_text(&coordinate(row))),
-                style,
-            ));
+        ))
+        .render(filter, buf);
+        let cells = rows
+            .iter()
+            .map(|row| {
+                let status = diff(row, other);
+                let (badge, style) = match status {
+                    Diff::New => (lang.tr("★ new", "★ новый"), theme.accent()),
+                    Diff::Update => (lang.tr("↑ upd", "↑ новее"), theme.warning()),
+                    Diff::Same => (lang.tr("✓ same", "✓ тот же"), theme.dim()),
+                    Diff::Older => (lang.tr("↓ older", "↓ старее"), theme.dim()),
+                };
+                vec![
+                    Line::styled(
+                        if pane.marked.contains(&coordinate(row)) {
+                            "[✓]"
+                        } else {
+                            "[ ]"
+                        },
+                        theme.accent(),
+                    ),
+                    Line::styled(
+                        format!("{}/{}", safe_text(&row.group), safe_text(&row.name)),
+                        theme.title(),
+                    ),
+                    Line::styled(safe_text(&row.version), theme.success()),
+                    Line::styled(badge, style),
+                ]
+            })
+            .collect();
+        let columns = vec![
+            Column::new("", Width::Fixed(3)),
+            Column::new(lang.tr("Package", "Пакет"), Width::Fill(1)),
+            Column::new(lang.tr("Version", "Версия"), Width::Fixed(10)).right(),
+            Column::new(lang.tr("Diff", "Разница"), Width::Fixed(8)).visible_at(36),
+        ];
+        let geometry = DataTable::new(columns, cells)
+            .selected(pane.cursor)
+            .render(table, buf, theme);
+        for (rect, index) in geometry.rows {
+            hits.push(
+                rect,
+                HitTarget::Row {
+                    pane: 12 + side as u8,
+                    index,
+                },
+            );
         }
-        if rows.is_empty() {
-            lines.push(Line::styled(
-                lang.tr("No matching packages", "Нет подходящих пакетов"),
-                theme.dim(),
-            ));
-        }
-        Paragraph::new(lines).render(inner, buf);
     }
     let direction = if mode.active == 0 { "→" } else { "←" };
     Paragraph::new(vec![
@@ -105,6 +141,7 @@ pub(super) fn draw(mode: &CherryPick, area: Rect, buf: &mut Buffer, theme: &Them
         Line::styled(safe_text(&mode.notice), theme.warning()),
     ]).render(footer, buf);
     if let Some(review) = &mode.review {
+        hits.block(area);
         let inner = Window::centered(
             area,
             buf,
@@ -174,6 +211,17 @@ pub(super) fn draw(mode: &CherryPick, area: Rect, buf: &mut Buffer, theme: &Them
             ),
             theme.dim(),
         ));
+        let button_row = lines.len();
+        let copy_label = if review.copy_focused {
+            "[ Copy Now ]"
+        } else {
+            "Copy Now"
+        };
+        let cancel_label = if review.copy_focused {
+            "Cancel"
+        } else {
+            "[ Cancel ]"
+        };
         lines.push(Line::styled(
             if review.copy_focused {
                 "[ Copy Now ]   Cancel"
@@ -190,5 +238,24 @@ pub(super) fn draw(mode: &CherryPick, area: Rect, buf: &mut Buffer, theme: &Them
             theme.dim(),
         ));
         Paragraph::new(lines).render(inner, buf);
+        hits.push(inner, HitTarget::Pane(15));
+        if button_row < usize::from(inner.height) {
+            let y = inner.y + button_row as u16;
+            let copy_width = Line::raw(copy_label).width() as u16;
+            let cancel_width = Line::raw(cancel_label).width() as u16;
+            if copy_width <= inner.width {
+                hits.push(
+                    Rect::new(inner.x, y, copy_width, 1),
+                    HitTarget::Row { pane: 15, index: 1 },
+                );
+            }
+            let cancel_x = inner.x.saturating_add(copy_width).saturating_add(3);
+            if cancel_x.saturating_add(cancel_width) <= inner.right() {
+                hits.push(
+                    Rect::new(cancel_x, y, cancel_width, 1),
+                    HitTarget::Row { pane: 15, index: 0 },
+                );
+            }
+        }
     }
 }
