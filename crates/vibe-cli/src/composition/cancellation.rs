@@ -23,6 +23,7 @@ pub(crate) fn supported(command: &Command) -> bool {
         Command::Registry(args) => matches!(&args.command, Some(RegistrySubcommand::Publish(_))),
         // PROP-068 `#dl`: a download is an operation a stop removes.
         Command::Dl(_) => true,
+        Command::Torrent(args) => matches!(args.command, crate::cli::TorrentSubcommand::Seed(_)),
         // PROP-068 `#proxy-tool`: `serve` runs until it is stopped, and
         // `exec` lives as long as the child it lent px to.
         Command::Tool(_) => true,
@@ -136,7 +137,7 @@ pub(crate) fn for_command(
     if stop.is_some() {
         anyhow::bail!(
             "--stop-file is supported only for project install/update, registry publish, dl, \
-             tool and user init/status"
+             tool, torrent seed and user init/status"
         );
     }
     Ok((ctx.clone(), CancellationToken::new(), StopInput::none()))

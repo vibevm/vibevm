@@ -234,6 +234,10 @@ pub enum Command {
     #[command(visible_alias = "contribute")]
     Contrib,
 
+    /// Manage local BitTorrent settings, packages and the foreground seeder.
+    #[command(visible_alias = "bt")]
+    Torrent(TorrentArgs),
+
     /// Publish a package (short form of `vibe registry publish`).
     Publish(RegistryPublishArgs),
 

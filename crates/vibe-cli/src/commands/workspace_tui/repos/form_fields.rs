@@ -126,6 +126,23 @@ pub(super) fn fields(kind: ActionKind, target: &ActionTarget, lang: UiLang) -> V
                 false,
                 ""
             );
+            choice!(
+                "data_transport",
+                "Data transport",
+                "Транспорт данных",
+                &[
+                    ("telegram", "Telegram"),
+                    ("torrent", lang.tr("BitTorrent", "Торрент"))
+                ]
+            );
+            text!(
+                "tracker",
+                "Tracker URL (optional)",
+                "URL трекера (необязательно)",
+                false,
+                true,
+                ""
+            );
             text!("about", "Description", "Описание", false, false, "");
             text!("account", "Account", "Аккаунт", false, false, "");
             text!(

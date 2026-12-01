@@ -399,7 +399,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Publish(_) => InteractiveFallback("Publishing package"),
         Command::Repo(_) => FastMetadata,
         Command::Contrib if terminal_attached => Interactive,
-        Command::Contrib => FastMetadata,
+        Command::Contrib | Command::Torrent(_) => FastMetadata,
         Command::Registry(args) => match &args.command {
             None => FastMetadata,
             Some(sub) => match sub {

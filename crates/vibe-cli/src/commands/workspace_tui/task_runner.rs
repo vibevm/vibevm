@@ -50,6 +50,9 @@ impl TaskRunner {
             PendingAction::Copy(..) => lang.tr("Copy packages", "Копирование пакетов"),
             PendingAction::Cache(..) => lang.tr("Spot cache operation", "Операция с кэшем Spot"),
             PendingAction::Repo(a) => a.parts().0.label(lang),
+            PendingAction::Tg(super::tg::actions::PendingAction::Torrent(_)) => {
+                lang.tr("Torrent settings updated", "Настройки торрентов обновлены")
+            }
             PendingAction::Tg(_) => lang.tr("Telegram task", "Операция Telegram"),
             PendingAction::ProfileBatch(_) => {
                 lang.tr("Save package profile", "Сохранить профиль пакета")

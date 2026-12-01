@@ -58,7 +58,21 @@ pub(super) fn draw_with_hits(
 
 fn keys(state: &TgState) -> &'static [KeyCode] {
     match state.selected_node() {
-        Some(NetworkNode::Provider(_)) | None => &[
+        Some(NetworkNode::Provider(TransportKind::Torrent)) => &[
+            KeyCode::Char('d'),
+            KeyCode::Char('u'),
+            KeyCode::Char('U'),
+            KeyCode::Char('t'),
+            KeyCode::Char(' '),
+            KeyCode::Char('R'),
+        ],
+        Some(NetworkNode::TorrentItem(_)) => &[
+            KeyCode::Char('p'),
+            KeyCode::Char('s'),
+            KeyCode::Char('x'),
+            KeyCode::Char('R'),
+        ],
+        Some(NetworkNode::Provider(TransportKind::Telegram)) | None => &[
             KeyCode::Char('l'),
             KeyCode::Char('S'),
             KeyCode::Char('D'),

@@ -36,6 +36,9 @@ fn permitted(t: &Target) -> bool {
                 && matches!(scope.as_str(), "project" | "global" | "user" | "embedded")
                 && coord(coordinate)
         }
+        Target::Torrent { info_hash } => {
+            vibe_registry::spot::torrent::config::validate_info_hash(info_hash).is_ok()
+        }
         Target::Tree(node) => coord(node), // Positional spec ids are not stable across projects.
         Target::Setting { page, key } => {
             page.starts_with("vibe.prefs.")

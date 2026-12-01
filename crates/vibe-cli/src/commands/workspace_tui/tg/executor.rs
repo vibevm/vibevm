@@ -17,6 +17,7 @@ fn build(action: &PendingAction) -> Result<Vec<String>> {
     use PendingAction::*;
     let mut args = vec!["tg".to_owned()];
     match action {
+        Torrent(_) => bail!("torrent action requires local executor"),
         Login {
             phone,
             alias,
@@ -121,6 +122,9 @@ pub(in crate::commands::workspace_tui) fn run_task(
         "login requires the interactive terminal"
     );
     match &action {
+        PendingAction::Torrent(mutation) => {
+            return super::torrent_actions::execute(mutation, &context());
+        }
         PendingAction::CheckAll { accounts } => {
             return batch::check_all(accounts, root, offline, &mut context);
         }

@@ -96,6 +96,7 @@ pub(super) fn run_pkg_cmd(
             Ok(())
         }
         TgSpotPkgSubcommand::Publish {
+            tracker,
             replace,
             delete_old,
             filename,
@@ -110,6 +111,12 @@ pub(super) fn run_pkg_cmd(
             cover,
             description,
         } => {
+            if let Some(url) = tracker.as_deref() {
+                crate::commands::torrent_output::validate_tracker(url)?;
+                if package_dirs.len() > 1 {
+                    bail!("--tracker requires one package per operation");
+                }
+            }
             if package_dirs.len() > 1 {
                 let reg = load_spot_registry_section(reg_path, &repo)?;
                 if vibe_registry::spot::publish::TorrentPublishTarget::from_endpoint(
@@ -151,6 +158,7 @@ pub(super) fn run_pkg_cmd(
                 .next()
                 .ok_or_else(|| anyhow::anyhow!("at least one package directory is required"))?;
             let reg = load_spot_registry_section(reg_path, &repo)?;
+            let torrent = super::torrent::publish_target(settings, &reg, tracker.as_deref())?;
             let manifest = vibe_core::manifest::Manifest::read(package_dir.join("vibe.toml"))?;
             let _ = manifest.require_package()?;
             if let Some(name) = filename.as_deref() {
@@ -170,11 +178,7 @@ pub(super) fn run_pkg_cmd(
             )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
             let req = PublishPackageRequest {
-                torrent: vibe_registry::spot::publish::TorrentPublishTarget::from_endpoint(
-                    settings,
-                    &reg.name,
-                    reg.spot.as_ref().and_then(|s| s.data.as_ref()),
-                )?,
+                torrent,
                 replace,
                 delete_old,
                 filename,
@@ -199,8 +203,14 @@ pub(super) fn run_pkg_cmd(
                 transport.as_ref(),
                 Some(&client.repo_context()),
             )?;
+            let torrent = super::torrent::publication(
+                settings,
+                req.torrent.as_ref(),
+                &req.repo_id,
+                &outcome,
+            )?;
             if ctx.is_json() {
-                ctx.emit_json(&serde_json::json!({
+                let mut report = serde_json::json!({
                     "repo": repo,
                     "pub_id": outcome.pub_id,
                     "group": outcome.group,
@@ -210,7 +220,9 @@ pub(super) fn run_pkg_cmd(
                     "parts": outcome.part_msg_ids.len(),
                     "meta_generation": outcome.meta_generation,"meta_reused":outcome.meta_reused,"meta_msg_id":outcome.meta_msg_id,
                     "content_sha256": outcome.content_sha256,
-                }))?;
+                });
+                super::torrent::json_fields(&mut report, torrent.as_ref());
+                ctx.emit_json(&report)?;
                 return Ok(());
             }
             let mut fields = vec![
@@ -232,6 +244,7 @@ pub(super) fn run_pkg_cmd(
             if let Some(chat) = client.chat_label() {
                 fields.insert(2, (tr("Channel", "Канал"), chat));
             }
+            super::torrent::human_fields(&mut fields, torrent.as_ref());
             ui::replacement_fields(&mut fields, &outcome);
             ui::done(ctx, tr("Package published", "Пакет опубликован"), &fields);
             Ok(())

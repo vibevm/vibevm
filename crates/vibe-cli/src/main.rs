@@ -400,6 +400,7 @@ fn run() -> ExitCode {
                 cli.offline,
             ),
             Command::Repo(args) => commands::registry::browse(&ctx, args.repo, cli.offline),
+            Command::Torrent(args) => commands::torrent::run(&ctx, args, cli.offline),
             Command::Contrib => commands::contrib::run(&ctx, cli.offline),
             Command::Registry(args) => commands::registry::run(&ctx, args, cli.offline),
             // `remap test` answers with a status (PROP-066 `#policy`).

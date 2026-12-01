@@ -25,86 +25,9 @@ use crate::commands::{
     },
 };
 
-/// A single-line edit is a child interaction: Esc restores its original value.
-pub(super) struct TextEdit {
-    original: String,
-    cursor: usize,
-}
-
-pub(super) fn edit_text(value: &mut String, edit: &mut Option<TextEdit>, key: KeyEvent) -> bool {
-    let control = key.modifiers.contains(KeyModifiers::CONTROL);
-    if edit.is_none() {
-        if key.code == KeyCode::Enter
-            || matches!(key.code, KeyCode::Char(c) if !c.is_control() && !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT))
-        {
-            *edit = Some(TextEdit {
-                original: value.clone(),
-                cursor: value.len(),
-            });
-            if key.code == KeyCode::Enter {
-                return true;
-            }
-        } else {
-            return false;
-        }
-    }
-    let Some(state) = edit.as_mut() else {
-        return false;
-    };
-    match key.code {
-        KeyCode::Esc => {
-            *value = state.original.clone();
-            *edit = None;
-        }
-        KeyCode::Enter => *edit = None,
-        KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down => {
-            *edit = None;
-            return false;
-        }
-        KeyCode::Home => state.cursor = 0,
-        KeyCode::End => state.cursor = value.len(),
-        KeyCode::Char('a') if control => state.cursor = 0,
-        KeyCode::Char('e') if control => state.cursor = value.len(),
-        KeyCode::Char('u') if control => {
-            value.drain(..state.cursor);
-            state.cursor = 0;
-        }
-        KeyCode::Char('k') if control => value.truncate(state.cursor),
-        KeyCode::Left => {
-            state.cursor = value[..state.cursor]
-                .char_indices()
-                .next_back()
-                .map_or(0, |(i, _)| i);
-        }
-        KeyCode::Right => {
-            if let Some(c) = value[state.cursor..].chars().next() {
-                state.cursor += c.len_utf8();
-            }
-        }
-        KeyCode::Backspace => {
-            if let Some((i, _)) = value[..state.cursor].char_indices().next_back() {
-                value.drain(i..state.cursor);
-                state.cursor = i;
-            }
-        }
-        KeyCode::Delete => {
-            if let Some(c) = value[state.cursor..].chars().next() {
-                value.drain(state.cursor..state.cursor + c.len_utf8());
-            }
-        }
-        KeyCode::Char(c)
-            if !c.is_control()
-                && !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-        {
-            value.insert(state.cursor, c);
-            state.cursor += c.len_utf8();
-        }
-        _ => {}
-    }
-    true
-}
+#[path = "forms_text.rs"]
+mod text;
+pub(super) use text::{TextEdit, edit_text};
 
 pub(super) enum FormEvent {
     Keep,
@@ -397,6 +320,12 @@ impl Form {
     }
 
     pub(super) fn field_visible(&self, field: &Field) -> bool {
+        if self.kind == ActionKind::CreateSpot && field.id == "tracker" {
+            return self
+                .fields
+                .iter()
+                .any(|f| f.id == "data_transport" && f.value() == "torrent");
+        }
         if self.kind != ActionKind::Export {
             return true;
         }
@@ -434,7 +363,7 @@ impl Form {
         let mut values: BTreeMap<String, String> = self
             .fields
             .iter()
-            .filter(|f| !matches!(f.kind, FieldKind::Message))
+            .filter(|f| self.field_visible(f) && !matches!(f.kind, FieldKind::Message))
             .map(|f| (f.id.to_owned(), f.value()))
             .collect();
         let export_file = self.kind == ActionKind::Export
@@ -465,6 +394,14 @@ impl Form {
         }
         let filled = |k: &str| values.get(k).is_some_and(|s| !s.trim().is_empty());
         let error = match self.kind {
+            ActionKind::CreateSpot
+                if filled("tracker") && !super::transport::valid_tracker(&values["tracker"]) =>
+            {
+                Some(lang.tr(
+                    "Tracker must be an HTTP, HTTPS or UDP URL",
+                    "Трекер должен быть URL HTTP, HTTPS или UDP",
+                ))
+            }
             ActionKind::Publish
                 if values.get("delete_old").is_some_and(|s| s == "true")
                     && !values.get("replace").is_some_and(|s| s == "true") =>
@@ -598,3 +535,7 @@ mod source_tests;
 
 #[path = "forms_mouse.rs"]
 mod mouse;
+
+#[cfg(test)]
+#[path = "forms_transport_tests.rs"]
+mod transport_tests;

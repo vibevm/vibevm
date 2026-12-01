@@ -7,7 +7,7 @@ pub(super) fn localize(cmd: Command, lang: UiLang) -> Command {
     }
     cmd.about("Менеджер проектов и пакетов Vibe").long_about("Управление проектами, пакетами и приложениями Vibe.").help_template("{about}\n\nИспользование: {usage}\n\nКоманды:\n{subcommands}\nПараметры:\n{options}\n{after-help}").mut_args(|a| arg(a,"", ""))
         .mut_subcommands(|sub| match sub.get_name() {
-            "tg" | "lang" | "repo" | "contrib" | "publish" | "search" | "tree" | "app" | "install" | "update"
+            "tg" | "torrent" | "lang" | "repo" | "contrib" | "publish" | "search" | "tree" | "app" | "install" | "update"
             | "uninstall" | "reinstall" | "list" => tree(sub, ""),
             "registry" => sub
                 .about("Управление реестрами и публикация пакетов")
@@ -37,6 +37,14 @@ fn tree(mut c: Command, parent: &str) -> Command {
         (_, "lang") => {
             "Выбрать или показать язык CLI/TUI (<lang>: короткий алиас или локаль, например ru, en, ru_RU)"
         }
+        ("", "torrent") => "Управлять настройками BitTorrent, пакетами и раздачей",
+        ("torrent", "status") => "Показать состояние сидера и локального каталога",
+        ("torrent", "list") => "Показать локальные торренты",
+        ("torrent", "seed") => "Раздавать проверенные пакеты до сигнала остановки",
+        ("torrent", "pause") => "Приостановить раздачу выбранного пакета",
+        ("torrent", "resume") => "Возобновить раздачу выбранного пакета",
+        ("torrent", "remove") => "Удалить запись о торренте и, по запросу, локальные данные",
+        ("torrent", "settings") => "Показать или изменить настройки BitTorrent",
         (_, "tg") => "Управление учётными записями Telegram",
         ("tg", "spot") => "Совместимый алиас команды vibe registry spot",
         (_, "spot") => "Управление репозиториями и пакетами Spot в Telegram",
@@ -115,6 +123,20 @@ fn tree(mut c: Command, parent: &str) -> Command {
 }
 fn arg(a: clap::Arg, parent: &str, command: &str) -> clap::Arg {
     let scoped = match (parent, command, a.get_id().as_str()) {
+        (_, "create", "torrent") => Some("Передавать пакет по BitTorrent, а индекс через Telegram"),
+        (_, "create" | "publish", "tracker") => Some("URL анонса BitTorrent-трекера"),
+        ("torrent", _, "infohash") => Some("Хеш торрента (40 шестнадцатеричных цифр)"),
+        ("torrent", _, "port") => Some("Порт прослушивания"),
+        ("torrent", _, "ready_file") => Some("Записать сведения о готовой раздаче в новый файл"),
+        ("torrent", _, "loopback_only") => Some("Использовать только локальный интерфейс и пиры"),
+        ("torrent", _, "no_dht") => Some("Не использовать DHT для этой раздачи"),
+        ("torrent", _, "delete_data") => Some("Удалить также локальные файлы этой раздачи"),
+        ("torrent", _, "dht" | "utp" | "upnp") => Some("Включить или отключить протокол"),
+        ("torrent", _, "auto_port") => Some("Выбирать свободный порт автоматически"),
+        ("torrent", _, "add_tracker" | "remove_tracker") => Some("URL анонса трекера"),
+        ("torrent", _, "clear_trackers") => Some("Очистить список трекеров по умолчанию"),
+        ("torrent", _, "keep_seeding") => Some("Сохранять загруженные файлы для раздачи"),
+        ("torrent", _, "timeout") => Some("Тайм-аут загрузки в секундах"),
         ("spot", "copy", "source") => Some("Исходный репозиторий или локальный каталог"),
         ("spot", "copy", "target") => Some("Целевой репозиторий Spot"),
         ("spot", "copy", "coordinates") => Some("Точные координаты: group/name@version"),

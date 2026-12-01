@@ -6,7 +6,13 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
     let rows = state.rows();
     let selected = rows.get(state.selected);
     let title = match selected {
-        Some(NetworkNode::Provider(_)) => lang.tr(" Daemon & Security ", " Служба и безопасность "),
+        Some(NetworkNode::Provider(TransportKind::Torrent)) => {
+            lang.tr(" BitTorrent ", " Торренты ")
+        }
+        Some(NetworkNode::TorrentItem(_)) => lang.tr(" Torrent package ", " Торрент-пакет "),
+        Some(NetworkNode::Provider(TransportKind::Telegram)) => {
+            lang.tr(" Daemon & Security ", " Служба и безопасность ")
+        }
         Some(NetworkNode::TelegramAccount(_)) => lang.tr(" Account details ", " Учётная запись "),
         Some(NetworkNode::SpotRepo(_, _)) => lang.tr(" Spot repository ", " Репозиторий Spot "),
         Some(NetworkNode::TelegramUnbound) => {
@@ -25,15 +31,27 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
         });
     let inner = block.inner(area);
     block.render(area, buf);
-    if matches!(selected, Some(NetworkNode::Provider(_)) | None)
-        && state.snapshot.accounts.is_empty()
+    if matches!(
+        selected,
+        Some(NetworkNode::Provider(TransportKind::Telegram)) | None
+    ) && state.snapshot.accounts.is_empty()
         && !state.loading
         && !state.error
     {
         onboarding(inner, buf, theme, lang);
         return;
     }
+    if matches!(
+        selected,
+        Some(NetworkNode::Provider(TransportKind::Torrent) | NetworkNode::TorrentItem(_))
+    ) {
+        torrent::draw(state, inner, buf, theme, lang);
+        return;
+    }
     let mut lines = match selected {
+        Some(NetworkNode::Provider(TransportKind::Torrent) | NetworkNode::TorrentItem(_)) => {
+            Vec::new()
+        }
         Some(NetworkNode::Provider(TransportKind::Telegram)) => provider(state, theme, lang),
         Some(NetworkNode::TelegramAccount(index)) => account(state, *index, theme, lang),
         Some(NetworkNode::SpotRepo(owner, index)) => repository(state, *owner, *index, theme, lang),

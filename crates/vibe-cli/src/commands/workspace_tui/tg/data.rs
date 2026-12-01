@@ -16,6 +16,7 @@ pub(super) struct Snapshot {
     pub unbound: Vec<Repo>,
     pub cache_bytes: u64,
     pub daemon: Daemon,
+    pub torrent: super::torrent_data::TorrentSnapshot,
 }
 
 /// Aliases and IDs are routing values, not display strings. Render with `label`.
@@ -98,6 +99,7 @@ fn load_at(settings: &std::path::Path, probe_daemon: bool) -> Result<Snapshot> {
     let mut snapshot = Snapshot {
         accounts,
         cache_bytes,
+        torrent: super::torrent_data::load(settings)?,
         ..Snapshot::default()
     };
     if let Some(bytes) = local::read_bounded(&settings.join("registry.toml"), local::MAX_CONFIG)? {

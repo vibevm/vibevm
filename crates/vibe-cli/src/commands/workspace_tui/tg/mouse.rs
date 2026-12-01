@@ -20,6 +20,7 @@ impl TgState {
             hits.block(area);
         }
         self.overlay.draw_with_hits(area, buf, theme, lang, hits);
+        self.torrent_modal.draw(area, buf, theme, lang, hits);
         if let Some(share) = &self.share {
             share.draw_with_hits(area, buf, theme, lang, hits);
         }

@@ -99,22 +99,19 @@ pub(super) fn run(
     crate::commands::tg_auth::ensure_for_command(&settings, spot.account.as_deref(), t.as_ref())?;
     let c = SpotCatalogClient::open(reg, &settings, t.clone(), offline, None)?;
     let target = c.repo_context();
+    let torrent = crate::commands::tg_spot::torrent::publish_target(&settings, reg, None)?;
     let o = publish_with_repo_label(
         &c.account,
         &c.storage,
         &c.key,
         &PublishPackageRequest {
-            torrent: vibe_registry::spot::publish::TorrentPublishTarget::from_endpoint(
-                &settings,
-                &reg.name,
-                spot.data.as_ref(),
-            )?,
+            torrent: torrent.clone(),
             replace: args.replace,
             delete_old: args.delete_old,
             filename: args.filename.clone(),
             new_meta: args.new_meta,
             zip: args.zip,
-            repo_id: c.repo_id,
+            repo_id: c.repo_id.clone(),
             peer_id: c.peer.id,
             package_dir: source.into(),
             custom_cover_png: args.cover.clone(),
@@ -128,8 +125,16 @@ pub(super) fn run(
         t.as_ref(),
         Some(&target),
     )?;
+    let torrent = crate::commands::tg_spot::torrent::publication(
+        &settings,
+        torrent.as_ref(),
+        &c.repo_id,
+        &o,
+    )?;
     if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({"dry_run":false,"registry":reg.name,"group":o.group,"name":o.name,"version":o.version,"content_sha256":o.content_sha256,"replaced":o.replaced_existing,"deleted_old_msg_ids":o.deleted_old_msg_ids,"old_delete_error":o.old_delete_error,"generation":o.meta_generation,"meta_reused":o.meta_reused,"meta_msg_id":o.meta_msg_id}))
+        let mut report = serde_json::json!({"dry_run":false,"registry":reg.name,"group":o.group,"name":o.name,"version":o.version,"content_sha256":o.content_sha256,"replaced":o.replaced_existing,"deleted_old_msg_ids":o.deleted_old_msg_ids,"old_delete_error":o.old_delete_error,"generation":o.meta_generation,"meta_reused":o.meta_reused,"meta_msg_id":o.meta_msg_id});
+        crate::commands::tg_spot::torrent::json_fields(&mut report, torrent.as_ref());
+        ctx.emit_json(&report)
     } else {
         let mut fields = vec![
             ("META", ui::meta_status(o.meta_generation, o.meta_reused)),
@@ -142,6 +147,7 @@ pub(super) fn run(
         if let Some(chat) = target.chat {
             fields.insert(2, (tr("Channel", "Канал"), chat));
         }
+        crate::commands::tg_spot::torrent::human_fields(&mut fields, torrent.as_ref());
         ui::replacement_fields(&mut fields, &o);
         ui::done(ctx, tr("Package published", "Пакет опубликован"), &fields);
         Ok(())

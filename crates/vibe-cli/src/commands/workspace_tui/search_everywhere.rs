@@ -39,6 +39,9 @@ pub(crate) enum Target {
         account: Option<String>,
         repo: Option<String>,
     },
+    Torrent {
+        info_hash: String,
+    },
     Setting {
         page: String,
         key: Option<String>,

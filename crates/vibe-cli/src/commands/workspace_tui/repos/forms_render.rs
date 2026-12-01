@@ -184,23 +184,43 @@ fn draw_impl(
             row += h;
             continue;
         }
-        if field.id == "destination" {
-            let mut switch = crate::commands::tree::tui::ui::SegmentedSwitch::new(vec![
-                lang.tr("Save to file", "Сохранить в файл").into(),
-                lang.tr("Post to chat", "Отправить в чат").into(),
-            ])
+        if matches!(field.id, "destination" | "data_transport") {
+            let (labels, active) = if field.id == "data_transport" {
+                (
+                    ["Telegram", lang.tr("BitTorrent", "Торрент")],
+                    usize::from(field.value() == "torrent"),
+                )
+            } else {
+                (
+                    [
+                        lang.tr("Save to file", "Сохранить в файл"),
+                        lang.tr("Post to chat", "Отправить в чат"),
+                    ],
+                    usize::from(field.value() == "chat"),
+                )
+            };
+            let mut switch = crate::commands::tree::tui::ui::SegmentedSwitch::new(
+                labels.iter().map(|label| (*label).into()).collect(),
+            )
             .focused(selected);
-            switch.set_active(usize::from(field.value() == "chat"));
+            switch.set_active(active);
+            let switch_y = body.y + row as u16 + u16::from(field.id == "data_transport");
+            if switch_y >= body.y.saturating_add(rows as u16) {
+                break;
+            }
+            if field.id == "data_transport" {
+                buf.set_stringn(
+                    body.x,
+                    body.y + row as u16,
+                    &field.label,
+                    usize::from(body.width),
+                    theme.dim(),
+                );
+            }
             if let Some(hits) = hits.as_deref_mut() {
                 let mut x = body.x;
-                for (option, label) in [
-                    lang.tr("Save to file", "Сохранить в файл"),
-                    lang.tr("Post to chat", "Отправить в чат"),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let glyph = if option == usize::from(field.value() == "chat") {
+                for (option, label) in labels.into_iter().enumerate() {
+                    let glyph = if option == active {
                         theme.glyphs().flag_on
                     } else {
                         theme.glyphs().flag_off
@@ -208,7 +228,7 @@ fn draw_impl(
                     let width = Line::raw(format!("[{glyph} {label}]")).width() as u16;
                     if x.saturating_add(width) <= body.right() {
                         hits.push(
-                            Rect::new(x, body.y + row as u16, width, 1),
+                            Rect::new(x, switch_y, width, 1),
                             HitTarget::RepoForm {
                                 index: *index,
                                 option: Some(option),
@@ -218,11 +238,7 @@ fn draw_impl(
                     x = x.saturating_add(width + 1);
                 }
             }
-            switch.render(
-                Rect::new(body.x, body.y + row as u16, body.width, 1),
-                buf,
-                theme,
-            );
+            switch.render(Rect::new(body.x, switch_y, body.width, 1), buf, theme);
             row += height(field);
             continue;
         }

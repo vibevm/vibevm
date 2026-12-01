@@ -9,10 +9,12 @@ use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TransportKind {
     Telegram,
+    Torrent,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum NetworkNode {
     Provider(TransportKind),
+    TorrentItem(usize),
     TelegramAccount(usize),
     TelegramUnbound,
     SpotRepo(Option<usize>, usize),
@@ -31,6 +33,7 @@ impl TgState {
         let mut rows = vec![NetworkNode::Provider(TransportKind::Telegram)];
         let filtering = !self.filter.is_empty();
         if self.provider_collapsed && !filtering {
+            self.torrent_rows(&mut rows);
             return rows;
         }
         for (i, account) in self.snapshot.accounts.iter().enumerate() {
@@ -63,7 +66,29 @@ impl TgState {
                 rows.extend(repos);
             }
         }
+        self.torrent_rows(&mut rows);
         rows
+    }
+    fn torrent_rows(&self, rows: &mut Vec<NetworkNode>) {
+        rows.push(NetworkNode::Provider(TransportKind::Torrent));
+        if self.torrent_collapsed && self.filter.is_empty() {
+            return;
+        }
+        for (i, entry) in self.snapshot.torrent.entries.iter().enumerate() {
+            let query = self.filter.to_lowercase();
+            if query.is_empty()
+                || [
+                    &entry.name,
+                    entry.package_coord.as_deref().unwrap_or(""),
+                    entry.repo_name.as_deref().unwrap_or(""),
+                ]
+                .iter()
+                .any(|s| s.to_lowercase().contains(&query))
+                || entry.info_hash.starts_with(&query)
+            {
+                rows.push(NetworkNode::TorrentItem(i));
+            }
+        }
     }
     fn matches(&self, value: &str) -> bool {
         // Match only the sanitized projection that the user is allowed to see.
@@ -76,7 +101,13 @@ impl TgState {
     }
     pub(super) fn context_help(&self, lang: UiLang) -> &'static str {
         match self.selected_node() {
-            Some(NetworkNode::Provider(_)) | None => lang.tr(
+            Some(NetworkNode::Provider(TransportKind::Torrent)) => lang.tr(
+                "d DHT · u uTP · U UPnP · t add tracker · Space fold · R refresh",
+                "d DHT · u uTP · U UPnP · t добавить трекер · Пробел свернуть · R обновить"),
+            Some(NetworkNode::TorrentItem(_)) => lang.tr(
+                "p pause/resume · s share magnet · x remove · R refresh",
+                "p пауза/продолжить · s поделиться magnet · x удалить · R обновить"),
+            Some(NetworkNode::Provider(TransportKind::Telegram)) | None => lang.tr(
                 "l login · S check all · D/K daemon · X stop all · m mode · P PIN · C cache · u social-link · a/F2 actions",
                 "l вход · S проверить все · D/K демон · X стоп все · m режим · P PIN · C кэш · u ссылка · a/F2 действия"),
             Some(NetworkNode::TelegramAccount(_)) => lang.tr(
@@ -91,6 +122,12 @@ impl TgState {
         }
     }
     pub(super) fn global_help(&self, lang: UiLang) -> &'static str {
+        if !self.telegram_selected() {
+            return lang.tr(
+                "F1 Search · / Filter · ? Help · Tab focus · q Quit",
+                "F1 Поиск · / Фильтр · ? Справка · Tab фокус · q Выход",
+            );
+        }
         lang.tr(
             "C Cache & Restore · F1 Search · / Filter · ? Help · Tab focus · q Quit",
             "C Кэш и восстановление · F1 Поиск · / Фильтр · ? Справка · Tab фокус · q Выход",
@@ -110,7 +147,19 @@ impl TgState {
     }
     pub(super) fn fold(&mut self, expand: Option<bool>) {
         match self.selected_node() {
-            Some(NetworkNode::Provider(_)) => {
+            Some(NetworkNode::Provider(TransportKind::Torrent)) => {
+                self.torrent_collapsed = !expand.unwrap_or(self.torrent_collapsed);
+            }
+            Some(NetworkNode::TorrentItem(_)) if expand == Some(false) => {
+                if let Some(i) = self
+                    .rows()
+                    .iter()
+                    .position(|r| *r == NetworkNode::Provider(TransportKind::Torrent))
+                {
+                    self.selected = i;
+                }
+            }
+            Some(NetworkNode::Provider(TransportKind::Telegram)) => {
                 self.provider_collapsed = !expand.unwrap_or(self.provider_collapsed);
             }
             Some(NetworkNode::TelegramAccount(i)) => {

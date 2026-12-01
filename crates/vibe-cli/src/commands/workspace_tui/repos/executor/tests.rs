@@ -227,3 +227,54 @@ fn multi_step_tasks_preserve_order_and_noninteractive_grammar() {
         );
     }
 }
+
+#[test]
+fn torrent_create_arguments_cover_all_modes_and_optional_tracker() {
+    for mode in ["raw", "plain", "encrypted"] {
+        for tracker in [None, Some("udp://127.0.0.1:7070/announce")] {
+            let mut values = inputs(&[
+                ("alias", "demo"),
+                ("title", "Demo"),
+                ("mode", mode),
+                ("kind", "private-channel"),
+                ("data_transport", "torrent"),
+            ]);
+            if let Some(tracker) = tracker {
+                values.insert("tracker".into(), tracker.into());
+            }
+            let calls =
+                build(&ActionKind::CreateSpot.pending(ActionTarget::default(), values)).unwrap();
+            let args = &calls[0];
+            assert!(args.iter().any(|a| a == "--torrent"));
+            assert_eq!(args.iter().any(|a| a == "--tracker"), tracker.is_some());
+            if let Some(tracker) = tracker {
+                assert!(
+                    args.windows(2)
+                        .any(|p| p[0] == "--tracker" && p[1] == tracker)
+                );
+            }
+            assert_eq!(args.iter().any(|a| a == "--raw"), mode == "raw");
+            assert_eq!(args.iter().any(|a| a == "--plain"), mode == "plain");
+        }
+    }
+    for transport in [None, Some("telegram")] {
+        let mut values = inputs(&[
+            ("alias", "demo"),
+            ("title", "Demo"),
+            ("mode", "raw"),
+            ("kind", "private-channel"),
+        ]);
+        if let Some(transport) = transport {
+            values.insert("data_transport".into(), transport.into());
+        }
+        let calls = build(&ActionKind::CreateSpot.pending(ActionTarget::default(), values.clone()))
+            .unwrap();
+        assert!(
+            !calls[0]
+                .iter()
+                .any(|a| a == "--torrent" || a == "--tracker")
+        );
+        values.insert("tracker".into(), "https://example.test/announce".into());
+        assert!(build(&ActionKind::CreateSpot.pending(ActionTarget::default(), values)).is_err());
+    }
+}

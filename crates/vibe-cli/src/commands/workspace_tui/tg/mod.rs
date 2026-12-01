@@ -6,6 +6,10 @@ pub(super) mod executor;
 mod health;
 mod input;
 mod mouse;
+pub(super) mod torrent_actions;
+mod torrent_data;
+#[cfg(test)]
+mod torrent_tests;
 #[cfg(test)]
 use crate::commands::tree::tui::theme::Theme;
 #[cfg(test)]
@@ -40,6 +44,8 @@ pub(super) struct TgState {
     snapshot: data::Snapshot,
     selected: usize,
     provider_collapsed: bool,
+    torrent_collapsed: bool,
+    torrent_modal: torrent_actions::Modal,
     focus: NetworkFocus,
     remote_ssh: bool,
     filter: String,
@@ -67,6 +73,8 @@ impl Default for TgState {
             snapshot: data::Snapshot::default(),
             selected: 0,
             provider_collapsed: false,
+            torrent_collapsed: false,
+            torrent_modal: torrent_actions::Modal::default(),
             focus: NetworkFocus::Tree,
             remote_ssh: crate::commands::tg_daemon::is_remote_ssh(),
             filter: String::new(),
@@ -90,6 +98,12 @@ impl Default for TgState {
     }
 }
 impl TgState {
+    pub(super) fn telegram_selected(&self) -> bool {
+        !matches!(
+            self.selected_node(),
+            Some(Row::Provider(TransportKind::Torrent) | Row::TorrentItem(_))
+        )
+    }
     pub(super) fn daemon_running(&self) -> bool {
         self.snapshot.daemon.running
     }
@@ -150,6 +164,8 @@ impl TgState {
     fn key(&self, row: &Row) -> (u8, String) {
         match row {
             Row::Provider(TransportKind::Telegram) => (3, "telegram".into()),
+            Row::Provider(TransportKind::Torrent) => (3, "torrent".into()),
+            Row::TorrentItem(i) => (4, self.snapshot.torrent.entries[*i].info_hash.clone()),
             Row::TelegramAccount(i) => (0, self.snapshot.accounts[*i].alias.clone()),
             Row::TelegramUnbound => (1, String::new()),
             Row::SpotRepo(a, i) => (
@@ -214,13 +230,19 @@ impl TgState {
         target
     }
     pub(super) fn captures_keys(&self) -> bool {
-        self.share.is_some() || self.overlay.active() || self.filter_active || self.help_open
+        self.share.is_some()
+            || self.torrent_modal.active()
+            || self.overlay.active()
+            || self.filter_active
+            || self.help_open
     }
     #[cfg(test)]
     pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         render::draw(self, area, buf, theme, lang);
         routing::draw_inline(self, area, buf, theme, lang);
         self.overlay.draw(area, buf, theme, lang);
+        self.torrent_modal
+            .draw(area, buf, theme, lang, &mut Default::default());
         if let Some(share) = &self.share {
             share.draw(area, buf, theme, lang);
         }
@@ -329,11 +351,11 @@ mod tests {
             account_alias: None,
             ..Default::default()
         });
-        assert_eq!(state.rows().len(), 3);
+        assert_eq!(state.rows().len(), 4);
         state.selected = 1;
         let lang = UiLang::En;
         state.handle(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE), lang);
-        assert_eq!(state.rows().len(), 2);
+        assert_eq!(state.rows().len(), 3);
         state.handle(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE), lang);
         state.handle(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), lang);
         assert!(

@@ -31,9 +31,9 @@ fn root_is_a_collapsible_provider_and_focus_cycles() {
         Some(NetworkNode::Provider(TransportKind::Telegram))
     );
     state.handle(key(KeyCode::Left), UiLang::En);
-    assert_eq!(state.rows().len(), 1);
+    assert_eq!(state.rows().len(), 2);
     state.handle(key(KeyCode::Char(' ')), UiLang::En);
-    assert_eq!(state.rows().len(), 4);
+    assert_eq!(state.rows().len(), 5);
     state.handle(key(KeyCode::Tab), UiLang::En);
     assert_eq!(state.focus, NetworkFocus::Details);
     state.handle(key(KeyCode::BackTab), UiLang::En);
@@ -50,16 +50,17 @@ fn filter_matches_names_channels_and_expands_without_mutating_folds() {
         vec![
             NetworkNode::Provider(TransportKind::Telegram),
             NetworkNode::TelegramAccount(0),
-            NetworkNode::SpotRepo(Some(0), 0)
+            NetworkNode::SpotRepo(Some(0), 0),
+            NetworkNode::Provider(TransportKind::Torrent)
         ]
     );
     state.filter = "ALICE".into();
-    assert_eq!(state.rows().len(), 3);
+    assert_eq!(state.rows().len(), 4);
     state.filter = "demo".into();
-    assert_eq!(state.rows().len(), 3);
+    assert_eq!(state.rows().len(), 4);
     state.reset_filter();
     assert!(state.provider_collapsed && state.collapsed.contains("work"));
-    assert_eq!(state.rows().len(), 1);
+    assert_eq!(state.rows().len(), 2);
 }
 #[test]
 fn filter_captures_shortcuts_and_escape_does_not_quit() {

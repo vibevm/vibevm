@@ -58,6 +58,8 @@ pub use spot_copy::SpotCopyArgs;
 mod term;
 pub use spot_cache::*;
 mod tg;
+pub(crate) mod torrent;
+pub use torrent::*;
 mod tool;
 pub use tool::*;
 mod transfers;

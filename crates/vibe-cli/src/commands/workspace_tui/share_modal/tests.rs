@@ -14,6 +14,39 @@ fn image(modal: &ShareModal, lang: UiLang, width: u16, height: u16) -> String {
 }
 
 #[test]
+fn torrent_share_pins_hash_redacts_uri_secrets_and_copies_exact_values() {
+    let hash = "a".repeat(40);
+    let magnet = format!(
+        "magnet:?xt=urn:btih:{hash}&dn=SECRET_NAME&tr=https%3A%2F%2Fuser%3ASECRET_TOKEN%40tracker.example%2Fannounce"
+    );
+    let mut modal = ShareModal::torrent(&hash, &magnet);
+    assert_eq!(modal.rows.len(), 3);
+    assert_eq!(modal.rows[0].value, format!("magnet:?xt=urn:btih:{hash}"));
+    assert_eq!(modal.rows[1].value, hash);
+    assert_eq!(
+        modal.rows[2].value,
+        format!("vibe torrent seed --infohash {hash}")
+    );
+    modal.clipboard = ClipboardMode::Osc52;
+    modal.handle_with(key(KeyCode::Char('2')), |value, mode| {
+        assert_eq!(value, hash);
+        assert_eq!(mode, ClipboardMode::Osc52);
+        Ok(())
+    });
+    for lang in [UiLang::En, UiLang::Ru] {
+        let text = image(&modal, lang, 110, 30);
+        assert!(text.contains("InfoHash") && text.contains("magnet:?xt"));
+        assert!(!text.contains("SECRET"));
+    }
+    let mismatch = ShareModal::torrent(&hash, &format!("magnet:?xt=urn:btih:{}", "b".repeat(40)));
+    assert_eq!(
+        mismatch.rows[0].value,
+        format!("magnet:?xt=urn:btih:{hash}")
+    );
+    assert!(ShareModal::torrent("--evil", &magnet).rows.is_empty());
+}
+
+#[test]
 fn public_repository_package_and_git_rows_are_real_social_coordinates() {
     let repo = ShareModal::repository("demo", Some("https://t.me/PublicRepo"));
     assert_eq!(repo.rows[0].value, "https://t.me/publicrepo");

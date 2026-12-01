@@ -284,6 +284,13 @@ impl WorkspaceApp {
             Target::Telegram { account, repo } => {
                 search_providers::jump_telegram(self, account.as_deref(), repo.as_deref())
             }
+            Target::Torrent { info_hash } => {
+                let selected = self.tg.select_torrent(&info_hash);
+                if selected {
+                    self.active = Screen::Network;
+                }
+                selected
+            }
             Target::Setting { page, key } => {
                 search_providers::jump_setting(self, &page, key.as_deref())?
             }

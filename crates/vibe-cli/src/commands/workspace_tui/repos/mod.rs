@@ -32,6 +32,7 @@ mod repo_card;
 mod repo_card_data;
 mod repo_card_flow;
 mod repo_card_render;
+mod transport;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

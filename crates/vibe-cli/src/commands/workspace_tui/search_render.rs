@@ -315,7 +315,7 @@ fn target_hint(target: &Target, lang: UiLang) -> String {
                 "Enter: выбрать репозиторий в [2] Репозитории",
             )
             .to_owned(),
-        Target::Telegram { .. } => lang
+        Target::Telegram { .. } | Target::Torrent { .. } => lang
             .tr(
                 "Enter: open target in [3] Network",
                 "Enter: открыть в [3] Сеть",

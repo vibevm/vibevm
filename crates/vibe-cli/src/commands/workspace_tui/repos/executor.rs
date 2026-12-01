@@ -105,6 +105,22 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
                 "encrypted" => {}
                 _ => bail!("invalid mode"),
             }
+            match value(v, "data_transport") {
+                None | Some("telegram") => {
+                    ensure!(value(v, "tracker").is_none(), "tracker requires torrent")
+                }
+                Some("torrent") => {
+                    a.push("--torrent".into());
+                    if let Some(tracker) = value(v, "tracker") {
+                        ensure!(
+                            super::transport::valid_tracker(tracker),
+                            "invalid tracker URL"
+                        );
+                        option(&mut a, v, "tracker", "--tracker");
+                    }
+                }
+                _ => bail!("invalid data transport"),
+            }
             let k = required(v, "kind")?;
             ensure!(
                 matches!(k, "private-channel" | "public-channel" | "supergroup"),

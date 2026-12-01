@@ -98,6 +98,8 @@ pub mod tg_spot;
 pub(crate) mod tg_ui;
 pub mod tool;
 pub mod tools;
+pub(crate) mod torrent;
+pub(crate) mod torrent_output;
 pub mod trace;
 pub mod transfers;
 pub mod tree;

@@ -157,7 +157,7 @@ pub(super) fn draw(card: &RepoCard, area: Rect, buf: &mut Buffer, theme: &Theme,
         format!(
             "{}  {}  {status}",
             safe_text(&card.repo.name),
-            card.repo.kind.badge()
+            card.repo.badges()
         ),
         theme.title(),
     )];
@@ -257,6 +257,15 @@ pub(super) fn draw(card: &RepoCard, area: Rect, buf: &mut Buffer, theme: &Theme,
         ),
     ] {
         lines.push(Line::styled(format!("  {label}: {value}"), theme.dim()));
+    }
+    if let Some(endpoint) = super::repo_card_data::data_endpoint(&card.repo) {
+        lines.push(Line::styled(
+            format!(
+                "  {}: {endpoint}",
+                lang.tr("Data endpoint / tracker", "Адрес данных / трекер")
+            ),
+            theme.dim(),
+        ));
     }
     let hint = match card.mode {
         Mode::Confirm => lang.tr(

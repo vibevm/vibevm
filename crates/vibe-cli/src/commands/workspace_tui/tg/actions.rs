@@ -85,6 +85,7 @@ impl From<String> for SecretPin {
 
 #[derive(PartialEq, Eq)]
 pub enum PendingAction {
+    Torrent(super::torrent_actions::Mutation),
     Login {
         phone: bool,
         alias: String,
@@ -469,6 +470,9 @@ mod tests;
 
 impl super::TgState {
     pub(crate) fn mouse_danger(&mut self, prompt: u64, approve: bool) -> Option<PendingAction> {
+        if self.torrent_modal.active() {
+            return self.torrent_modal.mouse_danger(prompt, approve);
+        }
         self.overlay.mouse_danger(prompt, approve)
     }
 }

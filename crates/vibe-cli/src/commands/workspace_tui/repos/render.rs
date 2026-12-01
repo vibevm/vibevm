@@ -69,7 +69,7 @@ pub(super) fn draw_with_hits(
                         theme.dim()
                     },
                 ),
-                Line::styled(repo.kind.badge(), kind_style(repo.kind.badge(), theme)),
+                Line::styled(repo.badges(), kind_style(repo.kind.badge(), theme)),
                 Line::styled(safe(&repo.name), theme.title()),
                 Line::styled(safe(&repo.channel_or_source), theme.dim()),
             ]
@@ -77,7 +77,7 @@ pub(super) fn draw_with_hits(
         .collect();
     let columns = vec![
         Column::new(lang.tr("On", "Вкл"), Width::Fixed(3)),
-        Column::new(lang.tr("Kind", "Тип"), Width::Fixed(10)).visible_at(28),
+        Column::new(lang.tr("Kind", "Тип"), Width::Fixed(16)).visible_at(28),
         Column::new(lang.tr("Repository", "Репозиторий"), Width::Fill(2)),
         Column::new(lang.tr("Source", "Источник"), Width::Fill(1)).visible_at(48),
     ];

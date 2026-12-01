@@ -43,6 +43,15 @@ pub(super) fn handle(state: &mut TgState, key: KeyEvent, lang: UiLang) -> Outcom
         }
         return Outcome::None;
     }
+    if (state.torrent_modal.active()
+        || matches!(
+            state.selected_node(),
+            Some(Row::Provider(super::TransportKind::Torrent) | Row::TorrentItem(_))
+        ))
+        && let Some(outcome) = super::torrent_actions::handle(state, key, lang)
+    {
+        return outcome;
+    }
     let target = state.target();
     if state.overlay.active() || action_key(state.selected_node(), key.code) {
         match state.overlay.handle(key, &target, lang) {
@@ -69,7 +78,7 @@ pub(super) fn handle(state: &mut TgState, key: KeyEvent, lang: UiLang) -> Outcom
         }
         KeyCode::Home => state.selected = 0,
         KeyCode::End => state.selected = state.rows().len().saturating_sub(1),
-        KeyCode::Char('r') => state.reload(),
+        KeyCode::Char('r' | 'R') => state.reload(),
         KeyCode::Enter => {
             if let Some(Row::SpotRepo(a, i)) = state.selected_node()
                 && let Some(repo) = state.repo(a, i)
@@ -86,6 +95,12 @@ pub(super) fn handle(state: &mut TgState, key: KeyEvent, lang: UiLang) -> Outcom
 }
 
 fn action_key(node: Option<Row>, key: KeyCode) -> bool {
+    if matches!(
+        node,
+        Some(Row::Provider(super::TransportKind::Torrent) | Row::TorrentItem(_))
+    ) {
+        return false;
+    }
     if matches!(key, KeyCode::Char('a') | KeyCode::F(2)) {
         return true;
     }
@@ -98,6 +113,7 @@ fn action_key(node: Option<Row>, key: KeyCode) -> bool {
             matches!(key, KeyCode::Char('d' | 's' | 'n' | 'c' | 'x' | 'X'))
         }
         Some(Row::SpotRepo(..)) => matches!(key, KeyCode::Char('s' | 'b' | 't' | 'i')),
+        Some(Row::TorrentItem(_)) => false,
         Some(Row::TelegramUnbound) => key == KeyCode::Char('f'),
     }
 }

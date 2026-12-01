@@ -88,3 +88,10 @@ impl Snapshot {
         card.cache_bytes = self.bytes;
     }
 }
+
+/// Only explicitly configured data endpoints are shown; inherited chat links stay private.
+pub(super) fn data_endpoint(repo: &RepoEntry) -> Option<String> {
+    let data = repo.registry.as_ref()?.spot.as_ref()?.data.as_ref()?;
+    let url = data.url.as_deref()?;
+    Some(crate::commands::torrent_output::safe_tracker(url))
+}

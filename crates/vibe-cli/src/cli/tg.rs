@@ -279,6 +279,12 @@ pub enum TgSpotSubcommand {
         after_help = "Examples:\n  vibe registry spot create demo --title Example --export-access access.json\n  vibe registry spot create plain-demo --plain --handle my_public_repo --title Example"
     )]
     Create {
+        /// Store payloads in BitTorrent while keeping the Telegram catalog.
+        #[arg(long)]
+        torrent: bool,
+        /// Public tracker announce URL; implies --torrent.
+        #[arg(long)]
+        tracker: Option<String>,
         /// Use bare archives and a readable JSON index; never encrypted.
         #[arg(long,conflicts_with_all=["plain","export_access"])]
         raw: bool,
@@ -420,6 +426,9 @@ pub enum TgSpotPkgSubcommand {
     },
     /// Pack and publish a Vibe package directory into the Spot repository and advance META.
     Publish {
+        /// Additional public tracker announce URL (torrent repositories only).
+        #[arg(long)]
+        tracker: Option<String>,
         /// Replace this version if its content has changed.
         #[arg(long)]
         replace: bool,

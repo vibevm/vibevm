@@ -3,6 +3,7 @@ mod details;
 mod footer;
 #[cfg(test)]
 mod tests;
+mod torrent;
 
 use super::{NetworkFocus, NetworkNode, TgState, TransportKind, data};
 use crate::commands::{
@@ -74,7 +75,12 @@ pub(super) fn draw_with_hits(
         .areas(body)
     };
     draw_tree(state, tree, buf, theme, lang, hits);
-    if context.height >= 17 {
+    if context.height >= 17
+        && !matches!(
+            state.selected_node(),
+            Some(NetworkNode::Provider(TransportKind::Torrent) | NetworkNode::TorrentItem(_))
+        )
+    {
         let [daemon, detail] =
             Layout::vertical([Constraint::Length(8), Constraint::Min(0)]).areas(context);
         draw_daemon(state, daemon, buf, theme, lang, hits);
@@ -236,7 +242,7 @@ fn draw_daemon(
     if inner.height > 1
         && matches!(
             state.rows().get(state.selected),
-            Some(NetworkNode::Provider(_))
+            Some(NetworkNode::Provider(TransportKind::Telegram))
         )
     {
         let footer = Rect::new(inner.x, inner.bottom() - 1, inner.width, 1);
@@ -296,6 +302,28 @@ fn tree_row(
                 format!(" [{}]", state.snapshot.accounts.len()),
                 theme.accent(),
             ));
+        }
+        NetworkNode::Provider(TransportKind::Torrent) => {
+            spans.push(Span::styled(
+                format!(
+                    "{} BitTorrent [{}]",
+                    fold(state.torrent_collapsed),
+                    state.snapshot.torrent.entries.len()
+                ),
+                theme.title(),
+            ));
+        }
+        NetworkNode::TorrentItem(i) => {
+            if let Some(entry) = state.snapshot.torrent.entries.get(*i) {
+                spans.push(Span::styled(
+                    format!(
+                        "  {} {}",
+                        if entry.paused { "⏸" } else { "●" },
+                        super::torrent_data::text(&entry.name)
+                    ),
+                    theme.text(),
+                ));
+            }
         }
         NetworkNode::TelegramAccount(i) => {
             let Some(account) = state.snapshot.accounts.get(*i) else {

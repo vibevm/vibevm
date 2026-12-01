@@ -10,6 +10,46 @@ pub(in crate::commands::workspace_tui) struct SearchEntry {
 }
 
 impl TgState {
+    pub(in crate::commands::workspace_tui) fn torrent_search_entries(
+        &self,
+    ) -> Vec<(String, String, String)> {
+        self.snapshot
+            .torrent
+            .entries
+            .iter()
+            .map(|e| {
+                (
+                    super::torrent_data::text(&e.name),
+                    format!(
+                        "{} · {} · {}",
+                        super::torrent_data::text(e.package_coord.as_deref().unwrap_or("")),
+                        super::torrent_data::text(e.repo_name.as_deref().unwrap_or("")),
+                        e.info_hash
+                    ),
+                    e.info_hash.clone(),
+                )
+            })
+            .collect()
+    }
+    pub(in crate::commands::workspace_tui) fn select_torrent(&mut self, hash: &str) -> bool {
+        if !self
+            .snapshot
+            .torrent
+            .entries
+            .iter()
+            .any(|e| e.info_hash == hash)
+        {
+            return false;
+        }
+        self.reset_filter();
+        self.torrent_collapsed = false;
+        self.focus = super::NetworkFocus::Tree;
+        if let Some(i) = self.rows().iter().position(|r| matches!(r, Row::TorrentItem(i) if self.snapshot.torrent.entries[*i].info_hash == hash)) {
+            self.selected = i; return true;
+        }
+        false
+    }
+
     /// Call once outside rendering, then poll even while another screen is active.
     /// Unlike activation, this does not connect to a daemon or start a transport.
     pub(in crate::commands::workspace_tui) fn prepare_search(&mut self) {

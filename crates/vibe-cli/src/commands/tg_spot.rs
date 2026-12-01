@@ -202,6 +202,8 @@ pub(crate) fn run_spot_repo_cmd(
             }
         }
         TgSpotSubcommand::Create {
+            torrent,
+            tracker,
             raw,
             handle,
             name,
@@ -227,6 +229,8 @@ pub(crate) fn run_spot_repo_cmd(
             op_id,
             offline,
             raw,
+            torrent,
+            tracker,
         ),
         TgSpotSubcommand::Import {
             name,
@@ -520,3 +524,5 @@ pub(crate) mod info;
 mod gc;
 #[path = "tg_spot_search.rs"]
 pub(crate) mod search;
+#[path = "tg_spot/torrent.rs"]
+pub(crate) mod torrent;

@@ -17,7 +17,14 @@ pub(super) fn run_create(
     op_id: Option<String>,
     offline: bool,
     raw: bool,
+    torrent: bool,
+    tracker: Option<String>,
 ) -> Result<()> {
+    if let Some(url) = tracker.as_deref() {
+        crate::commands::torrent_output::validate_tracker(url)?;
+    }
+    let torrent = torrent || tracker.is_some();
+    let data_transport = if torrent { "torrent" } else { "telegram" };
     let handle = handle.map(|h| h.trim().trim_start_matches('@').to_owned());
     let kind = match (kind, handle.as_deref()) {
         (Some(k), Some(_)) if !matches!(k, SpotPeerKindArg::PublicChannel) => {
@@ -49,7 +56,10 @@ pub(super) fn run_create(
     crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
     let mut prompt = StdinLoginPrompt::for_context(ctx);
     let req = CreateRepoRequest {
-        data_endpoint: None,
+        data_endpoint: torrent.then(|| vibe_core::spot::SpotEndpointDecl {
+            r#type: Some(vibe_core::spot::SpotTransportKind::Torrent),
+            url: tracker.clone(),
+        }),
         alias: name,
         kind: map_peer_kind(kind),
         title,
@@ -110,6 +120,9 @@ pub(super) fn run_create(
     if ctx.is_json() {
         #[derive(Serialize)]
         struct CreateJson {
+            data_transport: &'static str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            tracker: Option<String>,
             name: String,
             repo_id: String,
             peer_id: String,
@@ -117,6 +130,10 @@ pub(super) fn run_create(
             exported_access_path: Option<String>,
         }
         ctx.emit_json(&CreateJson {
+            data_transport,
+            tracker: tracker
+                .as_deref()
+                .map(crate::commands::torrent_output::safe_tracker),
             name: report.registry_entry.name,
             repo_id: report.repo_id,
             peer_id: report.peer.id.0,
@@ -128,8 +145,18 @@ pub(super) fn run_create(
     let mut fields = vec![
         (tr("Repository", "Репозиторий"), report.registry_entry.name),
         ("ID", report.repo_id),
+        (
+            tr("Data transport", "Транспорт данных"),
+            data_transport.into(),
+        ),
         (tr("Peer", "Чат"), report.peer.id.0),
     ];
+    if let Some(url) = tracker {
+        fields.push((
+            tr("Tracker", "Трекер"),
+            crate::commands::torrent_output::safe_tracker(&url),
+        ));
+    }
     if let Some(p) = report.exported_access_path {
         fields.push((tr("Access file", "Файл доступа"), p.display().to_string()))
     }

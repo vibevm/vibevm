@@ -195,7 +195,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             && !key
                 .modifiers
                 .intersects(KeyModifiers::ALT | KeyModifiers::CONTROL)
-            && ((app.active == Screen::Network && !captures)
+            && ((app.active == Screen::Network && !captures && app.tg.telegram_selected())
                 || (app.active == Screen::Repos && app.repos.cache_shortcut_available()))
         {
             app.open_cache();

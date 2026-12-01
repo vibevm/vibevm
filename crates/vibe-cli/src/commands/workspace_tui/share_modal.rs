@@ -21,6 +21,7 @@ struct ShareRow {
 pub(super) struct ShareModal {
     rows: Vec<ShareRow>,
     private: bool,
+    torrent: bool,
     selected: usize,
     scroll: u16,
     clipboard: ClipboardMode,
@@ -80,6 +81,38 @@ fn coordinate(s: &str) -> bool {
 }
 
 impl ShareModal {
+    /// A magnet shares only a validated content hash, never arbitrary URI fields.
+    pub(super) fn torrent(hash: &str, magnet: &str) -> Self {
+        let mut modal = Self::new(None, None);
+        modal.torrent = true;
+        modal.private = false;
+        if vibe_registry::spot::torrent::config::validate_info_hash(hash).is_err() {
+            return modal;
+        }
+        let safe = crate::commands::torrent_output::safe_magnet(magnet);
+        let prefix = format!("magnet:?xt=urn:btih:{hash}");
+        let magnet = if safe == prefix || safe.starts_with(&format!("{prefix}&")) {
+            safe
+        } else {
+            prefix
+        };
+        modal.rows = vec![
+            ShareRow {
+                slot: 1,
+                value: magnet,
+            },
+            ShareRow {
+                slot: 2,
+                value: hash.to_owned(),
+            },
+            ShareRow {
+                slot: 3,
+                value: format!("vibe torrent seed --infohash {hash}"),
+            },
+        ];
+        modal
+    }
+
     pub(super) fn repository(alias: &str, source: Option<&str>) -> Self {
         let public = source.and_then(public_source);
         let command = atom(alias, 128).then(|| match &public {
@@ -132,6 +165,7 @@ impl ShareModal {
         Self {
             rows,
             private,
+            torrent: false,
             selected: 0,
             scroll: 0,
             clipboard: ClipboardMode::current(),
@@ -237,11 +271,12 @@ impl ShareModal {
         if inner.height < 3 || inner.width == 0 {
             return;
         }
-        SectionHeader::new(lang.tr("Safe shareable links", "Безопасные ссылки")).render(
-            Rect { height: 1, ..inner },
-            buf,
-            theme,
-        );
+        SectionHeader::new(if self.torrent {
+            lang.tr("Torrent sharing", "Поделиться торрентом")
+        } else {
+            lang.tr("Safe shareable links", "Безопасные ссылки")
+        })
+        .render(Rect { height: 1, ..inner }, buf, theme);
         let mut lines = Vec::new();
         if self.private {
             lines.push(Line::styled(
@@ -258,9 +293,11 @@ impl ShareModal {
         }
         let mut copy_lines = Vec::new();
         for (i, row) in self.rows.iter().enumerate() {
-            let label = match row.slot {
-                1 => lang.tr("Regular link", "Обычная ссылка"),
-                2 => lang.tr("Social-friendly link", "Социальная ссылка"),
+            let label = match (self.torrent, row.slot) {
+                (true, 1) => lang.tr("Magnet URI", "Magnet-ссылка"),
+                (true, 2) => "InfoHash",
+                (_, 1) => lang.tr("Regular link", "Обычная ссылка"),
+                (_, 2) => lang.tr("Social-friendly link", "Социальная ссылка"),
                 _ => lang.tr("CLI command", "CLI-команда"),
             };
             let button = match self.clipboard {

@@ -69,6 +69,18 @@ pub(super) fn collect(app: &WorkspaceApp) -> Vec<Item> {
         category: Category::Telegram,
         target: Target::Telegram { account: entry.account, repo: entry.repo },
     }));
+    items.extend(app.tg.torrent_search_entries().into_iter().map(
+        |(title, subtitle, info_hash)| Item {
+            title,
+            subtitle,
+            aliases: vec![
+                "network torrent bittorrent bt magnet сеть торрент торренты".into(),
+                info_hash.clone(),
+            ],
+            category: Category::Telegram,
+            target: Target::Torrent { info_hash },
+        },
+    ));
     contrib_items(app, &mut items);
     if let Some(settings) = &app.settings {
         settings_items(settings, app.lang, &mut items);
