@@ -274,6 +274,11 @@ pub enum Command {
     /// the history, and a live feed (PROP-068).
     Transfers(TransfersArgs),
 
+    /// The operations started with `--operation-id` under this settings
+    /// root: `list` and `show <ID>` (PROP-073 `#OPERATION-QUERY`).
+    #[command(visible_alias = "ops")]
+    Operations(OperationsArgs),
+
     /// Download one file over HTTP(S) through vibe's own network stack —
     /// source policy, `[proxy]`, px, trust — with every phase of the route
     /// described (PROP-068 `#dl`). `--show` / `--headers` print the body or

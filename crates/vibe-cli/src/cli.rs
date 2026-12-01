@@ -33,6 +33,7 @@ mod kit;
 pub use kit::*;
 mod lifecycle;
 mod mcp;
+mod operations;
 mod pkg;
 mod prefs;
 mod progress;
@@ -82,6 +83,7 @@ pub use init::{InitAppArchive, InitAppArgs, InitAppWay, InitArgs, InitType};
 pub use inspect::*;
 pub use lifecycle::*;
 pub use mcp::*;
+pub use operations::*;
 pub use pkg::*;
 
 mod app;

@@ -20,6 +20,130 @@ pub(crate) fn record_home() -> Option<&'static Path> {
         .as_deref()
 }
 
+pub(crate) fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+pub(crate) fn record_path(home: &Path, id: &str) -> PathBuf {
+    home.join("operations").join(format!("{id}.json"))
+}
+
+fn invalid(reason: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, reason)
+}
+
+fn history_directory(home: &Path) -> io::Result<Option<PathBuf>> {
+    let dir = home.join("operations");
+    match fs::symlink_metadata(&dir) {
+        Ok(m) if m.is_dir() && dir.canonicalize()? == dir => Ok(Some(dir)),
+        Ok(_) => Err(invalid(
+            "operations is not a regular directory under the settings root",
+        )),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+pub(crate) fn read(path: &Path, home: &Path) -> io::Result<Option<OperationRecord>> {
+    let Some(dir) = history_directory(home)? else {
+        return Ok(None);
+    };
+    if path.parent() != Some(&dir) {
+        return Err(invalid("record outside the operations directory"));
+    }
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if !meta.is_file() || path.canonicalize()? != path {
+        return Err(invalid("not a regular unlinked record file"));
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let opened = file.metadata()?;
+        if !opened.is_file()
+            || opened.nlink() != 1
+            || (opened.dev(), opened.ino()) != (meta.dev(), meta.ino())
+        {
+            return Err(invalid("record is linked or changed before reading"));
+        }
+    }
+    let r: OperationRecord =
+        serde_json::from_reader(file).map_err(|_| invalid("invalid operation record JSON"))?;
+    if r.protocol != "vibe-operation/1"
+        || !valid_id(&r.id)
+        || path != record_path(home, &r.id)
+        || Some(r.home.as_str()) != home.to_str()
+        || !Path::new(&r.cwd).is_absolute()
+    {
+        return Err(invalid("invalid record protocol, identity or scope"));
+    }
+    let timestamp = |s: &str| {
+        chrono::DateTime::parse_from_rfc3339(s).map_err(|_| invalid("invalid operation timestamp"))
+    };
+    timestamp(&r.started)?;
+    let ended = r.ended.as_deref().map(timestamp).transpose()?;
+    let valid = match (&r.state, r.exit_code) {
+        (State::Running | State::Lost, None) => ended.is_none(),
+        (State::Finished, Some(0))
+        | (State::Stopped, Some(130))
+        | (State::Failed, Some(1..=129 | 131..=255)) => ended.is_some(),
+        _ => false,
+    };
+    if !valid {
+        return Err(invalid("inconsistent operation state, end or exit code"));
+    }
+    Ok(Some(r))
+}
+
+pub(crate) fn all(home: &Path) -> io::Result<Vec<OperationRecord>> {
+    let Some(dir) = history_directory(home)? else {
+        return Ok(Vec::new());
+    };
+    let mut records = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        records.push(
+            read(&path, home)
+                .and_then(|r| r.ok_or_else(|| invalid("record disappeared during listing")))
+                .map_err(|e| {
+                    io::Error::new(
+                        e.kind(),
+                        format!("cannot read the operation record `{}`: {e}", path.display()),
+                    )
+                })?,
+        );
+    }
+    Ok(records)
+}
+
+pub(crate) fn observed(record: OperationRecord, machine: &str) -> OperationRecord {
+    use vibe_app::ProcessTable;
+    crate::cli::observed_with(record, machine, |pid| {
+        matches!(
+            crate::commands::app::processes::HostProcesses.probe(pid),
+            vibe_app::ProcessState::Gone
+        )
+        .then_some(false)
+    })
+}
+
 struct Active {
     path: PathBuf,
     record: OperationRecord,
@@ -36,18 +160,16 @@ fn refusal(code: &str, status: u8) -> ExitCode {
 )]
 pub(crate) fn begin(cli: &Cli) -> Result<(), ExitCode> {
     let home = record_home();
+    if matches!(cli.command, crate::cli::Command::Operations(_)) {
+        return Ok(());
+    }
     let Some(id) = &cli.operation_id else {
         return Ok(());
     };
     if !cli.json {
         return Err(refusal("operation_id_requires_json", 2));
     }
-    if id.is_empty()
-        || id.len() > 64
-        || !id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-    {
+    if !valid_id(id) {
         return Err(refusal("operation_id_invalid", 2));
     }
     let unwritable = || refusal("operation_record_unwritable", 1);

@@ -50,6 +50,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "lang",
     "list",
     "mcp",
+    "operations",
     "outdated",
     "package",
     "prefs",
@@ -176,8 +177,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         {
             ExistingRoot
         }
-        // A global application install runs the step panel of PROP-065
-        // `#display`, so its own output is synchronized with the renderer.
+        // Global installs use the synchronized step panel (PROP-065 `#display`).
         Command::Install(_) => InteractiveFallback("Command global install"),
         Command::Generate(_) => FiniteFallback("Command generate"),
         Command::Build(_) => FiniteFallback("Command build"),
@@ -473,9 +473,9 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Artifacts(_) => FiniteFallback("Command artifacts"),
         // PROP-068 `#dl`: its own phase rows and the transfer bar.
         Command::Dl(_) => ExistingRoot,
-        // PROP-068 `#proxy-tool`: `exec` hands the terminal to a child and
-        // `serve` waits for Ctrl-C — neither is a progress-bearing run.
+        // PROP-068 `#proxy-tool`: terminal handoff and Ctrl-C waits have no progress.
         Command::Tool(_) => FastMetadata,
+        Command::Operations(_) => FastMetadata,
         Command::Transfers(args) => match args.command {
             Some(crate::cli::TransfersCommand::Watch) => PersistentProtocol,
             _ => FastMetadata,

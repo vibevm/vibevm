@@ -440,6 +440,7 @@ fn run() -> ExitCode {
                 cli.invoked_by.as_deref(),
             ),
             Command::Progress(args) => commands::progress::run(&ctx, args),
+            Command::Operations(args) => commands::operations::run(&ctx, args),
             Command::Transfers(args) => commands::transfers::run(&ctx, args),
             Command::Artifacts(args) => commands::artifacts::run(&ctx, args, cli.offline),
             Command::Dl(args) => commands::dl::run(&ctx, args, cli.offline, cli.verbose),

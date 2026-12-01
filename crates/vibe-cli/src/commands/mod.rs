@@ -63,6 +63,7 @@ pub(crate) mod layer_selection;
 pub mod lifecycle;
 pub mod list;
 pub mod mcp;
+pub mod operations;
 pub mod outdated;
 pub(crate) mod personal;
 pub mod prefs;
