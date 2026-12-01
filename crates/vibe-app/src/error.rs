@@ -350,6 +350,18 @@ pub enum StepError {
          directory writable and run the verb again)"
     )]
     EcosystemRecord { work: String, reason: String },
+    #[error(
+        "the adapter `{id}` of the slot `{slot}` needs administrator rights for its `{verb}` verb, \
+         and this run did not consent to that; nothing was run (violates \
+         spec://org.vibevm.core/vibevm/common/PROP-075#PLATFORM-ADAPTER; fix: run exactly \
+         `{command}`)"
+    )]
+    EcosystemElevationRequired {
+        slot: String,
+        id: String,
+        verb: String,
+        command: String,
+    },
     /// Boxed for the reason [`Self::MigrationFailed`] is: a failed verb
     /// carries six facts and its cause.
     #[error(transparent)]

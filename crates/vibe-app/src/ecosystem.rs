@@ -17,6 +17,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#ECOSYSTEM-ADAPTER");
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#SLOT-EXTRAS");
 
+mod elevation;
 mod extras;
 mod listing;
 mod record;
@@ -48,6 +49,10 @@ pub(super) struct Target<'a> {
     /// One adapter by `id`; `None` is every adapter the package declares.
     pub ecosystem: Option<&'a str>,
     pub verb: EcosystemVerb,
+    /// The invocation passed --elevate (PROP-075 `#PLATFORM-ADAPTER`).
+    pub elevate: bool,
+    /// The items came from the command line, so a retry replays them.
+    pub given: bool,
 }
 
 /// Where one adapter's item list comes from.
@@ -76,6 +81,9 @@ pub struct EcosystemRequest<'a> {
     pub verb: EcosystemVerb,
     /// The items of an `install`, `remove` or `upgrade` verb, verbatim and in order.
     pub items: &'a [String],
+    /// The invocation consents to the adapter's elevated verbs (PROP-075
+    /// `#PLATFORM-ADAPTER`).
+    pub elevate: bool,
 }
 
 impl<'a> EcosystemRequest<'a> {
@@ -85,6 +93,8 @@ impl<'a> EcosystemRequest<'a> {
             version: self.version,
             ecosystem: self.ecosystem,
             verb: self.verb,
+            elevate: self.elevate,
+            given: true,
         }
     }
 }
@@ -94,8 +104,11 @@ impl Target<'_> {
     /// reports instead of rolling anything back (PROP-075 `#SLOT-EXTRAS`).
     pub(crate) fn retry(&self, ecosystem: &str, items: &[String]) -> String {
         let mut text = match self.verb {
-            // The retry of a failed install is the apply command, because
-            // what failed is "put my extras in this version".
+            EcosystemVerb::Install if self.given => {
+                format!("vibe app extras install {}", self.slot)
+            }
+            // The retry of a failed apply is the apply command, because what
+            // failed is "put my extras in this version".
             EcosystemVerb::Install => format!("vibe app extras apply {}", self.slot),
             EcosystemVerb::List => format!("vibe app extras list {}", self.slot),
             EcosystemVerb::Remove => format!("vibe app extras remove {}", self.slot),
@@ -104,11 +117,19 @@ impl Target<'_> {
             EcosystemVerb::Detect => format!("vibe app extras detect {}", self.slot),
         };
         text.push_str(&format!(" --ecosystem {ecosystem}"));
-        if matches!(self.verb, EcosystemVerb::Remove | EcosystemVerb::Upgrade) {
+        let replays_items = match self.verb {
+            EcosystemVerb::Install => self.given,
+            EcosystemVerb::Remove | EcosystemVerb::Upgrade => true,
+            EcosystemVerb::List | EcosystemVerb::SelfUpgrade | EcosystemVerb::Detect => false,
+        };
+        if replays_items {
             for item in items {
                 text.push(' ');
                 text.push_str(item);
             }
+        }
+        if self.elevate {
+            text.push_str(" --elevate");
         }
         text
     }
@@ -150,8 +171,6 @@ fn run_all(
     let (paths, root) = crate::migrate::installation_paths(ctx, &index, &key, &held)?;
     let record = &index.installations[&key];
     let (platform, arch) = (record.platform.clone(), record.arch.clone());
-    let work = record::open(ctx.settings, target.slot, &version)?;
-    let mut document = record::empty(target, &key, &work);
     // The user's own list, and every stale line it earned a word about.
     let user = match items {
         Items::Computed(_) => {
@@ -161,6 +180,20 @@ fn run_all(
         }
         Items::Given(_) => extras::UserExtras::default(),
     };
+    let lists: Vec<Vec<String>> = chosen_adapters
+        .iter()
+        .map(|adapter| match items {
+            Items::Given(given) => given.to_vec(),
+            Items::Computed(policy) => {
+                extras::computed(&package, adapter, &chosen, &user, policy).items
+            }
+        })
+        .collect();
+    // Refused before the work directory exists, so an unconsented run
+    // changed nothing (PROP-075 `#PLATFORM-ADAPTER`).
+    elevation::refuse_unconsented(target, &chosen_adapters, &lists)?;
+    let work = record::open(ctx.settings, target.slot, &version)?;
+    let mut document = record::empty(target, &key, &work);
     document.notices = user.notices.clone();
     let session = run::Session {
         ctx,
@@ -174,14 +207,8 @@ fn run_all(
         platform,
         arch,
     };
-    for adapter in &chosen_adapters {
-        let list = match items {
-            Items::Given(given) => given.to_vec(),
-            Items::Computed(policy) => {
-                extras::computed(&package, adapter, &chosen, &user, policy).items
-            }
-        };
-        document.adapters.push(session.run_verb(adapter, &list)?);
+    for (adapter, list) in chosen_adapters.iter().zip(&lists) {
+        document.adapters.push(session.run_verb(adapter, list)?);
         record::save(&work, &document)?;
     }
     document.ok = document
@@ -356,3 +383,7 @@ mod extras_tests;
 #[cfg(test)]
 #[path = "ecosystem/system_tests.rs"]
 mod system_tests;
+
+#[cfg(test)]
+#[path = "ecosystem/elevation_tests.rs"]
+mod elevation_tests;

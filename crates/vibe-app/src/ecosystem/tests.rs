@@ -107,6 +107,8 @@ fn aim<'a>(ecosystem: Option<&'a str>, verb: EcosystemVerb) -> Target<'a> {
         version: None,
         ecosystem,
         verb,
+        elevate: false,
+        given: false,
     }
 }
 

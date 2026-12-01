@@ -168,6 +168,7 @@ codes!(STEP, StepError [] {
     EcosystemVerbUndeclared => "ecosystem_verb_undeclared", Refusal, "the adapter declares no such verb";
     EcosystemRecord => "ecosystem_record_unwritable", Failure, "the ecosystem run record cannot be written";
     EcosystemFailed => "ecosystem_failed", Failure, "an ecosystem adapter verb failed; nothing was rolled back and the work directory is kept";
+    EcosystemElevationRequired => "ecosystem_elevation_required", Refusal, "an adapter verb that needs administrator rights was not consented to with --elevate";
 });
 
 codes!(AGENT, AgentError [] {

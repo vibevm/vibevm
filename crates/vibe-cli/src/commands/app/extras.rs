@@ -231,6 +231,7 @@ fn apply(
         vibe_app::extras_apply(
             cx,
             &ExtrasApply {
+                elevate: false,
                 slot,
                 version: None,
                 ecosystem: target.ecosystem.as_deref(),
@@ -276,6 +277,7 @@ pub(crate) fn after_install(
             vibe_app::extras_apply(
                 cx,
                 &ExtrasApply {
+                    elevate: false,
                     slot: request.slot,
                     version: Some(request.key),
                     ecosystem: None,
@@ -340,6 +342,7 @@ fn verb(
         vibe_app::ecosystem_run(
             cx,
             &EcosystemRequest {
+                elevate: false,
                 slot,
                 version: None,
                 ecosystem: target.ecosystem.as_deref(),

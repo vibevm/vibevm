@@ -221,6 +221,8 @@ pub struct ExtrasApply<'a> {
     /// One adapter by `id`; `None` is every adapter the package declares.
     pub ecosystem: Option<&'a str>,
     pub policy: ExtrasPolicy,
+    /// The invocation consents to the adapter's elevated verbs (PROP-075 #PLATFORM-ADAPTER).
+    pub elevate: bool,
 }
 
 /// Compute each declared adapter's final list and hand it to that
@@ -243,6 +245,8 @@ pub fn extras_apply(
             version: request.version,
             ecosystem: request.ecosystem,
             verb: EcosystemVerb::Install,
+            elevate: request.elevate,
+            given: false,
         },
         super::Items::Computed(request.policy),
     )

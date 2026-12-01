@@ -132,6 +132,8 @@ fn upgrade_and_detect_are_declared_listed_and_retried() {
         version: None,
         ecosystem: None,
         verb,
+        elevate: false,
+        given: false,
     };
     assert_eq!(
         aim(EcosystemVerb::Upgrade).retry("os", &["tool-a".to_owned()]),

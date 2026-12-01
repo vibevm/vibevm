@@ -72,6 +72,8 @@ pub fn listing(
             // Every adapter declares `install`, so the selection refuses
             // only an `--ecosystem` the package does not declare.
             verb: EcosystemVerb::Install,
+            elevate: false,
+            given: false,
         },
     )?;
     let mut user = extras::user_extras(ctx.user_config, &index, slot);
@@ -103,6 +105,7 @@ pub fn listing(
                     ecosystem: Some(&adapter.id),
                     verb: EcosystemVerb::List,
                     items: &[],
+                    elevate: false,
                 },
             ) {
                 Ok(run) => match run.adapters.first() {
