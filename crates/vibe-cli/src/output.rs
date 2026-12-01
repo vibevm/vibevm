@@ -21,6 +21,7 @@ mod machine;
 mod panel;
 mod progress;
 pub(crate) mod prompts;
+pub(crate) mod sink;
 mod structured;
 pub(crate) use lines::refusal_of;
 use machine::MachineRenderer;
@@ -569,7 +570,7 @@ impl Context {
                 .map_err(|_| anyhow::anyhow!("JSON capture unavailable"))?
                 .push(serde_json::from_str(&rendered)?);
         } else {
-            println!("{rendered}");
+            sink::document(&rendered);
         }
         Ok(())
     }

@@ -40,10 +40,10 @@ pub(crate) fn finish(
             "error": result.as_ref().err().map(|error| format!("{error:#}"))
         });
         if ctx.is_json() {
-            println!("{report}");
+            crate::output::sink::document(&report.to_string());
         }
         if ctx.is_machine_progress() {
-            eprintln!("{report}");
+            crate::output::sink::err_line(&report.to_string());
         }
         if !ctx.is_json() && !ctx.is_machine_progress() {
             let what = stop_trailer_what(

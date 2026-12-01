@@ -5,7 +5,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-067#refusal");
 
 use super::language::{self, Glyph, Kind, Meta, Refusal, Role, Stream, paint};
-use super::{Context, Mode, structured};
+use super::{Context, Mode, sink, structured};
 use specmark::spec;
 
 impl Context {
@@ -19,7 +19,7 @@ impl Context {
             return;
         }
         let gap = language::before(Stream::Out, Kind::Block);
-        self.suspend_progress(|| println!("{gap}{text}"));
+        self.suspend_progress(|| sink::out_line(&format!("{gap}{text}")));
     }
 
     /// A step of a command, as a body line under the block it belongs to.
@@ -28,7 +28,7 @@ impl Context {
         if !self.draws() {
             return;
         }
-        self.suspend_progress(|| println!("  {text}"));
+        self.suspend_progress(|| sink::out_line(&format!("  {text}")));
     }
 
     /// A file the command created: a finished row of the files list.
@@ -70,7 +70,7 @@ impl Context {
                 path.to_owned()
             }
         );
-        self.suspend_progress(|| println!("{gap}{line}"));
+        self.suspend_progress(|| sink::out_line(&format!("{gap}{line}")));
     }
 
     pub fn summary(&self, text: &str) {
@@ -80,7 +80,7 @@ impl Context {
         match self.mode {
             Mode::Human | Mode::HumanQuiet => {
                 language::mark(Stream::Out, Kind::Block);
-                self.suspend_progress(|| println!("{text}"));
+                self.suspend_progress(|| sink::out_line(text));
             }
             Mode::Json => {}
         }
@@ -92,7 +92,7 @@ impl Context {
             return;
         }
         let gap = language::before(Stream::Out, Kind::Block);
-        self.suspend_progress(|| println!("{gap}{text}"));
+        self.suspend_progress(|| sink::out_line(&format!("{gap}{text}")));
     }
 
     /// A block written to stderr — prose beside a document on stdout.
@@ -101,7 +101,7 @@ impl Context {
             return;
         }
         let gap = language::before(Stream::Err, Kind::Block);
-        self.suspend_progress(|| eprintln!("{gap}{text}"));
+        self.suspend_progress(|| sink::err_line(&format!("{gap}{text}")));
     }
 
     /// One line saying what vibe decided on the operator's behalf, plain
@@ -116,7 +116,7 @@ impl Context {
             return;
         }
         let gap = language::before(Stream::Err, Kind::Block);
-        self.suspend_progress(|| eprintln!("{gap}{text}"));
+        self.suspend_progress(|| sink::err_line(&format!("{gap}{text}")));
     }
 
     /// A bounded diagnostic that belongs to no document: `! <sentence>`.
@@ -130,7 +130,7 @@ impl Context {
             return;
         }
         let gap = language::before(Stream::Err, Kind::Block);
-        self.suspend_progress(|| eprintln!("{gap}{}", language::warning(text)));
+        self.suspend_progress(|| sink::err_line(&format!("{gap}{}", language::warning(text))));
     }
 
     /// The refusal that ends a failed command, with an optional compact
@@ -148,12 +148,12 @@ impl Context {
         }
         match self.mode {
             Mode::HumanQuiet => {
-                self.suspend_progress(|| eprintln!("{}", quiet_line(err, suffix)));
+                self.suspend_progress(|| sink::err_line(&quiet_line(err, suffix)));
             }
             Mode::Human => {
                 let block = refusal_of(err).block().render();
                 let gap = language::before(Stream::Err, Kind::Block);
-                self.suspend_progress(|| eprintln!("{gap}{block}"));
+                self.suspend_progress(|| sink::err_line(&format!("{gap}{block}")));
                 self.print_pending_trailer();
             }
             Mode::Json => {
@@ -164,7 +164,7 @@ impl Context {
                 structured::stamp_structured_error(&mut payload, err);
                 self.stamp_invoked_by(&mut payload);
                 self.stamp_unattended(&mut payload);
-                self.suspend_progress(|| eprintln!("{payload}"));
+                self.suspend_progress(|| sink::envelope(&payload.to_string()));
             }
         }
     }
@@ -178,7 +178,7 @@ impl Context {
             return;
         }
         let line = cancelled_line();
-        self.suspend_progress(|| eprintln!("{line}"));
+        self.suspend_progress(|| sink::err_line(&line));
         // A trailer the command held back (a failed or parked app step)
         // still closes the run, as it does after a refusal.
         if self.mode == Mode::Human {
@@ -251,8 +251,8 @@ impl Context {
             language::before(stream, Kind::Block)
         };
         self.suspend_progress(|| match stream {
-            Stream::Out => println!("{gap}{text}"),
-            Stream::Err => eprintln!("{gap}{text}"),
+            Stream::Out => sink::out_line(&format!("{gap}{text}")),
+            Stream::Err => sink::err_line(&format!("{gap}{text}")),
         });
     }
 
@@ -271,7 +271,7 @@ impl Context {
         }
         let gap = language::before(Stream::Out, Kind::Row("hints"));
         let line = format!("  {}", language::hint(text));
-        self.suspend_progress(|| println!("{gap}{line}"));
+        self.suspend_progress(|| sink::out_line(&format!("{gap}{line}")));
     }
 
     /// Hold the trailer of a failed run until its refusal is written: the
@@ -290,7 +290,7 @@ impl Context {
             .and_then(|mut held| held.take());
         if let Some(trailer) = held {
             let gap = language::before(Stream::Err, Kind::Block);
-            self.suspend_progress(|| eprintln!("{gap}{trailer}"));
+            self.suspend_progress(|| sink::err_line(&format!("{gap}{trailer}")));
         }
     }
 }
