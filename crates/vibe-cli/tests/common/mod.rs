@@ -41,6 +41,8 @@ pub mod hosted_slot;
 pub mod http_dir;
 /// The leftover check of cancelled and rolled-back operations.
 pub mod leftovers;
+/// The VibeVM Library's invocation of the project verbs, as a fixture.
+pub mod library;
 /// Local TLS/HTTP servers, test CAs, a CONNECT proxy and the fake px
 /// (PROP-068 `#proxy`).
 #[cfg(unix)]

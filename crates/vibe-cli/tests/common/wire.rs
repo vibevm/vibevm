@@ -2,14 +2,38 @@
 //!
 //! A report that `formats/REGISTRY.toml` claims has a generated reader in
 //! `vibe_wire::generated`, and PROP-044 §8 (G11) wants that reader exercised
-//! on the real document. So every document a test reads goes through its
-//! generated type and back out again, and the two renderings must agree byte
-//! for byte: a key that disappeared, a key nobody declared, a `null` that
-//! became an absence, or an object whose members changed places all fail
-//! here — at the test that read the document, not at a foreign parser.
+//! on the real document. Both `typed` and `conforms` round-trip the report
+//! through its registered type, catching undeclared keys or a `null` that
+//! became an absence. `typed` also checks member order; `conforms` compares
+//! JSON values, as a Library client does.
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+
+/// Parse each complete JSON document in a command's stdout.
+pub fn documents(stdout: &str) -> Vec<serde_json::Value> {
+    serde_json::Deserializer::from_str(stdout)
+        .into_iter::<serde_json::Value>()
+        .map(|result| result.unwrap_or_else(|error| panic!("{error}: {stdout}")))
+        .collect()
+}
+
+/// Check a document against its registered type without requiring member order.
+pub fn conforms<T: DeserializeOwned + Serialize>(document: &serde_json::Value) {
+    let mut declared = document.clone();
+    if let Some(object) = declared.as_object_mut() {
+        object.remove("invoked_by");
+        object.remove("unattended");
+    }
+    let typed: T = serde_json::from_value(declared.clone()).unwrap_or_else(|error| {
+        panic!("the document does not read as its registered wire type: {error}\n{document}")
+    });
+    let back = serde_json::to_value(&typed).unwrap();
+    assert_eq!(
+        back, declared,
+        "the document and its registered wire type disagree"
+    );
+}
 
 /// Read `stdout` as the registered report `T` describes it, check it against
 /// the generated type, and hand back the document as it was printed.
