@@ -24,3 +24,8 @@ pub use report::{
 };
 #[cfg(test)]
 mod report_cases;
+
+mod capture;
+pub use capture::{OriginCapture, OriginCaptureError, capture_origin};
+#[cfg(test)]
+mod capture_cases;
