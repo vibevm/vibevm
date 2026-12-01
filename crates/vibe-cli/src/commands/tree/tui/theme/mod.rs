@@ -235,6 +235,78 @@ impl Theme {
         Style::new().fg(self.color(Role::Subtext))
     }
 
+    /// Destructive action text.
+    #[must_use]
+    pub fn danger(&self) -> Style {
+        Style::new()
+            .fg(self.color(Role::Love))
+            .add_modifier(Modifier::BOLD)
+    }
+
+    /// Destructive action badge.
+    #[must_use]
+    pub fn danger_badge(&self) -> Style {
+        self.badge(Role::Love).add_modifier(Modifier::BOLD)
+    }
+
+    /// Destructive dialog border.
+    #[must_use]
+    pub fn danger_border(&self) -> Style {
+        Style::new().fg(self.color(Role::Love))
+    }
+
+    /// Successful action text.
+    #[must_use]
+    pub fn success(&self) -> Style {
+        Style::new()
+            .fg(self.color(Role::Foam))
+            .add_modifier(Modifier::BOLD)
+    }
+
+    /// A semantic badge, with a neutral surface for the muted role.
+    #[must_use]
+    pub fn badge(&self, role: Role) -> Style {
+        if matches!(role, Role::Muted) {
+            Style::new()
+                .fg(self.color(Role::Text))
+                .bg(self.color(Role::Surface1))
+        } else {
+            Style::new().fg(self.color(Role::Base)).bg(self.color(role))
+        }
+    }
+
+    /// Elevated panel surface.
+    #[must_use]
+    pub fn surface(&self) -> Style {
+        Style::new()
+            .bg(self.color(Role::Surface0))
+            .fg(self.color(Role::Text))
+    }
+
+    /// Secondary text on an elevated panel.
+    #[must_use]
+    pub fn surface_muted(&self) -> Style {
+        Style::new()
+            .bg(self.color(Role::Surface0))
+            .fg(self.color(Role::Subtext))
+    }
+
+    /// Editor line-number gutter.
+    #[must_use]
+    pub fn editor_gutter(&self) -> Style {
+        Style::new()
+            .bg(self.color(Role::Surface0))
+            .fg(self.color(Role::Muted))
+    }
+
+    /// Inline or block code surface.
+    #[must_use]
+    pub fn code(&self) -> Style {
+        Style::new()
+            .bg(self.color(Role::Surface1))
+            .fg(self.color(Role::Foam))
+    }
+
     /// A validation warning — an inline schema-violation marker (PROP-041 §6
     /// `#validation-feedback`). Composes the warm `Gold` role so a violation
     /// reads as cautionary without being alarming (a deprecation hint or an
@@ -256,6 +328,24 @@ impl Default for Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn semantic_styles_project_all_tiers() {
+        for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
+            let t = Theme::new(PaletteName::RosePine, tier);
+            assert_eq!(t.danger().fg, Some(t.color(Role::Love)));
+            assert!(t.danger().add_modifier.contains(Modifier::BOLD));
+            assert_eq!(t.danger_badge().bg, Some(t.color(Role::Love)));
+            assert_eq!(t.danger_border().fg, Some(t.color(Role::Love)));
+            assert_eq!(t.success().fg, Some(t.color(Role::Foam)));
+            assert_eq!(t.badge(Role::Muted).bg, Some(t.color(Role::Surface1)));
+            assert_eq!(t.badge(Role::Muted).fg, Some(t.color(Role::Text)));
+            assert_eq!(t.surface().bg, Some(t.color(Role::Surface0)));
+            assert_eq!(t.surface_muted().fg, Some(t.color(Role::Subtext)));
+            assert_eq!(t.editor_gutter().fg, Some(t.color(Role::Muted)));
+            assert_eq!(t.code().bg, Some(t.color(Role::Surface1)));
+        }
+    }
 
     #[test]
     fn default_theme_is_rose_pine_t3() {
