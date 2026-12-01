@@ -157,3 +157,19 @@ fn a_run_directory_name_stays_short_because_windows_counts_every_character() {
     assert!(name.starts_with("build-package-deploy-deploy-plan"));
     assert!(!name.contains('/') && !name.contains('.'));
 }
+
+#[test]
+fn publish_token_variables_are_cleared_from_example_commands() {
+    use crate::examples::sandbox::is_publish_token_var;
+
+    for key in [
+        "VIBEVM_PUBLISH_TOKEN",
+        "VIBEVM_PUBLISH_TOKEN_GITHUB",
+        "VIBEVM_PUBLISH_TOKEN_GITVERSE",
+    ] {
+        assert!(is_publish_token_var(key), "{key}");
+    }
+    for key in ["VIBEVM_INSTALL_ROOT", "VIBE_SETTINGS", "PATH"] {
+        assert!(!is_publish_token_var(key), "{key}");
+    }
+}

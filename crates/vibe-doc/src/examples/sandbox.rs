@@ -56,6 +56,12 @@ pub const CLEARED: &[&str] = &[
     "VIBEVM_INSTALL_ROOT",
 ];
 
+/// A publish token the operator holds: never handed to a documented command, so a
+/// rehearsal never reaches a host with it and its golden does not depend on who runs the check.
+pub fn is_publish_token_var(name: &str) -> bool {
+    name.starts_with("VIBEVM_PUBLISH_TOKEN")
+}
+
 /// The sandbox subdirectory each fixture's built state lives in.
 const FIXTURES: &str = "f";
 
@@ -281,6 +287,11 @@ pub fn run(env: &RunnerEnv, cmd: &CommandLine, cwd: &Path, sandbox: &Path) -> Re
         .stderr(Stdio::piped());
     for key in CLEARED {
         child.env_remove(key);
+    }
+    for (key, _) in std::env::vars_os() {
+        if key.to_str().is_some_and(is_publish_token_var) {
+            child.env_remove(&key);
+        }
     }
     child
         .env("VIBE_SETTINGS", display_path(&sandbox.join(HOME_DIR)))
