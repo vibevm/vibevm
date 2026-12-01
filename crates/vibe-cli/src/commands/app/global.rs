@@ -3,10 +3,9 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#commands");
 
+use anyhow::{Context, Result, bail};
 use specmark::spec;
 use std::path::{Path, PathBuf};
-
-use anyhow::{Context, Result, bail};
 use vibe_app::{
     FeatureRequest, HostFacts, InstallChoice, InstallRequest, OperationContext, Plan,
     ResolvedPackage, SettingsRoot, Start,
@@ -18,6 +17,7 @@ mod observation;
 pub(crate) mod refresh;
 mod removal;
 mod system_python;
+mod terminal;
 pub(crate) use observation::Observation;
 pub(crate) use removal::remove_request;
 pub use removal::uninstall;
@@ -63,7 +63,14 @@ pub(crate) fn proxy_image() -> Result<PathBuf> {
 }
 
 pub(super) fn attended(ctx: &output::Context) -> bool {
-    !ctx.is_json() && !ctx.is_unattended() && console::user_attended()
+    use std::io::IsTerminal as _;
+    terminal::prompts_allowed(
+        ctx.is_json(),
+        ctx.is_unattended(),
+        ctx.is_machine_progress(),
+        std::io::stdin().is_terminal(),
+        console::user_attended(),
+    )
 }
 
 /// PATH and environment facts for step conditions and needs.
