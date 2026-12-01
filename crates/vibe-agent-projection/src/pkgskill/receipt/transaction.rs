@@ -205,7 +205,15 @@ fn publish_target_cas(
         let current = project.read_file_in(&directory, &file.path)?;
         let current_digest = current.as_deref().map(digest);
         match (&current_digest, owned_paths.contains(file.path.as_str())) {
-            (Some(current), _) if current == &file.sha256 => continue,
+            (Some(found), _) if found == &file.sha256 => {
+                let bytes = current.as_deref().unwrap_or_default();
+                if crate::pkgskill::snapshot::exec_mode::needs_execute_heal(
+                    project, &directory, &file.path, bytes,
+                )? {
+                    publish(project, stage, &directory, file)?;
+                    changed = true;
+                }
+            }
             (_, true) | (None, false) => {
                 publish(project, stage, &directory, file)?;
                 changed = true;
@@ -281,7 +289,12 @@ fn publish(
     };
     let bytes = stage.require(&file.sha256)?;
     project
-        .write_atomic_in(directory, &file.path, bytes)
+        .write_atomic_in_with_mode(
+            directory,
+            &file.path,
+            bytes,
+            crate::pkgskill::snapshot::exec_mode::projected_mode(bytes),
+        )
         .map(|_| ())
         .map_err(vibe_safefs::PublishError::into_report)
 }

@@ -4,6 +4,9 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-018#vibe-skill");
 
 use super::*;
 
+#[path = "exec_mode.rs"]
+pub(super) mod exec_mode;
+
 /// Snapshot a skill body source into a `relpath -> bytes` map. A directory
 /// is walked recursively (relpaths forward-slashed); a single file maps to
 /// its file name (so a bare `SKILL.md` source lands as `<name>/SKILL.md`).
@@ -204,6 +207,10 @@ pub(super) fn write_snapshot(
             })?;
         }
         fs::write(&dest, bytes).map_err(|source| PackageSkillError::Write {
+            path: dest.clone(),
+            source,
+        })?;
+        exec_mode::mark_executable(&dest, bytes).map_err(|source| PackageSkillError::Write {
             path: dest.clone(),
             source,
         })?;
