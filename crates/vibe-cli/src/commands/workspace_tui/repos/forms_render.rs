@@ -15,7 +15,24 @@ pub(super) fn draw(
     preview: &super::preview::View,
     raw: bool,
 ) {
-    let desired = (form.fields.len().saturating_add(4)).min(u16::MAX as usize) as u16;
+    let visible: Vec<_> = form
+        .fields
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| form.field_visible(f))
+        .collect();
+    let desired = visible
+        .iter()
+        .map(|(_, f)| {
+            if matches!(f.kind, FieldKind::Message) {
+                4
+            } else {
+                1
+            }
+        })
+        .sum::<usize>()
+        .saturating_add(5)
+        .min(u16::MAX as usize) as u16;
     let target = form.target_label();
     let title = if target.is_empty() {
         format!(" {} ", form.kind.label(lang))
@@ -55,9 +72,82 @@ pub(super) fn draw(
             lang,
         );
     }
-    let rows = body.height.saturating_sub(2) as usize;
-    let start = form.focus.saturating_add(1).saturating_sub(rows);
-    for (row, field) in form.fields.iter().skip(start).take(rows).enumerate() {
+    let mut body = body;
+    if let Some(defaults) = &form.defaults {
+        let header = defaults
+            .detected
+            .as_ref()
+            .map(|d| format!("{} ({})", d.coordinate(), d.kind));
+        for line in header.iter().chain(defaults.replace_hint.iter()) {
+            if body.height <= 2 {
+                break;
+            }
+            buf.set_stringn(
+                body.x,
+                body.y,
+                super::safe(line),
+                usize::from(body.width),
+                theme.title(),
+            );
+            body.y += 1;
+            body.height -= 1;
+        }
+    }
+    let rows = usize::from(body.height.saturating_sub(2));
+    let focused = visible
+        .iter()
+        .position(|(i, _)| *i == form.focus)
+        .unwrap_or(0);
+    let height = |f: &super::form_fields::Field| {
+        if matches!(f.kind, FieldKind::Message) {
+            4usize
+        } else {
+            1
+        }
+    };
+    let mut start = 0;
+    while start < focused
+        && visible[start..=focused]
+            .iter()
+            .map(|(_, f)| height(f))
+            .sum::<usize>()
+            > rows
+    {
+        start += 1;
+    }
+    let mut row = 0usize;
+    for (index, field) in visible.iter().skip(start) {
+        if row >= rows {
+            break;
+        }
+        let selected = *index == form.focus;
+        if matches!(field.kind, FieldKind::Message) {
+            let h = height(field).min(rows - row);
+            form.message.draw_focused(
+                Rect::new(body.x, body.y + row as u16, body.width, h as u16),
+                buf,
+                theme,
+                lang,
+                selected,
+            );
+            row += h;
+            continue;
+        }
+        if field.id == "destination" {
+            let mut switch = crate::commands::tree::tui::ui::SegmentedSwitch::new(vec![
+                lang.tr("Save to file", "Сохранить в файл").into(),
+                lang.tr("Post to chat", "Отправить в чат").into(),
+            ])
+            .focused(selected);
+            switch.set_active(usize::from(field.value() == "chat"));
+            switch.render(
+                Rect::new(body.x, body.y + row as u16, body.width, 1),
+                buf,
+                theme,
+            );
+            row += 1;
+            continue;
+        }
         let value = match &field.kind {
             FieldKind::Text {
                 value,
@@ -70,12 +160,12 @@ pub(super) fn draw(
             } else {
                 lang.tr("No", "Нет")
             }
-            .to_owned(),
+            .into(),
             FieldKind::Choice { options, index } => {
                 options.get(*index).map(|v| v.1.clone()).unwrap_or_default()
             }
+            FieldKind::Message => String::new(),
         };
-        let selected = start + row == form.focus;
         let line = format!(
             "{} {}: {}",
             if selected { ">" } else { " " },
@@ -83,20 +173,21 @@ pub(super) fn draw(
             value
         );
         buf.set_stringn(
-            inner.x,
-            inner.y + row as u16,
+            body.x,
+            body.y + row as u16,
             line,
-            body.width as usize,
+            usize::from(body.width),
             if selected {
                 theme.selection()
             } else {
                 theme.text()
             },
         );
+        row += 1;
     }
     if inner.height >= 2 {
         let msg = form.error.as_deref().unwrap_or(lang.tr(
-            "Enter/Ctrl+S: submit · Esc: cancel",
+            "Ctrl+S: submit · Enter: edit/submit · Esc: cancel",
             "Enter/Ctrl+S: сохранить · Esc: отмена",
         ));
         buf.set_stringn(

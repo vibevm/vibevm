@@ -181,6 +181,7 @@ mod tests {
                 version: "1.0.0".into(),
                 kind: "flow".into(),
                 description: String::new(),
+                post_msg_id: None,
                 content_sha256: None,
                 repo: "catalog".into(),
             },

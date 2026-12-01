@@ -9,7 +9,13 @@ use ratatui_widgets::{block::Block, paragraph::Paragraph};
 use super::{Packages, Pane, ReposState, menu, modal, safe};
 use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
 
-pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
+pub(super) fn draw(
+    state: &mut ReposState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    lang: UiLang,
+) {
     let [body, footer] = Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).areas(area);
     let [left, right] = if body.width < 80 {
         Layout::vertical([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(body)
@@ -139,22 +145,16 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
         String::new()
     };
     Paragraph::new(vec![Line::from(Span::styled(filter, theme.accent())), Line::styled(lang.tr("a/F2 actions · c create · + add · p publish · I install · / filter · q quit", "a/F2 действия · c создать · + добавить · p публикация · I установка · / поиск · q выход"), theme.dim())]).render(footer, buf);
-    if state.detail {
+    if state.profile.active() {
         modal::draw(state, area, buf, theme, lang);
     }
     if state.menu_selection.is_some() {
         menu::draw(state, area, buf, theme, lang);
     }
-    if let Some(form) = &state.form {
-        form.draw(
-            area,
-            buf,
-            theme,
-            lang,
-            &state.preview.view,
-            state
-                .selected_repo()
-                .is_some_and(|r| r.kind == super::data::RepoKind::SpotRaw),
-        );
+    let raw = state
+        .selected_repo()
+        .is_some_and(|r| r.kind == super::data::RepoKind::SpotRaw);
+    if let Some(form) = &mut state.form {
+        form.draw(area, buf, theme, lang, &state.preview.view, raw);
     }
 }

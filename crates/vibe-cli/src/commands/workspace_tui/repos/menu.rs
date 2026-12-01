@@ -4,7 +4,7 @@ use ratatui_core::{buffer::Buffer, layout::Rect, text::Line, widgets::Widget};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent};
 use ratatui_widgets::paragraph::Paragraph;
 
-use super::{ReposState, actions::ActionKind, forms::Form};
+use super::{ReposState, actions::ActionKind};
 use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{theme::Theme, ui::Window},
@@ -28,7 +28,7 @@ pub(super) fn start(state: &mut ReposState, kind: ActionKind, lang: UiLang) {
         ActionKind::InfoAndLink | ActionKind::Toggle | ActionKind::Recover | ActionKind::Sync => {
             state.action = Some(kind.pending(target, BTreeMap::new()));
         }
-        _ => state.form = Some(Form::new(kind, target, lang)),
+        _ => state.open_action_form(kind, target, lang),
     }
 }
 

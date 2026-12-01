@@ -36,6 +36,7 @@ pub(super) struct TgState {
     pending: bool,
     error: bool,
     overlay: actions::Overlay,
+    share: Option<super::share_modal::ShareModal>,
     tx: Sender<anyhow::Result<data::Snapshot>>,
     rx: Receiver<anyhow::Result<data::Snapshot>>,
 }
@@ -52,6 +53,7 @@ impl Default for TgState {
             pending: false,
             error: false,
             overlay: actions::Overlay::default(),
+            share: None,
             tx,
             rx,
         }
@@ -173,11 +175,14 @@ impl TgState {
         target
     }
     pub(super) fn captures_keys(&self) -> bool {
-        self.overlay.active()
+        self.share.is_some() || self.overlay.active()
     }
     pub(super) fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         render::draw(self, area, buf, theme, lang);
         self.overlay.draw(area, buf, theme, lang);
+        if let Some(share) = &self.share {
+            share.draw(area, buf, theme, lang);
+        }
     }
     pub(super) fn handle(&mut self, key: KeyEvent, lang: UiLang) -> Outcome {
         input::handle(self, key, lang)
@@ -228,12 +233,49 @@ mod tests {
         }
     }
     #[test]
+    fn nested_share_captures_keys_but_account_s_remains_status() {
+        let mut state = TgState::default();
+        state.snapshot.accounts.push(data::Account {
+            alias: "work".into(),
+            repos: vec![data::Repo {
+                name: "demo".into(),
+                public_source: Some("https://t.me/publicrepo".into()),
+                channel_label: "https://t.me/+INVITE_SENTINEL".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        state.handle(key(KeyCode::Down), UiLang::En);
+        state.handle(key(KeyCode::Char('s')), UiLang::En);
+        assert!(state.share.is_some());
+        assert!(state.captures_keys());
+        assert!(!state.overlay.active());
+        let area = Rect::new(0, 0, 110, 30);
+        let mut buf = Buffer::empty(area);
+        state.draw(area, &mut buf, &Theme::default(), UiLang::En);
+        let image: String = buf.content.iter().map(|cell| cell.symbol()).collect();
+        assert!(image.contains("spot-telegram-publicrepo"));
+        assert!(!image.contains("INVITE_SENTINEL"));
+        state.handle(key(KeyCode::Esc), UiLang::En);
+        assert!(!state.captures_keys());
+        state.handle(key(KeyCode::Up), UiLang::En);
+        state.handle(key(KeyCode::Char('s')), UiLang::En);
+        assert!(state.share.is_none());
+        assert!(state.overlay.active());
+        assert!(
+            matches!(state.handle(key(KeyCode::Enter), UiLang::En), Outcome::Action(actions::PendingAction::Status { account }) if account == "work")
+        );
+    }
+
+    #[test]
     fn unbound_tree_folds_and_jump_preserves_real_name() {
         let mut state = TgState::default();
         state.snapshot.unbound.push(data::Repo {
             name: "repo-name".into(),
             mode: "raw".into(),
             channel_label: String::new(),
+            public_source: None,
             enabled: true,
             depth: 0,
             account_alias: None,

@@ -48,21 +48,36 @@ impl TaskRunner {
         let title = match &action {
             PendingAction::Repo(a) => a.parts().0.label(lang),
             PendingAction::Tg(_) => lang.tr("Telegram task", "Операция Telegram"),
+            PendingAction::ProfileBatch(_) => {
+                lang.tr("Save package profile", "Сохранить профиль пакета")
+            }
         };
-        Self::spawn(title.into(), lang, move |ctx| match action {
+        Self::spawn_contexts(title.into(), lang, move |context| match action {
             PendingAction::Repo(action) => {
-                super::repos::executor::run_task(action, &root, offline, || ctx.clone())
+                super::repos::executor::run_task(action, &root, offline, context)
+            }
+            PendingAction::ProfileBatch(actions) => {
+                super::repos::executor::run_profile_batch(actions, &root, offline, context)
             }
             PendingAction::Tg(action) => {
-                super::tg::executor::run_task(action, &root, offline, || ctx.clone())
+                super::tg::executor::run_task(action, &root, offline, context)
             }
         })
     }
 
+    #[cfg(test)]
     fn spawn(
         title: String,
         lang: crate::commands::tg_i18n::UiLang,
         execute: impl FnOnce(&Context) -> anyhow::Result<()> + Send + 'static,
+    ) -> Self {
+        Self::spawn_contexts(title, lang, move |context| execute(&context()))
+    }
+
+    fn spawn_contexts(
+        title: String,
+        lang: crate::commands::tg_i18n::UiLang,
+        execute: impl FnOnce(&mut dyn FnMut() -> Context) -> anyhow::Result<()> + Send + 'static,
     ) -> Self {
         let (prompt_tx, prompts) = mpsc::sync_channel(1);
         let (result_tx, results) = mpsc::sync_channel(1);
@@ -76,15 +91,20 @@ impl TaskRunner {
             .name("workspace-task".into())
             .spawn(move || {
                 let sink = Arc::new(Mutex::new(Vec::new()));
-                let ctx = Context::from_flags(false, true, None, false, AgentModeArg::Auto)
-                    .with_json_sink(sink.clone())
-                    .with_progress_observer(vibe_core::progress::Progress::new(observer));
+                // Each CLI step owns fresh invocation state; only output and progress are shared.
+                let mut context = || {
+                    Context::from_flags(false, true, None, false, AgentModeArg::Auto)
+                        .with_json_sink(sink.clone())
+                        .with_progress_observer(vibe_core::progress::Progress::new(
+                            observer.clone(),
+                        ))
+                };
                 let _options = crate::commands::tg_daemon::options(false, true);
                 let _gate = crate::commands::tg_daemon::with_confirm_handler(bridge);
                 let _spot = vibe_registry::spot::progress::scope(Arc::new(move |phase| {
                     progress.spot(phase)
                 }));
-                let error = execute(&ctx)
+                let error = execute(&mut context)
                     .err()
                     .map(|error| progress::clean(&error.to_string()));
                 let payloads = match sink.lock() {
@@ -157,6 +177,34 @@ impl TaskRunner {
         }
         true
     }
+}
+
+#[cfg(test)]
+#[test]
+fn steps_have_independent_pending_plans_and_shared_capture() {
+    let mut runner = TaskRunner::spawn_contexts(
+        "fresh contexts".into(),
+        crate::commands::tg_i18n::UiLang::En,
+        |context| {
+            let first = context();
+            first.defer_json_plan(&serde_json::json!({"first": true}))?;
+            let second = context();
+            second.flush_json_plans()?;
+            second.emit_json(&serde_json::json!({"second": true}))?;
+            first.flush_json_plans()
+        },
+    );
+    let result = loop {
+        if let Some(result) = runner.poll() {
+            break result;
+        }
+        assert!(runner.started.elapsed() < std::time::Duration::from_secs(5));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    assert!(result.error.is_none());
+    assert_eq!(result.payloads.len(), 2);
+    assert_eq!(result.payloads[0]["second"], true);
+    assert_eq!(result.payloads[1]["first"], true);
 }
 
 impl Drop for TaskRunner {

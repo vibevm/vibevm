@@ -8,6 +8,7 @@ pub(super) enum FieldKind {
         secret: bool,
     },
     Toggle(bool),
+    Message,
     Choice {
         options: Vec<(String, String)>,
         index: usize,
@@ -56,6 +57,7 @@ impl Field {
         match &self.kind {
             FieldKind::Text { value, .. } => value.clone(),
             FieldKind::Toggle(value) => value.to_string(),
+            FieldKind::Message => String::new(),
             FieldKind::Choice { options, index } => {
                 options.get(*index).map(|v| v.0.clone()).unwrap_or_default()
             }
@@ -184,6 +186,15 @@ pub(super) fn fields(kind: ActionKind, target: &ActionTarget, lang: UiLang) -> V
             text!("account", "Account", "Аккаунт", false, false, "");
         }
         ActionKind::Export => {
+            choice!(
+                "destination",
+                "Destination",
+                "Назначение",
+                &[
+                    ("file", lang.tr("Save to file", "Сохранить в файл")),
+                    ("chat", lang.tr("Post to chat", "Отправить в чат"))
+                ]
+            );
             text!("path", "Output path", "Путь файла", false, true, "");
             text!(
                 "post",
@@ -194,14 +205,11 @@ pub(super) fn fields(kind: ActionKind, target: &ActionTarget, lang: UiLang) -> V
                 ""
             );
             toggle!("zip", "ZIP format", "Формат ZIP");
-            text!(
-                "message",
-                "Markdown message",
-                "Сообщение Markdown",
-                false,
-                false,
-                ""
-            );
+            f.push(Field {
+                id: "message_source",
+                label: lang.tr("Message", "Сообщение").into(),
+                kind: FieldKind::Message,
+            });
         }
         ActionKind::Publish | ActionKind::Share => {
             text!(
@@ -237,32 +245,18 @@ pub(super) fn fields(kind: ActionKind, target: &ActionTarget, lang: UiLang) -> V
                 false,
                 ""
             );
-            text!(
-                "message",
-                "Markdown message",
-                "Сообщение Markdown",
-                false,
-                false,
-                ""
-            );
+            f.push(Field {
+                id: "message_source",
+                label: lang.tr("Message", "Сообщение").into(),
+                kind: FieldKind::Message,
+            });
         }
         ActionKind::EditCaption => {
-            text!(
-                "message",
-                "Markdown message",
-                "Сообщение Markdown",
-                false,
-                false,
-                ""
-            );
-            text!(
-                "message_file",
-                "Message file",
-                "Файл сообщения",
-                false,
-                false,
-                ""
-            );
+            f.push(Field {
+                id: "message_source",
+                label: lang.tr("Message", "Сообщение").into(),
+                kind: FieldKind::Message,
+            });
         }
         ActionKind::UpdateMeta => {
             text!("description", "Description", "Описание", false, false, "");

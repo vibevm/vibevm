@@ -6,6 +6,26 @@ pub(super) fn handle(state: &mut TgState, key: KeyEvent, lang: UiLang) -> Outcom
     if key.kind == KeyEventKind::Release {
         return Outcome::None;
     }
+    if let Some(share) = &mut state.share {
+        if share.handle(key, lang) {
+            state.share = None;
+        }
+        return Outcome::None;
+    }
+    // Repository sharing shadows account status only on a nested repository.
+    if !state.overlay.active() && key.code == KeyCode::Char('s') {
+        let public_repo = state.rows().get(state.selected).and_then(|row| match row {
+            Row::Repo(a, i) => state.repo(*a, *i),
+            _ => None,
+        });
+        if let Some(repo) = public_repo {
+            state.share = Some(super::super::share_modal::ShareModal::repository(
+                &repo.name,
+                repo.public_source.as_deref(),
+            ));
+            return Outcome::None;
+        }
+    }
     let target = state.target();
     match state.overlay.handle(key, &target, lang) {
         actions::Reply::Handled => return Outcome::None,

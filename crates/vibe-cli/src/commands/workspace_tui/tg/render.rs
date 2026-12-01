@@ -183,6 +183,7 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
         Some(Row::Repo(a, i)) => {
             if let Some(r) = state.repo(*a, *i) {
                 lines.push(Line::raw(data::label(&r.name)));
+                lines.push(Line::raw(lang.tr("[s] ↗ Share", "[s] ↗ Поделиться")));
                 lines.push(Line::raw(format!(
                     "{}: {}",
                     lang.tr("Mode", "Режим"),

@@ -27,6 +27,15 @@ fn selected(target: &ActionTarget) -> Result<(std::path::PathBuf, RegistrySectio
     Ok((settings, registry))
 }
 
+pub(super) fn validate_profile_target(target: &ActionTarget) -> Result<()> {
+    let (_, registry) = selected(target)?;
+    ensure!(
+        registry.r#type == Some(vibe_core::manifest::RegistryType::Spot) && registry.enabled,
+        "selected repository is not an enabled Spot repository"
+    );
+    Ok(())
+}
+
 pub(super) fn validate_delete_target(target: &ActionTarget) -> Result<()> {
     ensure!(
         target.peer_id.as_ref().is_some_and(|p| !p.is_empty()),

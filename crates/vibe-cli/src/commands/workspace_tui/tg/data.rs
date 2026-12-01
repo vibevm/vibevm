@@ -31,6 +31,8 @@ pub(super) struct Repo {
     pub mode: String,
     pub enabled: bool,
     pub channel_label: String,
+    /// Allowlisted public URL, never a display label or an invite.
+    pub public_source: Option<String>,
     pub depth: u32,
     pub account_alias: Option<String>,
 }
@@ -113,6 +115,7 @@ pub(super) fn load() -> Result<Snapshot> {
                 mode: mode.into(),
                 enabled: registry.enabled,
                 channel_label,
+                public_source: share_source(spot.registry.url.as_deref(), spot.key_ref.is_some()),
                 depth,
                 account_alias: spot.account.clone(),
             };
@@ -131,6 +134,14 @@ pub(super) fn load() -> Result<Snapshot> {
         };
     }
     Ok(snapshot)
+}
+
+fn share_source(url: Option<&str>, encrypted: bool) -> Option<String> {
+    if encrypted {
+        return None;
+    }
+    url.filter(|url| url.starts_with("https://t.me/"))
+        .and_then(super::super::share_modal::public_source)
 }
 
 fn bind(snapshot: &mut Snapshot, mut repo: Repo) {
@@ -196,6 +207,25 @@ mod tests {
             },
         );
         assert_eq!(s.unbound.len(), 2);
+    }
+
+    #[test]
+    fn share_sources_are_explicit_public_and_never_encrypted_or_display_labels() {
+        assert_eq!(
+            share_source(Some("https://t.me/PublicRepo"), false).as_deref(),
+            Some("https://t.me/publicrepo")
+        );
+        for (url, encrypted) in [
+            (Some("https://t.me/publicrepo"), true),
+            (Some("https://t.me/+INVITE_SENTINEL"), false),
+            (Some("https://t.me/c/123"), false),
+            (Some("https://t.me/publicrepo?token=SECRET"), false),
+            (Some("Channel title"), false),
+            (Some("https://github.com/org/repo"), false),
+            (None, false),
+        ] {
+            assert!(share_source(url, encrypted).is_none());
+        }
     }
 
     #[test]

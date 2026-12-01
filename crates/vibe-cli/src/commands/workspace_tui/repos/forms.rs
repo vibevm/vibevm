@@ -1,4 +1,13 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+use super::{
+    data::PackageRow,
+    message_source::{MessageMode, MessageSource},
+    publish_defaults::PublishDefaults,
+};
 
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -29,6 +38,11 @@ pub(super) struct Form {
     pub(super) focus: usize,
     pub(super) error: Option<String>,
     danger: Option<DangerModalState>,
+    pub(super) message: MessageSource,
+    root: PathBuf,
+    selected: Option<PackageRow>,
+    rows: Vec<PackageRow>,
+    pub(super) defaults: Option<PublishDefaults>,
 }
 
 impl Form {
@@ -40,6 +54,11 @@ impl Form {
             fields,
             focus: 0,
             error: None,
+            message: MessageSource::new(""),
+            root: PathBuf::from("."),
+            selected: None,
+            rows: Vec::new(),
+            defaults: None,
             danger: matches!(
                 kind,
                 ActionKind::Forget
@@ -49,6 +68,110 @@ impl Form {
             )
             .then(DangerModalState::new),
         }
+    }
+
+    pub(super) fn new_in(
+        kind: ActionKind,
+        target: ActionTarget,
+        lang: UiLang,
+        root: &Path,
+        selected: Option<&PackageRow>,
+        rows: &[PackageRow],
+    ) -> Self {
+        let mut form = Self::new(kind, target, lang);
+        form.root = root.to_path_buf();
+        form.selected = selected.cloned();
+        form.rows = rows.to_vec();
+        if kind == ActionKind::Publish {
+            form.defaults = Some(PublishDefaults::open(
+                root,
+                &form.target.repo,
+                selected,
+                rows,
+            ));
+            form.apply_defaults();
+        }
+        if kind == ActionKind::EditCaption
+            && let Some(row) = selected
+        {
+            form.message.text_buffer = row.description.clone();
+        }
+        form.refresh_base();
+        form
+    }
+
+    fn apply_defaults(&mut self) {
+        let Some(d) = &self.defaults else {
+            return;
+        };
+        for field in &mut self.fields {
+            match &mut field.kind {
+                FieldKind::Text { value, .. } => {
+                    let source = match field.id {
+                        "package_dir" => Some(&d.package_dir),
+                        "image" => Some(&d.image),
+                        "filename" => Some(&d.filename),
+                        _ => None,
+                    };
+                    if let Some(source) = source {
+                        *value = source.clone();
+                    }
+                }
+                FieldKind::Toggle(value) => {
+                    *value = match field.id {
+                        "zip" => d.zip,
+                        "replace" => d.replace,
+                        "delete_old" => d.delete_old,
+                        "new_meta" => d.new_meta,
+                        _ => *value,
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.message.text_buffer = d.text_buffer.clone();
+        self.message.file_path = d.message_file.clone();
+        self.message.mode = if d.message_source == "file" {
+            MessageMode::File
+        } else {
+            MessageMode::Text
+        };
+        self.message.refresh_file();
+    }
+
+    pub(super) fn publish_defaults_snapshot(&self) -> Option<PublishDefaults> {
+        let mut d = self.defaults.clone()?;
+        for field in &self.fields {
+            match field.id {
+                "package_dir" => d.package_dir = field.value(),
+                "image" => d.image = field.value(),
+                "filename" => d.filename = field.value(),
+                "zip" => d.zip = field.value() == "true",
+                "replace" => d.replace = field.value() == "true",
+                "delete_old" => d.delete_old = field.value() == "true",
+                "new_meta" => d.new_meta = field.value() == "true",
+                _ => {}
+            }
+        }
+        d.text_buffer = self.message.text_buffer.clone();
+        d.message_file = self.message.file_path.clone();
+        d.message_source = if self.message.mode == MessageMode::File {
+            "file"
+        } else {
+            "text"
+        }
+        .into();
+        Some(d)
+    }
+
+    fn refresh_base(&mut self) {
+        let dir = self
+            .fields
+            .iter()
+            .find(|f| f.id == "package_dir")
+            .map(Field::value)
+            .unwrap_or_default();
+        self.message.set_base_dir(self.root.join(dir));
     }
 
     pub(super) fn target_label(&self) -> String {
@@ -83,6 +206,18 @@ impl Form {
         if key.kind == KeyEventKind::Release {
             return FormEvent::Keep;
         }
+        if self.message.editor_active() {
+            self.message.handle(key, lang);
+            return FormEvent::Keep;
+        }
+        if self
+            .fields
+            .get(self.focus)
+            .is_some_and(|f| matches!(f.kind, FieldKind::Message))
+            && self.message.handle(key, lang)
+        {
+            return FormEvent::Keep;
+        }
         if key.code == KeyCode::Esc {
             return FormEvent::Cancel;
         }
@@ -92,13 +227,9 @@ impl Form {
             return self.submit(lang);
         }
         match key.code {
-            KeyCode::Up | KeyCode::BackTab => self.focus = self.focus.saturating_sub(1),
-            KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => {
-                self.focus = self.focus.saturating_sub(1)
-            }
-            KeyCode::Down | KeyCode::Tab => {
-                self.focus = (self.focus + 1).min(self.fields.len().saturating_sub(1))
-            }
+            KeyCode::Up | KeyCode::BackTab => self.move_focus(false),
+            KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => self.move_focus(false),
+            KeyCode::Down | KeyCode::Tab => self.move_focus(true),
             _ => {
                 if let Some(field) = self.fields.get_mut(self.focus) {
                     match &mut field.kind {
@@ -138,8 +269,78 @@ impl Form {
                 }
             }
         }
+        let dir = self
+            .fields
+            .iter()
+            .find(|f| f.id == "package_dir")
+            .map(Field::value);
+        if let (Some(dir), Some(mut defaults)) = (dir, self.publish_defaults_snapshot())
+            && self.defaults.as_ref().is_some_and(|d| d.package_dir != dir)
+        {
+            let previous = self.defaults.clone();
+            let edited = defaults.clone();
+            defaults.redetect(
+                &self.root,
+                &dir,
+                &self.target.repo,
+                self.selected.as_ref(),
+                &self.rows,
+            );
+            let automatic = defaults.clone();
+            if let Some(old) = previous {
+                macro_rules! preserve {
+                    ($($field:ident),*) => { $(if edited.$field != old.$field { defaults.$field = edited.$field; })* };
+                }
+                preserve!(
+                    text_buffer,
+                    message_source,
+                    message_file,
+                    image,
+                    filename,
+                    zip,
+                    replace,
+                    delete_old,
+                    new_meta
+                );
+            }
+            self.defaults = Some(defaults);
+            self.apply_defaults();
+            self.defaults = Some(automatic);
+        }
+        self.refresh_base();
         self.error = None;
         FormEvent::Keep
+    }
+
+    pub(super) fn field_visible(&self, field: &Field) -> bool {
+        if self.kind != ActionKind::Export {
+            return true;
+        }
+        let file = self
+            .fields
+            .iter()
+            .find(|f| f.id == "destination")
+            .is_none_or(|f| f.value() == "file");
+        match field.id {
+            "path" => file,
+            "post" | "message_source" => !file,
+            _ => true,
+        }
+    }
+
+    fn move_focus(&mut self, forward: bool) {
+        if forward {
+            if let Some(index) =
+                ((self.focus + 1)..self.fields.len()).find(|i| self.field_visible(&self.fields[*i]))
+            {
+                self.focus = index;
+            }
+        } else if let Some(index) = (0..self.focus)
+            .rev()
+            .find(|i| self.field_visible(&self.fields[*i]))
+        {
+            self.focus = index;
+        }
     }
 
     fn submit(&mut self, lang: UiLang) -> FormEvent {
@@ -149,8 +350,18 @@ impl Form {
         let mut values: BTreeMap<String, String> = self
             .fields
             .iter()
+            .filter(|f| !matches!(f.kind, FieldKind::Message))
             .map(|f| (f.id.to_owned(), f.value()))
             .collect();
+        let export_file = self.kind == ActionKind::Export
+            && values.get("destination").is_some_and(|v| v == "file");
+        if self.kind == ActionKind::Export {
+            values.remove(if export_file { "post" } else { "path" });
+        }
+        if !export_file && let Err(error) = self.message.append_values(&mut values) {
+            self.error = Some(error);
+            return FormEvent::Keep;
+        }
         if matches!(
             self.kind,
             ActionKind::Forget
@@ -181,8 +392,8 @@ impl Form {
             }
             ActionKind::EditCaption if filled("message") == filled("message_file") => {
                 Some(lang.tr(
-                    "Enter a message or a message file, not both",
-                    "Укажите текст или файл сообщения, но не оба",
+                    "Enter a message or choose a message file",
+                    "Введите текст или выберите файл сообщения",
                 ))
             }
             ActionKind::Export if filled("path") == filled("post") => Some(lang.tr(
@@ -259,6 +470,7 @@ impl Form {
             return;
         }
         forms_render::draw(self, area, buf, theme, lang, preview, raw);
+        self.message.draw_editor(area, buf, theme, lang);
     }
 }
 
@@ -332,3 +544,7 @@ mod tests {
 #[cfg(test)]
 #[path = "danger_tests.rs"]
 mod danger_tests;
+
+#[cfg(test)]
+#[path = "forms_source_tests.rs"]
+mod source_tests;

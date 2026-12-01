@@ -57,6 +57,7 @@ fn publish_and_local_detail_render_actual_png_in_both_languages() {
             version: "1.0.0".into(),
             kind: "flow".into(),
             description: String::new(),
+            post_msg_id: None,
             content_sha256: None,
         };
         let mut s = ReposState::synthetic(vec![entry], vec![("demo".into(), vec![row])]);
@@ -91,9 +92,9 @@ fn publish_and_local_detail_render_actual_png_in_both_languages() {
         key(&mut s, KeyCode::Enter, lang);
         settled(&mut s);
         assert!(frame(&mut s, lang).contains("PNG · 1×1"));
-        key(&mut s, KeyCode::Char('v'), lang);
+        key(&mut s, KeyCode::Char('V'), lang);
         assert!(s.preview.full);
         key(&mut s, KeyCode::Esc, lang);
-        assert!(s.detail && !s.preview.full);
+        assert!(s.profile.card.is_some() && !s.preview.full);
     }
 }

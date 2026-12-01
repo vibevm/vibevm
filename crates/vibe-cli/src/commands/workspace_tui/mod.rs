@@ -1,10 +1,12 @@
 //! Shared rat-salsa shell for the project tree and repository browser.
 
 pub(crate) use super::tree::tui::ui::image_view;
+mod clipboard;
 mod jobs;
 pub(crate) mod repos;
 mod result_view;
 mod settings_screen;
+mod share_modal;
 mod shell;
 mod task_render;
 mod task_runner;
@@ -37,6 +39,7 @@ pub(crate) enum Screen {
 #[derive(Clone)]
 enum PendingAction {
     Repo(repos::actions::PendingAction),
+    ProfileBatch(Vec<repos::actions::PendingAction>),
     Tg(tg::actions::PendingAction),
 }
 

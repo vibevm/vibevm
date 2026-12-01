@@ -14,6 +14,7 @@ pub(super) struct Jobs {
     result: Option<ResultView>,
     gc_preview: Option<repos::actions::ActionValues>,
     toast: Option<Toast>,
+    batch_warning: Option<&'static str>,
 }
 impl PendingAction {
     fn result_kind(&self) -> Option<ResultKind> {
@@ -42,6 +43,7 @@ impl WorkspaceApp {
         self.jobs.result = None;
         self.jobs.gc_preview = None;
         self.jobs.toast = None;
+        self.jobs.batch_warning = None;
         self.jobs.running = Some((
             TaskRunner::start(action.clone(), self.root.clone(), self.offline, self.lang),
             action,
@@ -65,9 +67,34 @@ impl WorkspaceApp {
         false
     }
     fn finish_job(&mut self, action: PendingAction, result: TaskResult) {
+        if matches!(&action, PendingAction::ProfileBatch(_)) {
+            self.repos.finish_profile_batch(result.error.is_none());
+            if let Some(err) = result.error {
+                let warning = self.lang.tr(
+                    "Some changes may already have been applied. Refresh and review the package before trying again; the batch was not retried.",
+                    "Часть изменений могла быть применена. Обновите пакет и проверьте его перед повторной попыткой; пакет операций не запускался повторно.",
+                );
+                self.jobs.batch_warning = Some(warning);
+                self.jobs.result = Some(ResultView::error(&err, self.lang));
+            } else {
+                self.jobs.toast = Some(Toast::new(
+                    self.lang
+                        .tr("Package profile saved", "Профиль пакета сохранён"),
+                    ToastKind::Success,
+                    Duration::from_secs(4),
+                ));
+            }
+            return;
+        }
+        if result.error.is_none()
+            && let PendingAction::Repo(a @ Repo::Publish(_)) = &action
+        {
+            self.repos.remember_publish(a);
+        }
         // Even a failed sequence may have completed an earlier step.
         match &action {
             PendingAction::Repo(a) => self.repos.resume_after_action(a.preferred_alias()),
+            PendingAction::ProfileBatch(_) => {}
             PendingAction::Tg(_) => {
                 self.tg.reload();
                 self.repos.invalidate_until_activated();
@@ -104,6 +131,7 @@ impl WorkspaceApp {
                 ResultEvent::Close => {
                     self.jobs.result = None;
                     self.jobs.gc_preview = None;
+                    self.jobs.batch_warning = None;
                 }
                 ResultEvent::PruneGc(approved) => {
                     if let Some(mut action) = self.jobs.gc_preview.take()
@@ -128,6 +156,18 @@ impl WorkspaceApp {
             task_render::render(area, buf, runner, &self.theme, self.lang);
         } else if let Some(card) = &self.jobs.result {
             card.render(area, buf, &self.theme);
+            if let Some(warning) = self.jobs.batch_warning {
+                use ratatui_widgets::paragraph::{Paragraph, Wrap};
+                let height = area.height.min(5);
+                let warning_area = Rect::new(area.x, area.bottom() - height, area.width, height);
+                ratatui_core::widgets::Widget::render(
+                    Paragraph::new(warning)
+                        .style(self.theme.panel())
+                        .wrap(Wrap { trim: true }),
+                    warning_area,
+                    buf,
+                );
+            }
         } else if let Some(toast) = &self.jobs.toast
             && !toast.is_expired()
             && !area.is_empty()
@@ -144,6 +184,29 @@ impl WorkspaceApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_batch_warns_about_partial_execution_without_retrying() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut app = WorkspaceApp::new(Screen::Settings, None, tmp.path().into(), None, true);
+        app.lang = UiLang::En;
+        app.finish_job(
+            PendingAction::ProfileBatch(Vec::new()),
+            TaskResult {
+                payloads: vec![],
+                error: Some("private error details".into()),
+            },
+        );
+        assert!(app.jobs.running.is_none());
+        assert!(app.jobs.toast.is_none());
+        let area = Rect::new(0, 0, 100, 25);
+        let mut buf = Buffer::empty(area);
+        app.draw_jobs(area, &mut buf);
+        let rendered: String = buf.content.iter().map(|cell| cell.symbol()).collect();
+        assert!(rendered.contains("Some changes may already have been applied"));
+        assert!(rendered.contains("not retried"));
+        assert!(!rendered.contains("private error details"));
+    }
+
     #[test]
     fn login_is_the_only_foreground_executor() {
         let tmp = tempfile::tempdir().unwrap();

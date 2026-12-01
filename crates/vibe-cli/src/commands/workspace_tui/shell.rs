@@ -210,6 +210,9 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         }
         if app.active == Screen::Repos {
             let quit = app.repos.handle(*key, app.lang);
+            if let Some(batch) = app.repos.take_profile_batch() {
+                return Ok(app.submit(super::PendingAction::ProfileBatch(batch)));
+            }
             if let Some(action) = app.repos.take_action() {
                 return Ok(app.submit(super::PendingAction::Repo(action)));
             }

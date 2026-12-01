@@ -61,6 +61,61 @@ fn publish_and_destructive_actions_use_the_expected_cli_grammar() {
     assert!(build(&DeleteRemote.pending(t, Default::default())).is_err());
 }
 
+#[test]
+fn share_and_export_file_messages_follow_cli_grammar() {
+    use clap::Parser;
+    for (kind, pairs) in [
+        (
+            ActionKind::Share,
+            vec![
+                ("post", "https://t.me/example"),
+                ("message_file", "caption.md"),
+            ],
+        ),
+        (
+            ActionKind::Export,
+            vec![
+                ("post", "https://t.me/example"),
+                ("message_file", "caption.md"),
+            ],
+        ),
+        (ActionKind::Export, vec![("path", "access.zip")]),
+    ] {
+        let calls = build(&kind.pending(target(), inputs(&pairs))).unwrap();
+        let mut call = calls[0].clone();
+        noninteractive(&mut call);
+        assert!(
+            crate::cli::Cli::try_parse_from(
+                std::iter::once("vibe").chain(call.iter().map(String::as_str))
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            call.iter().any(|a| a == "--message-file"),
+            pairs.iter().any(|(key, _)| *key == "message_file")
+        );
+    }
+    for kind in [ActionKind::Share, ActionKind::Export] {
+        assert!(
+            build(&kind.pending(
+                target(),
+                inputs(&[
+                    ("post", "https://t.me/example"),
+                    ("message", ""),
+                    ("message_file", "caption.md")
+                ])
+            ))
+            .is_err()
+        );
+    }
+    for pair in [("message", ""), ("message_file", "caption.md")] {
+        assert!(
+            build(&ActionKind::Export.pending(target(), inputs(&[("path", "access.zip"), pair])))
+                .is_err()
+        );
+    }
+}
+
 fn target() -> ActionTarget {
     ActionTarget {
         repo: "demo".into(),

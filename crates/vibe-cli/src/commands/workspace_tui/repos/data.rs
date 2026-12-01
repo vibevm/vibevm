@@ -52,6 +52,7 @@ pub(super) struct PackageRow {
     pub kind: String,
     pub description: String,
     pub content_sha256: Option<String>,
+    pub post_msg_id: Option<i64>,
     pub repo: String,
 }
 
@@ -192,7 +193,20 @@ pub(super) fn load_packages(
                     name: safe_text(&entry.name),
                     version: safe_text(&entry.version),
                     kind: format!("{:?}", entry.kind).to_lowercase(),
-                    description: safe_text(entry.description.as_deref().unwrap_or("")),
+                    description: entry
+                        .description
+                        .as_deref()
+                        .unwrap_or("")
+                        .lines()
+                        .map(safe_text)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    post_msg_id: entry
+                        .part_locators
+                        .first()
+                        .and_then(|s| s.strip_prefix("msg:"))
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .filter(|id| *id > 0),
                     content_sha256: Some(entry.content_sha256),
                     repo: repo.name.clone(),
                 })
@@ -317,6 +331,7 @@ fn local_inventory(path: &Path, repo: &str) -> Result<Vec<PackageRow>> {
                 .and_then(|p| p.description.as_deref())
                 .map(safe_text)
                 .unwrap_or_default(),
+            post_msg_id: None,
             content_sha256: None,
             repo: repo.into(),
         });
@@ -345,6 +360,7 @@ fn locked_inventory(repo: &RepoEntry) -> Result<Vec<PackageRow>> {
             version: p.version.to_string(),
             kind: p.kind.to_string(),
             description: String::new(),
+            post_msg_id: None,
             content_sha256: None,
             repo: repo.name.clone(),
         })

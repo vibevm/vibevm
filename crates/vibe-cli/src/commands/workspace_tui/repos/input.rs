@@ -18,6 +18,7 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
             FormEvent::Keep => {}
             FormEvent::Cancel => state.form = None,
             FormEvent::Submit(action) => {
+                state.capture_publish_defaults();
                 state.form = None;
                 state.action = Some(action);
             }
@@ -34,29 +35,8 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
         menu::handle(state, key, lang);
         return false;
     }
-    if state.detail {
-        match key.code {
-            KeyCode::Esc if state.preview.full => state.preview.full = false,
-            KeyCode::Esc | KeyCode::Enter => {
-                state.detail = false;
-                state.preview.clear();
-            }
-            KeyCode::Char('v') if matches!(state.preview.view, super::preview::View::Image(_)) => {
-                state.preview.full = true
-            }
-            KeyCode::Char('v') if !state.offline => {
-                let selected = state.selected_repo().cloned().zip(
-                    state
-                        .visible_packages()
-                        .get(state.package_selection)
-                        .map(|p| (*p).clone()),
-                );
-                if let Some((repo, row)) = selected {
-                    state.preview.package(&repo, &row, state.offline, true);
-                }
-            }
-            _ => {}
-        }
+    if state.profile.active() {
+        state.profile_key(key, lang);
         return false;
     }
     if state.searching {
@@ -78,6 +58,10 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
         state.restore_selection(selected.as_deref());
         state.package_selection = 0;
         state.load_selected(false);
+        return false;
+    }
+    if key.code == KeyCode::Char('s') && key.modifiers.is_empty() {
+        state.open_share();
         return false;
     }
     if matches!(key.code, KeyCode::F(2) | KeyCode::Char('a')) {
@@ -140,24 +124,7 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
             }
             state.load_selected(false);
         }
-        KeyCode::Enter
-            if state.pane == Pane::Packages
-                && state
-                    .visible_packages()
-                    .get(state.package_selection)
-                    .is_some() =>
-        {
-            state.detail = true;
-            let selected = state.selected_repo().cloned().zip(
-                state
-                    .visible_packages()
-                    .get(state.package_selection)
-                    .map(|p| (*p).clone()),
-            );
-            if let Some((repo, row)) = selected {
-                state.preview.package(&repo, &row, state.offline, false);
-            }
-        }
+        KeyCode::Enter => state.open_detail(),
         KeyCode::Char('r') => {
             state.reload_repos();
             state.load_selected(true);

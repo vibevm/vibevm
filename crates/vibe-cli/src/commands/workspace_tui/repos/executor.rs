@@ -4,7 +4,9 @@ use anyhow::{Context, Result, bail, ensure};
 use std::path::Path;
 pub(in crate::commands::workspace_tui) mod dispatch;
 mod identity;
+mod profile_batch;
 pub(in crate::commands::workspace_tui) use identity::prepare_delete_target;
+pub(in crate::commands::workspace_tui) use profile_batch::run_profile_batch;
 
 fn value<'a>(v: &'a ActionValues, key: &str) -> Option<&'a str> {
     v.values
@@ -27,6 +29,19 @@ fn option(args: &mut Vec<String>, v: &ActionValues, key: &str, name: &str) {
         args.push(name.into());
         args.push(s.into());
     }
+}
+// Empty text is meaningful: an explicit clear must not disappear as an absent option.
+fn text_option(args: &mut Vec<String>, v: &ActionValues, key: &str, name: &str) {
+    if let Some(s) = v.values.get(key) {
+        args.extend([name.into(), s.clone()]);
+    }
+}
+fn message(v: &ActionValues) -> Result<()> {
+    ensure!(
+        !v.values.contains_key("message") || value(v, "message_file").is_none(),
+        "message and message file conflict"
+    );
+    Ok(())
 }
 fn toggle(args: &mut Vec<String>, v: &ActionValues, key: &str, name: &str) -> Result<()> {
     if flag(v, key)? {
@@ -149,6 +164,7 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
             option(&mut a, v, "account", "--account");
         }
         ActionKind::Share => {
+            message(v)?;
             a.extend([
                 "share".into(),
                 value(v, "package_dir").unwrap_or(".").into(),
@@ -160,6 +176,7 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
                 ("filename", "--filename"),
                 ("image", "--image"),
                 ("message", "--message"),
+                ("message_file", "--message-file"),
                 ("account", "--account"),
             ] {
                 option(&mut a, v, key, f);
@@ -226,12 +243,14 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
             };
             a.extend([cmd.into(), repo()?]);
             if kind == ActionKind::Export {
+                message(v)?;
                 ensure!(
                     value(v, "path").is_some() ^ value(v, "post").is_some(),
                     "choose a path or a destination"
                 );
                 ensure!(
-                    value(v, "message").is_none() || value(v, "post").is_some(),
+                    (!v.values.contains_key("message") && value(v, "message_file").is_none())
+                        || value(v, "post").is_some(),
                     "message requires destination"
                 );
                 if let Some(path) = value(v, "path") {
@@ -239,6 +258,7 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
                 }
                 option(&mut a, v, "post", "--post");
                 option(&mut a, v, "message", "--message");
+                option(&mut a, v, "message_file", "--message-file");
                 toggle(&mut a, v, "zip", "--zip")?;
             }
             if kind == ActionKind::Gc {
@@ -331,13 +351,10 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
             } else {
                 a.push(coordinate()?);
             }
-            ensure!(
-                value(v, "message").is_none() || value(v, "message_file").is_none(),
-                "message and message file conflict"
-            );
+            message(v)?;
             if kind == ActionKind::EditCaption {
                 ensure!(
-                    value(v, "message").is_some() || value(v, "message_file").is_some(),
+                    v.values.contains_key("message") || value(v, "message_file").is_some(),
                     "message required"
                 );
             }
@@ -379,13 +396,17 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
                     _ => matches!(kind, ActionKind::Publish | ActionKind::EditCaption),
                 };
                 if allowed {
-                    option(&mut a, v, key, f);
+                    if matches!(key, "message" | "description") {
+                        text_option(&mut a, v, key, f);
+                    } else {
+                        option(&mut a, v, key, f);
+                    }
                 }
             }
             ensure!(
                 kind != ActionKind::Publish
-                    || value(v, "description").is_none()
-                    || (value(v, "message").is_none() && value(v, "message_file").is_none()),
+                    || !v.values.contains_key("description")
+                    || (!v.values.contains_key("message") && value(v, "message_file").is_none()),
                 "description conflicts with message"
             );
         }
