@@ -34,7 +34,7 @@ use vibe_orchestrator::{
 };
 use vibe_wire::generated::lifecycle::e1::context::RunAgentMode;
 
-use super::{McpTool, ToolOutput};
+use super::{CallControl, McpTool, ToolOutput};
 use crate::{ServerContext, ToolDescriptor, ToolError};
 
 use ports::{
@@ -97,6 +97,15 @@ impl McpTool for LifecycleRunMcpTool {
     }
 
     fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
+        self.run_controlled(args, ctx, &CallControl::inert())
+    }
+
+    fn run_controlled(
+        &self,
+        args: &Value,
+        ctx: &ServerContext,
+        control: &CallControl,
+    ) -> Result<ToolOutput, ToolError> {
         let phase = parse_phase(args)?;
         // Stage one: the lease. Any refusal here — a busy workspace, no
         // discoverable project — is PRE-EXECUTION: nothing ran, no
@@ -140,8 +149,8 @@ impl McpTool for LifecycleRunMcpTool {
         let environment = HostedRegistryEnvironment::new(ctx);
         let sources = HostedPackageSourceFactory;
         let confirm_gate = HostedConfirmGate;
-        let install_observer = HostedInstallObserver;
-        let observer = HostedRunObserver;
+        let install_observer = HostedInstallObserver::new(control);
+        let observer = HostedRunObserver::new(control);
         let outcome = prepared.run(
             DefaultLifecyclePorts {
                 observer: &observer,
@@ -208,7 +217,17 @@ impl McpTool for LifecycleRunMcpTool {
                 };
                 ToolOutput::executed(structured, text)
             }
-            Some(original) => ToolOutput::executed_failure(structured, format!("{original:#}")),
+            Some(original) => {
+                let text = if control.cancellation().acknowledged() {
+                    format!(
+                        "cancelled: lifecycle_run stopped at a cooperative checkpoint; publication: {}; {original:#}",
+                        control.cancellation().publication_state()
+                    )
+                } else {
+                    format!("{original:#}")
+                };
+                ToolOutput::executed_failure(structured, text)
+            }
         };
         drop(lease_owner);
         Ok(output)

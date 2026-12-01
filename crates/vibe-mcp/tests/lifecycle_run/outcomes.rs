@@ -1,10 +1,136 @@
-use std::fs;
+use std::{
+    collections::BTreeMap,
+    fs,
+    sync::{Arc, Mutex},
+};
+use vibe_core::{
+    cancellation::CancellationToken,
+    progress::{Progress, ProgressEvent, ProgressEventKind, ProgressObserver, TaskId},
+};
+use vibe_mcp::tools::{CallControl, LifecycleRunMcpTool, McpTool};
 
 use serde_json::json;
 use vibe_wire::generated::compiler_trace_index::e1::index::CompilerTraceIndex;
 use vibe_wire::generated::shared::TraceReportStatus;
 
 use super::support::{append, context, dispatch, project, report, run};
+
+struct Recorder {
+    labels: Mutex<BTreeMap<TaskId, String>>,
+    events: Mutex<Vec<(String, String)>>,
+    cancel_on: Option<(String, CancellationToken)>,
+}
+
+impl Recorder {
+    fn new(cancel_on: Option<(String, CancellationToken)>) -> Self {
+        Self {
+            labels: Mutex::default(),
+            events: Mutex::default(),
+            cancel_on,
+        }
+    }
+}
+
+impl ProgressObserver for Recorder {
+    fn observe(&self, event: ProgressEvent) {
+        let kind = match event.kind {
+            ProgressEventKind::Started { label, .. } => {
+                self.labels.lock().unwrap().insert(event.task_id, label);
+                "start"
+            }
+            ProgressEventKind::Finished { .. } => "finish",
+            ProgressEventKind::Failed { .. } => "fail",
+            ProgressEventKind::Skipped { .. } => "skip",
+            _ => return,
+        };
+        let label = self.labels.lock().unwrap()[&event.task_id].clone();
+        if let Some((_, token)) = self
+            .cancel_on
+            .as_ref()
+            .filter(|(target, _)| kind == "finish" && target == &label)
+        {
+            token.cancel();
+        }
+        self.events.lock().unwrap().push((kind.into(), label));
+    }
+}
+
+fn three_contributions() -> tempfile::TempDir {
+    let dir = project("");
+    for id in ["first", "second", "third"] {
+        append(
+            dir.path(),
+            &format!(
+                r#"
+[[extension]]
+id = "{id}"
+point = "phase:build"
+handler = {{ kind = "builtin", name = "log" }}
+config = {{ message = "{id}-RAN" }}
+"#
+            ),
+        );
+    }
+    dir
+}
+
+#[test]
+fn controlled_run_reports_phase_and_contribution_tasks() {
+    let dir = three_contributions();
+    let token = CancellationToken::new();
+    let recorder = Arc::new(Recorder::new(None));
+    let control = CallControl::new(Progress::new(recorder.clone()), token);
+    let output = LifecycleRunMcpTool
+        .run_controlled(&json!({"phase": "build"}), &context(dir.path()), &control)
+        .unwrap();
+    assert!(!output.is_error(), "{}", output.text());
+    let events = recorder.events.lock().unwrap();
+    for (kind, label) in [
+        ("start", "Running build lifecycle phase"),
+        ("start", "Running contribution org.demo/demo#first"),
+        ("finish", "Running contribution org.demo/demo#first"),
+    ] {
+        assert!(
+            events.contains(&(kind.into(), label.into())),
+            "missing {kind}: {label}"
+        );
+    }
+}
+
+#[test]
+fn controlled_cancel_after_first_contribution_returns_a_cancelled_report() {
+    let dir = three_contributions();
+    let token = CancellationToken::new();
+    let recorder = Arc::new(Recorder::new(Some((
+        "Running contribution org.demo/demo#first".into(),
+        token.clone(),
+    ))));
+    let control = CallControl::new(Progress::new(recorder.clone()), token);
+    let output = LifecycleRunMcpTool
+        .run_controlled(&json!({"phase": "build"}), &context(dir.path()), &control)
+        .unwrap();
+    assert!(output.is_error());
+    assert!(
+        output.text().starts_with("cancelled: "),
+        "{}",
+        output.text()
+    );
+    let report = report(&output);
+    assert!(!report.ok);
+    let completed: Vec<_> = report
+        .contributions
+        .iter()
+        .filter(|row| row.status == "ok")
+        .map(|row| row.key.as_str())
+        .collect();
+    assert_eq!(completed, ["org.demo/demo#first"]);
+    assert!(
+        !report
+            .contributions
+            .iter()
+            .any(|row| row.key.ends_with("#third"))
+    );
+}
 
 #[test]
 fn algorithmic_build_returns_the_generated_completed_report() {

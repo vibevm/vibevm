@@ -22,8 +22,13 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#lifecycle");
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use crate::tools::CallControl;
+use vibe_core::cancellation::CancellationToken;
+use vibe_core::progress::{Progress, ProgressTask};
 
 use anyhow::Result;
 use vibe_lifecycle::RunMetadata;
@@ -39,12 +44,116 @@ use vibe_wire::generated::lifecycle_report::LifecycleContributionReport;
 
 use crate::ServerContext;
 
-/// The OUTER phase observation policy: capture streams, silence machine
-/// failures, and observe nothing — this surface's presentation IS the
-/// structured report it returns.
-pub(crate) struct HostedRunObserver;
+/// Tracks progress for one hosted call without writing to the transport.
+pub(crate) struct HostedRunObserver {
+    progress: Progress,
+    cancellation: CancellationToken,
+    observed: Mutex<ObservedTasks>,
+}
+
+#[derive(Default)]
+struct ObservedTasks {
+    phases: BTreeMap<String, ProgressTask>,
+    contributions: BTreeMap<String, ProgressTask>,
+    completed_phases: BTreeSet<String>,
+}
+
+impl HostedRunObserver {
+    pub(crate) fn new(control: &CallControl) -> Self {
+        Self {
+            progress: control.progress().clone(),
+            cancellation: control.cancellation().clone(),
+            observed: Mutex::default(),
+        }
+    }
+
+    fn phase_task(&self, phase: &str) -> ProgressTask {
+        self.progress
+            .task(format!("Running {phase} lifecycle phase"))
+    }
+}
 
 impl RunObserver for HostedRunObserver {
+    fn cancellation(&self) -> CancellationToken {
+        self.cancellation.clone()
+    }
+
+    fn observe_phase_started(&self, phase: &str) {
+        let Ok(mut observed) = self.observed.lock() else {
+            return;
+        };
+        if !observed.phases.contains_key(phase) && !observed.completed_phases.contains(phase) {
+            observed
+                .phases
+                .insert(phase.to_owned(), self.phase_task(phase));
+        }
+    }
+
+    fn observe_phase_finished(&self, phase: &str, status: &str) {
+        let task = self.observed.lock().ok().and_then(|mut observed| {
+            if !observed.completed_phases.insert(phase.to_owned()) {
+                return None;
+            }
+            Some(
+                observed
+                    .phases
+                    .remove(phase)
+                    .unwrap_or_else(|| self.phase_task(phase)),
+            )
+        });
+        let Some(task) = task else { return };
+        match status {
+            "ok" => task.finish(),
+            "fresh" => task.skip("phase inputs are fresh"),
+            "no-op" => task.skip("phase selected no work"),
+            "fail" => task.fail("lifecycle phase failed"),
+            other => task.skip(format!("phase ended with {other}")),
+        }
+    }
+
+    fn observe_contribution_started(&self, phase: &str, key: &str) {
+        self.observe_phase_started(phase);
+        let Ok(mut observed) = self.observed.lock() else {
+            return;
+        };
+        if !observed.contributions.contains_key(key) {
+            let progress = observed
+                .phases
+                .get(phase)
+                .map(ProgressTask::progress)
+                .unwrap_or_else(|| self.progress.clone());
+            observed.contributions.insert(
+                key.to_owned(),
+                progress.task(format!("Running contribution {key}")),
+            );
+        }
+    }
+
+    fn observe_contribution_terminal(&self, report: &LifecycleContributionReport) {
+        let Some(task) = self
+            .observed
+            .lock()
+            .ok()
+            .and_then(|mut observed| observed.contributions.remove(&report.key))
+        else {
+            return;
+        };
+        match report.status.as_str() {
+            "ok" => task.finish(),
+            "fresh" => task.skip("contribution inputs are fresh"),
+            "skip" => task.skip("contribution skipped"),
+            "delegated" => task.skip("waiting for the hosting agent"),
+            "cancelled" => task.skip("parked contribution was cancelled"),
+            "fail" => task.fail(
+                report
+                    .message
+                    .as_deref()
+                    .unwrap_or("lifecycle contribution failed"),
+            ),
+            other => task.skip(format!("contribution ended with {other}")),
+        }
+    }
+
     fn stream_mode(&self) -> StreamMode {
         StreamMode::Capture
     }
@@ -88,9 +197,23 @@ impl RunObserver for HostedRunObserver {
 /// The CHILD install observation policy: capture, silence, no narration,
 /// no plan events, no slot observation — the install's outcome reaches
 /// the caller through the same structured report.
-pub(crate) struct HostedInstallObserver;
+pub(crate) struct HostedInstallObserver {
+    progress: Progress,
+}
+
+impl HostedInstallObserver {
+    pub(crate) fn new(control: &CallControl) -> Self {
+        Self {
+            progress: control.progress().clone(),
+        }
+    }
+}
 
 impl InstallObserver for HostedInstallObserver {
+    fn progress(&self) -> Progress {
+        self.progress.clone()
+    }
+
     fn stream_mode(&self) -> StreamMode {
         StreamMode::Capture
     }

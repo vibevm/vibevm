@@ -34,8 +34,9 @@ fn descriptor_and_runtime_share_the_closed_phase_vocabulary() {
 
 #[test]
 fn hosted_ports_capture_and_never_claim_an_immediate_machine_failure() {
-    let run = HostedRunObserver;
-    let install = HostedInstallObserver;
+    let control = crate::tools::CallControl::inert();
+    let run = HostedRunObserver::new(&control);
+    let install = HostedInstallObserver::new(&control);
     assert_eq!(run.stream_mode(), StreamMode::Capture);
     assert!(run.binary_quiet());
     assert!(!run.emit_machine_failure());

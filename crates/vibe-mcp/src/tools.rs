@@ -2,17 +2,14 @@
 //! [`McpTool`] seam — it describes itself and runs against parsed
 //! arguments plus the read-only [`ServerContext`]. The server registers
 //! them at one point ([`default_tools`]) and dispatches by name.
-//!
-//! Slice 1 ships three lockfile-derived tools: two read-only
-//! (`query_package`, `read_subskill`) and one writing
-//! (`materialise_subskill`). Subsequent slices add `list_capabilities`
-//! and PROP-003 §F virtual-capability emission once `vibe-llm` is real.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools");
 
 use serde_json::{Value, json};
 use specmark::{cell, spec};
-use vibe_core::{Group, PackageRef, machine_json_path};
+use vibe_core::{
+    Group, PackageRef, cancellation::CancellationToken, machine_json_path, progress::Progress,
+};
 
 use crate::{ServerContext, ToolDescriptor, ToolError};
 
@@ -31,13 +28,42 @@ pub mod configuration_preview;
 pub use configuration_preview::ConfigurationPreviewMcpTool;
 pub mod configuration_preview_integer;
 pub use configuration_preview_integer::ConfigurationPreviewV2McpTool;
-/// The documentation page reader (PROP-057 `##OBS-AUDIENCE-AGENT`),
-/// split out beside `explain`, `query` and `select` for the same reason
-/// they are: this registry file sits at its size ceiling.
+/// The documentation page reader (PROP-057 `##OBS-AUDIENCE-AGENT`).
 pub mod read_doc;
 pub use read_doc::ReadDocMcpTool;
 pub mod read_spec;
 pub use read_spec::ReadSpecMcpTool;
+
+/// Progress and cooperative cancellation for one tool call.
+/// ```
+/// use vibe_mcp::tools::CallControl;
+/// use vibe_core::cancellation::CancellationToken;
+/// let control = CallControl::new(Default::default(), CancellationToken::new());
+/// control.cancellation().cancel();
+/// assert!(control.progress().cancellation().is_cancelled());
+/// ```
+#[derive(Clone, Default)]
+pub struct CallControl {
+    progress: Progress,
+    cancellation: CancellationToken,
+}
+impl CallControl {
+    pub fn inert() -> Self {
+        Self::default()
+    }
+    pub fn new(progress: Progress, cancellation: CancellationToken) -> Self {
+        Self {
+            progress: progress.with_cancellation(cancellation.clone()),
+            cancellation,
+        }
+    }
+    pub fn progress(&self) -> &Progress {
+        &self.progress
+    }
+    pub fn cancellation(&self) -> &CancellationToken {
+        &self.cancellation
+    }
+}
 
 /// The MCP tool seam (PROP-015 §2.2): a tool describes itself (name,
 /// human description, JSON-Schema input shape) and runs against parsed
@@ -67,6 +93,14 @@ pub trait McpTool {
     /// ran. A typed structured-preflight error retains its registered report;
     /// other failures render text only. See [`ToolOutput`] for the full distinction.
     fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError>;
+    fn run_controlled(
+        &self,
+        args: &Value,
+        ctx: &ServerContext,
+        _control: &CallControl,
+    ) -> Result<ToolOutput, ToolError> {
+        self.run(args, ctx)
+    }
 }
 
 /// The built-in tool set — the one registration point (PROP-015 §2.2).
