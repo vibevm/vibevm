@@ -1,5 +1,11 @@
 use super::*;
 
+fn cache_path(settings: &Path) -> PathBuf {
+    let path = settings.join("tui/packs/publish-defaults.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    path
+}
+
 fn package(root: &Path, name: &str, description: &str) {
     std::fs::create_dir_all(root).unwrap();
     std::fs::write(root.join("vibe.toml"), format!(
@@ -73,7 +79,7 @@ fn exact_version_caption_precedes_other_versions_without_selection() {
 #[test]
 fn foreign_rows_and_preferences_never_cross_package_or_repo() {
     let t = tempfile::tempdir().unwrap();
-    let cache = t.path().join("cache.json");
+    let cache = cache_path(t.path());
     package(t.path(), "one", "One");
     let mut d = PublishDefaults::open_at(Some(&cache), t.path(), "spot", None, &[]);
     d.filename = "one.zip".into();
@@ -106,7 +112,7 @@ fn foreign_rows_and_preferences_never_cross_package_or_repo() {
 #[test]
 fn preferences_roundtrip_with_highest_precedence_but_same_version_is_safe() {
     let t = tempfile::tempdir().unwrap();
-    let cache = t.path().join("cache.json");
+    let cache = cache_path(t.path());
     package(t.path(), "demo", "Manifest");
     let mut d = PublishDefaults::open_at(Some(&cache), t.path(), "spot", None, &[]);
     d.message_source = "file".into();
@@ -141,7 +147,7 @@ fn preferences_roundtrip_with_highest_precedence_but_same_version_is_safe() {
 #[test]
 fn directory_edit_clears_stale_state_and_does_not_restore_last_directory() {
     let t = tempfile::tempdir().unwrap();
-    let cache = t.path().join("cache.json");
+    let cache = cache_path(t.path());
     package(t.path(), "demo", "Description");
     let mut d = PublishDefaults::open_at(Some(&cache), t.path(), "spot", None, &[]);
     d.zip = true;
@@ -167,7 +173,7 @@ fn last_directory_is_per_repo_and_not_a_license_to_reuse_other_preferences() {
     std::fs::create_dir_all(&root).unwrap();
     let pkg = t.path().join("pkg");
     package(&pkg, "demo", "Caption");
-    let cache = t.path().join("cache.json");
+    let cache = cache_path(t.path());
     let d = PublishDefaults::open_at(Some(&cache), &pkg, "spot", None, &[]);
     d.remember_success("spot");
     let d = PublishDefaults::open_at(Some(&cache), &root, "spot", None, &[]);
@@ -181,7 +187,7 @@ fn last_directory_is_per_repo_and_not_a_license_to_reuse_other_preferences() {
 #[test]
 fn persistence_is_allowlisted_bounded_and_rejects_secret_values() {
     let t = tempfile::tempdir().unwrap();
-    let cache = t.path().join("cache.json");
+    let cache = cache_path(t.path());
     package(t.path(), "demo", "token=DO_NOT_STORE");
     let mut d = PublishDefaults::open_at(Some(&cache), t.path(), "spot", None, &[]);
     for value in [
@@ -207,13 +213,16 @@ fn persistence_is_allowlisted_bounded_and_rejects_secret_values() {
     let value: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&cache).unwrap()).unwrap();
     assert_eq!(value["entries"].as_array().unwrap().len(), 64);
-    assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 2);
+    assert_eq!(
+        std::fs::read_dir(cache.parent().unwrap()).unwrap().count(),
+        1
+    );
 }
 
 #[test]
 fn malformed_oversized_and_unknown_secret_cache_are_ignored() {
     let t = tempfile::tempdir().unwrap();
-    let cache = t.path().join("cache.json");
+    let cache = cache_path(t.path());
     package(t.path(), "demo", "Manifest");
     for text in [
         "not json".into(),
@@ -259,7 +268,7 @@ fn symlink_manifest_is_not_followed() {
 #[test]
 fn selected_row_without_manifest_prefills_caption_but_never_other_package_recents() {
     let t = tempfile::tempdir().unwrap();
-    let cache = t.path().join("cache.json");
+    let cache = cache_path(t.path());
     let pkg = t.path().join("pkg");
     package(&pkg, "one", "First");
     let mut defaults = PublishDefaults::open_at(Some(&cache), &pkg, "spot", None, &[]);
@@ -272,4 +281,70 @@ fn selected_row_without_manifest_prefills_caption_but_never_other_package_recent
     assert!(!defaults.zip);
     assert!(!defaults.replace);
     assert!(defaults.detected.is_none());
+}
+
+#[test]
+fn legacy_defaults_migrate_only_on_save_to_real_store_location() {
+    let t = tempfile::tempdir().unwrap();
+    let settings = t.path().join("settings");
+    let pkg = t.path().join("pkg");
+    package(&pkg, "demo", "Caption must not persist");
+    let primary = cache_path(&settings);
+    let mut defaults = PublishDefaults::open_at(Some(&primary), &pkg, "spot", None, &[]);
+    defaults.zip = true;
+    defaults.filename = "saved.zip".into();
+    defaults.remember_success("spot");
+    let bytes = std::fs::read(&primary).unwrap();
+    let legacy = settings.join("cache/tui-publish-defaults.json");
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    // Historical caches have no schema marker.
+    let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    value.as_object_mut().unwrap().remove("schema");
+    std::fs::write(&legacy, serde_json::to_vec(&value).unwrap()).unwrap();
+    std::fs::remove_dir_all(settings.join("tui")).unwrap();
+    let defaults = PublishDefaults::open_in(Some(&settings), &pkg, "spot", None, &[]);
+    assert!(defaults.zip);
+    assert_eq!(defaults.filename, "saved.zip");
+    assert!(
+        !settings.join("tui").exists(),
+        "read must not migrate on disk"
+    );
+    defaults.remember_success("spot");
+    assert!(primary.is_file());
+    let persisted = std::fs::read_to_string(&primary).unwrap();
+    assert!(persisted.contains("\"schema\":1"));
+    assert!(!persisted.contains("Caption must not persist"));
+    assert_eq!(
+        std::fs::read(&legacy).unwrap(),
+        serde_json::to_vec(&value).unwrap()
+    );
+    // A corrupt or future primary must never resurrect stale legacy defaults.
+    for corrupt in ["not json", "{\"schema\":2,\"entries\":[]}"] {
+        std::fs::write(&primary, corrupt).unwrap();
+        let defaults = PublishDefaults::open_in(Some(&settings), &pkg, "spot", None, &[]);
+        assert!(!defaults.zip);
+        assert!(defaults.filename.is_empty());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn unsafe_primary_never_falls_back_to_legacy_or_follows_symlinks() {
+    let t = tempfile::tempdir().unwrap();
+    let pkg = t.path().join("pkg");
+    let settings = t.path().join("settings");
+    package(&pkg, "demo", "Manifest");
+    let primary = cache_path(&settings);
+    let outside = t.path().join("outside.json");
+    std::fs::write(&outside, b"untouched").unwrap();
+    std::os::unix::fs::symlink(&outside, &primary).unwrap();
+    let d = PublishDefaults::open_in(Some(&settings), &pkg, "spot", None, &[]);
+    d.remember_success("spot");
+    assert_eq!(std::fs::read(&outside).unwrap(), b"untouched");
+    assert!(
+        std::fs::symlink_metadata(&primary)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
 }

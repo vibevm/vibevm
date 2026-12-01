@@ -1,20 +1,22 @@
 //! Bounded allowlisted cache; captions and repository configuration never enter it.
-use std::{io::Write, path::Path};
+use std::path::Path;
+
+use super::super::super::tui_store::TuiStoreLayout;
 
 use serde::{Deserialize, Serialize};
 
-use super::{PublishDefaults, read_text, resolve};
+use super::{PublishDefaults, resolve};
 
 const MAX_ENTRIES: usize = 64;
 const MAX_BYTES: u64 = 512 * 1024;
 
-#[derive(Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Cache {
+    schema: u32,
     entries: Vec<Entry>,
 }
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct Entry {
     repo: String,
     group: String,
@@ -22,7 +24,7 @@ pub(super) struct Entry {
     pub preferences: Preferences,
 }
 #[derive(Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub(super) struct Preferences {
     pub package_dir: String,
     pub message_source: String,
@@ -33,6 +35,15 @@ pub(super) struct Preferences {
     pub replace: bool,
     pub delete_old: bool,
     pub new_meta: bool,
+}
+
+impl Default for Cache {
+    fn default() -> Self {
+        Self {
+            schema: 1,
+            entries: Vec::new(),
+        }
+    }
 }
 
 impl Cache {
@@ -134,13 +145,38 @@ fn safe_value(s: &str) -> bool {
             .any(|part| part.len() > 80)
 }
 
-pub(super) fn load(path: Option<&Path>) -> Cache {
-    let Some(text) = path.and_then(|p| read_text(p, MAX_BYTES)) else {
+fn layout_for(path: &Path) -> Option<TuiStoreLayout> {
+    let settings = path.parent()?.parent()?.parent()?;
+    let layout = TuiStoreLayout::from_settings_dir(settings);
+    (layout.publish_defaults_file() == path).then_some(layout)
+}
+
+pub(super) fn load_migrating(path: Option<&Path>, legacy: Option<&Path>) -> Cache {
+    let Some(path) = path else {
         return Cache::default();
     };
-    let Ok(mut cache) = serde_json::from_str::<Cache>(&text) else {
+    let Some(layout) = layout_for(path) else {
         return Cache::default();
     };
+    let bytes = match layout.read_bytes(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            let Some(bytes) = legacy.and_then(|p| layout.read_bytes(p).ok()) else {
+                return Cache::default();
+            };
+            bytes
+        }
+        Err(_) => return Cache::default(),
+    };
+    if bytes.len() as u64 > MAX_BYTES {
+        return Cache::default();
+    }
+    let Ok(mut cache) = serde_json::from_slice::<Cache>(&bytes) else {
+        return Cache::default();
+    };
+    if cache.schema != 1 {
+        return Cache::default();
+    }
     cache.entries.retain(|e| {
         let p = &e.preferences;
         [&e.repo, &e.group, &e.name].iter().all(|s| safe_key(s))
@@ -160,18 +196,12 @@ pub(super) fn save(path: &Path, cache: &Cache) {
     let _ = save_inner(path, cache);
 }
 fn save_inner(path: &Path, cache: &Cache) -> std::io::Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("missing cache parent"))?;
-    std::fs::create_dir_all(parent)?;
+    let Some(layout) = layout_for(path) else {
+        return Err(std::io::Error::other("non-canonical publish defaults path"));
+    };
     let bytes = serde_json::to_vec(cache)?;
     if bytes.len() as u64 > MAX_BYTES {
         return Ok(());
     }
-    // NamedTempFile creates a private, exclusive same-directory file. Persist is atomic.
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    temporary.write_all(&bytes)?;
-    temporary.as_file().sync_all()?;
-    temporary.persist(path).map_err(|e| e.error)?;
-    Ok(())
+    layout.write_bytes(path, &bytes)
 }

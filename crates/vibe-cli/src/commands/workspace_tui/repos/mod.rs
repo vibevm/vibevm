@@ -13,6 +13,7 @@ mod menu;
 mod message_source;
 mod modal;
 mod package_card;
+mod preferences;
 mod preparation;
 mod preview;
 mod preview_data;
@@ -54,16 +55,19 @@ pub(crate) struct ReposState {
     index: index::OfflineIndex,
     initial: Option<String>,
     global_selection: Option<String>,
+    ui_preferences: super::tui_store::repositories::RepositoriesStore,
     offline: bool,
     started: bool,
     repos: Vec<RepoEntry>,
     packages: HashMap<String, Packages>,
     repo_selection: usize,
     package_selection: usize,
+    package_anchors: HashMap<String, preferences::PackageKey>,
     pane: Pane,
     filter: String,
     searching: bool,
     profile: profile_flow::ProfileFlow,
+    packs: super::tui_store::packs::PacksState,
     menu_selection: Option<usize>,
     form: Option<forms::Form>,
     preparation: Option<preparation::Preparation>,
@@ -88,16 +92,19 @@ impl ReposState {
             index: Default::default(),
             initial: selected,
             global_selection: None,
+            ui_preferences: Default::default(),
             offline,
             started: false,
             repos: Vec::new(),
             packages: HashMap::new(),
             repo_selection: 0,
             package_selection: 0,
+            package_anchors: HashMap::new(),
             pane: Pane::Repos,
             filter: String::new(),
             searching: false,
             profile: Default::default(),
+            packs: Default::default(),
             menu_selection: None,
             form: None,
             preparation: None,
@@ -129,13 +136,17 @@ impl ReposState {
 
     /// Drop any in-flight results and credentials-bound cached rows without starting I/O on another screen.
     pub(super) fn invalidate_until_activated(&mut self) {
+        self.capture_pack_draft();
         let alias = self.selected_repo().map(|r| r.name.clone());
         let mut clean = Self::new(self.root.clone(), alias, self.offline);
         clean.has_project = self.has_project;
+        clean.ui_preferences = self.ui_preferences.clone();
+        clean.packs = std::mem::take(&mut self.packs);
         *self = clean;
         self.start_index();
     }
     pub(super) fn select_telegram_repo(&mut self, name: &str) {
+        self.capture_pack_draft();
         if self.global_selection.as_deref() != Some(name) {
             self.packages.remove(name);
             if let Some(g) = self.package_generations.get_mut(name) {
@@ -209,6 +220,9 @@ impl ReposState {
         let generation = self.package_generations.entry(name.clone()).or_default();
         *generation += 1;
         let generation = *generation;
+        if let Some(key) = self.package_key() {
+            self.package_anchors.insert(name.clone(), key);
+        }
         self.packages.insert(name.clone(), Packages::Loading);
         std::thread::spawn(move || {
             let _ = tx.send(LoadResult::Packages(
@@ -241,6 +255,9 @@ impl ReposState {
                                 .or_else(|| self.selected_repo().map(|r| r.name.clone()));
                             self.repos = repos;
                             self.restore_selection(selected.as_deref());
+                            if selected.is_none() {
+                                self.restore_ui_selection();
+                            }
                             self.repo_error = false;
                             self.load_selected(false);
                         }
@@ -251,6 +268,7 @@ impl ReposState {
                     if self.package_generations.get(&name) == Some(&generation) =>
                 {
                     let refresh = self.pending_refresh.remove(&name);
+                    let selected = self.package_anchors.remove(&name);
                     self.packages.insert(
                         name.clone(),
                         match result {
@@ -258,6 +276,9 @@ impl ReposState {
                             Err(_) => Packages::Error,
                         },
                     );
+                    if self.selected_repo().is_some_and(|repo| repo.name == name) {
+                        self.restore_package_key(selected);
+                    }
                     if refresh {
                         if self.selected_repo().is_some_and(|repo| repo.name == name) {
                             self.load_selected(true);
@@ -328,7 +349,8 @@ impl ReposState {
         } else {
             String::new()
         };
-        rows.iter()
+        let mut visible: Vec<_> = rows
+            .iter()
             .filter(|p| {
                 filter.is_empty()
                     || format!(
@@ -341,7 +363,9 @@ impl ReposState {
                     .to_lowercase()
                     .contains(&filter)
             })
-            .collect()
+            .collect();
+        self.sort_packages(&mut visible);
+        visible
     }
     pub(super) fn take_action(&mut self) -> Option<actions::PendingAction> {
         self.action.take()
@@ -352,6 +376,7 @@ impl ReposState {
     }
 
     pub(crate) fn resume_after_action(&mut self, preferred_alias: Option<String>) {
+        self.capture_pack_draft();
         self.preview.clear();
         self.initial = preferred_alias.or_else(|| self.selected_repo().map(|r| r.name.clone()));
         self.repo_generation = self.repo_generation.wrapping_add(1);

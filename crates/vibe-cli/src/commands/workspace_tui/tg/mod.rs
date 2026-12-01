@@ -5,6 +5,7 @@ mod data;
 pub(super) mod executor;
 mod health;
 mod input;
+mod preferences;
 mod render;
 mod routing;
 #[cfg(test)]
@@ -40,6 +41,8 @@ pub(super) struct TgState {
     filter_active: bool,
     help_open: bool,
     health: HashMap<String, AccountHealth>,
+    restored_health: HashMap<String, AccountHealth>,
+    restored_collapsed: HashSet<String>,
     activity: HashMap<Option<String>, RecentActivity>,
     collapsed: HashSet<String>,
     unbound_collapsed: bool,
@@ -65,6 +68,8 @@ impl Default for TgState {
             filter_active: false,
             help_open: false,
             health: HashMap::new(),
+            restored_health: HashMap::new(),
+            restored_collapsed: HashSet::new(),
             activity: HashMap::new(),
             collapsed: HashSet::new(),
             unbound_collapsed: false,
@@ -116,6 +121,7 @@ impl TgState {
             match result {
                 Ok(snapshot) => {
                     self.snapshot = snapshot;
+                    self.apply_restored_ui();
                     self.error = false;
                 }
                 Err(_) => self.error = true,

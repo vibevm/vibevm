@@ -158,6 +158,7 @@ fn safe_default_confirmation_and_dirty_exit_never_dispatch_implicitly() {
     key(&mut c, KeyCode::Esc);
     key(&mut c, KeyCode::Right);
     assert!(matches!(key(&mut c, KeyCode::Enter), CardEvent::Close));
+    assert!(c.discarded());
 }
 
 #[test]
@@ -204,6 +205,43 @@ fn caption_editor_uses_telegram_utf8_context_and_accepts_back_into_draft() {
     assert!(!c.message.editor_active());
     assert!(c.message.text_buffer.contains('Ж'));
     assert!(c.dialog.is_none());
+}
+
+#[test]
+fn file_drafts_restore_only_on_edit_after_validation_without_text_payloads() {
+    use crate::commands::workspace_tui::tui_store::packs::FileDraft;
+    let root = tempfile::tempdir().unwrap();
+    let caption = root.path().join("caption.md");
+    std::fs::write(&caption, "private caption contents").unwrap();
+    let mut c = card(root.path());
+    c.set_draft(FileDraft {
+        cover: Some(root.path().join("missing.png")),
+        caption: Some(caption.clone()),
+    });
+    assert!(c.image.is_empty() && c.message.file_path.is_empty());
+    assert!(!c.dirty());
+    key(&mut c, KeyCode::Char('e'));
+    assert!(c.image.is_empty());
+    assert_eq!(c.message.mode, MessageMode::File);
+    assert_eq!(Path::new(&c.message.file_path), caption);
+    c.message.text_buffer = "private editor text".into();
+    c.description = "private META description".into();
+    let encoded = toml::to_string(&c.file_draft()).unwrap();
+    for private in [
+        "private caption contents",
+        "private editor text",
+        "private META description",
+    ] {
+        assert!(!encoded.contains(private));
+    }
+    let mut invalid = card(root.path());
+    invalid.set_draft(FileDraft {
+        cover: None,
+        caption: Some(root.path().join("missing.md")),
+    });
+    key(&mut invalid, KeyCode::Char('e'));
+    assert_eq!(invalid.message.mode, MessageMode::Text);
+    assert!(invalid.message.file_path.is_empty());
 }
 
 #[test]

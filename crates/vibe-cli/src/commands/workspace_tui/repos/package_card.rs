@@ -57,6 +57,8 @@ pub(super) struct PackageCard {
     // Destructive/discard and remote apply both default to cancellation.
     confirm: bool,
     error: Option<String>,
+    draft: Option<super::super::tui_store::packs::FileDraft>,
+    discarded: bool,
 }
 
 impl PackageCard {
@@ -105,6 +107,67 @@ impl PackageCard {
             dialog: None,
             confirm: false,
             error: None,
+            draft: None,
+            discarded: false,
+        }
+    }
+
+    pub(super) fn package_ref(&self) -> Option<super::super::tui_store::packs::PackageRef> {
+        let reference = super::super::tui_store::packs::PackageRef {
+            repo: self.target.repo.clone(),
+            scope: self.target.scope.clone(),
+            registry_identity: self.target.registry_identity.clone()?,
+            group: self.package.group.clone(),
+            name: self.package.name.clone(),
+            version: self.package.version.clone(),
+        };
+        reference.valid().then_some(reference)
+    }
+
+    pub(super) fn set_draft(&mut self, draft: super::super::tui_store::packs::FileDraft) {
+        self.draft = Some(draft);
+    }
+
+    pub(super) fn discarded(&self) -> bool {
+        self.discarded
+    }
+
+    /// Only dedicated file controls cross the persistence boundary, never editor buffers.
+    pub(super) fn file_draft(&self) -> super::super::tui_store::packs::FileDraft {
+        use super::message_source::MessageMode;
+        let resolve = |raw: &str| (!raw.trim().is_empty()).then(|| self.root.join(raw));
+        let mut files = if self.editing {
+            super::super::tui_store::packs::FileDraft {
+                cover: resolve(&self.image),
+                caption: (self.message.mode == MessageMode::File)
+                    .then(|| resolve(&self.message.file_path))
+                    .flatten(),
+            }
+        } else {
+            self.draft.clone().unwrap_or_default()
+        };
+        files.sanitize();
+        files
+    }
+
+    fn restore_draft(&mut self) {
+        let Some(mut files) = self.draft.take() else {
+            return;
+        };
+        files.sanitize();
+        if let Some(path) = files.cover
+            && crate::commands::tg_message::validate_image_file(&path, false).is_ok()
+        {
+            self.image = path.to_string_lossy().into_owned();
+        }
+        if let Some(path) = files.caption {
+            let mut message = MessageSource::new(self.package.description.clone());
+            message.set_base_dir(self.root.clone());
+            message.file_path = path.to_string_lossy().into_owned();
+            message.mode = super::message_source::MessageMode::File;
+            if message.append_values(&mut Default::default()).is_ok() {
+                self.message = message;
+            }
         }
     }
 
@@ -208,6 +271,7 @@ impl PackageCard {
         if !self.editing {
             return match key.code {
                 KeyCode::Char('e') if self.writable() => {
+                    self.restore_draft();
                     self.editing = true;
                     CardEvent::Keep
                 }
@@ -328,6 +392,8 @@ impl PackageCard {
                 let dialog = self.dialog.take();
                 self.confirm = false;
                 if dialog == Some(Dialog::Discard) {
+                    self.discarded = true;
+                    self.draft = None;
                     return CardEvent::Close;
                 }
                 // Revalidate after confirmation, without discarding the draft.

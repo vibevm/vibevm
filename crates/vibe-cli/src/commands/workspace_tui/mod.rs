@@ -4,6 +4,7 @@ pub(crate) use super::tree::tui::ui::image_view;
 mod clipboard;
 mod jobs;
 mod omni;
+mod persistence;
 mod published;
 mod quick_actions;
 pub(crate) mod repos;
@@ -17,6 +18,7 @@ mod shell;
 mod task_render;
 mod task_runner;
 mod tg;
+pub(crate) mod tui_store;
 
 use std::{path::PathBuf, time::Duration};
 
@@ -34,7 +36,8 @@ use super::tg_i18n::{UiLang, current_lang};
 use super::tree::model::PackageTree;
 use super::tree::tui::{settings::TreeSettings, state::App as TreeApp, theme::Theme};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Screen {
     Tree,
     Repos,
@@ -50,6 +53,7 @@ enum PendingAction {
 
 pub(crate) struct WorkspaceApp {
     pub active: Screen,
+    last_screen: Option<Screen>,
     omni: omni::Navigation,
     pub tree: Option<TreeApp>,
     pub repos: repos::ReposState,
@@ -99,6 +103,7 @@ impl WorkspaceApp {
         }
         Self {
             active,
+            last_screen: None,
             tg,
             settings: None,
             tree,
@@ -177,6 +182,10 @@ impl From<TimeOut> for AppEvent {
 type Global = SalsaAppContext<AppEvent, anyhow::Error>;
 
 fn launch(mut app: WorkspaceApp) -> Result<()> {
+    let store = tui_store::TuiStoreLayout::discover();
+    if let Some(layout) = &store {
+        app.restore_ui(layout);
+    }
     app.repos.start_index();
     app.tg.prepare_search();
     loop {
@@ -210,6 +219,9 @@ fn launch(mut app: WorkspaceApp) -> Result<()> {
         app.tg.reload();
         app.active = Screen::Network;
         app.quit = false;
+    }
+    if let Some(layout) = &store {
+        app.save_ui(layout);
     }
     Ok(())
 }

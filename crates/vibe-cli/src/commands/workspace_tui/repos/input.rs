@@ -60,6 +60,19 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
         state.load_selected(false);
         return false;
     }
+    if key.modifiers == KeyModifiers::ALT {
+        use super::super::tui_store::repositories::SortColumn;
+        let column = match key.code {
+            KeyCode::Char('n') => Some(SortColumn::Name),
+            KeyCode::Char('v') => Some(SortColumn::Version),
+            KeyCode::Char('k') => Some(SortColumn::Kind),
+            _ => None,
+        };
+        if let Some(column) = column {
+            state.set_sort(column);
+            return false;
+        }
+    }
     if key.code == KeyCode::Char('s') && key.modifiers.is_empty() {
         state.open_share();
         return false;

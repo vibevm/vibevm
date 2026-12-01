@@ -12,6 +12,7 @@ pub(super) enum HealthVerdict {
 pub(super) struct AccountHealth {
     pub verdict: HealthVerdict,
     pub checked_at: Instant,
+    pub checked_unix: u64,
 }
 #[derive(Clone, Debug)]
 pub(super) struct RecentActivity {
@@ -35,6 +36,7 @@ impl TgState {
             AccountHealth {
                 verdict,
                 checked_at: Instant::now(),
+                checked_unix: super::preferences::unix_now(),
             },
         );
         self.record_activity(Some(alias), verified == Some(true));

@@ -89,7 +89,16 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
         (Screen::Settings, "Open Settings", "Открыть настройки", "4"),
     ] {
         if screen != Screen::Tree || app.tree.is_some() {
-            add(Open(screen), en, ru, key);
+            add(
+                Open(screen),
+                en,
+                ru,
+                if app.last_screen == Some(screen) {
+                    app.lang.tr("Last screen", "Последний экран")
+                } else {
+                    key
+                },
+            );
         }
     }
     if app.active == Screen::Tree {

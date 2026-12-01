@@ -235,3 +235,28 @@ fn parse_palette_falls_back_on_unknown() {
         assert_eq!(Theme::new(name, Tier::T3).palette_name(), name.label());
     }
 }
+
+#[test]
+fn canonical_history_uses_explicit_settings_root_and_legacy_fallback() {
+    let dir = tempdir().unwrap();
+    let s = settings_in(dir.path());
+    s.try_set(
+        KEY_LAST_PROJECT,
+        toml::Value::String("/legacy/project".into()),
+    )
+    .unwrap();
+    assert_eq!(
+        s.last_project(&s.load()),
+        Some(PathBuf::from("/legacy/project"))
+    );
+    assert!(!dir.path().join("tui").exists());
+    let project = dir.path().join("current");
+    s.remember_project(&project);
+    assert!(dir.path().join("tui/tree/state.toml").is_file());
+    assert_eq!(s.last_project(&s.load()), Some(project));
+    std::fs::write(dir.path().join("tui/tree/state.toml"), "not = valid = toml").unwrap();
+    assert_eq!(
+        s.last_project(&s.load()),
+        Some(PathBuf::from("/legacy/project"))
+    );
+}

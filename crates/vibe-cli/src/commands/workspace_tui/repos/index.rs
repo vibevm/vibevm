@@ -147,14 +147,25 @@ impl ReposState {
                     scope: repo.source_scope.clone(),
                 },
             });
+            let identity = repo
+                .registry
+                .as_ref()
+                .and_then(super::actions::registry_identity);
             for package in entry.rows {
+                let viewed = self.packs.recent().iter().any(|r| {
+                    r.repo == name
+                        && r.scope == repo.source_scope
+                        && Some(&r.registry_identity) == identity.as_ref()
+                        && r.coordinate() == coordinate(&package)
+                });
                 rows.push(Item {
                     title: data::safe_text(&coordinate(&package)),
                     subtitle: format!(
-                        "{} · {} · {}",
+                        "{} · {} · {}{}",
                         data::safe_text(&repo.name),
                         repo.kind.badge(),
-                        data::safe_text(&package.description)
+                        data::safe_text(&package.description),
+                        if viewed { "  ◷" } else { "" }
                     ),
                     aliases: vec!["package пакет".into()],
                     category: Category::Package,
@@ -175,6 +186,7 @@ impl ReposState {
     }
     /// Install a pinned snapshot; outstanding browser loads cannot redirect this selection.
     fn teleport(&mut self, entry: IndexedRepo) {
+        self.capture_pack_draft();
         self.repo_generation = self.repo_generation.wrapping_add(1);
         self.repo_loading = false;
         self.repo_reload_pending = false;
@@ -232,6 +244,7 @@ impl ReposState {
             target,
             self.root.clone(),
         ));
+        self.remember_pack_open();
         true
     }
     pub(crate) fn published_matches(&self, project_coord: &str) -> Vec<PublishedLink> {

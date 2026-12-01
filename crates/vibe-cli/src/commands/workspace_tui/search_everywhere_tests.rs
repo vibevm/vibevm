@@ -104,12 +104,12 @@ fn context_boost_breaks_score_ties_only() {
 }
 
 #[test]
-fn empty_query_suggests_context_and_keeps_five_distinct_recents() {
-    let items = (0..7)
+fn empty_query_suggests_context_and_keeps_eight_distinct_recents() {
+    let items = (0..10)
         .map(|i| item(&format!("repo {i}"), Category::Repo))
         .collect::<Vec<_>>();
     let mut state = SearchState::default();
-    for selected in 0..7 {
+    for selected in 0..10 {
         state.open(Screen::Tree, false, items.clone());
         type_query(&mut state, &selected.to_string());
         assert!(matches!(
@@ -118,12 +118,12 @@ fn empty_query_suggests_context_and_keeps_five_distinct_recents() {
         ));
         assert!(!state.is_open());
     }
-    assert_eq!(state.recents.len(), 5);
+    assert_eq!(state.recents.len(), 8);
     state.open(Screen::Tree, false, items.clone());
-    assert_eq!(state.matches[0].item.title, "repo 6");
-    assert_eq!(state.matches.iter().filter(|hit| hit.recent).count(), 5);
+    assert_eq!(state.matches[0].item.title, "repo 9");
+    assert_eq!(state.matches.iter().filter(|hit| hit.recent).count(), 8);
     state.handle(key(KeyCode::Enter));
-    assert_eq!(state.recents.len(), 5);
+    assert_eq!(state.recents.len(), 8);
     state.open(
         Screen::Tree,
         true,
@@ -132,7 +132,7 @@ fn empty_query_suggests_context_and_keeps_five_distinct_recents() {
     assert_eq!(state.matches[0].item.category, Category::Tree);
     state.handle(key(KeyCode::Esc));
     assert!(!state.is_open());
-    assert_eq!(state.recents.len(), 5);
+    assert_eq!(state.recents.len(), 8);
 }
 
 #[test]

@@ -330,12 +330,19 @@ impl TreeSettings {
     /// the first open, or if the stored value is blank.
     #[must_use]
     pub fn last_project(&self, prefs: &ResolvedPrefs) -> Option<PathBuf> {
-        prefs
-            .get(KEY_LAST_PROJECT)
-            .and_then(toml::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
+        self.store_layout()
+            .and_then(|layout| {
+                crate::commands::workspace_tui::tui_store::tree::TreeStore::load(&layout)
+                    .last_project
+            })
+            .or_else(|| {
+                prefs
+                    .get(KEY_LAST_PROJECT)
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+            })
     }
 
     /// Persist a single key to the L1 layer atomically (PROP-037 §9, PROP-040
@@ -346,6 +353,7 @@ impl TreeSettings {
     /// defaults, and install via a sibling `.tmp` + rename. A key set to its
     /// default is dropped from the file by the diff.
     pub fn set(&self, path: &str, value: toml::Value) {
+        self.remember_setting(path, &value);
         if let Err(err) = self.try_set(path, value) {
             tracing::warn!(
                 %err,
@@ -541,3 +549,5 @@ fn repo_dot_vibe() -> PathBuf {
 
 #[cfg(test)]
 mod tests;
+
+mod store;

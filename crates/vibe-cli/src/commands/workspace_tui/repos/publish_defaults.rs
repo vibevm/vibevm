@@ -37,6 +37,7 @@ pub(super) struct PublishDefaults {
     pub new_meta: bool,
     pub replace_hint: Option<String>,
     cache_path: Option<PathBuf>,
+    legacy_path: Option<PathBuf>,
     identity: Option<(String, String)>,
     root: PathBuf,
 }
@@ -48,11 +49,31 @@ impl PublishDefaults {
         selected: Option<&PackageRow>,
         rows: &[PackageRow],
     ) -> Self {
-        let cache =
-            vibe_core::settings::settings_dir().map(|p| p.join("cache/tui-publish-defaults.json"));
-        Self::open_at(cache.as_deref(), root, repo, selected, rows)
+        let settings = vibe_core::settings::settings_dir();
+        Self::open_in(settings.as_deref(), root, repo, selected, rows)
     }
 
+    fn open_in(
+        settings: Option<&Path>,
+        root: &Path,
+        repo: &str,
+        selected: Option<&PackageRow>,
+        rows: &[PackageRow],
+    ) -> Self {
+        let layout = settings.map(super::super::tui_store::TuiStoreLayout::from_settings_dir);
+        let cache = layout.map(|p| p.publish_defaults_file());
+        let legacy = settings.map(|p| p.join("cache/tui-publish-defaults.json"));
+        Self::open_with_paths(
+            cache.as_deref(),
+            legacy.as_deref(),
+            root,
+            repo,
+            selected,
+            rows,
+        )
+    }
+
+    #[cfg(test)]
     pub(super) fn open_at(
         cache_path: Option<&Path>,
         root: &Path,
@@ -60,7 +81,18 @@ impl PublishDefaults {
         selected: Option<&PackageRow>,
         rows: &[PackageRow],
     ) -> Self {
-        let cache = storage::load(cache_path);
+        Self::open_with_paths(cache_path, None, root, repo, selected, rows)
+    }
+
+    fn open_with_paths(
+        cache_path: Option<&Path>,
+        legacy_path: Option<&Path>,
+        root: &Path,
+        repo: &str,
+        selected: Option<&PackageRow>,
+        rows: &[PackageRow],
+    ) -> Self {
+        let cache = storage::load_migrating(cache_path, legacy_path);
         let selected = selected.filter(|r| r.repo == repo);
         let recent = selected
             .and_then(|r| cache.find(repo, &r.group, &r.name))
@@ -72,6 +104,7 @@ impl PublishDefaults {
         let dir = recent.map_or_else(|| ".".into(), |r| r.preferences.package_dir.clone());
         let mut defaults = Self {
             cache_path: cache_path.map(Path::to_path_buf),
+            legacy_path: legacy_path.map(Path::to_path_buf),
             root: root.into(),
             ..Self::default()
         };
@@ -146,6 +179,7 @@ impl PublishDefaults {
             })
         });
         let cache_path = self.cache_path.clone();
+        let legacy_path = self.legacy_path.clone();
         *self = Self {
             package_dir: dir.into(),
             detected,
@@ -158,11 +192,13 @@ impl PublishDefaults {
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             cache_path,
+            legacy_path,
             identity,
             root: root.into(),
             ..Self::default()
         };
-        let cache = storage::load(self.cache_path.as_deref());
+        let cache =
+            storage::load_migrating(self.cache_path.as_deref(), self.legacy_path.as_deref());
         if let Some((group, name)) = &self.identity
             && let Some(entry) = cache.find(repo, group, name)
         {
@@ -199,7 +235,7 @@ impl PublishDefaults {
         let Some(path) = self.cache_path.as_deref() else {
             return;
         };
-        let mut cache = storage::load(Some(path));
+        let mut cache = storage::load_migrating(Some(path), self.legacy_path.as_deref());
         cache.remember(repo, group, name, self);
         storage::save(path, &cache);
     }

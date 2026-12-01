@@ -3,7 +3,8 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyMo
 
 use super::Screen;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Action {
     Publish,
     Create,
@@ -22,7 +23,8 @@ pub(crate) enum Action {
     Mode,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "target", rename_all = "snake_case")]
 pub(crate) enum Target {
     Repo {
         repo: String,
@@ -114,7 +116,7 @@ pub(crate) struct SearchState {
     pub selected: usize,
     pub matches: Vec<Match>,
     items: Vec<Item>,
-    recents: Vec<Item>,
+    pub(super) recents: Vec<Target>,
 }
 
 impl Default for SearchState {
@@ -189,9 +191,9 @@ impl SearchState {
             }
             KeyCode::Enter => {
                 if let Some(item) = self.selected_item().cloned() {
-                    self.recents.retain(|old| old.target != item.target);
-                    self.recents.insert(0, item.clone());
-                    self.recents.truncate(5);
+                    self.recents.retain(|old| *old != item.target);
+                    self.recents.insert(0, item.target.clone());
+                    self.recents.truncate(8);
                     self.is_open = false;
                     return SearchOutcome::Selected(item.target);
                 }
@@ -255,7 +257,7 @@ impl SearchState {
                     item: item.clone(),
                     score,
                     highlights,
-                    recent: self.recents.iter().any(|old| old.target == item.target),
+                    recent: self.recents.contains(&item.target),
                 })
             })
             .collect();
@@ -266,7 +268,7 @@ impl SearchState {
             let recent_rank = |hit: &Match| {
                 recents
                     .iter()
-                    .position(|old| old.target == hit.item.target)
+                    .position(|old| *old == hit.item.target)
                     .unwrap_or(usize::MAX)
             };
             if empty {

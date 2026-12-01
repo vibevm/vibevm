@@ -175,6 +175,7 @@ fn resolve_root(
     if let Some(last) = settings.last_project(prefs)
         && let Ok(root) = super::resolve_project_root(&last)
     {
+        record_last_project(settings, prefs, &root);
         return Ok(Some(root));
     }
 
@@ -205,7 +206,13 @@ fn resolve_root(
 /// when it is unchanged so a repeat launch from the same project does not rewrite
 /// the settings file.
 fn record_last_project(settings: &TreeSettings, prefs: &ResolvedPrefs, root: &Path) {
-    if settings.last_project(prefs).as_deref() == Some(root) {
+    settings.remember_project(root);
+    if prefs
+        .get(tui::settings::KEY_LAST_PROJECT)
+        .and_then(toml::Value::as_str)
+        .map(Path::new)
+        == Some(root)
+    {
         return;
     }
     settings.set(

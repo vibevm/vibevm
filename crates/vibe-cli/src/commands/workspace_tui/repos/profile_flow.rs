@@ -25,6 +25,42 @@ impl ProfileFlow {
 }
 
 impl ReposState {
+    pub(crate) fn restore_packs(&mut self, layout: &super::super::tui_store::TuiStoreLayout) {
+        self.packs = super::super::tui_store::packs::PacksState::load(layout);
+    }
+
+    pub(crate) fn save_packs(
+        &mut self,
+        layout: &super::super::tui_store::TuiStoreLayout,
+    ) -> std::io::Result<()> {
+        self.capture_pack_draft();
+        self.packs.save(layout)
+    }
+
+    pub(super) fn capture_pack_draft(&mut self) {
+        if let Some(card) = &self.profile.card
+            && let Some(reference) = card.package_ref()
+        {
+            if card.discarded() {
+                self.packs.clear_draft(&reference);
+            } else {
+                self.packs.remember_draft(reference, card.file_draft());
+            }
+        }
+    }
+
+    /// Called once after constructing a card, including search/project jumps.
+    pub(super) fn remember_pack_open(&mut self) {
+        if let Some(card) = &mut self.profile.card
+            && let Some(reference) = card.package_ref()
+        {
+            if let Some(draft) = self.packs.draft(&reference) {
+                card.set_draft(draft);
+            }
+            self.packs.viewed(reference);
+        }
+    }
+
     pub(super) fn open_action_form(
         &mut self,
         kind: ActionKind,
@@ -64,6 +100,16 @@ impl ReposState {
     }
     pub(in crate::commands::workspace_tui) fn finish_profile_batch(&mut self, success: bool) {
         if success && let Some(target) = self.profile.card.as_ref().map(|c| c.target().clone()) {
+            if let Some(reference) = self
+                .profile
+                .card
+                .as_ref()
+                .and_then(PackageCard::package_ref)
+            {
+                self.packs.clear_draft(&reference);
+            }
+            // Do not recapture the successfully applied controls during reload.
+            self.profile.card = None;
             self.resume_after_action(Some(target.repo.clone()));
             self.profile.restore = Some(target);
         }
@@ -119,7 +165,9 @@ impl ReposState {
         };
         let target = self.action_target();
         self.preview.package(&repo, &row, self.offline, false);
+        self.capture_pack_draft();
         self.profile.card = Some(PackageCard::new(repo, row, target, self.root.clone()));
+        self.remember_pack_open();
     }
     pub(super) fn open_share(&mut self) {
         let pair = self
@@ -202,6 +250,7 @@ impl ReposState {
         match event {
             CardEvent::Keep => {}
             CardEvent::Close => {
+                self.capture_pack_draft();
                 self.profile.card = None;
                 self.preview.clear();
             }
