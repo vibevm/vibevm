@@ -104,6 +104,11 @@ Tools:
   with its declaring package and the author's own description. Takes no
   arguments. A project with nothing installed returns an empty list, not
   an error.
+- **`tree()`** — the project's package tree: the same document
+  `vibe tree --json` prints (package-tree schema v1) without the CLI
+  `ok`/`command` keys — every locked package, its effective boot load
+  type and why, its source and provenance, the boot lanes and
+  diagnostics. Takes no arguments; read-only.
 - **`lifecycle_run(phase)`** — execute the canonical default lifecycle from
   `validate` through the named phase using VibeVM's algorithmic engine. The
   server fixes offline/install policy for its whole session; there is no

@@ -93,6 +93,7 @@ structured JSON + a text rendering out):</TOOLS-IO-CONVENTION></p>
         <TOOL-MATERIALISE-SUBSKILL fact="true" status="impl/done" action="continue" actionstage="doc" audience="agent">**`materialise_subskill`** — copy a `lazy-pull` subskill's content into
   the project tree. No-op for `eager` / `lazy-push` (already on disk);
   refuses to overwrite without `force`. The one writing tool.</TOOL-MATERIALISE-SUBSKILL>
+        <TOOL-TREE fact="true" status="spec/done" action="continue" actionstage="doc" audience="agent">**`tree`** — the project's package tree: exactly the document `vibe tree --json` prints (`package-tree.schema.v1.json`, schema version 1) without the CLI envelope keys (`ok`, `command`) — every locked package with its effective boot load type, the flags that explain it, its source and provenance, plus the boot lanes, in-place specs and diagnostics. Both surfaces are built by the one shared `vibe_workspace::tree` owner. Takes no arguments; any argument is refused as invalid arguments. Read-only.</TOOL-TREE>
       </facts>
       <p><TOOL-FAILURE-RENDERING fact="true" status="impl/done">A tool failure renders as `isError: true` in the result payload (a
 tool-level failure), distinct from a transport-level JSON-RPC error.</TOOL-FAILURE-RENDERING></p>

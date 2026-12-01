@@ -17,10 +17,8 @@ pub mod migration_operation;
 pub mod migration_plan;
 pub use migration_operation::ManifestMigrationOperationMcpTool;
 pub use migration_plan::PlanManifestMigrationMcpTool;
-
 pub mod output;
 pub use output::ToolOutput;
-
 /// The ordinary configuration preview (PROP-069 `##SURFACE-PARITY`) and its
 /// version-two integer/profile sibling: both render the library operation
 /// the CLI renders, against the project root the host supplies.
@@ -31,6 +29,10 @@ pub use configuration_preview_integer::ConfigurationPreviewV2McpTool;
 /// The documentation page reader (PROP-057 `##OBS-AUDIENCE-AGENT`).
 pub mod read_doc;
 pub use read_doc::ReadDocMcpTool;
+/// The package-tree view (PROP-015 `#TOOL-TREE`): the shared
+/// `vibe_workspace::tree` model that `vibe tree --json` also renders.
+pub mod tree;
+pub use tree::TreeMcpTool;
 pub mod read_spec;
 pub use read_spec::ReadSpecMcpTool;
 
@@ -120,6 +122,7 @@ pub fn default_tools() -> Vec<Box<dyn McpTool>> {
         Box::new(QueryMcpTool),
         Box::new(SelectMcpTool),
         Box::new(ListToolsMcpTool),
+        Box::new(TreeMcpTool),
         Box::new(LifecycleTasksMcpTool),
         Box::new(LifecycleRunMcpTool),
         Box::new(RequirementsQueryMcpTool),

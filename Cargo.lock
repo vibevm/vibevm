@@ -6988,6 +6988,7 @@ dependencies = [
  "chrono",
  "core-ai-native-specmark",
  "dirs",
+ "jsonschema",
  "serde",
  "serde_json",
  "sha2 0.10.9",

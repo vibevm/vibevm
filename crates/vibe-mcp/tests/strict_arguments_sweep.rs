@@ -121,6 +121,7 @@ fn every_default_tool_refuses_an_unknown_member() {
         ("query", json!({}), true),
         ("select", json!({"where":"kind:fn"}), true),
         ("list_tools", json!({}), true),
+        ("tree", json!({}), true),
         ("lifecycle_tasks", json!({}), true),
         ("lifecycle_run", json!({"phase":"install"}), true),
         ("requirements_query", json!({}), true),
