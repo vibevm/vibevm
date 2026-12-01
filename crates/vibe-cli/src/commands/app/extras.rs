@@ -4,8 +4,8 @@
 //!
 //! Three kinds of verb live here, and the split is the point. `list` and
 //! `apply` compute the final list and are the ones the two decline flags
-//! reach; `remove` and `self-upgrade` run a verb over an already-decided
-//! list; and `add`, `drop` and `import` touch **no** installation at all —
+//! reach; `install`, `remove`, `upgrade`, `self-upgrade` and `detect` run a verb
+//! over an already-decided list; and `add`, `drop` and `import` touch **no** installation at all —
 //! they edit `~/.vibe/config.toml` and install nothing, which is why they
 //! are the only ones here that write a file.
 //!
@@ -61,12 +61,14 @@ pub(super) fn run(
         ExtrasCommand::Apply {
             slot,
             decline,
+            elevate,
             target,
         } => apply(
             ctx,
             settings,
             &slot,
             policy(ctx, decline.no_extras),
+            elevate.elevate,
             &target,
             embedded_root,
             offline,
@@ -93,6 +95,7 @@ pub(super) fn run(
         ExtrasCommand::Remove {
             slot,
             items,
+            elevate,
             target,
         } => verb(
             ctx,
@@ -100,16 +103,69 @@ pub(super) fn run(
             &slot,
             EcosystemVerb::Remove,
             &items,
+            elevate.elevate,
             &target,
             embedded_root,
             offline,
         ),
-        ExtrasCommand::SelfUpgrade { slot, target } => verb(
+        ExtrasCommand::SelfUpgrade {
+            slot,
+            elevate,
+            target,
+        } => verb(
             ctx,
             settings,
             &slot,
             EcosystemVerb::SelfUpgrade,
             &[],
+            elevate.elevate,
+            &target,
+            embedded_root,
+            offline,
+        ),
+        ExtrasCommand::Install {
+            slot,
+            items,
+            elevate,
+            target,
+        } => verb(
+            ctx,
+            settings,
+            &slot,
+            EcosystemVerb::Install,
+            &items,
+            elevate.elevate,
+            &target,
+            embedded_root,
+            offline,
+        ),
+        ExtrasCommand::Upgrade {
+            slot,
+            items,
+            elevate,
+            target,
+        } => verb(
+            ctx,
+            settings,
+            &slot,
+            EcosystemVerb::Upgrade,
+            &items,
+            elevate.elevate,
+            &target,
+            embedded_root,
+            offline,
+        ),
+        ExtrasCommand::Detect {
+            slot,
+            elevate,
+            target,
+        } => verb(
+            ctx,
+            settings,
+            &slot,
+            EcosystemVerb::Detect,
+            &[],
+            elevate.elevate,
             &target,
             embedded_root,
             offline,
@@ -217,11 +273,13 @@ fn list(
 /// Exit status follows the run, because the user asked for exactly this;
 /// the same call made *after* an install reports a warning instead and
 /// never changes that install's status — [`after_install`].
+#[allow(clippy::too_many_arguments)]
 fn apply(
     ctx: &output::Context,
     settings: &SettingsRoot,
     slot: &str,
     policy: ExtrasPolicy,
+    elevate: bool,
     target: &ExtrasTargetArgs,
     embedded_root: Option<&std::path::Path>,
     offline: bool,
@@ -231,7 +289,7 @@ fn apply(
         vibe_app::extras_apply(
             cx,
             &ExtrasApply {
-                elevate: false,
+                elevate,
                 slot,
                 version: None,
                 ecosystem: target.ecosystem.as_deref(),
@@ -324,7 +382,7 @@ pub(crate) fn after_install(
     }
 }
 
-/// `vibe app extras remove|self-upgrade SLOT`: one verb of one or every
+/// `vibe app extras install|remove|upgrade|self-upgrade|detect SLOT`: one verb of one or every
 /// declared adapter.
 #[allow(clippy::too_many_arguments)]
 fn verb(
@@ -333,6 +391,7 @@ fn verb(
     slot: &str,
     which: EcosystemVerb,
     items: &[String],
+    elevate: bool,
     target: &ExtrasTargetArgs,
     embedded_root: Option<&std::path::Path>,
     offline: bool,
@@ -342,7 +401,7 @@ fn verb(
         vibe_app::ecosystem_run(
             cx,
             &EcosystemRequest {
-                elevate: false,
+                elevate,
                 slot,
                 version: None,
                 ecosystem: target.ecosystem.as_deref(),

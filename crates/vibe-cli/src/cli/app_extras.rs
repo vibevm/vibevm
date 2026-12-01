@@ -51,6 +51,18 @@ pub struct NoExtrasArgs {
     pub no_extras: bool,
 }
 
+/// `--elevate`, on the verbs that run an adapter step (PROP-075
+/// `#PLATFORM-ADAPTER`). Declared per verb, like `--no-extras`, so it is
+/// never accepted where it means nothing.
+#[derive(Debug, Clone, Copy, Default, clap::Args)]
+pub struct ElevateArgs {
+    /// Consent to the adapter's verbs that need administrator rights.
+    /// vibe never elevates itself: the adapter's own script asks for the
+    /// rights. Without this flag such a run is refused before anything runs.
+    #[arg(long)]
+    pub elevate: bool,
+}
+
 #[derive(Debug, clap::Subcommand)]
 pub enum ExtrasCommand {
     /// List what the slot's current version carries in its own ecosystem:
@@ -81,6 +93,8 @@ pub enum ExtrasCommand {
         slot: String,
         #[command(flatten)]
         decline: NoExtrasArgs,
+        #[command(flatten)]
+        elevate: ElevateArgs,
         #[command(flatten)]
         target: ExtrasTargetArgs,
     },
@@ -149,6 +163,8 @@ pub enum ExtrasCommand {
         #[arg(required = true, value_name = "ITEM")]
         items: Vec<String>,
         #[command(flatten)]
+        elevate: ElevateArgs,
+        #[command(flatten)]
         target: ExtrasTargetArgs,
     },
 
@@ -157,6 +173,48 @@ pub enum ExtrasCommand {
     SelfUpgrade {
         /// The application slot, as `vibe app alternatives` names it.
         slot: String,
+        #[command(flatten)]
+        elevate: ElevateArgs,
+        #[command(flatten)]
+        target: ExtrasTargetArgs,
+    },
+
+    /// Install items now through the adapter's `install` verb, leaving your
+    /// own list untouched. The items are opaque and are handed to the verb
+    /// as separate argv elements, exactly as written.
+    Install {
+        /// The application slot, as `vibe app alternatives` names it.
+        slot: String,
+        /// The items to install, verbatim; at least one.
+        #[arg(required = true, value_name = "ITEM")]
+        items: Vec<String>,
+        #[command(flatten)]
+        elevate: ElevateArgs,
+        #[command(flatten)]
+        target: ExtrasTargetArgs,
+    },
+
+    /// Upgrade items through the adapter's `upgrade` verb; with no item,
+    /// everything the package manager manages.
+    Upgrade {
+        /// The application slot, as `vibe app alternatives` names it.
+        slot: String,
+        /// The items to upgrade, verbatim; none means everything.
+        #[arg(value_name = "ITEM")]
+        items: Vec<String>,
+        #[command(flatten)]
+        elevate: ElevateArgs,
+        #[command(flatten)]
+        target: ExtrasTargetArgs,
+    },
+
+    /// Ask the adapter's `detect` verb whether its package manager is
+    /// present and usable on this machine.
+    Detect {
+        /// The application slot, as `vibe app alternatives` names it.
+        slot: String,
+        #[command(flatten)]
+        elevate: ElevateArgs,
         #[command(flatten)]
         target: ExtrasTargetArgs,
     },
