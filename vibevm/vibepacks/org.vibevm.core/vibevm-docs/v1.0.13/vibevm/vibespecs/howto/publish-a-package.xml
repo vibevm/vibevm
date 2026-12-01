@@ -4,12 +4,12 @@
   <status stage="doc" state="work" audience="user,author"/>
   <p>You wrote a package and want others to install it. This page publishes it, as a repository of its own, to a place where you have full access, such as your own private repositories or your organisation's. It tags the version and checks that a fresh project can install it. Ordinary users have no power over the organisations `vibespecs` on GitHub and GitVerse, the central place every project installs from; to publish there, [ask for a place](publish-to-the-central-registry.xml) first.</p>
   <prompt id="publish-a-package">Publish the in-tree package org.acme/notes of this project, the slot vibevm/vibepacks/org.acme/notes/v0.1.0, to the first registry of this project, using the publish token already in my environment, then create a scratch project elsewhere and install the published package into it to prove it works. Ask me before the actual push.
-    <needs>the vibevm skill installed for your agent; a publish token for the registry's host in the environment or under `~/.vibe/`; the package's `vibe.toml` complete, with a version that has not been published before</needs>
+    <needs>the vibevm skill installed for your agent; a publish token for the registry's host in the environment or under `~/.vibe/`; the package's `vibe.toml` complete, with the version you mean to publish</needs>
     <outcome>a repository named after the package's coordinate exists in the registry organisation with a tag for the version; a scratch project installs it and `vibe list` shows the version</outcome>
     <assert>vibe registry publish vibevm/vibepacks/org.acme/notes/v0.1.0 --dry-run</assert>
   </prompt>
   <what-happens title="What happens">
-    <p>The agent runs `vibe registry publish vibevm/vibepacks/org.acme/notes/v0.1.0 --dry-run` first and shows you what would happen: the [registry](../glossary/index.xml#registry), the repository name derived from the [coordinate](../glossary/index.xml#coordinate), the version tag. After your yes it runs the real command: vibe creates the repository in the registry organisation through the host's API if it does not exist, pushes the package's shippable tree, and tags the version. The package is then one more repository the registry's [index](../glossary/index.xml#index-registry) will pick up. To prove it, the agent creates a scratch project and installs the package by coordinate.</p>
+    <p>The agent runs `vibe registry publish vibevm/vibepacks/org.acme/notes/v0.1.0 --dry-run` first and shows you what would happen: the [registry](../glossary/index.xml#registry), the repository name derived from the [coordinate](../glossary/index.xml#coordinate), the version tag. The rehearsal needs no token: without one it says `repository presence: not checked (no publish token for &lt;host&gt;) it runs the real command: vibe creates the repository in the registry organisation through the host's API if it does not exist, pushes the package's shippable tree, and tags the version. The package is then one more repository the registry's [index](../glossary/index.xml#index-registry) will pick up. To prove it, the agent creates a scratch project and installs the package by coordinate.</p>
     <rule ref="spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#SHAPE-OWN-REPO"/>
     <p>The publisher is a mechanical tool: it creates the repository, pushes the content and tags the version, and nothing more. The host of the registry's address picks the adapter that creates repositories; GitHub and GitVerse are known, and an unknown host is a clear error rather than a guess. In the repository the package content lies flat at the root, and the version is the tag `v` followed by the version number.</p>
     <rule ref="spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#PUBLISH-UTILITY"/>
@@ -25,24 +25,30 @@
     <rule ref="spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#TOK-HOST-ENV-VAR"/>
     <rule ref="spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#TOK-PER-HOST-FILE"/>
     <rule ref="spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#TOKEN-SECRECY-INVARIANT"/>
-    <p>2. Rehearse:</p>
+    <p>2. Rehearse; this step needs no token:</p>
     <example id="publish-dry-run" fixture="package-notes">
       <run>vibe registry publish vibevm/vibepacks/org.acme/notes/v0.1.0 --dry-run</run>
-      <expect></expect>
+      <expect>Publishing &lt;TMP&gt;/work/vibevm/vibepacks/org.acme/notes/v0.1.0 → registry `acme` (`https://github.com/acme`) [dry-run]
+  repository presence: not checked (no publish token for github.com)
+  Index checkout step skipped: no index checkout is configured (`--index-checkout`, or `[index] checkout` in ~/.vibe/registry.toml)
+
+vibe registry publish [dry-run]: would push to `https://github.com/acme/org.acme.notes.git` and tag `v0.1.0`. Re-run without `--dry-run` to apply.</expect>
     </example>
     <p>3. Publish. `--registry` picks a registry by name; without it the first one in the [manifest](../glossary/index.xml#manifest) is used:</p>
     <example id="publish" fixture="package-notes">
       <run>vibe registry publish vibevm/vibepacks/org.acme/notes/v0.1.0 --registry local --dry-run</run>
-      <expect></expect>
+      <expect>Publishing &lt;TMP&gt;/work/vibevm/vibepacks/org.acme/notes/v0.1.0 → localdir registry `local` at /&lt;TMP&gt;/registry [dry-run]
+
+vibe registry publish: `org.acme/notes/v0.1.0` would be created in `local`.</expect>
     </example>
     <p>4. Install it from a fresh project to be sure: `vibe init scratch` and `vibe install &lt;group&gt;/notes --path scratch`.</p>
   </by-hand>
   <versions title="Publishing a version again">
-    <p>Publishing a version that already exists replaces it: vibe appends a commit with the new content and moves the version tag to it. The version number changes only when you change it in the manifest. A consumer who already resolved that version keeps the exact bytes the [lock file](../glossary/index.xml#lock-file) recorded, and verifies the content [fingerprint](../glossary/index.xml#fingerprint) on every install, so the moved tag is noticed rather than silently accepted; a fresh install gets the new content. When the change matters to consumers, bump the version.</p>
+    <p>Publishing a version that already exists replaces it: vibe appends a commit with the new content on top of the registry's `main` and moves `main` and the version tag to it in one atomic push. Publishing the same content again changes nothing. The version number changes only when you change it in the manifest. A consumer who already resolved that version keeps the exact bytes the [lock file](../glossary/index.xml#lock-file) recorded, and verifies the content [fingerprint](../glossary/index.xml#fingerprint) on every install, so the moved tag is noticed rather than silently accepted; a fresh install gets the new content. When the change matters to consumers, bump the version.</p>
     <rule ref="spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#PUBLISH-MUTABLE-VERSIONS"/>
     <rule ref="spec://org.vibevm.core/vibevm/common/PROP-044#THE-FREEZE-MODEL"/>
     <rule ref="spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#EFF-FORCE-PUSH-CAUGHT"/>
-    <p>The publisher never rewrites the registry's history: every publish commit is a child of the head it observed, the tag moves only inside one atomic push guarded by the expected state of both refs, older tags are never touched, and the run stays inside the organisation the manifest names.</p>
+    <p>The publisher never rewrites the registry's history: every publish commit is a child of the head it observed, the tag moves only inside one atomic push guarded by the expected state of both refs, older tags are never touched, and the run stays inside the organisation the manifest names. If another publish moved either ref between the read and the push, the run stops with `publish refused: … changed concurrently` and changes nothing.</p>
     <rule ref="spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#PUBLISH-NEVER-RULES"/>
   </versions>
   <workspaces title="Several packages at once">

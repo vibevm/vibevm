@@ -16,18 +16,6 @@ captured = "release"
 reason = "the installer's output comes from a published release distribution, never from a debug build; captured at publication"
 
 [[deferred]]
-page = "howto/publish-a-package.xml"
-id = "publish-dry-run"
-captured = "blocked"
-reason = "`vibe registry publish --dry-run` needs a publish token and reads a Windows drive letter as a host (B-133)"
-
-[[deferred]]
-page = "howto/publish-a-package.xml"
-id = "publish"
-captured = "blocked"
-reason = "`vibe registry publish --dry-run` needs a publish token and reads a Windows drive letter as a host (B-133)"
-
-[[deferred]]
 page = "howto/read-documentation-locally.xml"
 id = "cache-add-docs"
 captured = "blocked"
