@@ -51,6 +51,7 @@ pub mod install;
 pub mod jsonrpc;
 pub mod pkg_servers;
 pub mod pkgskill;
+mod progress_notify;
 pub mod tools;
 pub mod transport;
 
@@ -203,6 +204,7 @@ pub struct Server<T: Transport> {
 }
 
 struct Dispatcher {
+    sink: Option<std::sync::Arc<dyn LineSink>>,
     context: ServerContext,
     tools: BTreeMap<String, Box<dyn McpTool>>,
 }
@@ -210,10 +212,12 @@ struct Dispatcher {
 impl<T: Transport> Server<T> {
     #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#server")]
     pub fn new(transport: T, context: ServerContext) -> Self {
+        let sink = transport.sink();
         let mut s = Server {
-            sink: transport.sink(),
+            sink: sink.clone(),
             transport,
             core: Dispatcher {
+                sink,
                 context,
                 tools: BTreeMap::new(),
             },
@@ -351,7 +355,8 @@ impl Dispatcher {
                 );
             }
         };
-        match tool.run(&args, &self.context) {
+        let control = progress_notify::call_control(&params, self.sink.as_ref());
+        match tool.run_controlled(&args, &self.context, &control) {
             Ok(output) => {
                 // The constructor owns the text projection (fixed at
                 // construction — mandatory on both shapes), so the
