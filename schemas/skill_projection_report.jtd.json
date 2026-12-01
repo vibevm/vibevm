@@ -1,0 +1,62 @@
+{
+  "metadata": {
+    "description": "Wire format for `vibe skill install --json` and `vibe skill uninstall --json`: one row per skill, agent and scope.",
+    "spec": {
+      "implements": "spec://org.vibevm.core/vibevm/common/PROP-000#JTD-SSOT"
+    },
+    "rustOptions": {
+      "package": "vibe_wire::skill_projection_report"
+    }
+  },
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "command": {
+      "type": "string",
+      "metadata": {
+        "description": "`skill:install` or `skill:uninstall`."
+      }
+    },
+    "project": {
+      "type": "string"
+    },
+    "count": {
+      "type": "uint32"
+    },
+    "results": {
+      "elements": {
+        "ref": "skill_result"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    }
+  },
+  "definitions": {
+    "skill_result": {
+      "properties": {
+        "skill": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "nullable": true
+        },
+        "status": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    }
+  }
+}

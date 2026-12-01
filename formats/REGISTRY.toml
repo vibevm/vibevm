@@ -854,6 +854,33 @@ foreign_parsers = "many"
 corpus = "none"
 sunset = "none"
 
+# `vibe skill list --json`
+[format.cli-skill-list-report]
+epoch = 1
+schema = "schemas/skill_list_report.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+corpus = "none"
+sunset = "none"
+
+# `vibe skill install --json` and `vibe skill uninstall --json`
+[format.cli-skill-projection-report]
+epoch = 1
+schema = "schemas/skill_projection_report.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+corpus = "none"
+sunset = "none"
+
+# `vibe install --json` and `vibe update --json` closure differences
+[format.cli-closure-diff-report]
+epoch = 1
+schema = "schemas/closure_diff_report.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+corpus = "none"
+sunset = "none"
+
 # The sole CLI format on JSON Schema 2020-12 (not JTD); the generator does not
 # touch it — codegen routing keys on the `*.jtd.json` suffix (Ф1.1 ruling 4).
 [format.cli-package-tree]

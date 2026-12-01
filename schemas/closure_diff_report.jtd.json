@@ -1,0 +1,89 @@
+{
+  "metadata": {
+    "description": "Wire format for the `<command>:closure-diff` document `vibe install --json` and `vibe update --json` print before their final report. An unchanged closure carries `unchanged` and `packages`; a changed one carries `added`, `removed`, `changed` and `lanes`.",
+    "spec": {
+      "implements": "spec://org.vibevm.core/vibevm/common/PROP-000#JTD-SSOT"
+    },
+    "rustOptions": {
+      "package": "vibe_wire::closure_diff_report"
+    }
+  },
+  "properties": {
+    "command": {
+      "type": "string",
+      "metadata": {
+        "description": "`<command>:closure-diff`, for example `install:closure-diff`."
+      }
+    }
+  },
+  "optionalProperties": {
+    "unchanged": {
+      "type": "boolean",
+      "metadata": {
+        "x-default": null
+      }
+    },
+    "packages": {
+      "type": "uint32",
+      "metadata": {
+        "x-default": null
+      }
+    },
+    "added": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "x-empty": "preserve"
+      }
+    },
+    "removed": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "x-empty": "preserve"
+      }
+    },
+    "changed": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "x-empty": "preserve"
+      }
+    },
+    "lanes": {
+      "elements": {
+        "ref": "lane"
+      },
+      "metadata": {
+        "x-empty": "preserve"
+      }
+    }
+  },
+  "definitions": {
+    "lane": {
+      "properties": {
+        "lane": {
+          "type": "string"
+        },
+        "before": {
+          "ref": "byte_count",
+          "nullable": true
+        },
+        "after": {
+          "ref": "byte_count",
+          "nullable": true
+        }
+      }
+    },
+    "byte_count": {
+      "type": "float64",
+      "metadata": {
+        "description": "An exact non-negative byte count. JTD has no uint64 form, so generated Rust narrows the numeric form to u64.",
+        "x-rust-type": "u64"
+      }
+    }
+  }
+}
