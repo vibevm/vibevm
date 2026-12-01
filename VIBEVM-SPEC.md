@@ -1089,6 +1089,8 @@ A `--quiet` flag reduces output to one line of summary. Useful in CI and in scri
 
 Installation and self-update display live overall and component progress on stderr, with elapsed time and real work counters when known. `-v` / `--verbose` adds diagnostic detail. Redirected output uses plain progress records; `--quiet` and `--json` suppress progress, including verbose progress. The full contract is [PROP-060](vibevm/vibespecs/common/PROP-060-command-progress.xml).
 
+Under `--json`, a command line that does not parse is written on stderr as the JSON envelope `{"ok":false,"error":…,"code":"usage","refusal":true}` with exit `2`; `--help` and `--version` stay plain text.
+
 ### 9.4 Exit codes {#exit-codes}
 
 - `0` — success.

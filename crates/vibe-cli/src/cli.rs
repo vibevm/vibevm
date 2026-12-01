@@ -323,33 +323,54 @@ impl Cli {
                 }
                 _ => None,
             });
-        let matches = cmd
-            .try_get_matches_from(args.clone())
-            .unwrap_or_else(|error| {
-                if let Some(surface) = protected
-                    && !matches!(
-                        error.kind(),
-                        clap::error::ErrorKind::DisplayHelp
-                            | clap::error::ErrorKind::DisplayVersion
-                    )
-                {
-                    eprintln!("{}", usage::render_protected(&error, surface, language));
-                    std::process::exit(2);
+        let json = args
+            .iter()
+            .skip(1)
+            .take_while(|a| *a != "--")
+            .any(|a| a == "--json");
+        let exit_on_parse_error = |error: clap::Error, surface: Option<&str>| -> ! {
+            if matches!(
+                error.kind(),
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+            ) {
+                usage::exit(error, &args, terminal_vocabulary);
+            }
+            if let Some(surface) = surface {
+                let message = usage::render_protected(&error, surface, language);
+                if json {
+                    exit_json_usage(&message, 2);
                 }
-                usage::exit(error, &args, terminal_vocabulary)
-            });
+                eprintln!("{message}");
+                std::process::exit(2);
+            }
+            if json {
+                exit_json_usage(error.render().to_string().trim_end(), error.exit_code());
+            }
+            usage::exit(error, &args, terminal_vocabulary)
+        };
+        let matches = cmd
+            .try_get_matches_from(&args)
+            .unwrap_or_else(|error| exit_on_parse_error(error, protected));
         let explicit_path = matches.subcommand().is_some_and(|(_, sub)| {
             sub.try_contains_id("path").unwrap_or(false)
                 && sub.value_source("path") == Some(clap::parser::ValueSource::CommandLine)
         });
         let mut cli = Self::from_arg_matches(&matches)
-            .unwrap_or_else(|error| usage::exit(error, &args, terminal_vocabulary));
+            .unwrap_or_else(|error| exit_on_parse_error(error, None));
         if let Command::Install(args) = &mut cli.command {
             args.explicit_path = explicit_path;
             args.stop_requested = cli.stop_file.is_some();
         }
         (cli, explicit_path)
     }
+}
+
+fn exit_json_usage(message: &str, status: i32) -> ! {
+    eprintln!(
+        "{}",
+        serde_json::json!({"ok": false, "error": message, "code": "usage", "refusal": true})
+    );
+    std::process::exit(status)
 }
 
 /// The renderer family `--progress-format` selects.
