@@ -20,6 +20,7 @@ pub struct ChangeReport {
     pub work_digest: String,
     pub documents: Vec<ChangeDocumentRow>,
     pub work: Vec<ChangeWorkRow>,
+    pub origins: Vec<super::ChangeOriginRow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -121,6 +122,7 @@ pub fn change_report(
         work_digest: analysis.work.digest().to_string(),
         documents,
         work,
+        origins: super::drift::origin_rows(selected, manifest)?,
     })
 }
 
