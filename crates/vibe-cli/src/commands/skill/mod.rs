@@ -14,7 +14,7 @@ use std::path::Path;
 use anyhow::{Result, bail};
 use vibe_agent_projection::agents::Scope;
 use vibe_agent_projection::pkgskill::{
-    DeclaredSkillFilter, PackageSkillReport, collect_declared_skills,
+    DeclaredSkillFilter, PackageSkillReport, UnresolvedReference, collect_declared_skills,
     prepare_declared_skill_projection,
 };
 use vibe_core::machine_json_path;
@@ -72,15 +72,20 @@ fn emit_reports(
     command: &str,
     project_root: &Path,
     reports: &[PackageSkillReport],
+    unresolved: Option<&[UnresolvedReference]>,
 ) -> Result<()> {
     if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({
+        let mut document = serde_json::json!({
             "ok": true,
             "command": command,
             "project": project_root.display().to_string(),
             "count": reports.len(),
             "results": reports,
-        }))?;
+        });
+        if let Some(rows) = unresolved {
+            document["unresolved_references"] = serde_json::to_value(rows)?;
+        }
+        ctx.emit_json(&document)?;
     }
     Ok(())
 }
@@ -166,14 +171,28 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
         DeclaredSkillFilter::new(&args.skills, args.agent.as_deref()).with_offline(offline);
     let plan = prepare_declared_skill_projection(&project_root, &filter, scope)?;
 
+    let unresolved = plan.unresolved_references()?;
     ctx.rule("skill install plan");
     let previews = plan.install(true)?;
     for r in &previews {
         render(ctx, r);
     }
 
+    for r in &unresolved {
+        ctx.step(&format!(
+            "warning: skill {} ({}) references {}, which is not shipped",
+            r.skill, r.file, r.reference
+        ));
+    }
+
     if args.dry_run {
-        return emit_reports(ctx, "skill:install", &project_root, &previews);
+        return emit_reports(
+            ctx,
+            "skill:install",
+            &project_root,
+            &previews,
+            Some(&unresolved),
+        );
     }
     if !confirm_apply(ctx, args.yes)? {
         ctx.summary("aborted.");
@@ -185,7 +204,13 @@ fn run_install(ctx: &output::Context, args: SkillInstallArgs, offline: bool) -> 
         render(ctx, r);
     }
     ctx.summary(&format!("{} projection(s) processed.", results.len()));
-    emit_reports(ctx, "skill:install", &project_root, &results)
+    emit_reports(
+        ctx,
+        "skill:install",
+        &project_root,
+        &results,
+        Some(&unresolved),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -206,7 +231,7 @@ fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool)
     }
 
     if args.dry_run {
-        return emit_reports(ctx, "skill:uninstall", &project_root, &previews);
+        return emit_reports(ctx, "skill:uninstall", &project_root, &previews, None);
     }
     if !confirm_apply(ctx, args.yes)? {
         ctx.summary("aborted.");
@@ -218,7 +243,7 @@ fn run_uninstall(ctx: &output::Context, args: SkillUninstallArgs, offline: bool)
         render(ctx, r);
     }
     ctx.summary(&format!("{} removal(s) processed.", results.len()));
-    emit_reports(ctx, "skill:uninstall", &project_root, &results)
+    emit_reports(ctx, "skill:uninstall", &project_root, &results, None)
 }
 
 mod activation;

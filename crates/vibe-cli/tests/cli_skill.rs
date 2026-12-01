@@ -10,6 +10,10 @@ use vibe_mcp::agents::Scope;
 use vibe_mcp::pkgskill::{DeclaredSkillFilter, prepare_declared_skill_projection};
 
 fn project() -> tempfile::TempDir {
+    project_with_include("include = [\"SKILL.md\", \"references/**\"]\n")
+}
+
+fn project_with_include(include: &str) -> tempfile::TempDir {
     let project = tempfile::tempdir().unwrap();
     fs::write(
         project.path().join("vibe.toml"),
@@ -27,8 +31,9 @@ keywords = ["fixture"]
 name = "demo"
 path = "skills/demo"
 description = "Demo skill"
-include = ["SKILL.md", "references/**"]
-"#,
+"#
+        .to_owned()
+            + include,
     )
     .unwrap();
     let source = project.path().join("skills/demo");
@@ -116,6 +121,7 @@ fn list_and_project_dry_run_keep_the_exact_json_contract_and_library_parity() {
         json!({
             "ok": true,
             "command": "skill:install",
+            "unresolved_references": [],
             "project": project.path().display().to_string(),
             "count": 1,
             "results": [{
@@ -131,6 +137,61 @@ fn list_and_project_dry_run_keep_the_exact_json_contract_and_library_parity() {
         })
     );
     assert!(!project.path().join(".claude").exists());
+}
+
+#[test]
+fn install_warns_once_about_an_unshipped_script_reference_and_reports_it_in_json() {
+    let user = UserScratch::new();
+    let project = project_with_include("");
+    let source = project.path().join("skills/demo");
+    fs::create_dir_all(source.join("scripts")).unwrap();
+    fs::write(source.join("scripts/run.sh"), "#!/bin/sh\n").unwrap();
+    fs::write(
+        source.join("SKILL.md"),
+        "Run `scripts/run.sh` and `scripts/missing.sh`.\n",
+    )
+    .unwrap();
+
+    let value = run_json(
+        &user,
+        &[
+            "install",
+            "--agent",
+            "claude",
+            "--scope",
+            "project",
+            "--dry-run",
+        ],
+        project.path(),
+    );
+    assert_eq!(
+        value["unresolved_references"],
+        json!([{"skill":"demo", "file":"SKILL.md", "reference":"scripts/missing.sh"}])
+    );
+
+    let output = user
+        .vibe()
+        .args([
+            "skill", "install", "--agent", "claude", "--scope", "project", "--yes", "--path",
+        ])
+        .arg(project.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let warning =
+        "warning: skill demo (SKILL.md) references scripts/missing.sh, which is not shipped";
+    assert_eq!(stdout.matches(warning).count(), 1, "{stdout}");
+    assert!(
+        !stdout
+            .lines()
+            .any(|line| line.contains("warning:") && line.contains("scripts/run.sh")),
+        "{stdout}"
+    );
 }
 
 #[test]
