@@ -170,3 +170,24 @@ fn sync_g_refuses_offline_in_one_sentence() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("offline posture forbids"), "{stderr}");
 }
+
+#[test]
+fn sync_g_report_conforms_to_its_registered_format() {
+    if !git_available() {
+        eprintln!("skipping: git not on PATH");
+        return;
+    }
+    let home = Home::new();
+    home.release_1_1_0();
+    let report = json(&home.vibe(&["--json", "registry", "sync", "-g"]));
+    common::wire::conforms::<vibe_wire::generated::registry_sync_home_report::RegistrySyncHomeReport>(
+        &report,
+    );
+    assert!(
+        !report["refreshed"][0]["clones"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(report["scope"], "user");
+}

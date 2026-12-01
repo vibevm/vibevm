@@ -121,6 +121,7 @@ pub mod read_doc_request;
 pub mod registry_layout_publish_report;
 pub mod registry_mirror_report;
 pub mod registry_publish_report;
+pub mod registry_sync_home_report;
 pub mod registry_sync_report;
 pub mod reinstall_report;
 pub mod remap_bundle;

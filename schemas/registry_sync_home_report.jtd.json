@@ -1,0 +1,113 @@
+{
+  "metadata": {
+    "description": "Wire format for `vibe registry sync -g --json`: the user home's registries that were refreshed or left alone.",
+    "spec": {
+      "implements": "spec://org.vibevm.core/vibevm/common/PROP-000#JTD-SSOT"
+    },
+    "rustOptions": {
+      "package": "vibe_wire::registry_sync_home_report"
+    }
+  },
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "command": {
+      "type": "string",
+      "metadata": {
+        "description": "Always `\"registry:sync\"` for this report."
+      }
+    },
+    "scope": {
+      "type": "string",
+      "metadata": {
+        "description": "Always `\"user\"` for this report."
+      }
+    },
+    "home": {
+      "type": "string"
+    },
+    "refreshed": {
+      "elements": {
+        "ref": "refreshed_registry"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    },
+    "skipped": {
+      "elements": {
+        "ref": "skipped_home_entry"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    }
+  },
+  "definitions": {
+    "refreshed_registry": {
+      "properties": {
+        "registry": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "via": {
+          "type": "string",
+          "metadata": {
+            "description": "`index`, `git` or `repository`."
+          }
+        },
+        "clones": {
+          "elements": {
+            "ref": "refreshed_clone"
+          },
+          "metadata": {
+            "x-empty": "emit"
+          }
+        }
+      }
+    },
+    "refreshed_clone": {
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "via": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        }
+      }
+    },
+    "skipped_home_entry": {
+      "properties": {
+        "registry": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "optionalProperties": {
+        "group": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        },
+        "name": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        }
+      }
+    }
+  }
+}

@@ -819,6 +819,15 @@ foreign_parsers = "many"
 corpus = "none"
 sunset = "none"
 
+# `vibe registry sync -g --json`: the user home's refresh.
+[format.cli-registry-sync-home-report]
+epoch = 1
+schema = "schemas/registry_sync_home_report.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+corpus = "none"
+sunset = "none"
+
 [format.cli-uninstall-report]
 epoch = 1
 schema = "schemas/uninstall_report.jtd.json"

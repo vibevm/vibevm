@@ -116,6 +116,7 @@ pub enum FormatId {
     CliRegistryLayoutPublishReport,
     CliRegistryMirrorReport,
     CliRegistryPublishReport,
+    CliRegistrySyncHomeReport,
     CliRegistrySyncReport,
     CliReinstallReport,
     CliRemapExplanation,
