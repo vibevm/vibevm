@@ -27,6 +27,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "bin",
     "build",
     "cache",
+    "change",
     "check",
     "clean",
     "command",
@@ -78,6 +79,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "tg",
     "tool",
     "tools",
+    "torrent",
     "trace",
     "transfers",
     "tree",
@@ -313,9 +315,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Update(_) => FiniteFallback("Command update"),
         Command::Reinstall(_) => FiniteFallback("Command reinstall"),
         Command::Check(_) => FiniteFallback("Command check"),
-        // `build` runs one node's compile and one transaction, `init` writes
-        // one authored file; the five read-only verbs open a bounded set of
-        // files and print.
+        // `build` compiles one node, `init` writes one file; the five reads below are bounded.
         Command::Prompt(args) => match &args.command {
             PromptCommand::Init { .. } => FiniteFallback("Command prompt init"),
             PromptCommand::Build { .. } => FiniteFallback("Command prompt build"),
@@ -356,6 +356,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             | FactsSubcommand::Report { .. } => FiniteFallback("Command facts"),
         },
         Command::Requirements(_) => FiniteFallback("Command requirements"),
+        Command::Change(_) => FiniteFallback("Command change"),
         Command::Why(_) => FiniteFallback("Command why"),
         Command::Refactor(args) => match &args.command {
             RefactorCommand::PlanMigration(_) | RefactorCommand::MigrationOperation(_) => {
@@ -391,8 +392,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Tree(args) if args.terminal && !args.plain => TerminalPassthrough,
         Command::Tree(args) if args.plain || !terminal_attached => FiniteFallback("Command tree"),
         Command::Tree(_) => Interactive,
-        // Both remap views read the rows the composition root already
-        // loaded and print them; there is no work to show.
+        // Both remap views print rows the composition root already loaded.
         Command::Remap(_) => FastMetadata,
         Command::Lang { .. } => FastMetadata,
         Command::Tg(args) => crate::commands::tg_progress::policy(args),

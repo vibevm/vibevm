@@ -192,6 +192,11 @@ pub enum Command {
     /// — the edges a specmap carries. `--json` is the generated report
     /// exactly; combining the axes into a verdict is never this query's.
     Requirements(RequirementsArgs),
+    /// Read authored changes (PROP-071): `list`, `show <ID>` and
+    /// `check [ID...]` report digests, documents, work items and whether
+    /// each origin capture still matches the installed bytes. Read-only;
+    /// `--json` prints the report document exactly.
+    Change(ChangeArgs),
 
     /// Explain why a package is in (or out of) this project's effective
     /// world: the admitting chain with its rule, or the blocked edges and

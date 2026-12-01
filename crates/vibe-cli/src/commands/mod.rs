@@ -34,6 +34,7 @@ pub mod artifacts;
 pub(crate) mod authority_refresh;
 pub mod bin;
 pub mod cache;
+pub mod change;
 pub mod check;
 pub mod clean;
 /// The command-level compile-trace owner and the one command-exit join. Not

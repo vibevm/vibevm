@@ -1,0 +1,39 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-COMMANDS");
+
+use std::path::PathBuf;
+
+#[derive(Debug, clap::Args)]
+pub struct ChangeArgs {
+    #[command(subcommand)]
+    pub command: ChangeSubcommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum ChangeSubcommand {
+    /// List the authored changes under the selected node's spec root.
+    List(ChangeListArgs),
+    /// Show one authored change: digests, documents, work items and origin drift.
+    Show(ChangeShowArgs),
+    /// Check authored changes against the installed project; exit 1 on a refusal or a stale or missing origin capture.
+    Check(ChangeCheckArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ChangeListArgs {
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ChangeShowArgs {
+    pub id: String,
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ChangeCheckArgs {
+    pub ids: Vec<String>,
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}

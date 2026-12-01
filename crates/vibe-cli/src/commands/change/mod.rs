@@ -1,0 +1,154 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-COMMANDS");
+
+use crate::cli::{ChangeArgs, ChangeCheckArgs, ChangeListArgs, ChangeShowArgs, ChangeSubcommand};
+use crate::output::Context;
+use anyhow::{Context as _, Result};
+use std::{fmt::Write as _, path::Path};
+use vibe_requirements::change::{
+    CaptureStatus, ChangeCheck, ChangeList, ChangeReport, change_report, check_changes,
+    list_changes,
+};
+use vibe_workspace::{SelectedWorkspace, Workspace};
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-COMMANDS")]
+pub(crate) fn run(ctx: &Context, args: ChangeArgs) -> Result<Option<u8>> {
+    match args.command {
+        ChangeSubcommand::List(args) => list(ctx, args).map(|()| None),
+        ChangeSubcommand::Show(args) => show(ctx, args).map(|()| None),
+        ChangeSubcommand::Check(args) => check(ctx, args),
+    }
+}
+
+fn selected(path: &Path) -> Result<SelectedWorkspace> {
+    Workspace::discover_selected(path)
+        .with_context(|| format!("resolving the selected node at `{}`", path.display()))
+}
+
+fn list(ctx: &Context, args: ChangeListArgs) -> Result<()> {
+    emit(ctx, &list_changes(&selected(&args.path)?)?, list_text)
+}
+
+fn show(ctx: &Context, args: ChangeShowArgs) -> Result<()> {
+    emit(
+        ctx,
+        &change_report(&selected(&args.path)?, &args.id)?,
+        show_text,
+    )
+}
+
+fn check(ctx: &Context, args: ChangeCheckArgs) -> Result<Option<u8>> {
+    let doc = check_changes(&selected(&args.path)?, &args.ids)?;
+    emit(ctx, &doc, check_text)?;
+    Ok((!doc.passed).then_some(crate::exit_code::GENERAL))
+}
+
+fn emit<T: serde::Serialize>(
+    ctx: &Context,
+    doc: &T,
+    render: fn(&T) -> Result<String>,
+) -> Result<()> {
+    if ctx.is_json() {
+        println!("{}", serde_json::to_string_pretty(doc)?);
+    } else {
+        let text = render(doc)?;
+        if ctx.is_quiet() {
+            ctx.summary(text.lines().last().unwrap_or_default());
+        } else {
+            print!("{text}");
+        }
+    }
+    Ok(())
+}
+
+fn list_text(list: &ChangeList) -> Result<String> {
+    if list.changes.is_empty() {
+        return Ok("no authored changes\n".into());
+    }
+    let mut text = String::new();
+    for row in &list.changes {
+        writeln!(
+            text,
+            "{} {}",
+            row.id,
+            row.title.as_deref().unwrap_or("(invalid)")
+        )?;
+    }
+    Ok(text)
+}
+
+fn show_text(doc: &ChangeReport) -> Result<String> {
+    let mut text = format!(
+        "change {}: {}\n  slug: {}\n  node: {}\n  intent: {}\n  work: {}\n",
+        doc.id, doc.title, doc.slug, doc.selected_node, doc.intent_digest, doc.work_digest
+    );
+    for d in &doc.documents {
+        let presence = if d.present { "present" } else { "absent" };
+        writeln!(text, "  document {} {} {presence}", d.role, d.path)?;
+    }
+    for item in &doc.work {
+        let after = item.predecessors.join(",");
+        let needs = item
+            .needs
+            .iter()
+            .map(|n| format!("{}:{}", n.kind, n.target))
+            .collect::<Vec<_>>()
+            .join(",");
+        writeln!(
+            text,
+            "  item {} after {} needs {}",
+            item.id,
+            if after.is_empty() { "-" } else { &after },
+            if needs.is_empty() { "-" } else { &needs }
+        )?;
+    }
+    for origin in &doc.origins {
+        writeln!(
+            text,
+            "  origin {} locked {} manifest {}",
+            origin.package,
+            origin.locked_version.as_deref().unwrap_or("-"),
+            status_word(origin.manifest.status)
+        )?;
+        for citation in &origin.documents {
+            writeln!(
+                text,
+                "    {} {}",
+                citation.address,
+                status_word(citation.status)
+            )?;
+        }
+    }
+    Ok(text)
+}
+
+fn status_word(s: CaptureStatus) -> &'static str {
+    match s {
+        CaptureStatus::Matched => "matched",
+        CaptureStatus::Stale => "stale",
+        CaptureStatus::Missing => "missing",
+        CaptureStatus::Unavailable => "unavailable",
+    }
+}
+
+fn check_text(check: &ChangeCheck) -> Result<String> {
+    let mut text = String::new();
+    let mut passed = 0;
+    for row in &check.changes {
+        passed += usize::from(row.passed);
+        writeln!(
+            text,
+            "{} {}",
+            row.id,
+            if row.passed { "passed" } else { "failed" }
+        )?;
+        for problem in &row.problems {
+            writeln!(text, "  {problem}")?;
+        }
+    }
+    writeln!(
+        text,
+        "{passed} passed, {} failed",
+        check.changes.len() - passed
+    )?;
+    Ok(text)
+}
