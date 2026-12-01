@@ -7,7 +7,7 @@ use vibe_registry::spot::{
     wire::{pack_package_dir, pack_package_dir_zip},
 };
 pub(super) fn links(
-    _ctx: &output::Context,
+    ctx: &output::Context,
     p: &PeerInfo,
     id: u64,
 ) -> (Option<String>, Option<String>) {
@@ -34,13 +34,10 @@ pub(super) fn links(
         let social = vibe_registry::spot::format_social_telegram_url(&url);
         (Some(url), social)
     } else {
-        eprintln!(
-            "{}",
-            crate::output::language::warning(tr(
+        ctx.diagnostic(tr(
                 "Access file sent or archive posted. Telegram Basic Groups do not support t.me/c links; use a Channel or Supergroup for a direct link.",
                 "Файл отправлен. В обычных группах Telegram нет прямых ссылок на сообщения; используйте канал или супергруппу."
-            ))
-        );
+            ));
         (None, None)
     }
 }

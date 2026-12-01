@@ -47,7 +47,7 @@ pub(super) fn run_create(
     let transport = open_spot_transport(settings, offline)?;
     let accounts = crate::commands::tg::account_manager(settings);
     crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
-    let mut prompt = StdinLoginPrompt::new();
+    let mut prompt = StdinLoginPrompt::for_context(ctx);
     let req = CreateRepoRequest {
         alias: name,
         kind: map_peer_kind(kind),

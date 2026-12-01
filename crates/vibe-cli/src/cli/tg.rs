@@ -148,6 +148,9 @@ pub enum TgSpotSubcommand {
     #[command(visible_alias = "prune")]
     Gc {
         repo: String,
+        /// Refuse to prune if the verified plan differs from the approved preview.
+        #[arg(long, hide = true, requires = "yes", conflicts_with = "dry_run")]
+        expected_plan: Option<String>,
         #[arg(long)]
         dry_run: bool,
         #[arg(long)]

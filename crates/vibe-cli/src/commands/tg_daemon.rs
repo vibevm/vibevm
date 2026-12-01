@@ -10,17 +10,54 @@ use crate::{
     output,
 };
 use anyhow::{Result, bail};
-use std::{cell::Cell, path::Path, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    marker::PhantomData,
+    path::Path,
+    rc::Rc,
+    sync::Arc,
+};
 use vibe_registry::spot::{accounts::FileMockOsKeyring, daemon::*, transport::*};
 thread_local! {static OPTIONS:Cell<(bool,bool)>=const{Cell::new((false,false))};}
-pub(super) struct Options((bool, bool));
+thread_local! {
+    static CONFIRM_HANDLER: RefCell<Option<Arc<dyn TtyConfirmHandler>>> = const { RefCell::new(None) };
+}
+/// Restores this thread's previous handler; cannot cross a thread boundary.
+pub(crate) struct ConfirmGuard {
+    previous: Option<Arc<dyn TtyConfirmHandler>>,
+    _thread: PhantomData<Rc<()>>,
+}
+impl Drop for ConfirmGuard {
+    fn drop(&mut self) {
+        CONFIRM_HANDLER.with(|slot| *slot.borrow_mut() = self.previous.take());
+    }
+}
+pub(crate) fn with_confirm_handler(handler: Arc<dyn TtyConfirmHandler>) -> ConfirmGuard {
+    ConfirmGuard {
+        previous: CONFIRM_HANDLER.with(|slot| slot.replace(Some(handler))),
+        _thread: PhantomData,
+    }
+}
+pub(crate) fn has_confirm_handler() -> bool {
+    CONFIRM_HANDLER.with(|slot| slot.borrow().is_some())
+}
+fn confirm_handler() -> Arc<dyn TtyConfirmHandler> {
+    CONFIRM_HANDLER
+        .with(|slot| slot.borrow().clone())
+        .unwrap_or_else(|| Arc::new(Terminal))
+}
+/// A captured host is attended only through its explicit confirmation bridge.
+pub(super) fn attended(ctx: &output::Context) -> bool {
+    has_confirm_handler() || (!ctx.is_unattended() && !ctx.is_json())
+}
+pub(super) struct Options((bool, bool), PhantomData<Rc<()>>);
 impl Drop for Options {
     fn drop(&mut self) {
         OPTIONS.set(self.0)
     }
 }
 pub(super) fn options(direct: bool, attended: bool) -> Options {
-    Options(OPTIONS.replace((direct, attended)))
+    Options(OPTIONS.replace((direct, attended)), PhantomData)
 }
 pub(super) fn live(settings: &Path) -> Result<DaemonTelegramTransport> {
     let c = DaemonTelegramTransport::connect(settings)?;
@@ -52,7 +89,7 @@ pub(super) fn open(settings: &Path) -> Result<Arc<dyn TelegramTransport>> {
         proc::start(settings, DaemonMode::Auto)?
     };
     if attended {
-        c = c.with_handler(Arc::new(Terminal))
+        c = c.with_handler(confirm_handler())
     }
     Ok(Arc::new(c))
 }
@@ -129,6 +166,10 @@ pub(super) fn run(ctx: &output::Context, settings: &Path, cmd: Cmd, offline: boo
     }
     Ok(())
 }
+#[cfg(test)]
+#[path = "tg_daemon_tests.rs"]
+mod tests;
+
 fn status(settings: &Path) -> Result<serde_json::Value> {
     if !settings.join("tg/private/daemon.json").exists() {
         return Ok(serde_json::json!({"running":false}));

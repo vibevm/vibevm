@@ -64,7 +64,7 @@ impl Context {
     /// Records whether standard input is a terminal. Only the composition
     /// root reads the ambient streams; everything below takes the value.
     pub fn with_terminal_input(mut self, terminal: bool) -> Self {
-        self.terminal_input = terminal;
+        self.terminal_input = terminal && !self.is_captured();
         self
     }
 

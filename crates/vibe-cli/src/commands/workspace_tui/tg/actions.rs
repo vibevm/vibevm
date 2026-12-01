@@ -1,6 +1,9 @@
 use crate::commands::{
     tg_i18n::UiLang,
-    tree::tui::{theme::Theme, ui::Window},
+    tree::tui::{
+        theme::Theme,
+        ui::{DangerModalState, DangerOutcome, Window},
+    },
 };
 use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -10,6 +13,7 @@ pub struct Target {
     pub account: Option<String>,
     pub repo: Option<String>,
     pub accounts: Vec<String>,
+    pub is_default: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,7 +118,6 @@ struct Form {
     text: String,
     choice: usize,
     storage: usize,
-    confirmed: bool,
     result: Option<String>,
     error: bool,
 }
@@ -124,6 +127,7 @@ enum State {
     Closed,
     Menu(usize),
     Form(Form),
+    Danger(PendingAction, DangerModalState),
 }
 #[derive(Default)]
 pub struct Overlay {
@@ -162,6 +166,20 @@ impl Overlay {
             };
             return self.open(kind, target);
         }
+        if let State::Danger(action, state) = &mut self.state {
+            return match state.handle_key(key) {
+                DangerOutcome::Pending => Reply::Handled,
+                DangerOutcome::Cancelled => {
+                    self.state = State::Closed;
+                    Reply::Handled
+                }
+                DangerOutcome::Confirmed => {
+                    let action = action.clone();
+                    self.state = State::Closed;
+                    Reply::Submit(action)
+                }
+            };
+        }
         if key.code == KeyCode::Esc {
             self.state = State::Closed;
             return Reply::Handled;
@@ -183,7 +201,7 @@ impl Overlay {
         };
         let count = match f.kind {
             Kind::Login => 3,
-            Kind::Remove | Kind::Revoke | Kind::Stop => 2,
+            Kind::Stop => 1,
             _ => 1,
         };
         match key.code {
@@ -241,24 +259,32 @@ impl Overlay {
                         mode: ["auto", "tty", "gui", "deny-all"][f.choice].into(),
                     }),
                     Kind::Stop if f.choice == 0 => Some(PendingAction::Stop),
-                    Kind::Stop if f.confirmed => Some(PendingAction::StopAll { confirmed: true }),
-                    Kind::Remove if f.confirmed => a.map(|account| PendingAction::Remove {
+                    Kind::Stop => Some(PendingAction::StopAll { confirmed: true }),
+                    Kind::Remove => a.map(|account| PendingAction::Remove {
                         account,
                         replacement: f.text.trim().into(),
                         confirmed: true,
                     }),
-                    Kind::Revoke if f.confirmed => a.map(|account| PendingAction::Revoke {
+                    Kind::Revoke => a.map(|account| PendingAction::Revoke {
                         account,
                         replacement: f.text.trim().into(),
                         confirmed: true,
                     }),
-                    Kind::Clear if f.confirmed => Some(PendingAction::Clear { confirmed: true }),
-                    Kind::StopAll if f.confirmed => {
-                        Some(PendingAction::StopAll { confirmed: true })
-                    }
+                    Kind::Clear => Some(PendingAction::Clear { confirmed: true }),
+                    Kind::StopAll => Some(PendingAction::StopAll { confirmed: true }),
                     _ => None,
                 };
                 if let Some(action) = action {
+                    if matches!(
+                        action,
+                        PendingAction::Remove { .. }
+                            | PendingAction::Revoke { .. }
+                            | PendingAction::Clear { .. }
+                            | PendingAction::StopAll { .. }
+                    ) {
+                        self.state = State::Danger(action, DangerModalState::new());
+                        return Reply::Handled;
+                    }
                     self.state = State::Closed;
                     return Reply::Submit(action);
                 }
@@ -266,8 +292,7 @@ impl Overlay {
             }
             code => {
                 let text_field = matches!(f.kind, Kind::Rename | Kind::Rebind | Kind::Social)
-                    || (f.kind == Kind::Login && f.focus == 1)
-                    || (matches!(f.kind, Kind::Remove | Kind::Revoke) && f.focus == 0);
+                    || (f.kind == Kind::Login && f.focus == 1);
                 if text_field {
                     match code {
                         KeyCode::Backspace => {
@@ -288,18 +313,21 @@ impl Overlay {
                 } else if matches!(code, KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')) {
                     if f.kind == Kind::Stop && f.focus == 0 {
                         f.choice = 1 - f.choice;
-                        f.confirmed = false;
-                    } else if f.kind == Kind::Stop && f.focus == 1 {
-                        f.confirmed = !f.confirmed;
                     } else if f.kind == Kind::Login && f.focus == 2 {
                         f.storage = (f.storage + 1) % 3;
                     } else if matches!(f.kind, Kind::Login | Kind::Start) {
                         f.choice = (f.choice + 1) % if f.kind == Kind::Login { 2 } else { 4 };
-                    } else if matches!(
-                        f.kind,
-                        Kind::Remove | Kind::Revoke | Kind::Clear | Kind::StopAll
-                    ) {
-                        f.confirmed = !f.confirmed;
+                    } else if matches!(f.kind, Kind::Remove | Kind::Revoke) {
+                        let options: Vec<_> = f
+                            .target
+                            .accounts
+                            .iter()
+                            .filter(|a| Some(*a) != f.target.account.as_ref())
+                            .collect();
+                        if f.target.is_default && !options.is_empty() {
+                            f.choice = (f.choice + 1) % options.len();
+                            f.text = options[f.choice].clone();
+                        }
                     }
                 }
                 f.error = false;
@@ -316,14 +344,31 @@ impl Overlay {
         {
             return Reply::Handled;
         }
+        if matches!(kind, Kind::Clear | Kind::StopAll) {
+            let action = if kind == Kind::Clear {
+                PendingAction::Clear { confirmed: true }
+            } else {
+                PendingAction::StopAll { confirmed: true }
+            };
+            self.state = State::Danger(action, DangerModalState::new());
+            return Reply::Handled;
+        }
         self.state = State::Form(Form {
             kind,
             target: target.clone(),
             focus: 0,
-            text: String::new(),
+            text: if matches!(kind, Kind::Remove | Kind::Revoke) && target.is_default {
+                target
+                    .accounts
+                    .iter()
+                    .find(|a| Some(*a) != target.account.as_ref())
+                    .cloned()
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            },
             choice: 0,
             storage: 0,
-            confirmed: false,
             result: None,
             error: false,
         });
@@ -332,6 +377,10 @@ impl Overlay {
     pub fn draw(&self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         let (title, lines, focus) = match &self.state {
             State::Closed => return,
+            State::Danger(action, state) => {
+                super::danger::draw(action, state, area, buf, theme, lang);
+                return;
+            }
             State::Menu(i) => (
                 lang.tr("Actions", "Действия"),
                 KINDS
@@ -341,11 +390,6 @@ impl Overlay {
                 *i,
             ),
             State::Form(f) => {
-                let yes = if f.confirmed {
-                    lang.tr("Yes", "Да")
-                } else {
-                    lang.tr("No", "Нет")
-                };
                 let lines = match f.kind {
                     Kind::Login => vec![
                         format!(
@@ -373,35 +417,25 @@ impl Overlay {
                         lang.tr("Confirm mode", "Режим подтверждения"),
                         ["auto", "tty", "gui", "deny-all"][f.choice]
                     )],
-                    Kind::Remove | Kind::Revoke => vec![
-                        format!(
-                            "{}: {}",
-                            lang.tr(
-                                "Replacement default (optional)",
-                                "Новая основная (необязательно)"
-                            ),
-                            super::data::label(&f.text)
-                        ),
-                        format!("{}: {yes}", lang.tr("Confirm", "Подтвердить")),
-                    ],
-                    Kind::Stop => vec![
-                        if f.choice == 0 {
-                            lang.tr("Stop this daemon", "Остановить этот демон")
+                    Kind::Remove | Kind::Revoke => vec![format!(
+                        "{}: {}",
+                        lang.tr("Replacement default (←/→)", "Новая основная (←/→)"),
+                        if f.text.is_empty() {
+                            lang.tr("None required", "Не требуется").into()
                         } else {
-                            lang.tr(
-                                "Force-stop all daemons",
-                                "Принудительно остановить все демоны",
-                            )
+                            super::data::label(&f.text)
                         }
-                        .into(),
-                        format!(
-                            "{}: {yes}",
-                            lang.tr("Confirm stop-all", "Подтвердить остановку всех")
-                        ),
-                    ],
-                    Kind::Clear | Kind::StopAll => {
-                        vec![format!("{}: {yes}", lang.tr("Confirm", "Подтвердить"))]
-                    }
+                    )],
+                    Kind::Stop => vec![if f.choice == 0 {
+                        lang.tr("Stop this daemon", "Остановить этот демон").into()
+                    } else {
+                        lang.tr(
+                            "Force-stop all daemons",
+                            "Принудительно остановить все демоны",
+                        )
+                        .into()
+                    }],
+                    Kind::Clear | Kind::StopAll => Vec::new(),
                     Kind::Social => vec![
                         format!("URL: {}", "*".repeat(f.text.chars().count())),
                         format!(
@@ -517,19 +551,8 @@ mod tests {
             }
         }
     }
-    #[test]
-    fn destructive_confirmation_is_required() {
-        let mut overlay = Overlay::default();
-        let target = Target::default();
-        overlay.handle(key(KeyCode::Char('C')), &target, UiLang::En);
-        assert!(matches!(
-            overlay.handle(key(KeyCode::Enter), &target, UiLang::En),
-            Reply::Handled
-        ));
-        overlay.handle(key(KeyCode::Char(' ')), &target, UiLang::En);
-        assert!(matches!(
-            overlay.handle(key(KeyCode::Enter), &target, UiLang::En),
-            Reply::Submit(PendingAction::Clear { confirmed: true })
-        ));
-    }
 }
+
+#[cfg(test)]
+#[path = "action_tests.rs"]
+mod destructive_tests;

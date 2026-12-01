@@ -1,4 +1,4 @@
-//! Execute only after the TUI has yielded the terminal.
+//! Execute background actions in-process; only login owns the terminal.
 use super::actions::PendingAction;
 use anyhow::{Context, Result, bail, ensure};
 use std::{path::Path, process::Command};
@@ -101,7 +101,33 @@ fn build(action: &PendingAction) -> Result<Vec<String>> {
     }
     Ok(args)
 }
+pub(in crate::commands::workspace_tui) fn run_task(
+    action: PendingAction,
+    root: &Path,
+    offline: bool,
+    mut context: impl FnMut() -> crate::output::Context,
+) -> Result<()> {
+    ensure!(
+        !matches!(action, PendingAction::Login { .. }),
+        "login requires the interactive terminal"
+    );
+    let args = build(&action)?;
+    let mut run =
+        |args| super::super::repos::executor::dispatch::run(args, root, offline, &context());
+    run(args)?;
+    if matches!(action, PendingAction::Status { .. }) {
+        run(vec!["tg".into(), "list".into()])?;
+        run(vec!["tg".into(), "daemon".into(), "status".into()])?;
+    }
+    Ok(())
+}
+
+/// The sole suspend-and-run exception: QR / phone / two-factor login.
 pub fn execute(action: &PendingAction, root: &Path, offline: bool) -> Result<()> {
+    ensure!(
+        matches!(action, PendingAction::Login { .. }),
+        "only login may suspend the terminal"
+    );
     let args = build(action)?;
     let mut command = Command::new(std::env::current_exe().context("locating vibe executable")?);
     command.current_dir(root);
@@ -116,6 +142,33 @@ pub fn execute(action: &PendingAction, root: &Path, offline: bool) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_login_can_use_the_suspended_terminal() {
+        let root = Path::new(".");
+        assert!(execute(&PendingAction::Stop, root, true).is_err());
+        let mut contexts = 0;
+        let result = run_task(
+            PendingAction::Login {
+                phone: false,
+                alias: String::new(),
+                storage: "auto".into(),
+            },
+            root,
+            true,
+            || {
+                contexts += 1;
+                crate::output::Context::from_flags(
+                    false,
+                    true,
+                    None,
+                    false,
+                    crate::cli::AgentModeArg::Auto,
+                )
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(contexts, 0);
+    }
     #[test]
     fn destructive_actions_require_confirmation_and_use_real_grammar() {
         let remove = PendingAction::Remove {

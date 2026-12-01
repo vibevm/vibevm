@@ -12,6 +12,7 @@ pub(super) fn run(
     repo: &str,
     dry_run: bool,
     all_archives: bool,
+    expected_plan: Option<&str>,
     yes: bool,
     offline: bool,
 ) -> Result<()> {
@@ -26,6 +27,18 @@ pub(super) fn run(
     }
     let (client, t) = ops::client(settings, path, repo, false)?;
     let plan = plan_channel_gc_with_options(&client, t.as_ref(), all_archives)?;
+    use sha2::{Digest, Sha256};
+    // Includes verified head, repository/peer/account and the complete candidate set.
+    let fingerprint = format!("{:x}", Sha256::digest(serde_json::to_vec(&plan)?));
+    if expected_plan.is_some_and(|expected| expected != fingerprint) {
+        bail!(
+            "{}",
+            tr(
+                "GC plan changed; preview again",
+                "План очистки изменился; повторите предпросмотр"
+            )
+        );
+    }
     if !ctx.is_json() {
         if plan.orphans.is_empty() {
             ctx.summary(tr("No orphaned posts found", "Лишних постов не найдено"));
@@ -95,7 +108,11 @@ pub(super) fn run(
         deleted = execute_channel_gc(&client, &plan, t.as_ref())?;
     }
     if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({"repo":repo,"dry_run":dry_run,"meta_generation":plan.meta_generation,"orphans":plan.orphans,"deleted_msg_ids":deleted}))
+        let mut output = serde_json::json!({"repo":repo,"dry_run":dry_run,"meta_generation":plan.meta_generation,"orphans":plan.orphans,"deleted_msg_ids":deleted});
+        if ctx.is_captured() {
+            output["plan_fingerprint"] = fingerprint.into();
+        }
+        ctx.emit_json(&output)
     } else {
         if dry_run {
             ctx.summary(tr(

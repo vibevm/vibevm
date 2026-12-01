@@ -2,7 +2,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT");
 
-use std::io::{self, BufRead, IsTerminal, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -10,8 +10,8 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 use vibe_core::{GlobalRegistryConfig, manifest::RegistrySection};
 use vibe_registry::spot::accounts::{
-    AccountManager, LiveSessionState, LoginPrompt, LogoutReport, PLAINTEXT_CACHE_NOTICE,
-    RenameReport, SpotAccountError,
+    AccountManager, LiveSessionState, LogoutReport, PLAINTEXT_CACHE_NOTICE, RenameReport,
+    SpotAccountError,
 };
 use vibe_registry::spot::transport::{PeerId, TelegramError, TelegramTransport};
 
@@ -66,8 +66,7 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
         return ui::social_link(ctx, url);
     }
     let settings = admitted_settings()?;
-    let _options =
-        super::tg_daemon::options(args.no_daemon, !ctx.is_unattended() && !ctx.is_json());
+    let _options = super::tg_daemon::options(args.no_daemon, super::tg_daemon::attended(ctx));
     let manager = account_manager(&settings);
     let registries = load_global_registries(&settings);
 
@@ -78,6 +77,9 @@ pub fn run(ctx: &output::Context, args: TgArgs, offline: bool) -> Result<()> {
             run_status(ctx, &settings, &manager, account.as_deref(), check, offline)
         }
         TgSubcommand::SocialLink { url } => ui::social_link(ctx, &url),
+        TgSubcommand::Login { .. } if ctx.is_captured() => {
+            bail!("Telegram login requires a separate interactive terminal invocation")
+        }
         TgSubcommand::Login { .. } if offline => bail!("{}", TelegramError::Offline),
         TgSubcommand::Login { .. } if ctx.is_unattended() => {
             bail!(
@@ -472,7 +474,7 @@ pub(crate) fn ensure_confirmed(ctx: &output::Context, yes: bool, prompt: &str) -
         if yes {
             return Ok(());
         }
-        if ctx.is_unattended() || !io::stdin().is_terminal() {
+        if ctx.is_json() || ctx.is_unattended() || !io::stdin().is_terminal() {
             bail!(
                 "{}: {prompt}",
                 tr(
@@ -502,89 +504,9 @@ pub(crate) fn ensure_confirmed(ctx: &output::Context, yes: bool, prompt: &str) -
     })
 }
 
-pub(crate) struct StdinLoginPrompt {
-    reader: io::BufReader<io::Stdin>,
-}
-
-impl StdinLoginPrompt {
-    pub(crate) fn new() -> Self {
-        Self {
-            reader: io::BufReader::new(io::stdin()),
-        }
-    }
-
-    pub(super) fn read_secret(&mut self, label: &str) -> Result<Option<String>, SpotAccountError> {
-        crate::commands::tg_progress::input(|| {
-            if !io::stdin().is_terminal() {
-                return self.read_line_prompt(label);
-            }
-            eprint!("{label}: ");
-            io::stderr()
-                .flush()
-                .map_err(|_| SpotAccountError::Cancelled)?;
-            let value = console::Term::stderr()
-                .read_secure_line()
-                .map_err(|_| SpotAccountError::Cancelled)?;
-            eprintln!();
-            Ok((!value.is_empty()).then_some(value))
-        })
-    }
-    fn read_line_prompt(&mut self, label: &str) -> Result<Option<String>, SpotAccountError> {
-        eprint!("{label}: ");
-        let _ = io::stderr().flush();
-        let mut line = String::new();
-        let n = self
-            .reader
-            .read_line(&mut line)
-            .map_err(|e| SpotAccountError::Storage(e.to_string()))?;
-        if n == 0 {
-            return Ok(None);
-        }
-        let trimmed = line.trim_end_matches(['\r', '\n']).to_string();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(trimmed))
-    }
-}
-
-impl LoginPrompt for StdinLoginPrompt {
-    fn code_delivery(&mut self, hint: &str) {
-        eprintln!(
-            "{} {}.",
-            tr("Login code sent via", "Канал доставки кода:"),
-            match hint {
-                "Telegram app" => tr(hint, "приложение Telegram"),
-                "email setup required in official Telegram client" =>
-                    tr(hint, "настройте почту в официальном клиенте Telegram"),
-                _ => hint,
-            }
-        );
-    }
-    fn prompt_phone(&mut self) -> Result<Option<String>, SpotAccountError> {
-        self.read_secret(tr("Telegram phone number", "Номер телефона Telegram"))
-    }
-
-    fn prompt_code(&mut self) -> Result<Option<String>, SpotAccountError> {
-        self.read_secret(tr("Telegram login code", "Код входа в Telegram"))
-    }
-
-    fn prompt_2fa_password(&mut self) -> Result<Option<String>, SpotAccountError> {
-        let label = tr(
-            "Telegram 2FA password",
-            "Пароль двухэтапной аутентификации Telegram",
-        );
-        if super::tg_prompts::interactive() {
-            return super::tg_progress::input(|| {
-                eprint!("{label}: ");
-                let mut out = io::stderr();
-                out.flush().map_err(|_| SpotAccountError::Cancelled)?;
-                super::tg_auth::masked_keys(&mut out).map_err(|_| SpotAccountError::Cancelled)
-            });
-        }
-        self.read_line_prompt(label)
-    }
-}
+#[path = "tg_login_prompt.rs"]
+mod login_prompt;
+pub(crate) use login_prompt::StdinLoginPrompt;
 
 use super::tg_auth::{choose_storage, protect};
 use super::{tg_i18n::tr, tg_ui as ui};

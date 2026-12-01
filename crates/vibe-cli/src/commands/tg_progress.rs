@@ -51,7 +51,7 @@ fn byte_size(l: UiLang, bytes: u64) -> String {
     }
     format!("{bytes} {}", l.tr("B", "Б"))
 }
-fn label(l: UiLang, p: Phase) -> String {
+pub(crate) fn label(l: UiLang, p: Phase) -> String {
     match p {
         Phase::Daemon => l
             .tr(

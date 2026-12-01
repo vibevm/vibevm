@@ -15,7 +15,7 @@ pub(super) struct Presentation {
 fn describe(s: &WriteOpSummary) -> String {
     describe_in(s, current_lang())
 }
-fn describe_in(s: &WriteOpSummary, l: UiLang) -> String {
+pub(crate) fn describe_in(s: &WriteOpSummary, l: UiLang) -> String {
     let (en, ru) = match s.kind {
         WriteOpKind::CreatePeer => ("Create chat", "Создать чат"),
         WriteOpKind::JoinInvite => ("Join private chat", "Вступить по приглашению"),

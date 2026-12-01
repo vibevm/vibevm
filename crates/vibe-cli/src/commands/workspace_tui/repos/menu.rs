@@ -16,7 +16,15 @@ pub(super) fn start(state: &mut ReposState, kind: ActionKind, lang: UiLang) {
         return;
     }
     state.menu_selection = None;
+    if kind == ActionKind::DeleteRemote && target.peer_id.as_deref().is_none_or(str::is_empty) {
+        super::preparation::start(state, target, lang);
+        return;
+    }
     match kind {
+        ActionKind::Gc => {
+            state.action =
+                Some(kind.pending(target, BTreeMap::from([("dry_run".into(), "true".into())])));
+        }
         ActionKind::InfoAndLink | ActionKind::Toggle | ActionKind::Recover | ActionKind::Sync => {
             state.action = Some(kind.pending(target, BTreeMap::new()));
         }

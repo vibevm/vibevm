@@ -74,7 +74,7 @@ impl Context {
     }
 
     pub fn summary(&self, text: &str) {
-        if self.suppress_output {
+        if self.suppress_output || self.is_captured() {
             return;
         }
         match self.mode {
@@ -112,7 +112,7 @@ impl Context {
     /// survives `--quiet` because quiet's one line is the command's answer
     /// and this says what the command was asked about.
     pub fn decision(&self, text: &str) {
-        if self.suppress_output {
+        if self.suppress_output || self.is_captured() {
             return;
         }
         let gap = language::before(Stream::Err, Kind::Block);
@@ -126,7 +126,7 @@ impl Context {
     /// while dropping the text in JSON mode would make the machine path the
     /// one that silently knows less.
     pub fn diagnostic(&self, text: &str) {
-        if self.suppress_output {
+        if self.suppress_output || self.is_captured() {
             return;
         }
         let gap = language::before(Stream::Err, Kind::Block);
@@ -143,7 +143,7 @@ impl Context {
     /// appending there would be the second copy each of them forbids.
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-067#refusal")]
     pub fn error_with_suffix(&self, err: &anyhow::Error, suffix: Option<&str>) {
-        if self.suppress_output {
+        if self.suppress_output || self.is_captured() {
             return;
         }
         match self.mode {
@@ -174,7 +174,7 @@ impl Context {
     /// block.
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-067#question")]
     pub(crate) fn cancelled(&self) {
-        if self.suppress_output {
+        if self.suppress_output || self.is_captured() {
             return;
         }
         let line = cancelled_line();

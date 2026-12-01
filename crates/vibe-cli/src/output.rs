@@ -14,6 +14,7 @@ use vibe_wire::generated::lifecycle::e1::context::RunAgentMode;
 
 use crate::cli::AgentModeArg;
 
+mod capture;
 pub(crate) mod language;
 mod lines;
 mod machine;
@@ -212,6 +213,7 @@ pub struct Context {
     /// mode (`is_json`, unattended, invocation provenance). Lifecycle
     /// prerequisite phases use this for a single final outer report.
     suppress_output: bool,
+    json_sink: Option<Arc<std::sync::Mutex<Vec<Value>>>>,
     /// JSON plan documents held back until the invocation's outcome is known.
     ///
     /// A plan is a PREVIEW of the same contributions the final report carries.
@@ -287,6 +289,7 @@ impl Context {
             invoked_by_provenance,
             unattended,
             suppress_output: false,
+            json_sink: None,
             pending_plans: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             pending_trailer: std::sync::Arc::new(std::sync::Mutex::new(None)),
             started: std::time::Instant::now(),
@@ -347,7 +350,7 @@ impl Context {
     /// Selects the machine renderer (PROP-060 `#MACHINE-STREAM`) in every
     /// output mode; nothing suspends it and it never writes stdout.
     pub fn with_machine_progress(mut self) -> Self {
-        if !self.suppress_output {
+        if !self.suppress_output && !self.is_captured() {
             self.progress = Progress::new(Arc::new(MachineRenderer::stderr()));
             self.progress_renderer = None;
             self.machine_progress = true;
@@ -379,7 +382,10 @@ impl Context {
         // A context with no renderer and no machine stream (`--quiet`,
         // `--json`, `--no-progress`) observes nothing, but the scope still
         // carries the invocation's cooperative stop and transfer journal.
-        scoped.progress = if scoped.progress_renderer.is_some() || scoped.machine_progress {
+        scoped.progress = if scoped.progress_renderer.is_some()
+            || scoped.machine_progress
+            || scoped.is_captured()
+        {
             progress
         } else {
             let transfers = progress.transfers().cloned();
@@ -487,7 +493,7 @@ impl Context {
     /// before its final report.
     pub fn flush_json_plans(&self) -> anyhow::Result<()> {
         for value in self.take_pending_plans() {
-            println!("{}", serde_json::to_string_pretty(&value)?);
+            self.emit_json(&value)?;
         }
         Ok(())
     }
@@ -558,7 +564,13 @@ impl Context {
             return Ok(());
         }
         let rendered = self.render_json(value)?;
-        println!("{rendered}");
+        if let Some(sink) = &self.json_sink {
+            sink.lock()
+                .map_err(|_| anyhow::anyhow!("JSON capture unavailable"))?
+                .push(serde_json::from_str(&rendered)?);
+        } else {
+            println!("{rendered}");
+        }
         Ok(())
     }
 

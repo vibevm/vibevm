@@ -99,11 +99,15 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
             }
         }
     }
+    app.draw_jobs(area, buf);
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
     if matches!(event, Event::Resize(..)) {
         return Ok(Control::Changed);
+    }
+    if let Some(result) = app.job_event(event) {
+        return Ok(result);
     }
     let captures = match app.active {
         Screen::Telegram => app.tg.captures_keys(),
@@ -199,8 +203,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 }
                 Outcome::Jump(repo) => app.jump_to_repo(&repo),
                 Outcome::Action(a) => {
-                    app.pending_action = Some(super::PendingAction::Tg(a));
-                    return Ok(Control::Quit);
+                    return Ok(app.submit(super::PendingAction::Tg(a)));
                 }
             }
             return Ok(Control::Changed);
@@ -208,8 +211,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         if app.active == Screen::Repos {
             let quit = app.repos.handle(*key, app.lang);
             if let Some(action) = app.repos.take_action() {
-                app.pending_action = Some(super::PendingAction::Repo(action));
-                return Ok(Control::Quit);
+                return Ok(app.submit(super::PendingAction::Repo(action)));
             }
             if quit {
                 app.quit = true;

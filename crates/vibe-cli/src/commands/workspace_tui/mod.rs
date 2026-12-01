@@ -1,9 +1,13 @@
 //! Shared rat-salsa shell for the project tree and repository browser.
 
 mod image_view;
+mod jobs;
 pub(crate) mod repos;
+mod result_view;
 mod settings_screen;
 mod shell;
+mod task_render;
+mod task_runner;
 mod tg;
 
 use std::{path::PathBuf, time::Duration};
@@ -30,6 +34,7 @@ pub(crate) enum Screen {
     Settings,
 }
 
+#[derive(Clone)]
 enum PendingAction {
     Repo(repos::actions::PendingAction),
     Tg(tg::actions::PendingAction),
@@ -45,7 +50,8 @@ pub(crate) struct WorkspaceApp {
     pub lang: UiLang,
     pub flash: Option<String>,
     pub quit: bool,
-    pending_action: Option<PendingAction>,
+    login: Option<tg::actions::PendingAction>,
+    jobs: jobs::Jobs,
     root: PathBuf,
     offline: bool,
     fatal: Option<anyhow::Error>,
@@ -92,7 +98,8 @@ impl WorkspaceApp {
             lang: current_lang(),
             flash: None,
             quit: false,
-            pending_action: None,
+            login: None,
+            jobs: jobs::Jobs::default(),
             root,
             offline,
             fatal: None,
@@ -177,40 +184,19 @@ fn launch(mut app: WorkspaceApp) -> Result<()> {
         if let Some(err) = app.fatal.take() {
             return Err(err);
         }
-        let Some(action) = app.pending_action.take() else {
+        let Some(login @ tg::actions::PendingAction::Login { .. }) = app.login.take() else {
             break;
         };
-        let (screen, preferred, result) = match action {
-            PendingAction::Repo(a) => (
-                Screen::Repos,
-                a.preferred_alias(),
-                repos::executor::execute(&a, &app.root, app.offline),
-            ),
-            PendingAction::Tg(a) => (
-                Screen::Telegram,
-                None,
-                tg::executor::execute(&a, &app.root, app.offline),
-            ),
-        };
-        if let Err(error) = &result {
-            eprintln!(
-                "{}: {error}",
-                app.lang.tr("Operation failed", "Операция не выполнена")
-            );
+        let result = tg::executor::execute(&login, &app.root, app.offline);
+        if result.is_err() {
+            eprintln!("{}", app.lang.tr("Login failed", "Не удалось войти"));
         }
         if !return_to_browser(app.lang)? {
             break;
         }
-        if screen == Screen::Repos {
-            app.repos
-                .resume_after_action(if result.is_ok() { preferred } else { None });
-        } else {
-            app.repos.invalidate_until_activated();
-        }
-        if screen == Screen::Telegram {
-            app.tg.reload();
-        }
-        app.active = screen;
+        app.repos.invalidate_until_activated();
+        app.tg.reload();
+        app.active = Screen::Telegram;
         app.quit = false;
     }
     Ok(())
@@ -249,11 +235,13 @@ fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Con
     match event {
         AppEvent::Terminal(event) => shell::handle(event, app),
         AppEvent::Tick => Ok(
-            if match app.active {
-                Screen::Repos => app.repos.poll(),
-                Screen::Telegram => app.tg.poll(),
-                Screen::Tree | Screen::Settings => false,
-            } {
+            if app.poll_jobs()
+                | match app.active {
+                    Screen::Repos => app.repos.poll(),
+                    Screen::Telegram => app.tg.poll(),
+                    Screen::Tree | Screen::Settings => false,
+                }
+            {
                 Control::Changed
             } else {
                 Control::Continue

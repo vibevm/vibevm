@@ -7,6 +7,12 @@ pub(super) fn handle(state: &mut ReposState, key: KeyEvent, lang: UiLang) -> boo
     if key.kind == KeyEventKind::Release {
         return false;
     }
+    if state.preparation.is_some() {
+        if matches!(key.code, KeyCode::Esc | KeyCode::Enter) {
+            state.preparation = None;
+        }
+        return false;
+    }
     if let Some(form) = state.form.as_mut() {
         match form.handle(key, lang) {
             FormEvent::Keep => {}

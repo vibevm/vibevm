@@ -2,6 +2,7 @@
 
 pub(super) mod actions;
 pub(crate) mod data;
+pub(super) use data::safe_text;
 pub(super) mod executor;
 mod form_fields;
 mod forms;
@@ -9,6 +10,7 @@ mod forms_render;
 mod input;
 mod menu;
 mod modal;
+mod preparation;
 mod preview;
 mod preview_data;
 mod render;
@@ -57,6 +59,7 @@ pub(crate) struct ReposState {
     detail: bool,
     menu_selection: Option<usize>,
     form: Option<forms::Form>,
+    preparation: Option<preparation::Preparation>,
     action: Option<actions::PendingAction>,
     preview: preview::PreviewState,
     has_project: bool,
@@ -89,6 +92,7 @@ impl ReposState {
             detail: false,
             menu_selection: None,
             form: None,
+            preparation: None,
             action: None,
             preview: preview::PreviewState::default(),
             has_project: false,
@@ -207,6 +211,7 @@ impl ReposState {
 
     pub(super) fn poll(&mut self) -> bool {
         let mut arrived = self.preview.poll();
+        arrived |= preparation::poll(self);
         while let Ok(result) = self.rx.try_recv() {
             arrived = true;
             match result {
@@ -366,7 +371,13 @@ impl ReposState {
                 .and_then(|r| r.registry.as_ref())
                 .map(|r| r.name.clone())
                 .unwrap_or_default(),
+            registry_identity: repo
+                .and_then(|r| r.registry.as_ref())
+                .and_then(actions::registry_identity),
             coordinate,
+            channel: repo
+                .map(|r| r.channel_or_source.clone())
+                .unwrap_or_default(),
             peer_id: repo.and_then(|r| r.peer_id.clone()),
             is_spot: repo.is_some_and(|r| {
                 matches!(
@@ -382,7 +393,11 @@ impl ReposState {
     }
 
     pub(crate) fn captures_keys(&self) -> bool {
-        self.searching || self.detail || self.menu_selection.is_some() || self.form.is_some()
+        self.searching
+            || self.detail
+            || self.menu_selection.is_some()
+            || self.form.is_some()
+            || self.preparation.is_some()
     }
     pub(crate) fn handle(&mut self, key: KeyEvent, lang: UiLang) -> bool {
         self.poll();
@@ -390,6 +405,7 @@ impl ReposState {
     }
     pub(crate) fn draw(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
         render::draw(self, area, buf, theme, lang);
+        preparation::draw(self, area, buf, theme, lang);
     }
 }
 

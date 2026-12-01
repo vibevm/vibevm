@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Default)]
 pub(in crate::commands::workspace_tui) struct ActionTarget {
     pub repo: String,
+    pub channel: String,
+    pub registry_identity: Option<String>,
     pub coordinate: Option<String>,
     pub peer_id: Option<String>,
     pub is_spot: bool,
@@ -31,7 +33,7 @@ macro_rules! actions {
                     data.values.get("alias").filter(|s| !s.is_empty()).cloned()
                 } else { (!data.target.repo.is_empty()).then(|| data.target.repo.clone()) }
             }
-            pub(super) fn parts(&self) -> (ActionKind, &ActionValues) {
+            pub(in crate::commands::workspace_tui) fn parts(&self) -> (ActionKind, &ActionValues) {
                 match self { $( Self::$name(v) => (ActionKind::$name, v) ),+ }
             }
         }
@@ -54,7 +56,7 @@ actions! {
     EditSettings => ("Edit Spot settings", "Настройки Spot-репозитория", KeyCode::Char('e')),
     Toggle => ("Enable / disable locally", "Включить / отключить локально", KeyCode::Char(' ')),
     Recover => ("Recover Spot index", "Восстановить индекс META", KeyCode::Char('R')),
-    Gc => ("Prune orphaned posts", "Очистить лишние посты", KeyCode::Char('g')),
+    Gc => ("Inspect orphaned posts", "Проверить лишние посты", KeyCode::Char('g')),
     Export => ("Export Spot access", "Экспортировать доступ", KeyCode::Char('x')),
     Sync => ("Sync Git registries", "Синхронизировать Git-реестры", KeyCode::Char('S')),
     Forget => ("Forget repository", "Удалить из конфигурации", KeyCode::Char('d')),
@@ -71,7 +73,7 @@ impl ActionKind {
     pub fn available(self, t: &ActionTarget) -> bool {
         let managed = t.is_spot && matches!(t.scope.as_str(), "global" | "user");
         match self {
-            Self::DeleteRemote => managed && t.peer_id.as_ref().is_some_and(|s| !s.is_empty()),
+            Self::DeleteRemote => managed,
             Self::CreateSpot | Self::Add | Self::Import | Self::Share => true,
             Self::Sync => t.is_git,
             Self::Forget => !t.repo.is_empty() && (!t.is_spot || managed),
@@ -82,4 +84,14 @@ impl ActionKind {
             _ => managed,
         }
     }
+}
+
+/// Binds a queued action to the exact declaration without retaining credentials.
+pub(in crate::commands::workspace_tui) fn registry_identity(
+    registry: &vibe_core::manifest::RegistrySection,
+) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    serde_json::to_vec(registry)
+        .ok()
+        .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
 }

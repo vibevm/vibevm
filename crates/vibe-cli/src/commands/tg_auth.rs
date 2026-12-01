@@ -302,6 +302,9 @@ pub(super) fn protect(
     account: &str,
     clear: bool,
 ) -> CliResult<()> {
+    if ctx.is_captured() {
+        bail!("PIN changes require a separate interactive terminal invocation");
+    }
     crate::commands::tg_progress::input(|| {
         let p = manager.resolve_account_for_op(Some(account))?;
         let was_enabled = manager.has_write_pin(&p.account_id)?;

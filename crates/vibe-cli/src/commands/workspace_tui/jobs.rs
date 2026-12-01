@@ -1,0 +1,169 @@
+//! Workspace lifecycle for foreground login and in-place background jobs.
+use super::{
+    result_view::{ResultEvent, ResultKind, ResultView},
+    task_runner::{TaskResult, TaskRunner},
+    *,
+};
+use crate::commands::tree::tui::ui::{Toast, ToastKind};
+use repos::actions::PendingAction as Repo;
+use tg::actions::PendingAction as Tg;
+
+#[derive(Default)]
+pub(super) struct Jobs {
+    running: Option<(TaskRunner, PendingAction)>,
+    result: Option<ResultView>,
+    gc_preview: Option<repos::actions::ActionValues>,
+    toast: Option<Toast>,
+}
+impl PendingAction {
+    fn result_kind(&self) -> Option<ResultKind> {
+        Some(match self {
+            Self::Repo(Repo::InfoAndLink(_)) => ResultKind::InfoAndLink,
+            Self::Repo(Repo::Gc(_)) => ResultKind::Gc,
+            Self::Repo(Repo::Publish(_)) => ResultKind::Publish,
+            Self::Repo(Repo::Share(_)) => ResultKind::Share,
+            Self::Repo(Repo::Export(_)) => ResultKind::ExportAccess,
+            Self::Repo(Repo::CreateSpot(_)) => ResultKind::CreateSpot,
+            Self::Repo(Repo::Install(_)) => ResultKind::Install,
+            Self::Tg(Tg::Status { .. }) => ResultKind::TgStatus,
+            _ => return None,
+        })
+    }
+}
+impl WorkspaceApp {
+    pub(super) fn submit(&mut self, action: PendingAction) -> Control<AppEvent> {
+        if self.jobs.running.is_some() {
+            return Control::Unchanged;
+        }
+        if let PendingAction::Tg(login @ Tg::Login { .. }) = action {
+            self.login = Some(login);
+            return Control::Quit;
+        }
+        self.jobs.result = None;
+        self.jobs.gc_preview = None;
+        self.jobs.toast = None;
+        self.jobs.running = Some((
+            TaskRunner::start(action.clone(), self.root.clone(), self.offline, self.lang),
+            action,
+        ));
+        Control::Changed
+    }
+
+    pub(super) fn poll_jobs(&mut self) -> bool {
+        if let Some((runner, _)) = self.jobs.running.as_mut() {
+            if let Some(result) = runner.poll()
+                && let Some((_, action)) = self.jobs.running.take()
+            {
+                self.finish_job(action, result);
+            }
+            return true;
+        }
+        if self.jobs.toast.as_ref().is_some_and(Toast::is_expired) {
+            self.jobs.toast = None;
+            return true;
+        }
+        false
+    }
+    fn finish_job(&mut self, action: PendingAction, result: TaskResult) {
+        // Even a failed sequence may have completed an earlier step.
+        match &action {
+            PendingAction::Repo(a) => self.repos.resume_after_action(a.preferred_alias()),
+            PendingAction::Tg(_) => {
+                self.tg.reload();
+                self.repos.invalidate_until_activated();
+            }
+        }
+        if let Some(err) = result.error {
+            self.jobs.result = Some(ResultView::error(&err, self.lang));
+            return;
+        }
+        if let Some(kind) = action.result_kind() {
+            if let PendingAction::Repo(Repo::Gc(values)) = action {
+                self.jobs.gc_preview = Some(values);
+            }
+            self.jobs.result = Some(ResultView::new(kind, &result.payloads, self.lang));
+        } else {
+            self.jobs.toast = Some(Toast::new(
+                self.lang.tr("Operation complete", "Операция выполнена"),
+                ToastKind::Success,
+                Duration::from_secs(4),
+            ));
+        }
+    }
+    pub(super) fn job_event(&mut self, event: &Event) -> Option<Control<AppEvent>> {
+        if let Some((runner, _)) = &mut self.jobs.running {
+            if let Event::Key(key) = event {
+                runner.key(*key);
+            }
+            return Some(Control::Changed);
+        }
+        let result = self.jobs.result.as_mut()?;
+        if let Event::Key(key) = event {
+            match result.handle_key(*key) {
+                ResultEvent::Stay => {}
+                ResultEvent::Close => {
+                    self.jobs.result = None;
+                    self.jobs.gc_preview = None;
+                }
+                ResultEvent::PruneGc(approved) => {
+                    if let Some(mut action) = self.jobs.gc_preview.take()
+                        && action.target.repo == approved.repo
+                    {
+                        action.values.insert("prune".into(), "true".into());
+                        action.values.insert("dry_run".into(), "false".into());
+                        action.values.insert("confirm".into(), "true".into());
+                        action
+                            .values
+                            .insert("expected_plan".into(), approved.expected_plan);
+                        return Some(self.submit(PendingAction::Repo(Repo::Gc(action))));
+                    }
+                    self.jobs.result = Some(ResultView::error("", self.lang));
+                }
+            }
+        }
+        Some(Control::Changed)
+    }
+    pub(super) fn draw_jobs(&self, area: Rect, buf: &mut Buffer) {
+        if let Some((runner, _)) = &self.jobs.running {
+            task_render::render(area, buf, runner, &self.theme, self.lang);
+        } else if let Some(card) = &self.jobs.result {
+            card.render(area, buf, &self.theme);
+        } else if let Some(toast) = &self.jobs.toast
+            && !toast.is_expired()
+            && !area.is_empty()
+        {
+            toast.render(
+                Rect::new(area.x, area.bottom() - 1, area.width, 1),
+                buf,
+                &self.theme,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn login_is_the_only_foreground_executor() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut app = WorkspaceApp::new(Screen::Settings, None, tmp.path().into(), None, true);
+        let login = Tg::Login {
+            phone: false,
+            alias: String::new(),
+            storage: "auto".into(),
+        };
+        assert!(matches!(
+            app.submit(PendingAction::Tg(login)),
+            Control::Quit
+        ));
+        assert!(app.login.take().is_some() && app.jobs.running.is_none());
+        let gc =
+            super::repos::actions::ActionKind::Gc.pending(Default::default(), Default::default());
+        assert!(matches!(
+            app.submit(PendingAction::Repo(gc)),
+            Control::Changed
+        ));
+        assert!(app.login.is_none() && app.jobs.running.is_some());
+    }
+}

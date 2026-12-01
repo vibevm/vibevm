@@ -57,7 +57,7 @@ pub(super) struct PackageRow {
 
 // Treat arbitrary metadata as untrusted: do not render URLs, control sequences,
 // credential assignments, or long opaque strings even when embedded in prose.
-fn safe_text(text: &str) -> String {
+pub(in crate::commands::workspace_tui) fn safe_text(text: &str) -> String {
     text.split_whitespace()
         .map(|word| {
             let lower = word.to_ascii_lowercase();

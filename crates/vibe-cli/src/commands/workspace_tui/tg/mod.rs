@@ -1,5 +1,6 @@
 //! Telegram account and repository browser. Loading never runs on the render path.
 pub(super) mod actions;
+mod danger;
 mod data;
 pub(super) mod executor;
 mod input;
@@ -163,6 +164,12 @@ impl TgState {
             }
             _ => {}
         }
+        target.is_default = target.account.as_ref().is_some_and(|alias| {
+            self.snapshot
+                .accounts
+                .iter()
+                .any(|a| a.alias == *alias && a.is_default)
+        });
         target
     }
     pub(super) fn captures_keys(&self) -> bool {

@@ -293,23 +293,7 @@ pub(super) fn fields(kind: ActionKind, target: &ActionTarget, lang: UiLang) -> V
         | ActionKind::RemoveVersion
         | ActionKind::DeleteMessages
         | ActionKind::Gc
-        | ActionKind::DeleteRemote => {
-            toggle!(
-                "confirm",
-                "Confirm destructive action",
-                "Подтвердить удаление"
-            );
-            if matches!(kind, ActionKind::DeleteRemote) {
-                text!(
-                    "confirm_peer",
-                    "Type exact peer ID",
-                    "Введите точный ID чата",
-                    true,
-                    false,
-                    ""
-                );
-            }
-        }
+        | ActionKind::DeleteRemote => {}
         ActionKind::InfoAndLink | ActionKind::Toggle | ActionKind::Recover | ActionKind::Sync => {}
     }
     f

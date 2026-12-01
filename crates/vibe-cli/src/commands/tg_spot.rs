@@ -39,6 +39,15 @@ fn map_peer_kind(kind: SpotPeerKindArg) -> PeerKind {
 
 struct CliJoinConsent {
     auto_yes: bool,
+    attended: bool,
+}
+fn join_consent(ctx: &output::Context, yes: bool) -> CliJoinConsent {
+    CliJoinConsent {
+        auto_yes: yes,
+        attended: !ctx.is_json()
+            && !ctx.is_unattended()
+            && std::io::IsTerminal::is_terminal(&io::stdin()),
+    }
 }
 
 impl JoinConsentPrompt for CliJoinConsent {
@@ -46,6 +55,9 @@ impl JoinConsentPrompt for CliJoinConsent {
         crate::commands::tg_progress::input(|| {
             if self.auto_yes {
                 return Ok(true);
+            }
+            if !self.attended {
+                return Ok(false);
             }
             if super::tg_prompts::interactive() {
                 return Ok(super::tg_prompts::confirm(&format!(
@@ -102,6 +114,7 @@ pub(crate) fn run_spot_repo_cmd(
             search::run(ctx, settings, &reg_path, &query, repo.as_deref(), offline)
         }
         TgSpotSubcommand::Gc {
+            expected_plan,
             repo,
             dry_run,
             all_archives,
@@ -113,6 +126,7 @@ pub(crate) fn run_spot_repo_cmd(
             &repo,
             dry_run,
             all_archives,
+            expected_plan.as_deref(),
             yes,
             offline,
         ),
@@ -162,8 +176,8 @@ pub(crate) fn run_spot_repo_cmd(
                 &chat_link,
                 account.as_deref(),
                 true,
-                &mut StdinLoginPrompt::new(),
-                &mut CliJoinConsent { auto_yes: yes },
+                &mut StdinLoginPrompt::for_context(ctx),
+                &mut join_consent(ctx, yes),
                 offline,
                 transport.as_ref(),
                 raw,
@@ -267,8 +281,8 @@ fn run_import(
     let transport = open_spot_transport(settings, offline)?;
     let accounts = crate::commands::tg::account_manager(settings);
     crate::commands::tg_auth::ensure_for_command(settings, account, transport.as_ref())?;
-    let mut login_prompt = StdinLoginPrompt::new();
-    let mut consent = CliJoinConsent { auto_yes: yes };
+    let mut login_prompt = StdinLoginPrompt::for_context(ctx);
+    let mut consent = join_consent(ctx, yes);
     let summary = import_spot_repo_from_source(
         &accounts,
         reg_path,

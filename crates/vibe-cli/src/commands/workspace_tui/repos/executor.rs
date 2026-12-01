@@ -1,8 +1,10 @@
-//! Execute actions only after the TUI has surrendered the terminal.
+//! Build and dispatch structured repository tasks without yielding the terminal.
 use super::actions::{ActionKind, ActionValues, PendingAction};
 use anyhow::{Context, Result, bail, ensure};
 use std::path::Path;
-use std::process::Command;
+pub(in crate::commands::workspace_tui) mod dispatch;
+mod identity;
+pub(in crate::commands::workspace_tui) use identity::prepare_delete_target;
 
 fn value<'a>(v: &'a ActionValues, key: &str) -> Option<&'a str> {
     v.values
@@ -59,7 +61,6 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
             | ActionKind::DeleteRemote
             | ActionKind::RemoveVersion
             | ActionKind::DeleteMessages
-            | ActionKind::Gc
     ) {
         ensure!(flag(v, "confirm")?, "confirmation required");
     }
@@ -240,11 +241,24 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
                 option(&mut a, v, "message", "--message");
                 toggle(&mut a, v, "zip", "--zip")?;
             }
+            if kind == ActionKind::Gc {
+                if flag(v, "prune")? {
+                    ensure!(flag(v, "confirm")?, "confirmation required");
+                    let plan = required(v, "expected_plan")?;
+                    ensure!(
+                        plan.len() == 64 && plan.bytes().all(|b| b.is_ascii_hexdigit()),
+                        "missing verified GC plan"
+                    );
+                    a.extend(["--yes".into(), "--expected-plan".into(), plan.into()]);
+                } else {
+                    a.push("--dry-run".into());
+                }
+            }
             if kind == ActionKind::DeleteRemote {
                 let peer = t.peer_id.as_deref().context("missing selected peer id")?;
                 ensure!(
-                    required(v, "confirm_peer")? == peer,
-                    "peer confirmation does not match"
+                    !peer.is_empty() && !peer.chars().any(char::is_control),
+                    "invalid selected peer identity"
                 );
                 a.extend(["--confirm-peer".into(), peer.into()]);
             }
@@ -378,198 +392,34 @@ fn build(action: &PendingAction) -> Result<Vec<Vec<String>>> {
     }
     Ok(vec![a])
 }
-pub fn execute(action: &PendingAction, root: &Path, offline: bool) -> Result<()> {
-    for mut args in build(action)? {
-        let kind = action.parts().0;
-        if matches!(
-            kind,
-            ActionKind::CreateSpot
-                | ActionKind::Add
-                | ActionKind::Import
-                | ActionKind::Share
-                | ActionKind::Export
-                | ActionKind::EditSettings
-                | ActionKind::EditCaption
-                | ActionKind::UpdateMeta
-                | ActionKind::Publish
-                | ActionKind::DeleteRemote
-        ) {
-            use clap::Parser;
-            if kind == ActionKind::Add && args.get(1).is_some_and(|s| s == "add") {
-                args.push("--path".into());
-                args.push(root.to_string_lossy().into_owned());
-            }
-            let mut cli =
-                crate::cli::Cli::try_parse_from(std::iter::once("vibe".to_owned()).chain(args))
-                    .map_err(|_| anyhow::anyhow!("invalid action parameters"))?;
-            let ctx = crate::output::Context::from_flags(
-                false,
-                false,
-                None,
-                false,
-                crate::cli::AgentModeArg::Auto,
-            );
-            let ctx = ctx.with_progress(false, crate::output::ProgressMode::Interactive);
-            let progress = crate::commands::tg_progress::install(&ctx);
-            let _attendance = crate::commands::tg_auth::scope(&ctx, offline);
-            bind_paths(&mut cli.command, root);
-            if let crate::cli::Command::Registry(registry) = cli.command {
-                let result = crate::commands::registry::run(&ctx, registry, offline);
-                progress.complete(result.is_ok());
-                result.map_err(|_| {
-                    anyhow::anyhow!(
-                        "{}",
-                        crate::commands::tg_i18n::tr(
-                            "The operation failed. Check the fields, account and permissions.",
-                            "Операция не выполнена. Проверьте поля, учётную запись и права доступа."
-                        )
-                    )
-                })?;
-            } else {
-                bail!("invalid action command");
-            }
-            continue;
-        }
-        let mut command = Command::new(std::env::current_exe()?);
-        command.current_dir(root);
-        if offline {
-            command.arg("--offline");
-        }
-        let status = command
-            .args(args)
-            .status()
-            .context("failed to launch command")?;
-        ensure!(status.success(), "command failed ({status})");
+
+fn noninteractive(args: &mut Vec<String>) {
+    let cmd = args.get(2).map(String::as_str);
+    if args.first().is_some_and(|s| s == "install") {
+        args.push("--assume-yes".into());
+    } else if args.get(1).is_some_and(|s| s == "spot")
+        && (matches!(cmd, Some("add" | "import" | "share" | "export-access"))
+            || (cmd == Some("pkg") && args.get(3).is_some_and(|s| s == "delete-messages")))
+    {
+        args.push("--yes".into());
+    }
+}
+pub(in crate::commands::workspace_tui) fn run_task(
+    action: PendingAction,
+    root: &Path,
+    offline: bool,
+    mut context: impl FnMut() -> crate::output::Context,
+) -> Result<()> {
+    let commands = build(&action)?;
+    if action.parts().0 == ActionKind::DeleteRemote {
+        identity::validate_delete_target(&action.parts().1.target)?;
+    }
+    for mut args in commands {
+        noninteractive(&mut args);
+        dispatch::run(args, root, offline, &context())?;
     }
     Ok(())
 }
 
-/// Direct dispatch does not change process-wide cwd (catalog loaders can still be active).
-fn bind_paths(command: &mut crate::cli::Command, root: &Path) {
-    use crate::cli::{
-        Command, RegistrySubcommand as R, TgSpotPkgSubcommand as P, TgSpotSubcommand as S,
-    };
-    let Command::Registry(a) = command else {
-        return;
-    };
-    let Some(R::Spot { spot, .. }) = &mut a.command else {
-        return;
-    };
-    let bind = |p: &mut std::path::PathBuf| {
-        *p = root.join(&*p);
-    };
-    let opt = |p: &mut Option<std::path::PathBuf>| {
-        if let Some(p) = p {
-            bind(p);
-        }
-    };
-    match &mut spot.command {
-        S::Create { export_access, .. } => opt(export_access),
-        S::Share {
-            package_dir,
-            image,
-            message_file,
-            ..
-        } => {
-            bind(package_dir);
-            opt(image);
-            opt(message_file);
-        }
-        S::ExportAccess {
-            path, message_file, ..
-        } => {
-            opt(path);
-            opt(message_file);
-        }
-        S::Import { access_file, .. }
-            if vibe_registry::spot::share_link::parse_telegram_message_link(access_file)
-                .is_none() =>
-        {
-            *access_file = root.join(&*access_file).to_string_lossy().into_owned();
-        }
-        S::Pkg(a) => match &mut a.command {
-            P::Publish {
-                package_dir,
-                cover,
-                message_file,
-                ..
-            } => {
-                bind(package_dir);
-                opt(cover);
-                opt(message_file);
-            }
-            P::EditMessage { message_file, .. } => opt(message_file),
-            P::UpdateMeta { cover, .. } => opt(cover),
-            _ => {}
-        },
-        _ => {}
-    }
-}
 #[cfg(test)]
-mod tests {
-    use super::super::actions::ActionTarget;
-    use super::*;
-    #[test]
-    fn publish_and_destructive_actions_use_the_expected_cli_grammar() {
-        use ActionKind::*;
-        use clap::Parser;
-        let t = ActionTarget {
-            repo: "demo".into(),
-            coordinate: Some("org.demo/pkg@1.2.3".into()),
-            peer_id: Some("peer_42".into()),
-            is_spot: true,
-            enabled: true,
-            scope: "global".into(),
-            ..Default::default()
-        };
-        for (kind, inputs) in [
-            (
-                Publish,
-                vec![
-                    ("package_dir", "."),
-                    ("replace", "true"),
-                    ("delete_old", "true"),
-                ],
-            ),
-            (
-                DeleteRemote,
-                vec![("confirm", "true"), ("confirm_peer", "peer_42")],
-            ),
-            (RemoveVersion, vec![("confirm", "true")]),
-            (Install, vec![("target", "global"), ("refresh", "true")]),
-        ] {
-            let a = kind.pending(
-                t.clone(),
-                inputs
-                    .into_iter()
-                    .map(|(k, v)| (k.into(), v.into()))
-                    .collect(),
-            );
-            let calls = build(&a).unwrap();
-            assert_eq!(calls.len(), 1);
-            let args = &calls[0];
-            assert!(
-                crate::cli::Cli::try_parse_from(
-                    std::iter::once("vibe").chain(args.iter().map(String::as_str))
-                )
-                .is_ok()
-            );
-            if kind == Publish {
-                assert_eq!(
-                    args,
-                    &[
-                        "registry",
-                        "spot",
-                        "pkg",
-                        "publish",
-                        "demo",
-                        ".",
-                        "--replace",
-                        "--delete-old"
-                    ]
-                );
-            }
-        }
-        assert!(build(&DeleteRemote.pending(t, Default::default())).is_err());
-    }
-}
+mod tests;

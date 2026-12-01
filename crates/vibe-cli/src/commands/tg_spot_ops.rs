@@ -94,7 +94,7 @@ pub(super) fn run(
                 raw,
                 export_access.as_deref(),
                 account.as_deref(),
-                &mut CliJoinConsent { auto_yes: yes },
+                &mut join_consent(ctx, yes),
                 t.as_ref(),
             )?;
             serde_json::json!({"registry":reg.name,"repo_id":reg.spot.and_then(|s|s.repo_id),"initialized":true})
@@ -256,9 +256,38 @@ pub(super) struct PostConsent {
 }
 impl JoinConsentPrompt for PostConsent {
     fn confirm_join(&mut self, title: &str, kind: PeerKind) -> Result<bool, SpotPeerError> {
-        if !self.yes && !self.attended {
-            return Ok(false);
+        // Posting consent is independent of the daemon Write-Gate. A host
+        // approval permits joining, never a remote write challenge.
+        CliJoinConsent {
+            auto_yes: self.yes,
+            attended: self.attended,
         }
-        CliJoinConsent { auto_yes: self.yes }.confirm_join(title, kind)
+        .confirm_join(title, kind)
+    }
+}
+
+#[cfg(test)]
+mod consent_tests {
+    use super::*;
+    #[test]
+    fn explicit_post_consent_never_requires_terminal_input() {
+        let mut consent = PostConsent {
+            yes: true,
+            attended: false,
+        };
+        assert!(
+            consent
+                .confirm_join("Channel", PeerKind::PrivateChannel)
+                .unwrap()
+        );
+        let mut consent = PostConsent {
+            yes: false,
+            attended: false,
+        };
+        assert!(
+            !consent
+                .confirm_join("Channel", PeerKind::PrivateChannel)
+                .unwrap()
+        );
     }
 }

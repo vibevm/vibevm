@@ -8,7 +8,13 @@ use super::{
     form_fields::{self, Field, FieldKind},
     forms_render,
 };
-use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
+use crate::commands::{
+    tg_i18n::UiLang,
+    tree::tui::{
+        theme::Theme,
+        ui::{DangerModal, DangerModalState, DangerOutcome},
+    },
+};
 
 pub(super) enum FormEvent {
     Keep,
@@ -22,6 +28,7 @@ pub(super) struct Form {
     pub(super) fields: Vec<Field>,
     pub(super) focus: usize,
     pub(super) error: Option<String>,
+    danger: Option<DangerModalState>,
 }
 
 impl Form {
@@ -33,6 +40,14 @@ impl Form {
             fields,
             focus: 0,
             error: None,
+            danger: matches!(
+                kind,
+                ActionKind::Forget
+                    | ActionKind::DeleteRemote
+                    | ActionKind::RemoveVersion
+                    | ActionKind::DeleteMessages
+            )
+            .then(DangerModalState::new),
         }
     }
 
@@ -55,6 +70,16 @@ impl Form {
     }
 
     pub(super) fn handle(&mut self, key: KeyEvent, lang: UiLang) -> FormEvent {
+        if let Some(state) = &mut self.danger {
+            return match state.handle_key(key) {
+                DangerOutcome::Pending => FormEvent::Keep,
+                DangerOutcome::Cancelled => FormEvent::Cancel,
+                DangerOutcome::Confirmed => {
+                    self.danger = None;
+                    self.submit(lang)
+                }
+            };
+        }
         if key.kind == KeyEventKind::Release {
             return FormEvent::Keep;
         }
@@ -121,7 +146,7 @@ impl Form {
         if let Some(i)=self.fields.iter().position(|f|matches!(&f.kind,FieldKind::Text{value,required:true,..} if value.trim().is_empty())) {
             self.focus=i;self.error=Some(lang.tr("Required field","Обязательное поле").into());return FormEvent::Keep;
         }
-        let values: BTreeMap<String, String> = self
+        let mut values: BTreeMap<String, String> = self
             .fields
             .iter()
             .map(|f| (f.id.to_owned(), f.value()))
@@ -129,35 +154,19 @@ impl Form {
         if matches!(
             self.kind,
             ActionKind::Forget
+                | ActionKind::DeleteRemote
                 | ActionKind::RemoveVersion
                 | ActionKind::DeleteMessages
-                | ActionKind::Gc
-                | ActionKind::DeleteRemote
-        ) && values.get("confirm").map(String::as_str) != Some("true")
-        {
-            self.error = Some(
-                lang.tr("Confirmation required", "Требуется подтверждение")
-                    .to_owned(),
-            );
-            return FormEvent::Keep;
+        ) {
+            values.insert("confirm".into(), "true".into());
         }
-        if matches!(self.kind, ActionKind::DeleteRemote)
-            && (self
-                .target
-                .peer_id
-                .as_deref()
-                .filter(|id| !id.is_empty())
-                .is_none()
-                || values.get("confirm_peer").map(String::as_str) != self.target.peer_id.as_deref())
+        if self.kind == ActionKind::DeleteRemote
+            && let Some(peer) = &self.target.peer_id
         {
-            self.error = Some(
-                lang.tr(
-                    "Peer ID does not match or is unavailable",
-                    "ID чата не совпадает или недоступен",
-                )
-                .to_owned(),
-            );
-            return FormEvent::Keep;
+            values.insert("confirm_peer".into(), peer.clone());
+        }
+        if self.kind == ActionKind::Gc {
+            values.insert("dry_run".into(), "true".into());
         }
         let filled = |k: &str| values.get(k).is_some_and(|s| !s.trim().is_empty());
         let error = match self.kind {
@@ -213,6 +222,42 @@ impl Form {
         preview: &super::preview::View,
         raw: bool,
     ) {
+        if let Some(state) = &self.danger {
+            let scope = match self.kind {
+                ActionKind::Forget => lang.tr(
+                    "Local configuration only; remote data is retained",
+                    "Только локальная конфигурация; удалённые данные сохранятся",
+                ),
+                ActionKind::DeleteRemote => lang.tr(
+                    "Deletes the remote Telegram channel or supergroup",
+                    "Удалит канал или супергруппу в Telegram",
+                ),
+                ActionKind::RemoveVersion => lang.tr(
+                    "Unpublishes this version from META",
+                    "Удалит эту версию из META",
+                ),
+                _ => lang.tr(
+                    "Deletes this package's Telegram post messages",
+                    "Удалит сообщения этого пакета в Telegram",
+                ),
+            };
+            DangerModal::new(
+                self.kind.label(lang),
+                vec![
+                    format!("{}: {}", lang.tr("Target", "Цель"), self.target_label()),
+                    format!(
+                        "{}: {}",
+                        lang.tr("Channel", "Канал"),
+                        super::safe(&self.target.channel)
+                    ),
+                    format!("{} · {}", scope, super::safe(&self.target.scope)),
+                ],
+                lang.tr("No is selected by default", "По умолчанию выбрано Нет"),
+                lang,
+            )
+            .render(area, buf, theme, state);
+            return;
+        }
         forms_render::draw(self, area, buf, theme, lang, preview, raw);
     }
 }
@@ -270,28 +315,6 @@ mod tests {
         assert_eq!(f.image_preview_path(), None);
     }
     #[test]
-    fn remote_delete_fails_closed_and_requires_confirmation() {
-        let mut target = ActionTarget::default();
-        let mut form = Form::new(ActionKind::DeleteRemote, target.clone(), UiLang::En);
-        form.handle(key(KeyCode::Char(' ')), UiLang::En);
-        form.handle(key(KeyCode::Down), UiLang::En);
-        form.handle(key(KeyCode::Char('1')), UiLang::En);
-        assert!(matches!(
-            form.handle(key(KeyCode::Enter), UiLang::En),
-            FormEvent::Keep
-        ));
-        target.peer_id = Some("1".to_owned());
-        form = Form::new(ActionKind::DeleteRemote, target, UiLang::En);
-        form.handle(key(KeyCode::Char(' ')), UiLang::En);
-        form.handle(key(KeyCode::Down), UiLang::En);
-        form.handle(key(KeyCode::Char('1')), UiLang::En);
-        assert!(matches!(
-            form.handle(key(KeyCode::Enter), UiLang::En),
-            FormEvent::Submit(PendingAction::DeleteRemote(_))
-        ));
-    }
-
-    #[test]
     fn install_project_choice_depends_on_project() {
         let mut target = ActionTarget::default();
         let form = Form::new(ActionKind::Install, target.clone(), UiLang::En);
@@ -305,3 +328,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "danger_tests.rs"]
+mod danger_tests;
