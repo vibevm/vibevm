@@ -9,7 +9,6 @@
 use anyhow::Result;
 use semver::Version;
 use specmark::spec;
-use vibe_publish::release_manifest::DISTRIBUTION_AGGREGATE_MANIFEST_FILENAME;
 use vibe_publish::{CreateGithubRelease, GithubRelease};
 
 use super::{ReleaseHost, validate_tag_ref};
@@ -20,14 +19,12 @@ pub(super) fn prepare_with(
     host: &dyn ReleaseHost,
     version: &Version,
     identity: &GitIdentity,
+    changelog: &str,
 ) -> Result<GithubRelease> {
     let mut request = CreateGithubRelease::for_version(version, identity.commit.clone());
     request.draft = true;
     request.name = format!("vibevm {version}");
-    request.body = format!(
-        "Mutable vibevm {version} distribution. Verify downloads through \
-         `{DISTRIBUTION_AGGREGATE_MANIFEST_FILENAME}`."
-    );
+    request.body = super::notes::release_body(version, changelog)?;
     let tag = request.tag_name.as_str();
     let commit = identity.commit.as_str();
     // The release, once looked up to decide about a foreign tag.

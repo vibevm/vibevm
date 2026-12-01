@@ -33,6 +33,7 @@ const GITHUB_REPO: &str = "vibevm";
 mod companions;
 pub(crate) mod gitverse;
 mod local;
+mod notes;
 mod prepare;
 mod status;
 #[cfg(test)]
@@ -119,8 +120,9 @@ impl ReleaseHost for GithubReleaseClient {
 pub(crate) fn prepare(repo_root: &Path, raw_version: &str) -> Result<()> {
     let identity = committed_identity(repo_root, true)?;
     let version = checked_version(repo_root, raw_version, &identity)?;
+    let changelog = notes::read_changelog(repo_root, &identity.commit)?;
     let client = write_client()?;
-    let release = prepare_with(&client, &version, &identity)?;
+    let release = prepare_with(&client, &version, &identity, &changelog)?;
     println!(
         "dist prepare: fresh draft `{}` at {} (release id {}, prior release replaced)",
         release.tag_name, identity.commit, release.id

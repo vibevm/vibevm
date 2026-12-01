@@ -9,6 +9,7 @@ use clap::Subcommand;
 
 mod archive;
 mod build;
+pub(crate) mod changelog;
 mod px_tool;
 mod release;
 mod snapshot;

@@ -109,6 +109,7 @@ impl ReleaseHost for MockHost {
         value.id = 8;
         value.tag_name = request.tag_name.clone();
         value.target_commitish = request.target_commitish.clone();
+        value.body = Some(request.body.clone());
         value.draft = request.draft;
         *self.release.borrow_mut() = Some(value.clone());
         Ok(value)

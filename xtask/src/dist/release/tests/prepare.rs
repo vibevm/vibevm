@@ -1,4 +1,7 @@
+//! `dist prepare`: tag provenance and the release-notes body.
 use super::*;
+
+const CHANGELOG: &str = "# Changelog\n\n## [Unreleased]\n\n- Pending.\n\n## [1.0.0] — 2026-01-01\n\n**Upgrade notes.**\n\n- Renamed X. Break note: `formats/breaks/001.md`.\n\n## [0.9.0] — 2025-12-01\n\n- Older.\n";
 
 fn identity() -> GitIdentity {
     GitIdentity {
@@ -9,7 +12,56 @@ fn identity() -> GitIdentity {
 }
 
 fn prepare(host: &MockHost) -> Result<GithubRelease> {
-    prepare_with(host, &Version::parse("1.0.0").unwrap(), &identity())
+    prepare_with(
+        host,
+        &Version::parse("1.0.0").unwrap(),
+        &identity(),
+        CHANGELOG,
+    )
+}
+
+#[test]
+fn release_notes_section_becomes_the_prepare_body() {
+    let release = prepare(&MockHost::draft()).unwrap();
+    let expected = format!(
+        "**Upgrade notes.**\n\n- Renamed X. Break note: `formats/breaks/001.md`.\n\nMutable vibevm 1.0.0 distribution. Verify downloads through `{DISTRIBUTION_AGGREGATE_MANIFEST_FILENAME}`."
+    );
+    assert_eq!(release.body.as_deref(), Some(expected.as_str()));
+}
+
+#[test]
+fn release_notes_missing_section_refuses_before_any_host_call() {
+    let host = MockHost::draft();
+    let version = Version::parse("1.0.0").unwrap();
+    let err = prepare_with(
+        &host,
+        &version,
+        &identity(),
+        "# Changelog\n\n## [Unreleased]\n\n- Pending.\n",
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "dist prepare: CHANGELOG.md has no `## [1.0.0]` section; date the [Unreleased] section as 1.0.0 before preparing"
+    );
+    assert!(host.operations.borrow().is_empty());
+    assert!(host.release.borrow().is_some());
+}
+
+#[test]
+fn release_notes_body_is_capped_at_the_github_limit() {
+    let version = Version::parse("1.0.0").unwrap();
+    for c in ["x", "é"] {
+        let changelog = format!("## [1.0.0]\n{}", c.repeat(200_000));
+        let body = notes::release_body(&version, &changelog).unwrap();
+        assert_eq!(body.chars().count(), 125_000);
+        assert!(
+            body.contains("full notes: https://github.com/vibevm/vibevm/blob/v1.0.0/CHANGELOG.md")
+        );
+        assert!(body.ends_with(
+            "Mutable vibevm 1.0.0 distribution. Verify downloads through `DISTRIBUTIONS.json`."
+        ));
+    }
 }
 
 #[test]
