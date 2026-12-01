@@ -5,7 +5,7 @@ use rat_salsa::Control;
 use ratatui_crossterm::crossterm::event::Event;
 use vibe_settings::resolver;
 
-use super::{AppEvent, WorkspaceApp};
+use super::{AppEvent, Screen, WorkspaceApp};
 use crate::commands::prefs::tui::state::{PrefsApp, PrefsCtx};
 use crate::commands::prefs::{self, tui};
 use crate::commands::tree::tui::{settings::parse_palette, theme::Theme};
@@ -28,6 +28,8 @@ pub(super) fn activate(app: &mut WorkspaceApp) -> Result<()> {
         settings.select_first();
         settings.preview_leaf();
         app.settings = Some(settings);
+    } else if let Some(settings) = &mut app.settings {
+        settings.refresh_inventory();
     }
     Ok(())
 }
@@ -36,6 +38,26 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
     let Some(settings) = &mut app.settings else {
         return Ok(Control::Continue);
     };
+    use ratatui_crossterm::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+    if matches!(event, Event::Key(k) if k.kind == KeyEventKind::Press && k.code == KeyCode::Enter && k.modifiers == KeyModifiers::NONE)
+        && settings.form_focused
+        && !settings.captures_keys()
+        && !settings.has_unsaved_changes()
+    {
+        match settings.open_page.as_deref() {
+            Some("vibe.prefs.spot.accounts") => {
+                app.active = Screen::Telegram;
+                app.tg.activate();
+                return Ok(Control::Changed);
+            }
+            Some("vibe.prefs.spot.repositories" | "vibe.prefs.spot.packages") => {
+                app.active = Screen::Repos;
+                app.repos.activate();
+                return Ok(Control::Changed);
+            }
+            _ => {}
+        }
+    }
     let result = tui::input::handle(event, settings)?;
     app.lang = settings.lang;
     let palette = parse_palette(Some(settings.theme.palette_name()));

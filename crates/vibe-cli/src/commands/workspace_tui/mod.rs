@@ -291,6 +291,9 @@ fn snapshot_headless(
 }
 
 #[cfg(test)]
+mod settings_screen_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::commands::tree::model::{Boot, IndexLane, Project, SCHEMA_VERSION};

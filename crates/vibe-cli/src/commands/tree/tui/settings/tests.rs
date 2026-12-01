@@ -222,5 +222,16 @@ fn classify_helper_is_total() {
 fn parse_palette_falls_back_on_unknown() {
     assert_eq!(parse_palette(Some("nonsense")), PaletteName::RosePine);
     assert_eq!(parse_palette(None), PaletteName::RosePine);
-    assert_eq!(parse_palette(Some("catppuccin-latte")), PaletteName::Latte);
+    for name in [
+        PaletteName::RosePine,
+        PaletteName::Mocha,
+        PaletteName::Macchiato,
+        PaletteName::Frappe,
+        PaletteName::Latte,
+        PaletteName::MisanthropicLight,
+        PaletteName::MisanthropicDark,
+    ] {
+        assert_eq!(parse_palette(Some(name.label())), name);
+        assert_eq!(Theme::new(name, Tier::T3).palette_name(), name.label());
+    }
 }

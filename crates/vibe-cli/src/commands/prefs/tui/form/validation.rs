@@ -64,7 +64,7 @@ impl Form {
             // #validation-feedback — an invalid value (wrong type) is a blocking
             // error. Right now only an Int text field can be invalid; the
             // control's is_valid flag is the single seam.
-            if !field.control.is_valid() {
+            if !field.is_valid() {
                 let value = match &field.control {
                     super::control::FieldControl::Text { field, .. } => field.value().to_owned(),
                     _ => String::from("(current value)"),
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn invalid_int_field_is_a_blocking_error() {
         let mut f = field(
-            "vibe.tree.tier",
+            "vibe.tree.count",
             KeyType::Int,
             Scope::User,
             Some(&toml::Value::Integer(3)),
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn blocking_and_warning_can_coexist_for_different_fields() {
         let mut bad_int = field(
-            "vibe.tree.tier",
+            "vibe.tree.count",
             KeyType::Int,
             Scope::User,
             Some(&toml::Value::Integer(3)),

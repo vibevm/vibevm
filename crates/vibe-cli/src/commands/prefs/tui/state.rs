@@ -70,6 +70,7 @@ pub struct PrefsApp {
     pub table: TableState,
     /// The open page id, if any (the page pane renders its §4 edit form).
     pub open_page: Option<String>,
+    pub(super) inventory: Option<super::spot_pages::SpotInventoryView>,
     /// The per-type edit form for the open page (PROP-041 §4). Built through
     /// the page's lazy body constructor ([`PageDecl::body`]) on **first** open
     /// (§2 `#page-lazy-body`); a later open reuses the cached body. `None`
@@ -120,6 +121,7 @@ impl PrefsApp {
             folded: BTreeSet::new(),
             table: TableState::default(),
             open_page: None,
+            inventory: None,
             form: None,
             bodies: BTreeMap::new(),
             lint: None,
@@ -229,6 +231,7 @@ impl PrefsApp {
         self.form_focused = false;
         self.stash_open_form();
         self.open_page = None;
+        self.inventory = None;
     }
 
     /// Open page `id` through the one open path: stash the currently open form
@@ -238,8 +241,33 @@ impl PrefsApp {
     fn open_page_by_id(&mut self, id: &str) {
         self.form_focused = true;
         self.stash_open_form();
+        let changed = self.open_page.as_deref() != Some(id);
         self.open_page = Some(id.to_owned());
+        if changed {
+            self.refresh_inventory();
+        }
         self.form = self.take_or_build_body(id);
+    }
+
+    /// Read local inventory only on navigation, never during frame rendering.
+    pub(crate) fn refresh_inventory(&mut self) {
+        self.inventory = self
+            .open_page
+            .as_deref()
+            .filter(|id| {
+                matches!(
+                    *id,
+                    "vibe.prefs.spot.accounts"
+                        | "vibe.prefs.spot.repositories"
+                        | "vibe.prefs.spot.packages"
+                )
+            })
+            .and_then(|id| {
+                self.paths
+                    .path(vibe_settings::loader::Layer::L1)
+                    .parent()
+                    .map(|root| super::spot_pages::load(id, root))
+            });
     }
 
     /// The page's body: the cached one when it was built before, else the

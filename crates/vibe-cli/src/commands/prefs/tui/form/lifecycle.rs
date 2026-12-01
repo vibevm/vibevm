@@ -83,7 +83,7 @@ impl Form {
             // An Int text field whose string is not an integer is invalid (§6
             // #validation-feedback gates apply; the inline-error render is a
             // later phase — the typed error carries the reason).
-            if !field.control.is_valid() {
+            if !field.is_valid() {
                 let value = match &field.control {
                     super::control::FieldControl::Text { field, .. } => field.value().to_owned(),
                     _ => String::new(),
@@ -109,7 +109,20 @@ impl Form {
         for field in &self.fields {
             let current = field.control.current_value();
             if current != field.baseline {
-                set_in_layer(schema, &mut table, &field.key, current, layer)?;
+                if field.key == "vibe.tree.tier" && current.as_str() == Some("auto") {
+                    super::provenance_edit::remove_dotted(&mut table, &field.key);
+                } else {
+                    let current = if field.key == "vibe.tree.tier" {
+                        current
+                            .as_str()
+                            .and_then(|value| value.parse::<i64>().ok())
+                            .map(toml::Value::Integer)
+                            .unwrap_or(current)
+                    } else {
+                        current
+                    };
+                    set_in_layer(schema, &mut table, &field.key, current, layer)?;
+                }
             }
         }
         let diffed = diff_from_default(&table, schema);
@@ -137,10 +150,14 @@ impl Form {
         for field in &mut self.fields {
             let resolved = prefs.get(&field.key);
             field.control = super::control::build_control(&field.meta, resolved);
-            field.baseline = resolved
-                .cloned()
-                .or_else(|| field.meta.default.clone())
-                .unwrap_or_else(|| toml::Value::String(String::new()));
+            field.baseline = if field.key == "vibe.tree.tier" {
+                field.control.current_value()
+            } else {
+                resolved
+                    .cloned()
+                    .or_else(|| field.meta.default.clone())
+                    .unwrap_or_else(|| toml::Value::String(String::new()))
+            };
         }
         self.focus = 0;
     }
@@ -192,7 +209,7 @@ mod tests {
         )
         .unwrap();
         s.register(
-            KeyMeta::new("vibe.tree.tier", KeyType::Int, Scope::User, "tier")
+            KeyMeta::new("vibe.tree.count", KeyType::Int, Scope::User, "tier")
                 .unwrap()
                 .with_default(toml::Value::Integer(3)),
         )
@@ -398,7 +415,7 @@ mod tests {
         let mut form = Form::for_test(
             "a page",
             vec![field(
-                "vibe.tree.tier",
+                "vibe.tree.count",
                 KeyType::Int,
                 Scope::User,
                 Some(&toml::Value::Integer(3)),
@@ -412,7 +429,7 @@ mod tests {
         }
         let err = form.apply(&schema()).unwrap_err();
         assert!(matches!(err, ApplyError::InvalidValue { .. }));
-        assert!(err.to_string().contains("vibe.tree.tier"));
+        assert!(err.to_string().contains("vibe.tree.count"));
     }
 
     #[test]

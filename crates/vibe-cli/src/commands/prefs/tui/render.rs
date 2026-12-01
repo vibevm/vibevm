@@ -24,6 +24,7 @@ pub fn draw(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
     if area.width == 0 || area.height == 0 {
         return;
     }
+    buf.set_style(area, app.theme.panel());
     let [status, body, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
@@ -131,7 +132,7 @@ fn render_tree(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
     let table = Table::default()
         .rows(rows)
         .widths([Constraint::Fill(1), Constraint::Length(8)])
-        .style(app.theme.text())
+        .style(app.theme.panel())
         .select_row_style(Some(app.theme.row_selection()));
     StatefulWidget::render(table, inner, buf, &mut app.table);
 }
@@ -191,6 +192,10 @@ fn render_open_page(area: Rect, buf: &mut Buffer, app: &mut PrefsApp) {
     if inner.width == 0 || inner.height == 0 {
         return;
     }
+    if let (Some(inventory), Some(id)) = (&app.inventory, &app.open_page) {
+        super::spot_render::render(inventory, inner, buf, &app.theme, app.lang, id);
+        return;
+    }
     match app.form.as_mut() {
         Some(form) => super::form::render::render_with_lang(
             inner, buf, form, &app.prefs, &app.theme, app.lang,
@@ -237,6 +242,7 @@ fn render_footer(area: Rect, buf: &mut Buffer, app: &PrefsApp) {
     if area.width == 0 {
         return;
     }
+    buf.set_style(area, app.theme.status_bar());
     let hint = app.lang.tr(
         " ↑↓ Move · Tab Switch pane · Ctrl+S Save · ←/→ Change · Esc Back · q Quit",
         " ↑↓ Выбор · Tab Панель · Ctrl+S Сохранить · ←/→ Изменить · Esc Назад · q Выход",

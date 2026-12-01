@@ -76,6 +76,8 @@ pub fn parse_palette(value: Option<&str>) -> PaletteName {
             "catppuccin-macchiato" => PaletteName::Macchiato,
             "catppuccin-frappe" => PaletteName::Frappe,
             "catppuccin-latte" => PaletteName::Latte,
+            "misanthropic-light" => PaletteName::MisanthropicLight,
+            "misanthropic-dark" => PaletteName::MisanthropicDark,
             _ => PaletteName::RosePine,
         },
         None => PaletteName::RosePine,
@@ -547,7 +549,7 @@ fn tier_from_int(n: i64) -> Option<Tier> {
 }
 
 /// Auto-detect the tier from `COLORTERM`/`TERM` (PROP-037 §2.2.3).
-fn detect_env_tier() -> Tier {
+pub(crate) fn detect_env_tier() -> Tier {
     let colorterm = std::env::var("COLORTERM").ok();
     let term = std::env::var("TERM").ok();
     detect_tier(colorterm.as_deref(), term.as_deref())

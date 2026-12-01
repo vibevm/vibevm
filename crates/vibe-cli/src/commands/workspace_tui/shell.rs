@@ -82,6 +82,9 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
             }
         }
     }
+    if app.active != Screen::Tree {
+        buf.set_style(regions[1], theme.panel());
+    }
     match app.active {
         Screen::Tree => {
             if let Some(tree) = &mut app.tree {

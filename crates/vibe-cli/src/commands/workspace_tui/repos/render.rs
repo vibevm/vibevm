@@ -17,6 +17,7 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
         Layout::horizontal([Constraint::Percentage(36), Constraint::Percentage(64)]).areas(body)
     };
     let left_block = Block::bordered()
+        .style(theme.panel())
         .title(lang.tr(" Repositories ", " Репозитории "))
         .border_style(if state.pane == Pane::Repos {
             theme.accent()
@@ -61,6 +62,7 @@ pub(super) fn draw(state: &ReposState, area: Rect, buf: &mut Buffer, theme: &The
     Paragraph::new(lines).render(left_inner, buf);
 
     let right_block = Block::bordered()
+        .style(theme.panel())
         .title(lang.tr(" Packages ", " Пакеты "))
         .border_style(if state.pane == Pane::Packages {
             theme.accent()

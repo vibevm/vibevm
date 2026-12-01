@@ -29,6 +29,9 @@ pub mod provenance_edit;
 pub mod render;
 pub mod validation;
 
+#[cfg(test)]
+mod tier_tests;
+
 use std::path::{Path, PathBuf};
 
 use specmark::spec;
@@ -111,6 +114,18 @@ pub struct FormField {
 }
 
 impl FormField {
+    /// An untouched, absent optional integer is not an invalid edit.
+    pub(super) fn is_valid(&self) -> bool {
+        self.control.is_valid()
+            || (self.meta.default.is_none()
+                && self.baseline == toml::Value::String(String::new())
+                && matches!(
+                    &self.control,
+                    FieldControl::Text { field, kind: control::TextKind::Int }
+                        if field.value().is_empty()
+                ))
+    }
+
     /// The `applies` badge label for this field (PROP-040 §10, shown per field
     /// per PROP-041 §4 `#apply-indicator`).
     #[must_use]
@@ -161,11 +176,15 @@ pub fn default_body(decl: &PageDecl, ctx: &BodyCtx<'_>) -> PageBody {
         .filter_map(|key| {
             let meta = ctx.schema.get(key)?.clone();
             let resolved = ctx.prefs.get(key);
-            let baseline = resolved
-                .cloned()
-                .or_else(|| meta.default.clone())
-                .unwrap_or_else(|| toml::Value::String(String::new()));
             let control = build_control(&meta, resolved);
+            let baseline = if key == "vibe.tree.tier" {
+                control.current_value()
+            } else {
+                resolved
+                    .cloned()
+                    .or_else(|| meta.default.clone())
+                    .unwrap_or_else(|| toml::Value::String(String::new()))
+            };
             Some(FormField {
                 key: key.clone(),
                 meta,

@@ -58,11 +58,12 @@ impl PrefsApp {
             match field.key.as_str() {
                 "vibe.tree.palette" => palette = tree_settings::parse_palette(v.as_str()),
                 "vibe.tree.tier" => {
-                    tier = match v.as_integer() {
-                        Some(0) => Tier::T0,
-                        Some(1) => Tier::T1,
-                        Some(2) => Tier::T2,
-                        Some(3) => Tier::T3,
+                    tier = match v.as_str() {
+                        Some("auto") => tree_settings::detect_env_tier(),
+                        Some("0") => Tier::T0,
+                        Some("1") => Tier::T1,
+                        Some("2") => Tier::T2,
+                        Some("3") => Tier::T3,
                         _ => tier,
                     }
                 }

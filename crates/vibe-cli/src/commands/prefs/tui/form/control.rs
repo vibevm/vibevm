@@ -43,7 +43,10 @@ fn known_options(key: &str) -> Option<&'static [&'static str]> {
             "catppuccin-macchiato",
             "catppuccin-frappe",
             "catppuccin-latte",
+            "misanthropic-light",
+            "misanthropic-dark",
         ]),
+        "vibe.tree.tier" => Some(&["auto", "0", "1", "2", "3"]),
         "vibe.tree.mode" => Some(&["all", "sub-tables", "tabs"]),
         "vibe.tree.sort" => Some(&["topological", "alphabetical"]),
         "vibe.tree.shape" => Some(&["members-as-roots", "load-type-forest", "pruned-tree"]),
@@ -258,10 +261,11 @@ pub fn build_control(meta: &KeyMeta, resolved: Option<&toml::Value>) -> FieldCon
     // keys are declared String but are really closed enums).
     if let Some(options) = known_options(&meta.path) {
         let opts: Vec<String> = options.iter().map(|s| (*s).to_owned()).collect();
-        let current = resolved
-            .and_then(toml::Value::as_str)
-            .unwrap_or_else(|| options.first().copied().unwrap_or(""));
-        let selected = opts.iter().position(|o| o == current).unwrap_or(0);
+        let current = resolved.map(value_to_edit_string);
+        let selected = current
+            .as_ref()
+            .and_then(|current| opts.iter().position(|o| o == current))
+            .unwrap_or(0);
         return FieldControl::Selection(Selection::new(short_label(&meta.path), opts, selected));
     }
     match meta.key_type {
@@ -352,7 +356,7 @@ mod tests {
 
     #[test]
     fn int_field_builds_a_text_field_and_parses_when_valid() {
-        let m = meta("vibe.tree.tier", KeyType::Int);
+        let m = meta("vibe.tree.count", KeyType::Int);
         let mut c = build_control(&m, Some(&toml::Value::Integer(3)));
         match &c {
             FieldControl::Text { field, kind } => {
@@ -381,11 +385,11 @@ mod tests {
 
     #[test]
     fn known_options_covers_the_builtin_string_enums() {
-        assert_eq!(known_options("vibe.tree.palette").map(|o| o.len()), Some(5));
+        assert_eq!(known_options("vibe.tree.palette").map(|o| o.len()), Some(7));
         assert_eq!(known_options("vibe.tree.mode").map(|o| o.len()), Some(3));
         assert_eq!(known_options("vibe.tree.sort").map(|o| o.len()), Some(2));
         assert_eq!(known_options("vibe.tree.shape").map(|o| o.len()), Some(3));
-        assert!(known_options("vibe.tree.tier").is_none());
+        assert_eq!(known_options("vibe.tree.tier").map(|o| o.len()), Some(5));
     }
 
     #[test]

@@ -55,3 +55,4 @@ impl From<Event> for AppEvent {
 }
 
 mod spot_pages;
+mod spot_render;

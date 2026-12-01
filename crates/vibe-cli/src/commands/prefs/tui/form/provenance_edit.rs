@@ -82,7 +82,11 @@ impl Form {
             .unwrap_or_else(|| toml::Value::String(String::new()));
         let field = &mut self.fields[field_idx];
         field.control = build_control(&field.meta, Some(&fallback));
-        field.baseline = fallback;
+        field.baseline = if key == "vibe.tree.tier" {
+            field.control.current_value()
+        } else {
+            fallback
+        };
         Ok(())
     }
 }
@@ -114,7 +118,7 @@ fn fallback_after_clearing(iv: &InspectValue, cleared: Origin) -> Option<toml::V
 /// tables on the way back up (PROP-041 §5 `#provenance-edit` — the clear-this-
 /// layer write). Recurses through nested tables; a missing path is a no-op (the
 /// layer already does not set it — clearing is idempotent).
-fn remove_dotted(table: &mut toml::Table, path: &str) {
+pub(super) fn remove_dotted(table: &mut toml::Table, path: &str) {
     let Some((head, rest)) = path.split_once('.') else {
         table.remove(path);
         return;

@@ -84,6 +84,7 @@ pub(crate) fn render_with_lang(
         let virtual_height = cursor.saturating_add(32).min(u16::MAX as usize) as u16;
         let virtual_area = Rect::new(0, 0, area.width, virtual_height.max(body_height));
         let mut virtual_buf = Buffer::empty(virtual_area);
+        virtual_buf.set_style(virtual_area, theme.panel());
         let (actual_end, actual_start, actual_focus_end) =
             render_body(virtual_area, &mut virtual_buf, form, prefs, theme, lang);
         let indicators = body_height >= 4;
@@ -172,15 +173,18 @@ fn render_body(
             Span::styled(format!("[{badge}]"), theme.dim()),
         ]);
         y = write_line_obj(body, y, line, buf);
-        y = advance(y, body);
 
         // Control rows.
         let control_y = y;
-        y = render_control(body, y, &field.control, focused, theme, lang, buf);
+        y = render_control(body, y, field, focused, theme, lang, buf);
         if focused {
             focus_end = y as usize;
             if let FieldControl::Selection(sel) = &field.control {
-                let selected = selection_selected_row(sel, body.width);
+                let selected = sel
+                    .options()
+                    .iter()
+                    .position(|o| o == sel.selected_option())
+                    .unwrap_or(0);
                 focus_end = control_y as usize + selected + 1;
             }
         }
@@ -262,30 +266,11 @@ fn render_warning(
     write_line_obj(area, y, line, buf)
 }
 
-fn selection_selected_row(sel: &super::control::Selection, width: u16) -> usize {
-    let width = width.saturating_sub(2) as usize;
-    let (mut row, mut used) = (0usize, 0usize);
-    for option in sel.options() {
-        let len = option.chars().count() + 2;
-        if used > 0 && used + len > width {
-            row += 1;
-            used = 0;
-        }
-        if option == sel.selected_option() {
-            return row;
-        }
-        used = used
-            .saturating_add(len.min(width.saturating_sub(used)))
-            .saturating_add(2);
-    }
-    row
-}
-
 /// Render one field's control rows (the per-type surface, §4 `#form-per-type`).
 fn render_control(
     area: Rect,
     y: u16,
-    control: &FieldControl,
+    field: &super::FormField,
     focused: bool,
     theme: &Theme,
     lang: UiLang,
@@ -294,7 +279,7 @@ fn render_control(
     if y >= area.y + area.height {
         return y;
     }
-    match control {
+    match &field.control {
         FieldControl::Toggle(b) => {
             let label = if *b {
                 lang.tr("[✓] Enabled", "[✓] Включено")
@@ -310,21 +295,12 @@ fn render_control(
             )
         }
         FieldControl::Selection(sel) => {
-            let width = area.width.saturating_sub(2) as usize;
             let mut row = y;
-            let mut used = 0usize;
             for option in sel.options() {
-                let selected = option == sel.selected_option();
-                let text = format!("{} {}", if selected { "●" } else { "○" }, option);
-                let len = text.chars().count();
-                if used > 0 && used + len > width {
-                    row = row.saturating_add(1);
-                    used = 0;
-                }
-                if row >= area.y + area.height {
+                if row >= area.bottom() {
                     break;
                 }
-                let available = width.saturating_sub(used);
+                let selected = option == sel.selected_option();
                 let style = if selected {
                     theme
                         .accent()
@@ -332,12 +308,39 @@ fn render_control(
                 } else {
                     theme.dim()
                 };
-                if available > 0 {
-                    buf.set_stringn(area.x + 2 + used as u16, row, &text, available, style);
+                let marker = if selected { "●" } else { "○" };
+                let mut spans = vec![Span::styled(format!("  {marker} "), style)];
+                if field.key == "vibe.tree.palette" {
+                    use crate::commands::tree::tui::{settings::parse_palette, theme::Role};
+                    let name = parse_palette(Some(option));
+                    let sample = Theme::new(name, theme.tier());
+                    let tag = if sample.is_light() {
+                        lang.tr("light", "светлая")
+                    } else {
+                        lang.tr("dark", "тёмная")
+                    };
+                    spans.push(Span::styled(format!("{} ({tag}) ", name.label()), style));
+                    for role in [Role::Base, Role::Surface0, Role::Accent, Role::Text] {
+                        spans.push(Span::styled("██", theme.text().fg(sample.color(role))));
+                    }
+                } else {
+                    let label = if field.key == "vibe.tree.tier" {
+                        match option.as_str() {
+                            "auto" => lang.tr("auto (detect)", "auto (авто)"),
+                            "0" => lang.tr("0 · Mono", "0 · Монохром"),
+                            "1" => lang.tr("1 · ANSI 16", "1 · 16 цветов"),
+                            "2" => lang.tr("2 · 256-color", "2 · 256 цветов"),
+                            "3" => "3 · Truecolor",
+                            other => other,
+                        }
+                    } else {
+                        option
+                    };
+                    spans.push(Span::styled(label, style));
                 }
-                used = used.saturating_add(len.min(available)).saturating_add(2);
+                row = write_line_obj(area, row, Line::from(spans), buf);
             }
-            row.saturating_add(1)
+            row
         }
         FieldControl::Text { field, .. } => {
             // A one-row TextField; build a focused copy when this field is

@@ -13,6 +13,7 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(54), Constraint::Percentage(46)]).areas(body);
     let block = Block::bordered()
+        .style(theme.panel())
         .title(lang.tr(" Telegram accounts ", " Учётные записи Telegram "))
         .border_style(theme.accent());
     let inner = block.inner(left);
@@ -91,6 +92,7 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
     let [status, details] =
         Layout::vertical([Constraint::Length(7), Constraint::Min(0)]).areas(right);
     let block = Block::bordered()
+        .style(theme.panel())
         .title(lang.tr(" Daemon & cache ", " Служба и кеш "))
         .border_style(theme.border());
     let inner = block.inner(status);
@@ -130,6 +132,7 @@ pub(super) fn draw(state: &TgState, area: Rect, buf: &mut Buffer, theme: &Theme,
     ];
     Paragraph::new(lines).render(inner, buf);
     let block = Block::bordered()
+        .style(theme.panel())
         .title(lang.tr(" Details ", " Подробности "))
         .border_style(theme.border());
     let inner = block.inner(details);

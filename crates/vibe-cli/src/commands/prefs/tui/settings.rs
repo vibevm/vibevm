@@ -26,7 +26,7 @@ pub const GROUP_APPEARANCE: &str = "vibe.prefs.appearance";
 /// The "Tree" group — `vibe tree` behaviour keys (mode / sort / shape / order).
 pub const GROUP_TREE: &str = "vibe.prefs.tree";
 
-/// The "Spot" group — Telegram accounts, Spot repositories, and Spot package buffer (`PROP-088`).
+/// The "Spots" group — Telegram accounts, Spot repositories, and Spot package buffer (`PROP-088`).
 pub const GROUP_SPOT: &str = "vibe.prefs.spot";
 
 // ── the vibe.tree.* key paths (mirrors tree/tui/settings consts) ─────────────
@@ -147,7 +147,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         // ── Spot group (PROP-088) ───────────────────────────────────────────
         PageDecl::new(
             GROUP_SPOT,
-            "Spot",
+            l.tr("Spots", "Споты"),
             l.tr(
                 "Telegram user accounts, Spot repositories, and package buffer CRUD.",
                 "Учётные записи Telegram, репозитории и пакеты Spot.",
@@ -156,7 +156,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_weight(30),
         PageDecl::new(
             "vibe.prefs.spot.accounts",
-            l.tr("Telegram accounts", "Учётные записи Telegram"),
+            l.tr("Telegram Accounts", "Учётные записи Telegram"),
             l.tr(
                 "Manage local Telegram user sessions, portable default, and cache clearing.",
                 "Локальные сеансы Telegram, учётная запись по умолчанию и очистка кэша.",
@@ -167,7 +167,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_body(super::spot_pages::body),
         PageDecl::new(
             "vibe.prefs.spot.repositories",
-            l.tr("Spot repositories", "Репозитории Spot"),
+            l.tr("Spot Repos", "Спотовые репозитории"),
             l.tr(
                 "Create, import, edit routes/depth, and remove Spot repositories.",
                 "Создание и импорт репозиториев, настройка маршрутов и глубины истории.",
@@ -178,7 +178,7 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_body(super::spot_pages::body),
         PageDecl::new(
             "vibe.prefs.spot.packages",
-            l.tr("Spot packages", "Пакеты Spot"),
+            l.tr("Spot Packs", "Спотовые пакеты"),
             l.tr(
                 "Browse discovered window buffer, inspect redirects, and run package CRUD.",
                 "Просмотр найденных версий пакетов и перенаправлений.",
@@ -201,15 +201,16 @@ pub(crate) fn localized_page_name<'a>(
         ("vibe.prefs.appearance.language", "Language / Язык") => {
             lang.tr("Language / Язык", "Язык")
         }
-        ("vibe.prefs.spot.accounts", "Telegram accounts" | "Учётные записи Telegram") => {
-            lang.tr("Telegram accounts", "Учётные записи Telegram")
+        ("vibe.prefs.spot.accounts", "Telegram Accounts" | "Учётные записи Telegram") => {
+            lang.tr("Telegram Accounts", "Учётные записи Telegram")
         }
-        ("vibe.prefs.spot.repositories", "Spot repositories" | "Репозитории Spot") => {
-            lang.tr("Spot repositories", "Репозитории Spot")
+        ("vibe.prefs.spot.repositories", "Spot Repos" | "Спотовые репозитории") => {
+            lang.tr("Spot Repos", "Спотовые репозитории")
         }
-        ("vibe.prefs.spot.packages", "Spot packages" | "Пакеты Spot") => {
-            lang.tr("Spot packages", "Пакеты Spot")
+        ("vibe.prefs.spot.packages", "Spot Packs" | "Спотовые пакеты") => {
+            lang.tr("Spot Packs", "Спотовые пакеты")
         }
+        (GROUP_SPOT, "Spots" | "Споты" | "Spot") => lang.tr("Spots", "Споты"),
         (GROUP_TREE, "Tree") => lang.tr("Tree", "Дерево"),
         ("vibe.prefs.appearance.palette", "Palette") => lang.tr("Palette", "Палитра"),
         ("vibe.prefs.appearance.tier", "Rendering tier") => {
@@ -227,6 +228,32 @@ pub(crate) fn localized_page_name<'a>(
 mod tests {
     use super::super::registry::{OTHER_GROUP_ID, PageScope};
     use super::*;
+
+    #[test]
+    fn spot_names_switch_language_in_both_directions() {
+        use crate::commands::tg_i18n::UiLang;
+        for (id, en, ru) in [
+            (GROUP_SPOT, "Spots", "Споты"),
+            (
+                "vibe.prefs.spot.accounts",
+                "Telegram Accounts",
+                "Учётные записи Telegram",
+            ),
+            (
+                "vibe.prefs.spot.repositories",
+                "Spot Repos",
+                "Спотовые репозитории",
+            ),
+            ("vibe.prefs.spot.packages", "Spot Packs", "Спотовые пакеты"),
+        ] {
+            assert_eq!(localized_page_name(id, en, UiLang::Ru), ru);
+            assert_eq!(localized_page_name(id, ru, UiLang::En), en);
+        }
+        assert_eq!(
+            localized_page_name(GROUP_SPOT, "Contributed name", UiLang::Ru),
+            "Contributed name"
+        );
+    }
 
     #[test]
     fn builtin_registry_has_three_groups_and_ten_leaf_pages() {

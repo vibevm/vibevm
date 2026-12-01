@@ -31,7 +31,10 @@ use specmark::spec;
 pub use glyphs::Glyphs;
 pub use palette::{Palette, Rgb, Role};
 #[allow(unused_imports)]
-pub use palettes::{Frappe, Latte, Macchiato, Mocha, PaletteName, RosePine, resolve};
+pub use palettes::{
+    Frappe, Latte, Macchiato, MisanthropicDark, MisanthropicLight, Mocha, PaletteName, RosePine,
+    resolve,
+};
 #[allow(unused_imports)]
 pub use tier::{Tier, detect_tier, project_color};
 
@@ -104,7 +107,6 @@ impl Theme {
     }
 
     /// Whether the active palette is a light-background palette.
-    #[cfg(test)]
     #[must_use]
     pub fn is_light(&self) -> bool {
         self.palette.is_light()
