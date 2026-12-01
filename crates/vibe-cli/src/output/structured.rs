@@ -23,6 +23,17 @@ fn stamp_app_error(payload: &mut Value, err: &anyhow::Error) {
         return;
     };
     map.insert("code".into(), Value::String(error.code().into()));
+    // PROP-065 #needs-input-envelope: the answers a client must supply.
+    let missing = error.missing_answers();
+    if !missing.is_empty() {
+        map.insert("error_kind".into(), Value::String("needs_input".into()));
+        let rows = missing.into_iter().map(|answer| {
+            let mut row = serde_json::json!({"kind": answer.kind.as_str(), "id": answer.id, "flag": answer.flag});
+            if let Some(key) = answer.file_key { row["file_key"] = Value::String(key); }
+            row
+        }).collect();
+        map.insert("missing".into(), Value::Array(rows));
+    }
     if let Some(step) = error.step() {
         map.insert("step".into(), Value::String(step.into()));
     }
