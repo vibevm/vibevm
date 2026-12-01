@@ -494,18 +494,7 @@ fn list_prints_the_table() {
     verifies = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-008#short-name"
 )]
 fn two_registries_issuing_one_spelling_for_two_packages_is_exit_seven() {
-    let site = Site::new();
-    site.with_second_registry();
-    site.publish_other("org.vibevm.qwen", "qwen-fork");
-    ok(
-        &site.alias(&["add", "qwen", "org.vibevm.qwen/qwen-code"]),
-        "corp issues qwen",
-    );
-    ok(
-        &site.alias_in("other", &["add", "qwen", "org.vibevm.qwen/qwen-fork"]),
-        "other issues qwen differently",
-    );
-
+    let site = colliding_alias_site();
     let refused = site.vibe(&["app", "installers", "qwen"]);
     assert_eq!(
         code(&refused),
@@ -563,3 +552,45 @@ fn two_registries_agreeing_on_one_spelling_are_one_candidate() {
 mod f24a;
 #[path = "cli_registry_alias/f24b.rs"]
 mod f24b;
+
+fn colliding_alias_site() -> Site {
+    let site = Site::new();
+    site.with_second_registry();
+    site.publish_other("org.vibevm.qwen", "qwen-fork");
+    ok(
+        &site.alias(&["add", "qwen", "org.vibevm.qwen/qwen-code"]),
+        "corp issues qwen",
+    );
+    ok(
+        &site.alias_in("other", &["add", "qwen", "org.vibevm.qwen/qwen-fork"]),
+        "other issues qwen differently",
+    );
+
+    site
+}
+
+fn envelope(output: &std::process::Output) -> serde_json::Value {
+    let stderr = stderr(output);
+    let line = stderr
+        .lines()
+        .rfind(|line| !line.trim().is_empty())
+        .expect("stderr has an error envelope");
+    serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {stderr}"))
+}
+
+#[test]
+fn remedy_candidates_of_a_collision_under_json() {
+    let site = colliding_alias_site();
+    let out = site.vibe(&["app", "installers", "qwen", "--json"]);
+    assert_eq!(code(&out), 7);
+    let doc = envelope(&out);
+    assert_eq!(doc["code"], "ambiguous_package");
+    assert_eq!(doc["refusal"], true);
+    let mut candidates: Vec<String> =
+        serde_json::from_value(doc["remedy"]["candidates"].clone()).unwrap();
+    candidates.sort();
+    assert_eq!(
+        candidates,
+        ["org.vibevm.qwen/qwen-code", "org.vibevm.qwen/qwen-fork"]
+    );
+}

@@ -259,9 +259,11 @@ fn settle(
         }
         // PROP-008 §2.7 — the typed refusal that carries exit 7, returned
         // unchanged so the exit mapper's downcast still finds it.
-        Outcome::Ambiguous => {
-            Err(InstallError::AmbiguousPackage(render_collision(command, name, lookup)).into())
+        Outcome::Ambiguous => Err(InstallError::AmbiguousPackage {
+            message: render_collision(command, name, lookup),
+            candidates: render::collision_candidates(name, lookup),
         }
+        .into()),
         Outcome::NotFound => anyhow::bail!(render_not_found(command, name, lookup)),
     }
 }

@@ -63,7 +63,7 @@ enum ShortNameOutcome {
     /// More than one candidate matches the name — a collision
     /// (PROP-008 §2.7). The variant carries at least two qualified
     /// spellings, sorted and de-duplicated, and the form to re-run with.
-    Ambiguous(Vec<String>, String),
+    Ambiguous(Vec<String>, String, Vec<String>),
 }
 
 /// What a refusal says when no consulted registry issued the spelling.
@@ -120,9 +120,11 @@ fn resolve(
         return Ok(ShortNameOutcome::Resolved(only.clone()));
     }
     if locked.len() > 1 {
+        let candidates = qualified(&locked, name);
         return Ok(ShortNameOutcome::Ambiguous(
-            qualified(&locked, name),
+            candidates.clone(),
             format!("{}/{name}", locked[0]),
+            candidates,
         ));
     }
     let found = resolver.short_name_candidates(name)?;
@@ -136,6 +138,9 @@ fn resolve(
         many => Ok(ShortNameOutcome::Ambiguous(
             many.iter().map(AliasCandidate::provenance).collect(),
             many[0].target.to_string(),
+            many.iter()
+                .map(|candidate| candidate.target.to_string())
+                .collect(),
         )),
     }
 }
@@ -295,10 +300,13 @@ pub(super) fn qualify_for_route(
         // distinct from a `3` dependency conflict, and the rendered
         // message lists the qualified alternatives so the operator can
         // pick one.
-        ShortNameOutcome::Ambiguous(spellings, hint) => Err(InstallError::AmbiguousPackage(
-            render_collision(&pkgref.name, &spellings, &hint),
-        )
-        .into()),
+        ShortNameOutcome::Ambiguous(spellings, hint, candidates) => {
+            Err(InstallError::AmbiguousPackage {
+                message: render_collision(&pkgref.name, &spellings, &hint),
+                candidates,
+            }
+            .into())
+        }
     }?;
     Ok((qualified, decision))
 }
@@ -338,12 +346,18 @@ pub fn qualify_locked(pkgref: &PackageRef, lockfile: &Lockfile) -> Result<Packag
         ),
         // PROP-008 §2.7 — a short name matching two locked groups is a
         // collision the lockfile cannot break (same verdict as `qualify`).
-        many => Err(InstallError::AmbiguousPackage(render_collision(
-            &pkgref.name,
-            &qualified(many, &pkgref.name),
-            &format!("{}/{}", many[0], pkgref.name),
-        ))
-        .into()),
+        many => {
+            let candidates = qualified(many, &pkgref.name);
+            Err(InstallError::AmbiguousPackage {
+                message: render_collision(
+                    &pkgref.name,
+                    &candidates,
+                    &format!("{}/{}", many[0], pkgref.name),
+                ),
+                candidates,
+            }
+            .into())
+        }
     }
 }
 

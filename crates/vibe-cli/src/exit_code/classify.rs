@@ -62,7 +62,7 @@ impl From<&CliCode> for Classified {
 pub(super) fn install_code(err: &InstallError) -> &'static CliCode {
     match err {
         InstallError::UserDeclined => &USER_DECLINED,
-        InstallError::AmbiguousPackage(_) => &AMBIGUOUS_PACKAGE,
+        InstallError::AmbiguousPackage { .. } => &AMBIGUOUS_PACKAGE,
     }
 }
 

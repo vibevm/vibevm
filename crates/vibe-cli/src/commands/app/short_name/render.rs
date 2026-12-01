@@ -26,6 +26,15 @@ pub(super) fn provenance(name: &str, candidate: &Candidate) -> String {
     }
 }
 
+/// Qualified positional arguments, without the human listing's annotations.
+pub(super) fn collision_candidates(name: &str, lookup: &Lookup) -> Vec<String> {
+    lookup
+        .eligible()
+        .into_iter()
+        .map(|c| format!("{}/{}", c.group, c.package_name(name)))
+        .collect()
+}
+
 /// The PROP-008 §2.7 collision refusal in the application commands'
 /// spelling: the ambiguous bare name, the qualified candidates numbered
 /// and marked, and the re-run hint in the command the operator typed.

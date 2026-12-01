@@ -74,12 +74,14 @@ pub(crate) fn slot_target(
         }
         // Two groups under one bare name is the PROP-008 §2.7 collision,
         // here as everywhere else.
-        (_, many) if many.len() > 1 => Err(InstallError::AmbiguousPackage(render_collision(
-            command,
-            word,
-            &Lookup::of_installed(groups),
-        ))
-        .into()),
+        (_, many) if many.len() > 1 => {
+            let lookup = Lookup::of_installed(groups);
+            Err(InstallError::AmbiguousPackage {
+                message: render_collision(command, word, &lookup),
+                candidates: super::render::collision_candidates(word, &lookup),
+            }
+            .into())
+        }
         // Neither a slot nor an unambiguous installed package: the command
         // raises exactly the error it raises today.
         _ => Ok(word.to_owned()),

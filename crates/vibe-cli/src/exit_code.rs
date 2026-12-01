@@ -49,17 +49,25 @@ pub enum InstallError {
     /// hint), built at the resolution site where the candidate groups
     /// are in hand; the Class-F tail follows it.
     #[error(
-        "{0} \
+        "{message} \
          (violates spec://org.vibevm.core/vibevm/VIBEVM-SPEC#exit-codes; \
           fix: re-run with the group-qualified `<group>/<name>` form shown above)"
     )]
-    AmbiguousPackage(String),
+    AmbiguousPackage {
+        message: String,
+        candidates: Vec<String>,
+    },
 }
 
 impl InstallError {
     /// The machine remedy of this failure, when one is available.
     pub fn remedy(&self) -> Option<serde_json::Value> {
-        None
+        match self {
+            Self::UserDeclined => None,
+            Self::AmbiguousPackage { candidates, .. } => {
+                Some(serde_json::json!({"candidates": candidates}))
+            }
+        }
     }
 
     #[cfg(test)]
@@ -149,10 +157,27 @@ mod tests {
     }
 
     #[test]
+    fn remedy_candidates_of_an_ambiguous_package() {
+        let err = InstallError::AmbiguousPackage {
+            message: "m".into(),
+            candidates: vec!["com.acme/wal".into(), "org.vibevm/wal".into()],
+        };
+        let remedy = Some(serde_json::json!({"candidates": ["com.acme/wal", "org.vibevm/wal"]}));
+        assert_eq!(err.remedy(), remedy);
+        let c = classify(&err.into());
+        assert_eq!(
+            (c.code, c.exit, c.refusal),
+            ("ambiguous_package", AMBIGUOUS_PACKAGE, true)
+        );
+        assert_eq!(c.remedy, remedy);
+    }
+
+    #[test]
     fn ambiguous_package_maps_to_seven() {
-        let err = anyhow::Error::from(InstallError::AmbiguousPackage(
-            "the short name `wal` is ambiguous".to_string(),
-        ));
+        let err = anyhow::Error::from(InstallError::AmbiguousPackage {
+            message: "the short name `wal` is ambiguous".to_string(),
+            candidates: Vec::new(),
+        });
         assert_eq!(as_exit_code(&err), ExitCode::from(AMBIGUOUS_PACKAGE));
     }
 
