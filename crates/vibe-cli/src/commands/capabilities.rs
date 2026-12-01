@@ -1,5 +1,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary");
 
+mod features;
+
 use clap::CommandFactory;
 use vibe_wire::generated::capabilities_report::{
     CapabilitiesReport, CapabilityCommand, CapabilityFlag, CapabilityFormat, CapabilityPlatform,
@@ -48,7 +50,7 @@ pub(crate) fn report() -> anyhow::Result<CapabilitiesReport> {
                 epoch: f.epoch(),
             })
             .collect(),
-        features: Vec::new(),
+        features: features::advertised(),
     })
 }
 
