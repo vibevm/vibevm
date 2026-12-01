@@ -75,8 +75,9 @@ impl From<XmlCommentCodecError> for StaticDecompileError {
 ///
 /// Each marker opens a region running to the next marker or EOF; the region
 /// yields the source `origin` (`group/name` or a host rel-path) and `path`.
-/// A region's `bytes`/`lines` measure its body — the text after the marker
-/// line up to (not including) the next marker. Nested
+/// A region's `bytes` is the exact byte span of its body in the raw text:
+/// CRLF counts as two bytes, and a missing final newline counts as none.
+/// `lines` counts logical lines in that same body. Nested
 /// `<!-- embed: {addr} -->` … `<!-- /embed: {addr} -->` pairs become
 /// [`super::model::EmbedSpan`]s with file-relative 1-based line numbers.
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#STATIC-DECOMPILE")]
@@ -84,6 +85,11 @@ pub fn decompile_static(
     text: &str,
 ) -> std::result::Result<Vec<StaticContribution>, StaticDecompileError> {
     let lines: Vec<&str> = text.lines().collect();
+    let line_starts: Vec<usize> = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+        .take(lines.len())
+        .collect();
+    let offset = |line: usize| line_starts.get(line).copied().unwrap_or(text.len());
     let fenced = vibe_spec::fenced_code_lines(text);
     let markers = markers::collect(text, &fenced)?;
 
@@ -103,7 +109,8 @@ pub fn decompile_static(
             });
         }
         let body = &lines[body_start.min(lines.len())..body_end.min(lines.len())];
-        let bytes: u64 = body.iter().map(|l| l.len() as u64 + 1).sum();
+        let bytes =
+            (offset(body_end.min(lines.len())) - offset(body_start.min(lines.len()))) as u64;
         let embeds = embeds::scan(body, body_start, &fenced)?;
         out.push(StaticContribution {
             order: order as u64,

@@ -228,6 +228,36 @@ fn by_id(tree: &Value) -> BTreeMap<String, Value> {
 }
 
 #[test]
+fn tree_json_counts_crlf_contribution_bytes_exactly() {
+    let dir = TempDir::new().expect("tempdir");
+    let root = dir.path();
+    write_fixture(root);
+    let crlf = static_md().replace('\n', "\r\n");
+    let text = crlf
+        .strip_suffix("\r\n")
+        .expect("fixture ends with a newline");
+    std::fs::write(root.join(common::static_md_rel()), text).expect("write CRLF lane");
+
+    let tree = run_tree_json(root);
+    let bytes: Vec<_> = tree["boot"]["static_md"]["contributions"]
+        .as_array()
+        .expect("contributions array")
+        .iter()
+        .map(|c| c["bytes"].as_u64().expect("byte count"))
+        .collect();
+    assert_eq!(bytes, [22, 26, 20]);
+    let marker_bytes: usize = text
+        .lines()
+        .filter(|line| line.starts_with("<!-- vibe:static"))
+        .map(|line| line.len() + 2)
+        .sum();
+    assert_eq!(
+        bytes.iter().sum::<u64>(),
+        (text.len() - marker_bytes) as u64
+    );
+}
+
+#[test]
 fn build_tree_classifies_every_lane_on_a_hermetic_fixture() {
     let dir = TempDir::new().expect("tempdir");
     write_fixture(dir.path());

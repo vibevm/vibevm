@@ -147,6 +147,7 @@ from the committed artifacts (REQ):</EFFECTIVE-FROM-ARTIFACTS></p>
   `&lt;!-- vibe:static {origin} — {path} --&gt;` marker opens a region running to the
   next marker or EOF; the region yields `origin` (the source `group/name` or host
   rel-path) and `path` (the workspace-relative source file).</STATIC-DECOMPILE>
+        <CONTRIBUTION-EXACT-BYTES fact="true" status="spec/done">A contribution's `bytes` is the exact byte length of its region body in the lane file: from the first byte of the line after its marker to the first byte of the next marker line, or to end of file. CRLF line endings count two bytes each and a missing final newline counts none; `lines` counts logical lines.</CONTRIBUTION-EXACT-BYTES>
         <EMBED-SPANS fact="true" status="spec/done">Nested
   `&lt;!-- embed: {addr} --&gt;` … `&lt;!-- /embed: {addr} --&gt;` pairs within a region are
   attributed as embed spans.</EMBED-SPANS>
