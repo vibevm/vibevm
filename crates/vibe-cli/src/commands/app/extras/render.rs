@@ -130,6 +130,8 @@ pub(super) fn run_text(document: &wire::ApplicationEcosystem, width: usize) -> S
         wire::Verb::List => "list the installed items",
         wire::Verb::Remove => "remove the items",
         wire::Verb::SelfUpgrade => "upgrade the package manager",
+        wire::Verb::Upgrade => "upgrade the items",
+        wire::Verb::Detect => "detect the package manager",
     };
     let blocks = document
         .adapters
@@ -214,6 +216,8 @@ pub(super) fn run_trailer(document: &wire::ApplicationEcosystem) -> (bool, Strin
         wire::Verb::List => "listed",
         wire::Verb::Remove => "removed",
         wire::Verb::SelfUpgrade => "upgraded",
+        wire::Verb::Upgrade => "upgraded",
+        wire::Verb::Detect => "detected",
     };
     let failed = document
         .adapters
