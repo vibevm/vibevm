@@ -79,7 +79,7 @@ fn dispatch_preflight_error_renders_text_only_without_structured_content() {
     assert_eq!(v["result"]["isError"], true);
     assert_eq!(
         v["result"]["content"][0]["text"],
-        ToolError::InvalidArguments("`name` must be a string".into()).to_string()
+        ToolError::InvalidArguments("missing field `name`".into()).to_string()
     );
     assert!(
         v["result"].get("structuredContent").is_none(),

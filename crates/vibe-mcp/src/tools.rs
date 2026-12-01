@@ -129,9 +129,9 @@ pub fn default_tools() -> Vec<Box<dyn McpTool>> {
     ]
 }
 
-// ---------------------------------------------------------------------------
-// list_tools
-// ---------------------------------------------------------------------------
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListToolsArgs {}
 
 /// The registry of what this project can invoke. Read-only.
 ///
@@ -168,7 +168,8 @@ impl McpTool for ListToolsMcpTool {
         }
     }
 
-    fn run(&self, _args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
+    fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
+        let _: ListToolsArgs = crate::tools::args::decode_args(args)?;
         let tools = vibe_workspace::tools::collect_tools(&ctx.project_root)
             .map_err(|e| ToolError::Internal(format!("collecting tools: {e}")))?;
         let value = serde_json::to_value(&tools)
@@ -177,9 +178,11 @@ impl McpTool for ListToolsMcpTool {
     }
 }
 
-// ---------------------------------------------------------------------------
-// query_package
-// ---------------------------------------------------------------------------
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QueryPackageArgs {
+    name: String,
+}
 
 /// Look up an installed package in the lockfile and return its full
 /// entry. Read-only.
@@ -214,10 +217,8 @@ impl McpTool for QueryPackageMcpTool {
     }
 
     fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
-        let name = args
-            .get("name")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| ToolError::InvalidArguments("`name` must be a string".into()))?;
+        let QueryPackageArgs { name } = crate::tools::args::decode_args(args)?;
+        let name = name.as_str();
         let (group, pname) = parse_pkgref(name)?;
         let lockfile = ctx
             .load_lockfile()
@@ -264,9 +265,12 @@ impl McpTool for QueryPackageMcpTool {
     }
 }
 
-// ---------------------------------------------------------------------------
-// read_subskill
-// ---------------------------------------------------------------------------
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SubskillArgs {
+    package: String,
+    subskill_path: String,
+}
 
 /// Read the materialised content of an active subskill — project tree
 /// for eager / lazy-push, package cache for lazy-pull. Read-only.
@@ -305,16 +309,12 @@ impl McpTool for ReadSubskillMcpTool {
     }
 
     fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
-        let package = args
-            .get("package")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| ToolError::InvalidArguments("`package` must be a string".into()))?;
-        let subskill_path = args
-            .get("subskill_path")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| {
-                ToolError::InvalidArguments("`subskill_path` must be a string".into())
-            })?;
+        let SubskillArgs {
+            package,
+            subskill_path,
+        } = crate::tools::args::decode_args(args)?;
+        let package = package.as_str();
+        let subskill_path = subskill_path.as_str();
         let (group, pname) = parse_pkgref(package)?;
         let lockfile = ctx
             .load_lockfile()
@@ -420,9 +420,14 @@ impl McpTool for ReadSubskillMcpTool {
     }
 }
 
-// ---------------------------------------------------------------------------
-// materialise_subskill
-// ---------------------------------------------------------------------------
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MaterialiseArgs {
+    package: String,
+    subskill_path: String,
+    #[serde(default)]
+    force: bool,
+}
 
 /// Copy a `lazy-pull` subskill's content into the project tree. No-op for
 /// eager / lazy-push; refuses to overwrite without `force`. The one
@@ -466,17 +471,13 @@ impl McpTool for MaterialiseSubskillMcpTool {
     }
 
     fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
-        let package = args
-            .get("package")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| ToolError::InvalidArguments("`package` must be a string".into()))?;
-        let subskill_path = args
-            .get("subskill_path")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| {
-                ToolError::InvalidArguments("`subskill_path` must be a string".into())
-            })?;
-        let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
+        let MaterialiseArgs {
+            package,
+            subskill_path,
+            force,
+        } = crate::tools::args::decode_args(args)?;
+        let package = package.as_str();
+        let subskill_path = subskill_path.as_str();
         let (group, pname) = parse_pkgref(package)?;
         let lockfile = ctx
             .load_lockfile()
@@ -512,11 +513,7 @@ impl McpTool for MaterialiseSubskillMcpTool {
                 "written": Vec::<Value>::new(),
             })));
         }
-        // The machine store entry for this package identity
-        // (`<store>/<group>/<name>/v<version>/`, PROP-010 §2.7) — the
-        // same layout the fetch path inserts into; the layout is the
-        // index, so the reader joins it rather than consulting a
-        // second representation.
+        // Use the fetcher's store layout: <store>/<group>/<name>/v<version>/ (PROP-010 §2.7).
         let cache_root = ctx
             .store_root
             .join(entry.group.as_str())

@@ -26,6 +26,10 @@ use crate::{ServerContext, ToolDescriptor, ToolError};
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-018#transports")]
 pub struct AgenticExplainMcpTool;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgenticExplainArgs {}
+
 impl McpTool for AgenticExplainMcpTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
@@ -41,7 +45,8 @@ impl McpTool for AgenticExplainMcpTool {
         }
     }
 
-    fn run(&self, _args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
+    fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
+        let _: AgenticExplainArgs = super::args::decode_args(args)?;
         use crate::agentic::{
             ActiveBackend, BackendOutcome, EXPLAIN_AFFINITY, InferenceBackend, InlineBackend,
             check_affinity, explain_intent,

@@ -74,7 +74,7 @@ against parsed arguments plus the read-only `ServerContext`.</TOOL-SEAM></p>
   not know a tool's identity beyond it.</TOOL-REGISTRATION>
         <TOOL-CELL-BOUNDARY fact="true" status="impl/done">The seam is the cell boundary — a
   new tool is a new cell, not an edit to the dispatcher.</TOOL-CELL-BOUNDARY>
-        <TOOL-ARGS-STRICT fact="true" status="impl/plan">Every tool decodes its
+        <TOOL-ARGS-STRICT fact="true" status="impl/done">Every tool decodes its
   `arguments` strictly against its advertised input schema before it reads
   the project: an unknown member or a wrong-typed member is refused with
   `isError: true` naming the member, never ignored or defaulted. Absent or
