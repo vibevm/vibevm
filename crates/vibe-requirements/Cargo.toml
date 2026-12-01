@@ -12,6 +12,7 @@ description = "The R7.5 read-only requirements metadata query library"
 
 [dependencies]
 progress-core.workspace = true
+serde.workspace = true
 specmark.workspace = true
 sha2.workspace = true
 thiserror.workspace = true

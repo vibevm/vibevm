@@ -7220,6 +7220,7 @@ version = "1.0.13"
 dependencies = [
  "core-ai-native-specmark",
  "progress-core",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",

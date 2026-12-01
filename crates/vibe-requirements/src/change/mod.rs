@@ -9,3 +9,11 @@ mod identity;
 pub use identity::ChangeIdentityAnalysis;
 #[cfg(test)]
 mod m_02_b_2_cases;
+
+mod report;
+pub use report::{
+    CHANGE_LIST_PROTOCOL, CHANGE_REPORT_PROTOCOL, ChangeDocumentRow, ChangeList, ChangeListRow,
+    ChangeNeedRow, ChangeReport, ChangeWorkRow, change_report, list_changes,
+};
+#[cfg(test)]
+mod report_cases;
