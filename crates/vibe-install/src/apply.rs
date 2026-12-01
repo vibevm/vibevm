@@ -328,6 +328,7 @@ fn apply_metadata_checked<S: InstallSource + ?Sized>(
         check.recheck()?;
     }
     let PlannedInstall {
+        strict_conversion,
         node_roots,
         submitted,
         path_checks: _path_checks,
@@ -489,6 +490,7 @@ fn apply_metadata_checked<S: InstallSource + ?Sized>(
     let recorded = progress
         .checkpoint()
         .map_err(Error::from)
+        .and_then(|()| refuse_unconverted(strict_conversion, &outcome.conversion_fallbacks))
         .and_then(|()| {
             lock::record_lock(
                 &mut lockfile,
@@ -546,4 +548,20 @@ fn apply_metadata_checked<S: InstallSource + ?Sized>(
             lifecycle_run: None,
         },
     })
+}
+
+fn refuse_unconverted(
+    strict: bool,
+    rows: &[vibe_workspace::install::ConversionFallback],
+) -> Result<()> {
+    if strict && let Some(row) = rows.first() {
+        return Err(vibe_workspace::WorkspaceError::SpecMaterialization {
+            path: std::path::PathBuf::from(&row.file),
+            reason: format!(
+                "{row}; --strict-conversion refuses a spec document that was not converted"
+            ),
+        }
+        .into());
+    }
+    Ok(())
 }

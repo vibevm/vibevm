@@ -112,6 +112,7 @@ fn host_path_disappearance_after_prepared_candidate_refuses_apply_before_effects
     )
     .unwrap();
     let planned = PlannedInstall {
+        strict_conversion: false,
         path_checks,
         submitted: None,
         node_roots: Default::default(),
@@ -277,6 +278,7 @@ fn exercise(filter: bool) {
         configuration: None,
     }];
     let planned = PlannedInstall {
+        strict_conversion: false,
         submitted: None,
         path_checks: vec![],
         node_roots: Default::default(),

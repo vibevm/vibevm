@@ -162,6 +162,7 @@ pub(super) fn acquire_prepared_metadata<S: InstallSource + ?Sized>(
             .map(|(key, record)| (key.as_str(), *record)),
     )?;
     let planned = PlannedInstall {
+        strict_conversion: false,
         submitted: None,
         path_checks,
         node_roots: closure.node_roots,

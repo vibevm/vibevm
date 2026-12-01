@@ -72,6 +72,8 @@ pub enum Plan {
 pub type NodeRootProjection = std::collections::BTreeMap<String, Vec<PackageRef>>;
 #[derive(Debug)]
 pub struct PlannedInstall {
+    /// `--strict-conversion`: refuse the apply when a spec document stays unconverted.
+    pub(crate) strict_conversion: bool,
     pub(crate) node_roots: std::collections::BTreeMap<String, Vec<PackageRef>>,
     pub(crate) project_root: PathBuf,
     pub(crate) request: InstallRequest,
@@ -100,6 +102,13 @@ pub struct PlannedInstall {
     /// (PROP-077 `#PROJECT-RECOMMENDS`). Read by the caller that renders the
     /// install report; the apply phase does nothing with it.
     pub weak: weak::WeakDependencyReport,
+}
+
+impl PlannedInstall {
+    /// Refuse this apply before writing the lockfile if a spec document could not be converted.
+    pub fn refuse_conversion_fallbacks(&mut self) {
+        self.strict_conversion = true;
+    }
 }
 
 /// Plan an install transaction over `source` for the project at

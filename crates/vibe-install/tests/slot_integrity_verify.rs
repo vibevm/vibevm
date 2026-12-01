@@ -318,13 +318,11 @@ fn run_install_format(
         .expect("apply succeeds")
 }
 
-/// The shared harness: an outer temp dir with the two fixture trees and a
-/// standalone project, plus one install already applied so both slots are
-/// present. Returns (source, outer dir, project dir).
-fn installed_project(integrity: SlotIntegrity) -> (FixtureSource, TempDir, PathBuf) {
+/// Two immutable fixture packages beside a fresh, uninstalled project.
+fn fresh_project(pkg_b_spec: &str) -> (FixtureSource, TempDir, PathBuf) {
     let outer = TempDir::new().unwrap();
     fixture_pkg(outer.path(), "pkg-a", "# package A content\n");
-    fixture_pkg(outer.path(), "pkg-b", "# package B content\n");
+    fixture_pkg(outer.path(), "pkg-b", pkg_b_spec);
     write(
         outer.path(),
         "project/vibe.toml",
@@ -338,6 +336,11 @@ fn installed_project(integrity: SlotIntegrity) -> (FixtureSource, TempDir, PathB
         solves: AtomicUsize::new(0),
     };
     let project = outer.path().join("project");
+    (source, outer, project)
+}
+
+fn installed_project(integrity: SlotIntegrity) -> (FixtureSource, TempDir, PathBuf) {
+    let (source, outer, project) = fresh_project("# package B content\n");
     let first = run_install(&source, &project, integrity);
     assert_eq!(
         first.outcome.materialised.len(),
@@ -349,6 +352,70 @@ fn installed_project(integrity: SlotIntegrity) -> (FixtureSource, TempDir, PathB
 
 const SLOT_A: &str = "vibevm/vibedeps/org.vibevm.pkg-a/1.0.0";
 const SLOT_B: &str = "vibevm/vibedeps/org.vibevm.pkg-b/1.0.0";
+const DUPLICATE_FACT: &str = "# H {#h}\n\n@fact:DUP one\n\n@fact:DUP two\n";
+
+#[test]
+fn strict_conversion_off_reports_the_row_and_installs() {
+    let (source, _outer, project) = fresh_project(DUPLICATE_FACT);
+    let report = run_install_format(&source, &project, SlotIntegrity::Verify, SpecFormat::Xml);
+    let [row] = report.outcome.conversion_fallbacks.as_slice() else {
+        panic!(
+            "expected one fallback, got {:?}",
+            report.outcome.conversion_fallbacks
+        );
+    };
+    assert_eq!(row.package, "org.vibevm/pkg-b");
+    assert_eq!(row.version, "1.0.0");
+    assert_eq!(
+        row.file,
+        format!(
+            "{}/flows/pkg-b/SPEC.md",
+            vibe_core::machine_json_path(&vibe_core::layout::current_specs_root())
+        )
+    );
+    assert_eq!(row.kept_format, SpecFormat::Markdown);
+    assert!(project.join("vibe.lock").is_file());
+}
+
+#[test]
+fn strict_conversion_refuses_before_the_lock_and_rolls_back() {
+    let (source, _outer, project) = fresh_project(DUPLICATE_FACT);
+    let manifest = project.join("vibe.toml");
+    let before = fs::read(&manifest).unwrap();
+    let Plan::Ready(mut planned) = vibe_install::plan_with_spec_format(
+        &source,
+        &project,
+        request(),
+        SpecFormat::Xml,
+        &NullObserver,
+    )
+    .unwrap() else {
+        panic!("expected a plan for a fresh project");
+    };
+    planned.refuse_conversion_fallbacks();
+    let error = slot_apply::apply_with_spec_format(
+        &source,
+        &project,
+        *planned,
+        SlotIntegrity::Verify,
+        SpecFormat::Xml,
+    )
+    .map_err(slot_apply::inner_failure)
+    .unwrap_err();
+    let vibe_install::Error::Workspace(vibe_workspace::WorkspaceError::SpecMaterialization {
+        reason,
+        ..
+    }) = error
+    else {
+        panic!("unexpected apply error: {error}");
+    };
+    assert!(reason.contains("SPEC.md kept as Markdown"), "{reason}");
+    assert!(reason.contains("--strict-conversion"), "{reason}");
+    assert!(!project.join("vibe.lock").exists());
+    assert!(!project.join(SLOT_A).exists());
+    assert!(!project.join(SLOT_B).exists());
+    assert_eq!(fs::read(manifest).unwrap(), before);
+}
 
 #[test]
 fn observed_install_reports_fetch_apply_and_record_in_order() {
