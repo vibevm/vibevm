@@ -73,16 +73,29 @@ pub fn run(ctx: &output::Context, args: UninstallArgs) -> Result<()> {
         &pkgref.name,
     )?;
     let selected_key = format!("{group}/{}", pkgref.name);
-    if let Some((owner, _)) = lockfile.configurations.iter().find(|(owner, record)| {
-        **owner == selected_key
-            || plan.removed.iter().any(|row| {
-                let removed = format!("{}/{}", row.group, row.name);
-                removed == **owner || record.active_dependencies.contains(&removed)
-            })
-    }) {
-        return Err(vibe_core::manifest::PackageConfigurationError::Unsupported {
-            package:owner.clone(),reason:"uninstall would change a retained configured instance/consumer or selected dependency; configuration-aware removal is not connected".into(),
-        }.into());
+    let removed_keys: std::collections::BTreeSet<String> = plan
+        .removed
+        .iter()
+        .map(|row| format!("{}/{}", row.group, row.name))
+        .collect();
+    for (owner, record) in &lockfile.configurations {
+        if removed_keys.contains(owner) {
+            continue;
+        }
+        let stale = *owner == selected_key
+            || record
+                .active_dependencies
+                .iter()
+                .any(|dep| removed_keys.contains(dep))
+            || record.forwarded_inputs.iter().any(|input| {
+                removed_keys.contains(&format!("{}/{}", input.source_group, input.source_name))
+            });
+        if stale {
+            return Err(vibe_core::manifest::PackageConfigurationError::Unsupported {
+                package: owner.clone(),
+                reason: "uninstall would leave this retained configured package's lock record naming a removed package or declaration; removing part of a retained configured package is not connected".into(),
+            }.into());
+        }
     }
     let package_removed = plan
         .removed

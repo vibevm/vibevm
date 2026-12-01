@@ -86,35 +86,14 @@ fn bare_package_edge_cannot_disappear_behind_workspace_configuration() {
 
 #[test]
 #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-069#PACKAGE-ADMISSION")]
-fn affected_uninstall_refuses_but_unrelated_legacy_root_removal_preserves_configuration() {
+fn configured_uninstall_unrelated_root_preserves_owner_record() {
     let fixture = Fixture::new(true);
     let unrelated = "oracle-unrelated";
     leaf(&fixture.registry, unrelated, "UNRELATED_MARKER");
     add_root(&fixture, unrelated, Some(false));
     fixture.install_ok();
-    let lock = fs::read(fixture.project.join("vibe.lock")).unwrap();
-    let authored = fs::read(fixture.project.join("vibe.toml")).unwrap();
     let configuration = fixture.lock().configurations;
-    let boot = fixture.static_boot();
     let hooks = fixture.hooks();
-    let output = uninstall(&fixture, DRIVER);
-    let diagnostic = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(!output.status.success(), "{diagnostic}");
-    assert!(
-        diagnostic.contains("configuration-aware removal") && diagnostic.contains(DRIVER),
-        "{diagnostic}"
-    );
-    assert_eq!(fs::read(fixture.project.join("vibe.lock")).unwrap(), lock);
-    assert_eq!(
-        fs::read(fixture.project.join("vibe.toml")).unwrap(),
-        authored
-    );
-    assert_eq!(fixture.static_boot(), boot);
-    assert_eq!(fixture.hooks(), hooks);
     let output = uninstall(&fixture, unrelated);
     assert!(
         output.status.success(),
@@ -138,4 +117,58 @@ fn affected_uninstall_refuses_but_unrelated_legacy_root_removal_preserves_config
 
 pub(super) fn add_root_for_review(fixture: &Fixture, name: &str) {
     add_root(fixture, name, Some(false));
+}
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-009#UNINSTALL-CLOSURE"
+)]
+fn configured_uninstall_owner_removes_requires_record_and_selected_closure() {
+    let fixture = Fixture::new(true);
+    let unrelated = "oracle-unrelated";
+    leaf(&fixture.registry, unrelated, "UNRELATED_MARKER");
+    add_root(&fixture, unrelated, None);
+    fixture.install_ok();
+    assert!(fixture.static_boot().contains(DRIVER_MARKER));
+    let payload = fixture.slot(unrelated).join("payload.txt");
+    let before = fs::read(&payload).unwrap();
+    let output = uninstall(&fixture, DRIVER);
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest = Manifest::read(fixture.project.join("vibe.toml")).unwrap();
+    assert!(
+        !manifest
+            .requires
+            .iter_pkgrefs()
+            .any(|(_, name)| name == DRIVER)
+    );
+    assert!(
+        !manifest
+            .requires
+            .configurations
+            .contains_key(&coordinate(DRIVER))
+    );
+    let lock = fixture.lock();
+    assert!(!lock.configurations.contains_key(&coordinate(DRIVER)));
+    let names: BTreeSet<_> = lock.packages.iter().map(|pkg| pkg.name.as_str()).collect();
+    assert_eq!(names, BTreeSet::from([unrelated]));
+    for name in [DRIVER, BASE, EXTRA] {
+        assert!(!fixture.slot(name).exists(), "slot still present: {name}");
+    }
+    assert_eq!(fs::read(payload).unwrap(), before);
+    let boot: String = [common::static_md_rel(), common::static_xml_rel()]
+        .iter()
+        .filter_map(|path| fs::read_to_string(fixture.project.join(path)).ok())
+        .collect();
+    for marker in [DRIVER_MARKER, BASE_MARKER, EXTRA_MARKER] {
+        assert!(
+            !boot.contains(marker),
+            "static boot still contains {marker}"
+        );
+    }
+    fixture.install_ok();
 }
