@@ -1,5 +1,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-COMMANDS");
 
+mod write;
+pub use write::*;
+
 use std::path::PathBuf;
 
 #[derive(Debug, clap::Args)]
@@ -10,6 +13,8 @@ pub struct ChangeArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum ChangeSubcommand {
+    /// Create a change from a cited fact of an installed package.
+    New(ChangeNewArgs),
     /// List the authored changes under the selected node's spec root.
     List(ChangeListArgs),
     /// Show one authored change: digests, documents, work items and origin drift.

@@ -1,0 +1,23 @@
+//! Argument structs for the writing verbs of `vibe change`.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SCAFFOLD");
+
+use std::path::PathBuf;
+
+#[derive(Debug, clap::Args)]
+pub struct ChangeNewArgs {
+    /// The spec:// fact of an installed package this change starts from.
+    #[arg(long)]
+    pub from: String,
+    /// The change title.
+    #[arg(long)]
+    pub title: String,
+    /// Display slug; defaults to the title in lowercase with hyphens.
+    #[arg(long)]
+    pub slug: Option<String>,
+    /// Immutable change id; defaults to a generated chg- id.
+    #[arg(long)]
+    pub id: Option<String>,
+    /// Project root; defaults to the current directory.
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}

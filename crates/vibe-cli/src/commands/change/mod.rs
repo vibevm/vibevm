@@ -1,5 +1,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-COMMANDS");
 
+mod home;
+mod new;
+
 use crate::cli::{ChangeArgs, ChangeCheckArgs, ChangeListArgs, ChangeShowArgs, ChangeSubcommand};
 use crate::output::Context;
 use anyhow::{Context as _, Result};
@@ -16,6 +19,7 @@ pub(crate) fn run(ctx: &Context, args: ChangeArgs) -> Result<Option<u8>> {
         ChangeSubcommand::List(args) => list(ctx, args).map(|()| None),
         ChangeSubcommand::Show(args) => show(ctx, args).map(|()| None),
         ChangeSubcommand::Check(args) => check(ctx, args),
+        ChangeSubcommand::New(args) => new::run(ctx, args).map(|()| None),
     }
 }
 
