@@ -204,6 +204,15 @@ pub struct Boot {
     pub index_md: IndexLane,
 }
 
+/// Outcome of reading a committed boot lane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LaneState {
+    Present,
+    Absent,
+    Unreadable,
+}
+
 /// `boot.static_md` — the decompiled `STATIC.md` lane (PROP-036 §2.8).
 #[derive(Debug, Serialize)]
 pub struct StaticLane {
@@ -212,6 +221,9 @@ pub struct StaticLane {
     pub bytes: u64,
     pub lines: u64,
     pub contributions: Vec<StaticContribution>,
+    pub state: LaneState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// One `<!-- vibe:static … -->` region of `STATIC.md`.
@@ -240,6 +252,9 @@ pub struct IndexLane {
     pub path: String,
     pub static_pointer: Option<String>,
     pub entries: Vec<IndexEntry>,
+    pub state: LaneState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// One `[[entry]]` of `INDEX.md`. `kind` is the read-timing axis

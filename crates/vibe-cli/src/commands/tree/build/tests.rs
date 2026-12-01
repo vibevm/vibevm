@@ -395,6 +395,8 @@ fn plain_render_carries_the_provenance_suffix() {
             static_md: None,
             index_md: IndexLane {
                 present: false,
+                state: LaneState::Absent,
+                error: None,
                 path: vibe_core::machine_json_path(&vibe_core::layout::current_boot_index()),
                 static_pointer: None,
                 entries: Vec::new(),

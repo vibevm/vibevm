@@ -313,6 +313,8 @@ mod tests {
                 static_md: None,
                 index_md: IndexLane {
                     present: false,
+                    state: LaneState::Absent,
+                    error: None,
                     path: vibe_core::machine_json_path(&vibe_core::layout::current_boot_index()),
                     static_pointer: None,
                     entries: Vec::new(),
@@ -454,6 +456,8 @@ mod tests {
         t.boot.static_lane_name = vibe_core::layout::STATIC_XML.to_string();
         t.boot.static_md = Some(StaticLane {
             present: true,
+            state: LaneState::Present,
+            error: None,
             path: vibe_core::machine_json_path(&vibe_core::layout::current_boot_static_xml()),
             bytes: 37217,
             lines: 300,

@@ -139,6 +139,7 @@ from the committed artifacts (REQ):</EFFECTIVE-FROM-ARTIFACTS></p>
   is TUI-only and is **not** in the JSON.</JSON-NO-DISPLAY-STATE>
         <JSON-SCHEMA-HOME fact="true" status="spec/done">Schema home:
   `crates/vibe-cli/resources/package-tree.schema.v1.json`.</JSON-SCHEMA-HOME>
+        <JSON-LANE-STATE fact="true" status="spec/done">Each boot lane object carries `state`: `present` (the file was read), `absent` (the file does not exist; an absent static lane is still `null`, so only `index_md` shows it), or `unreadable` (the file exists but reading it failed, including invalid UTF-8). Only an `unreadable` lane carries `error`, the read error text. An unreadable lane is reported, never a command failure: `vibe tree` exits 0 and the lane has `present: false`, zero sizes and no contributions or entries.</JSON-LANE-STATE>
       </facts>
     </json>
     <static-decompile title="2.8 STATIC.md decompilation">

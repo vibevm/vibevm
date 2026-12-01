@@ -249,8 +249,8 @@ pub(super) fn render_file_dest(area: Rect, buf: &mut Buffer, app: &App) {
 mod tests {
     use super::*;
     use crate::commands::tree::model::{
-        Boot, Condition, IndexLane, Load, LoadOrigin, LoadType, Package, PackageTree, Project,
-        SCHEMA_VERSION,
+        Boot, Condition, IndexLane, LaneState, Load, LoadOrigin, LoadType, Package, PackageTree,
+        Project, SCHEMA_VERSION,
     };
     use crate::commands::tree::tui::state::DisplayMode;
 
@@ -328,6 +328,8 @@ mod tests {
                 static_md: None,
                 index_md: IndexLane {
                     present: false,
+                    state: LaneState::Absent,
+                    error: None,
                     path: vibe_core::machine_json_path(&vibe_core::layout::current_boot_index()),
                     static_pointer: None,
                     entries: Vec::new(),

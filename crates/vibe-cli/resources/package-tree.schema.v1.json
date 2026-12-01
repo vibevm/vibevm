@@ -133,6 +133,8 @@
       "additionalProperties": false,
       "properties": {
         "present": { "type": "boolean" },
+        "state": { "type": "string", "enum": ["present", "absent", "unreadable"], "description": "Whether the lane file was read, does not exist, or exists but could not be read" },
+        "error": { "type": "string", "description": "The read error, only when state is unreadable" },
         "path": { "type": "string" },
         "bytes": { "type": "integer", "minimum": 0, "description": "Total size of the generated static lane — the status-line indicator" },
         "lines": { "type": "integer", "minimum": 0 },
@@ -170,6 +172,8 @@
       "additionalProperties": false,
       "properties": {
         "present": { "type": "boolean" },
+        "state": { "type": "string", "enum": ["present", "absent", "unreadable"], "description": "Whether the lane file was read, does not exist, or exists but could not be read" },
+        "error": { "type": "string", "description": "The read error, only when state is unreadable" },
         "path": { "type": "string" },
         "static_pointer": { "type": ["string", "null"], "description": "INDEX.md \"static\" field → generated static artifact path, if any" },
         "entries": { "type": "array", "items": { "$ref": "#/$defs/indexEntry" } }

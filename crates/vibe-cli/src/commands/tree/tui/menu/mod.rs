@@ -337,8 +337,8 @@ fn resync_marks(groups: &mut [MenuGroup], snap: &Snapshot) {
 pub(super) mod test_support {
     use super::*;
     use crate::commands::tree::model::{
-        Boot, Condition, IndexLane, Load, LoadOrigin, LoadType, Package, PackageTree, Project,
-        SCHEMA_VERSION,
+        Boot, Condition, IndexLane, LaneState, Load, LoadOrigin, LoadType, Package, PackageTree,
+        Project, SCHEMA_VERSION,
     };
 
     /// A minimal fixture tree: one `g/a` package, declared as a root. Shared by
@@ -385,6 +385,8 @@ pub(super) mod test_support {
                 static_md: None,
                 index_md: IndexLane {
                     present: false,
+                    state: LaneState::Absent,
+                    error: None,
                     path: vibe_core::machine_json_path(&vibe_core::layout::current_boot_index()),
                     static_pointer: None,
                     entries: Vec::new(),

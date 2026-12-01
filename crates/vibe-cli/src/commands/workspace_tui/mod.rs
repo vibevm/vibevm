@@ -380,6 +380,8 @@ mod tests {
                 static_md: None,
                 index_md: IndexLane {
                     present: false,
+                    state: crate::commands::tree::model::LaneState::Absent,
+                    error: None,
                     path: String::new(),
                     static_pointer: None,
                     entries: vec![],

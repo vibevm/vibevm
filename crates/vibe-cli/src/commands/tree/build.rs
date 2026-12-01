@@ -20,7 +20,7 @@ use vibe_workspace::boot_artifacts;
 use super::artifacts::{self, IndexParse};
 use super::diagnostics;
 use super::model::{
-    Boot, Carrier, Condition, ConditionKind, DeclaredLink, InPlaceSpec, IndexLane, Load,
+    Boot, Carrier, Condition, ConditionKind, DeclaredLink, InPlaceSpec, IndexLane, LaneState, Load,
     LoadOrigin, LoadType, Package, PackageTree, Project, SCHEMA_VERSION, Source, SourceKind,
     StaticLane, Upstream, UpstreamSource,
 };
@@ -62,7 +62,8 @@ fn build_tree_impl(
 
     // Committed boot artifacts — the effective lanes (PROP-036 §2.3).
     let static_path = boot_artifacts::resolve_static_path(root)?;
-    let static_text = static_path.as_deref().and_then(read_opt);
+    let static_read = static_path.as_deref().map_or(LaneRead::Absent, read_lane);
+    let static_text = static_read.text();
     let static_wire = static_path.as_ref().map(|path| {
         // The resolver hands back a file path; a bare root would carry no
         // file name — fall back to the path's own tail rather than assume.
@@ -86,14 +87,14 @@ fn build_tree_impl(
             ))
             .to_string()
         });
-    let index_text = read_opt(&root.join(vibe_core::layout::current_boot_index()));
+    let index_read = read_lane(&root.join(vibe_core::layout::current_boot_index()));
+    let index_text = index_read.text();
     let static_contribs = static_text
-        .as_deref()
         .map(artifacts::decompile_static)
         .transpose()
         .context("decoding generated comments in the committed static boot artifact")?
         .unwrap_or_default();
-    let index = match index_text.as_deref() {
+    let index = match index_text {
         Some(t) => artifacts::read_index(t)?,
         None => IndexParse {
             static_pointer: None,
@@ -193,21 +194,34 @@ fn build_tree_impl(
 
     let boot = Boot {
         static_lane_name,
-        static_md: static_text
-            .as_deref()
-            .zip(static_wire.clone())
-            .map(|(t, path)| StaticLane {
+        static_md: match (static_read, static_wire) {
+            (LaneRead::Present(t), Some(path)) => Some(StaticLane {
                 present: true,
                 path,
                 bytes: t.len() as u64,
                 lines: t.lines().count() as u64,
                 contributions: static_contribs,
+                state: LaneState::Present,
+                error: None,
             }),
+            (LaneRead::Unreadable(error), Some(path)) => Some(StaticLane {
+                present: false,
+                path,
+                bytes: 0,
+                lines: 0,
+                contributions: Vec::new(),
+                state: LaneState::Unreadable,
+                error: Some(error),
+            }),
+            _ => None,
+        },
         index_md: IndexLane {
             present: index_text.is_some(),
             path: vibe_core::machine_json_path(&vibe_core::layout::current_boot_index()),
             static_pointer: index.static_pointer,
             entries: index.entries,
+            state: index_read.state(),
+            error: index_read.into_error(),
         },
     };
 
@@ -520,9 +534,42 @@ fn qualified(p: &LockedPackage) -> String {
     format!("{}/{}", p.group, p.name)
 }
 
-/// Read a file to a string, or `None` if it does not exist / cannot be read.
-fn read_opt(path: &Path) -> Option<String> {
-    fs::read_to_string(path).ok()
+enum LaneRead {
+    Absent,
+    Present(String),
+    Unreadable(String),
+}
+
+impl LaneRead {
+    fn text(&self) -> Option<&str> {
+        match self {
+            Self::Present(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    fn state(&self) -> LaneState {
+        match self {
+            Self::Absent => LaneState::Absent,
+            Self::Present(_) => LaneState::Present,
+            Self::Unreadable(_) => LaneState::Unreadable,
+        }
+    }
+
+    fn into_error(self) -> Option<String> {
+        match self {
+            Self::Unreadable(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+fn read_lane(path: &Path) -> LaneRead {
+    match fs::read_to_string(path) {
+        Ok(text) => LaneRead::Present(text),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => LaneRead::Absent,
+        Err(err) => LaneRead::Unreadable(err.to_string()),
+    }
 }
 
 /// Load the lockfile, or an empty one when the project has none yet.
