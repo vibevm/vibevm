@@ -17,6 +17,10 @@ pub enum ChangeSubcommand {
     New(ChangeNewArgs),
     /// Compare origin captures with the installed packages; --apply moves them.
     Rebase(ChangeRebaseArgs),
+    /// Record a question in a change.
+    Ask(ChangeAskArgs),
+    /// List a change's questions and their state.
+    Questions(ChangeQuestionsArgs),
     /// List the authored changes under the selected node's spec root.
     List(ChangeListArgs),
     /// Show one authored change: digests, documents, work items and origin drift.

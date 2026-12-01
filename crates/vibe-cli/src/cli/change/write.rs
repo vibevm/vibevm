@@ -23,6 +23,29 @@ pub struct ChangeNewArgs {
 }
 
 #[derive(Debug, clap::Args)]
+pub struct ChangeAskArgs {
+    /// The change id.
+    pub id: String,
+    /// The question text.
+    pub text: String,
+    /// One of this change's origin document addresses.
+    #[arg(long)]
+    pub about: Option<String>,
+    /// Project root; defaults to the current directory.
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ChangeQuestionsArgs {
+    /// The change id.
+    pub id: String,
+    /// Project root; defaults to the current directory.
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}
+
+#[derive(Debug, clap::Args)]
 pub struct ChangeRebaseArgs {
     /// The change id.
     pub id: String,
