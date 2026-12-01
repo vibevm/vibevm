@@ -22,11 +22,42 @@ pub struct ListReport {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmbeddedSource {
+    pub content_hash: String,
+
+    pub kind: String,
+
+    pub license_file_sha256: String,
+
+    pub license_path: String,
+
+    pub license_url: String,
+
+    pub name: String,
+
+    pub resolved_commit: String,
+
+    pub source_url: String,
+
+    pub tree_oid: String,
+
+    pub upstream_authors: Vec<String>,
+
+    pub upstream_license: String,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_ref: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListEntry {
     /// Filename of the package's boot snippet under `spec/boot/`, or null if
     /// absent.
     #[serde(deserialize_with = "crate::behaviour::required_nullable::deserialize")]
     pub boot_snippet: Option<String>,
+
+    /// True iff the package is a bridge package.
+    pub bridge: bool,
 
     pub content_hash: String,
 
@@ -42,6 +73,22 @@ pub struct ListEntry {
     pub source_url: String,
 
     pub version: String,
+
+    /// The package's declared authors; absent when it declares none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub describes: Option<String>,
+
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub embedded_sources: Vec<EmbeddedSource>,
+
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 
     /// True iff this package was resolved through a `[[override]]` entry in
     /// `vibe.toml`. PROP-044 §2b rules the boolean axis two-part with no third
@@ -63,6 +110,22 @@ pub struct ListEntry {
     /// non-git sources.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_ref: Option<String>,
+
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subskills_active: Vec<LockedSubskill>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via_redirect: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockedSubskill {
+    pub delivery: String,
+
+    pub path: String,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub describes: Option<String>,
 }
 
 pub use crate::generated::shared::PackageKind;

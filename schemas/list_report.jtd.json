@@ -36,6 +36,74 @@
     }
   },
   "definitions": {
+    "embedded_source": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string"
+        },
+        "resolved_commit": {
+          "type": "string"
+        },
+        "tree_oid": {
+          "type": "string"
+        },
+        "content_hash": {
+          "type": "string"
+        },
+        "upstream_authors": {
+          "elements": {
+            "type": "string"
+          },
+          "metadata": {
+            "x-empty": "emit"
+          }
+        },
+        "upstream_license": {
+          "type": "string"
+        },
+        "license_path": {
+          "type": "string"
+        },
+        "license_url": {
+          "type": "string"
+        },
+        "license_file_sha256": {
+          "type": "string"
+        }
+      },
+      "optionalProperties": {
+        "source_ref": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        }
+      }
+    },
+    "locked_subskill": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "delivery": {
+          "type": "string"
+        }
+      },
+      "optionalProperties": {
+        "describes": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        }
+      }
+    },
     "list_entry": {
       "properties": {
         "kind": {
@@ -46,6 +114,12 @@
         },
         "version": {
           "type": "string"
+        },
+        "bridge": {
+          "type": "boolean",
+          "metadata": {
+            "description": "True iff the package is a bridge package."
+          }
         },
         "source_url": {
           "type": "string"
@@ -71,6 +145,57 @@
         }
       },
       "optionalProperties": {
+        "authors": {
+          "elements": {
+            "type": "string"
+          },
+          "metadata": {
+            "x-empty": "omit",
+            "description": "The package's declared authors; absent when it declares none."
+          }
+        },
+        "via_redirect": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        },
+        "embedded_sources": {
+          "elements": {
+            "ref": "embedded_source"
+          },
+          "metadata": {
+            "x-empty": "omit"
+          }
+        },
+        "features": {
+          "elements": {
+            "type": "string"
+          },
+          "metadata": {
+            "x-empty": "omit"
+          }
+        },
+        "subskills_active": {
+          "elements": {
+            "ref": "locked_subskill"
+          },
+          "metadata": {
+            "x-empty": "omit"
+          }
+        },
+        "describes": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        },
+        "language": {
+          "type": "string",
+          "metadata": {
+            "x-default": null
+          }
+        },
         "registry": {
           "type": "string",
           "metadata": {
