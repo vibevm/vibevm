@@ -48,6 +48,20 @@ fn history_directory(home: &Path) -> io::Result<Option<PathBuf>> {
 }
 
 pub(crate) fn read(path: &Path, home: &Path) -> io::Result<Option<OperationRecord>> {
+    Ok(read_snapshot(path, home)?.map(|(record, _)| record))
+}
+
+#[derive(PartialEq, Eq)]
+struct Snapshot {
+    bytes: Vec<u8>,
+    #[cfg(unix)]
+    identity: (u64, u64),
+    created: Option<std::time::SystemTime>,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn read_snapshot(path: &Path, home: &Path) -> io::Result<Option<(OperationRecord, Snapshot)>> {
+    use std::io::Read;
     let Some(dir) = history_directory(home)? else {
         return Ok(None);
     };
@@ -69,11 +83,11 @@ pub(crate) fn read(path: &Path, home: &Path) -> io::Result<Option<OperationRecor
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let file = options.open(path)?;
+    let mut file = options.open(path)?;
+    let opened = file.metadata()?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let opened = file.metadata()?;
         if !opened.is_file()
             || opened.nlink() != 1
             || (opened.dev(), opened.ino()) != (meta.dev(), meta.ino())
@@ -81,8 +95,10 @@ pub(crate) fn read(path: &Path, home: &Path) -> io::Result<Option<OperationRecor
             return Err(invalid("record is linked or changed before reading"));
         }
     }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
     let r: OperationRecord =
-        serde_json::from_reader(file).map_err(|_| invalid("invalid operation record JSON"))?;
+        serde_json::from_slice(&bytes).map_err(|_| invalid("invalid operation record JSON"))?;
     if r.protocol != "vibe-operation/1"
         || !valid_id(&r.id)
         || path != record_path(home, &r.id)
@@ -106,7 +122,19 @@ pub(crate) fn read(path: &Path, home: &Path) -> io::Result<Option<OperationRecor
     if !valid {
         return Err(invalid("inconsistent operation state, end or exit code"));
     }
-    Ok(Some(r))
+    Ok(Some((
+        r,
+        Snapshot {
+            bytes,
+            #[cfg(unix)]
+            identity: {
+                use std::os::unix::fs::MetadataExt;
+                (opened.dev(), opened.ino())
+            },
+            created: opened.created().ok(),
+            modified: opened.modified().ok(),
+        },
+    )))
 }
 
 pub(crate) fn all(home: &Path) -> io::Result<Vec<OperationRecord>> {
@@ -131,6 +159,81 @@ pub(crate) fn all(home: &Path) -> io::Result<Vec<OperationRecord>> {
         );
     }
     Ok(records)
+}
+
+const KEEP_DAYS: i64 = 30;
+const KEEP_RECORDS: usize = 200;
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-073#OPERATION-RETENTION")]
+fn prune(home: &Path, active_id: &str) {
+    prune_at(home, active_id, &vibe_core::timestamp::now_utc(), || ());
+}
+
+fn prune_at(home: &Path, active_id: &str, now: &str, after_scan: impl FnOnce()) {
+    use chrono::{DateTime, TimeDelta};
+    let Some(cutoff) = DateTime::parse_from_rfc3339(now)
+        .ok()
+        .and_then(|now| now.checked_sub_signed(TimeDelta::days(KEEP_DAYS)))
+    else {
+        return;
+    };
+    let Ok(Some(dir)) = history_directory(home) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let Ok(project) = vibe_safefs::Project::open(home) else {
+        return;
+    };
+    let mut expired = Vec::new();
+    let mut recent = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|ext| ext != "json")
+            || path.file_stem().is_some_and(|id| id == active_id)
+        {
+            continue;
+        }
+        let Ok(Some((record, snapshot))) = read_snapshot(&path, home) else {
+            continue;
+        };
+        // Use the state on disk. A liveness projection is never a terminal outcome.
+        if !matches!(
+            record.state,
+            State::Finished | State::Failed | State::Stopped
+        ) {
+            continue;
+        }
+        let Some(ended) = record
+            .ended
+            .as_deref()
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        else {
+            continue;
+        };
+        if ended < cutoff {
+            expired.push((record.id, path, snapshot));
+        } else if let Ok(started) = DateTime::parse_from_rfc3339(&record.started) {
+            recent.push((started, (record.id, path, snapshot)));
+        }
+    }
+    recent
+        .sort_unstable_by(|(a, (id_a, ..)), (b, (id_b, ..))| b.cmp(a).then_with(|| id_b.cmp(id_a)));
+    after_scan();
+    for (id, path, before) in expired
+        .into_iter()
+        .chain(recent.into_iter().skip(KEEP_RECORDS).map(|(_, r)| r))
+    {
+        let Ok(Some(_guard)) = project.try_lock(&format!("operation-{id}.lock")) else {
+            continue;
+        };
+        if let Ok(Some((_, current))) = read_snapshot(&path, home)
+            && current == before
+        {
+            let _ = fs::remove_file(&path);
+        }
+    }
 }
 
 pub(crate) fn observed(record: OperationRecord, machine: &str) -> OperationRecord {
@@ -223,6 +326,7 @@ pub(crate) fn begin(cli: &Cli) -> Result<(), ExitCode> {
         documents: vec![],
         error: None,
     };
+    prune(home, id);
     publish(&path, &record, true).map_err(|_| unwritable())?;
     *ACTIVE.lock().unwrap_or_else(|p| p.into_inner()) = Some(Active {
         path,
@@ -346,6 +450,38 @@ fn terminal(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retention_fixed_clock_and_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        fs::create_dir(home.join("operations")).unwrap();
+        let plant = |id: &str, ended: &str| {
+            let path = record_path(&home, id);
+            let row = serde_json::json!({"protocol":"vibe-operation/1", "id":id, "home":home,
+                "cwd":home, "state":"finished", "machine":"local", "pid":1, "argv":[], "invoked_by":null,
+                "started":"2026-10-01T00:00:00Z", "ended":ended, "exit_code":0, "documents":[], "error":null});
+            fs::write(&path, serde_json::to_vec(&row).unwrap()).unwrap();
+            path
+        };
+        let boundary = plant("BOUNDARY", "2026-11-01T00:00:00Z");
+        let expired = plant("EXPIRED", "2026-10-31T23:59:59Z");
+        let changed = plant("CHANGED", "2026-10-30T00:00:00Z");
+        prune_at(&home, "NEW", "unparseable", || {
+            panic!("no scan with invalid clock")
+        });
+        assert!(expired.is_file());
+        let mut replacement = fs::read(&changed).unwrap();
+        replacement.push(b'\n'); // Same typed record, different snapshot bytes.
+        prune_at(&home, "NEW", "2026-12-01T00:00:00Z", || {
+            let mut staged = NamedTempFile::new_in(changed.parent().unwrap()).unwrap();
+            std::io::Write::write_all(&mut staged, &replacement).unwrap();
+            staged.persist(&changed).unwrap();
+        });
+        assert!(boundary.is_file());
+        assert!(!expired.exists());
+        assert_eq!(fs::read(changed).unwrap(), replacement);
+    }
 
     #[test]
     fn final_write_failure_preserves_unknown_outcome() {
