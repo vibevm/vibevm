@@ -7,7 +7,61 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#server");
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, mpsc};
+
+use crate::{JsonRpcError, JsonRpcMessage, JsonRpcResponse, ServerError, jsonrpc};
+
+/// Shared output for a transport. Each call writes one complete frame, including its newline.
+/// ```
+/// use vibe_mcp::{LineSink, MemoryTransport, Transport};
+/// let transport = MemoryTransport::with_input("");
+/// let sink = transport.sink().unwrap();
+/// sink.write_line("{}").unwrap();
+/// assert_eq!(transport.take_output(), "{}\n");
+/// ```
+pub trait LineSink: Send + Sync {
+    fn write_line(&self, line: &str) -> io::Result<()>;
+}
+
+pub(crate) fn write_response(
+    sink: &dyn LineSink,
+    response: &JsonRpcResponse,
+) -> Result<(), ServerError> {
+    sink.write_line(&serde_json::to_string(response)?)?;
+    Ok(())
+}
+
+/// Handle transport-level messages immediately; queue other requests in arrival order.
+pub(crate) fn read_requests(
+    transport: &mut impl Transport,
+    sink: &dyn LineSink,
+    queue: mpsc::Sender<JsonRpcMessage>,
+) -> Result<(), ServerError> {
+    while let Some(line) = transport.read_line()? {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let response = match jsonrpc::parse(line) {
+            Err(e) => JsonRpcResponse::error(
+                serde_json::Value::Null,
+                JsonRpcError::parse_error(&e.to_string()),
+            ),
+            Ok(JsonRpcMessage::Notification(_)) => continue,
+            Ok(JsonRpcMessage::Request(req)) if req.method == "ping" => {
+                JsonRpcResponse::ok(req.id, serde_json::json!({}))
+            }
+            Ok(msg) => {
+                if queue.send(msg).is_err() {
+                    break;
+                }
+                continue;
+            }
+        };
+        write_response(sink, &response)?;
+    }
+    Ok(())
+}
 
 /// Bidirectional line-delimited transport (PROP-015 §2.1).
 ///
@@ -37,6 +91,10 @@ use std::sync::Mutex;
 pub trait Transport {
     fn read_line(&mut self) -> io::Result<Option<String>>;
     fn write_line(&mut self, line: &str) -> io::Result<()>;
+    /// A shared writer enables immediate ping replies while the dispatcher is busy.
+    fn sink(&self) -> Option<Arc<dyn LineSink>> {
+        None
+    }
 }
 
 /// Stdio transport — reads from `stdin`, writes to `stdout`. The
@@ -50,14 +108,12 @@ pub trait Transport {
 /// ```
 pub struct StdioTransport {
     reader: BufReader<io::Stdin>,
-    writer: io::Stdout,
 }
 
 impl StdioTransport {
     pub fn new() -> Self {
         StdioTransport {
             reader: BufReader::new(io::stdin()),
-            writer: io::stdout(),
         }
     }
 }
@@ -79,7 +135,19 @@ impl Transport for StdioTransport {
     }
 
     fn write_line(&mut self, line: &str) -> io::Result<()> {
-        let mut handle = self.writer.lock();
+        StdoutSink.write_line(line)
+    }
+
+    fn sink(&self) -> Option<Arc<dyn LineSink>> {
+        Some(Arc::new(StdoutSink))
+    }
+}
+
+struct StdoutSink;
+
+impl LineSink for StdoutSink {
+    fn write_line(&self, line: &str) -> io::Result<()> {
+        let mut handle = io::stdout().lock();
         handle.write_all(line.as_bytes())?;
         handle.write_all(b"\n")?;
         handle.flush()?;
@@ -98,7 +166,7 @@ impl Transport for StdioTransport {
 /// ```
 pub struct MemoryTransport {
     input: BufReader<std::io::Cursor<Vec<u8>>>,
-    output: Mutex<Vec<u8>>,
+    output: Arc<Mutex<Vec<u8>>>,
 }
 
 impl MemoryTransport {
@@ -106,7 +174,7 @@ impl MemoryTransport {
         let bytes: Vec<u8> = s.into().into_bytes();
         MemoryTransport {
             input: BufReader::new(std::io::Cursor::new(bytes)),
-            output: Mutex::new(Vec::new()),
+            output: Arc::default(),
         }
     }
 
@@ -128,7 +196,19 @@ impl Transport for MemoryTransport {
     }
 
     fn write_line(&mut self, line: &str) -> io::Result<()> {
-        let mut guard = self.output.lock().unwrap_or_else(|e| e.into_inner());
+        MemorySink(self.output.clone()).write_line(line)
+    }
+
+    fn sink(&self) -> Option<Arc<dyn LineSink>> {
+        Some(Arc::new(MemorySink(self.output.clone())))
+    }
+}
+
+struct MemorySink(Arc<Mutex<Vec<u8>>>);
+
+impl LineSink for MemorySink {
+    fn write_line(&self, line: &str) -> io::Result<()> {
+        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
         guard.extend_from_slice(line.as_bytes());
         guard.push(b'\n');
         Ok(())

@@ -58,7 +58,7 @@ pub use agents::{Agent, ConfigFormat, ConfigPayload, SKILL_NAME, Scope, What, de
 pub use context::ServerContext;
 pub use jsonrpc::{JsonRpcError, JsonRpcMessage, JsonRpcRequest, JsonRpcResponse};
 pub use tools::{McpTool, ToolOutput, default_tools};
-pub use transport::{MemoryTransport, StdioTransport, Transport};
+pub use transport::{LineSink, MemoryTransport, StdioTransport, Transport};
 
 /// MCP protocol version this server speaks. The shipped MCP spec uses
 /// date-stamped versions for the wire form; we report a fixed string
@@ -198,6 +198,11 @@ impl From<vibe_lifecycle::LifecycleTasksError> for ToolError {
 /// ```
 pub struct Server<T: Transport> {
     transport: T,
+    sink: Option<std::sync::Arc<dyn LineSink>>,
+    core: Dispatcher,
+}
+
+struct Dispatcher {
     context: ServerContext,
     tools: BTreeMap<String, Box<dyn McpTool>>,
 }
@@ -206,9 +211,12 @@ impl<T: Transport> Server<T> {
     #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#server")]
     pub fn new(transport: T, context: ServerContext) -> Self {
         let mut s = Server {
+            sink: transport.sink(),
             transport,
-            context,
-            tools: BTreeMap::new(),
+            core: Dispatcher {
+                context,
+                tools: BTreeMap::new(),
+            },
         };
         s.register_default_tools();
         s
@@ -219,7 +227,7 @@ impl<T: Transport> Server<T> {
     /// `register_default_tools`. Registering a tool whose
     /// `descriptor().name` already exists overwrites the previous entry.
     pub fn register_tool(&mut self, tool: Box<dyn McpTool>) {
-        self.tools.insert(tool.descriptor().name, tool);
+        self.core.tools.insert(tool.descriptor().name, tool);
     }
 
     fn register_default_tools(&mut self) {
@@ -232,14 +240,38 @@ impl<T: Transport> Server<T> {
     /// transport, dispatches each as a JSON-RPC message, writes the
     /// response back. Returns when the transport reports end-of-input.
     #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#server")]
-    pub fn run(&mut self) -> Result<(), ServerError> {
+    pub fn run(&mut self) -> Result<(), ServerError>
+    where
+        T: Send,
+    {
+        let Some(sink) = &self.sink else {
+            return self.run_serial();
+        };
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let transport = &mut self.transport;
+            let writer = sink.clone();
+            let reader =
+                scope.spawn(move || transport::read_requests(transport, writer.as_ref(), sender));
+            for message in receiver {
+                if let Some(response) = self.core.dispatch(message) {
+                    transport::write_response(sink.as_ref(), &response)?;
+                }
+            }
+            reader
+                .join()
+                .map_err(|_| std::io::Error::other("MCP reader thread panicked"))?
+        })
+    }
+
+    fn run_serial(&mut self) -> Result<(), ServerError> {
         while let Some(line) = self.transport.read_line()? {
             let line = line.trim();
             if line.is_empty() {
                 continue;
             }
             let response = match jsonrpc::parse(line) {
-                Ok(msg) => self.dispatch(msg),
+                Ok(msg) => self.core.dispatch(msg),
                 Err(e) => Some(JsonRpcResponse::error(
                     Value::Null,
                     JsonRpcError::parse_error(&e.to_string()),
@@ -252,7 +284,9 @@ impl<T: Transport> Server<T> {
         }
         Ok(())
     }
+}
 
+impl Dispatcher {
     fn dispatch(&self, msg: JsonRpcMessage) -> Option<JsonRpcResponse> {
         match msg {
             JsonRpcMessage::Request(req) => Some(self.dispatch_request(req)),

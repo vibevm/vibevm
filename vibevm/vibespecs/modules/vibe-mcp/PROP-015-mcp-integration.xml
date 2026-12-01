@@ -57,6 +57,7 @@ close that loop:</close-the-loop></p>
   `vibe install` surfaces on the next call without a server restart.</SERVER-FRESH-LOCKFILE>
         <SERVER-MISSING-LOCK fact="true" status="impl/done">A missing `vibe.lock` is an empty lockfile, not an error — the agent
   sees empty state through the normal tool response.</SERVER-MISSING-LOCK>
+        <SERVER-PING-WHILE-BUSY fact="true" status="impl/work">A reader thread answers `ping` at once, even while a `tools/call` executes; tool calls run strictly one at a time in arrival order. End of input lets queued and in-flight calls finish and write their responses, then the server exits — end of input is not a cancellation.</SERVER-PING-WHILE-BUSY>
       </facts>
     </server>
     <tools title="2.2 The tool surface: one seam, three tools">
