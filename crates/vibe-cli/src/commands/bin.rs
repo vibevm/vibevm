@@ -25,16 +25,20 @@ pub fn run_list(ctx: &output::Context, project_root: &Path) -> Result<()> {
     };
     inventory.set_progress(bins.len() as u64, Some(bins.len() as u64), "binaries");
     inventory.finish();
+    if ctx.is_json() {
+        return ctx.emit_json(&serde_json::json!({
+            "ok": true,
+            "command": "bin:list",
+            "count": bins.len(),
+            "binaries": bins.iter().map(list_entry).collect::<Vec<_>>(),
+        }));
+    }
     if bins.is_empty() {
         eprintln!("bin list: no installed package declares a [[binary]].");
         return Ok(());
     }
     for bin in &bins {
-        let state = if bin.artifact().exists() {
-            "built"
-        } else {
-            "not built"
-        };
+        let state = list_state(bin);
         println!(
             "{}\t{}\t{}\t{}",
             bin.decl.name,
@@ -49,6 +53,28 @@ pub fn run_list(ctx: &output::Context, project_root: &Path) -> Result<()> {
         if bins.len() == 1 { "y" } else { "ies" }
     );
     Ok(())
+}
+
+fn list_state(bin: &vibe_workspace::bins::DeclaredBinary) -> String {
+    if bin.artifact().exists() {
+        format!("built ({})", bin.selected_profile().as_str())
+    } else {
+        "not built".to_string()
+    }
+}
+
+fn list_entry(bin: &vibe_workspace::bins::DeclaredBinary) -> serde_json::Value {
+    let path = bin.artifact();
+    let built = path.exists();
+    let profile = built.then(|| bin.selected_profile().as_str());
+    serde_json::json!({
+        "name": bin.decl.name,
+        "package": bin.package,
+        "built": built,
+        "profile": profile,
+        "path": path.display().to_string(),
+        "description": bin.decl.description,
+    })
 }
 
 /// `vibe bin build [<names>…]`.
@@ -223,7 +249,7 @@ mod tests {
     use vibe_core::manifest::BinaryDecl;
     use vibe_workspace::bins::DeclaredBinary;
 
-    use super::refuse_app_dispatch;
+    use super::{list_entry, list_state, refuse_app_dispatch};
 
     /// One slot on disk carrying a manifest of the given kind, plus the
     /// declaration that addresses it.
@@ -251,6 +277,47 @@ mod tests {
             slot,
         };
         (dir, bin)
+    }
+
+    #[test]
+    fn bin_list_reports_the_selected_profile() {
+        fn set_mtime(path: &std::path::Path, secs: u64) {
+            fs::OpenOptions::new()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_times(
+                    fs::FileTimes::new()
+                        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)),
+                )
+                .unwrap();
+        }
+
+        let (_dir, bin) = declared("tool");
+        assert_eq!(list_state(&bin), "not built");
+        let entry = list_entry(&bin);
+        assert_eq!(entry["built"], false);
+        assert_eq!(entry.get("profile"), Some(&serde_json::Value::Null));
+
+        let debug = bin.debug_artifact();
+        let release = bin.release_artifact();
+        for path in [&debug, &release] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"stub").unwrap();
+        }
+        set_mtime(&debug, 1_000_000);
+        set_mtime(&release, 2_000_000);
+        assert_eq!(list_state(&bin), "built (release)");
+        assert_eq!(
+            list_entry(&bin),
+            serde_json::json!({"name": "site", "package": "org.vibevm.doc/web", "built": true, "profile": "release", "path": release.display().to_string(), "description": null})
+        );
+
+        set_mtime(&debug, 3_000_000);
+        assert_eq!(list_state(&bin), "built (debug)");
+        let entry = list_entry(&bin);
+        assert_eq!(entry["profile"], "debug");
+        assert_eq!(entry["path"], debug.display().to_string());
     }
 
     /// An `app` runs in no consumer project, so the one verb that would

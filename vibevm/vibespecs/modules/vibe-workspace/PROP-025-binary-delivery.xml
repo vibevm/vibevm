@@ -62,8 +62,11 @@ crate = "crates/rust-ai-native-cli" # package-relative crate directory</fence>
     <p><req-dispatch fact="true" status="impl/done">`req r1`</req-dispatch></p>
     <facts ordered="false">
       <BIN-LIST fact="true" status="impl/done">`vibe bin list` — every `[[binary]]` declared by the project's
-  installed packages, with build state (built / not built) and the
-  artifact path.</BIN-LIST>
+  installed packages, with build state (`built (debug)` / `built (release)` / `not built`,
+  naming the profile dispatch selects, see DISPATCH-FRESHEST) and the description. Under
+  `--json` it prints one document `{"ok": true, "command": "bin:list", "count": N,
+  "binaries": [{"name", "package", "built", "profile", "path", "description"}]}` where
+  `profile` is "debug", "release" or null when not built and `path` is the selected artifact path.</BIN-LIST>
       <BIN-BUILD fact="true" status="impl/done" action="continue" actionstage="doc" audience="user">`vibe bin build [&lt;name&gt;…]` — release build of the named tools (default: all declared) through their exact installed package and Cargo declaration; installation is the consent and the selected work is narrated.</BIN-BUILD>
       <BIN-PATH fact="true" status="impl/done">`vibe bin path &lt;name&gt;` — the artifact path (non-zero when not built);
   scripts compose with it.</BIN-PATH>
