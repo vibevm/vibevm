@@ -45,6 +45,9 @@ pub struct InstallInputs {
     pub language: Option<String>,
     /// Whether resolved versions are pinned exactly.
     pub exact: bool,
+    /// `--strict-conversion`: refuse the install when a spec document could not be
+    /// converted to the effective spec format.
+    pub strict_conversion: bool,
 }
 
 /// The narrow execution policy the shared core reads.

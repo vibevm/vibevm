@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::process::Output;
@@ -24,7 +25,7 @@ fn write_package(registry: &Path, name: &str, boot: &str) {
     fs::write(boot_path, boot).unwrap();
 }
 
-fn install(name: &str, flags: &[&str]) -> Output {
+fn fixture() -> (UserScratch, tempfile::TempDir, tempfile::TempDir) {
     let user = UserScratch::new();
     let outer = tempfile::tempdir().unwrap();
     let project = tempfile::tempdir().unwrap();
@@ -54,6 +55,11 @@ fn install(name: &str, flags: &[&str]) -> Output {
         text.replacen("[project]\n", "[project]\nspec_format = \"xml\"\n", 1),
     )
     .unwrap();
+    (user, outer, project)
+}
+
+fn install(name: &str, flags: &[&str]) -> Output {
+    let (user, _registry, project) = fixture();
     user.vibe()
         .args(flags)
         .args([
@@ -108,4 +114,70 @@ fn human_output_warns_kept_as_markdown() {
 fn clean_package_reports_no_conversion_fallbacks() {
     let report = install_document(&install("clean", &["--json"]));
     assert!(report.get("conversion_fallbacks").is_none(), "{report}");
+}
+
+/// Every project file and directory except `.vibe/`, where the lifecycle
+/// engine journals each run — a failed run included, which is a record the
+/// operator needs, not a change the install made to the project.
+fn snapshot(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let rel = path.strip_prefix(root).unwrap().display().to_string();
+            if rel == ".vibe" {
+                continue;
+            }
+            if path.is_dir() {
+                out.insert(format!("{rel}/"), Vec::new());
+                walk(root, &path, out);
+            } else {
+                out.insert(rel, fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(root, root, &mut out);
+    out
+}
+
+/// Only the paths and the first differing one, so a failure reads as a diff
+/// rather than two byte dumps.
+fn describe_difference(
+    before: &BTreeMap<String, Vec<u8>>,
+    after: &BTreeMap<String, Vec<u8>>,
+) -> String {
+    let changed: Vec<&String> = before
+        .keys()
+        .chain(after.keys())
+        .filter(|path| before.get(*path) != after.get(*path))
+        .collect();
+    format!("paths that differ: {changed:?}")
+}
+
+#[test]
+fn strict_conversion_refuses_and_leaves_the_project_untouched() {
+    let (user, _registry, project) = fixture();
+    let before = snapshot(project.path());
+    let output = user
+        .vibe()
+        .args([
+            "install",
+            "org.example/legacy",
+            "--strict-conversion",
+            "--assume-yes",
+            "--path",
+        ])
+        .arg(project.path())
+        .output()
+        .unwrap();
+    let message = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success(), "{message}");
+    assert!(message.contains("PROP-001.md"), "{message}");
+    assert!(message.contains("--strict-conversion"), "{message}");
+    let after = snapshot(project.path());
+    assert!(before == after, "{}", describe_difference(&before, &after));
 }

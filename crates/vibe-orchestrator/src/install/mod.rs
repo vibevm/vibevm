@@ -519,7 +519,7 @@ fn execute_owned(
         // apply, the slot-failure carrier and the closure diff — so this
         // function stays the shape of the DECISION (empty / fresh / ready)
         // rather than of the largest branch.
-        Plan::Ready(planned) => {
+        Plan::Ready(mut planned) => {
             let (packages, roots) = planned.admission_rows()?;
             confirm_gate.admit_selected_packages(
                 &project_root,
@@ -536,6 +536,9 @@ fn execute_owned(
                     &authored_before,
                     &manifest,
                 )?;
+            }
+            if args.strict_conversion {
+                planned.refuse_conversion_fallbacks();
             }
             ready::apply(
                 ready::ReadyApply {
