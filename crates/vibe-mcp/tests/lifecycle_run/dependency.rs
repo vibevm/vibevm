@@ -39,6 +39,16 @@ fn a_real_project_local_manifest_dependency_is_resolved_and_materialised() {
     );
 }
 
+#[test]
+fn offline_server_names_the_restart_remedy() {
+    let project = project("\n[requires]\npackages = { \"org.absent/tool\" = \"^0.1\" }\n");
+    let output = run(&context(project.path()), "install").unwrap();
+    assert!(output.is_error());
+    assert!(!report(&output).ok);
+    assert!(output.text().starts_with("offline: "), "{}", output.text());
+    assert!(output.text().ends_with("; this MCP server was started offline — restart `vibe mcp serve` without --offline, VIBE_OFFLINE or [net].offline"), "{}", output.text());
+}
+
 fn walk_manifests(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     fn walk(at: &std::path::Path, into: &mut Vec<std::path::PathBuf>) {
         let Ok(entries) = fs::read_dir(at) else {

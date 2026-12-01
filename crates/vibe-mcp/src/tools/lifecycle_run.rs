@@ -228,13 +228,23 @@ impl McpTool for LifecycleRunMcpTool {
                         control.cancellation().publication_state()
                     )
                 } else {
-                    format!("{original:#}")
+                    offline_remedy(ctx.lifecycle_policy.offline, format!("{original:#}"))
                 };
                 ToolOutput::executed_failure(structured, text)
             }
         };
         drop(lease_owner);
         Ok(output)
+    }
+}
+
+fn offline_remedy(offline: bool, chain: String) -> String {
+    if offline && chain.contains("offline") {
+        format!(
+            "offline: {chain}; this MCP server was started offline — restart `vibe mcp serve` without --offline, VIBE_OFFLINE or [net].offline"
+        )
+    } else {
+        chain
     }
 }
 
