@@ -20,10 +20,12 @@ use specmark::spec;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use vibe_core::manifest::SpecFormat;
 use vibe_install::{InstallProgress, SlotLifecycleReport};
 use vibe_wire::generated::install_report::{
-    InstallContributionReport, InstallDelegation, InstallRecommendation,
-    InstallRecommendationOutcome, InstallReport, InstallSuggestion,
+    InstallContributionReport, InstallConversionFallback, InstallConversionKeptFormat,
+    InstallDelegation, InstallRecommendation, InstallRecommendationOutcome, InstallReport,
+    InstallSuggestion,
 };
 use vibe_wire::generated::shared::CompileTraceReport;
 
@@ -42,6 +44,7 @@ pub(crate) struct InstallDraft {
     pub(crate) output: Option<report::OutputSlot>,
     pub(crate) project_root: PathBuf,
     pub(crate) progress: InstallProgress,
+    pub(crate) conversion_fallbacks: Vec<vibe_workspace::install::ConversionFallback>,
     pub(crate) contributions: Vec<InstallContributionReport>,
     pub(crate) notices: Vec<String>,
     pub(crate) delegation: Option<InstallDelegation>,
@@ -67,6 +70,7 @@ impl InstallDraft {
             output: None,
             project_root: run.project_root,
             progress: run.progress,
+            conversion_fallbacks: run.conversion_fallbacks,
             contributions,
             notices: run.notices,
             delegation: run.parked.as_ref().map(report::handoff_member),
@@ -96,6 +100,7 @@ impl InstallDraft {
             notices: Vec::new(),
             delegation: None,
             world_summary: WorldCallbackSummary::default(),
+            conversion_fallbacks: Vec::new(),
             weak: vibe_install::WeakDependencyReport::default(),
         }
     }
@@ -145,7 +150,22 @@ impl InstallDraft {
             complete: self.progress.complete && self.delegation.is_none(),
             unchanged: self.progress.fresh,
             materialised: self.progress.materialised.clone(),
-            conversion_fallbacks: Vec::new(),
+            conversion_fallbacks: self
+                .conversion_fallbacks
+                .into_iter()
+                .map(|row| InstallConversionFallback {
+                    package: row.package,
+                    version: row.version,
+                    file: row.file,
+                    kept_format: match row.kept_format {
+                        SpecFormat::Xml => InstallConversionKeptFormat::Xml,
+                        SpecFormat::Markdown | SpecFormat::Mixed => {
+                            InstallConversionKeptFormat::Markdown
+                        }
+                    },
+                    reason: row.reason,
+                })
+                .collect(),
             skipped: self.progress.skipped.clone(),
             pruned: self.progress.pruned.clone(),
             nodes_regenerated: self.progress.nodes_regenerated.clone(),
@@ -165,6 +185,11 @@ impl InstallDraft {
         trace: Option<CompileTraceReport>,
         quiet_suffix: &str,
     ) -> Result<()> {
+        let warnings: Vec<_> = self
+            .conversion_fallbacks
+            .iter()
+            .map(ToString::to_string)
+            .collect();
         let ok = self.ok;
         let progress = self.progress.clone();
         let world_summary = self.world_summary;
@@ -195,6 +220,9 @@ impl InstallDraft {
             return Ok(());
         }
         render_weak_lines(ctx, &report);
+        for line in warnings {
+            ctx.block_err(&crate::output::language::warning(&line));
+        }
         if !human.defer {
             let final_output = report::FinalOutput {
                 progress,
@@ -337,6 +365,7 @@ mod refusal_tests {
             notices: Vec::new(),
             delegation: None,
             world_summary: WorldCallbackSummary::default(),
+            conversion_fallbacks: Vec::new(),
             weak: vibe_install::WeakDependencyReport::default(),
         };
         let report = draft.into_report(Some(member.clone()));

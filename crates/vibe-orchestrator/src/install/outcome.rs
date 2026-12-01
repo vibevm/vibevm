@@ -109,6 +109,8 @@ pub struct InstallRun {
     pub disposition: InstallDisposition,
     /// The boundary-measured record of what became durable.
     pub progress: vibe_install::InstallProgress,
+    /// Documents this apply kept in their source format because conversion failed.
+    pub conversion_fallbacks: Vec<vibe_workspace::install::ConversionFallback>,
     /// How many packages this invocation RESOLVED — the solved graph's size,
     /// counted where the plan is produced. Not `materialised.len()`: a slot
     /// that was already present is resolved and skipped, and reading the
@@ -148,6 +150,7 @@ impl InstallRun {
         Self {
             disposition,
             progress: vibe_install::InstallProgress::default(),
+            conversion_fallbacks: Vec::new(),
             packages_resolved: 0,
             slot_reports: Vec::new(),
             contributions: Vec::new(),

@@ -307,6 +307,7 @@ fn finish_ready(tail: ReadyTail<'_>, mut run: InstallRun) -> InstallRun {
     // The APPLY's progress, on both paths: what this invocation made durable
     // does not change because it also finished someone else's park.
     run.progress = tail.applied.progress.clone();
+    run.conversion_fallbacks = tail.applied.outcome.conversion_fallbacks.clone();
     run
 }
 
