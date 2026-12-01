@@ -50,6 +50,7 @@ pub mod artifacts_where_report;
 pub mod boot_artifact_transaction;
 pub mod cache_add_report;
 pub mod cache_list_report;
+pub mod capabilities_report;
 pub mod check_report;
 pub mod closure_diff_report;
 pub mod compiler_ir;

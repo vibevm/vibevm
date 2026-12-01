@@ -2459,3 +2459,13 @@ foreign_parsers = "many"
 unknown_fields = "allow"
 corpus = "formats/corpora/spot-redirect/e1"
 sunset = "none"
+
+# `vibe capabilities --json`: what this executable supports.
+[format.cli-capabilities]
+epoch = 1
+schema = "schemas/capabilities_report.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+unknown_fields = "allow"
+corpus = "none"
+sunset = "none"

@@ -1,0 +1,102 @@
+{
+  "metadata": {
+    "description": "What one vibe executable supports, printed by `vibe capabilities --json`: its version and commit, its platform, every command with the flags it accepts, every registered format with its epoch, and a closed list of named features. A client turns behaviour on by feature, not by version number. Source of truth for `crates/vibe-wire/src/generated/capabilities_report/`.",
+    "spec": {
+      "implements": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary"
+    },
+    "rustOptions": {
+      "package": "vibe_wire::capabilities_report"
+    }
+  },
+  "properties": {
+    "protocol": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "version": {
+      "type": "string"
+    },
+    "commit": {
+      "type": "string",
+      "metadata": {
+        "description": "The source commit the binary was built from, empty when the build did not record one."
+      }
+    },
+    "platform": {
+      "ref": "capability_platform"
+    },
+    "commands": {
+      "elements": {
+        "ref": "capability_command"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    },
+    "formats": {
+      "elements": {
+        "ref": "capability_format"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    },
+    "features": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "x-empty": "emit"
+      }
+    }
+  },
+  "definitions": {
+    "capability_platform": {
+      "properties": {
+        "os": {
+          "type": "string"
+        },
+        "arch": {
+          "type": "string"
+        }
+      }
+    },
+    "capability_command": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "flags": {
+          "elements": {
+            "ref": "capability_flag"
+          },
+          "metadata": {
+            "x-empty": "emit"
+          }
+        }
+      }
+    },
+    "capability_flag": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+    "capability_format": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "epoch": {
+          "type": "uint32"
+        }
+      }
+    }
+  }
+}

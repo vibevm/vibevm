@@ -87,6 +87,7 @@ pub enum FormatId {
     CliArtifactsWhereReport,
     CliCacheAddReport,
     CliCacheListReport,
+    CliCapabilities,
     CliCheckReport,
     CliClosureDiffReport,
     CliDlReport,
