@@ -30,6 +30,8 @@ struct PublishReport {
     tag: String,
     created_repo: bool,
     dry_run: bool,
+    /// Whether the host was asked if the repository exists: "exists", "absent" or "unchecked" (dry-run without a publish token).
+    repo_presence: &'static str,
     /// Populated submodules flattened into ordinary release files.
     submodules: Vec<vibe_publish::git_publish::SubmoduleProvenance>,
     /// Status of the optional post-publish index hook. Always
@@ -206,20 +208,35 @@ pub(super) fn run_publish(
         if args.dry_run { " [dry-run]" } else { "" },
     ));
 
-    let token = load_token_for_host(&host).context("loading publish token")?;
-    // The CLI surfaces the *source* of the token (env var, file path),
-    // never the value. Token::Display redacts to `***` defensively in
-    // case any future code path reaches for it.
-    ctx.step(&format!(
-        "Loaded publish token from {} (value redacted)",
-        match token.source() {
-            vibe_publish::TokenSource::Explicit => "explicit argument".to_string(),
-            vibe_publish::TokenSource::EnvVar(name) => format!("$ {name}"),
-            vibe_publish::TokenSource::File(p) => p.display().to_string(),
+    let token = match load_token_for_host(&host) {
+        Ok(token) => Some(token),
+        Err(vibe_publish::PublishError::AuthMissing { .. }) if args.dry_run => None,
+        Err(error) => return Err(anyhow::Error::new(error).context("loading publish token")),
+    };
+    let probed = token.is_some();
+    let creator: Box<dyn vibe_publish::RepoCreator> = match token {
+        Some(token) => {
+            ctx.step(&format!(
+                "Loaded publish token from {} (value redacted)",
+                match token.source() {
+                    vibe_publish::TokenSource::Explicit => "explicit argument".to_string(),
+                    vibe_publish::TokenSource::EnvVar(name) => format!("$ {name}"),
+                    vibe_publish::TokenSource::File(p) => p.display().to_string(),
+                }
+            ));
+            creator_for_url(&registry_section.url, org_segment, token)
+                .map_err(|e| anyhow!("{e}"))?
         }
-    ));
-    let creator =
-        creator_for_url(&registry_section.url, org_segment, token).map_err(|e| anyhow!("{e}"))?;
+        None => {
+            // A dry-run without a token plans without the host API.
+            ctx.step(&format!(
+                "repository presence: not checked (no publish token for {host})"
+            ));
+            Box::new(crate::registry::direct_git_creator(
+                layout::package_repo_url(registry_section, &source_dir)?,
+            ))
+        }
+    };
 
     let config = PublishConfig {
         source_dir: source_dir.clone(),
@@ -234,6 +251,14 @@ pub(super) fn run_publish(
             .publish_controlled(&config, ctx.progress().cancellation())
             .map_err(anyhow::Error::from)
     })?;
+
+    let repo_presence = if !probed {
+        "unchecked"
+    } else if outcome.created_repo {
+        "absent"
+    } else {
+        "exists"
+    };
 
     // Optional post-publish hook — POST the freshly-built entry to a
     // configured vibevm-index server. Activation is per-registry via
@@ -314,6 +339,7 @@ pub(super) fn run_publish(
             tag: outcome.tag.clone(),
             created_repo: outcome.created_repo,
             dry_run: outcome.dry_run,
+            repo_presence,
             submodules: outcome.submodules.clone(),
             index_hook: Some(hook_report),
             index_checkout: index_report,
@@ -330,21 +356,24 @@ pub(super) fn run_publish(
         tracing::warn!(target: "vibe_cli::registry::publish", "index hook skipped: {err}");
     }
 
-    let action_verb = if outcome.dry_run {
-        if outcome.created_repo {
-            "Would create"
+    if probed {
+        let action_verb = if outcome.dry_run {
+            ctx.step("repository presence: checked (read-only API call)");
+            if outcome.created_repo {
+                "Would create"
+            } else {
+                "Would reuse existing"
+            }
+        } else if outcome.created_repo {
+            "Created"
         } else {
-            "Would reuse existing"
-        }
-    } else if outcome.created_repo {
-        "Created"
-    } else {
-        "Reusing existing"
-    };
-    ctx.step(&format!(
-        "{} repository `{}` on `{}`",
-        action_verb, outcome.repo_name, outcome.host
-    ));
+            "Reusing existing"
+        };
+        ctx.step(&format!(
+            "{} repository `{}` on `{}`",
+            action_verb, outcome.repo_name, outcome.host
+        ));
+    }
     report_flattened_submodules(ctx, &outcome.submodules);
     index_step::draw(ctx, &index_report);
     if outcome.dry_run {
