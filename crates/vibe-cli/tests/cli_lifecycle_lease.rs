@@ -413,3 +413,25 @@ fn a_busy_lease_refuses_before_the_user_config_load() {
         "the lifecycle envelope's config load must come AFTER the lease: {stderr}"
     );
 }
+
+fn envelope(output: &std::process::Output) -> serde_json::Value {
+    let stderr = std::str::from_utf8(&output.stderr).unwrap();
+    let line = stderr
+        .lines()
+        .rfind(|line| !line.trim().is_empty())
+        .expect("stderr has an error envelope");
+    serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {stderr}"))
+}
+
+#[test]
+fn a_busy_install_under_json_carries_failure_code_project_busy() {
+    let user = UserScratch::new();
+    let project = project(&user);
+    let _lease = hold(project.path());
+    let (out, _) = run(&user, project.path(), &["install", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let doc = envelope(&out);
+    assert_eq!(doc["ok"], false);
+    assert_eq!(doc["code"], "project_busy");
+    assert_eq!(doc["refusal"], true);
+}

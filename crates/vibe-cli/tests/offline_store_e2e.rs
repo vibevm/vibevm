@@ -102,24 +102,7 @@ fn offline_install_resolves_from_the_store_with_zero_registries() {
 /// flag-clause tests.
 #[test]
 fn offline_miss_names_the_package_and_the_recipes() {
-    let user = UserScratch::new();
-    let project = tempfile::tempdir().unwrap();
-    user.init_project(project.path());
-
-    // Warm the store with one package — so the miss is "reached the
-    // store, store has no such version", not the cold-store bail.
-    let reg = make_wal_dir_registry(project.path());
-    user.vibe()
-        .arg("install")
-        .arg("org.vibevm.world/wal@=1.0.12")
-        .arg("--path")
-        .arg(project.path())
-        .arg("--registry")
-        .arg(&reg)
-        .arg("--assume-yes")
-        .assert()
-        .success();
-
+    let (user, project) = warmed_project();
     let out = user
         .vibe()
         .arg("install")
@@ -212,4 +195,57 @@ fn a_version_deleted_from_the_registry_still_installs_from_the_store() {
             .is_file(),
         "the re-install must materialise the store's copy"
     );
+}
+
+fn warmed_project() -> (UserScratch, tempfile::TempDir) {
+    let user = UserScratch::new();
+    let project = tempfile::tempdir().unwrap();
+    user.init_project(project.path());
+
+    // Warm the store with one package — so the miss is "reached the
+    // store, store has no such version", not the cold-store bail.
+    let reg = make_wal_dir_registry(project.path());
+    user.vibe()
+        .arg("install")
+        .arg("org.vibevm.world/wal@=1.0.12")
+        .arg("--path")
+        .arg(project.path())
+        .arg("--registry")
+        .arg(&reg)
+        .arg("--assume-yes")
+        .assert()
+        .success();
+
+    (user, project)
+}
+
+fn envelope(output: &std::process::Output) -> serde_json::Value {
+    let stderr = std::str::from_utf8(&output.stderr).unwrap();
+    let line = stderr
+        .lines()
+        .rfind(|line| !line.trim().is_empty())
+        .expect("stderr has an error envelope");
+    serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {stderr}"))
+}
+
+#[test]
+fn an_offline_miss_under_json_carries_failure_code_offline_unavailable() {
+    let (user, project) = warmed_project();
+    let out = user
+        .vibe()
+        .args([
+            "install",
+            "org.vibevm/nope@1.0.0",
+            "--offline",
+            "--assume-yes",
+            "--json",
+            "--path",
+        ])
+        .arg(project.path())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let doc = envelope(&out);
+    assert_eq!(doc["code"], "offline_unavailable");
+    assert_eq!(doc["refusal"], true);
 }

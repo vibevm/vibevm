@@ -1083,6 +1083,8 @@ The CLI defaults to a structured human-readable format that is also LLM-readable
 
 A `--json` flag produces fully machine-readable output. Skills consuming the CLI use `--json`. Humans use the default.
 
+Under `--json`, a failed command's last stderr line is one JSON error envelope: `ok: false`, `error` (the prose), `code` (a stable snake_case string; a failure vibe has not classified carries `unclassified`) and `refusal` (`true` only when the command stopped before any effect). Fields are only ever added; the exit codes of §9.4 do not change.
+
 A `--quiet` flag reduces output to one line of summary. Useful in CI and in scripts.
 
 Installation and self-update display live overall and component progress on stderr, with elapsed time and real work counters when known. `-v` / `--verbose` adds diagnostic detail. Redirected output uses plain progress records; `--quiet` and `--json` suppress progress, including verbose progress. The full contract is [PROP-060](vibevm/vibespecs/common/PROP-060-command-progress.xml).

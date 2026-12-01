@@ -162,6 +162,7 @@ impl Context {
                     "error": format!("{err:#}"),
                 });
                 structured::stamp_structured_error(&mut payload, err);
+                crate::exit_code::stamp_classification(&mut payload, err);
                 self.stamp_invoked_by(&mut payload);
                 self.stamp_unattended(&mut payload);
                 self.suspend_progress(|| sink::envelope(&payload.to_string()));

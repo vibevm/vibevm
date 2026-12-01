@@ -196,6 +196,18 @@ mod hosting;
 
 #[test]
 fn generic_app_metadata_honors_explicit_project_policy_before_contact() {
+    let (server, output) = excluded_hosting_run();
+    assert!(!output.status.success());
+    assert_eq!(server.count(), 0);
+    let rendered = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(rendered.contains("source_host_excluded"), "{rendered}");
+}
+
+fn excluded_hosting_run() -> (Server, std::process::Output) {
     let server = Server::new("127.0.0.1", b"{}");
     let user = quiet_user();
     let project = tempfile::tempdir().unwrap();
@@ -217,12 +229,24 @@ fn generic_app_metadata_honors_explicit_project_policy_before_contact() {
         .args(["installers", "org.example/demo", "--json"])
         .output()
         .unwrap();
-    assert!(!output.status.success());
+    (server, output)
+}
+
+fn envelope(output: &std::process::Output) -> serde_json::Value {
+    let stderr = std::str::from_utf8(&output.stderr).unwrap();
+    let line = stderr
+        .lines()
+        .rfind(|line| !line.trim().is_empty())
+        .expect("stderr has an error envelope");
+    serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {stderr}"))
+}
+
+#[test]
+fn an_excluded_hosting_under_json_carries_failure_code_source_host_excluded() {
+    let (server, output) = excluded_hosting_run();
+    assert_eq!(output.status.code(), Some(1));
+    let doc = envelope(&output);
+    assert_eq!(doc["code"], "source_host_excluded");
+    assert_eq!(doc["refusal"], false);
     assert_eq!(server.count(), 0);
-    let rendered = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(rendered.contains("source_host_excluded"), "{rendered}");
 }
