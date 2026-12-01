@@ -101,6 +101,28 @@ fn stamp_user_project(payload: &mut Value, err: &anyhow::Error) {
     }
 }
 
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-073#BUSY-HOLDER-ENVELOPE")]
+fn stamp_project_busy(payload: &mut Value, err: &anyhow::Error) {
+    for cause in err.chain() {
+        if let Some(vibe_lifecycle::LifecycleLeaseError::Busy { root, holder }) =
+            cause.downcast_ref()
+        {
+            payload["code"] = Value::from("project_busy");
+            payload["root"] = Value::from(root.display().to_string());
+            payload["holder"] = holder
+                .as_ref()
+                .map(|h| {
+                    serde_json::json!({
+                        "pid": h.pid, "machine": h.machine, "started": h.started,
+                        "operation": crate::composition::operation::running_id(h, root),
+                    })
+                })
+                .into();
+            return;
+        }
+    }
+}
+
 /// When the anyhow chain carries a known structured error variant,
 /// surface its fields as machine-readable extras alongside the
 /// stringified `error` field. Today the only well-known variant is
@@ -160,6 +182,7 @@ pub(super) fn stamp_structured_error(payload: &mut Value, err: &anyhow::Error) {
     stamp_lock_hash_mismatch(payload, err);
     stamp_source_policy(payload, err);
     stamp_user_project(payload, err);
+    stamp_project_busy(payload, err);
     // Walk the anyhow chain looking for a known structured error
     // variant. Today the only match is
     // `DepProviderError::AggregateNotFound` (registry walk

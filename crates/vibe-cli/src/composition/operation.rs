@@ -12,6 +12,9 @@ use std::{
 use tempfile::NamedTempFile;
 use vibe_wire::generated::operation_record::{OperationRecord, State};
 
+mod correlate;
+pub(crate) use correlate::running_id;
+
 static HOME: OnceLock<Option<PathBuf>> = OnceLock::new();
 static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 
