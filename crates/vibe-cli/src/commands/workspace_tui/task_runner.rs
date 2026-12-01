@@ -47,6 +47,7 @@ impl TaskRunner {
         lang: crate::commands::tg_i18n::UiLang,
     ) -> Self {
         let title = match &action {
+            PendingAction::Cache(..) => lang.tr("Spot cache operation", "Операция с кэшем Spot"),
             PendingAction::Repo(a) => a.parts().0.label(lang),
             PendingAction::Tg(_) => lang.tr("Telegram task", "Операция Telegram"),
             PendingAction::ProfileBatch(_) => {
@@ -57,6 +58,7 @@ impl TaskRunner {
             }
         };
         Self::spawn_contexts(title.into(), lang, move |context| match action {
+            PendingAction::Cache(settings, job) => job.execute(&settings, offline, &context()),
             PendingAction::Repo(action) => {
                 super::repos::executor::run_task(action, &root, offline, context)
             }

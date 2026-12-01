@@ -76,7 +76,10 @@ pub(super) fn draw(
     }
     details.push(
         lang.tr("Actions", "Действия"),
-        lang.tr("[s] ↗ Share · Esc Close", "[s] ↗ Поделиться · Esc Закрыть"),
+        lang.tr(
+            "[C] Cache & Restore · [s] ↗ Share · Esc Close",
+            "[C] Кэш и восстановление · [s] ↗ Поделиться · Esc Закрыть",
+        ),
     );
     details.render(inner, buf, theme);
 }

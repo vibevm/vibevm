@@ -332,7 +332,10 @@ impl Drop for Reset {
 
 pub(crate) fn spot_policy(s: &S) -> CommandPolicy {
     if match s {
-        S::List
+        S::Cache {
+            command: crate::cli::SpotCacheCommand::Inspect | crate::cli::SpotCacheCommand::Prune(_),
+        }
+        | S::List
         | S::Browse { .. }
         | S::Link { .. }
         | S::Enable { .. }

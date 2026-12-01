@@ -187,6 +187,17 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_parent(GROUP_SPOT)
         .with_weight(30)
         .with_body(super::spot_pages::body),
+        PageDecl::new(
+            "vibe.prefs.spot.cache",
+            l.tr("Local Cache", "Локальный кэш"),
+            l.tr(
+                "Inspect local snapshots, select cleanup, warm and restore repositories.",
+                "Просмотр снимков, выборочная очистка, прогрев и восстановление репозиториев.",
+            ),
+        )
+        .with_parent(GROUP_SPOT)
+        .with_weight(40)
+        .with_body(super::spot_pages::body),
     ]
 }
 
@@ -209,6 +220,9 @@ pub(crate) fn localized_page_name<'a>(
         }
         ("vibe.prefs.spot.packages", "Spot Packs" | "Спотовые пакеты") => {
             lang.tr("Spot Packs", "Спотовые пакеты")
+        }
+        ("vibe.prefs.spot.cache", "Local Cache" | "Локальный кэш") => {
+            lang.tr("Local Cache", "Локальный кэш")
         }
         (GROUP_SPOT, "Spots" | "Споты" | "Spot") => lang.tr("Spots", "Споты"),
         (GROUP_TREE, "Tree") => lang.tr("Tree", "Дерево"),
@@ -245,6 +259,7 @@ mod tests {
                 "Спотовые репозитории",
             ),
             ("vibe.prefs.spot.packages", "Spot Packs", "Спотовые пакеты"),
+            ("vibe.prefs.spot.cache", "Local Cache", "Локальный кэш"),
         ] {
             assert_eq!(localized_page_name(id, en, UiLang::Ru), ru);
             assert_eq!(localized_page_name(id, ru, UiLang::En), en);
@@ -256,12 +271,12 @@ mod tests {
     }
 
     #[test]
-    fn builtin_registry_has_three_groups_and_ten_leaf_pages() {
+    fn builtin_registry_has_three_groups_and_eleven_leaf_pages() {
         let r = builtin_registry();
-        // 3 group declarations (Appearance, Tree, Spot) + 10 leaf pages = 13 declarations.
-        assert_eq!(r.pages().len(), 13);
+        // 3 group declarations (Appearance, Tree, Spot) + 11 leaf pages = 14 declarations.
+        assert_eq!(r.pages().len(), 14);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 10, "ten leaf pages under the three groups");
+        assert_eq!(leaves, 11, "eleven leaf pages under the three groups");
     }
 
     #[test]
@@ -276,13 +291,13 @@ mod tests {
         let group_ids: Vec<&str> = roots.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(group_ids, [GROUP_APPEARANCE, GROUP_TREE, GROUP_SPOT]);
         // Appearance has language + palette + tier; Tree has mode + sort + shape + static-first;
-        // Spot has accounts + repositories + packages.
+        // Spot has accounts + repositories + packages + local cache.
         let appearance = roots.iter().find(|n| n.id == GROUP_APPEARANCE).unwrap();
         assert_eq!(appearance.children.len(), 3);
         let tree = roots.iter().find(|n| n.id == GROUP_TREE).unwrap();
         assert_eq!(tree.children.len(), 4);
         let spot = roots.iter().find(|n| n.id == GROUP_SPOT).unwrap();
-        assert_eq!(spot.children.len(), 3);
+        assert_eq!(spot.children.len(), 4);
     }
 
     #[test]

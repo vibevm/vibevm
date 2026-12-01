@@ -144,7 +144,7 @@ pub(super) fn draw(
     } else {
         state.sort_label()
     };
-    Paragraph::new(vec![Line::from(Span::styled(filter, theme.accent())), Line::styled(lang.tr("a/F2 actions · c create · + add · p publish · I install · / filter · q quit", "a/F2 действия · c создать · + добавить · p публикация · I установка · / поиск · q выход"), theme.dim())]).render(footer, buf);
+    Paragraph::new(vec![Line::from(Span::styled(filter, theme.accent())), Line::styled(lang.tr("C cache · a/F2 actions · c create · + add · p publish · I install · / filter · q quit", "C кэш · a/F2 действия · c создать · + добавить · p публикация · I установка · / поиск · q выход"), theme.dim())]).render(footer, buf);
     if state.profile.active() {
         modal::draw(state, area, buf, theme, lang);
     }

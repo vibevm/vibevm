@@ -429,6 +429,14 @@ impl ReposState {
         }
     }
 
+    pub(super) fn cache_shortcut_available(&self) -> bool {
+        !self.captures_keys()
+            || (self.profile.repo_detail
+                && self.profile.share.is_none()
+                && self.form.is_none()
+                && self.menu_selection.is_none()
+                && self.preparation.is_none())
+    }
     pub(crate) fn captures_keys(&self) -> bool {
         self.searching
             || self.profile.active()

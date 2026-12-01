@@ -108,6 +108,10 @@ pub(crate) fn run_spot_repo_cmd(
 ) -> Result<()> {
     let reg_path = settings.join("registry.toml");
     match cmd {
+        TgSpotSubcommand::Cache { command } => cache_cli::run(ctx, settings, command, offline),
+        TgSpotSubcommand::RestoreFromCache(args) => {
+            cache_restore_backend::restore(ctx, settings, args, offline)
+        }
         TgSpotSubcommand::Info { name } => info::info(ctx, settings, &reg_path, &name, offline),
         TgSpotSubcommand::Link { name } => info::link(ctx, &reg_path, &name),
         TgSpotSubcommand::Search { query, repo } => {
@@ -486,6 +490,11 @@ fn run_delete_remote(
     );
     Ok(())
 }
+
+#[path = "tg_spot/cache_cli.rs"]
+mod cache_cli;
+#[path = "tg_spot/cache_restore_backend.rs"]
+mod cache_restore_backend;
 
 #[path = "tg_spot_pkg.rs"]
 mod pkg;

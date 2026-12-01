@@ -92,8 +92,8 @@ impl TgState {
     }
     pub(super) fn global_help(&self, lang: UiLang) -> &'static str {
         lang.tr(
-            "F1 Search · / Filter · ? Help · Tab focus · q Quit",
-            "F1 Поиск · / Фильтр · ? Справка · Tab фокус · q Выход",
+            "C Cache & Restore · F1 Search · / Filter · ? Help · Tab focus · q Quit",
+            "C Кэш и восстановление · F1 Поиск · / Фильтр · ? Справка · Tab фокус · q Выход",
         )
     }
     pub(super) fn reset_filter(&mut self) {

@@ -133,6 +133,13 @@ pub enum SpotPeerKindArg {
 
 #[derive(Debug, Subcommand)]
 pub enum TgSpotSubcommand {
+    /// Inspect, warm, or selectively clean local Spot recovery data.
+    Cache {
+        #[command(subcommand)]
+        command: super::SpotCacheCommand,
+    },
+    /// Restore a cached repository to a new alias on any configured account.
+    RestoreFromCache(super::SpotRestoreArgs),
     /// Open the repository browser, optionally selecting a repository.
     Browse {
         repo: Option<String>,

@@ -44,6 +44,9 @@ impl TuiStoreLayout {
         Some(layout)
     }
 
+    pub(super) fn settings_dir(&self) -> &Path {
+        &self.settings_dir
+    }
     pub(crate) fn root(&self) -> PathBuf {
         self.settings_dir.join("tui")
     }

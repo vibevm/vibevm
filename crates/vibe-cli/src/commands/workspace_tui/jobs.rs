@@ -19,6 +19,7 @@ pub(super) struct Jobs {
 // Keep only completion metadata in the UI. PIN-bearing actions move into the
 // worker without cloning secret input or retaining it until the next redraw.
 enum Completion {
+    Cache(ResultKind),
     Repo(Repo),
     ProfileBatch,
     Deploy,
@@ -31,6 +32,7 @@ enum Completion {
 impl Completion {
     fn for_action(action: &PendingAction) -> Self {
         match action {
+            PendingAction::Cache(_, job) => Self::Cache(job.result_kind()),
             PendingAction::Repo(a) => Self::Repo(a.clone()),
             PendingAction::ProfileBatch(_) => Self::ProfileBatch,
             PendingAction::Deploy(_) => Self::Deploy,
@@ -55,6 +57,7 @@ impl Completion {
 impl Completion {
     fn result_kind(&self) -> Option<ResultKind> {
         Some(match self {
+            Self::Cache(kind) => *kind,
             Self::Repo(Repo::InfoAndLink(_)) => ResultKind::InfoAndLink,
             Self::Repo(Repo::Gc(_)) => ResultKind::Gc,
             Self::Repo(Repo::Publish(_)) => ResultKind::Publish,
@@ -164,6 +167,15 @@ impl WorkspaceApp {
                     self.tg.reload();
                     self.tg.record_activity(None, result.error.is_none());
                 }
+            }
+            Completion::Cache(kind) => {
+                if *kind == ResultKind::Restore {
+                    self.repos.invalidate_until_activated();
+                    if self.active == Screen::Repos {
+                        self.repos.activate();
+                    }
+                }
+                self.open_cache();
             }
             Completion::ProfileBatch | Completion::Deploy => {}
             Completion::Network {

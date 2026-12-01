@@ -1,6 +1,8 @@
 //! Shared rat-salsa shell for the project tree and repository browser.
 
 pub(crate) use super::tree::tui::ui::image_view;
+mod cache_bridge;
+mod cache_ui;
 mod clipboard;
 pub(crate) mod contrib;
 mod contrib_bridge;
@@ -51,6 +53,7 @@ pub(crate) enum Screen {
 }
 
 enum PendingAction {
+    Cache(PathBuf, cache_bridge::CacheJob),
     Deploy(contrib::deploy::DeployPlan),
     Repo(repos::actions::PendingAction),
     ProfileBatch(Vec<repos::actions::PendingAction>),
@@ -63,6 +66,7 @@ pub(crate) struct WorkspaceApp {
     composer: contrib_bridge::Composer,
     layout: Option<tui_store::TuiStoreLayout>,
     from_contrib: bool,
+    cache: cache_bridge::CachePanel,
     project_picker: Option<project_picker::ProjectPicker>,
     last_screen: Option<Screen>,
     omni: omni::Navigation,
@@ -119,6 +123,7 @@ impl WorkspaceApp {
             composer: Default::default(),
             layout: None,
             from_contrib: false,
+            cache: Default::default(),
             project_picker: None,
             tg,
             settings: None,
@@ -284,7 +289,7 @@ fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Con
                 Screen::Network => app.tg.poll(),
                 _ => false,
             };
-            let changed = app.poll_composer() || changed;
+            let changed = app.poll_cache() | app.poll_composer() | changed;
             let navigation = app.poll_navigation(changed);
             Ok(if app.poll_jobs() || changed || navigation {
                 Control::Changed

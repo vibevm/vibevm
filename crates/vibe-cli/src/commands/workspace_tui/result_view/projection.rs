@@ -78,6 +78,37 @@ pub(super) fn populate(view: &mut ResultView, payloads: &[Value]) {
     }
     match view.kind {
         ResultKind::InfoAndLink => info(view, payloads),
+        ResultKind::Warm | ResultKind::CachePrune | ResultKind::Restore => {
+            if let Some(p) = payloads.last() {
+                for (key, en, ru) in [
+                    ("new_alias", "New repository", "Новый репозиторий"),
+                    ("target_account", "Account", "Аккаунт"),
+                ] {
+                    text(view, p, key, en, ru);
+                }
+                for (key, en, ru) in [
+                    ("removed_files", "Files removed", "Удалено файлов"),
+                    ("freed_bytes", "Bytes freed", "Освобождено байт"),
+                    (
+                        "restored_count",
+                        "Packages restored",
+                        "Восстановлено пакетов",
+                    ),
+                    ("meta_generation", "META generation", "Поколение META"),
+                    ("cached_packages", "Cached packages", "Пакетов в кэше"),
+                ] {
+                    number(view, p, key, en, ru);
+                }
+                if let Some(missing) = p["skipped_missing"].as_array() {
+                    row(
+                        view,
+                        "Skipped missing",
+                        "Пропущено отсутствующих",
+                        missing.len().to_string(),
+                    );
+                }
+            }
+        }
         ResultKind::Gc => gc(view, payloads),
         ResultKind::TgStatus => status(view, payloads),
         ResultKind::Publish => {

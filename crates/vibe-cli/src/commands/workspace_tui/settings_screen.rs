@@ -45,6 +45,10 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         && !settings.has_unsaved_changes()
     {
         match settings.open_page.as_deref() {
+            Some("vibe.prefs.spot.cache") => {
+                app.open_cache();
+                return Ok(Control::Changed);
+            }
             Some("vibe.prefs.spot.accounts") => {
                 app.active = Screen::Network;
                 app.tg.activate();

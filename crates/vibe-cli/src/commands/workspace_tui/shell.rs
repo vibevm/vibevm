@@ -125,6 +125,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     app.draw_project_picker(area, buf);
     app.draw_composer(area, buf);
     app.draw_navigation(area, buf);
+    app.draw_cache(area, buf);
     app.draw_jobs(area, buf);
 }
 
@@ -133,6 +134,9 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         return Ok(Control::Changed);
     }
     if let Some(result) = app.job_event(event) {
+        return Ok(result);
+    }
+    if let Some(result) = app.cache_event(event) {
         return Ok(result);
     }
     if let Some(result) = app.composer_event(event)? {
@@ -172,6 +176,17 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             || (key.kind != KeyEventKind::Press && key.code == KeyCode::Enter)
         {
             return Ok(Control::Continue);
+        }
+        if key.kind == KeyEventKind::Press
+            && key.code == KeyCode::Char('C')
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::ALT | KeyModifiers::CONTROL)
+            && ((app.active == Screen::Network && !captures)
+                || (app.active == Screen::Repos && app.repos.cache_shortcut_available()))
+        {
+            app.open_cache();
+            return Ok(Control::Changed);
         }
         if !captures {
             if key.code == KeyCode::Char('o')
