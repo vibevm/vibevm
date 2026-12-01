@@ -35,6 +35,15 @@ use crate::{ServerContext, ToolDescriptor, ToolError};
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools")]
 pub struct SelectMcpTool;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SelectArgs {
+    #[serde(rename = "where")]
+    where_: String,
+    #[serde(default)]
+    limit: Option<u64>,
+}
+
 impl McpTool for SelectMcpTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
@@ -64,15 +73,9 @@ impl McpTool for SelectMcpTool {
     }
 
     fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
-        let query = args
-            .get("where")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| ToolError::InvalidArguments("`where` must be a string".into()))?;
-        let limit = args
-            .get("limit")
-            .and_then(|v| v.as_u64())
-            .map(|n| n as usize)
-            .unwrap_or(vibe_trace::search::DEFAULT_LIMIT);
+        let args: SelectArgs = super::args::decode_args(args)?;
+        let limit = super::args::resolve_limit(args.limit)?;
+        let query = &args.where_;
         // Parse here so a malformed query is an argument error with the
         // parser's own message (it names the offending token) — the build
         // never runs for a query that cannot be walked.

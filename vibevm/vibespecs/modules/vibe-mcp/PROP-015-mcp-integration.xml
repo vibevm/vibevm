@@ -74,6 +74,11 @@ against parsed arguments plus the read-only `ServerContext`.</TOOL-SEAM></p>
   not know a tool's identity beyond it.</TOOL-REGISTRATION>
         <TOOL-CELL-BOUNDARY fact="true" status="impl/done">The seam is the cell boundary — a
   new tool is a new cell, not an edit to the dispatcher.</TOOL-CELL-BOUNDARY>
+        <TOOL-ARGS-STRICT fact="true" status="impl/plan">Every tool decodes its
+  `arguments` strictly against its advertised input schema before it reads
+  the project: an unknown member or a wrong-typed member is refused with
+  `isError: true` naming the member, never ignored or defaulted. Absent or
+  `null` `arguments` decode as an empty object.</TOOL-ARGS-STRICT>
       </facts>
       <p><TOOLS-IO-CONVENTION fact="true" status="impl/done">The shipped tools (all group-qualified `&lt;group&gt;/&lt;name&gt;` pkgrefs in;
 structured JSON + a text rendering out):</TOOLS-IO-CONVENTION></p>

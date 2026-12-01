@@ -35,6 +35,19 @@ use crate::{ServerContext, ToolDescriptor, ToolError};
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools")]
 pub struct QueryMcpTool;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QueryArgs {
+    #[serde(default)]
+    uri: Option<String>,
+    #[serde(default)]
+    symbol: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    limit: Option<u64>,
+}
+
 impl McpTool for QueryMcpTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
@@ -71,21 +84,12 @@ impl McpTool for QueryMcpTool {
     }
 
     fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
-        let uri = args.get("uri").and_then(|v| v.as_str()).map(str::to_owned);
-        let symbol = args
-            .get("symbol")
-            .and_then(|v| v.as_str())
-            .map(str::to_owned);
-        let kind = args.get("kind").and_then(|v| v.as_str()).map(str::to_owned);
-        let limit = args
-            .get("limit")
-            .and_then(|v| v.as_u64())
-            .map(|n| n as usize)
-            .unwrap_or(vibe_trace::search::DEFAULT_LIMIT);
+        let args: QueryArgs = super::args::decode_args(args)?;
+        let limit = super::args::resolve_limit(args.limit)?;
         let filters = vibe_trace::search::Filters {
-            uri,
-            symbol,
-            kind,
+            uri: args.uri,
+            symbol: args.symbol,
+            kind: args.kind,
             limit,
         };
         // Routes through the SAME library function the CLI uses — no copy of

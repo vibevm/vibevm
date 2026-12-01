@@ -27,6 +27,14 @@ use crate::{ServerContext, ToolDescriptor, ToolError};
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools")]
 pub struct ExplainMcpTool;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExplainArgs {
+    target: String,
+    #[serde(default)]
+    json: bool,
+}
+
 impl McpTool for ExplainMcpTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
@@ -53,12 +61,8 @@ impl McpTool for ExplainMcpTool {
     }
 
     fn run(&self, args: &Value, ctx: &ServerContext) -> Result<ToolOutput, ToolError> {
-        let target = args
-            .get("target")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| ToolError::InvalidArguments("`target` must be a string".into()))?;
-        let json = args.get("json").and_then(|v| v.as_bool()).unwrap_or(false);
-        let out = vibe_trace::explain(&ctx.project_root, target, json)
+        let args: ExplainArgs = super::args::decode_args(args)?;
+        let out = vibe_trace::explain(&ctx.project_root, &args.target, args.json)
             .map_err(|e| ToolError::NotFound(e.to_string()))?;
         Ok(ToolOutput::ok(match out {
             vibe_trace::Explain::Text(text) => Value::String(text),

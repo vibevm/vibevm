@@ -565,8 +565,8 @@ impl McpTool for MaterialiseSubskillMcpTool {
         })))
     }
 }
-
 pub mod agentic_explain;
+pub(crate) mod args;
 pub use agentic_explain::AgenticExplainMcpTool;
 pub mod explain;
 pub use explain::ExplainMcpTool;
