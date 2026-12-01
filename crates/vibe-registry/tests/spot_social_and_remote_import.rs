@@ -167,6 +167,7 @@ fn remote_and_local_access_verify_repository_before_enrollment() {
         &author,
         &aa,
         &CreateRepoRequest {
+            data_endpoint: None,
             alias: "team".into(),
             kind: PeerKind::PrivateChannel,
             title: "Team".into(),
@@ -195,6 +196,7 @@ fn remote_and_local_access_verify_repository_before_enrollment() {
         author.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,

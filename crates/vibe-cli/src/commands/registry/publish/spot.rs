@@ -104,6 +104,11 @@ pub(super) fn run(
         &c.storage,
         &c.key,
         &PublishPackageRequest {
+            torrent: vibe_registry::spot::publish::TorrentPublishTarget::from_endpoint(
+                &settings,
+                &reg.name,
+                spot.data.as_ref(),
+            )?,
             replace: args.replace,
             delete_old: args.delete_old,
             filename: args.filename.clone(),

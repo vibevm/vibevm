@@ -65,6 +65,7 @@ impl Fixture {
             )
             .unwrap();
         let create = |alias: &str| CreateRepoRequest {
+            data_endpoint: None,
             alias: alias.into(),
             title: alias.into(),
             kind: PeerKind::PrivateChannel,

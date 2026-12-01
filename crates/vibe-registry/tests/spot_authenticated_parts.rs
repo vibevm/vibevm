@@ -313,6 +313,7 @@ fn spot_authenticated_parts() {
         SpotMetaSnapshot::from_json_bytes(&serde_json::to_vec(&bad_req).unwrap(), None).is_err()
     );
     let redir = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: "vibe-spot-redirect/1".into(),
         target_type: SpotTransportKind::Telegram,

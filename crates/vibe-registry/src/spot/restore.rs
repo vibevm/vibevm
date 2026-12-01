@@ -305,6 +305,7 @@ pub fn restore_prepared_repo(
     // Stages and covers are retained through the complete batch operation.
     let _retained = (stages, covers);
     let create = CreateRepoRequest {
+        data_endpoint: None,
         alias: request.new_alias.clone(),
         title: request.new_title.clone(),
         kind: request.chat_kind,

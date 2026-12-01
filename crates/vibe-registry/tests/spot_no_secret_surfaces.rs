@@ -95,6 +95,7 @@ fn spot_no_secret_surfaces() {
         &mgr_a,
         &acct_a,
         &CreateRepoRequest {
+            data_endpoint: None,
             alias: "canary-repo".into(),
             kind: PeerKind::PrivateChannel,
             title: "Canary Private".into(),
@@ -117,6 +118,7 @@ fn spot_no_secret_surfaces() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
@@ -270,6 +272,7 @@ fn spot_no_secret_surfaces() {
             mgr_a.layout(),
             &key,
             &PublishPackageRequest {
+                torrent: None,
                 filename: None,
                 new_meta: false,
                 zip: false,

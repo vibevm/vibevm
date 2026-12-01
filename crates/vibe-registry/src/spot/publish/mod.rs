@@ -18,13 +18,16 @@ pub use batch_types::{
 };
 #[cfg(test)]
 mod batch_tests;
+mod caption;
 mod create;
 mod mutate;
 mod rebase;
 mod replace;
 pub(crate) use replace::verified_message_ids;
 mod receipt;
+mod torrent_publish;
 mod types;
+pub use types::TorrentPublishTarget;
 
 pub use create::{CreateRepoReport, CreateRepoRequest, create_spot_repo};
 pub use mutate::{

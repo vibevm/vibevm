@@ -111,6 +111,18 @@ pub(super) fn run_pkg_cmd(
             description,
         } => {
             if package_dirs.len() > 1 {
+                let reg = load_spot_registry_section(reg_path, &repo)?;
+                if vibe_registry::spot::publish::TorrentPublishTarget::from_endpoint(
+                    settings,
+                    &reg.name,
+                    reg.spot.as_ref().and_then(|s| s.data.as_ref()),
+                )?
+                .is_some()
+                {
+                    anyhow::bail!(
+                        "BitTorrent publication currently requires one package per operation"
+                    );
+                }
                 let items = batch::shared_items(
                     package_dirs,
                     filename,
@@ -158,6 +170,11 @@ pub(super) fn run_pkg_cmd(
             )?;
             let client = SpotCatalogClient::open(&reg, settings, transport.clone(), offline, None)?;
             let req = PublishPackageRequest {
+                torrent: vibe_registry::spot::publish::TorrentPublishTarget::from_endpoint(
+                    settings,
+                    &reg.name,
+                    reg.spot.as_ref().and_then(|s| s.data.as_ref()),
+                )?,
                 replace,
                 delete_old,
                 filename,

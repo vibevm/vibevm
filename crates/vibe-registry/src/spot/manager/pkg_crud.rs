@@ -65,6 +65,7 @@ pub fn buffer_update_cover(
     transport: &dyn TelegramTransport,
 ) -> Result<PublishOutcome, SpotManagerError> {
     let req = PublishPackageRequest {
+        torrent: None,
         filename: None,
         new_meta,
         zip: false,

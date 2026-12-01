@@ -50,6 +50,7 @@ fn spot_kind_conflict() {
     assert!(pkg_pngs.len() >= 2);
 
     let redirect = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: SPOT_REDIRECT_PROTOCOL.into(),
         target_type: SpotTransportKind::Telegram,

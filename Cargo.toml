@@ -105,6 +105,7 @@ keywords = ["spec-driven", "ai", "cli", "package-manager"]
 categories = ["command-line-utilities", "development-tools"]
 
 [workspace.dependencies]
+librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
 # Local crates
 vibe-bootstrap = { path = "crates/vibe-bootstrap", version = "1.0.13" }
 progress-core = { path = "crates/progress-core", version = "1.0.13" }

@@ -124,6 +124,7 @@ fn spot_end_to_end() {
         &mgr_author,
         &reg_author,
         &CreateRepoRequest {
+            data_endpoint: None,
             alias: "e2e-spot".into(),
             kind: PeerKind::BasicGroup,
             title: "E2E Spot BasicGroup".into(),
@@ -165,6 +166,7 @@ fn spot_end_to_end() {
         mgr_author.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
@@ -194,6 +196,7 @@ fn spot_end_to_end() {
         mgr_author.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,

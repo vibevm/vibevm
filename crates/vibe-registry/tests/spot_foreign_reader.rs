@@ -262,6 +262,7 @@ fn spot_foreign_reader() {
         &mgr_pub,
         &prod,
         &CreateRepoRequest {
+            data_endpoint: None,
             alias: "interop-bg".into(),
             kind: PeerKind::BasicGroup,
             title: "Interop BasicGroup".into(),
@@ -286,6 +287,7 @@ fn spot_foreign_reader() {
         mgr_pub.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
@@ -381,6 +383,7 @@ fn spot_foreign_reader() {
         .unwrap();
 
     let f_redir = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: SPOT_REDIRECT_PROTOCOL.into(),
         target_type: SpotTransportKind::Telegram,

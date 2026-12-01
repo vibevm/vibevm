@@ -10,6 +10,32 @@ struct Rows {
 }
 const SAMPLE: &str = include_str!("../../../formats/corpora/spot-access/e1/sample.json");
 #[test]
+fn private_registry_access_preserves_torrent_payload_endpoint() {
+    for endpoint in [
+        json!({"type":"torrent", "url":"http://127.0.0.1:7070/announce"}),
+        json!({"type":"torrent"}),
+        json!({"url":"magnet:?xt=urn:btih:0000000000000000000000000000000000000000"}),
+    ] {
+        let mut data: Value = serde_json::from_str(SAMPLE).unwrap();
+        data["invite"] = json!("https://t.me/+private-placeholder");
+        data["data"] = endpoint;
+        let access: SpotAccessFile = serde_json::from_value(data).unwrap();
+        let expected = access.data.clone();
+        let entry = access.to_registry_entry(
+            "alias",
+            "keyring:local",
+            "spot-ref://telegram/synthetic-spot",
+        );
+        let spot = entry.spot.unwrap();
+        assert_eq!(spot.data, expected);
+        assert_eq!(
+            spot.registry.url.as_deref(),
+            Some("spot-ref://telegram/synthetic-spot")
+        );
+    }
+}
+
+#[test]
 fn spot_config_roundtrip() {
     let decl = "[[registry]]\nname='sample'\ntype='spot'\nregistry={type='telegram',url='https://t.me/example_public_channel'}\ndata={type='telegram'}\n";
     for (extra, depth, account) in [

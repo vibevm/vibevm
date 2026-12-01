@@ -353,8 +353,13 @@ mod tests {
     #[test]
     fn every_type_parses_in_every_layer() {
         for kind in crate::manifest::RegistryType::ALL {
+            let endpoint = if kind == crate::manifest::RegistryType::Spot {
+                "[registry.registry]\nurl='https://t.me/example'\n[registry.data]\ntype='torrent'"
+            } else {
+                "url='file:///x'"
+            };
             let row = format!(
-                "[[registry]]\nname='r'\ntype='{}'\nurl='file:///x'\n",
+                "[[registry]]\nname='r'\ntype='{}'\n{endpoint}\n",
                 kind.as_str().to_ascii_uppercase()
             );
             assert_eq!(config(&row).registries[0].r#type, Some(kind));

@@ -225,6 +225,7 @@ fn spot_buffer_projection() {
 
     // Complete indexed redirect inside window pointing to `pub-outside` (must NOT fetch target on inspect!).
     let redir_payload = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: SPOT_REDIRECT_PROTOCOL.into(),
         target_type: SpotTransportKind::Telegram,

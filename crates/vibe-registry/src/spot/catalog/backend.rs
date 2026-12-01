@@ -87,6 +87,10 @@ pub struct SpotMaterializedPackage {
 
 /// Stateful Spot catalog & package fetch client bound to one configured `[[registry]]` entry.
 pub struct SpotCatalogClient {
+    pub data_endpoint: Option<vibe_core::spot::SpotEndpointDecl>,
+    pub settings_dir: std::path::PathBuf,
+    pub(super) torrent_session_override:
+        Option<crate::spot::torrent::engine::TorrentSessionOverrides>,
     pub registry_name: String,
     pub source_locator: String,
     pub repo_id: String,
@@ -100,26 +104,9 @@ pub struct SpotCatalogClient {
     pub(super) head_cache: std::sync::Mutex<Option<VerifiedHead>>,
 }
 
-struct NoNetworkRedirectResolver;
-impl RedirectResolver for NoNetworkRedirectResolver {
-    fn resolve_host(
-        &self,
-        _host: &str,
-        _port: u16,
-        _timeout: std::time::Duration,
-    ) -> Result<Vec<std::net::IpAddr>, SpotRouteError> {
-        Err(SpotRouteError::Fetch)
-    }
-
-    fn probe_redirect(
-        &self,
-        _url: &reqwest::Url,
-        _vetted: &[std::net::SocketAddr],
-        _timeout: std::time::Duration,
-    ) -> Result<Option<String>, SpotRouteError> {
-        Err(SpotRouteError::Fetch)
-    }
-}
+use self::route_resolver::NoNetworkRedirectResolver;
+#[path = "route_resolver.rs"]
+mod route_resolver;
 
 struct NonInteractiveConsent;
 impl JoinConsentPrompt for NonInteractiveConsent {
@@ -133,6 +120,13 @@ impl JoinConsentPrompt for NonInteractiveConsent {
 }
 
 impl SpotCatalogClient {
+    pub fn with_torrent_session_overrides(
+        mut self,
+        overrides: crate::spot::torrent::engine::TorrentSessionOverrides,
+    ) -> Self {
+        self.torrent_session_override = Some(overrides);
+        self
+    }
     pub fn chat_label(&self) -> Option<String> {
         progress::peer_display_name(&self.peer.title, self.peer.username.as_deref())
     }
@@ -297,6 +291,9 @@ impl SpotCatalogClient {
             });
         }
         Ok(Self {
+            data_endpoint: spot.data.clone(),
+            settings_dir: settings_dir.to_path_buf(),
+            torrent_session_override: None,
             head_cache: Default::default(),
             registry_name: reg.name.clone(),
             source_locator,
@@ -471,6 +468,16 @@ impl SpotCatalogClient {
                 transport: self.transport.as_ref(),
             },
         );
+        dispatcher.register(
+            SpotTransportKind::Torrent,
+            crate::spot::torrent::handler::LibrqbitTorrentHandler {
+                settings_dir: self.settings_dir.clone(),
+                repo_id: self.repo_id.clone(),
+                key: self.key.clone(),
+                extra_trackers: self.torrent_trackers(),
+                session_override: self.torrent_session_override.clone(),
+            },
+        );
         let resolved = dispatcher.resolve_entry(
             &entry,
             &slices,
@@ -573,3 +580,5 @@ pub fn materialize_verified_package(
 
 #[path = "raw_backend.rs"]
 mod raw_backend;
+#[path = "raw_torrent.rs"]
+mod raw_torrent;

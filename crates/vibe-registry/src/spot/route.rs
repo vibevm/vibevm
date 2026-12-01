@@ -299,6 +299,7 @@ pub fn infer_transport_kind(raw: &str) -> Option<Kind> {
                     .iter()
                     .any(|p| v.strip_prefix(p).is_some_and(|h| !h.is_empty()))
         }))
+        || (u.scheme() == "udp" && u.host_str().is_some())
         || (u.scheme() == "https" && u.path().ends_with(".torrent"))
         || (matches!(u.scheme(), "spot" | "spot-ref")
             && u.host_str() == Some("torrent")
@@ -343,7 +344,7 @@ pub fn resolve_spot_route(
             .and_then(|e| e.r#type)
             .or((data == reg).then_some(rk)),
     )?;
-    if (rk, dk) != (Kind::Telegram, Kind::Telegram) {
+    if rk != Kind::Telegram {
         return Err(SpotRouteError::UnsupportedPair {
             registry: rk,
             data: dk,
@@ -410,7 +411,19 @@ pub fn resolve_spot_route(
         }
     };
     let peer = resolve(reg)?;
-    if reg != data && resolve(data)? != peer {
+    if dk == Kind::Torrent
+        && let Some(raw) = c.data.as_ref().and_then(|e| e.url.as_deref())
+    {
+        let u = Url::parse(raw).map_err(|_| SpotRouteError::UnsafeDestination)?;
+        if !u.username().is_empty()
+            || u.password().is_some()
+            || !(matches!(u.scheme(), "http" | "https" | "udp") && u.host_str().is_some()
+                || infer_transport_kind(raw) == Some(Kind::Torrent))
+        {
+            return Err(SpotRouteError::UnsafeDestination);
+        }
+    }
+    if dk == Kind::Telegram && reg != data && resolve(data)? != peer {
         return Err(SpotRouteError::DifferentPeers);
     }
     if enrolled.is_some_and(|e| e != &peer) {

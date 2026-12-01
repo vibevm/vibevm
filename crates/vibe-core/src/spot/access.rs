@@ -148,7 +148,20 @@ impl SpotAccessFile {
         local_locator_ref: &str,
     ) -> RegistrySection {
         let clean = |mut e: SpotEndpointDecl| {
-            if self.invite.is_some() || e.url.as_deref().is_some_and(is_private_telegram_invite_url)
+            let torrent = e.r#type == Some(SpotTransportKind::Torrent)
+                || (e.r#type.is_none()
+                    && e.url.as_deref().is_some_and(|url| {
+                        url.starts_with("magnet:")
+                            || url.starts_with("udp://")
+                            || url.starts_with("spot://torrent/")
+                            || (url.starts_with("https://")
+                                && url
+                                    .split('?')
+                                    .next()
+                                    .is_some_and(|p| p.ends_with(".torrent")))
+                    }));
+            if e.url.as_deref().is_some_and(is_private_telegram_invite_url)
+                || (self.invite.is_some() && !torrent)
             {
                 e.url = Some(local_locator_ref.into());
             }

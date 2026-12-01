@@ -13,6 +13,9 @@ impl SpotCatalogClient {
         let from_cache = cached.is_some();
         let b = match cached {
             Some(b) => b,
+            None if e.kind == crate::spot::wire::SpotEntryKind::Redirect => {
+                self.raw_torrent_archive(&e)?
+            }
             None if self.offline => return Err(SpotCatalogError::OfflineCacheMiss),
             None => {
                 progress::emit(Phase::DownloadPackage(progress::coordinate(
@@ -29,7 +32,11 @@ impl SpotCatalogClient {
         };
         let stage = crate::spot::wire::extract_and_verify_raw_archive(
             &b,
-            &e.doc_sha256,
+            &if e.kind == crate::spot::wire::SpotEntryKind::Redirect {
+                crate::spot::wire::raw::digest(&b)
+            } else {
+                e.doc_sha256.clone()
+            },
             &e.content_sha256,
             &e.group,
             &e.name,

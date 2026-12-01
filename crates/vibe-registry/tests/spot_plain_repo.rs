@@ -101,6 +101,7 @@ fn spot_plain_two_accounts_resolve_all_links_and_refuse_encrypted_enrollment() {
         .login_interactive(None, &mut Prompt("+502"), transport.as_ref())
         .unwrap();
     let request = |name: &str, kind| CreateRepoRequest {
+        data_endpoint: None,
         alias: name.into(),
         kind,
         title: name.into(),
@@ -145,6 +146,7 @@ fn spot_plain_two_accounts_resolve_all_links_and_refuse_encrypted_enrollment() {
             author.layout(),
             SpotProtection::Plain,
             &PublishPackageRequest {
+                torrent: None,
                 filename: None,
                 new_meta: false,
                 zip: false,

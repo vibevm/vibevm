@@ -31,6 +31,7 @@ use super::receipt::{
 /// Request to create a brand-new Spot repository in Telegram.
 #[derive(Debug, Clone)]
 pub struct CreateRepoRequest {
+    pub data_endpoint: Option<SpotEndpointDecl>,
     pub alias: String,
     pub kind: PeerKind,
     pub title: String,
@@ -371,7 +372,7 @@ fn create_with_mode(
             },
             key_b64: key_record.key_b64.clone(),
             name: Some(req.alias.clone()),
-            data: None,
+            data: req.data_endpoint.clone(),
             invite: key_record.invite.clone(),
             depth: None,
             required_features: vec![],
@@ -406,7 +407,7 @@ fn create_with_mode(
                     repo_id: Some(receipt.repo_id.clone()),
                     key_ref: None,
                     depth: None,
-                    data: None,
+                    data: req.data_endpoint.clone(),
                     account: None,
                 },
             ),

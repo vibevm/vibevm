@@ -28,7 +28,7 @@ pub struct SpotRoutePairStatus {
     pub note: &'static str,
 }
 
-/// Enumerate all 4 route pairs so UI/CLI display the 3 future pairs visibly as unsupported.
+/// Enumerate all 4 route pairs so UI/CLI display supported and unsupported pairs explicitly.
 pub fn supported_route_pairs() -> [SpotRoutePairStatus; 4] {
     [
         SpotRoutePairStatus {
@@ -40,8 +40,8 @@ pub fn supported_route_pairs() -> [SpotRoutePairStatus; 4] {
         SpotRoutePairStatus {
             registry: SpotTransportKind::Telegram,
             data: SpotTransportKind::Torrent,
-            supported_in_1_0_14: false,
-            note: "Planned for a future release (unsupported in 1.0.14)",
+            supported_in_1_0_14: true,
+            note: "Supported (Telegram META + BitTorrent payload)",
         },
         SpotRoutePairStatus {
             registry: SpotTransportKind::Torrent,
@@ -148,7 +148,7 @@ fn summarize_entry(order_index: usize, reg: &RegistrySection) -> Option<SpotRepo
         (reg_kind, data_kind),
         (
             Some(SpotTransportKind::Telegram),
-            Some(SpotTransportKind::Telegram)
+            Some(SpotTransportKind::Telegram | SpotTransportKind::Torrent)
         )
     );
     let display_endpoint = |mut endpoint: SpotEndpointDecl| {

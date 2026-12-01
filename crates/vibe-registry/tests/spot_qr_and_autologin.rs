@@ -222,6 +222,7 @@ fn resolver_prompts_only_on_online_spot_demand() {
         &author,
         &a.path().join("registry.toml"),
         &CreateRepoRequest {
+            data_endpoint: None,
             alias: "spot".into(),
             kind: PeerKind::PublicChannel,
             title: "repo".into(),
@@ -250,6 +251,7 @@ fn resolver_prompts_only_on_online_spot_demand() {
         author.layout(),
         SpotProtection::Plain,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,

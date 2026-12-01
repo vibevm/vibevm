@@ -146,6 +146,7 @@ fn spot_redirect_chain() {
 
     // Publish Hop 2: Telegram redirect -> terminal package.
     let redir2 = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: SPOT_REDIRECT_PROTOCOL.into(),
         target_type: SpotTransportKind::Telegram,
@@ -186,6 +187,7 @@ fn spot_redirect_chain() {
 
     // Publish Hop 1: Telegram redirect -> Hop 2 (using same-peer alias!).
     let redir1 = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: SPOT_REDIRECT_PROTOCOL.into(),
         target_type: SpotTransportKind::Telegram,
@@ -369,6 +371,7 @@ fn spot_redirect_chain() {
 
     // 6. Alias cycle (`pub-cyc-a` -> `same-peer/pub-cyc-a`) is caught before refetching!
     let cyc = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: SPOT_REDIRECT_PROTOCOL.into(),
         target_type: SpotTransportKind::Telegram,
@@ -411,6 +414,7 @@ fn spot_redirect_chain() {
 
     // 7. Foreign Telegram peer boundary refuses without forwarding repo key or account.
     let foreign_redir = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: SPOT_REDIRECT_PROTOCOL.into(),
         target_type: SpotTransportKind::Telegram,
@@ -456,6 +460,7 @@ fn spot_redirect_chain() {
     // 8. Torrent redirect fails with UnsupportedTargetType and ZERO peer traffic on default dispatcher.
     let torrent_doc_sha = "e".repeat(64);
     let torrent_redir = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: SPOT_REDIRECT_PROTOCOL.into(),
         target_type: SpotTransportKind::Torrent,

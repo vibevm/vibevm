@@ -51,6 +51,7 @@ impl Fixture {
             .login_interactive(None, &mut Prompt, &server)
             .unwrap();
         let req = CreateRepoRequest {
+            data_endpoint: None,
             alias: "batch".into(),
             kind: PeerKind::PrivateChannel,
             title: "Batch tests".into(),

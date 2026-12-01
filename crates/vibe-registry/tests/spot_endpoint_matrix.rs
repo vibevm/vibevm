@@ -60,7 +60,7 @@ fn spot_endpoint_matrix() {
                 r#type: Some(b),
             });
             let res = resolve_spot_route(&c, None, &m, Default::default());
-            if a == K::Telegram && b == K::Telegram {
+            if a == K::Telegram {
                 assert_eq!(
                     res.unwrap().peer,
                     CanonicalPeer::PublicUsername("sample".into())
@@ -182,4 +182,35 @@ fn spot_endpoint_matrix() {
         .unwrap_err(),
         SpotRouteError::HopLimit
     );
+}
+
+#[test]
+fn torrent_data_does_not_probe_telegram_shorteners() {
+    let m = Mock::default();
+    for endpoint in [
+        None,
+        Some("http://127.0.0.1:7070/announce"),
+        Some("udp://127.0.0.1:6969/announce"),
+        Some("https://example.test/a.torrent"),
+        Some("magnet:?xt=urn:btih:deadbeef"),
+        Some("spot://torrent/local"),
+    ] {
+        let mut c = config("https://t.me/Sample", None);
+        c.data = Some(SpotEndpointDecl {
+            r#type: Some(K::Torrent),
+            url: endpoint.map(str::to_string),
+        });
+        assert!(resolve_spot_route(&c, None, &m, Default::default()).is_ok());
+        assert_eq!(
+            resolve_spot_route(
+                &c,
+                Some(&CanonicalPeer::PublicUsername("other".into())),
+                &m,
+                Default::default()
+            )
+            .unwrap_err(),
+            SpotRouteError::EnrolledPeerChanged
+        );
+    }
+    assert!(m.dns.borrow().is_empty() && m.probes.borrow().is_empty());
 }

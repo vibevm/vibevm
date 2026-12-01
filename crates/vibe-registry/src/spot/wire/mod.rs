@@ -17,7 +17,7 @@ pub use raw::{
 pub const META_CAPTION: &str = "Vibe repository index";
 pub(crate) use archive::pack_for_publication;
 mod cover;
-mod envelope;
+pub(crate) mod envelope;
 mod font;
 mod parts;
 mod payload;

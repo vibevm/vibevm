@@ -157,6 +157,9 @@ pub struct SpotRedirectPayload {
     pub target_locator: String,
     pub expected_doc_sha256: String,
     pub expected_content_sha256: String,
+    /// Optional BEP-3 metainfo for peers that cannot discover it via magnet alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub torrent_b64: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_pub_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -164,6 +167,28 @@ pub struct SpotRedirectPayload {
 }
 
 impl SpotRedirectPayload {
+    pub(crate) fn torrent_bytes(&self) -> Result<Option<Vec<u8>>, SpotWireError> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        const LIMIT: usize = 2 * 1024 * 1024;
+        let Some(text) = &self.torrent_b64 else {
+            return Ok(None);
+        };
+        if text.is_empty() || text.len() > LIMIT.div_ceil(3) * 4 {
+            return Err(SpotWireError::InvalidPayload(
+                "invalid torrent metainfo size",
+            ));
+        }
+        let bytes = STANDARD
+            .decode(text)
+            .map_err(|_| SpotWireError::InvalidPayload("invalid torrent metainfo encoding"))?;
+        if bytes.len() > LIMIT {
+            return Err(SpotWireError::InvalidPayload(
+                "invalid torrent metainfo size",
+            ));
+        }
+        Ok(Some(bytes))
+    }
+
     pub fn from_json_bytes(bytes: &[u8]) -> Result<Self, SpotWireError> {
         let payload: Self = serde_json::from_slice(bytes)
             .map_err(|_| SpotWireError::InvalidPayload("malformed redirect JSON"))?;
@@ -201,6 +226,36 @@ impl SpotRedirectPayload {
                 "invalid redirect target_pub_id",
             ));
         }
+        self.torrent_bytes()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod torrent_redirect_tests {
+    use super::*;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    #[test]
+    fn legacy_redirects_and_bounded_embedded_metainfo() {
+        let wire = serde_json::json!({"schema":1,"protocol":SPOT_REDIRECT_PROTOCOL,"target_type":"torrent","target_locator":"magnet:?xt=urn:btih:example","expected_doc_sha256":"a".repeat(64),"expected_content_sha256":"b".repeat(64)});
+        let mut payload =
+            SpotRedirectPayload::from_json_bytes(&serde_json::to_vec(&wire).unwrap()).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&payload.to_json_bytes().unwrap()).unwrap(),
+            wire
+        );
+        for n in [1, 2 * 1024 * 1024] {
+            let bytes = vec![42; n];
+            payload.torrent_b64 = Some(STANDARD.encode(&bytes));
+            assert_eq!(payload.torrent_bytes().unwrap(), Some(bytes));
+        }
+        for bad in [
+            String::new(),
+            "%%%".into(),
+            STANDARD.encode(vec![0; 2 * 1024 * 1024 + 1]),
+        ] {
+            payload.torrent_b64 = Some(bad);
+            assert!(payload.validate().is_err());
+        }
     }
 }

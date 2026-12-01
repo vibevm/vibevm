@@ -112,6 +112,7 @@ fn spot_repo_crud() {
             &mgr_a,
             &reg_a,
             &CreateRepoRequest {
+                data_endpoint: None,
                 alias: "cancelled-spot".into(),
                 kind: PeerKind::Supergroup,
                 title: "Never Created".into(),
@@ -140,6 +141,7 @@ fn spot_repo_crud() {
         &mgr_a,
         &reg_a,
         &CreateRepoRequest {
+            data_endpoint: None,
             alias: "main-spot".into(),
             kind: PeerKind::Supergroup,
             title: "Main Spot Group".into(),
@@ -222,11 +224,11 @@ fn spot_repo_crud() {
         "add/import must NEVER create a chat"
     );
 
-    // 4. TUI RepoManagerState exposes all 4 route pairs (only Telegram/Telegram submittable),
+    // 4. TUI RepoManagerState exposes all 4 route pairs (only Telegram registries submittable),
     // edits ONLY the selected entry's depth/enabled while preserving legacy-git!
     let mut tui = SpotRepoManagerState::load(reg_a.clone(), false).unwrap();
     assert!(tui.can_submit_route_pair(SpotTransportKind::Telegram, SpotTransportKind::Telegram));
-    assert!(!tui.can_submit_route_pair(SpotTransportKind::Telegram, SpotTransportKind::Torrent));
+    assert!(tui.can_submit_route_pair(SpotTransportKind::Telegram, SpotTransportKind::Torrent));
     assert!(!tui.can_submit_route_pair(SpotTransportKind::Torrent, SpotTransportKind::Telegram));
     assert!(!tui.can_submit_route_pair(SpotTransportKind::Torrent, SpotTransportKind::Torrent));
 

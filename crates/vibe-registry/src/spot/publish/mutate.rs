@@ -133,7 +133,10 @@ pub fn publish_with_repo_label(
                 version,
             });
         }
-        if existing.content_sha256 == content_sha256 && !req.presentation_only_update {
+        if existing.content_sha256 == content_sha256
+            && !req.presentation_only_update
+            && (existing.kind == SpotEntryKind::Redirect) == req.torrent.is_some()
+        {
             return Ok(PublishOutcome {
                 pub_id: existing.pub_id.clone(),
                 group,
@@ -164,7 +167,8 @@ pub fn publish_with_repo_label(
     let mut receipt =
         match load_publish_receipt(storage, &account.account_id, &req.peer_id, &op_id)? {
             Some(existing)
-                if existing.raw != key.is_raw()
+                if existing.torrent != req.torrent.is_some()
+                    || existing.raw != key.is_raw()
                     || existing.zip != req.zip
                     || existing.plain != matches!(key, SpotProtection::Plain) =>
             {
@@ -176,6 +180,7 @@ pub fn publish_with_repo_label(
             _ => {
                 let pub_id = random_id("pkg")?;
                 PublishReceipt {
+                    torrent: req.torrent.is_some(),
                     raw: key.is_raw(),
                     zip: req.zip,
                     plain: matches!(key, SpotProtection::Plain),
@@ -198,6 +203,11 @@ pub fn publish_with_repo_label(
             }
         };
 
+    let document_kind = if req.torrent.is_some() {
+        SpotDocumentKind::Redirect
+    } else {
+        SpotDocumentKind::Package
+    };
     // Reconcile any parts Telegram already applied before a previous timeout!
     if !key.is_raw() {
         let reconciled = reconcile_sent_parts(
@@ -205,7 +215,7 @@ pub fn publish_with_repo_label(
             &req.peer_id,
             &req.repo_id,
             &receipt.pub_id,
-            SpotDocumentKind::Package,
+            document_kind,
             transport,
         )?;
         for (idx, mid) in reconciled {
@@ -219,7 +229,16 @@ pub fn publish_with_repo_label(
     {
         completed_steps.push("reconciled_existing_parts".into());
     } else {
-        let (pngs, doc_sha) = if key.is_raw() {
+        let (pngs, doc_sha) = if req.torrent.is_some() {
+            super::torrent_publish::prepare(
+                req,
+                &receipt,
+                &key,
+                &archive_bytes,
+                stage.root(),
+                cover,
+            )?
+        } else if key.is_raw() {
             let bytes = if req.zip {
                 crate::spot::wire::pack_package_dir_zip(stage.root())?.0
             } else {
@@ -251,12 +270,16 @@ pub fn publish_with_repo_label(
             if receipt.uploaded_parts.contains_key(&part_idx) {
                 continue;
             }
-            let (ext, mime) = if req.zip {
+            let (ext, mime) = if req.torrent.is_some() {
+                ("torrent", "application/x-bittorrent")
+            } else if req.zip {
                 ("zip", "application/zip")
             } else {
                 ("tar.gz", "application/gzip")
             };
-            let name_on_post = if key.is_raw() {
+            let name_on_post = if key.is_raw() && req.torrent.is_some() {
+                format!("{name}-{version}.torrent")
+            } else if key.is_raw() {
                 filename
                     .clone()
                     .unwrap_or_else(|| format!("{name}-{version}.{ext}"))
@@ -292,7 +315,7 @@ pub fn publish_with_repo_label(
                     &req.peer_id,
                     &req.repo_id,
                     &receipt.pub_id,
-                    SpotDocumentKind::Package,
+                    document_kind,
                     part_idx,
                     &name_on_post,
                     png,
@@ -339,14 +362,18 @@ pub fn publish_with_repo_label(
             &d.doc_id,
             crate::spot::wire::MAX_ENCRYPTED_TOTAL_BYTES,
         )?;
-        crate::spot::wire::extract_and_verify_raw_archive(
-            &b,
-            &receipt.doc_sha256,
-            &content_sha256,
-            &group,
-            &name,
-            &version,
-        )?;
+        if req.torrent.is_some() {
+            super::torrent_publish::verify_raw_carrier(&b, &receipt.doc_sha256)?;
+        } else {
+            crate::spot::wire::extract_and_verify_raw_archive(
+                &b,
+                &receipt.doc_sha256,
+                &content_sha256,
+                &group,
+                &name,
+                &version,
+            )?;
+        }
         receipt.doc_sha256.clone()
     } else {
         let (readback_pngs, _) = fetch_publication_parts(
@@ -364,8 +391,13 @@ pub fn publish_with_repo_label(
             &key,
             Some(&req.repo_id),
             Some(&receipt.pub_id),
-            Some(SpotDocumentKind::Package),
+            Some(document_kind),
         )?;
+        if decoded_rb.doc_sha256 != receipt.doc_sha256 {
+            return Err(SpotPublishError::Io(
+                "uploaded document digest mismatch".into(),
+            ));
+        }
         decoded_rb.doc_sha256
     };
     receipt.doc_sha256 = pkg_doc_sha.clone();
@@ -377,7 +409,11 @@ pub fn publish_with_repo_label(
         name: name.clone(),
         version: version.clone(),
         pub_id: receipt.pub_id.clone(),
-        kind: SpotEntryKind::Package,
+        kind: if req.torrent.is_some() {
+            SpotEntryKind::Redirect
+        } else {
+            SpotEntryKind::Package
+        },
         content_sha256: content_sha256.clone(),
         doc_sha256: pkg_doc_sha.clone(),
         part_count: receipt.part_count,
@@ -560,28 +596,4 @@ pub fn mutate_meta_update_description(
     )
 }
 
-/// Construct and validate the first caption before accessing Telegram (also used by dry-run).
-pub fn package_caption(
-    header: &str,
-    description: Option<&str>,
-    entities: Option<&[crate::spot::markdown::TelegramEntity]>,
-) -> Result<(String, Vec<crate::spot::markdown::TelegramEntity>), SpotPublishError> {
-    let caption = match (description, entities) {
-        (d, Some(_)) => d.unwrap_or_default().to_owned(),
-        (Some(d), None) => format!("{header} — {d}"),
-        _ => header.into(),
-    };
-    crate::spot::markdown::validate_caption(&caption)?;
-    let units = caption.encode_utf16().count();
-    let entities = entities.unwrap_or_default();
-    if entities.iter().any(|e| {
-        e.offset
-            .checked_add(e.length)
-            .is_none_or(|end| end as usize > units)
-    }) {
-        return Err(SpotPublishError::Io(
-            "caption entity outside description".into(),
-        ));
-    }
-    Ok((caption, entities.to_vec()))
-}
+pub use super::caption::package_caption;

@@ -54,6 +54,7 @@ impl Fixture {
             .login_interactive(Some("account-c"), &mut Prompt("+703"), transport.as_ref())
             .unwrap();
         let req = CreateRepoRequest {
+            data_endpoint: None,
             alias: "source".into(),
             kind: PeerKind::PrivateChannel,
             title: "Original".into(),

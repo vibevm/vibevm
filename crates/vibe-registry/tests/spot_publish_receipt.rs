@@ -207,6 +207,7 @@ fn spot_publish_receipt() {
         &mgr_a,
         &alice,
         &CreateRepoRequest {
+            data_endpoint: None,
             alias: "pub-spot".into(),
             kind: PeerKind::Supergroup,
             title: "Publish Repo".into(),
@@ -271,6 +272,7 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
@@ -317,6 +319,7 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
@@ -344,6 +347,7 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
@@ -373,6 +377,7 @@ fn spot_publish_receipt() {
             mgr_a.layout(),
             &key,
             &PublishPackageRequest {
+                torrent: None,
                 filename: None,
                 new_meta: false,
                 zip: false,
@@ -403,6 +408,7 @@ fn spot_publish_receipt() {
         mgr_c.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
@@ -447,6 +453,7 @@ fn spot_publish_receipt() {
                 mgr_b.layout(),
                 &key,
                 &PublishPackageRequest {
+                    torrent: None,
                     filename: None,
                     new_meta: false,
                     zip: false,
@@ -472,6 +479,7 @@ fn spot_publish_receipt() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
@@ -516,6 +524,7 @@ fn spot_publish_receipt() {
                 mgr_b.layout(),
                 &key,
                 &PublishPackageRequest {
+                    torrent: None,
                     filename: None,
                     new_meta: false,
                     zip: false,
@@ -542,6 +551,7 @@ fn spot_publish_receipt() {
             mgr_a.layout(),
             &key,
             &PublishPackageRequest {
+                torrent: None,
                 filename: None,
                 new_meta: false,
                 zip: false,

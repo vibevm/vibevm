@@ -135,6 +135,7 @@ fn spot_install_locked() {
 
     // Publish a redirect entry targeting the EXACT SAME bytes (`legacy@1.0.1` via redirect!).
     let redir_payload = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: SPOT_REDIRECT_PROTOCOL.into(),
         target_type: SpotTransportKind::Telegram,

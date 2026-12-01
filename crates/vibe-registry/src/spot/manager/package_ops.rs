@@ -146,6 +146,7 @@ pub fn add_package_redirect(
     }
     c.fetch_package_default(&e.group, &e.name, &e.version, None)?;
     let payload = SpotRedirectPayload {
+        torrent_b64: None,
         schema: 1,
         protocol: SPOT_REDIRECT_PROTOCOL.into(),
         target_type: vibe_core::spot::SpotTransportKind::Telegram,

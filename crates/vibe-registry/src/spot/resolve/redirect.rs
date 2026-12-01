@@ -74,6 +74,7 @@ impl RedirectSourcePolicy for AllowAllRedirectPolicy {
 /// cannot leak to an arbitrary external redirect destination.
 #[derive(Debug, Clone)]
 pub struct TargetFetchRequest<'a> {
+    pub torrent_bytes: Option<&'a [u8]>,
     pub target_type: SpotTransportKind,
     pub locator: &'a str,
     pub target_pub_id: Option<&'a str>,
@@ -443,7 +444,9 @@ impl<'a> SpotRedirectDispatcher<'a> {
             policy.check_target(next_redirect.target_type, &canonical, hop)?;
             chain.push(canonical);
 
+            let torrent = next_redirect.torrent_bytes()?;
             let req = TargetFetchRequest {
+                torrent_bytes: torrent.as_deref(),
                 target_type: next_redirect.target_type,
                 locator: &next_redirect.target_locator,
                 target_pub_id: next_redirect.target_pub_id.as_deref(),

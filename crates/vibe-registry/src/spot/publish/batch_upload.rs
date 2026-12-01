@@ -25,6 +25,7 @@ pub(super) fn upload(
     target: Option<&progress::RepoContext>,
 ) -> Result<(), SpotPublishError> {
     let mut receipt = super::receipt::PublishReceipt {
+        torrent: false,
         raw: key.is_raw(),
         zip: prepared.item.zip,
         plain: matches!(key, SpotProtection::Plain),

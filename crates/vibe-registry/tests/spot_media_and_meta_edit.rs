@@ -116,6 +116,7 @@ fn channel(raw: bool) {
         &writer,
         &root.path().join("registry.toml"),
         &CreateRepoRequest {
+            data_endpoint: None,
             alias: "fixture".into(),
             kind: PeerKind::PublicChannel,
             title: "fixture".into(),
@@ -154,6 +155,7 @@ fn channel(raw: bool) {
                 SpotProtection::Plain
             },
             &PublishPackageRequest {
+                torrent: None,
                 filename: Some("Not-the-coordinate".into()),
                 new_meta,
                 zip: false,

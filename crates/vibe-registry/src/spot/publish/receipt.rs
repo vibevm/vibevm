@@ -35,6 +35,8 @@ pub struct CreateRepoReceipt {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PublishReceipt {
     #[serde(default)]
+    pub torrent: bool,
+    #[serde(default)]
     pub zip: bool,
     #[serde(default)]
     pub plain: bool,

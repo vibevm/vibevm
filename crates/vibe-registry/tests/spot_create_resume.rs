@@ -72,6 +72,7 @@ fn spot_create_resume() {
             &mgr_creator,
             &creator,
             &CreateRepoRequest {
+                data_endpoint: None,
                 alias: "new-spot".into(),
                 kind: PeerKind::PrivateChannel,
                 title: "My Spot Repo".into(),
@@ -90,6 +91,7 @@ fn spot_create_resume() {
             &mgr_creator,
             &creator,
             &CreateRepoRequest {
+                data_endpoint: None,
                 alias: "dm-spot".into(),
                 kind: PeerKind::DirectDialog,
                 title: "DM".into(),
@@ -114,6 +116,7 @@ fn spot_create_resume() {
         .unwrap();
 
     let req = CreateRepoRequest {
+        data_endpoint: None,
         alias: "team-spot".into(),
         kind: PeerKind::PrivateChannel,
         title: "Team Spot Channel".into(),

@@ -82,6 +82,7 @@ fn spot_window_edits_full_index() {
         &mgr_a,
         &acct_a,
         &CreateRepoRequest {
+            data_endpoint: None,
             alias: "crud-spot".into(),
             kind: PeerKind::Supergroup,
             title: "CRUD Repo".into(),
@@ -111,6 +112,7 @@ fn spot_window_edits_full_index() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
@@ -143,6 +145,7 @@ fn spot_window_edits_full_index() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
@@ -242,6 +245,7 @@ fn spot_window_edits_full_index() {
         mgr_a.layout(),
         &key,
         &PublishPackageRequest {
+            torrent: None,
             filename: None,
             new_meta: false,
             zip: false,
