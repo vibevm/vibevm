@@ -45,6 +45,8 @@ pub mod interpreter;
 pub mod layer_relations;
 pub mod materialization;
 pub mod publish;
+/// Read-only section text and its lock-selected origin.
+pub mod spec_section;
 /// Derived selected-node authority for standalone AI-native consumers.
 pub mod specmap_authority;
 /// The cache-stable system-prompt prefix (PROP-076).
