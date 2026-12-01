@@ -166,6 +166,7 @@ mod tests {
             preview_complete: None,
             remaps: None,
             hostings: None,
+            boot_delta: None,
         };
         let rows = with_hostings(plan).hostings.unwrap_or_default();
         let keys: Vec<_> = rows

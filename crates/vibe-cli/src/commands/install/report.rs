@@ -90,6 +90,7 @@ pub(super) fn present_resolution(ctx: &output::Context, planned: &vibe_install::
             preview_complete: None,
             remaps: None,
             hostings: None,
+            boot_delta: None,
         }));
         return;
     }

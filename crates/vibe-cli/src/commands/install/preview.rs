@@ -314,6 +314,7 @@ fn prepare(
             preview_complete: Some(complete),
             remaps: Some(remaps),
             hostings: None,
+            boot_delta: None,
         }),
         contributions,
     ))

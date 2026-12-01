@@ -32,7 +32,34 @@ pub struct InstallPlan {
     /// contact); absent for older producers means unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hostings: Option<Vec<OperationHosting>>,
+
+    /// Present only for install --plan-only --boot-delta: every watched boot
+    /// lane whose size the candidate install changes, in watched-lane order;
+    /// empty when no lane changes. Computing it may fill the ordinary package
+    /// cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boot_delta: Option<Vec<BootDeltaRow>>,
 }
+
+/// One watched boot lane whose size the candidate install changes: sampled on
+/// the project now and on a scratch copy after the candidate install.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootDeltaRow {
+    /// Lane path relative to the workspace root, forward-slashed.
+    pub lane: String,
+
+    /// Size now; null when the lane does not exist.
+    #[serde(deserialize_with = "crate::behaviour::required_nullable::deserialize")]
+    pub before: Option<ByteCount>,
+
+    /// Size after the candidate install; null when the lane would not exist.
+    #[serde(deserialize_with = "crate::behaviour::required_nullable::deserialize")]
+    pub after: Option<ByteCount>,
+}
+
+/// An exact non-negative byte count. JTD has no uint64 form, so generated Rust
+/// narrows the numeric form to u64.
+pub type ByteCount = u64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CandidateDecision {
