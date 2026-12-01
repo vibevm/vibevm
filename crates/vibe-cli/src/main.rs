@@ -44,10 +44,12 @@ fn main() -> ExitCode {
         .name("vibe".into())
         .stack_size(STACK)
         .spawn(run);
-    match worker {
+    let exit = match worker {
         Ok(handle) => handle.join().unwrap_or_else(|_| ExitCode::from(101)),
-        Err(_) => run(),
-    }
+        Err(_) => std::panic::catch_unwind(run).unwrap_or_else(|_| ExitCode::from(101)),
+    };
+    composition::operation::finish(exit);
+    exit
 }
 
 fn run() -> ExitCode {
@@ -55,6 +57,9 @@ fn run() -> ExitCode {
         .map(|term| !term.eq_ignore_ascii_case("dumb"))
         .unwrap_or(true);
     let (mut cli, explicit_path) = Cli::parse_invocation(terminal_vocabulary);
+    if let Err(exit) = composition::operation::begin(&cli) {
+        return exit;
+    }
     output::language::draw_ascii(!terminal_vocabulary);
     // Kit production is an explicit local-file operation. Do not discover an
     // installed destination, promote user configuration, or enter network/remap

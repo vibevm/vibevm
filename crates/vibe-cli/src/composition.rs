@@ -16,6 +16,7 @@ use vibe_core::user_config::UserConfig;
 pub(crate) mod cancellation;
 pub(crate) mod native_helper;
 pub(crate) mod network;
+pub(crate) mod operation;
 pub(crate) mod remap;
 pub(crate) mod startup_notes;
 pub(crate) mod templates;

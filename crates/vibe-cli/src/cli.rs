@@ -128,6 +128,10 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub json: bool,
 
+    /// Keep a scoped invocation record under this ID (requires --json).
+    #[arg(long, global = true, value_name = "ID")]
+    pub operation_id: Option<String>,
+
     /// Reduce output to a single summary line (useful in scripts / CI).
     #[arg(long, global = true, conflicts_with = "json")]
     pub quiet: bool,
