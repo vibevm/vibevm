@@ -298,6 +298,8 @@ fn run_with_scope_selected(
     })
 }
 
+const LEGACY_FEATURES_NOTE: &str = "note: legacy feature flags are recorded only in vibe.lock; declare durable choices under [requires.configurations] in vibe.toml";
+
 fn run_observed(
     ctx: &output::Context,
     args: InstallArgs,
@@ -333,6 +335,7 @@ fn run_observed(
     // command — through the final report and the trace finalisation.
     let lease_owner = lease.clone();
     let Completion { selected, output } = completion;
+    let legacy_flags = !args.features.is_empty() || args.no_default_features || args.all_features;
     let mut exit = execute_after_open(
         ctx,
         Execution {
@@ -355,10 +358,14 @@ fn run_observed(
     }
     // Consumes the owner: finishes the index, drops the last handle (and with
     // it the cooperative lock), and returns the member to attach.
+    let show_legacy_note = legacy_flags && matches!(exit, CommandExit::Success(_));
     let finalized = compile_trace::finalize(trace, exit, &now);
     // The adapter chooses one terminal event from its real result, then
     // prints the deferred human trailer. Keep the lease through both.
     let rendered = RegisteredReportDraft::render_install_finalized(ctx, finalized, overall);
+    if show_legacy_note && rendered.is_ok() {
+        ctx.heading(LEGACY_FEATURES_NOTE);
+    }
     drop(lease_owner);
     rendered
 }

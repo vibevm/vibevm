@@ -1241,6 +1241,70 @@ fn install_no_default_features_drops_default_feature_from_lockfile() {
     assert!(lock.packages[0].subskills_active.is_empty());
 }
 
+#[test]
+fn fresh_lock_install_with_features_resolves_and_reinstall_keeps_them() {
+    let outer = tempfile::tempdir().unwrap();
+    let registry = make_features_fixture_registry(outer.path());
+    let user = UserScratch::new();
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    user.init_project(root);
+    let install = |args: &[&str]| {
+        let output = user
+            .vibe()
+            .arg("install")
+            .args(args)
+            .arg("--registry")
+            .arg(&registry)
+            .arg("--path")
+            .arg(root)
+            .arg("--assume-yes")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let combined = format!("{stdout}\n{}", String::from_utf8_lossy(&output.stderr));
+        assert!(output.status.success(), "{combined}");
+        (stdout, combined)
+    };
+    install(&["org.vibevm/feat-pkg"]);
+    let (stdout, control) = install(&[]);
+    assert!(stdout.contains("vibe.lock is fresh"), "{control}");
+    assert!(!control.contains("recorded only in vibe.lock"), "{control}");
+    let (_, flagged) = install(&["--features", "with-rust"]);
+    assert!(!flagged.contains("vibe.lock is fresh"), "{flagged}");
+    assert!(
+        flagged.contains("legacy feature flags require resolution"),
+        "{flagged}"
+    );
+    assert!(flagged.contains("recorded only in vibe.lock"), "{flagged}");
+
+    let assert_feature_locked = || {
+        let lock = vibe_core::manifest::Lockfile::read(root.join("vibe.lock")).unwrap();
+        let entry = lock
+            .packages
+            .iter()
+            .find(|p| p.group.as_str() == "org.vibevm" && p.name == "feat-pkg")
+            .unwrap();
+        assert!(
+            entry.features.iter().any(|f| f == "with-rust"),
+            "{:?}",
+            entry.features
+        );
+    };
+    assert_feature_locked();
+    user.vibe()
+        .arg("reinstall")
+        .arg(root)
+        .arg("--assume-yes")
+        .assert()
+        .success();
+    assert_feature_locked();
+    assert!(
+        root.join(common::slot_dir("org.vibevm.feat-pkg", "0.1.0"))
+            .is_dir()
+    );
+}
+
 // ============================================================
 // M1.7 vibe-mcp e2e — driving `vibe mcp serve` via stdio
 // ============================================================
