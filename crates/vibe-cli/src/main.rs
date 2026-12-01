@@ -82,6 +82,24 @@ fn run() -> ExitCode {
             }
         };
     }
+    if matches!(cli.command, Command::Capabilities) {
+        output::configure_language(false, !cli.plain && !cli.json && !cli.quiet);
+        let ctx = output::Context::from_flags(
+            cli.quiet,
+            cli.json,
+            cli.invoked_by.as_deref(),
+            cli.unattended,
+            cli.agent_mode,
+        )
+        .with_plain(cli.plain);
+        return match commands::capabilities::run(&ctx) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                ctx.error_with_suffix(&error, None);
+                as_exit_code(&error)
+            }
+        };
+    }
     if let Err(exit) = composition::select_installed_destination(&mut cli, explicit_path) {
         return exit;
     }
@@ -488,6 +506,7 @@ fn run() -> ExitCode {
                 Err(err) => Err(err),
             },
             Command::User(args) => commands::user::run(&ctx, args.command, &cancellation),
+            Command::Capabilities => commands::capabilities::run(&ctx),
             Command::Version => {
                 println!("vibe {}", env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;

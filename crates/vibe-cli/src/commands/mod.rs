@@ -34,6 +34,7 @@ pub mod artifacts;
 pub(crate) mod authority_refresh;
 pub mod bin;
 pub mod cache;
+pub mod capabilities;
 pub mod change;
 pub mod check;
 pub mod clean;

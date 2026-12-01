@@ -385,6 +385,9 @@ pub enum Command {
     /// existing settings authority selects the root.
     User(UserArgs),
 
+    /// Print what this vibe supports — version, commit, platform, every command with its flags, every report format with its epoch and the named features — as one `vibe-capabilities/1` document under `--json`. Needs no project, no network and no home.
+    Capabilities,
+
     /// Print version information.
     Version,
 }

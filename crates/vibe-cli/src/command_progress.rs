@@ -27,6 +27,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "bin",
     "build",
     "cache",
+    "capabilities",
     "change",
     "check",
     "clean",
@@ -500,6 +501,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             }
         },
         Command::Ai(_) | Command::Secrets(_) => FastMetadata,
+        Command::Capabilities => SilentMetadata,
         Command::Version => SilentMetadata,
     }
 }
@@ -537,9 +539,7 @@ pub(crate) fn machine_format(flag: Option<ProgressFormat>, environment: Option<&
 }
 
 /// Configure the invocation renderer and establish any finite fallback root.
-/// Ambient terminal/environment reads are resolved by `main` and arrive here
-/// only as values. The machine renderer replaces the human one in every
-/// output mode unless progress is explicitly disabled.
+/// `main` resolves ambient inputs; machine rendering applies unless progress is disabled.
 pub(crate) fn configure_context(
     root: Context,
     command: &Command,
