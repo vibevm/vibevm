@@ -1,20 +1,17 @@
-//! Buffer-only composer view. Model positions count characters; screen positions count cells.
-use super::{CharacterLimitStatus, MarkdownEditor, PreviewMode};
-use crate::commands::tree::tui::{
-    theme::Theme,
-    ui::markdown_highlight::{highlight_source, next_fence, render_markdown},
-};
+//! Composer chrome: keep the writing measure independent of the embedding screen.
+use super::{MarkdownEditor, PreviewMode, body};
+use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
+use vibe_registry::spot::markdown::TelegramIssueKind;
 
-/// The editorial measure applies separately to the source and preview panes.
 fn column(area: Rect) -> Rect {
-    let margin = u16::from(area.width >= 52) * 2;
-    let width = area.width.saturating_sub(2 * margin).min(76);
+    // Leave margins when possible, never sacrifice the last 56 usable columns.
+    let width = area.width.saturating_sub(4).clamp(56, 78).min(area.width);
     Rect::new(
         area.x + (area.width - width) / 2,
         area.y,
@@ -24,231 +21,215 @@ fn column(area: Rect) -> Rect {
 }
 
 impl MarkdownEditor {
-    /// Update the viewport before interpreting page motion or preview-mode keys.
     pub fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
         let area = area.intersection(buf.area);
-        let footer_rows = if area.width < 94 { 2 } else { 1 };
-        let height = area.height.saturating_sub(1 + footer_rows);
-        self.set_viewport(area.width, height);
         if area.is_empty() {
             return;
         }
+        let header_rows = if area.height >= 10 { 2 } else { 1 };
+        let footer_rows = area
+            .height
+            .saturating_sub(header_rows)
+            .min(if area.height >= 8 { 2 } else { 1 });
+        let body_height = area.height.saturating_sub(header_rows + footer_rows);
+        self.set_viewport(area.width, body_height);
         buf.set_style(area, theme.panel());
-        let body = Rect::new(area.x, area.y + 1, area.width, height);
-        let mode = match self.mode {
-            PreviewMode::Edit => self.lang.tr("Edit", "Правка"),
-            PreviewMode::Split => self.lang.tr("Split preview", "Правка и просмотр"),
-            PreviewMode::Preview => self.lang.tr("Preview", "Просмотр"),
-        };
-        let header = Rect::new(area.x, area.y, area.width, 1);
-        buf.set_style(header, theme.surface());
-        let toolbar = Line::from(vec![
-            Span::styled(format!(" [{mode}] "), theme.title()),
-            Span::styled(format!("{}  ", self.title), theme.text()),
-            Span::styled(
-                self.lang.tr(
-                    "Ctrl+B bold · Ctrl+I italic · Ctrl+K code · F3/Ctrl+P preview",
-                    "Ctrl+B жирный · Ctrl+I курсив · Ctrl+K код · F3/Ctrl+P просмотр",
-                ),
-                theme.surface_muted(),
-            ),
-        ]);
-        buf.set_line(header.x, header.y, &toolbar, header.width);
-        match self.mode {
-            PreviewMode::Edit => self.draw_source(body, buf, theme),
-            PreviewMode::Preview => self.draw_preview(body, buf, theme),
-            PreviewMode::Split => {
-                let left = body.width / 2;
-                self.draw_source(Rect::new(body.x, body.y, left, body.height), buf, theme);
-                self.draw_preview(
-                    Rect::new(body.x + left, body.y, body.width - left, body.height),
-                    buf,
-                    theme,
-                );
+        let header = Rect::new(area.x, area.y, area.width, header_rows);
+        self.toolbar(header, buf, theme);
+        let sheet = column(Rect::new(
+            area.x,
+            area.y + header_rows,
+            area.width,
+            body_height,
+        ));
+        buf.set_style(sheet, theme.surface());
+        if sheet.x > area.x {
+            for y in sheet.y..sheet.bottom() {
+                buf.set_stringn(sheet.x - 1, y, "│", 1, theme.editor_gutter());
             }
         }
-        if area.height > 1 {
-            self.draw_status(
-                Rect::new(
-                    area.x,
-                    body.bottom(),
-                    area.width,
-                    area.bottom() - body.bottom(),
-                ),
+        if !sheet.is_empty() {
+            body::draw(self, sheet, buf, theme);
+        }
+        if footer_rows > 0 {
+            self.status(
+                Rect::new(area.x, sheet.bottom(), area.width, footer_rows),
                 buf,
                 theme,
             );
         }
     }
 
-    fn draw_source(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        let col = column(area);
-        if col.is_empty() {
-            return;
-        }
-        buf.set_style(col, theme.surface());
-        if col.x > area.x {
-            for y in col.y..col.bottom() {
-                buf.set_stringn(col.x - 1, y, "│", 1, theme.editor_gutter());
-            }
-        }
-        let mut fenced = self
-            .lines
-            .iter()
-            .take(self.scroll_row)
-            .fold(None, |state, line| next_fence(state, line));
-        for (dy, (row, text)) in self
-            .lines
-            .iter()
-            .enumerate()
-            .skip(self.scroll_row)
-            .take(col.height as usize)
-            .enumerate()
-        {
-            let y = col.y + dy as u16;
-            let source = highlight_source(text, fenced.is_some(), theme);
-            fenced = next_fence(fenced, text);
-            let cursor = (row == self.cursor_row).then(|| {
-                let byte = text
-                    .char_indices()
-                    .nth(self.cursor_col)
-                    .map_or(text.len(), |(i, _)| i);
-                Span::raw(&text[..byte]).width()
-            });
-            let offset = cursor.unwrap_or(0).saturating_sub(col.width as usize - 1);
-            let mut cells = 0;
-            for g in source.styled_graphemes(theme.surface()) {
-                let width = Span::raw(g.symbol).width();
-                let at = cells;
-                cells += width;
-                if at < offset || width == 0 {
-                    continue;
-                }
-                let x = at - offset;
-                if x + width > col.width as usize {
-                    break;
-                }
-                buf.set_stringn(col.x + x as u16, y, g.symbol, width, g.style);
-            }
-            if let Some(at) = cursor {
-                let x = col.x + (at - offset) as u16;
-                buf[(x, y)].set_style(theme.selection().add_modifier(Modifier::REVERSED));
-            }
-        }
-    }
-
-    fn draw_preview(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        let col = column(area);
-        if col.is_empty() {
-            return;
-        }
-        buf.set_style(col, theme.surface());
-        let lines = render_markdown(&self.value(), col.width, theme);
-        let pos = if self.mode == PreviewMode::Split {
-            self.scroll_row
-        } else {
-            self.preview_scroll
+    fn toolbar(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        let l = self.lang;
+        let mode = match self.mode {
+            PreviewMode::Live => l.tr("Live Preview", "Живой просмотр"),
+            PreviewMode::Source => l.tr("Source", "Исходник"),
+            PreviewMode::Reading => l.tr("Reading", "Чтение"),
         };
-        let start = pos.min(lines.len().saturating_sub(col.height as usize));
-        if self.mode == PreviewMode::Preview {
-            self.preview_scroll = start;
-        }
-        for (i, line) in lines
-            .iter()
-            .skip(start)
-            .take(col.height as usize)
-            .enumerate()
-        {
-            buf.set_line(col.x, col.y + i as u16, line, col.width);
+        let tg = self.telegram_mode();
+        buf.set_style(area, theme.surface());
+        let bar = Line::from(vec![
+            Span::styled(
+                if tg { "[✓] Telegram" } else { "[ ] Telegram" },
+                if tg { theme.success() } else { theme.dim() },
+            ),
+            Span::styled(format!("  {mode}  "), theme.title()),
+            Span::styled(&self.title, theme.text()),
+        ]);
+        buf.set_line(area.x, area.y, &bar, area.width);
+        if area.height > 1 {
+            let tools = Line::from(vec![
+                Span::styled("Ctrl+T Telegram · F3 ", theme.key()),
+                Span::styled(l.tr("view", "вид"), theme.key_desc()),
+                Span::styled("   B I U S || ` > >! ↗  ", theme.accent()),
+                Span::styled(
+                    l.tr("H1–H6 · Table · Image", "H1–H6 · Таблица · Изображение"),
+                    if tg {
+                        theme.surface_muted()
+                    } else {
+                        theme.text()
+                    },
+                ),
+            ]);
+            buf.set_line(area.x, area.y + 1, &tools, area.width);
         }
     }
 
-    fn draw_status(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    fn status(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
         buf.set_style(area, theme.status_bar());
-        let chars = self.char_count();
-        let words = self.word_count();
-        let mut spans = vec![Span::styled(
+        let l = self.lang;
+        let mut spans = Vec::new();
+        let mut hint = None;
+        if let Some(report) = self.diagnostics.as_ref().filter(|_| self.telegram_mode()) {
+            spans.push(Span::styled(
+                format!("UTF-16: {} / {}", report.rendered_utf16, report.limit_utf16),
+                tg_meter(report.rendered_utf16, theme),
+            ));
+            if !report.issues.is_empty() {
+                spans.push(Span::styled(
+                    format!(
+                        "  ⚠ {} {}",
+                        report.issues.len(),
+                        l.tr("non-TG", "не для TG")
+                    ),
+                    theme.warning(),
+                ));
+                hint = report
+                    .issues
+                    .iter()
+                    .find(|i| i.line == self.cursor_row + 1)
+                    .map(|i| explain(&i.kind, l));
+            }
+        } else {
+            spans.push(Span::styled(
+                format!(
+                    "{} {} · {} {} · {} {}",
+                    self.lines.len(),
+                    l.tr("lines", "стр."),
+                    self.word_count(),
+                    l.tr("words", "слов"),
+                    self.char_count(),
+                    l.tr("chars", "зн.")
+                ),
+                theme.status_value(),
+            ));
+            if let Some(limit) = self.char_limit {
+                spans.push(Span::styled(format!(" / {limit}"), theme.dim()));
+            }
+        }
+        spans.push(Span::styled(
             format!(
-                " {} {}, {} {} · {} {} · ",
-                self.lang.tr("Ln", "Стр."),
+                "   {} {}, {} {}",
+                l.tr("Ln", "Стр."),
                 self.cursor_row + 1,
-                self.lang.tr("Col", "Стлб."),
-                self.cursor_col + 1,
-                words,
-                self.lang.tr("words", "слов")
+                l.tr("Col", "Стлб."),
+                self.cursor_col + 1
             ),
             theme.status_value(),
-        )];
-        spans.push(match self.char_limit {
-            Some(max) => Span::styled(
-                format!("{chars} / {max}"),
-                meter(self.limit_status(), theme),
-            ),
-            None => Span::styled(
-                format!("{} {}", chars, self.lang.tr("chars", "зн.")),
-                theme.dim(),
-            ),
-        });
-        let hint = Span::styled(
-            self.lang.tr(
-                " Ctrl+S Accept · Esc Cancel",
-                " Ctrl+S Принять · Esc Отмена",
-            ),
-            theme.key_desc(),
-        );
-        if area.height == 1 {
-            spans.push(hint);
-        } else {
-            buf.set_line(area.x, area.y + 1, &Line::from(hint), area.width);
-        }
+        ));
         buf.set_line(area.x, area.y, &Line::from(spans), area.width);
+        if area.height > 1 {
+            let text =
+                hint.unwrap_or(l.tr("Ctrl+S Accept · Esc Cancel", "Ctrl+S Принять · Esc Отмена"));
+            buf.set_stringn(
+                area.x,
+                area.y + 1,
+                text,
+                area.width as usize,
+                if hint.is_some() {
+                    theme.warning()
+                } else {
+                    theme.key_desc()
+                },
+            );
+        }
     }
 }
-
-fn meter(status: CharacterLimitStatus, theme: &Theme) -> Style {
-    match status {
-        CharacterLimitStatus::Exceeded => theme.danger(),
-        CharacterLimitStatus::Warning => theme.warning(),
-        CharacterLimitStatus::Normal => theme.dim(),
+fn tg_meter(n: usize, t: &Theme) -> Style {
+    if n > 1024 {
+        t.danger()
+    } else if n >= 870 {
+        t.warning()
+    } else {
+        t.dim()
+    }
+}
+fn explain(kind: &TelegramIssueKind, l: UiLang) -> &'static str {
+    use TelegramIssueKind::*;
+    match kind {
+        InlineImage => l.tr(
+            "Inline images are not supported in captions; attach a cover instead.",
+            "В подписи нет встроенных изображений; приложите обложку.",
+        ),
+        Table => l.tr(
+            "Tables are sent as plain text.",
+            "Таблица будет отправлена обычным текстом.",
+        ),
+        HorizontalRule => l.tr(
+            "Horizontal rules are sent as text.",
+            "Разделитель будет отправлен текстом.",
+        ),
+        HtmlTag => l.tr(
+            "HTML tags are not interpreted in captions.",
+            "HTML-теги в подписи не интерпретируются.",
+        ),
+        HeadingFlattened => l.tr(
+            "Headings render as bold in Telegram.",
+            "Заголовок в Telegram станет полужирным.",
+        ),
+        UnsafeUrl => l.tr(
+            "This URL is not safe for a Telegram link.",
+            "Этот адрес небезопасен для ссылки в Telegram.",
+        ),
+        CaptionTooLong => l.tr(
+            "Shorten the caption to 1024 UTF-16 units.",
+            "Сократите подпись до 1024 единиц UTF-16.",
+        ),
     }
 }
 
 #[cfg(test)]
+#[path = "view_tests.rs"]
+mod integration_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::tg_i18n::UiLang;
     #[test]
     fn editorial_measure_centers_and_shrinks() {
-        for (w, expected) in [(0, 0), (26, 26), (52, 48), (60, 56), (100, 76), (220, 76)] {
+        for (w, expected) in [(0, 0), (26, 26), (52, 52), (60, 56), (100, 78), (220, 78)] {
             let col = column(Rect::new(4, 3, w, 10));
             assert_eq!(col.width, expected);
             assert_eq!(col.x, 4 + (w - expected) / 2);
         }
     }
     #[test]
-    fn meter_thresholds_and_cursor_use_display_cells() {
-        let theme = Theme::default();
-        assert_eq!(meter(CharacterLimitStatus::Normal, &theme), theme.dim());
-        assert_eq!(
-            meter(CharacterLimitStatus::Warning, &theme),
-            theme.warning()
-        );
-        assert_eq!(
-            meter(CharacterLimitStatus::Exceeded, &theme),
-            theme.danger()
-        );
-        let mut ed = MarkdownEditor::new("界я", "Title", UiLang::En).with_char_limit(Some(4));
-        ed.cursor_col = 2;
-        let area = Rect::new(0, 0, 100, 10);
-        let mut buf = Buffer::empty(area);
-        ed.render(area, &mut buf, &theme);
-        assert!(
-            buf[(column(area).x + 3, 1)]
-                .modifier
-                .contains(Modifier::REVERSED)
-        );
-        let footer: String = (0..area.width).map(|x| buf[(x, 9)].symbol()).collect();
-        assert!(footer.contains("2 / 4"));
-        assert!(footer.contains("Ctrl+S Accept"));
+    fn telegram_uses_native_utf16_thresholds() {
+        let t = Theme::default();
+        assert_eq!(tg_meter(869, &t), t.dim());
+        assert_eq!(tg_meter(870, &t), t.warning());
+        assert_eq!(tg_meter(1024, &t), t.warning());
+        assert_eq!(tg_meter(1025, &t), t.danger());
     }
 }

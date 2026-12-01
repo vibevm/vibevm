@@ -1,6 +1,9 @@
 //! Markdown captions for Telegram. All entity coordinates refer to the rendered UTF-16 text.
 use super::transport::TelegramError;
 use serde::{Deserialize, Serialize};
+
+mod diagnostics;
+pub use diagnostics::{TelegramIssue, TelegramIssueKind, TelegramReport, telegram_diagnostics};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TelegramEntity {
     pub offset: u32,
@@ -19,6 +22,7 @@ pub enum TelegramEntityKind {
     Pre { language: Option<String> },
     TextUrl { url: String },
     Blockquote,
+    ExpandableBlockquote,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FormattedTelegramText {
@@ -154,6 +158,31 @@ pub(super) fn safe_url(url: &str) -> bool {
         .chars()
         .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
 }
+fn quote_prefix(line: &str) -> Option<(&str, TelegramEntityKind)> {
+    for prefix in [">! ", "**> "] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            return Some((rest, TelegramEntityKind::ExpandableBlockquote));
+        }
+    }
+    line.strip_prefix("> ")
+        .map(|rest| (rest, TelegramEntityKind::Blockquote))
+}
+
+fn list_prefix(line: &str) -> Option<(&'static str, &str)> {
+    for (prefix, marker) in [
+        ("- [x] ", "☑ "),
+        ("- [X] ", "☑ "),
+        ("- [ ] ", "☐ "),
+        ("- ", "• "),
+        ("* ", "• "),
+    ] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            return Some((marker, rest));
+        }
+    }
+    None
+}
+
 pub fn markdown_to_telegram(input: &str) -> FormattedTelegramText {
     let normalized = input.replace("\r\n", "\n");
     let lines: Vec<_> = normalized.split_inclusive('\n').collect();
@@ -194,19 +223,22 @@ pub fn markdown_to_telegram(input: &str) -> FormattedTelegramText {
                 break;
             }
         }
-        if body.starts_with("> ") {
+        if let Some((_, kind)) = quote_prefix(body) {
             let start = b.units;
             while i < lines.len() {
-                let Some(rest) = lines[i].strip_prefix("> ") else {
+                let Some((rest, next_kind)) = quote_prefix(lines[i]) else {
                     break;
                 };
+                if next_kind != kind {
+                    break;
+                }
                 b.inline(rest.trim_end_matches('\n'), 0);
                 i += 1;
-                if i < lines.len() && lines[i].starts_with("> ") {
+                if i < lines.len() && quote_prefix(lines[i]).is_some_and(|(_, next)| next == kind) {
                     b.push("\n")
                 }
             }
-            b.span(start, TelegramEntityKind::Blockquote);
+            b.span(start, kind);
             if lines[i - 1].ends_with('\n') {
                 b.push("\n")
             }
@@ -217,6 +249,9 @@ pub fn markdown_to_telegram(input: &str) -> FormattedTelegramText {
             let start = b.units;
             b.inline(&body[hashes + 1..], 0);
             b.span(start, TelegramEntityKind::Bold)
+        } else if let Some((marker, rest)) = list_prefix(body) {
+            b.push(marker);
+            b.inline(rest, 0)
         } else {
             b.inline(body, 0)
         }
@@ -282,5 +317,67 @@ mod tests {
         );
         assert!(validate_caption(&"🔥".repeat(512)).is_ok());
         assert!(validate_caption(&"🔥".repeat(513)).is_err());
+    }
+}
+
+#[cfg(test)]
+mod extended_tests {
+    use super::*;
+    use TelegramEntityKind as K;
+
+    #[test]
+    fn expandable_quotes_group_and_keep_utf16_offsets() {
+        let rendered = markdown_to_telegram("🚀\n>! **one**\n**> two\n> plain\n>! 🚀");
+        assert_eq!(rendered.text, "🚀\none\ntwo\nplain\n🚀");
+        assert!(rendered.entities.contains(&TelegramEntity {
+            offset: 3,
+            length: 7,
+            kind: K::ExpandableBlockquote,
+        }));
+        assert!(rendered.entities.contains(&TelegramEntity {
+            offset: 11,
+            length: 5,
+            kind: K::Blockquote,
+        }));
+        assert!(rendered.entities.contains(&TelegramEntity {
+            offset: 17,
+            length: 2,
+            kind: K::ExpandableBlockquote,
+        }));
+        assert!(validate_caption(&rendered.text).is_ok());
+    }
+
+    #[test]
+    fn task_and_bullet_lists_preserve_inline_entities_and_fences() {
+        let rendered = markdown_to_telegram(
+            "- [x] **done**\n- [X] 🚀\n- [ ] todo\n- item\n* item\n```\n- [x] raw\n* raw\n```",
+        );
+        assert_eq!(
+            rendered.text,
+            "☑ done\n☑ 🚀\n☐ todo\n• item\n• item\n- [x] raw\n* raw"
+        );
+        assert!(rendered.entities.contains(&TelegramEntity {
+            offset: 2,
+            length: 4,
+            kind: K::Bold,
+        }));
+        assert_eq!(markdown_to_telegram(r"\- literal").text, r"\- literal");
+        assert_eq!(markdown_to_telegram("before - item").text, "before - item");
+    }
+
+    #[test]
+    fn quote_serialization_remains_backwards_compatible() {
+        assert_eq!(
+            serde_json::to_string(&K::Blockquote).unwrap(),
+            r#""blockquote""#
+        );
+        assert_eq!(
+            serde_json::from_str::<K>(r#""blockquote""#).unwrap(),
+            K::Blockquote
+        );
+        assert_eq!(
+            serde_json::to_string(&K::ExpandableBlockquote).unwrap(),
+            r#""expandable_blockquote""#
+        );
     }
 }

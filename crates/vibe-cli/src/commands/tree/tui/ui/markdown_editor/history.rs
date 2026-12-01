@@ -31,6 +31,7 @@ impl MarkdownEditor {
         self.cursor_col = snapshot.cursor_col;
         self.scroll_row = snapshot.scroll_row;
         self.ensure_visible();
+        self.text_changed();
     }
 
     /// Undo one atomic editing event. Navigation never adds undo entries.

@@ -10,7 +10,7 @@ fn marker(line: &str) -> Option<(usize, String)> {
     let body = line.trim_start_matches(' ');
     let indent = line.len() - body.len();
     let padding = &line[..indent];
-    for prefix in ["- ", "* ", "> "] {
+    for prefix in ["- [ ] ", "- [x] ", "- [X] ", ">! ", "- ", "* ", "> "] {
         if body.starts_with(prefix) {
             return Some((indent + prefix.len(), format!("{padding}{prefix}")));
         }
@@ -154,15 +154,65 @@ impl MarkdownEditor {
         while end < chars.len() && word_char(chars[end]) {
             end += 1;
         }
+        // Underline delimiters are word characters, so exclude them from the word.
+        if delimiter == "__" {
+            while start + 1 < end && chars[start..].starts_with(&['_', '_']) {
+                start += 2;
+            }
+            while end >= start + 2 && chars[..end].ends_with(&['_', '_']) {
+                end -= 2;
+            }
+        }
+        let first = byte_at(line, start);
+        let last = byte_at(line, end);
+        let width = delimiter.len();
+        if line[..first].ends_with(delimiter) && line[last..].starts_with(delimiter) {
+            line.replace_range(last..last + width, "");
+            line.replace_range(first - width..first, "");
+            self.cursor_col = start.saturating_sub(delimiter.chars().count());
+            return;
+        }
         let text = if start == end {
             placeholder.to_owned()
         } else {
             chars[start..end].iter().collect()
         };
-        let first = byte_at(line, start);
-        let last = byte_at(line, end);
         line.replace_range(first..last, &format!("{delimiter}{text}{delimiter}"));
         self.cursor_col = start + delimiter.chars().count();
+    }
+
+    pub(super) fn insert_link(&mut self) {
+        let line = &mut self.lines[self.cursor_row];
+        let chars: Vec<char> = line.chars().collect();
+        let mut start = self.cursor_col;
+        let mut end = self.cursor_col;
+        while start > 0 && chars[start - 1].is_alphanumeric() {
+            start -= 1;
+        }
+        while end < chars.len() && chars[end].is_alphanumeric() {
+            end += 1;
+        }
+        let label = if start == end {
+            "text".to_owned()
+        } else {
+            chars[start..end].iter().collect()
+        };
+        let range = byte_at(line, start)..byte_at(line, end);
+        line.replace_range(range, &format!("[{label}](https://)"));
+        self.cursor_col = start + 1;
+    }
+
+    pub(super) fn cycle_quote(&mut self) {
+        let line = &mut self.lines[self.cursor_row];
+        let (existing, next) = if line.starts_with(">! ") {
+            (3, "")
+        } else if line.starts_with("> ") {
+            (2, ">! ")
+        } else {
+            (0, "> ")
+        };
+        line.replace_range(..existing, next);
+        self.cursor_col = self.cursor_col.saturating_sub(existing) + next.len();
     }
 
     pub(super) fn cycle_heading(&mut self) {

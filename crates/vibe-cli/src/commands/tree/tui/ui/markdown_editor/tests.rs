@@ -93,6 +93,7 @@ fn unicode_word_jumps_and_cross_line_navigation() {
 fn arrows_home_end_and_pages_use_viewport_and_keep_caret_visible() {
     let mut e = editor("long\nя\nthree\nfour\nfive\nsix");
     e.set_viewport(80, 2);
+    e.mode = PreviewMode::Source;
     key(&mut e, KeyCode::End);
     key(&mut e, KeyCode::Down);
     assert_eq!((e.cursor_row, e.cursor_col), (1, 1));
@@ -110,6 +111,9 @@ fn formatting_wraps_unicode_word_and_inserts_placeholders() {
     for (shortcut, delimiter, placeholder) in [
         ('b', "**", "bold"),
         ('i', "*", "italic"),
+        ('u', "__", "underline"),
+        ('d', "~~", "strike"),
+        ('o', "||", "spoiler"),
         ('k', "`", "code"),
     ] {
         let mut e = editor("привет мир");
@@ -137,7 +141,7 @@ fn headings_cycle_and_link_caret_is_inside_label() {
     }
     let mut e = editor("");
     ctrl(&mut e, 'l');
-    assert_eq!(e.value(), "[text](url)");
+    assert_eq!(e.value(), "[text](https://)");
     assert_eq!(e.cursor_col, 1);
 }
 
@@ -145,6 +149,7 @@ fn headings_cycle_and_link_caret_is_inside_label() {
 fn undo_redo_restore_atomic_text_cursor_and_dirty_state() {
     let mut e = editor("- я");
     e.set_viewport(80, 2);
+    e.mode = PreviewMode::Source;
     key(&mut e, KeyCode::End);
     let original = e.snapshot();
     key(&mut e, KeyCode::Enter);
@@ -182,44 +187,44 @@ fn history_is_bounded_and_navigation_does_not_create_entries() {
 }
 
 #[test]
-fn preview_cycle_is_responsive_and_read_only_but_accept_cancel_work() {
+fn preview_cycle_is_width_independent_and_reading_is_read_only() {
     let mut e = editor("one");
-    e.set_viewport(119, 3);
-    key(&mut e, KeyCode::F(3));
-    assert_eq!(e.preview_mode(), PreviewMode::Preview);
-    for code in [
-        KeyCode::Char('я'),
-        KeyCode::Enter,
-        KeyCode::Tab,
-        KeyCode::Backspace,
-        KeyCode::Delete,
-    ] {
-        key(&mut e, code);
+    assert_eq!(e.mode(), PreviewMode::Live);
+    for width in [60, 120] {
+        e.set_viewport(width, 3);
+        key(&mut e, KeyCode::F(3));
+        assert_eq!(e.mode(), PreviewMode::Source);
+        ctrl(&mut e, 'p');
+        assert_eq!(e.preview_mode(), PreviewMode::Reading);
+        for code in [
+            KeyCode::Char('я'),
+            KeyCode::Enter,
+            KeyCode::Tab,
+            KeyCode::Backspace,
+            KeyCode::Delete,
+        ] {
+            key(&mut e, code);
+        }
+        for command in ['b', 'i', 'u', 'd', 'o', 'k', 'h', 'q', 'l', 'g', 'z', 'y'] {
+            ctrl(&mut e, command);
+        }
+        assert_eq!(e.value(), "one");
+        assert_eq!(ctrl(&mut e, 's'), EditorOutcome::Accept("one".into()));
+        assert_eq!(key(&mut e, KeyCode::Esc), EditorOutcome::Cancel);
+        ctrl(&mut e, 'p');
+        assert_eq!(e.mode(), PreviewMode::Live);
     }
-    ctrl(&mut e, 'b');
-    ctrl(&mut e, 'z');
-    assert_eq!(e.value(), "one");
-    assert_eq!(ctrl(&mut e, 's'), EditorOutcome::Accept("one".into()));
-    assert_eq!(key(&mut e, KeyCode::Esc), EditorOutcome::Cancel);
-    ctrl(&mut e, 'p');
-    e.set_viewport(120, 3);
-    key(&mut e, KeyCode::F(3));
-    assert_eq!(e.mode(), PreviewMode::Split);
     key(&mut e, KeyCode::Char('x'));
-    assert_eq!(e.value(), "xone");
-    key(&mut e, KeyCode::F(3));
-    assert_eq!(e.mode(), PreviewMode::Preview);
+    ctrl(&mut e, 'p');
+    ctrl(&mut e, 'p');
     assert_eq!(key(&mut e, KeyCode::Esc), EditorOutcome::PromptDiscard);
-    ctrl(&mut e, 'p');
-    ctrl(&mut e, 'p');
-    e.set_viewport(80, 3);
-    assert_eq!(e.mode(), PreviewMode::Preview);
 }
 
 #[test]
 fn preview_scroll_moves_beyond_source_lines_for_wrapped_rendering() {
     let mut e = editor("one long line");
     e.set_viewport(60, 4);
+    ctrl(&mut e, 'p');
     ctrl(&mut e, 'p');
     key(&mut e, KeyCode::Down);
     key(&mut e, KeyCode::PageDown);
@@ -258,7 +263,144 @@ fn key_releases_and_unrecognized_control_keys_never_insert_text() {
     let mut event = KeyEvent::new(KeyCode::Char('я'), KeyModifiers::NONE);
     event.kind = KeyEventKind::Release;
     e.handle_key(event);
-    ctrl(&mut e, 'q');
+    ctrl(&mut e, 'j');
     assert_eq!(e.value(), "");
     assert!(e.undo.is_empty());
+}
+
+#[test]
+fn config_defaults_and_optional_base_directory() {
+    let telegram = MarkdownEditorConfig::telegram("Caption", UiLang::En);
+    assert!(telegram.telegram_mode);
+    assert!(telegram.base_dir.is_none());
+    let document =
+        MarkdownEditorConfig::document("Spec", UiLang::Ru).with_base_dir("/tmp/markdown");
+    assert!(!document.telegram_mode);
+    assert_eq!(
+        document.base_dir.as_deref(),
+        Some(std::path::Path::new("/tmp/markdown"))
+    );
+    let e = MarkdownEditor::with_config("", telegram);
+    assert!(e.telegram_mode());
+    assert!(!editor("").telegram_mode());
+    assert_eq!(e.preview_mode(), PreviewMode::Live);
+}
+
+#[test]
+fn utf16_report_refreshes_through_undo_redo() {
+    let mut e = MarkdownEditor::with_config(
+        "**Привет** 😀",
+        MarkdownEditorConfig::telegram("Caption", UiLang::En),
+    );
+    let expected = "Привет 😀".encode_utf16().count();
+    assert_eq!(e.diagnostics().unwrap().rendered_utf16, expected);
+    key(&mut e, KeyCode::End);
+    key(&mut e, KeyCode::Char('я'));
+    assert_eq!(e.diagnostics().unwrap().rendered_utf16, expected + 1);
+    assert!(e.is_dirty());
+    ctrl(&mut e, 'z');
+    assert_eq!(e.diagnostics().unwrap().rendered_utf16, expected);
+    assert!(!e.is_dirty());
+    ctrl(&mut e, 'y');
+    assert_eq!(e.diagnostics().unwrap().rendered_utf16, expected + 1);
+    assert!(e.is_dirty());
+}
+
+#[test]
+fn navigation_modes_and_telegram_toggle_do_not_refresh_revision() {
+    let mut e = editor("один два\nтри");
+    let revision = e.revision;
+    for code in [
+        KeyCode::Right,
+        KeyCode::Down,
+        KeyCode::Home,
+        KeyCode::End,
+        KeyCode::PageUp,
+        KeyCode::PageDown,
+    ] {
+        key(&mut e, code);
+    }
+    for code in [KeyCode::Left, KeyCode::Right] {
+        e.handle_key(KeyEvent::new(code, KeyModifiers::CONTROL));
+    }
+    for _ in 0..3 {
+        ctrl(&mut e, 'p');
+    }
+    ctrl(&mut e, 't');
+    assert!(e.telegram_mode());
+    ctrl(&mut e, 't');
+    assert!(!e.telegram_mode());
+    assert_eq!(e.revision, revision);
+    assert_eq!(e.refreshed_revision, Some(revision));
+    assert!(e.undo.is_empty());
+    assert!(!e.is_dirty());
+}
+
+#[test]
+fn formatting_toggles_are_atomic_and_undoable() {
+    for command in ['b', 'i', 'u', 'd', 'o', 'k'] {
+        let mut e = editor("привет мир");
+        key(&mut e, KeyCode::Right);
+        ctrl(&mut e, command);
+        let formatted = e.value();
+        ctrl(&mut e, command);
+        assert_eq!(e.value(), "привет мир", "shortcut {command}");
+        assert!(!e.is_dirty());
+        ctrl(&mut e, 'z');
+        assert_eq!(e.value(), formatted);
+        ctrl(&mut e, 'y');
+        assert_eq!(e.value(), "привет мир");
+    }
+}
+
+#[test]
+fn quotes_links_images_and_image_gate_are_unicode_safe() {
+    let mut e = editor("привет");
+    for value in ["> привет", ">! привет", "привет"] {
+        ctrl(&mut e, 'q');
+        assert_eq!(e.value(), value);
+    }
+    ctrl(&mut e, 'l');
+    assert_eq!(e.value(), "[привет](https://)");
+    assert_eq!(e.cursor_col, 1);
+    ctrl(&mut e, 'z');
+    ctrl(&mut e, 'g');
+    assert_eq!(e.value(), "![alt](./image.png)привет");
+    assert_eq!(e.cursor_col, 2);
+    ctrl(&mut e, 'z');
+    assert_eq!(e.value(), "привет");
+    ctrl(&mut e, 't');
+    let revision = e.revision;
+    ctrl(&mut e, 'g');
+    assert_eq!(e.value(), "привет");
+    assert_eq!(e.revision, revision);
+    ctrl(&mut e, 'p');
+    ctrl(&mut e, 'p');
+    ctrl(&mut e, 't');
+    assert!(!e.telegram_mode());
+}
+
+#[test]
+fn telegram_limits_count_rendered_utf16_not_syntax() {
+    let config = MarkdownEditorConfig::telegram("Caption", UiLang::En);
+    let mut e = MarkdownEditor::with_config(format!("**{}**", "я".repeat(869)), config);
+    assert_eq!(e.limit_status(), CharacterLimitStatus::Normal);
+    key(&mut e, KeyCode::End);
+    key(&mut e, KeyCode::Char('я'));
+    assert_eq!(e.limit_status(), CharacterLimitStatus::Warning);
+    for _ in 0..155 {
+        key(&mut e, KeyCode::Char('я'));
+    }
+    assert_eq!(e.limit_status(), CharacterLimitStatus::Exceeded);
+    ctrl(&mut e, 't');
+    assert_eq!(e.limit_status(), CharacterLimitStatus::Normal);
+}
+
+#[test]
+fn live_visual_scroll_is_not_clamped_as_a_source_index() {
+    let mut e = editor("image\ntext");
+    e.scroll_row = 8;
+    e.set_viewport(80, 2);
+    key(&mut e, KeyCode::Right);
+    assert_eq!(e.scroll_row, 8);
 }

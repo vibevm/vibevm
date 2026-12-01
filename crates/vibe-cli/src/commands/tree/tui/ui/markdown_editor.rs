@@ -1,6 +1,16 @@
 //! Reusable Unicode-safe Markdown editing controller; rendering lives in `view`.
 use crate::commands::tg_i18n::UiLang;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use std::path::PathBuf;
+use vibe_registry::spot::markdown::{TelegramReport, telegram_diagnostics};
+
+#[path = "markdown_editor/body.rs"]
+mod body;
+#[path = "markdown_editor/config.rs"]
+mod config;
+#[path = "markdown_editor/images.rs"]
+mod images;
+pub use config::MarkdownEditorConfig;
 
 #[path = "markdown_editor/editing.rs"]
 mod editing;
@@ -12,13 +22,13 @@ mod tests;
 #[path = "markdown_editor/view.rs"]
 mod view;
 
-/// The rendered presentation. Split mode keeps the editable pane active.
+/// Live and Source are editable; Reading is a distraction-free preview.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PreviewMode {
     #[default]
-    Edit,
-    Split,
-    Preview,
+    Live,
+    Source,
+    Reading,
 }
 
 /// Result of a keyboard event; the caller owns discard confirmation.
@@ -62,33 +72,78 @@ pub struct MarkdownEditor {
     viewport_width: u16,
     viewport_height: u16,
     original: String,
+    dirty: bool,
+    telegram_mode: bool,
+    base_dir: Option<PathBuf>,
+    diagnostics: Option<TelegramReport>,
+    images: images::ImageCache,
+    revision: u64,
+    refreshed_revision: Option<u64>,
     undo: Vec<EditorSnapshot>,
     redo: Vec<EditorSnapshot>,
 }
 
 impl MarkdownEditor {
-    pub(crate) fn new(
-        initial_text: impl Into<String>,
-        title: impl Into<String>,
-        lang: UiLang,
-    ) -> Self {
+    pub fn new(initial_text: impl Into<String>, title: impl Into<String>, lang: UiLang) -> Self {
+        Self::with_config(initial_text, MarkdownEditorConfig::document(title, lang))
+    }
+
+    pub fn with_config(initial_text: impl Into<String>, config: MarkdownEditorConfig) -> Self {
         let original = initial_text.into();
-        Self {
+        let mut editor = Self {
             lines: original.split('\n').map(str::to_owned).collect(),
             cursor_row: 0,
             cursor_col: 0,
             scroll_row: 0,
-            title: title.into(),
-            lang,
-            char_limit: None,
-            mode: PreviewMode::Edit,
+            title: config.title,
+            lang: config.lang,
+            char_limit: config.char_limit,
+            mode: PreviewMode::Live,
             preview_scroll: 0,
             viewport_width: 0,
             viewport_height: 1,
             original,
+            dirty: false,
+            telegram_mode: config.telegram_mode,
+            base_dir: config.base_dir,
+            diagnostics: None,
+            images: images::ImageCache::default(),
+            revision: 0,
+            refreshed_revision: None,
             undo: Vec::new(),
             redo: Vec::new(),
+        };
+        editor.refresh_revision();
+        editor
+    }
+
+    /// Refresh derived state only after a document revision, never while drawing.
+    fn refresh_revision(&mut self) {
+        if self.refreshed_revision == Some(self.revision) {
+            return;
         }
+        self.dirty = !self
+            .lines
+            .iter()
+            .map(String::as_str)
+            .eq(self.original.split('\n'));
+        // Retain a report even outside Telegram mode so toggling is allocation-free.
+        self.diagnostics = Some(telegram_diagnostics(&self.value()));
+        self.images.refresh(self.base_dir.as_deref(), &self.lines);
+        self.refreshed_revision = Some(self.revision);
+    }
+
+    fn text_changed(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.refresh_revision();
+    }
+
+    pub fn telegram_mode(&self) -> bool {
+        self.telegram_mode
+    }
+
+    pub fn diagnostics(&self) -> Option<&TelegramReport> {
+        self.diagnostics.as_ref()
     }
 
     #[must_use]
@@ -102,7 +157,7 @@ impl MarkdownEditor {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.value() != self.original
+        self.dirty
     }
 
     pub fn char_count(&self) -> usize {
@@ -121,13 +176,23 @@ impl MarkdownEditor {
     }
 
     pub fn limit_status(&self) -> CharacterLimitStatus {
-        let Some(limit) = self.char_limit else {
+        let (count, limit) = if self.telegram_mode {
+            let Some(report) = self.diagnostics.as_ref() else {
+                return CharacterLimitStatus::Normal;
+            };
+            (report.rendered_utf16, report.limit_utf16)
+        } else if let Some(limit) = self.char_limit {
+            (self.char_count(), limit)
+        } else {
             return CharacterLimitStatus::Normal;
         };
-        let count = self.char_count();
         if count > limit {
             CharacterLimitStatus::Exceeded
-        } else if (count as u128) * 100 >= (limit as u128) * 85 {
+        } else if if self.telegram_mode {
+            count >= 870
+        } else {
+            (count as u128) * 100 >= (limit as u128) * 85
+        } {
             CharacterLimitStatus::Warning
         } else {
             CharacterLimitStatus::Normal
@@ -146,10 +211,7 @@ impl MarkdownEditor {
     pub fn set_viewport(&mut self, width: u16, height: u16) {
         self.viewport_width = width;
         self.viewport_height = height.max(1);
-        if width < 120 && self.mode == PreviewMode::Split {
-            self.mode = PreviewMode::Preview;
-        }
-        self.ensure_visible();
+        // Live preview uses visual rows; body rendering owns its scroll offset.
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> EditorOutcome {
@@ -173,13 +235,17 @@ impl MarkdownEditor {
         }
         if key.code == KeyCode::F(3) || command == Some('p') {
             self.mode = match self.mode {
-                PreviewMode::Edit if self.viewport_width >= 120 => PreviewMode::Split,
-                PreviewMode::Edit | PreviewMode::Split => PreviewMode::Preview,
-                PreviewMode::Preview => PreviewMode::Edit,
+                PreviewMode::Live => PreviewMode::Source,
+                PreviewMode::Source => PreviewMode::Reading,
+                PreviewMode::Reading => PreviewMode::Live,
             };
             return EditorOutcome::Keep;
         }
-        if self.mode == PreviewMode::Preview {
+        if command == Some('t') {
+            self.telegram_mode = !self.telegram_mode;
+            return EditorOutcome::Keep;
+        }
+        if self.mode == PreviewMode::Reading {
             self.navigate_preview(key.code);
             return EditorOutcome::Keep;
         }
@@ -193,31 +259,71 @@ impl MarkdownEditor {
             self.undo();
             return EditorOutcome::Keep;
         }
+        // Navigation must not clone a potentially large document or its history.
+        if !ctrl
+            && command.is_none()
+            && matches!(
+                key.code,
+                KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Up
+                    | KeyCode::Down
+                    | KeyCode::Home
+                    | KeyCode::End
+                    | KeyCode::PageUp
+                    | KeyCode::PageDown
+            )
+        {
+            self.navigate(key.code);
+            self.ensure_visible();
+            return EditorOutcome::Keep;
+        }
+        if ctrl && matches!(key.code, KeyCode::Left | KeyCode::Right) {
+            self.word_jump(key.code == KeyCode::Right);
+            self.ensure_visible();
+            return EditorOutcome::Keep;
+        }
+        let formatting = matches!(
+            command,
+            Some('b' | 'i' | 'u' | 'd' | 'o' | 'k' | 'h' | 'q' | 'l')
+        );
+        let image = command == Some('g') && !self.telegram_mode;
+        let plain_edit = command.is_none()
+            && match key.code {
+                KeyCode::Char(_) => !key.modifiers.contains(KeyModifiers::ALT),
+                KeyCode::Enter | KeyCode::Backspace | KeyCode::Delete | KeyCode::Tab => true,
+                _ => false,
+            };
+        if !formatting && !image && !plain_edit {
+            return EditorOutcome::Keep;
+        }
         let before = self.snapshot();
         match (command, key.code) {
             (Some('b'), _) => self.wrap_word("**", "bold"),
             (Some('i'), _) => self.wrap_word("*", "italic"),
+            (Some('u'), _) => self.wrap_word("__", "underline"),
+            (Some('d'), _) => self.wrap_word("~~", "strike"),
+            (Some('o'), _) => self.wrap_word("||", "spoiler"),
             (Some('k'), _) => self.wrap_word("`", "code"),
             (Some('h'), _) => self.cycle_heading(),
-            (Some('l'), _) => {
-                self.insert("[text](url)");
-                self.cursor_col = self.cursor_col.saturating_sub(10);
+            (Some('q'), _) => self.cycle_quote(),
+            (Some('l'), _) => self.insert_link(),
+            (Some('g'), _) => {
+                let start = self.cursor_col;
+                self.insert("![alt](./image.png)");
+                self.cursor_col = start + 2;
             }
-            (_, KeyCode::Left) if ctrl => self.word_jump(false),
-            (_, KeyCode::Right) if ctrl => self.word_jump(true),
-            (None, KeyCode::Char(c)) if !key.modifiers.contains(KeyModifiers::ALT) => {
-                self.insert(&c.to_string());
-            }
+            (None, KeyCode::Char(c)) => self.insert(&c.to_string()),
             (None, KeyCode::Enter) => self.newline(),
             (None, KeyCode::Backspace) => self.backspace(),
             (None, KeyCode::Delete) => self.delete(),
             (None, KeyCode::Tab) => self.insert("  "),
-            (None, code) => self.navigate(code),
             _ => {}
         }
         self.ensure_visible();
         if before.lines != self.lines {
             self.remember(before);
+            self.text_changed();
         }
         EditorOutcome::Keep
     }
@@ -237,6 +343,9 @@ impl MarkdownEditor {
     }
 
     fn ensure_visible(&mut self) {
+        if self.mode != PreviewMode::Source {
+            return;
+        }
         let height = usize::from(self.viewport_height);
         if self.cursor_row < self.scroll_row {
             self.scroll_row = self.cursor_row;

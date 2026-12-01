@@ -7,7 +7,7 @@ use ratatui_core::{
 };
 use vibe_registry::spot::wire::PreviewRgba;
 
-pub(super) fn draw(area: Rect, img: &PreviewRgba, theme: &Theme, buf: &mut Buffer) {
+pub(crate) fn draw(area: Rect, img: &PreviewRgba, theme: &Theme, buf: &mut Buffer) {
     if area.width == 0 || area.height == 0 || img.width == 0 || img.height == 0 {
         return;
     }

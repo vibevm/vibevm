@@ -41,6 +41,11 @@ pub(super) fn to_wire(text: &str, entities: &[TelegramEntity]) -> Result<Vec<M>,
                     length,
                     collapsed: false,
                 }),
+                K::ExpandableBlockquote => M::Blockquote(t::MessageEntityBlockquote {
+                    offset,
+                    length,
+                    collapsed: true,
+                }),
                 K::TextUrl { url } => M::TextUrl(t::MessageEntityTextUrl {
                     offset,
                     length,
@@ -63,7 +68,15 @@ pub(super) fn from_wire(entity: &M) -> Option<TelegramEntity> {
         M::Strike(x) => (x.offset, x.length, K::Strikethrough),
         M::Spoiler(x) => (x.offset, x.length, K::Spoiler),
         M::Code(x) => (x.offset, x.length, K::Code),
-        M::Blockquote(x) => (x.offset, x.length, K::Blockquote),
+        M::Blockquote(x) => (
+            x.offset,
+            x.length,
+            if x.collapsed {
+                K::ExpandableBlockquote
+            } else {
+                K::Blockquote
+            },
+        ),
         M::TextUrl(x) => (x.offset, x.length, K::TextUrl { url: x.url.clone() }),
         M::Pre(x) => (
             x.offset,
@@ -79,4 +92,42 @@ pub(super) fn from_wire(entity: &M) -> Option<TelegramEntity> {
         length: length.try_into().ok()?,
         kind,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spot::markdown::markdown_to_telegram;
+
+    #[test]
+    fn quote_kinds_round_trip_with_collapsed_flag() {
+        let formatted = markdown_to_telegram(">! 🚀\n**> more\n> plain");
+        let wire = to_wire(&formatted.text, &formatted.entities).unwrap();
+        assert!(
+            matches!(&wire[0], M::Blockquote(x) if x.collapsed && x.offset == 0 && x.length == 7)
+        );
+        assert!(matches!(&wire[1], M::Blockquote(x) if !x.collapsed));
+        let restored: Vec<_> = wire.iter().filter_map(from_wire).collect();
+        assert_eq!(restored, formatted.entities);
+    }
+
+    #[test]
+    fn expandable_quotes_reject_invalid_utf16_boundaries() {
+        for (offset, length) in [(1, 1), (0, 1), (0, 3), (0, 0), (u32::MAX, 1)] {
+            let entity = TelegramEntity {
+                offset,
+                length,
+                kind: K::ExpandableBlockquote,
+            };
+            assert!(to_wire("🚀", &[entity]).is_err());
+        }
+        assert!(
+            from_wire(&M::Blockquote(t::MessageEntityBlockquote {
+                offset: -1,
+                length: 1,
+                collapsed: true,
+            }))
+            .is_none()
+        );
+    }
 }
