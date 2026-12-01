@@ -433,14 +433,37 @@ pub enum TgSpotPkgSubcommand {
 
         /// Spot repository name in `registry.toml`.
         repo: String,
-        /// Path to the package directory containing `vibe.toml`.
-        package_dir: PathBuf,
+        /// Package directories containing `vibe.toml`; multiple paths publish one batch.
+        #[arg(required = true, num_args = 1..)]
+        package_dirs: Vec<PathBuf>,
+        /// Minimum delay between batch packages (milliseconds, capped at 60000).
+        #[arg(long, default_value_t = 1500)]
+        delay_min_ms: u64,
+        /// Maximum delay between batch packages (milliseconds, capped at 60000).
+        #[arg(long, default_value_t = 3500)]
+        delay_max_ms: u64,
         /// Optional image for a PNG cover or raw archive thumbnail (PNG, JPEG, BMP, TIFF).
         #[arg(long = "image", visible_alias = "cover")]
         cover: Option<PathBuf>,
         /// Optional human description recorded in META.
         #[arg(long)]
         description: Option<String>,
+    },
+    /// Publish packages with per-package settings from a JSON batch manifest.
+    #[command(
+        after_help = "Batch file: {\"items\":[{\"package_dir\":\"./package\",\"message\":\"Release notes\",\"replace\":false}]}\nPaths in items are relative to the batch file. Optional item fields: filename, cover (alias image), description, message, message_file, replace, delete_old, zip. Choose only one of description, message, message_file.\nExample:\n  vibe registry spot pkg publish-batch demo --batch-file packages.json --delay-min-ms 0 --delay-max-ms 0"
+    )]
+    PublishBatch {
+        repo: String,
+        /// UTF-8 JSON object with an items array (1–256 items, at most 1 MiB).
+        #[arg(long)]
+        batch_file: PathBuf,
+        #[arg(long, default_value_t = 1500)]
+        delay_min_ms: u64,
+        #[arg(long, default_value_t = 3500)]
+        delay_max_ms: u64,
+        #[arg(long)]
+        new_meta: bool,
     },
     /// Remove one exact `(group, name, version)` coordinate from the current META index (does not delete Telegram posts).
     Remove {

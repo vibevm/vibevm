@@ -1,4 +1,6 @@
 //! Approval rules and real loopback IPC using isolated settings and a synthetic keyring.
+#[path = "spot_daemon_and_guard/batch_scope.rs"]
+mod batch_scope;
 #[path = "spot_daemon_and_guard/inband.rs"]
 mod inband;
 use std::{sync::Arc, time::Duration};

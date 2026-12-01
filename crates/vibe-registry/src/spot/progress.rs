@@ -17,6 +17,18 @@ pub enum Phase {
         chat: Option<String>,
     },
     PackPackage(String),
+    /// One-based position of the package being processed.
+    BatchItem {
+        index: usize,
+        total: usize,
+        package: String,
+    },
+    /// Planned inter-package pause, independent of server-mandated flood waits.
+    BatchDelay {
+        millis: u64,
+        next_index: usize,
+        total: usize,
+    },
     PrepareImage(String),
     TransferProgress {
         upload: bool,

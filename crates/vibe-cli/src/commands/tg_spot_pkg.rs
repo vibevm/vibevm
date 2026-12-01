@@ -102,12 +102,42 @@ pub(super) fn run_pkg_cmd(
             new_meta,
             zip,
             repo,
-            package_dir,
+            package_dirs,
+            delay_min_ms,
+            delay_max_ms,
             message,
             message_file,
             cover,
             description,
         } => {
+            if package_dirs.len() > 1 {
+                let items = batch::shared_items(
+                    package_dirs,
+                    filename,
+                    cover,
+                    description,
+                    message,
+                    message_file,
+                    replace,
+                    delete_old,
+                    zip,
+                )?;
+                return batch::run(
+                    ctx,
+                    settings,
+                    reg_path,
+                    repo,
+                    items,
+                    new_meta,
+                    delay_min_ms,
+                    delay_max_ms,
+                    offline,
+                );
+            }
+            let package_dir = package_dirs
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("at least one package directory is required"))?;
             let reg = load_spot_registry_section(reg_path, &repo)?;
             let manifest = vibe_core::manifest::Manifest::read(package_dir.join("vibe.toml"))?;
             let _ = manifest.require_package()?;
@@ -188,6 +218,26 @@ pub(super) fn run_pkg_cmd(
             ui::replacement_fields(&mut fields, &outcome);
             ui::done(ctx, tr("Package published", "Пакет опубликован"), &fields);
             Ok(())
+        }
+        TgSpotPkgSubcommand::PublishBatch {
+            repo,
+            batch_file,
+            delay_min_ms,
+            delay_max_ms,
+            new_meta,
+        } => {
+            let items = batch::load_items(&batch_file)?;
+            batch::run(
+                ctx,
+                settings,
+                reg_path,
+                repo,
+                items,
+                new_meta,
+                delay_min_ms,
+                delay_max_ms,
+                offline,
+            )
         }
         TgSpotPkgSubcommand::Remove {
             new_meta,
@@ -292,6 +342,8 @@ pub(super) fn run_pkg_cmd(
     }
 }
 
+#[path = "tg_spot_pkg_batch.rs"]
+mod batch;
 #[path = "tg_spot_pkg_ops.rs"]
 mod extra;
 

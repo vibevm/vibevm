@@ -116,15 +116,18 @@ fn bind_paths(command: &mut crate::cli::Command, root: &Path) {
             }
             S::Pkg(args) => match &mut args.command {
                 P::Publish {
-                    package_dir,
+                    package_dirs,
                     cover,
                     message_file,
                     ..
                 } => {
-                    bind(package_dir);
+                    for package_dir in package_dirs {
+                        bind(package_dir);
+                    }
                     opt(cover);
                     opt(message_file);
                 }
+                P::PublishBatch { batch_file, .. } => bind(batch_file),
                 P::EditMessage { message_file, .. } => opt(message_file),
                 P::UpdateMeta { cover, .. } => opt(cover),
                 _ => {}

@@ -434,6 +434,20 @@ pub trait TelegramTransport: Send + Sync {
             "edit_message_document unsupported".into(),
         ))
     }
+    /// Acquire a task-local, peer-bound transport for calculated non-destructive writes.
+    /// `None` means this transport has no scope facility (for example a mock). Errors,
+    /// including denial, expiry and capacity limits, must never trigger an unscoped retry.
+    /// Drop the returned transport at the end of the task. Destructive cleanup must use
+    /// the original transport and its independent confirmation policy.
+    fn request_write_scope(
+        &self,
+        _session: &SessionToken,
+        _peer: &PeerId,
+        _max_writes: usize,
+        _ttl_secs: u64,
+    ) -> Result<Option<Box<dyn TelegramTransport>>, TelegramError> {
+        Ok(None)
+    }
     fn acquire_meta_scope(&self, _s: &SessionToken, _p: &PeerId) -> Result<(), TelegramError> {
         Ok(())
     }

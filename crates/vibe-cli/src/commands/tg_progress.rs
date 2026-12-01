@@ -76,6 +76,29 @@ pub(crate) fn label(l: UiLang, p: Phase) -> String {
             },
             chat,
         ),
+        Phase::BatchItem {
+            index,
+            total,
+            package,
+        } => {
+            let package = package
+                .split('/')
+                .map(progress::safe_label)
+                .collect::<Vec<_>>()
+                .join("/");
+            match l {
+                UiLang::En => format!("Package {index}/{total}: {package}"),
+                UiLang::Ru => format!("Пакет {index}/{total}: {package}"),
+            }
+        }
+        Phase::BatchDelay {
+            millis,
+            next_index,
+            total,
+        } => match l {
+            UiLang::En => format!("Waiting {millis} ms before package {next_index}/{total}"),
+            UiLang::Ru => format!("Пауза {millis} мс перед пакетом {next_index}/{total}"),
+        },
         Phase::PackPackage(pkg) => match l {
             UiLang::En => format!("Packing package {pkg}"),
             UiLang::Ru => format!("Упаковка пакета {pkg}"),

@@ -29,6 +29,7 @@ pub struct DaemonTelegramTransport {
     handler: Option<Arc<dyn TtyConfirmHandler>>,
     keyring: Option<Arc<dyn crate::spot::accounts::OsKeyringStore>>,
     scope: Mutex<Option<String>>,
+    batch_scope: Option<super::batch_scope::BatchScope>,
     prefer_inband_confirm: bool,
 }
 enum Backend {
@@ -42,6 +43,7 @@ impl DaemonTelegramTransport {
             handler: None,
             keyring: None,
             scope: Mutex::default(),
+            batch_scope: None,
             prefer_inband_confirm: false,
         }
     }
@@ -103,6 +105,7 @@ impl DaemonTelegramTransport {
             handler: None,
             keyring: None,
             scope: Mutex::default(),
+            batch_scope: None,
             prefer_inband_confirm: false,
         })
     }
@@ -186,6 +189,9 @@ impl DaemonTelegramTransport {
         }
     }
     fn call<T: DeserializeOwned>(&self, r: R) -> Result<T, TelegramError> {
+        if let Some(batch) = &self.batch_scope {
+            batch.validate(&r)?;
+        }
         if let Backend::DirectReadOnly(t) = &self.backend {
             if super::rpc::write_target(&r).is_some() {
                 return Err(TelegramError::WriteConfirmationDenied(
@@ -208,6 +214,10 @@ impl DaemonTelegramTransport {
             requires_pin,
         } = response
         {
+            // A scoped child never renews approval or falls back to individual prompts.
+            if self.batch_scope.is_some() {
+                return Err(denied());
+            }
             let pin = self
                 .handler
                 .as_ref()
@@ -386,11 +396,44 @@ impl TelegramTransport for DaemonTelegramTransport {
             entities.to_vec(),
         ))
     }
+    fn request_write_scope(
+        &self,
+        session: &SessionToken,
+        peer: &PeerId,
+        max_writes: usize,
+        ttl_secs: u64,
+    ) -> Result<Option<Box<dyn TelegramTransport>>, TelegramError> {
+        let max_writes = super::batch_scope::BatchScope::validate_limits(max_writes, ttl_secs)?;
+        let Backend::Resident(state) = &self.backend else {
+            return Err(denied());
+        };
+        let child = Self {
+            backend: Backend::Resident(state.clone()),
+            handler: self.handler.clone(),
+            keyring: self.keyring.clone(),
+            scope: Mutex::default(),
+            batch_scope: None,
+            prefer_inband_confirm: self.prefer_inband_confirm,
+        };
+        if self.batch_scope.is_some() {
+            return Err(denied());
+        }
+        child.begin_write_scope(session, Some(peer.clone()), max_writes, ttl_secs, false)?;
+        Ok(Some(Box::new(Self {
+            batch_scope: Some(super::batch_scope::BatchScope::new(session, peer)),
+            ..child
+        })))
+    }
     fn acquire_meta_scope(&self, s: &SessionToken, p: &PeerId) -> Result<(), TelegramError> {
+        if let Some(batch) = &self.batch_scope {
+            return batch.validate_target(s, p);
+        }
         self.begin_write_scope(s, Some(p.clone()), 3, 60, false)
     }
     fn release_meta_scope(&self) {
-        self.end_write_scope()
+        if self.batch_scope.is_none() {
+            self.end_write_scope()
+        }
     }
     #[allow(clippy::too_many_arguments)]
     fn send_document_with_thumb(
