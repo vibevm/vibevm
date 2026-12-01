@@ -212,6 +212,13 @@ pub struct InstallArgs {
     #[arg(long)]
     pub plan_only: bool,
 
+    /// With `--plan-only`: also install the candidate closure into a
+    /// throwaway copy of the project and print how the size of each watched
+    /// boot lane would change. Package content may be downloaded into the
+    /// ordinary package cache; the project itself is not changed.
+    #[arg(long, requires = "plan_only", conflicts_with = "global")]
+    pub boot_delta: bool,
+
     /// Install an application without exposing it: no proxy, no place among
     /// its slot's alternatives, never the default (PROP-059
     /// `#hidden-installations`); `vibe shell --with` or `vibe app expose`

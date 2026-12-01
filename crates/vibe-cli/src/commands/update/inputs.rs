@@ -45,6 +45,7 @@ pub(super) fn install_args_from(args: &UpdateArgs) -> InstallArgs {
         download_header_file: None,
         version_file: Default::default(),
         plan_only: false,
+        boot_delta: false,
         hidden: false,
         path: args.path.clone(),
         registry: None,

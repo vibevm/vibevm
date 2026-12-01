@@ -104,6 +104,7 @@ fn inert_args() -> InstallArgs {
         download_header_file: None,
         version_file: Default::default(),
         plan_only: false,
+        boot_delta: false,
         hidden: false,
         path: PathBuf::from("."),
         registry: None,

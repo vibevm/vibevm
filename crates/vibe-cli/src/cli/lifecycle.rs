@@ -117,6 +117,7 @@ impl LifecycleArgs {
             download_header_file: None,
             version_file: Default::default(),
             plan_only: false,
+            boot_delta: false,
             hidden: false,
             path: self.path.clone(),
             registry: self.registry.clone(),

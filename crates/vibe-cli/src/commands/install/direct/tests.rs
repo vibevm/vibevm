@@ -39,6 +39,7 @@ fn args(path: std::path::PathBuf) -> InstallArgs {
         download_header_file: None,
         version_file: Default::default(),
         plan_only: false,
+        boot_delta: false,
         hidden: false,
         path,
         registry: None,

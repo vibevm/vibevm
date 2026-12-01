@@ -448,3 +448,35 @@ fn repository_browser_aliases_preserve_selection_and_offline_flag() {
         assert_eq!(selected.as_deref(), expected);
     }
 }
+
+#[test]
+fn boot_delta_requires_plan_only_and_refuses_global() {
+    let cli = Cli::try_parse_from([
+        "vibe",
+        "install",
+        "org.example/b",
+        "--plan-only",
+        "--boot-delta",
+    ])
+    .unwrap_or_else(|error| panic!("parse: {error}"));
+    let Command::Install(args) = cli.command else {
+        panic!("expected install");
+    };
+    assert!(args.boot_delta);
+    let missing = Cli::try_parse_from(["vibe", "install", "org.example/b", "--boot-delta"])
+        .expect_err("--boot-delta needs --plan-only");
+    assert_eq!(
+        missing.kind(),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+    let global = Cli::try_parse_from([
+        "vibe",
+        "install",
+        "-g",
+        "org.example/b",
+        "--plan-only",
+        "--boot-delta",
+    ])
+    .expect_err("--boot-delta is refused with -g");
+    assert_eq!(global.kind(), clap::error::ErrorKind::ArgumentConflict);
+}
