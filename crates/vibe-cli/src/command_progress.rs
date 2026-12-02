@@ -279,7 +279,6 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             AiuiSubcommand::Scrollbar(_) => FiniteFallback("Command aiui scrollbar"),
         },
         Command::Term(_) | Command::Frame(_) | Command::Shell(_) => TerminalPassthrough,
-        // Hook updates one startup file or prints the block to stdout.
         Command::Hook(_) => FastMetadata,
         Command::Storage(args) => match &args.command {
             StorageCommand::List => FastMetadata,
@@ -364,7 +363,8 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             }
             RefactorCommand::ConvertSource(_)
             | RefactorCommand::ConvertPackageSrc(_)
-            | RefactorCommand::ConvertSpecSrc(_) => FiniteFallback("Command refactor"),
+            | RefactorCommand::ConvertSpecSrc(_)
+            | RefactorCommand::RenamePackage(_) => FiniteFallback("Command refactor"),
         },
         Command::Friends(_) => FiniteFallback("Command friends"),
         Command::Show(args) => match &args.command {
