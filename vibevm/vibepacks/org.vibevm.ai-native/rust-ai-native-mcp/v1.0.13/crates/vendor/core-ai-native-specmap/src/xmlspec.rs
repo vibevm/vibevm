@@ -425,6 +425,8 @@ impl Minter<'_> {
 }
 
 #[cfg(test)]
+mod model_tests;
+#[cfg(test)]
 mod requirements_tests;
 #[cfg(test)]
 mod td_tests;

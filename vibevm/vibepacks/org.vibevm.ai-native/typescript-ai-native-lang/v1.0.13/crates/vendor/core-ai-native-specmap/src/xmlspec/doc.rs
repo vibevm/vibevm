@@ -202,10 +202,15 @@ fn section(
         ));
     }
     let id = if element_name == "section" {
-        only_attrs(attrs, &["id", "title"], "section", at)?;
+        only_attrs(
+            attrs,
+            &["id", "title", "kind", "key", "label"],
+            "section",
+            at,
+        )?;
         attr(attrs, "id").map(str::to_string)
     } else {
-        only_attrs(attrs, &["title"], element_name, at)?;
+        only_attrs(attrs, &["title", "kind", "key", "label"], element_name, at)?;
         Some(element_name.to_string())
     };
     let Some(title) = attr(attrs, "title") else {
@@ -283,6 +288,29 @@ fn section(
                     ));
                 }
                 blocks.push(block(p, &name, &attrs, at, was_empty)?);
+            }
+            "relates" if attr(&attrs, "title").is_none() => {
+                // A relation between units (vibevm PROP-078) is read by
+                // vibe-specdoc; the engine accepts the element and mints
+                // nothing from it.
+                only_attrs(&attrs, &["verb", "ref"], "relates", at)?;
+                if !was_empty {
+                    match p.evs.get(p.i) {
+                        Some(Ev::End(n)) if n == "relates" => p.i += 1,
+                        Some(_) => {
+                            return Err(Violation::at(
+                                p.poss[p.i],
+                                "a <relates> element has no content",
+                            ));
+                        }
+                        None => {
+                            return Err(Violation::at(
+                                0,
+                                "unexpected end of input — <relates> never closed",
+                            ));
+                        }
+                    }
+                }
             }
             other
                 if anchor_is_elementable(other)
