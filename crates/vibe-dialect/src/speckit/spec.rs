@@ -49,7 +49,7 @@ pub fn lower_spec(feature: &str, source: &str, path: &str, text: &str) -> SpecLo
     let mut diagnostics = lexed.diagnostics.clone();
     let mut keys = Keys::default();
     let heads = heads(source, &lexed, &mut keys, &mut diagnostics);
-    let plans = scan::plans(&lexed, &heads);
+    let plans = scan::plans(source, &lexed, &heads, &mut keys, &mut diagnostics);
     let Assembled {
         preamble,
         sections,

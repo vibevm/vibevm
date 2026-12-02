@@ -1,79 +1,312 @@
 //! Reading the bodies of `spec.md` (PROP-083 section 4): the scenario blocks
-//! of the user stories, with the continuation lines of their items.
+//! of the user stories, the functional requirement and success criterion
+//! items, their continuation lines and their relation trailers.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-083#ACCEPTANCE-SCENARIOS-BLOCK");
 
 use std::collections::BTreeMap;
-use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
 use specmark::spec;
-use vibe_specdoc::UnitKind;
+use vibe_specdoc::{Relation, RelationVerb, UnitKind};
 
 use super::STORY_LABEL;
+use crate::diagnostic::Diagnostic;
 use crate::speckit::body::{BodyPlan, ItemUnit, UnitHead};
-use crate::speckit::lex::{Lexed, captures, group, pattern};
+use crate::speckit::lex::{Lexed, Line, captures, group, is_match, pattern};
+use crate::speckit::rules::{self, Keys};
 
 static SCENARIO_ITEM: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"^([0-9]+)\. (.+)$"));
+static FR_SECTION: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"^### Functional Requirements( \*\([^)]*\)\*)?$"));
+static SC_SECTION: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"^## Success Criteria( \*\([^)]*\)\*)?$"));
+static FR_ITEM: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"^- \*\*(FR-[0-9]{3,})\*\*: (.+)$"));
+static SC_ITEM: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"^- \*\*(SC-[0-9]{3,})\*\*: (.+)$"));
+static FR_SHAPE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"^- \*\*(FR-[^*]*)\*\*: (.+)$"));
+static SC_SHAPE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"^- \*\*(SC-[^*]*)\*\*: (.+)$"));
+static TRAILER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    pattern(r"[ \t]*\[(refines|references|supersedes|serves) (spec://[^\s\[\]#]+#[^\s\[\]]+)\]$")
+});
+static ADDRESS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    pattern(
+        r"^spec://(?:[^/#.~]+|[^/#~]*\.[^/#~]*/[^/#@~][^/#~]*)(?:/[^/#~]+)+#[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*)*$",
+    )
+});
 
 /// The line that starts a scenario block (#ACCEPTANCE-SCENARIOS-BLOCK).
 const SCENARIO_START: &str = "**Acceptance Scenarios**:";
+/// The label of a functional requirement unit.
+const REQUIREMENT_LABEL: &str = "speckit:functional-requirement";
+/// The label of a success criterion unit.
+const CRITERION_LABEL: &str = "speckit:success-criterion";
 
 /// What the edition looks for in one body.
 #[derive(Debug, Clone, Copy, Default)]
 struct Role<'a> {
     /// The key of the user story unit whose body this is.
     story: Option<&'a str>,
+    /// The body of a functional requirements section (#FUNCTIONAL-REQUIREMENTS-SECTION).
+    requirements: bool,
+    /// A body that #SUCCESS-CRITERIA-SECTION names.
+    criteria: bool,
 }
 
 /// The plan of every body of `spec.md`: `plans[0]` for the preamble and
 /// `plans[h + 1]` for the body of heading `h`.
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-083#ACCEPTANCE-SCENARIOS-BLOCK")]
-pub fn plans(lexed: &Lexed, heads: &[Option<UnitHead>]) -> Vec<BodyPlan> {
-    let mut plans = vec![scan(lexed, lexed.body(None), Role::default())];
+pub fn plans(
+    source: &str,
+    lexed: &Lexed,
+    heads: &[Option<UnitHead>],
+    keys: &mut Keys,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<BodyPlan> {
+    let mut plans = Vec::with_capacity(lexed.headings.len() + 1);
+    plans.push(scan(
+        source,
+        lexed,
+        None,
+        Role::default(),
+        keys,
+        diagnostics,
+    ));
     for index in 0..lexed.headings.len() {
-        plans.push(scan(lexed, lexed.body(Some(index)), role(heads, index)));
+        let role = role(lexed, heads, index);
+        plans.push(scan(source, lexed, Some(index), role, keys, diagnostics));
     }
     plans
 }
 
-fn role(heads: &[Option<UnitHead>], index: usize) -> Role<'_> {
+/// The role of the body of heading `index`.
+fn role<'a>(lexed: &Lexed, heads: &'a [Option<UnitHead>], index: usize) -> Role<'a> {
     let head = heads.get(index).and_then(Option::as_ref);
+    let Some(heading) = lexed.headings.get(index) else {
+        return Role::default();
+    };
+    let inside_criteria = heading
+        .parent
+        .and_then(|parent| lexed.headings.get(parent))
+        .is_some_and(|parent| is_match(&SC_SECTION, line_text(lexed, parent.line)));
     Role {
         story: head
             .filter(|head| head.label.as_deref() == Some(STORY_LABEL))
             .map(|head| head.key.as_str()),
+        requirements: is_match(&FR_SECTION, line_text(lexed, heading.line)),
+        criteria: is_match(&SC_SECTION, line_text(lexed, heading.line))
+            || (heading.level == 3 && head.is_none() && inside_criteria),
     }
 }
 
-/// Read one body: the scenario blocks of a story body.
-fn scan(lexed: &Lexed, range: Range<usize>, role: Role<'_>) -> BodyPlan {
-    let mut plan = BodyPlan::default();
-    let mut scenarios = 0usize;
-    let mut index = range.start;
-    while index < range.end {
-        let Some(line) = lexed.lines.get(index) else {
-            break;
-        };
-        if let Some(story) = role
-            .story
-            .filter(|_| !line.masked && line.text == SCENARIO_START)
-        {
-            let drafts = scenario_block(lexed, index, range.end);
-            if let Some(last) = drafts.last().map(|draft| draft.last) {
-                plan.consumed.push(index);
-                for draft in drafts {
-                    scenarios += 1;
-                    plan.items.push(scenario(story, scenarios, draft));
-                }
-                index = last + 1;
-                continue;
+/// The text of line `index`.
+fn line_text(lexed: &Lexed, index: usize) -> &str {
+    lexed.lines.get(index).map_or("", |line| line.text.as_str())
+}
+
+/// Read the body of `heading` (`None`: the preamble).
+fn scan(
+    source: &str,
+    lexed: &Lexed,
+    heading: Option<usize>,
+    role: Role<'_>,
+    keys: &mut Keys,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> BodyPlan {
+    let range = lexed.body(heading);
+    let mut reader = Scan {
+        source,
+        lexed,
+        end: range.end,
+        role,
+        keys,
+        diagnostics,
+        plan: BodyPlan::default(),
+        scenarios: 0,
+    };
+    reader.run(range.start);
+    reader.plan
+}
+
+/// The state of reading one body.
+struct Scan<'a, 'b> {
+    source: &'a str,
+    lexed: &'a Lexed,
+    /// Index of the first line after the body.
+    end: usize,
+    role: Role<'a>,
+    keys: &'b mut Keys,
+    diagnostics: &'b mut Vec<Diagnostic>,
+    plan: BodyPlan,
+    /// The scenario items of the story read so far.
+    scenarios: usize,
+}
+
+impl Scan<'_, '_> {
+    /// Read the lines of the body from `start` on.
+    fn run(&mut self, start: usize) {
+        let lexed = self.lexed;
+        let mut index = start;
+        while index < self.end {
+            let Some(line) = lexed.lines.get(index) else {
+                break;
+            };
+            if line.masked || line.is_blank() {
+                index += 1;
+            } else if line.text == SCENARIO_START {
+                index = self.scenario_start(index);
+            } else if let Some(found) = item_form(self.role, &line.text) {
+                index = self.item(index, line, found);
+            } else {
+                self.other_line(line);
+                index += 1;
             }
         }
-        index += 1;
     }
-    plan
+
+    /// A line `**Acceptance Scenarios**:` at `index`; gives the index to go on from.
+    fn scenario_start(&mut self, index: usize) -> usize {
+        let Some(story) = self.role.story else {
+            return index + 1;
+        };
+        let drafts = scenario_block(self.lexed, index, self.end);
+        let Some(last) = drafts.last().map(|draft| draft.last) else {
+            return index + 1;
+        };
+        self.plan.consumed.push(index);
+        for draft in drafts {
+            self.scenarios += 1;
+            self.plan.items.push(scenario(story, self.scenarios, draft));
+        }
+        last + 1
+    }
+
+    /// A functional requirement or success criterion item at `index`
+    /// (#FUNCTIONAL-REQUIREMENT-ITEM, #SUCCESS-CRITERION-ITEM); gives the
+    /// index to go on from.
+    fn item(&mut self, index: usize, line: &Line, found: Found<'_>) -> usize {
+        let draft = item_lines(self.lexed, index, self.end, found.text);
+        let next = draft.last + 1;
+        match self.keys.claim(found.key, line.number) {
+            Ok(()) => self
+                .plan
+                .items
+                .push(requirement(found.key, found.label, draft)),
+            Err(first) => self.diagnostics.push(rules::duplicate_key(
+                self.source,
+                found.key,
+                line.number,
+                first,
+            )),
+        }
+        next
+    }
+
+    /// A line that is no item: an id of the wrong form gives
+    /// #RULE-MALFORMED-ID and the line stays text.
+    fn other_line(&mut self, line: &Line) {
+        if self.role.requirements
+            && let Some(found) = captures(&FR_SHAPE, &line.text)
+        {
+            self.diagnostics.push(rules::invalid_key(
+                self.source,
+                group(&found, 1),
+                line.number,
+                "functional requirement id",
+                "the form is FR- followed by at least three digits",
+            ));
+        } else if self.role.criteria
+            && let Some(found) = captures(&SC_SHAPE, &line.text)
+        {
+            self.diagnostics.push(rules::invalid_key(
+                self.source,
+                group(&found, 1),
+                line.number,
+                "success criterion id",
+                "the form is SC- followed by at least three digits",
+            ));
+        }
+    }
+}
+
+/// An item line of this body: its key, its own text and its label.
+struct Found<'t> {
+    key: &'t str,
+    text: &'t str,
+    label: &'static str,
+}
+
+/// The item that `text` opens in a body of `role`, if any.
+fn item_form<'t>(role: Role<'_>, text: &'t str) -> Option<Found<'t>> {
+    if role.requirements
+        && let Some(found) = captures(&FR_ITEM, text)
+    {
+        return Some(Found {
+            key: group(&found, 1),
+            text: group(&found, 2),
+            label: REQUIREMENT_LABEL,
+        });
+    }
+    if role.criteria
+        && let Some(found) = captures(&SC_ITEM, text)
+    {
+        return Some(Found {
+            key: group(&found, 1),
+            text: group(&found, 2),
+            label: CRITERION_LABEL,
+        });
+    }
+    None
+}
+
+/// The unit of a requirement or criterion item, its relation trailers taken
+/// off the end of its last line (#RELATION-TRAILERS).
+fn requirement(key: &str, label: &str, mut draft: Draft) -> ItemUnit {
+    let relations = draft
+        .lines
+        .last_mut()
+        .map(take_trailers)
+        .unwrap_or_default();
+    ItemUnit {
+        head: UnitHead {
+            id: key.to_string(),
+            key: key.to_string(),
+            kind: Some(UnitKind::Req),
+            label: Some(label.to_string()),
+            title: key.to_string(),
+            attrs: BTreeMap::new(),
+        },
+        first: draft.first,
+        last: draft.last,
+        text: draft.lines.join("\n"),
+        relations,
+    }
+}
+
+/// Cut the relation trailers off the end of `line`; a trailer whose address
+/// breaks the address form stops the loop and stays text, with every
+/// trailer before it. The relations keep the left-to-right order of their
+/// trailers.
+fn take_trailers(line: &mut String) -> Vec<Relation> {
+    let mut relations = Vec::new();
+    while let Some(found) = captures(&TRAILER, line.as_str()) {
+        let Some(verb) = RelationVerb::parse(group(&found, 1)) else {
+            break;
+        };
+        let target = group(&found, 2).to_string();
+        if !is_match(&ADDRESS, &target) {
+            break;
+        }
+        let start = found.get(0).map_or(line.len(), |whole| whole.start());
+        line.truncate(start);
+        relations.push(Relation { verb, target });
+    }
+    relations.reverse();
+    relations
 }
 
 /// An item line and its continuation lines (#FUNCTIONAL-REQUIREMENT-CONTINUATION).
