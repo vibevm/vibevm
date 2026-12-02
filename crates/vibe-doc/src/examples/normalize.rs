@@ -60,6 +60,7 @@ pub struct Normalizer {
     replace: Vec<(Regex, String)>,
     sort_blocks: Vec<Regex>,
     version: Regex,
+    elapsed: Regex,
     ansi: Regex,
     places: Placeholders,
 }
@@ -94,11 +95,14 @@ impl Normalizer {
             .map_err(|e| bad("<product version>", e))?;
         let ansi = Regex::new(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)")
             .map_err(|e| bad("<ansi>", e))?;
+        let elapsed = Regex::new(r"^(?:\d+h(?: \d+m)?|\d+m(?: \d+s)?|\d+s)$")
+            .map_err(|e| bad("<elapsed>", e))?;
         Ok(Normalizer {
             decl: decl.clone(),
             replace,
             sort_blocks,
             version,
+            elapsed,
             ansi,
             places,
         })
@@ -135,6 +139,9 @@ impl Normalizer {
                 .replace_all(&out, "vibe <VERSION>")
                 .into_owned();
         }
+        if self.decl.elapsed {
+            out = normalize_elapsed(&out, &self.elapsed);
+        }
         for (re, with) in &self.replace {
             out = re.replace_all(&out, with.as_str()).into_owned();
         }
@@ -146,6 +153,31 @@ impl Normalizer {
         }
         out
     }
+}
+
+fn normalize_elapsed(text: &str, elapsed: &Regex) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if !line.starts_with("✻ ") {
+            out.push_str(line);
+            continue;
+        }
+        let body = line.trim_end_matches(['\r', '\n']);
+        let mut segments = body.split(" · ");
+        if let Some(first) = segments.next() {
+            out.push_str(first);
+        }
+        for segment in segments {
+            out.push_str(" · ");
+            out.push_str(if elapsed.is_match(segment) {
+                "<ELAPSED>"
+            } else {
+                segment
+            });
+        }
+        out.push_str(&line[body.len()..]);
+    }
+    out
 }
 
 /// Replace each real path with its placeholder, in the three spellings a

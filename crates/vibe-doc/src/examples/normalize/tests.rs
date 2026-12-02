@@ -48,6 +48,43 @@ fn the_product_version_is_replaced_and_a_package_version_is_not() {
 }
 
 #[test]
+fn a_trailer_elapsed_time_matches_whatever_it_took() {
+    let n = norm(NormalizeDecl::default());
+    let trailer = "✻ materialised 1 package into vibedeps/ · regenerated boot for 1 node(s)";
+    for elapsed in ["0s", "2m 14s", "2m", "1h"] {
+        assert_eq!(
+            n.apply(&format!("{trailer} · {elapsed}\n")),
+            format!("{trailer} · <ELAPSED>")
+        );
+    }
+    assert_eq!(
+        n.apply("✻ installed org.example/tool@1.0.0 · 1 step · 1h 4m · log /x"),
+        "✻ installed org.example/tool@1.0.0 · 1 step · <ELAPSED> · log /x"
+    );
+    for line in ["copied · 3s", "* copied · 3s", "✻ copied · took 3s"] {
+        assert_eq!(n.apply(line), line);
+    }
+    let keep_endings = norm(NormalizeDecl {
+        crlf: false,
+        trailing_space: false,
+        ..Default::default()
+    });
+    assert_eq!(
+        keep_endings.apply("copied · 3s\n✻ done · 2s\r\n\n"),
+        "copied · 3s\n✻ done · <ELAPSED>\r\n\n"
+    );
+}
+
+#[test]
+fn the_elapsed_class_can_be_switched_off() {
+    let n = norm(NormalizeDecl {
+        elapsed: false,
+        ..Default::default()
+    });
+    assert_eq!(n.apply("✻ done · 0s"), "✻ done · 0s");
+}
+
+#[test]
 fn the_executable_name_becomes_what_the_reader_types() {
     let out = norm(NormalizeDecl::default()).apply("Usage: vibe.exe [OPTIONS] <COMMAND>");
     assert_eq!(out, "Usage: vibe [OPTIONS] <COMMAND>");

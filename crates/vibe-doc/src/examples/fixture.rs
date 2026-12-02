@@ -175,6 +175,10 @@ pub struct NormalizeDecl {
     /// and are never touched.
     #[serde(default = "yes")]
     pub product_version: bool,
+    /// The elapsed time on a `✻` trailer line → `<ELAPSED>`: how long a
+    /// command took is the machine's, not the product's.
+    #[serde(default = "yes")]
+    pub elapsed: bool,
     /// Drop trailing whitespace on every line and the trailing blank
     /// lines of the stream.
     #[serde(default = "yes")]
@@ -198,6 +202,7 @@ impl Default for NormalizeDecl {
             slashes: true,
             exe_name: true,
             product_version: true,
+            elapsed: true,
             trailing_space: true,
             sort_blocks: Vec::new(),
             replace: Vec::new(),
