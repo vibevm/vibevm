@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>session</title>
+  <section title="MODIFIED Requirements">
+    <Idle_timeout title="Idle timeout" kind="req" key="Idle timeout">
+      <p>The system SHALL end a session after 20 minutes without activity.</p>
+      <Idle_timeout-s-Active_session_is_kept title="Active session is kept" kind="scenario" key="Active session is kept">
+        <list ordered="false">
+          <item>**WHEN** a request arrives within 20 minutes</item>
+          <item>**THEN** the session stays open</item>
+        </list>
+      </Idle_timeout-s-Active_session_is_kept>
+      <Idle_timeout-s-Session_ends_when_idle title="Session ends when idle" kind="scenario" key="Session ends when idle">
+        <list ordered="false">
+          <item>**WHEN** no request arrives for 20 minutes</item>
+          <item>**THEN** the session is closed</item>
+        </list>
+      </Idle_timeout-s-Session_ends_when_idle>
+    </Idle_timeout>
+  </section>
+</spec>

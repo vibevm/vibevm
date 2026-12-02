@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>session</title>
+  <section title="MODIFIED Requirements">
+    <Remember_me title="Remember me" kind="req" key="Remember me">
+      <p>The system SHALL keep a remembered session for 30 days.</p>
+      <Remember_me-s-Returning_user_is_remembered title="Returning user is remembered" kind="scenario" key="Returning user is remembered">
+        <list ordered="false">
+          <item>**WHEN** a remembered user returns within 30 days</item>
+          <item>**THEN** the user is still signed in</item>
+        </list>
+      </Remember_me-s-Returning_user_is_remembered>
+    </Remember_me>
+  </section>
+</spec>

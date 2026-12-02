@@ -1,0 +1,54 @@
+schema = 1
+recipe = "openspec/2.2#1"
+converter_recipe = "specdoc/4"
+source_directory = "input"
+
+[[document]]
+path = "changes/tune-remember-me/session"
+space = "change"
+change = "tune-remember-me"
+source = "changes/tune-remember-me/specs/session/spec.md"
+source_sha256 = "sha256:4e6ed95f1e9bb6471bd56f9534e124e1500ca887edfead22878ee4c9c6e5388a"
+output_sha256 = "sha256:717a58a378e97fc576f7872fc2ffaa0e620e29f37a773eb7ba483aa46ffd51b1"
+
+[[document.unit]]
+id = "Remember_me"
+start_line = 3
+end_line = 10
+
+[[document.unit]]
+id = "Remember_me-s-Returning_user_is_remembered"
+start_line = 7
+end_line = 10
+
+[[document]]
+path = "session"
+space = "baseline"
+source = "specs/session/spec.md"
+source_sha256 = "sha256:5b3d37e627e08b257474cb56e8ff1461a9c49bd3b2ba2944025ca70bbb835762"
+output_sha256 = "sha256:7850dc17392e89c8145d1467adde3cf5120b6e2cd6231443c3e1ad024ad46fb0"
+
+[[document.unit]]
+id = "Purpose"
+start_line = 3
+end_line = 5
+
+[[document.unit]]
+id = "Requirements"
+start_line = 7
+end_line = 21
+
+[[document.unit]]
+id = "Idle_timeout"
+start_line = 9
+end_line = 21
+
+[[document.unit]]
+id = "Idle_timeout-s-Active_session_is_kept"
+start_line = 13
+end_line = 16
+
+[[document.unit]]
+id = "Idle_timeout-s-Session_ends_when_idle"
+start_line = 18
+end_line = 21

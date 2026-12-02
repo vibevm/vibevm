@@ -1,0 +1,54 @@
+schema = 1
+recipe = "openspec/2.2#1"
+converter_recipe = "specdoc/4"
+source_directory = "input"
+
+[[document]]
+path = "changes/add-notifications/notifications"
+space = "change"
+change = "add-notifications"
+source = "changes/add-notifications/specs/notifications/spec.md"
+source_sha256 = "sha256:e2da28404315ec923aada8a6896a26b8d5719f030efb8ff8f18094c8a6c67712"
+output_sha256 = "sha256:fa71681c709e8546a8b45a813e9f5322595524b5983cf2241e3532a9ee443f29"
+
+[[document.unit]]
+id = "Daily_digest"
+start_line = 7
+end_line = 14
+
+[[document.unit]]
+id = "Daily_digest-s-Digest_is_sent"
+start_line = 11
+end_line = 14
+
+[[document]]
+path = "session"
+space = "baseline"
+source = "specs/session/spec.md"
+source_sha256 = "sha256:5b3d37e627e08b257474cb56e8ff1461a9c49bd3b2ba2944025ca70bbb835762"
+output_sha256 = "sha256:7850dc17392e89c8145d1467adde3cf5120b6e2cd6231443c3e1ad024ad46fb0"
+
+[[document.unit]]
+id = "Purpose"
+start_line = 3
+end_line = 5
+
+[[document.unit]]
+id = "Requirements"
+start_line = 7
+end_line = 21
+
+[[document.unit]]
+id = "Idle_timeout"
+start_line = 9
+end_line = 21
+
+[[document.unit]]
+id = "Idle_timeout-s-Active_session_is_kept"
+start_line = 13
+end_line = 16
+
+[[document.unit]]
+id = "Idle_timeout-s-Session_ends_when_idle"
+start_line = 18
+end_line = 21

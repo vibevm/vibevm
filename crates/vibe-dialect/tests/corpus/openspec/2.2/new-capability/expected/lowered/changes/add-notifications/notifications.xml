@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>notifications</title>
+  <section title="ADDED Requirements">
+    <Daily_digest title="Daily digest" kind="req" key="Daily digest">
+      <p>The system SHALL send a daily digest of the account activity to every user.</p>
+      <Daily_digest-s-Digest_is_sent title="Digest is sent" kind="scenario" key="Digest is sent">
+        <list ordered="false">
+          <item>**WHEN** a day ends</item>
+          <item>**THEN** the user receives one digest</item>
+        </list>
+      </Daily_digest-s-Digest_is_sent>
+    </Daily_digest>
+  </section>
+</spec>
