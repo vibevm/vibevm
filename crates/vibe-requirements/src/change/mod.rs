@@ -63,6 +63,8 @@ pub use vibe_core::manifest::change::{BasePin, Operation, OperationClass};
 #[cfg(test)]
 mod model_cases;
 
+pub mod replay;
+
 mod read;
 pub use read::{SavedChange, SavedChangeError, plan_saved_change_migration, read_saved_change};
 #[cfg(test)]
