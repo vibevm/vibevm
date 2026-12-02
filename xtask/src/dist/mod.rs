@@ -241,3 +241,7 @@ pub(crate) fn run_dist(repo_root: &Path, command: DistCommand) -> Result<()> {
 #[cfg(test)]
 #[path = "credential_tests.rs"]
 mod credential_tests;
+
+#[cfg(test)]
+#[path = "workflow_tests.rs"]
+mod workflow_tests;

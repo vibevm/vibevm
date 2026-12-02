@@ -60,5 +60,6 @@
     <rule ref="spec://org.vibevm.core/vibevm/common/PROP-019#CMD-IMPORT"/>
     <p>Building an arbitrary git ref is running arbitrary code, as with any build from source. Build from the repository and the branches you trust.</p>
     <rule ref="spec://org.vibevm.core/vibevm/common/PROP-019#ACE-ACCEPTED"/>
+    <p>Each release bundle, platform fragment and bootstrap built by the release workflow also carries a GitHub build-provenance attestation; releases built before attestations were added have none. If you want proof that a downloaded file was built by the release workflow of `github.com/vibevm/vibevm`, not only that its digest matches the release manifest, run `gh attestation verify vibe-bootstrap-x86_64-unknown-linux-gnu --repo vibevm/vibevm` with the GitHub CLI, naming the file you downloaded. This check is optional and needs network access to GitHub; the installers do not run it and keep verifying the digest only, so offline and mirrored installs work as before.</p>
   </edge-cases>
 </spec>

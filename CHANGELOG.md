@@ -10,6 +10,8 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/), grouped 
 
 ## [1.0.13] — Unreleased
 
+- **Release files can be traced to the workflow that built them.** Every release bundle, bootstrap and platform fragment now carries a GitHub build-provenance attestation, so `gh attestation verify <file> --repo vibevm/vibevm` shows that the file was built by this repository's release workflow from the selected commit, not only that its digest matches the release manifest. The check is optional: the installers still verify the SHA-256 against the manifest only, so offline and mirrored installs are unchanged.
+
 - **Register an MCP server during project installation without a terminal.** Pass `--register-mcp GROUP/NAME` to `vibe install` for each package whose declared servers should be registered in this project. Without the flag, installation does not grant registration consent. The final JSON install report records each requested registration; existing unrelated server entries are preserved.
 
 - **Issued alias decisions stay outside installation progress.** A direct interactive install prints the alias decision on its own line before the first progress frame. Global application installation announces the accepted alias decision once; speculative remap selection does not announce a rejected route.
