@@ -1,4 +1,4 @@
-//! # vibe-requirements — the R7.5 read-only requirements query library
+//! # vibe-requirements — the R7.5 requirements query library and the change fold
 //!
 //! ONE bounded answer about what a project's specs declare and what it
 //! recorded about them, assembled in one place for every surface
@@ -9,7 +9,7 @@
 //! [`vibe_wire::generated::requirements_report::RequirementsReport`] —
 //! nothing else assembles report members.
 //!
-//! The library is read-only and credential-free by construction: it
+//! The query is read-only and credential-free by construction: it
 //! enumerates the selected host source and the lock-selected
 //! materialised package slots through public `vibe-workspace` /
 //! `vibe-core` APIs, reads each authored source exactly once through
@@ -21,6 +21,12 @@
 //! the optional lifecycle run id is injected by the surface through the
 //! existing read-only lifecycle peek — this crate does not depend on
 //! the lifecycle engine.
+//!
+//! Two parts of the `change` module write project files, and only under
+//! the fold rules of PROP-080: `change::fold` (`vibe change apply`) writes
+//! the target documents of a change after every check passed, and
+//! `change::close` (`vibe change close`) writes the change's `closure.toml`.
+//! Everything else in this crate only reads.
 //!
 //! Optional relation enrichment is an injected [`RelationProvider`]
 //! value, called at most once per query and only when the query asked
