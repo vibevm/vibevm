@@ -23,6 +23,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#install-workflow-in-detail");
 
+mod boot_delta;
 mod closure_diff;
 mod confirm;
 mod direct;

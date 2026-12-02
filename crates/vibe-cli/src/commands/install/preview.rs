@@ -53,6 +53,7 @@ fn run_with_selected(
     seed_default_registry: bool,
     selected: Option<super::SelectedRouting>,
 ) -> Result<()> {
+    let boot_embedded = embedded_root.clone();
     let scratch = tempfile::Builder::new()
         .prefix("vibe-preview-")
         .tempdir()
@@ -70,7 +71,7 @@ fn run_with_selected(
     // report a successful preview while its owned temporary state remains.
     let scratch_path = scratch.path().to_path_buf();
     let cleanup = scratch.close();
-    let (report, contributions) = match (result, cleanup) {
+    let (mut report, contributions) = match (result, cleanup) {
         (Ok(report), Ok(())) => report,
         (Err(error), Ok(())) => return Err(error),
         (Ok(_), Err(error)) => {
@@ -88,6 +89,14 @@ fn run_with_selected(
             )));
         }
     };
+    if args.boot_delta {
+        report.boot_delta = Some(super::boot_delta::measure(
+            ctx,
+            &args,
+            boot_embedded,
+            root_offline,
+        )?);
+    }
     if ctx.is_json() {
         return ctx.emit_json(&report);
     }
