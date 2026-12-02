@@ -52,7 +52,7 @@ fn foundation_fmt_check_xml() {
     assert_eq!(text.status.code(), Some(1));
     assert_eq!(text.stdout, b"b.xml\n  b.xml:2\n  b.xml:2\n");
     assert!(text.stderr.is_empty());
-    let write = run(&["--json", "spec", "fmt", "--allow-comment-loss", "b.xml"]);
+    let write = run(&["--json", "spec", "fmt", "b.xml"]);
     assert_eq!(write.status.code(), Some(1));
     let json: Value = serde_json::from_slice(&write.stdout).unwrap();
     assert!(write.stderr.is_empty());
@@ -114,4 +114,102 @@ fn foundation_fmt_check_xml() {
     assert!(parse["files"][1]["canonical"].is_null());
     fs::write(&manifest, format!("{MANIFEST}sources=[]\n")).unwrap();
     refused(&["b.xml"], &[]);
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-FMT-CANONICAL")]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-FMT-COMMENT-LOSS")]
+fn foundation_fmt_batch_publish() {
+    let user = UserScratch::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let specs = root.join("vibevm/vibespecs");
+    fs::create_dir_all(&specs).unwrap();
+    fs::write(root.join("vibe.toml"), MANIFEST).unwrap();
+    let run = |args: &[&str]| user.vibe().current_dir(root).args(args).output().unwrap();
+    assert!(
+        run(&["spec", "new", "noop.xml", "--title", "Stable"])
+            .status
+            .success()
+    );
+    let noop = specs.join("noop.xml");
+    let before = fs::metadata(&noop).unwrap();
+    let xml = B.replace("<!--one--><!--one-->", "");
+    let names: Vec<_> = (0..33).map(|i| format!("doc{i:02}.xml")).collect();
+    for name in &names {
+        fs::write(specs.join(name), &xml).unwrap();
+    }
+    let mut args = vec!["spec", "fmt", "noop.xml"];
+    args.extend(names.iter().rev().map(String::as_str));
+    let out = run(&args);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        names.join("\n") + "\n"
+    );
+    let after = fs::metadata(&noop).unwrap();
+    assert_eq!(before.modified().unwrap(), after.modified().unwrap());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(before.ino(), after.ino());
+    }
+
+    let md = "# Payments {#root}\n\n## Pay {#PAY kind=req}\n";
+    fs::write(
+        specs.join("b.md"),
+        format!("{md}\n\n`<!--literal-->`\n\n\n"),
+    )
+    .unwrap();
+    fs::write(specs.join("a.xml"), B).unwrap();
+    fs::write(specs.join("z.xml"), "<spec>").unwrap();
+    let watched = Watched::default().root("project", root);
+    let snapshot = watched.snapshot();
+    for (flag, last) in [("--allow-comment-loss", "z.xml"), ("noop.xml", "b.md")] {
+        let out = run(&["--json", "spec", "fmt", flag, "a.xml", last]);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stderr.is_empty());
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["state"], "refused");
+        assert!(
+            report["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|f| f["written"] == false)
+        );
+        if last == "b.md" {
+            let d = &report["diagnostics"][0];
+            assert_eq!(d["code"], "format-would-drop-comments");
+            assert_eq!(d["message"], "formatting a.xml would drop XML comments");
+            assert_eq!(
+                d["fix"],
+                "run vibe spec fmt with --allow-comment-loss to drop the listed comments"
+            );
+        }
+        assert_eq!(watched.snapshot(), snapshot);
+    }
+    let out = run(&[
+        "--json",
+        "spec",
+        "fmt",
+        "--allow-comment-loss",
+        "a.xml",
+        "b.md",
+    ]);
+    assert!(out.status.success(), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let loc = json!({"file":"a.xml","line":2});
+    assert_eq!(report["files"][0]["comments"], json!([loc, loc]));
+    assert_eq!(report["files"][1]["comments"], json!([]));
+    assert!(
+        report["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["written"] == true)
+    );
+    assert!(fs::read_to_string(specs.join("b.md")).unwrap().contains(md));
+    let out = run(&["spec", "fmt", "--check", "a.xml", "b.md"]);
+    assert!(out.status.success() && out.stdout.is_empty(), "{out:?}");
 }

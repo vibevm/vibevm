@@ -47,14 +47,109 @@ pub(super) struct Input {
 
 impl Input {
     fn format(&self) -> Result<(String, Vec<usize>)> {
-        ensure!(
-            self.held.target.form == DocumentForm::Xml,
-            "expected an XML spec"
-        );
         let source = self.source.as_ref().context("missing source observation")?;
-        Ok(vibe_specdoc::xml_format_observation(std::str::from_utf8(
-            source.bytes(),
-        )?)?)
+        let text = std::str::from_utf8(source.bytes())?;
+        match self.held.target.form {
+            DocumentForm::Xml => Ok(vibe_specdoc::xml_format_observation(text)?),
+            DocumentForm::Markdown => Ok((
+                vibe_specdoc::to_markdown(&vibe_specdoc::from_markdown(text)?),
+                vec![],
+            )),
+        }
+    }
+
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-FMT-CANONICAL"
+    )]
+    pub(super) fn path(&self) -> &str {
+        &self.held.target.relative
+    }
+
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-FMT-CANONICAL"
+    )]
+    pub(super) fn recheck_location(&self) -> Result<()> {
+        let original = &self.held.target;
+        original.recheck_root()?;
+        let named = HeldInput::open(
+            admit(&original.selected_root, self.path(), false)
+                .map_err(|d| anyhow::anyhow!(d.message))?,
+        )?;
+        ensure!(
+            named.target.address == original.address
+                && named.target.source == original.source
+                && named.target.root.identity()? == original.root.identity()?
+                && named.parent.identity()? == self.held.parent.identity()?,
+            "source selection or parent changed"
+        );
+        Ok(())
+    }
+
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-FMT-CANONICAL"
+    )]
+    pub(super) fn recheck(&self) -> Result<()> {
+        self.recheck_location()?;
+        let now = self.held.observe()?;
+        let old = self.source.as_ref().context("missing source observation")?;
+        ensure!(
+            now.identity() == old.identity()
+                && now.bytes() == old.bytes()
+                && now.permissions() == old.permissions(),
+            "input changed after preflight"
+        );
+        Ok(())
+    }
+
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-FMT-CANONICAL"
+    )]
+    pub(super) fn stages(
+        &self,
+    ) -> Result<Option<(vibe_safefs::PreparedFile, vibe_safefs::PreparedFile)>> {
+        let old = self.source.as_ref().context("missing preimage")?;
+        let output = self
+            .formatted
+            .as_ref()
+            .context("missing formatted output")?
+            .0
+            .as_bytes();
+        if output == old.bytes() {
+            return Ok(None);
+        }
+        let mut next = self.prepare(output)?;
+        match self.backup() {
+            Ok(backup) => Ok(Some((next, backup))),
+            Err(e) => match next.discard() {
+                Ok(()) => Err(e),
+                Err(cleanup) => Err(e.context(format!("discarding output stage: {cleanup:#}"))),
+            },
+        }
+    }
+
+    fn prepare(&self, bytes: &[u8]) -> Result<vibe_safefs::PreparedFile> {
+        #[cfg(unix)]
+        let mode = Some(
+            std::os::unix::fs::PermissionsExt::mode(
+                self.source
+                    .as_ref()
+                    .context("missing preimage")?
+                    .permissions(),
+            ) & 0o7777,
+        );
+        #[cfg(not(unix))]
+        let mode = None;
+        self.held
+            .target
+            .project
+            .prepare_in(&self.held.parent, &self.held.name, bytes, mode)
+    }
+
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-FMT-CANONICAL"
+    )]
+    pub(super) fn backup(&self) -> Result<vibe_safefs::PreparedFile> {
+        self.prepare(self.source.as_ref().context("missing preimage")?.bytes())
     }
 
     #[specmark::spec(

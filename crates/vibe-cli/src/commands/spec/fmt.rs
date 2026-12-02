@@ -1,6 +1,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-FMT-CHECK");
 
 mod preflight;
+mod publish;
 
 use crate::{cli::SpecFmtArgs, output::Context};
 use serde::Serialize;
@@ -50,17 +51,34 @@ fn refusal(path: &str, reason: impl std::fmt::Display) -> Diagnostic {
 pub(super) fn run(ctx: &Context, args: SpecFmtArgs) -> anyhow::Result<Option<u8>> {
     let mut diagnostics = Vec::new();
     let inputs = preflight::batch(&args.path, args.paths, &mut diagnostics);
-    let files: Vec<_> = inputs.iter().map(|input| input.row()).collect();
-    if !args.check
-        && diagnostics.is_empty()
-        && let Some(first) = files.first()
-    {
-        diagnostics.push(refusal(&first.path, "write mode is not available"));
+    let mut files: Vec<_> = inputs.iter().map(|input| input.row()).collect();
+    if !args.check {
+        if !args.allow_comment_loss {
+            for row in files.iter().filter(|row| !row.comments.is_empty()) {
+                diagnostics.push(Diagnostic {
+                    code: vibe_dialect::diagnostic::FORMAT_WOULD_DROP_COMMENTS,
+                    message: format!("formatting {} would drop XML comments", row.path),
+                    fix: Some(
+                        "run vibe spec fmt with --allow-comment-loss to drop the listed comments"
+                            .into(),
+                    ),
+                    ..refusal(&row.path, "")
+                });
+            }
+        }
+        if diagnostics.is_empty() {
+            diagnostics = publish::write(&inputs);
+            if diagnostics.is_empty() {
+                for row in &mut files {
+                    row.written = row.canonical == Some(false);
+                }
+            }
+        }
     }
     sort_diagnostics(&mut diagnostics);
     let state = if !diagnostics.is_empty() {
         "refused"
-    } else if files.iter().any(|row| row.canonical == Some(false)) {
+    } else if args.check && files.iter().any(|row| row.canonical == Some(false)) {
         "different"
     } else {
         "ok"
@@ -87,6 +105,10 @@ pub(super) fn run(ctx: &Context, args: SpecFmtArgs) -> anyhow::Result<Option<u8>
                 for comment in &row.comments {
                     println!("  {}:{}", comment.file, comment.line);
                 }
+            }
+        } else {
+            for row in report.files.iter().filter(|row| row.written) {
+                println!("{}", row.path);
             }
         }
         for d in &report.diagnostics {
