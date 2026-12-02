@@ -1,6 +1,6 @@
 //! The pins file of a dialect change (PROP-082 section 7): vibe-change.toml, written only by vibe change pin; reading it grants no write.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#PINS-FILE");
-use super::{BasePin, OperationClass};
+use super::{BasePin, DELTA_RECIPE, Operation, OperationClass, identity::Framed};
 use std::{collections::BTreeSet, fmt};
 
 /// Name of the pins document in a change directory.
@@ -295,4 +295,73 @@ fn read_pin<'a>(
         key: key.into(),
         base,
     })
+}
+
+/// One operation of a dialect change and the bytes its identity frames as
+/// `payload` (PROP-082 OPENSPEC-DELTA-IDENTITY).
+///
+/// ```
+/// use vibe_core::manifest::change::*;
+/// let op = Operation {
+///     id: "op-remove-1".into(),
+///     class: OperationClass::Remove,
+///     target: "spec://org.acme/auth/openspec/session#Legacy_grace".into(),
+///     parent: None,
+///     base: BasePin::Unpinned,
+///     to_key: None,
+///     reason: None,
+///     heir: None,
+///     payload: None,
+/// };
+/// let item = DialectPayload { operation: &op, payload: b"" };
+/// assert!(dialect_delta_identity("retire", "org.acme/auth", ".", &[item]).starts_with("sha256:"));
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct DialectPayload<'a> {
+    pub operation: &'a Operation,
+    pub payload: &'a [u8],
+}
+
+/// The delta identity of a dialect change: the recipe `sha256:vibe-change-delta-v1`
+/// and the framing of PROP-080 DELTA-IDENTITY with the change name, the
+/// coordinate and the node of the selected project, and the operations in
+/// ascending byte order of `id`.
+///
+/// ```
+/// use vibe_core::manifest::change::dialect_delta_identity;
+/// assert_eq!(
+///     dialect_delta_identity("chg-0123456789abcdef0123456789abcdef", "org.fixture/alpha", ".", &[]),
+///     "sha256:1f70836e575183563ba96de4ec9925f14eb4be59d98287e07814f2d2ec6f6b70",
+/// );
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-082#OPENSPEC-DELTA-IDENTITY"
+)]
+pub fn dialect_delta_identity(
+    change: &str,
+    coordinate: &str,
+    node: &str,
+    operations: &[DialectPayload<'_>],
+) -> String {
+    let mut framed = Framed::new(DELTA_RECIPE);
+    framed.field("schema", 1u32.to_be_bytes());
+    framed.field("change", change);
+    framed.field("coordinate", coordinate);
+    framed.field("node", node);
+    framed.count("operations", operations.len());
+    let mut sorted: Vec<&DialectPayload<'_>> = operations.iter().collect();
+    sorted.sort_by(|a, b| a.operation.id.as_bytes().cmp(b.operation.id.as_bytes()));
+    for item in sorted {
+        let op = item.operation;
+        framed.field("id", &op.id);
+        framed.field("class", op.class.as_str());
+        framed.field("target", &op.target);
+        framed.field("parent", op.parent.as_deref().unwrap_or_default());
+        framed.field("base", op.base.as_wire().unwrap_or_default());
+        framed.field("to_key", op.to_key.as_deref().unwrap_or_default());
+        framed.field("reason", op.reason.as_deref().unwrap_or_default());
+        framed.field("heir", op.heir.as_deref().unwrap_or_default());
+        framed.field("payload", item.payload);
+    }
+    framed.finish()
 }

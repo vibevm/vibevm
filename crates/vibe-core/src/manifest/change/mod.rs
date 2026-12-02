@@ -405,7 +405,11 @@ mod delta_cases;
 #[cfg(test)]
 mod delta_pin_cases;
 mod pins;
-pub use pins::{ChangePins, PINS_FILE, Pin, PinsError, PinsErrorKind};
+pub use pins::{
+    ChangePins, DialectPayload, PINS_FILE, Pin, PinsError, PinsErrorKind, dialect_delta_identity,
+};
+#[cfg(test)]
+mod dialect_identity_cases;
 #[cfg(test)]
 mod m_02_b_2_cases;
 #[cfg(test)]
