@@ -411,6 +411,8 @@ mod m_02_b_2_cases;
 #[cfg(test)]
 mod pins_cases;
 #[cfg(test)]
+mod pins_render_cases;
+#[cfg(test)]
 mod rebase_cases;
 #[cfg(test)]
 mod work_cases;

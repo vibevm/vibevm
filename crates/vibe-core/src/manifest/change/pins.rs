@@ -175,6 +175,65 @@ impl ChangePins {
     }
 }
 
+impl ChangePins {
+    /// The canonical text of `vibe-change.toml` (PROP-082 PIN-COMMAND-FOR-OPENSPEC):
+    /// `schema`, then `recipe`, then one `[[pin]]` table per pin, sorted by
+    /// capability, class and key in byte order, each after one empty line,
+    /// with its keys in the order `capability`, `class`, `key`, `base`; LF
+    /// line endings and one LF at the end. A pin whose base is `Unpinned`
+    /// is not written.
+    ///
+    /// ```
+    /// use vibe_core::manifest::change::*;
+    /// let pins = ChangePins {
+    ///     recipe: "openspec/2.2#1".into(),
+    ///     pins: vec![Pin {
+    ///         capability: "session".into(),
+    ///         class: OperationClass::Add,
+    ///         key: "Remember me".into(),
+    ///         base: BasePin::Absent,
+    ///     }],
+    /// };
+    /// assert_eq!(
+    ///     pins.render(),
+    ///     "schema = 1\nrecipe = \"openspec/2.2#1\"\n\n[[pin]]\ncapability = \"session\"\nclass = \"add\"\nkey = \"Remember me\"\nbase = \"absent\"\n"
+    /// );
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-082#PIN-COMMAND-FOR-OPENSPEC"
+    )]
+    pub fn render(&self) -> String {
+        let mut pins: Vec<(&Pin, &str)> = self
+            .pins
+            .iter()
+            .filter_map(|pin| pin.base.as_wire().map(|base| (pin, base)))
+            .collect();
+        pins.sort_by(|(a, _), (b, _)| {
+            (a.capability.as_str(), a.class.as_str(), a.key.as_str()).cmp(&(
+                b.capability.as_str(),
+                b.class.as_str(),
+                b.key.as_str(),
+            ))
+        });
+        let mut text = format!("schema = 1\nrecipe = {}\n", quoted(&self.recipe));
+        for (pin, base) in pins {
+            text.push_str(&format!(
+                "\n[[pin]]\ncapability = {}\nclass = {}\nkey = {}\nbase = {}\n",
+                quoted(&pin.capability),
+                quoted(pin.class.as_str()),
+                quoted(&pin.key),
+                quoted(base)
+            ));
+        }
+        text
+    }
+}
+
+/// A TOML basic string: `\` written as `\\` and `"` written as `\"`.
+fn quoted(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 fn read_pin<'a>(
     table: &'a toml::Table,
     at: &str,
