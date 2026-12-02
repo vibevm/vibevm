@@ -35,6 +35,10 @@ pub struct FoldEvaluation {
     pub(super) native_files: Option<PreparedNative>,
     pub documents: BTreeMap<String, SpecDoc>,
     pub touched: Vec<TouchedUnit>,
+    /// Before addresses of live requirements changed, relocated, or retired by this fold.
+    pub affected_addresses: Vec<String>,
+    /// After addresses introduced into the live requirement set by this fold.
+    pub new_addresses: Vec<String>,
 }
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-ORDER")]
@@ -232,6 +236,7 @@ fn wording(code: &str) -> (&'static str, Option<&'static str>) {
 pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) -> FoldEvaluation {
     let mut evaluation = plan_input(FoldInput::native(model), docs, allow_unpinned);
     preflight::native(&mut evaluation, docs);
+    super::addresses::project(&mut evaluation, docs);
     evaluation
 }
 
@@ -394,7 +399,7 @@ pub fn plan_input(
         }
     }
     working.documents.retain(|doc, _| changed.contains(doc));
-    FoldEvaluation {
+    let mut evaluation = FoldEvaluation {
         plan: FoldPlan {
             protocol: FOLD_PLAN_PROTOCOL,
             change: input.id.to_owned(),
@@ -407,5 +412,9 @@ pub fn plan_input(
         native_files: None,
         documents: working.documents,
         touched,
-    }
+        affected_addresses: Vec::new(),
+        new_addresses: Vec::new(),
+    };
+    super::addresses::project(&mut evaluation, docs);
+    evaluation
 }

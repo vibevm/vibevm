@@ -112,6 +112,7 @@ pub fn plan_dialect_fold(
         edited: None,
     };
     super::preflight::dialect(read, change, &mut fold);
+    super::addresses::project(&mut fold.evaluation, &docs);
     Some(fold)
 }
 
@@ -130,6 +131,8 @@ fn stopped(change: &DialectChange, archive: String, diagnostics: Vec<Diagnostic>
             native_files: None,
             documents: Default::default(),
             touched: Vec::new(),
+            affected_addresses: Vec::new(),
+            new_addresses: Vec::new(),
         },
         archive,
         stopped: true,
