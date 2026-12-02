@@ -13,6 +13,7 @@ pub mod report;
 pub mod scan;
 mod store;
 pub mod sync;
+pub mod units;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -37,6 +38,7 @@ pub use scan::{
     scan_authored_facts,
 };
 pub use store::{Registry, RegistrySnapshot};
+pub use units::{AuthoredUnit, UnitSpace, assign_native_spaces, collect_units, native_unit_space};
 
 /// A validated progress-core stage/state pair as it appears on the TOML wire.
 ///
@@ -462,6 +464,8 @@ mod scan_tests;
 mod scan_witness_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod units_tests;
 
 impl From<vibe_spec::source_policy::SourcePolicyError> for RegistryError {
     fn from(error: vibe_spec::source_policy::SourcePolicyError) -> Self {

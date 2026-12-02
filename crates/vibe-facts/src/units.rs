@@ -1,0 +1,142 @@
+//! Units of one authored document (PROP-078 §3): every section that has an
+//! id, with what the unit model says about it, and the space it lives in.
+
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-078#UNIT-DEFINITION");
+
+use specmark::spec;
+use vibe_core::manifest::change::CHANGES_DIR;
+use vibe_specdoc::doc::{Relation, Section, SpecDoc, UnitKind};
+
+/// The file whose presence closes a change directory
+/// (PROP-078 ##NATIVE-UNIT-SPACE).
+const CLOSURE_FILE: &str = "closure.toml";
+
+/// Where a unit lives (PROP-078 ##UNIT-SPACES).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum UnitSpace {
+    Baseline,
+    Change,
+    Closed,
+}
+
+impl UnitSpace {
+    /// Every space, in wire order.
+    pub const ALL: &'static [UnitSpace] =
+        &[UnitSpace::Baseline, UnitSpace::Change, UnitSpace::Closed];
+
+    /// The wire spelling.
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-078#UNIT-SPACES")]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UnitSpace::Baseline => "baseline",
+            UnitSpace::Change => "change",
+            UnitSpace::Closed => "closed",
+        }
+    }
+
+    /// The space with this wire spelling, or `None`.
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-078#UNIT-SPACES")]
+    pub fn parse(s: &str) -> Option<UnitSpace> {
+        UnitSpace::ALL
+            .iter()
+            .copied()
+            .find(|space| space.as_str() == s)
+    }
+}
+
+/// One unit of an authored document: a section that has an id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthoredUnit {
+    /// The document's address prefix followed by the section id.
+    pub address: String,
+    /// The source document, relative to its source root, `/`-separated.
+    pub document: String,
+    pub kind: Option<UnitKind>,
+    pub key: Option<String>,
+    pub label: Option<String>,
+    /// The address of the nearest enclosing unit that has a kind.
+    pub parent: Option<String>,
+    /// `Baseline` until the scan assigns the native space.
+    pub space: UnitSpace,
+    /// `vibe_specdoc::unit_digest` of the section.
+    pub digest: String,
+    /// The relations the section states, in written order.
+    pub relations: Vec<Relation>,
+}
+
+/// Every unit of `doc` in document order (PROP-078 ##UNIT-DEFINITION),
+/// each in space `Baseline`.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-078#UNIT-DEFINITION")]
+pub fn collect_units(doc: &SpecDoc, address_prefix: &str, document: &str) -> Vec<AuthoredUnit> {
+    let mut out = Vec::new();
+    for section in &doc.sections {
+        collect_section(section, address_prefix, document, None, &mut out);
+    }
+    out
+}
+
+fn collect_section(
+    section: &Section,
+    prefix: &str,
+    document: &str,
+    parent: Option<&str>,
+    out: &mut Vec<AuthoredUnit>,
+) {
+    let mut kinded = parent.map(str::to_string);
+    if let Some(id) = section.id.as_deref() {
+        let address = format!("{prefix}{id}");
+        out.push(AuthoredUnit {
+            address: address.clone(),
+            document: document.to_string(),
+            kind: section.kind,
+            key: section.key.clone(),
+            label: section.label.clone(),
+            parent: parent.map(str::to_string),
+            space: UnitSpace::Baseline,
+            digest: vibe_specdoc::unit_digest(section),
+            relations: section.relations.clone(),
+        });
+        if section.kind.is_some() {
+            kinded = Some(address);
+        }
+    }
+    for child in &section.sections {
+        collect_section(child, prefix, document, kinded.as_deref(), out);
+    }
+}
+
+/// The space of a unit of the native document at `document` (relative
+/// to its source root, `/`-separated): `Change` or `Closed` below
+/// `<specs root>/changes/<change>/`, `Baseline` everywhere else
+/// (PROP-078 ##NATIVE-UNIT-SPACE). `closure_present` answers whether a
+/// file exists at a source-root-relative path.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-078#NATIVE-UNIT-SPACE")]
+pub fn native_unit_space(document: &str, closure_present: impl Fn(&str) -> bool) -> UnitSpace {
+    let specs = vibe_core::machine_json_path(&vibe_core::layout::current_specs_root());
+    let Some(below) = document
+        .strip_prefix(specs.as_str())
+        .and_then(|rest| rest.strip_prefix('/'))
+    else {
+        return UnitSpace::Baseline;
+    };
+    let mut parts = below.split('/');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(dir), Some(change), Some(_)) if dir == CHANGES_DIR && !change.is_empty() => {
+            if closure_present(&format!("{specs}/{CHANGES_DIR}/{change}/{CLOSURE_FILE}")) {
+                UnitSpace::Closed
+            } else {
+                UnitSpace::Change
+            }
+        }
+        _ => UnitSpace::Baseline,
+    }
+}
+
+/// Give every unit the native space of its document
+/// (PROP-078 ##NATIVE-UNIT-SPACE).
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-078#NATIVE-UNIT-SPACE")]
+pub fn assign_native_spaces(units: &mut [AuthoredUnit], closure_present: impl Fn(&str) -> bool) {
+    for unit in units {
+        unit.space = native_unit_space(&unit.document, &closure_present);
+    }
+}
