@@ -1,0 +1,18 @@
+{
+  "protocol": "vibe-fold-result/1",
+  "change": "add-notifications",
+  "outcome": "applied",
+  "operations": [
+    {
+      "id": "op-add-57f7875bfb0d",
+      "outcome": "applied",
+      "code": null,
+      "result": "sha256:4c1eccc9b8b81160504f6e425f9c54b4f286bf99a3c571e15251c5dd9ef08f6b"
+    }
+  ],
+  "files": [
+    "openspec/changes/archive/0000-00-00-add-notifications/closure.toml",
+    "openspec/specs/notifications/spec.md"
+  ],
+  "diagnostics": []
+}

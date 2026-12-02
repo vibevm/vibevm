@@ -1,0 +1,12 @@
+{
+  "protocol": "vibe-change-pin/1",
+  "change": "rename-idle-timeout",
+  "operations": [
+    {
+      "id": "op-rename-617b4267f15a",
+      "before": null,
+      "after": "sha256:13d845d8bf87fbc68519eb04ec1710d4bf271be98b9fe56754249e9a7d814db5"
+    }
+  ],
+  "diagnostics": []
+}

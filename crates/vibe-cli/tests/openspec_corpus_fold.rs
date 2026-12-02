@@ -231,7 +231,152 @@ impl Step {
     }
 }
 
+impl Run {
+    /// The lowered capability spec `openspec/<capability>` as the queries read it now.
+    fn lowered(&self, capability: &str) -> vibe_specdoc::doc::SpecDoc {
+        let selected = vibe_workspace::Workspace::discover_selected(self.root.path()).unwrap();
+        let read = vibe_requirements::change::read_dialect_changes(&selected).unwrap();
+        read.documents
+            .get(&format!("openspec/{capability}"))
+            .unwrap()
+            .doc
+            .clone()
+    }
+}
+
+/// The section with the id `id` at any depth.
+fn find<'a>(
+    sections: &'a [vibe_specdoc::doc::Section],
+    id: &str,
+) -> Option<&'a vibe_specdoc::doc::Section> {
+    sections.iter().find_map(|section| {
+        if section.id.as_deref() == Some(id) {
+            Some(section)
+        } else {
+            find(&section.sections, id)
+        }
+    })
+}
+
+/// The ids of the direct children of `section`.
+fn child_ids(section: &vibe_specdoc::doc::Section) -> Vec<String> {
+    section
+        .sections
+        .iter()
+        .filter_map(|child| child.id.clone())
+        .collect()
+}
+
 const IDLE: &str = "spec://org.acme/auth/openspec/session#Idle_timeout";
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#CASE-RENAME-THEN-MODIFY"
+)]
+fn rename_then_modify() {
+    let run = Run::new("rename-then-modify");
+    let step = run.step(1, &["change", "pin", "rename-idle-timeout", "--json"], 0);
+    assert_eq!(step.document["protocol"], "vibe-change-pin/1");
+    assert_eq!(step.document["change"], "rename-idle-timeout");
+    assert_eq!(
+        step.document["operations"],
+        serde_json::json!([{"id":"op-rename-617b4267f15a", "before":null, "after":"sha256:13d845d8bf87fbc68519eb04ec1710d4bf271be98b9fe56754249e9a7d814db5"}])
+    );
+    assert!(step.written.is_some());
+    step.matches_corpus();
+
+    let step = run.step(2, &["change", "apply", "rename-idle-timeout", "--json"], 0);
+    assert_eq!(step.document["outcome"], "applied");
+    assert_eq!(
+        step.document["files"],
+        serde_json::json!([
+            "openspec/changes/archive/0000-00-00-rename-idle-timeout/closure.toml",
+            "openspec/specs/session/spec.md"
+        ])
+    );
+    let doc = run.lowered("session");
+    assert_eq!(
+        child_ids(find(&doc.sections, "Requirements").unwrap()),
+        ["Session_timeout", "Idle_timeout"]
+    );
+    assert_eq!(
+        child_ids(find(&doc.sections, "Session_timeout").unwrap()),
+        [
+            "Session_timeout-s-Active_session_is_kept",
+            "Session_timeout-s-Session_ends_when_idle"
+        ]
+    );
+    let old = find(&doc.sections, "Idle_timeout").unwrap();
+    assert_eq!(
+        old.status.as_ref().unwrap().r#ref.as_deref(),
+        Some("#Session_timeout")
+    );
+    let tombstone = vibe_specdoc::unit_digest(old);
+    assert_eq!(step.document["operations"][0]["result"], tombstone);
+    step.matches_corpus();
+
+    let session = run.live_digest("spec://org.acme/auth/openspec/session#Session_timeout");
+    let step = run.step(
+        3,
+        &["change", "pin", "shorten-session-timeout", "--json"],
+        0,
+    );
+    assert_eq!(
+        step.document["operations"],
+        serde_json::json!([{"id":"op-replace-3d0c4b28e2ec", "before":null, "after":session}])
+    );
+    assert!(step.written.is_some());
+    step.matches_corpus();
+
+    let step = run.step(
+        4,
+        &["change", "apply", "shorten-session-timeout", "--json"],
+        0,
+    );
+    assert_eq!(step.document["outcome"], "applied");
+    assert_eq!(
+        step.document["files"],
+        serde_json::json!([
+            "openspec/changes/archive/0000-00-00-shorten-session-timeout/closure.toml",
+            "openspec/specs/session/spec.md"
+        ])
+    );
+    let doc = run.lowered("session");
+    assert_eq!(
+        step.document["operations"][0]["result"],
+        vibe_specdoc::unit_digest(find(&doc.sections, "Session_timeout").unwrap())
+    );
+    assert_eq!(
+        tombstone,
+        vibe_specdoc::unit_digest(find(&doc.sections, "Idle_timeout").unwrap())
+    );
+    step.matches_corpus();
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#CASE-NEW-CAPABILITY")]
+fn new_capability() {
+    let run = Run::new("new-capability");
+    let step = run.step(1, &["change", "apply", "add-notifications", "--json"], 0);
+    let op = &step.document["operations"][0];
+    assert_eq!(step.document["outcome"], "applied");
+    assert_eq!(op["id"], "op-add-57f7875bfb0d");
+    assert_eq!(op["outcome"], "applied");
+    assert_eq!(
+        step.document["files"],
+        serde_json::json!([
+            "openspec/changes/archive/0000-00-00-add-notifications/closure.toml",
+            "openspec/specs/notifications/spec.md"
+        ])
+    );
+    assert_eq!(
+        op["result"],
+        vibe_specdoc::unit_digest(
+            find(&run.lowered("notifications").sections, "Daily_digest").unwrap()
+        )
+    );
+    step.matches_corpus();
+}
 
 #[test]
 #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#CASE-SCENARIO-LOSS")]

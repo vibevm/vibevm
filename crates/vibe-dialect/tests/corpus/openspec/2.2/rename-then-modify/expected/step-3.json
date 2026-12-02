@@ -1,0 +1,12 @@
+{
+  "protocol": "vibe-change-pin/1",
+  "change": "shorten-session-timeout",
+  "operations": [
+    {
+      "id": "op-replace-3d0c4b28e2ec",
+      "before": null,
+      "after": "sha256:c75d996ba9d05ae5af9dde42eb6e066aafeee939cbc9034f728d013d4367516e"
+    }
+  ],
+  "diagnostics": []
+}

@@ -1,0 +1,9 @@
+schema = 1
+change = "rename-idle-timeout"
+delta_identity = "sha256:32ed7d018f326704b844d7d32692c1483eb3df0d5a60d221a9ad2323e5290d88"
+
+[[operation]]
+id = "op-rename-617b4267f15a"
+target = "spec://org.acme/auth/openspec/session#Idle_timeout"
+base = "sha256:13d845d8bf87fbc68519eb04ec1710d4bf271be98b9fe56754249e9a7d814db5"
+result = "sha256:2c43ac498f73b10375c8d9e270a7bc5ceceab72bac6cf5443175d6cfd250dec0"

@@ -1,0 +1,8 @@
+schema = 1
+recipe = "openspec/2.2#1"
+
+[[pin]]
+capability = "session"
+class = "replace"
+key = "Session timeout"
+base = "sha256:c75d996ba9d05ae5af9dde42eb6e066aafeee939cbc9034f728d013d4367516e"

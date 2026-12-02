@@ -1,0 +1,18 @@
+{
+  "protocol": "vibe-fold-result/1",
+  "change": "shorten-session-timeout",
+  "outcome": "applied",
+  "operations": [
+    {
+      "id": "op-replace-3d0c4b28e2ec",
+      "outcome": "applied",
+      "code": null,
+      "result": "sha256:91ec1a82928902b3b546c7a8e81fd923992a7dd5d13e3e4c5066149da20f177a"
+    }
+  ],
+  "files": [
+    "openspec/changes/archive/0000-00-00-shorten-session-timeout/closure.toml",
+    "openspec/specs/session/spec.md"
+  ],
+  "diagnostics": []
+}

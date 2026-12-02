@@ -1,0 +1,18 @@
+{
+  "protocol": "vibe-fold-result/1",
+  "change": "rename-idle-timeout",
+  "outcome": "applied",
+  "operations": [
+    {
+      "id": "op-rename-617b4267f15a",
+      "outcome": "applied",
+      "code": null,
+      "result": "sha256:2c43ac498f73b10375c8d9e270a7bc5ceceab72bac6cf5443175d6cfd250dec0"
+    }
+  ],
+  "files": [
+    "openspec/changes/archive/0000-00-00-rename-idle-timeout/closure.toml",
+    "openspec/specs/session/spec.md"
+  ],
+  "diagnostics": []
+}

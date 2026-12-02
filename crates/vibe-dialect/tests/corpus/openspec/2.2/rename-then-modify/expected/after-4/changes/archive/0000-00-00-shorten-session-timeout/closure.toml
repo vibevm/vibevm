@@ -1,0 +1,9 @@
+schema = 1
+change = "shorten-session-timeout"
+delta_identity = "sha256:005044f3a6b51fce99c27455d3d2d36fd0957f89ef81635e268908c33c301911"
+
+[[operation]]
+id = "op-replace-3d0c4b28e2ec"
+target = "spec://org.acme/auth/openspec/session#Session_timeout"
+base = "sha256:c75d996ba9d05ae5af9dde42eb6e066aafeee939cbc9034f728d013d4367516e"
+result = "sha256:91ec1a82928902b3b546c7a8e81fd923992a7dd5d13e3e4c5066149da20f177a"

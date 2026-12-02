@@ -1,0 +1,8 @@
+schema = 1
+recipe = "openspec/2.2#1"
+
+[[pin]]
+capability = "session"
+class = "rename"
+key = "Idle timeout"
+base = "sha256:13d845d8bf87fbc68519eb04ec1710d4bf271be98b9fe56754249e9a7d814db5"

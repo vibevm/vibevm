@@ -1,0 +1,9 @@
+schema = 1
+change = "add-notifications"
+delta_identity = "sha256:7fe750a7764174470e5ea27f00b228ef94e73932852ca5934be91a113ed8815d"
+
+[[operation]]
+id = "op-add-57f7875bfb0d"
+target = "spec://org.acme/auth/openspec/notifications#Daily_digest"
+base = "absent"
+result = "sha256:4c1eccc9b8b81160504f6e425f9c54b4f286bf99a3c571e15251c5dd9ef08f6b"
