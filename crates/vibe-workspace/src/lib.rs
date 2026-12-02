@@ -68,6 +68,16 @@ pub mod tree;
 /// The personal user project's observation and initialization (PROP-074).
 pub mod user_project;
 pub mod vibedeps;
+/// Order and limit reverse-context matches without losing their total count.
+///
+/// ```
+/// use vibe_workspace::where_ctx::{DEFAULT_LIMIT, finish};
+///
+/// let report = finish(vec![], DEFAULT_LIMIT)?;
+/// assert_eq!(report.state, "not-found");
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+pub mod where_ctx;
 
 mod authored;
 pub(crate) mod discovery;
