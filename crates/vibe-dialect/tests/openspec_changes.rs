@@ -186,7 +186,18 @@ fn unreadable_metadata_falls_back_to_config_and_tasks_keep_their_role() {
         ("changes/archive/old/tasks.md", &[0xff]),
     ]);
     let result = recipe("openspec", "2.2").unwrap().lower(&input);
-    assert_eq!(result.changes.len(), 2);
+    assert_eq!(
+        result
+            .changes
+            .iter()
+            .map(|c| (c.space, c.name.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (Space::Change, "a"),
+            (Space::Closed, "old"),
+            (Space::Change, "b")
+        ]
+    );
     assert_eq!(result.changes[0].roles.len(), 1);
     assert!(result.changes[0].work_items.is_empty());
     assert_eq!(result.diagnostics.len(), 3);

@@ -5,6 +5,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#EDITION-IDENTITY");
 
+pub mod archive;
 pub mod baseline;
 pub mod change;
 pub mod lex;
@@ -69,6 +70,12 @@ pub fn lower(input: &SourceTree) -> Lowered {
         lowered.changes.push(change);
         lowered.documents.extend(documents);
     }
+    for archived in archive::archived_changes(&files, &mut lowered.diagnostics) {
+        let (history, documents) =
+            archive::lower_archived_change(&archived, &files, &mut lowered.diagnostics);
+        lowered.changes.push(history);
+        lowered.documents.extend(documents);
+    }
     lowered
         .documents
         .extend(baseline.into_iter().map(|b| LoweredDocument {
@@ -93,7 +100,8 @@ pub fn finish(lowered: &mut Lowered) {
     lowered.documents.retain(|doc| match sources.entry(doc.path.to_ascii_lowercase()) {
         Entry::Vacant(slot) => { slot.insert(doc.source.clone()); true }
         Entry::Occupied(slot) => {
-            lowered.diagnostics.push(diagnostic(Severity::Error, UNSUPPORTED_CONSTRUCT,format!("the document path `{}` collides with the document of `{}` when letter case is ignored, so this file gives no document", doc.path,slot.get()), &doc.source,None));
+            let severity = if doc.space == Space::Closed { Severity::Info } else { Severity::Error };
+            lowered.diagnostics.push(diagnostic(severity, UNSUPPORTED_CONSTRUCT,format!("the document path `{}` collides with the document of `{}` when letter case is ignored, so this file gives no document", doc.path,slot.get()), &doc.source,None));
             false
         }
     });
