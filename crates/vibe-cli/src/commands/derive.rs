@@ -1,19 +1,38 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#cli-surface");
 
 pub(crate) mod record;
+mod show;
 mod source;
 
 use crate::output;
 use anyhow::{Context, Result, bail};
-use clap::Args;
+use clap::{Args, Subcommand};
 use record::{DeriveFileRow, DeriveRecord, DeriveRecords, portable_relative, valid_name};
 use specmark::spec;
 use std::{io::ErrorKind, path::PathBuf};
 
+#[derive(Debug, Subcommand)]
+pub enum DeriveCommand {
+    /// List the tracked local copies and how many of their files changed.
+    List {
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
+    /// Show each file of one copy: unchanged, modified, deleted or added.
+    Show {
+        name: String,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
+}
+
 #[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct DeriveArgs {
+    #[command(subcommand)]
+    pub command: Option<DeriveCommand>,
     /// `<group>/<name>:<path-in-package>`
-    pub source: String,
+    pub source: Option<String>,
     /// Project-relative directory for the copy (default: derived/<name>).
     #[arg(long)]
     pub to: Option<String>,
@@ -67,17 +86,21 @@ fn copy_name(
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#cli-surface")]
 pub fn run(ctx: &output::Context, args: DeriveArgs) -> Result<()> {
+    match args.command {
+        Some(DeriveCommand::List { path }) => {
+            return show::list(ctx, &super::resolve_project_root(&path)?);
+        }
+        Some(DeriveCommand::Show { name, path }) => {
+            return show::show(ctx, &super::resolve_project_root(&path)?, &name);
+        }
+        None => {}
+    }
+    let source = args.source.context("`vibe derive` needs `<group>/<name>:<path-in-package>` or a subcommand; see `vibe derive --help`")?;
     let root = super::resolve_project_root(&args.path)?;
-    let (package, path) = args
-        .source
+    let (package, path) = source
         .split_once(':')
         .filter(|(p, s)| !p.is_empty() && !s.is_empty())
-        .with_context(|| {
-            format!(
-                "`{}` is not `<group>/<name>:<path-in-package>`",
-                args.source
-            )
-        })?;
+        .with_context(|| format!("`{source}` is not `<group>/<name>:<path-in-package>`"))?;
     let path = path.trim_end_matches('/');
     portable_relative(path).map_err(anyhow::Error::msg)?;
     let installed = source::installed(&root, package)?;

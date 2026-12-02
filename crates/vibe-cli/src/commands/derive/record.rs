@@ -50,6 +50,13 @@ pub(super) fn valid_name(name: &str) -> bool {
 }
 
 impl DeriveRecords {
+    pub(crate) fn find(&self, name: &str) -> Result<&DeriveRecord> {
+        self.copies
+            .iter()
+            .find(|copy| copy.name == name)
+            .with_context(|| format!("no derived copy named `{name}`; run `vibe derive list`"))
+    }
+
     pub(crate) fn read(root: &Path) -> Result<Self> {
         let Some(bytes) = vibe_safefs::Project::open(root)?.read_source_bytes(RECORD_FILENAME)?
         else {
