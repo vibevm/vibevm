@@ -13,6 +13,7 @@ mod cli;
 mod command_progress;
 mod commands;
 mod composition;
+mod dispatch_doc;
 mod env_allowlist;
 mod exit_code;
 mod output;
@@ -373,33 +374,7 @@ fn run() -> ExitCode {
             }
             Command::Check(args) => commands::check::run(&ctx, args),
             Command::Prompt(args) => commands::prompt::run(&ctx, args),
-            Command::Doc(args) => commands::doc::run(
-                &ctx,
-                args,
-                // The documentation library reads no ambient environment of
-                // its own: the settings dir, the operator's home, the temp
-                // root, the tree and the running binary are resolved HERE and
-                // travel down as data (PROP-057 ##PIPE-EXAMPLE-RUNNER).
-                commands::doc::DocEnv {
-                    progress: ctx.progress(),
-                    settings: std::env::var_os("VIBE_SETTINGS"),
-                    home: std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }),
-                    temp: std::env::temp_dir(),
-                    cwd: std::env::current_dir().ok(),
-                    current_exe: std::env::current_exe().ok(),
-                    pid: std::process::id(),
-                    // The reader's shell is kept in the VVM store, so the
-                    // root is the one `vibe self` resolves — the running
-                    // version's own when managed, else the install base.
-                    install_root: commands::vvm::resolve_root(
-                        self_loc.as_ref().map(|l| l.root.clone()),
-                        read_env_opt(commands::vvm::VIBEVM_INSTALL_ROOT_ENV).map(PathBuf::from),
-                        dirs::home_dir(),
-                    ),
-                    unattended: ctx.is_unattended(),
-                    json: ctx.is_json(),
-                },
-            ),
+            Command::Doc(args) => dispatch_doc::run(&ctx, args, doc_env(&ctx, self_loc.as_ref())),
             Command::Facts(args) => commands::facts::run(&ctx, args),
             Command::Requirements(args) => commands::requirements::run(&ctx, args),
             Command::Units(args) => commands::units::run(&ctx, args),
@@ -533,6 +508,35 @@ fn run() -> ExitCode {
     }
     drop(config_notice);
     composition::finish(&ctx, &cancellation, result, preview_only)
+}
+
+fn doc_env(
+    ctx: &output::Context,
+    self_loc: Option<&commands::vvm::SelfLocation>,
+) -> commands::doc::DocEnv {
+    // The documentation library reads no ambient environment of
+    // its own: the settings dir, the operator's home, the temp
+    // root, the tree and the running binary are resolved HERE and
+    // travel down as data (PROP-057 ##PIPE-EXAMPLE-RUNNER).
+    commands::doc::DocEnv {
+        progress: ctx.progress(),
+        settings: std::env::var_os("VIBE_SETTINGS"),
+        home: std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }),
+        temp: std::env::temp_dir(),
+        cwd: std::env::current_dir().ok(),
+        current_exe: std::env::current_exe().ok(),
+        pid: std::process::id(),
+        // The reader's shell is kept in the VVM store, so the
+        // root is the one `vibe self` resolves — the running
+        // version's own when managed, else the install base.
+        install_root: commands::vvm::resolve_root(
+            self_loc.map(|l| l.root.clone()),
+            read_env_opt(commands::vvm::VIBEVM_INSTALL_ROOT_ENV).map(PathBuf::from),
+            dirs::home_dir(),
+        ),
+        unattended: ctx.is_unattended(),
+        json: ctx.is_json(),
+    }
 }
 
 /// Read a nonempty environment override at the composition root, as required
