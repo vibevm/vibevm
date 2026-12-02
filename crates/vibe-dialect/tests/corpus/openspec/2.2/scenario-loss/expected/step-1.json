@@ -1,0 +1,41 @@
+{
+  "protocol": "vibe-fold-plan/1",
+  "change": "drop-scenario",
+  "freshness": "fresh",
+  "operations": [
+    {
+      "id": "op-replace-617b4267f15a",
+      "class": "replace",
+      "target": "spec://org.acme/auth/openspec/session#Idle_timeout",
+      "parent": null,
+      "freshness": "fresh",
+      "outcome": "refused",
+      "code": "child-unaccounted",
+      "base": "sha256:13d845d8bf87fbc68519eb04ec1710d4bf271be98b9fe56754249e9a7d814db5",
+      "current": "sha256:13d845d8bf87fbc68519eb04ec1710d4bf271be98b9fe56754249e9a7d814db5",
+      "planned": null,
+      "renamed_to": null
+    }
+  ],
+  "would_drop": [
+    {
+      "operation": "op-replace-617b4267f15a",
+      "target": "spec://org.acme/auth/openspec/session#Idle_timeout",
+      "missing": [
+        "Active session is kept"
+      ]
+    }
+  ],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "child-unaccounted",
+      "message": "the replacement drops child units: Active session is kept",
+      "file": "openspec/specs/session/spec.md",
+      "start_line": null,
+      "end_line": null,
+      "address": "spec://org.acme/auth/openspec/session#Idle_timeout",
+      "fix": "put the missing children into the payload or remove them with their own operation"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "protocol": "vibe-fold-result/1",
+  "change": "ten-minutes",
+  "outcome": "applied",
+  "operations": [
+    {
+      "id": "op-replace-617b4267f15a",
+      "outcome": "applied",
+      "code": null,
+      "result": "sha256:539167c64ed411752cadb4e4a872bef1d794e8871f1459ac50aa78f69b9c1c7b"
+    }
+  ],
+  "files": [
+    "openspec/changes/archive/0000-00-00-ten-minutes/closure.toml",
+    "openspec/specs/session/spec.md"
+  ],
+  "diagnostics": []
+}

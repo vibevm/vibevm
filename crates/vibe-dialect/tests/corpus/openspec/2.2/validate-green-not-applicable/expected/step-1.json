@@ -1,0 +1,33 @@
+{
+  "protocol": "vibe-fold-plan/1",
+  "change": "tune-remember-me",
+  "freshness": "unknown",
+  "operations": [
+    {
+      "id": "op-replace-a141df1ee0b8",
+      "class": "replace",
+      "target": "spec://org.acme/auth/openspec/session#Remember_me",
+      "parent": null,
+      "freshness": "unknown",
+      "outcome": "refused",
+      "code": "unpinned-base",
+      "base": null,
+      "current": "absent",
+      "planned": null,
+      "renamed_to": null
+    }
+  ],
+  "would_drop": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "unpinned-base",
+      "message": "this operation has no pin",
+      "file": "openspec/specs/session/spec.md",
+      "start_line": null,
+      "end_line": null,
+      "address": "spec://org.acme/auth/openspec/session#Remember_me",
+      "fix": "run vibe change pin, or apply with --allow-unpinned"
+    }
+  ]
+}

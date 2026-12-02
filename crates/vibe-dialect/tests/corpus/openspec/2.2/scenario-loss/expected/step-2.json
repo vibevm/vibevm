@@ -1,0 +1,26 @@
+{
+  "protocol": "vibe-fold-result/1",
+  "change": "drop-scenario",
+  "outcome": "refused",
+  "operations": [
+    {
+      "id": "op-replace-617b4267f15a",
+      "outcome": "refused",
+      "code": "child-unaccounted",
+      "result": null
+    }
+  ],
+  "files": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "child-unaccounted",
+      "message": "the replacement drops child units: Active session is kept",
+      "file": "openspec/specs/session/spec.md",
+      "start_line": null,
+      "end_line": null,
+      "address": "spec://org.acme/auth/openspec/session#Idle_timeout",
+      "fix": "put the missing children into the payload or remove them with their own operation"
+    }
+  ]
+}

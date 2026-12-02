@@ -1,0 +1,9 @@
+schema = 1
+change = "ten-minutes"
+delta_identity = "sha256:d2dff69b083cbd1e42493a794846f5c39be757afdf2290ddf7676e2df7d16c2e"
+
+[[operation]]
+id = "op-replace-617b4267f15a"
+target = "spec://org.acme/auth/openspec/session#Idle_timeout"
+base = "sha256:13d845d8bf87fbc68519eb04ec1710d4bf271be98b9fe56754249e9a7d814db5"
+result = "sha256:539167c64ed411752cadb4e4a872bef1d794e8871f1459ac50aa78f69b9c1c7b"

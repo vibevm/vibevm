@@ -1,0 +1,19 @@
+{
+  "protocol": "vibe-fold-result/1",
+  "change": "rename-and-shorten",
+  "outcome": "refused",
+  "operations": [],
+  "files": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "conflicting-operations",
+      "message": "`MODIFIED` and `RENAMED TO` of this delta spec both name requirement `Session timeout`; one change cannot do both",
+      "file": "openspec/changes/rename-and-shorten/specs/session/spec.md",
+      "start_line": 3,
+      "end_line": 20,
+      "address": null,
+      "fix": null
+    }
+  ]
+}

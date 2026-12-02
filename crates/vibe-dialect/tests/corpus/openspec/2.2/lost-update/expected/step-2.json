@@ -1,0 +1,33 @@
+{
+  "protocol": "vibe-fold-plan/1",
+  "change": "twenty-minutes",
+  "freshness": "stale",
+  "operations": [
+    {
+      "id": "op-replace-617b4267f15a",
+      "class": "replace",
+      "target": "spec://org.acme/auth/openspec/session#Idle_timeout",
+      "parent": null,
+      "freshness": "stale",
+      "outcome": "refused",
+      "code": "stale-base",
+      "base": "sha256:13d845d8bf87fbc68519eb04ec1710d4bf271be98b9fe56754249e9a7d814db5",
+      "current": "sha256:539167c64ed411752cadb4e4a872bef1d794e8871f1459ac50aa78f69b9c1c7b",
+      "planned": null,
+      "renamed_to": null
+    }
+  ],
+  "would_drop": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "stale-base",
+      "message": "the unit changed after this operation was pinned",
+      "file": "openspec/specs/session/spec.md",
+      "start_line": null,
+      "end_line": null,
+      "address": "spec://org.acme/auth/openspec/session#Idle_timeout",
+      "fix": "read the unit as it is now, correct the payload, then run vibe change pin --refresh"
+    }
+  ]
+}
