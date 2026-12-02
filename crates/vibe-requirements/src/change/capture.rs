@@ -12,6 +12,8 @@ use vibe_workspace::vibedeps::{SlotRecord, read_slot_record, slot_abs_path};
 pub struct OriginCapture {
     pub package: String,
     pub manifest_sha256: String,
+    /// Normalized slot-relative path used to look up the document's digest.
+    pub document_path: String,
     pub document_sha256: String,
 }
 
@@ -115,7 +117,8 @@ pub fn capture_origin(
         .strip_prefix(&slot)
         .map_err(|_| refuse("resolves outside the locked slot"))?;
     let manifest_sha256 = row(&record, "vibe.toml")?;
-    let document_sha256 = row(&record, &vibe_core::machine_json_path(relative))?;
+    let document_path = vibe_core::machine_json_path(relative);
+    let document_sha256 = row(&record, &document_path)?;
     let package = p
         .as_package_ref()
         .map_err(|err| OriginCaptureError::Unavailable(err.to_string()))?
@@ -123,6 +126,7 @@ pub fn capture_origin(
     Ok(OriginCapture {
         package,
         manifest_sha256,
+        document_path,
         document_sha256,
     })
 }

@@ -18,7 +18,7 @@ pub(super) fn change_home(path: &Path) -> anyhow::Result<ChangeHome> {
     let manifest = Manifest::parse_str(&text)?;
     let node = manifest.consumer_node().ok_or_else(|| anyhow::anyhow!("violates REQ spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SCAFFOLD: the selected vibe.toml declares no project or package; fix surface: vibe.toml"))?;
     let consumer = SelfCoordinate::new(node.group.map(|g| g.to_string()), node.name);
-    let context = ChangeContext::for_node(&manifest, ".", None)?;
+    let context = ChangeContext::for_node(&manifest, selected.selected.as_str(), None)?;
     Ok(ChangeHome {
         selected_root: selected.selected_root,
         world_root: selected.workspace.root,

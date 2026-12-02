@@ -44,9 +44,9 @@ pub struct ChangePinArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeNewArgs {
-    /// The spec:// fact of an installed package this change starts from.
+    /// One installed spec:// fact address per flag. Omit for a local change (requires vibe >= 1.0.14).
     #[arg(long)]
-    pub from: String,
+    pub from: Vec<String>,
     /// The change title.
     #[arg(long)]
     pub title: String,

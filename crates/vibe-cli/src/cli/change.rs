@@ -13,7 +13,7 @@ pub struct ChangeArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum ChangeSubcommand {
-    /// Create a change from a cited fact of an installed package.
+    /// Create a local change or capture installed origin fact addresses.
     New(ChangeNewArgs),
     /// Write the current unit digests into the pins of a change's delta.
     Pin(ChangePinArgs),

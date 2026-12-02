@@ -43,7 +43,7 @@ impl ChangeWorld {
             .unwrap();
             fs::write(
                 specs.join("FEAT-004.md"),
-                format!("# Payments\n\n@fact:DELIVERY Payouts version {v}. @status:spec/done\n"),
+                format!("# Payments\n\n@fact:DELIVERY Payouts version {v}. @status:spec/done\n\n@fact:RETRY Retry a payout. @status:spec/done\n"),
             )
             .unwrap();
         }
@@ -57,12 +57,16 @@ impl ChangeWorld {
     }
 
     pub fn install(&self, version: &str) {
+        self.install_package("payments", version);
+    }
+    #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SCAFFOLD")]
+    pub fn install_package(&self, name: &str, version: &str) {
         let out = self
             .user
             .vibe()
             .args([
                 "install",
-                &format!("org.example/payments@={version}"),
+                &format!("org.example/{name}@={version}"),
                 "--path",
             ])
             .arg(self.project.path())
