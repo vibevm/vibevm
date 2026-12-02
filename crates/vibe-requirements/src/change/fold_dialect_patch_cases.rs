@@ -118,6 +118,59 @@ fn a_valid_change_is_patched_in_memory() {
 }
 
 #[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#STEP7-PREVIEW")]
+fn dialect_preview_distinguishes_patch_from_prior_refusal() {
+    let inputs = [
+        ("openspec/specs/session/spec.md", SESSION),
+        ("openspec/changes/shorten/specs/session/spec.md", SHORTEN),
+    ];
+    let held = read(&inputs);
+    let fold = plan(&held, "openspec:shorten");
+    assert_eq!(fold.evaluation.writable_preview, WritablePreview::CheckedOk);
+    assert!(fold.edited.is_some());
+
+    let Ok(Named::Dialect(change)) = resolve(&held, "openspec:shorten") else {
+        panic!("openspec:shorten names no dialect change");
+    };
+    let unpinned = plan_dialect_fold(&held, change, false, TODAY).unwrap();
+    assert_eq!(
+        unpinned.evaluation.writable_preview,
+        WritablePreview::UncheckedRefusedPlan
+    );
+    assert_eq!(
+        first(&unpinned),
+        (OperationOutcome::Refused, Some("unpinned-base"))
+    );
+    assert!(unpinned.edits.is_empty() && unpinned.edited.is_none());
+
+    let retired = read(&[
+        ("openspec/specs/session/spec.md", SESSION),
+        ("openspec/changes/retire/specs/session/spec.md", RETIRE),
+    ]);
+    let fold = plan(&retired, "openspec:retire");
+    assert_eq!(
+        fold.evaluation.writable_preview,
+        WritablePreview::CheckedRefused
+    );
+    assert_eq!(
+        first(&fold),
+        (OperationOutcome::Refused, Some("unit-rule-violated"))
+    );
+    assert!(fold.edits.is_empty() && fold.edited.is_none());
+    let Ok(Named::Dialect(change)) = resolve(&retired, "openspec:retire") else {
+        panic!("openspec:retire names no dialect change");
+    };
+    let source = retired.source_of(change).unwrap();
+    let original = source
+        .tree
+        .files
+        .iter()
+        .find(|f| f.path == "specs/session/spec.md")
+        .unwrap();
+    assert_eq!(original.bytes, SESSION.as_bytes());
+}
+
+#[test]
 #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#FOLD-PLANNED-RULES")]
 fn the_editions_rules_refuse_the_planned_text() {
     let retired = read(&[

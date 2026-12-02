@@ -111,9 +111,7 @@ pub fn plan_dialect_fold(
         edits: Vec::new(),
         edited: None,
     };
-    if !fold.evaluation.plan.refused() {
-        super::patch_fold(read, change, &mut fold);
-    }
+    super::preflight::dialect(read, change, &mut fold);
     Some(fold)
 }
 

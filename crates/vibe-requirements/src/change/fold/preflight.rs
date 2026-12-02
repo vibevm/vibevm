@@ -1,9 +1,12 @@
-//! Check the held native documents before exposing a plan or publishing its bytes.
+//! Check the held native or dialect documents before exposing a plan or publishing its bytes.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#STEP7-PREVIEW");
 
+use super::dialect::DialectFold;
 use super::write::FileWrite;
 use super::{FoldEvaluation, OperationOutcome};
-use crate::change::{CurrentDocument, DocumentForm, DocumentSet, model::split_address};
+use crate::change::{
+    CurrentDocument, DialectChange, DialectChanges, DocumentForm, DocumentSet, model::split_address,
+};
 use std::collections::BTreeMap;
 use vibe_dialect::diagnostic::{FOLD_WOULD_REFORMAT, UNSUPPORTED_TARGET_FORMAT};
 use vibe_dialect::{Diagnostic, Severity};
@@ -16,6 +19,19 @@ pub enum WritablePreview {
     CheckedOk,
     CheckedRefused,
     UncheckedRefusedPlan,
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#STEP7-PREVIEW")]
+pub(super) fn dialect(read: &DialectChanges, change: &DialectChange, fold: &mut DialectFold) {
+    if fold.stopped || fold.evaluation.plan.refused() {
+        return;
+    }
+    super::patch_fold(read, change, fold);
+    fold.evaluation.writable_preview = if fold.edited.is_some() {
+        WritablePreview::CheckedOk
+    } else {
+        WritablePreview::CheckedRefused
+    };
 }
 
 /// A complete batch prepared against one native observation, in publication order.
