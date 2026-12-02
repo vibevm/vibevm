@@ -173,7 +173,7 @@ pub struct Cli {
     /// caller's context is recoverable from logs and machine-readable
     /// output. Falls back to the `VIBE_INVOKED_BY` environment variable
     /// when the flag is absent; flag wins on conflict. The `vibevm` skill
-    /// installed by `vibe mcp install --with-skill` instructs each agent
+    /// installed by `vibe mcp install --what both` instructs each agent
     /// to pass this flag automatically.
     #[arg(long = "invoked-by", global = true, value_name = "AGENT")]
     pub invoked_by: Option<String>,

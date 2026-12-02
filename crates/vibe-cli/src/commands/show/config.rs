@@ -313,7 +313,7 @@ pub(super) fn run_config(ctx: &output::Context, args: ShowConfigArgs) -> Result<
                       Stamped onto every JSON envelope. Resolved from \
                       `--invoked-by <agent>` (highest), `VIBE_INVOKED_BY` \
                       env-var, or unset. The `vibevm` skill installed by \
-                      `vibe mcp install --with-skill` instructs each agent \
+                      `vibe mcp install --what both` instructs each agent \
                       to pass this flag automatically.",
     };
 
