@@ -18,6 +18,8 @@ use predicates::prelude::*;
 
 mod common;
 
+#[path = "cli_init/init_gitignore.rs"]
+mod init_gitignore;
 #[cfg(test)]
 #[path = "cli_init/init_package_host_format.rs"]
 mod init_package_host_format;

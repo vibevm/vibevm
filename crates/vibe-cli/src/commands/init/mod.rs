@@ -345,12 +345,15 @@ fn create_project(
     //    now lives in the machine-global store `~/.vibe/cache/`
     //    (PROP-010 §2.7), and this .gitignore keeps the project-local
     //    state out of the repository the same way it kept the cache.
+    //    `skills/` is the exception: it belongs to another coding agent,
+    //    and its skills are authored project content (PROP-085
+    //    `#INIT-GITIGNORE-INNER`).
     ensure_dir(&path.join(".vibe"))?;
     outcomes.push(ensure_file(
         ctx,
         &path,
         &path.join(".vibe/.gitignore"),
-        "*\n",
+        VIBE_DIR_GITIGNORE,
         "gitignore: .vibe",
     )?);
 

@@ -357,5 +357,5 @@ fn install_resolves_through_the_project_local_override() {
     );
     // `vibe init` keeps the override out of version control.
     let ignore = fs::read_to_string(project.path().join(".vibe/.gitignore")).unwrap();
-    assert_eq!(ignore.trim(), "*");
+    assert_eq!(ignore, "*\n!skills/\n!skills/**\n");
 }

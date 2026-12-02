@@ -239,7 +239,14 @@ pub(super) fn boot_00_core_template(project_name: &str) -> String {
     include_str!("../../../templates/boot-00-core.md").replace("{project_name}", project_name)
 }
 
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-085#INIT-GITIGNORE-ROOT")]
 pub(super) const ROOT_GITIGNORE_TEMPLATE: &str = include_str!("../../../templates/root-gitignore");
+
+/// The whole `.vibe/.gitignore` of a new project: everything below `.vibe/`
+/// stays out of git except `skills/`, which holds another coding agent's
+/// skills, authored project content (PROP-085 `#SKILLS-DIRECTORY-IS-FOREIGN`).
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-085#INIT-GITIGNORE-INNER")]
+pub(super) const VIBE_DIR_GITIGNORE: &str = "*\n!skills/\n!skills/**\n";
 pub(super) fn generate_boot_artifacts(ctx: &output::Context, path: &Path) -> Result<Vec<Outcome>> {
     // Include the publication owner's coordination file and optional static
     // lane: JSON reports the complete written footprint, not just boot text.
