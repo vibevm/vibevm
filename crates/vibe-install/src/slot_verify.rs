@@ -128,6 +128,11 @@ impl RegistrySlotVerifier {
                 ),
             };
         }
+        if !vibe_workspace::vibedeps::lowered_trees_are_current(slot_abs) {
+            return SlotCheck::DivergedDetail {
+                reason: "lowered tree is not current for this vibe".to_string(),
+            };
+        }
         if spec_format.is_transformed() {
             if record.converter_recipe.as_deref()
                 != Some(vibe_workspace::vibedeps::CONVERTER_RECIPE)
