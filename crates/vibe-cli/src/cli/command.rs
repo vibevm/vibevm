@@ -203,6 +203,11 @@ pub enum Command {
     /// what blocked them (PROP-050 ##VIBE-WHY).
     Why(crate::commands::why::WhyArgs),
 
+    /// Copy an installed dependency's file or directory into this project and track it
+    /// against the version it came from. To override one spec section, use `[layers]`
+    /// in `vibe.toml` instead.
+    Derive(crate::commands::derive::DeriveArgs),
+
     /// Meaning-preserving rewrites of authored source trees.
     Refactor(crate::commands::refactor::RefactorArgs),
 

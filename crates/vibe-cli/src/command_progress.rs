@@ -36,6 +36,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "create",
     "deploy",
     "deployments",
+    "derive",
     "dl",
     "doc",
     "explain",
@@ -357,6 +358,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Requirements(_) => FiniteFallback("Command requirements"),
         Command::Change(_) => FiniteFallback("Command change"),
         Command::Why(_) => FiniteFallback("Command why"),
+        Command::Derive(_) => FiniteFallback("Command derive"),
         Command::Refactor(args) => match &args.command {
             RefactorCommand::PlanMigration(_) | RefactorCommand::MigrationOperation(_) => {
                 SilentMetadata
@@ -393,7 +395,6 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Tree(args) if args.terminal && !args.plain => TerminalPassthrough,
         Command::Tree(args) if args.plain || !terminal_attached => FiniteFallback("Command tree"),
         Command::Tree(_) => Interactive,
-        // Both remap views print rows the composition root already loaded.
         Command::Remap(_) => FastMetadata,
         Command::Lang { .. } => FastMetadata,
         Command::Tg(args) => crate::commands::tg_progress::policy(args),
@@ -514,8 +515,7 @@ pub(crate) struct Streams {
     pub(crate) stdout: bool,
     /// Standard error: decides whether progress may manage the cursor.
     pub(crate) stderr: bool,
-    /// Standard input: decides whether a panel may read keys
-    /// (PROP-065 `#display`).
+    /// Whether a panel may read keys from standard input (PROP-065 `#display`).
     pub(crate) stdin: bool,
 }
 

@@ -44,6 +44,7 @@ pub mod clean;
 pub(crate) mod compile_trace;
 pub(crate) mod contrib;
 pub mod deploy;
+pub mod derive;
 pub mod dl;
 pub mod doc;
 pub mod explain;
