@@ -2,6 +2,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS");
 mod conflicts;
 mod effect;
+mod invariants;
 mod plan;
 mod report;
 pub use plan::{FoldEvaluation, TouchedUnit, plan_fold};

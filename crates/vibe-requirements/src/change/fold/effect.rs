@@ -112,6 +112,16 @@ impl Working {
         Ok(())
     }
 
+    pub(super) fn restore(&mut self, document: String, before: SpecDoc, op: &Operation) {
+        if op.class == OperationClass::Rename
+            && let Some((_, id)) = op.target.split_once('#')
+        {
+            // No other accepted operation can have the same original target.
+            self.renamed.remove(&(document.clone(), id.to_owned()));
+        }
+        self.documents.insert(document, before);
+    }
+
     // Report addresses are literal: a rename's old address names the tombstone.
     pub(super) fn final_unit(&self, address: &str) -> Option<TouchedUnit> {
         let (document, id) = split_address(address)?;

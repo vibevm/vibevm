@@ -11,6 +11,8 @@ mod fold_conflict_cases;
 mod fold_effect_cases;
 #[cfg(test)]
 mod fold_plan_cases;
+#[cfg(test)]
+mod fold_rule_cases;
 
 mod freshness;
 pub use freshness::{

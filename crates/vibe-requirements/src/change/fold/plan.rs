@@ -5,11 +5,15 @@ use super::super::{
     ChangeModel, DocumentSet, Freshness, Operation, OperationClass, OperationState,
     change_freshness, model::split_address, operation_states,
 };
-use super::report::{FOLD_PLAN_PROTOCOL, FoldPlan, OperationOutcome, PlannedOperation};
-use std::collections::BTreeMap;
+use super::{
+    effect::Working,
+    invariants,
+    report::{FOLD_PLAN_PROTOCOL, FoldPlan, OperationOutcome, PlannedOperation, WouldDrop},
+};
+use std::collections::{BTreeMap, BTreeSet};
 use vibe_dialect::diagnostic::{
-    ALREADY_APPLIED, CONFLICTING_OPERATIONS, INVALID_KEY, STALE_BASE, TARGET_EXISTS,
-    TARGET_MISSING, UNPINNED_BASE,
+    ALREADY_APPLIED, CHILD_UNACCOUNTED, CONFLICTING_OPERATIONS, DUPLICATE_KEY, INVALID_KEY,
+    STALE_BASE, TARGET_EXISTS, TARGET_MISSING, UNIT_RULE_VIOLATED, UNPINNED_BASE,
 };
 use vibe_dialect::{Diagnostic, Severity};
 use vibe_specdoc::doc::SpecDoc;
@@ -104,8 +108,75 @@ fn decide(
     }
 }
 
+enum EffectRefusal {
+    Missing,
+    Drops(Vec<String>),
+    DuplicateKey,
+    Rule(&'static str),
+}
+
+fn checked_effect(
+    working: &mut Working,
+    model: &ChangeModel,
+    docs: &DocumentSet,
+    op: &Operation,
+    removed: &BTreeSet<(String, String)>,
+) -> Result<(), EffectRefusal> {
+    let (path, _) = split_address(&op.target).ok_or(EffectRefusal::Missing)?;
+    let payload = model.payload_of(&op.id).map(|p| &p.section);
+    if op.class == OperationClass::Replace {
+        let old = docs.live_unit(&op.target).ok_or(EffectRefusal::Missing)?;
+        let missing =
+            invariants::unaccounted(old, payload.ok_or(EffectRefusal::Missing)?, &path, removed);
+        if !missing.is_empty() {
+            return Err(EffectRefusal::Drops(missing));
+        }
+    }
+    let before = working
+        .documents
+        .get(&path)
+        .cloned()
+        .ok_or(EffectRefusal::Missing)?;
+    working
+        .apply(op, payload)
+        .map_err(|_| EffectRefusal::Missing)?;
+    let now = working.documents.get(&path).ok_or(EffectRefusal::Missing)?;
+    let violations = invariants::new_violations(&before, now);
+    let form = docs
+        .get(&path)
+        .map_or(super::super::DocumentForm::Xml, |d| d.form);
+    let refusal = if violations
+        .iter()
+        .any(|v| matches!(v.rule, vibe_specdoc::UnitRule::SiblingKeysDiffer))
+    {
+        EffectRefusal::DuplicateKey
+    } else if let Some(first) = violations.first() {
+        EffectRefusal::Rule(invariants::rule_name(&first.rule))
+    } else if !invariants::reads_back(now, form) {
+        EffectRefusal::Rule("ids-unique")
+    } else {
+        return Ok(());
+    };
+    working.restore(path, before, op);
+    Err(refusal)
+}
+
 fn wording(code: &str) -> (&'static str, Option<&'static str>) {
     match code {
+        CHILD_UNACCOUNTED => (
+            "the replacement drops child units:",
+            Some(
+                "put the missing children into the payload or remove them with their own operation",
+            ),
+        ),
+        DUPLICATE_KEY => (
+            "the result has two sibling units with one key",
+            Some("give the sibling units different keys"),
+        ),
+        UNIT_RULE_VIOLATED => (
+            "the result breaks the unit rule",
+            Some("correct the payload so that the result keeps the unit rules"),
+        ),
         CONFLICTING_OPERATIONS => (
             "this operation contradicts another operation of the same change",
             Some("keep one operation per unit and do not touch a unit the change removes"),
@@ -152,7 +223,17 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
     let mut operations = Vec::with_capacity(states.len());
     let mut diagnostics = Vec::new();
     let conflicts = super::conflicts::conflicting(&model.operations, docs);
-    let mut working = super::effect::Working::from_set(docs);
+    let mut working = Working::from_set(docs);
+    let removed = model
+        .operations
+        .iter()
+        .filter(|op| op.class == OperationClass::Remove)
+        .filter_map(|op| {
+            let (doc, id) = split_address(&op.target)?;
+            Some((doc, id?))
+        })
+        .collect();
+    let mut would_drop = Vec::new();
     for op in fold_order(&model.operations) {
         let state = by_id[op.id.as_str()];
         let renamed_to = if op.class == OperationClass::Rename {
@@ -168,14 +249,26 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
         } else {
             decide(op, state, docs, renamed_to.as_deref(), allow_unpinned)
         };
-        let (outcome, code) = if outcome == OperationOutcome::Apply
-            && working
-                .apply(op, model.payload_of(&op.id).map(|p| &p.section))
-                .is_err()
+        let (outcome, code, detail) = if outcome == OperationOutcome::Apply
+            && let Err(refusal) = checked_effect(&mut working, model, docs, op, &removed)
         {
-            (OperationOutcome::Refused, Some(TARGET_MISSING))
+            let (code, detail) = match refusal {
+                EffectRefusal::Missing => (TARGET_MISSING, None),
+                EffectRefusal::DuplicateKey => (DUPLICATE_KEY, None),
+                EffectRefusal::Rule(name) => (UNIT_RULE_VIOLATED, Some(name.to_owned())),
+                EffectRefusal::Drops(missing) => {
+                    let detail = missing.join(", ");
+                    would_drop.push(WouldDrop {
+                        operation: op.id.clone(),
+                        target: op.target.clone(),
+                        missing,
+                    });
+                    (CHILD_UNACCOUNTED, Some(detail))
+                }
+            };
+            (OperationOutcome::Refused, Some(code), detail)
         } else {
-            (outcome, code)
+            (outcome, code, None)
         };
         if let Some((severity, diagnostic_code)) =
             code.map(|c| (Severity::Error, c)).or_else(|| {
@@ -187,7 +280,10 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
             diagnostics.push(Diagnostic {
                 severity,
                 code: diagnostic_code,
-                message: message.into(),
+                message: match detail {
+                    Some(detail) => format!("{message} {detail}"),
+                    None => message.into(),
+                },
                 file: split_address(&op.target)
                     .and_then(|(path, _)| docs.get(&path))
                     .map(|d| d.path.clone()),
@@ -236,7 +332,7 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
             change: model.id.clone(),
             freshness,
             operations,
-            would_drop: Vec::new(),
+            would_drop,
             diagnostics,
         },
         documents: working.documents,
