@@ -123,6 +123,7 @@ mod a3_tests;
 mod declared;
 mod dialect;
 pub(in crate::vibedeps) use dialect::lower_slot;
+pub use dialect::lowered_trees_are_current;
 #[cfg(test)]
 mod dialect_tests;
 pub(super) use declared::prepare as prepare_declared;
@@ -196,8 +197,12 @@ pub fn read_derived_manifest(slot: &Path) -> Result<DerivedManifest, String> {
 
 /// Cheap freshness gate consulted before presence trust. New slot records are
 /// preferred; legacy derived manifests remain readable when no record exists.
+/// A slot whose lowered trees are not current (PROP-081 #SLOT-CURRENCY) is never current.
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-045#materialisation")]
 pub fn format_is_current(slot: &Path, expected: SpecFormat) -> bool {
+    if !dialect::lowered_trees_are_current(slot) {
+        return false;
+    }
     let record_path = slot.join(SLOT_RECORD_FILENAME);
     match fs::symlink_metadata(&record_path) {
         Ok(_) => {

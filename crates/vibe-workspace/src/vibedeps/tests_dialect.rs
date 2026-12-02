@@ -195,3 +195,60 @@ fn a_carried_mirror_is_never_copied_and_a_markdown_slot_refuses() {
             .exists()
     );
 }
+
+fn replace_in(path: &Path, from: &str, to: &str) {
+    let text = fs::read_to_string(path).unwrap();
+    assert!(text.contains(from), "{text}");
+    fs::write(path, text.replace(from, to)).unwrap();
+}
+
+#[test]
+fn currency_follows_the_recipe_the_converter_and_the_directory() {
+    let workspace = TempDir::new().unwrap();
+    let source = source("");
+    let slot = materialise(workspace.path(), source.path(), SpecFormat::Mixed).unwrap();
+    let tree = slot.join("vibevm/vibespecs/openspec/LOWERED.toml");
+    let current = fs::read_to_string(&tree).unwrap();
+    assert!(lowered_trees_are_current(&slot));
+    assert!(format_is_current(&slot, SpecFormat::Mixed));
+    let converter = format!("converter_recipe = \"{}\"", vibe_specdoc::CONVERTER_RECIPE);
+    for (from, to) in [
+        (
+            "recipe = \"openspec/2.2#1\"",
+            "recipe = \"openspec/2.2#99\"",
+        ),
+        (converter.as_str(), "converter_recipe = \"specdoc/0\""),
+        (
+            "source_directory = \"openspec\"",
+            "source_directory = \"other\"",
+        ),
+    ] {
+        replace_in(&tree, from, to);
+        assert!(!lowered_trees_are_current(&slot), "{to}");
+        assert!(!format_is_current(&slot, SpecFormat::Mixed), "{to}");
+        fs::write(&tree, &current).unwrap();
+    }
+    assert!(lowered_trees_are_current(&slot));
+    fs::remove_file(&tree).unwrap();
+    assert!(!lowered_trees_are_current(&slot));
+}
+
+#[test]
+fn currency_of_slots_without_a_readable_dialect_row() {
+    let slot = TempDir::new().unwrap();
+    assert!(lowered_trees_are_current(slot.path()));
+    write(
+        slot.path(),
+        "vibe.toml",
+        b"[package]\nname = 'plain'\ngroup = 'org.acme'\nkind = 'flow'\nversion = '1.0.0'\n",
+    );
+    assert!(lowered_trees_are_current(slot.path()));
+    write(slot.path(), "vibe.toml", b"[broken");
+    assert!(!lowered_trees_are_current(slot.path()));
+    let unread = format!(
+        "[package]\nname = 'x'\ngroup = 'org.acme'\nkind = 'flow'\nversion = '1.0.0'\n{}",
+        DIALECT_ROW.replace("'2.2'", "'9.9'")
+    );
+    write(slot.path(), "vibe.toml", unread.as_bytes());
+    assert!(!lowered_trees_are_current(slot.path()));
+}

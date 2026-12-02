@@ -195,3 +195,39 @@ pub(in crate::vibedeps) fn lower_slot(
     }
     Ok(lowering)
 }
+
+/// Whether the lowered trees of the slot at `slot` are current for this vibe
+/// (PROP-081 #SLOT-CURRENCY): for every dialect row of the slot's `vibe.toml`
+/// the slot holds `<mount directory>/LOWERED.toml`, it parses, and its
+/// `recipe`, `converter_recipe` and `source_directory` are this vibe's recipe
+/// id, `vibe_specdoc::CONVERTER_RECIPE` and the row's `directory`. A slot
+/// without `vibe.toml`, or whose manifest has no dialect row, is current; a
+/// `vibe.toml` that does not parse is not, nor is a row no recipe reads.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#SLOT-CURRENCY")]
+pub fn lowered_trees_are_current(slot: &Path) -> bool {
+    let text = match std::fs::read_to_string(slot.join(vibe_core::manifest::Manifest::FILENAME)) {
+        Ok(text) => text,
+        Err(error) => return error.kind() == std::io::ErrorKind::NotFound,
+    };
+    let Ok(manifest) = vibe_core::manifest::Manifest::parse_str(&text) else {
+        return false;
+    };
+    vibe_core::manifest::dialect_rows(&manifest)
+        .into_iter()
+        .all(|(row, source)| {
+            let Some(recipe) = vibe_dialect::recipe(&source.dialect, &source.edition) else {
+                return false;
+            };
+            let path = slot
+                .join(mount_directory(&source.mount))
+                .join(LOWERED_MANIFEST_FILE);
+            std::fs::read_to_string(path)
+                .ok()
+                .and_then(|text| LoweredManifest::parse(&text).ok())
+                .is_some_and(|tree| {
+                    tree.recipe == recipe.id().to_string()
+                        && tree.converter_recipe == vibe_specdoc::CONVERTER_RECIPE
+                        && tree.source_directory == row.selector().path()
+                })
+        })
+}
