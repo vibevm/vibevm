@@ -21,6 +21,8 @@ specmark.workspace = true
 # the static splice as its canonical MD projection (##BOOT-LANE-SCOPE,
 # ##PROJECTION-READ), and authored discovery accepts both serialisations.
 vibe-specdoc.workspace = true
+# Dialect editions lowered into slots (PROP-081 #SLOT-LOWERING).
+vibe-dialect.workspace = true
 thiserror.workspace = true
 glob.workspace = true
 semver.workspace = true
