@@ -472,5 +472,7 @@ pub(super) fn fail(path: &str, reason: impl std::fmt::Display) -> ResolveError {
     }
 }
 #[cfg(test)]
+mod lowered_tests;
+#[cfg(test)]
 mod tests;
 mod validate;

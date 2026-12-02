@@ -76,6 +76,13 @@ pub(super) fn prepared(
         {
             return Err(fail(&row.output_path, "invalid recorded SHA-256"));
         }
+        if vibe_core::manifest::in_mount_directory(
+            package.sources.as_deref().unwrap_or(&[]),
+            &row.output_path,
+        ) {
+            lowered_row(package, row, &mut native)?;
+            continue;
+        }
         let descriptor = match package
             .select_source(&row.source_path)
             .map_err(|e| fail(&row.source_path, format!("{e:?}")))?
@@ -178,6 +185,58 @@ pub(super) fn prepared(
             }
             path = parent;
         }
+    }
+    Ok(())
+}
+
+/// A row inside a mount directory is a lowered row (PROP-081 #SLOT-LOWERED-READ):
+/// one path, and either a lowered document read as native XML or the manifest
+/// of the tree. `select_source_rows` gives no descriptor there, so these values
+/// are checked instead of a descriptor's.
+fn lowered_row(
+    package: &vibe_core::manifest::PackageMeta,
+    row: &PreparedOutputRow,
+    native: &mut BTreeSet<String>,
+) -> Result<(), ResolveError> {
+    if row.source_path != row.output_path {
+        return Err(fail(&row.output_path, "a lowered row names one path"));
+    }
+    let manifest = package
+        .sources
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|descriptor| descriptor.dialect())
+        .any(|source| {
+            row.output_path
+                == format!(
+                    "{}/LOWERED.toml",
+                    vibe_core::manifest::mount_directory(&source.mount)
+                )
+        });
+    if manifest {
+        if row.interpretation.is_some()
+            || row.media != "application/toml"
+            || row.native_address.is_some()
+        {
+            return Err(fail(
+                &row.output_path,
+                "the manifest row of a lowered tree is inconsistent",
+            ));
+        }
+        return Ok(());
+    }
+    let address = canonical_doc_path(&row.output_path);
+    if !row.output_path.ends_with(".xml")
+        || row.interpretation != Some(SourceInterpretation::VibeSpec)
+        || row.media != "application/xml"
+        || row.native_address.as_deref() != Some(address.as_str())
+        || !native.insert(address)
+    {
+        return Err(fail(
+            &row.output_path,
+            "a lowered document row is inconsistent or ambiguous",
+        ));
     }
     Ok(())
 }
