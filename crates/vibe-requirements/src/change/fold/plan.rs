@@ -152,6 +152,7 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
     let mut operations = Vec::with_capacity(states.len());
     let mut diagnostics = Vec::new();
     let conflicts = super::conflicts::conflicting(&model.operations, docs);
+    let mut working = super::effect::Working::from_set(docs);
     for op in fold_order(&model.operations) {
         let state = by_id[op.id.as_str()];
         let renamed_to = if op.class == OperationClass::Rename {
@@ -166,6 +167,15 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
             (OperationOutcome::Refused, Some(CONFLICTING_OPERATIONS))
         } else {
             decide(op, state, docs, renamed_to.as_deref(), allow_unpinned)
+        };
+        let (outcome, code) = if outcome == OperationOutcome::Apply
+            && working
+                .apply(op, model.payload_of(&op.id).map(|p| &p.section))
+                .is_err()
+        {
+            (OperationOutcome::Refused, Some(TARGET_MISSING))
+        } else {
+            (outcome, code)
         };
         if let Some((severity, diagnostic_code)) =
             code.map(|c| (Severity::Error, c)).or_else(|| {
@@ -201,6 +211,25 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
             renamed_to,
         });
     }
+    let mut touched = Vec::new();
+    let mut changed = std::collections::BTreeSet::new();
+    for row in &mut operations {
+        if row.outcome == OperationOutcome::Refused {
+            continue;
+        }
+        let target = working.final_unit(&row.target);
+        row.planned = target.as_ref().map(|unit| unit.digest.clone());
+        if row.outcome == OperationOutcome::Apply {
+            changed.extend(split_address(&row.target).map(|(doc, _)| doc));
+            touched.extend(
+                row.renamed_to
+                    .as_deref()
+                    .and_then(|addr| working.final_unit(addr)),
+            );
+            touched.extend(target);
+        }
+    }
+    working.documents.retain(|doc, _| changed.contains(doc));
     FoldEvaluation {
         plan: FoldPlan {
             protocol: FOLD_PLAN_PROTOCOL,
@@ -210,7 +239,7 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
             would_drop: Vec::new(),
             diagnostics,
         },
-        documents: BTreeMap::new(),
-        touched: Vec::new(),
+        documents: working.documents,
+        touched,
     }
 }

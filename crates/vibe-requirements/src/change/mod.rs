@@ -8,6 +8,8 @@ pub use fold::{
 #[cfg(test)]
 mod fold_conflict_cases;
 #[cfg(test)]
+mod fold_effect_cases;
+#[cfg(test)]
 mod fold_plan_cases;
 
 mod freshness;
