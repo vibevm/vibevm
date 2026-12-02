@@ -2,6 +2,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-046#laws");
 
+use vibe_specdoc::UnitKind;
 use vibe_specdoc::doc::{Block, BlockNode, Section, SpecDoc, Unit};
 
 use crate::{FactOrigin, FactStatus, Registry};
@@ -25,6 +26,8 @@ pub struct AdoptionCounts {
 /// Extract every addressed fact through the PROP-045 pivot IR.
 /// Both `adopt` and `report` call this traversal, so nested sections and
 /// compound blocks cannot drift between the two CLI surfaces.
+/// Every section of kind `req` or `principle` that has an id adds one row of its own
+/// (PROP-078 ##REQUIREMENT-ROWS-FOR-KINDED-SECTIONS).
 pub fn authored_facts(doc: &SpecDoc, address_prefix: &str) -> Vec<AuthoredFact> {
     let mut out = Vec::new();
     collect_blocks(&doc.preamble, address_prefix, &mut out);
@@ -56,7 +59,42 @@ pub fn adoption_counts(
     counts
 }
 
+/// The row of one section of kind `req` or `principle` that has an id
+/// (PROP-078 ##REQUIREMENT-ROWS-FOR-KINDED-SECTIONS).
+fn kinded_row(section: &Section, prefix: &str) -> Option<AuthoredFact> {
+    let id = section.id.as_deref()?;
+    if !matches!(section.kind, Some(UnitKind::Req | UnitKind::Principle)) {
+        return None;
+    }
+    Some(AuthoredFact {
+        address: format!("{prefix}{id}"),
+        requirements: None,
+        status: section
+            .status
+            .as_ref()
+            .map(|status| FactStatus::new(status.stage, status.state)),
+    })
+}
+
+/// Only the rows of kinded sections, in document order — what a scan
+/// that took its fact rows from the Markdown projection adds from the
+/// directly read XML (PROP-078 ##KINDED-SECTIONS-READ-XML-DIRECTLY).
+pub(crate) fn kinded_section_rows(doc: &SpecDoc, address_prefix: &str) -> Vec<AuthoredFact> {
+    fn walk(section: &Section, prefix: &str, out: &mut Vec<AuthoredFact>) {
+        out.extend(kinded_row(section, prefix));
+        for child in &section.sections {
+            walk(child, prefix, out);
+        }
+    }
+    let mut out = Vec::new();
+    for section in &doc.sections {
+        walk(section, address_prefix, &mut out);
+    }
+    out
+}
+
 fn collect_section(section: &Section, prefix: &str, out: &mut Vec<AuthoredFact>) {
+    out.extend(kinded_row(section, prefix));
     collect_blocks(&section.blocks, prefix, out);
     for child in &section.sections {
         collect_section(child, prefix, out);

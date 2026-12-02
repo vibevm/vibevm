@@ -317,7 +317,7 @@ pub fn observe_authored_source(
                 ));
             }
         };
-        let (projected, _kind) = match vibe_specdoc::project_spec_text(&path, &text) {
+        let (projected, projection) = match vibe_specdoc::project_spec_text(&path, &text) {
             Ok(projected) => projected,
             Err(error) => {
                 return Ok(invalid(
@@ -343,7 +343,25 @@ pub fn observe_authored_source(
                 ));
             }
         };
-        for fact in authored_facts(&doc, &prefix) {
+        let mut rows = authored_facts(&doc, &prefix);
+        // PROP-078 ##KINDED-SECTIONS-READ-XML-DIRECTLY: the projection
+        // leaves the unit model out, so kinded sections come from the XML.
+        if projection == vibe_specdoc::SourceKind::XmlProjected {
+            match vibe_specdoc::from_xml(&text) {
+                Ok(direct) => rows.extend(crate::report::kinded_section_rows(&direct, &prefix)),
+                Err(error) => {
+                    return Ok(invalid(
+                        witnesses,
+                        SourceIssue {
+                            path: path.clone(),
+                            line: error.line,
+                            message: error.message,
+                        },
+                    ));
+                }
+            }
+        }
+        for fact in rows {
             if let Some(first) = minter_of.insert(fact.address.clone(), document.clone()) {
                 return Ok(invalid(
                     witnesses,
