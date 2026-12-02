@@ -5,6 +5,28 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-COMMANDS
 
 use anyhow::Result;
 use specmark::spec;
+use vibe_dialect::{Diagnostic, Severity};
+
+const PROTOCOL: &str = "vibe-dialect-check/1";
+
+#[derive(Debug, serde::Serialize)]
+struct CheckReport {
+    protocol: &'static str,
+    sources: Vec<SourceReport>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct SourceReport {
+    directory: String,
+    dialect: String,
+    edition: String,
+    mount: String,
+    recipe: Option<String>,
+    files: usize,
+    documents: usize,
+    changes: usize,
+}
 
 use crate::output::Context;
 
@@ -21,6 +43,16 @@ pub struct DialectArgs {
 pub enum DialectCommand {
     /// Print the recipes of the registry, one `<dialect>/<edition>#<revision>` per line.
     List,
+    /// Lower the dialect sources of the selected project in memory and print their diagnostics.
+    Check(DialectCheckArgs),
+}
+
+/// Arguments of `vibe dialect check`.
+#[derive(Debug, clap::Args)]
+pub struct DialectCheckArgs {
+    /// Project root, the selected node. Defaults to the current directory.
+    #[arg(long, default_value = ".")]
+    pub path: std::path::PathBuf,
 }
 
 /// Run one `vibe dialect` subcommand. `Ok(Some(code))` asks the composition
@@ -28,10 +60,132 @@ pub enum DialectCommand {
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-COMMANDS")]
 pub fn run(ctx: &Context, args: DialectArgs) -> Result<Option<u8>> {
     match args.command {
+        DialectCommand::Check(check_args) => Ok(check(ctx, &check_args)),
         DialectCommand::List => {
             list(ctx)?;
             Ok(None)
         }
+    }
+}
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CHECK-REPORT")]
+fn check(ctx: &Context, args: &DialectCheckArgs) -> Option<u8> {
+    match check_report(&args.path).and_then(|report| report.print(ctx)) {
+        Ok(status) => status,
+        Err(error) => {
+            eprintln!("{error:#}");
+            Some(1)
+        }
+    }
+}
+
+fn check_report(path: &std::path::Path) -> Result<CheckReport> {
+    let selected = vibe_workspace::Workspace::discover_selected(path)?;
+    let (_, manifest) = selected
+        .workspace
+        .iter_nodes()
+        .find(|(rel, _)| *rel == selected.selected.as_str())
+        .ok_or_else(|| anyhow::anyhow!("the selected path is not a node of its workspace"))?;
+    let node_rows = match &manifest.package {
+        Some(package) => package.sources.as_deref(),
+        None => manifest
+            .project
+            .as_ref()
+            .and_then(|project| project.sources.as_deref()),
+    }
+    .unwrap_or(&[]);
+    let mut report = CheckReport {
+        protocol: PROTOCOL,
+        sources: Vec::new(),
+        diagnostics: Vec::new(),
+    };
+    for (row, source) in vibe_core::manifest::dialect_rows(manifest) {
+        let directory = row.selector().path();
+        let mut summary = SourceReport {
+            directory: directory.to_owned(),
+            dialect: source.dialect.clone(),
+            edition: source.edition.clone(),
+            mount: source.mount.clone(),
+            recipe: None,
+            files: 0,
+            documents: 0,
+            changes: 0,
+        };
+        if let (Some(recipe), Some(area)) = (
+            vibe_dialect::recipe(&source.dialect, &source.edition),
+            vibe_dialect::area(&source.dialect, &source.edition),
+        ) {
+            let tree = vibe_facts::capture_dialect_tree(
+                &selected.selected_root,
+                directory,
+                area,
+                node_rows,
+            )?;
+            let mut lowered = recipe.lower(&tree);
+            summary.recipe = Some(recipe.id().to_string());
+            summary.files = tree.files.len();
+            summary.documents = lowered.documents.len();
+            summary.changes = lowered.changes.len();
+            vibe_dialect::sort_diagnostics(&mut lowered.diagnostics);
+            for mut diagnostic in lowered.diagnostics {
+                if directory != "."
+                    && let Some(file) = &mut diagnostic.file
+                {
+                    *file = format!("{directory}/{file}");
+                }
+                report.diagnostics.push(diagnostic);
+            }
+        } else {
+            report.diagnostics.push(Diagnostic {severity: Severity::Error, code: vibe_dialect::diagnostic::UNSUPPORTED_EDITION, message: format!("the source row for `{directory}` names the dialect edition `{}/{}`, which this vibe does not read; `vibe dialect list` shows the editions it reads", source.dialect, source.edition), file: None, start_line: None, end_line: None, address: None, fix: None});
+        }
+        report.sources.push(summary);
+    }
+    Ok(report)
+}
+
+impl CheckReport {
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CHECK-TEXT")]
+    fn print(&self, ctx: &Context) -> Result<Option<u8>> {
+        let errors = self
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .count();
+        if ctx.is_json() {
+            println!("{}", serde_json::to_string_pretty(self)?);
+        } else {
+            println!(
+                "dialect-check: sources={} diagnostics={} errors={errors}",
+                self.sources.len(),
+                self.diagnostics.len()
+            );
+            if !ctx.is_quiet() {
+                for src in &self.sources {
+                    println!(
+                        "{} recipe={} files={} documents={} changes={}",
+                        src.mount,
+                        src.recipe.as_deref().unwrap_or("none"),
+                        src.files,
+                        src.documents,
+                        src.changes
+                    );
+                }
+                for d in &self.diagnostics {
+                    let location = match (&d.file, d.start_line, d.end_line) {
+                        (Some(file), Some(start), Some(end)) => format!("{file}:{start}-{end}"),
+                        (Some(file), _, _) => file.clone(),
+                        (None, _, _) => "-".into(),
+                    };
+                    println!(
+                        "{} {} {location} {}",
+                        d.severity.as_str(),
+                        d.code,
+                        d.message
+                    );
+                }
+            }
+        }
+        Ok((errors > 0).then_some(1))
     }
 }
 
