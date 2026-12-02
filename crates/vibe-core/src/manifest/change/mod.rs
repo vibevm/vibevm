@@ -392,8 +392,8 @@ pub use work::{WorkGraph, WorkItem, WorkNeed, WorkNeedKind};
 
 mod delta;
 pub use delta::{
-    BasePin, ChangeDelta, DELTA_FILE, DeltaError, DeltaErrorKind, Operation, OperationClass,
-    PAYLOAD_DIR,
+    BasePin, ChangeDelta, DELTA_FILE, DELTA_RECIPE, DeltaError, DeltaErrorKind, DeltaIdentity,
+    DeltaPayload, Operation, OperationClass, PAYLOAD_DIR,
 };
 #[cfg(test)]
 mod delta_cases;

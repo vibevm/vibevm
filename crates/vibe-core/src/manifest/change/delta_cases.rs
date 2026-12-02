@@ -279,3 +279,108 @@ fn delta_class_and_pin_words_round_trip() {
         Some("sha256:x")
     );
 }
+
+fn payloads() -> [DeltaPayload<'static>; 2] {
+    [
+        DeltaPayload {
+            path: "payload/op-1.xml",
+            bytes: b"ONE",
+        },
+        DeltaPayload {
+            path: "payload/op-3.xml",
+            bytes: b"THREE",
+        },
+    ]
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-IDENTITY")]
+fn delta_identity_frames_operations_and_payload_bytes() {
+    let c = change();
+    let delta = ChangeDelta::parse_str(DELTA, &c).unwrap();
+    let payloads = payloads();
+    let id = delta.identity(&c, &payloads).unwrap();
+    assert_eq!(id.recipe(), DELTA_RECIPE);
+    assert_eq!(
+        id.digest(),
+        "sha256:dfed2ced8a4811da8a476b880c4b62bb5c3eb88aefb1066847752d5262a77e99"
+    );
+    let decorated = DELTA.replace("schema = 1\n", "schema = 1 # epoch\n\n# another comment\n");
+    assert_eq!(
+        ChangeDelta::parse_str(&decorated, &c)
+            .unwrap()
+            .identity(&c, &payloads)
+            .unwrap(),
+        id
+    );
+    let one_byte = [
+        DeltaPayload {
+            path: "payload/op-1.xml",
+            bytes: b"ONF",
+        },
+        payloads[1],
+    ];
+    assert_eq!(
+        delta.identity(&c, &one_byte).unwrap().digest(),
+        "sha256:b72641749b0a38640a8fb87d19e34428bd6ed3d2ed3b2b45561120faeeb7c3d4"
+    );
+    let repinned = DELTA.replace(&"a".repeat(64), &"c".repeat(64));
+    assert_ne!(
+        ChangeDelta::parse_str(&repinned, &c)
+            .unwrap()
+            .identity(&c, &payloads)
+            .unwrap(),
+        id
+    );
+    assert_eq!(
+        ChangeDelta::default().identity(&c, &[]).unwrap().digest(),
+        "sha256:1f70836e575183563ba96de4ec9925f14eb4be59d98287e07814f2d2ec6f6b70"
+    );
+
+    let (header, operations) = DELTA.split_once("[[operation]]").unwrap();
+    let reversed = operations
+        .split("[[operation]]")
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .fold(header.to_owned(), |mut text, op| {
+            text.push_str("[[operation]]");
+            text.push_str(op);
+            text
+        });
+    assert_eq!(
+        ChangeDelta::parse_str(&reversed, &c)
+            .unwrap()
+            .identity(&c, &[payloads[1], payloads[0]])
+            .unwrap(),
+        id
+    );
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-IDENTITY")]
+fn delta_identity_needs_the_exact_payload_set() {
+    let c = change();
+    let delta = ChangeDelta::parse_str(DELTA, &c).unwrap();
+    let payloads = payloads();
+    let extra = [
+        payloads[0],
+        payloads[1],
+        DeltaPayload {
+            path: "payload/extra.xml",
+            bytes: b"",
+        },
+    ];
+    let duplicate = [payloads[0], payloads[0], payloads[1]];
+    for (observed, reason) in [
+        (&payloads[..1], "exact payload observation set required"),
+        (&extra[..], "exact payload observation set required"),
+        (&duplicate[..], "duplicate payload observation"),
+    ] {
+        let error = delta.identity(&c, observed).unwrap_err();
+        assert_eq!(error.kind, DeltaErrorKind::Payload);
+        assert_eq!(error.operation, "document");
+        assert_eq!(error.key, "payload");
+        assert_eq!(error.reason, reason);
+    }
+}

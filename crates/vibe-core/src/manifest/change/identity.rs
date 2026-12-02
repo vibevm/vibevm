@@ -74,22 +74,22 @@ pub struct NormativeInput<'a> {
     pub path: &'a str,
     pub bytes: &'a [u8],
 }
-struct Framed(Sha256);
+pub(super) struct Framed(Sha256);
 impl Framed {
-    fn new(recipe: &str) -> Self {
+    pub(super) fn new(recipe: &str) -> Self {
         let mut hash = Sha256::new();
         hash.update(recipe.as_bytes());
         hash.update(b"\0epoch=1\0");
         Self(hash)
     }
-    fn field(&mut self, label: &str, value: impl AsRef<[u8]>) {
+    pub(super) fn field(&mut self, label: &str, value: impl AsRef<[u8]>) {
         let value = value.as_ref();
         self.0.update((label.len() as u64).to_be_bytes());
         self.0.update(label);
         self.0.update((value.len() as u64).to_be_bytes());
         self.0.update(value);
     }
-    fn count(&mut self, label: &str, n: usize) {
+    pub(super) fn count(&mut self, label: &str, n: usize) {
         self.field(label, (n as u64).to_be_bytes());
     }
     fn scope(&mut self, change: &ChangeManifest) {
@@ -98,7 +98,7 @@ impl Framed {
         self.field("selected-node", change.selected_node());
         self.field("change-id", change.id().as_str());
     }
-    fn finish(self) -> String {
+    pub(super) fn finish(self) -> String {
         format!("sha256:{:x}", self.0.finalize())
     }
 }

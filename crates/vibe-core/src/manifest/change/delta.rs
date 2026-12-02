@@ -213,7 +213,111 @@ fn unknown<'a>(table: &'a toml::Table, keys: &[&str]) -> Option<&'a str> {
         .min()
 }
 
+/// Versioned recipe for the identity of a change-scoped delta and its payloads.
+/// ```
+/// use vibe_core::manifest::change::DELTA_RECIPE;
+/// assert_eq!(DELTA_RECIPE, "sha256:vibe-change-delta-v1");
+/// ```
+pub const DELTA_RECIPE: &str = "sha256:vibe-change-delta-v1";
+
+/// The exact bytes observed for a payload named by an operation.
+/// ```
+/// use vibe_core::manifest::change::DeltaPayload;
+/// let p = DeltaPayload { path: "payload/op-1.xml", bytes: b"ONE" };
+/// assert_eq!(p.bytes.len(), 3);
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct DeltaPayload<'a> {
+    /// Path as spelled in the operation's `payload` field.
+    pub path: &'a str,
+    /// Caller-supplied bytes; no normalization is performed.
+    pub bytes: &'a [u8],
+}
+
+/// Identity of the scoped operations and payload bytes, independent of TOML formatting.
+/// ```
+/// # use std::path::Path;
+/// # use vibe_core::manifest::Manifest;
+/// # use vibe_core::manifest::change::*;
+/// # let text=include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/../../formats/corpora/change-manifest/e1/valid/representative.toml"));
+/// # let node=Manifest::parse_str("[project]\ngroup='org.fixture'\nname='alpha'\nversion='1.0.0'\n").unwrap();
+/// # let context=ChangeContext::for_node(&node,".",Some(Path::new("docs/custom-specs"))).unwrap();
+/// # let change_id=ChangeId::parse("chg-0123456789abcdef0123456789abcdef").unwrap();
+/// # let change=ChangeManifest::parse_str(text,&context,&context.directory(&change_id)).unwrap();
+/// let id = ChangeDelta::default().identity(&change, &[]).unwrap();
+/// assert_eq!(id.recipe(), DELTA_RECIPE);
+/// assert!(id.digest().starts_with("sha256:"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeltaIdentity {
+    recipe: &'static str,
+    digest: String,
+}
+
+impl DeltaIdentity {
+    /// Recipe used to frame the inputs.
+    pub fn recipe(&self) -> &'static str {
+        self.recipe
+    }
+    /// Lowercase SHA-256 digest, prefixed with `sha256:`.
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+}
+
 impl ChangeDelta {
+    /// Hash operations in ID order with their caller-observed payload bytes.
+    /// Missing, extra, and duplicate payload observations are refused before hashing.
+    #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-IDENTITY")]
+    pub fn identity(
+        &self,
+        change: &ChangeManifest,
+        payloads: &[DeltaPayload<'_>],
+    ) -> Result<DeltaIdentity, DeltaError> {
+        let mut observed = std::collections::BTreeMap::new();
+        let error = |reason| refusal(DeltaErrorKind::Payload, "document", "payload", reason);
+        for p in payloads {
+            if observed.insert(p.path, p.bytes).is_some() {
+                return Err(error("duplicate payload observation"));
+            }
+        }
+        let mut ordered = Vec::with_capacity(self.operations.len());
+        for op in &self.operations {
+            let bytes = match &op.payload {
+                Some(path) => observed
+                    .remove(path.as_str())
+                    .ok_or_else(|| error("exact payload observation set required"))?,
+                None => &[],
+            };
+            ordered.push((op, bytes));
+        }
+        if !observed.is_empty() {
+            return Err(error("exact payload observation set required"));
+        }
+        ordered.sort_unstable_by_key(|(op, _)| op.id.as_str());
+        let mut hash = super::identity::Framed::new(DELTA_RECIPE);
+        hash.field("schema", 1u32.to_be_bytes());
+        hash.field("change", change.id().as_str());
+        hash.field("coordinate", change.coordinate());
+        hash.field("node", change.selected_node());
+        hash.count("operations", ordered.len());
+        for (op, bytes) in ordered {
+            hash.field("id", &op.id);
+            hash.field("class", op.class.as_str());
+            hash.field("target", &op.target);
+            hash.field("parent", op.parent.as_deref().unwrap_or_default());
+            hash.field("base", op.base.as_wire().unwrap_or_default());
+            hash.field("to_key", op.to_key.as_deref().unwrap_or_default());
+            hash.field("reason", op.reason.as_deref().unwrap_or_default());
+            hash.field("heir", op.heir.as_deref().unwrap_or_default());
+            hash.field("payload", bytes);
+        }
+        Ok(DeltaIdentity {
+            recipe: DELTA_RECIPE,
+            digest: hash.finish(),
+        })
+    }
+
     /// Read an epoch-1 document without reading its payloads or applying its operations.
     #[specmark::spec(
         implements = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-FIELD-RULES"
