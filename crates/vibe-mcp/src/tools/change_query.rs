@@ -3,7 +3,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-MCP-QUERY
 use serde::Deserialize;
 use serde_json::{Value, json};
 use specmark::{cell, spec};
-use vibe_requirements::change::{change_report, check_changes, list_changes};
+use vibe_requirements::change::{check_changes, list_changes, show_change};
 use vibe_workspace::Workspace;
 
 use super::{McpTool, ToolOutput};
@@ -67,7 +67,7 @@ impl McpTool for ChangeQueryMcpTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: "change_query".into(),
-            description: "Read authored changes of this project (PROP-071), read-only: mode list names every change, show returns one change's digests, documents, work items and origin drift, check returns whether each change still matches the installed origin bytes. structuredContent is exactly the vibe-change-list/1, vibe-change-report/1 or vibe-change-check/1 document that `vibe change ... --json` prints.".into(),
+            description: "Read authored changes of this project (PROP-071), read-only: mode list names every change, show returns one change's digests, documents, work items and origin drift, check returns whether each change still matches the installed origin bytes. structuredContent is exactly the vibe-change-list/1, vibe-change-report/1 or vibe-change-check/1 document that `vibe change ... --json` prints; for a change that a dialect recipe found, show returns the vibe-dialect-change-report/1 document.".into(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -87,7 +87,7 @@ impl McpTool for ChangeQueryMcpTool {
         let result = match query {
             Query::List => serde_json::to_value(list_changes(&selected).map_err(io_error)?),
             Query::Show(id) => serde_json::to_value(
-                change_report(&selected, &id)
+                show_change(&selected, &id)
                     .map_err(|error| ToolError::NotFound(error.to_string()))?,
             ),
             Query::Check(ids) => {
