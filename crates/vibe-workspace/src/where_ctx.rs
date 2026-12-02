@@ -3,6 +3,11 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-HIT-REPORT");
 
 mod report;
+mod sources;
+#[cfg(test)]
+mod sources_tests;
+
+pub use sources::{Origin, origin};
 
 pub use report::{WhereHit, WhereReport, finish};
 
