@@ -1,6 +1,7 @@
 //! Bounded package-coordinate rename. Each manifest publication is atomic;
 //! the set is not a transaction.
 mod census;
+mod spec_uris;
 use crate::output::Context;
 use anyhow::{Context as _, Result, bail};
 use census::RenamePlan;
@@ -125,6 +126,7 @@ fn execute(args: &RenamePackageArgs, plan: &RenamePlan, effect: &mut Effect) -> 
     for (path, text) in &plan.inputs {
         ensure_current(&project, path, text)?;
     }
+    plan.specs.revalidate(&current)?;
     if args.dry_run {
         return Ok(());
     }
@@ -186,21 +188,26 @@ pub(super) fn run(ctx: &Context, args: RenamePackageArgs) -> Result<()> {
         .as_ref()
         .map(|p| p.untouched.as_slice())
         .unwrap_or_default();
-    let scope = serde_json::json!({"operation":"package-coordinate","census":"bounded","declared":["workspace-manifests"],"complete_within_declared":plan.is_some(),"project_complete":false,"excluded":["non-key-manifest-references","native-spec-uris","source-code","external-profiles","outside-workspace","generated-materializations"]});
+    let scope = serde_json::json!({"operation":"package-coordinate","census":"bounded","declared":["workspace-manifests","native-spec-uris"],"complete_within_declared":plan.is_some(),"project_complete":false,"excluded":["non-key-manifest-references","non-uri-spec-text","non-md-xml-spec-files","skipped-directories","symlinks","source-code","external-profiles","outside-workspace","generated-materializations"]});
     if ctx.is_json() {
         ctx.emit_json(&serde_json::json!({"ok":result.is_ok(),"command":"refactor rename-package","from":args.old,"to":args.new,"dry_run":args.dry_run,"applied":!effect.written.is_empty(),"edits":edits,"untouched":untouched,"scope":scope,"effect":effect}))?;
     } else {
         for edit in edits {
             ctx.summary(&format!(
-                "edit {} ({} occurrences)",
-                edit.path, edit.occurrences
+                "edit {} kind={} ({} occurrences)",
+                edit.path,
+                match edit.kind {
+                    census::EditKind::Spec => "spec",
+                    census::EditKind::Manifest => "manifest",
+                },
+                edit.occurrences
             ));
         }
         for row in untouched {
             ctx.summary(&format!("untouched {} ({})", row.path, row.reason));
         }
         ctx.summary(&format!(
-            "{} → {}: {} edits; scope=workspace-manifests, project-complete=false; effect={}",
+            "{} → {}: {} edits; scope=workspace-manifests,native-spec-uris, project-complete=false; effect={}",
             args.old,
             args.new,
             edits.len(),

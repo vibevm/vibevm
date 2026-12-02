@@ -15,6 +15,7 @@ use vibe_workspace::Workspace;
 #[serde(rename_all = "lowercase")]
 pub(super) enum EditKind {
     Manifest,
+    Spec,
 }
 #[derive(Serialize)]
 pub(super) struct FileEdit {
@@ -36,6 +37,7 @@ pub(super) struct RenamePlan {
     pub(super) edits: Vec<FileEdit>,
     pub(super) untouched: Vec<Untouched>,
     pub(super) inputs: BTreeMap<String, String>,
+    pub(super) specs: super::spec_uris::Inventory,
 }
 
 pub(super) fn manifest_path(rel: &str) -> String {
@@ -60,7 +62,7 @@ fn string<'a>(v: &'a toml::Spanned<DeValue<'_>>) -> Option<&'a str> {
         _ => None,
     }
 }
-fn contains_coordinate(text: &str, coordinate: &str) -> bool {
+pub(super) fn contains_coordinate(text: &str, coordinate: &str) -> bool {
     let bytes = text.as_bytes();
     text.match_indices(coordinate).any(|(i, _)| {
         !i.checked_sub(1)
@@ -97,6 +99,7 @@ pub(super) fn plan(
         edits: vec![],
         untouched: vec![],
         inputs: BTreeMap::new(),
+        specs: Default::default(),
     };
     let mut targets = BTreeSet::new();
     let mut holders = BTreeSet::new();
@@ -195,6 +198,10 @@ pub(super) fn plan(
             reason: "vibedeps",
         });
     }
+    let (specs, edits, untouched) = super::spec_uris::scan(workspace, old, new)?;
+    plan.specs = specs;
+    plan.edits.extend(edits);
+    plan.untouched.extend(untouched);
     plan.edits.sort_by(|a, b| a.path.cmp(&b.path));
     plan.untouched
         .sort_by(|a, b| (&a.path, a.reason).cmp(&(&b.path, b.reason)));
