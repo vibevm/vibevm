@@ -2,7 +2,11 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-MECHANICS");
 
 mod git_tree;
+mod layout;
+#[cfg(test)]
+mod layout_tests;
 pub use git_tree::{GitBlob, GitTree};
+pub use layout::{FrozenBaseline, baseline};
 
 use super::ModelError;
 
@@ -27,7 +31,7 @@ mod tests {
     use super::*;
     use std::{fs, path::Path, process::Command};
 
-    fn git(root: &Path, args: &[&str]) -> String {
+    pub(super) fn git(root: &Path, args: &[&str]) -> String {
         let output = Command::new("git")
             .current_dir(root)
             .args(args)
