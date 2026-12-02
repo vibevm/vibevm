@@ -1,0 +1,59 @@
+schema = 1
+recipe = "openspec/2.2#1"
+converter_recipe = "specdoc/4"
+source_directory = "input"
+
+[[document]]
+path = "changes/rename-and-shorten/session"
+space = "change"
+change = "rename-and-shorten"
+source = "changes/rename-and-shorten/specs/session/spec.md"
+source_sha256 = "sha256:a8ffe5a010343ac48007cdae48bf03767ea0ca8c44f75f49ba63ecdf746c2d33"
+output_sha256 = "sha256:97c69a8f67546bcd16845762c5b3b457c1b6e5eecdfcb0225b05b87d4464902d"
+
+[[document.unit]]
+id = "Session_timeout"
+start_line = 8
+end_line = 20
+
+[[document.unit]]
+id = "Session_timeout-s-Active_session_is_kept"
+start_line = 12
+end_line = 15
+
+[[document.unit]]
+id = "Session_timeout-s-Session_ends_when_idle"
+start_line = 17
+end_line = 20
+
+[[document]]
+path = "session"
+space = "baseline"
+source = "specs/session/spec.md"
+source_sha256 = "sha256:5b3d37e627e08b257474cb56e8ff1461a9c49bd3b2ba2944025ca70bbb835762"
+output_sha256 = "sha256:7850dc17392e89c8145d1467adde3cf5120b6e2cd6231443c3e1ad024ad46fb0"
+
+[[document.unit]]
+id = "Purpose"
+start_line = 3
+end_line = 5
+
+[[document.unit]]
+id = "Requirements"
+start_line = 7
+end_line = 21
+
+[[document.unit]]
+id = "Idle_timeout"
+start_line = 9
+end_line = 21
+
+[[document.unit]]
+id = "Idle_timeout-s-Active_session_is_kept"
+start_line = 13
+end_line = 16
+
+[[document.unit]]
+id = "Idle_timeout-s-Session_ends_when_idle"
+start_line = 18
+end_line = 21

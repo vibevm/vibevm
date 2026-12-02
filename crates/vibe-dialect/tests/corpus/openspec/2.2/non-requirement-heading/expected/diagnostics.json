@@ -1,0 +1,12 @@
+[
+  {
+    "severity": "warning",
+    "code": "unsupported-construct",
+    "message": "`### Notes` is not a requirement header, so it adds no requirement; it and the lines after it are kept as text",
+    "file": "specs/session/spec.md",
+    "start_line": 23,
+    "end_line": 25,
+    "address": null,
+    "fix": null
+  }
+]

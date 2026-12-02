@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>session</title>
+  <section title="MODIFIED Requirements">
+    <Session_timeout title="Session timeout" kind="req" key="Session timeout">
+      <p>The system SHALL end a session after 10 minutes without activity.</p>
+      <Session_timeout-s-Active_session_is_kept title="Active session is kept" kind="scenario" key="Active session is kept">
+        <list ordered="false">
+          <item>**WHEN** a request arrives within 10 minutes</item>
+          <item>**THEN** the session stays open</item>
+        </list>
+      </Session_timeout-s-Active_session_is_kept>
+      <Session_timeout-s-Session_ends_when_idle title="Session ends when idle" kind="scenario" key="Session ends when idle">
+        <list ordered="false">
+          <item>**WHEN** no request arrives for 10 minutes</item>
+          <item>**THEN** the session is closed</item>
+        </list>
+      </Session_timeout-s-Session_ends_when_idle>
+    </Session_timeout>
+  </section>
+</spec>

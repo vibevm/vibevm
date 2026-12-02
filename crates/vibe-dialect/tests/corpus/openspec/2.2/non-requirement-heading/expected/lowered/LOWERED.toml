@@ -1,0 +1,36 @@
+schema = 1
+recipe = "openspec/2.2#1"
+converter_recipe = "specdoc/4"
+source_directory = "input"
+
+[[document]]
+path = "session"
+space = "baseline"
+source = "specs/session/spec.md"
+source_sha256 = "sha256:f041ae5616517004b05d01457426bc24c5b1899382fd26da043f1ae9213ee0fd"
+output_sha256 = "sha256:3434a88ed4485b6dc7a25b8444a535c3e755a9a30cf21df0722a33683d2e4691"
+
+[[document.unit]]
+id = "Purpose"
+start_line = 3
+end_line = 5
+
+[[document.unit]]
+id = "Requirements"
+start_line = 7
+end_line = 25
+
+[[document.unit]]
+id = "Idle_timeout"
+start_line = 9
+end_line = 25
+
+[[document.unit]]
+id = "Idle_timeout-s-Active_session_is_kept"
+start_line = 13
+end_line = 16
+
+[[document.unit]]
+id = "Idle_timeout-s-Session_ends_when_idle"
+start_line = 18
+end_line = 21

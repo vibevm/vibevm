@@ -111,3 +111,23 @@ fn validate_green_not_applicable() {
 fn new_capability() {
     check_case("new-capability");
 }
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-082#CASE-RENAME-THEN-MODIFY")]
+fn rename_then_modify() {
+    check_case("rename-then-modify");
+}
+
+#[test]
+#[specmark::verifies(
+    "spec://org.vibevm.core/vibevm/common/PROP-082#CASE-RENAME-AND-MODIFY-IN-ONE-CHANGE"
+)]
+fn rename_and_modify_in_one_change() {
+    check_case("rename-and-modify-in-one-change");
+}
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-082#CASE-NON-REQUIREMENT-HEADING")]
+fn non_requirement_heading() {
+    check_case("non-requirement-heading");
+}
