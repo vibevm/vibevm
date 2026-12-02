@@ -563,4 +563,6 @@ pub fn join_adoption(
 mod installed;
 pub use installed::observe_installed_source;
 
+mod dialect;
 mod host;
+pub use dialect::capture_dialect_tree;

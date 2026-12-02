@@ -34,8 +34,8 @@ pub use scan::declared::{
 };
 pub use scan::{
     AdoptionObservation, AdoptionRow, AuthoredSourceObservation, SourceFileWitness, SourceIssue,
-    SourceKind, address_prefix, join_adoption, observe_authored_source, observe_installed_source,
-    scan_authored_facts,
+    SourceKind, address_prefix, capture_dialect_tree, join_adoption, observe_authored_source,
+    observe_installed_source, scan_authored_facts,
 };
 pub use store::{Registry, RegistrySnapshot};
 pub use units::{AuthoredUnit, UnitSpace, assign_native_spaces, collect_units, native_unit_space};

@@ -11,6 +11,8 @@ homepage.workspace = true
 description = "Consumer-owned adoption-facts registry for vibevm projects"
 
 [dependencies]
+# Dialect editions: the area of an edition and the tree a recipe reads (PROP-081).
+vibe-dialect.workspace = true
 specmark.workspace = true
 progress-core.workspace = true
 serde.workspace = true
