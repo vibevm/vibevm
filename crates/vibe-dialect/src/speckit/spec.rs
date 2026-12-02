@@ -17,9 +17,10 @@ use vibe_specdoc::names::encode_title;
 
 use super::body::{Assembled, UnitHead, assemble};
 use super::lex::{Heading, Lexed, Line, Outline, captures, group, is_match, lex, pattern};
+use super::questions;
 use super::rules::{self, Keys};
 use crate::diagnostic::Diagnostic;
-use crate::recipe::{LoweredDocument, Space};
+use crate::recipe::{LoweredDocument, LoweredQuestion, Space};
 
 static EDGE_CASES: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"^### Edge Cases( \*\([^)]*\)\*)?$"));
@@ -39,6 +40,8 @@ pub const STORY_LABEL: &str = "speckit:user-story";
 pub struct SpecLowering {
     pub document: LoweredDocument,
     pub diagnostics: Vec<Diagnostic>,
+    /// The questions of the feature (#QUESTIONS-OF-THE-FEATURE).
+    pub questions: Vec<LoweredQuestion>,
 }
 
 /// Lower `specs/<feature>/spec.md` (#SPEC-DOCUMENT-PATH): `source` is its
@@ -57,6 +60,7 @@ pub fn lower_spec(feature: &str, source: &str, path: &str, text: &str) -> SpecLo
         diagnostics: found,
     } = assemble(source, &lexed, &heads, &plans);
     diagnostics.extend(found);
+    let asked = questions::questions(path, source, &lexed, &units, &mut diagnostics);
     let doc = SpecDoc {
         title: Some(Title {
             text: title(&lexed, feature),
@@ -76,6 +80,7 @@ pub fn lower_spec(feature: &str, source: &str, path: &str, text: &str) -> SpecLo
             units,
         },
         diagnostics,
+        questions: asked,
     }
 }
 

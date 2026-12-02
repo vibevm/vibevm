@@ -196,3 +196,29 @@ pub fn story_header_near_miss(file: &str, line: u32) -> Diagnostic {
         ),
     )
 }
+
+/// #RULE-INCOMPLETE-MARKER: a line holds an incomplete clarification marker.
+pub fn incomplete_marker(file: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!(
+            "line {line} holds `[NEEDS CLARIFICATION` without a complete `[NEEDS CLARIFICATION: <question>]`; no question is recorded"
+        ),
+    )
+}
+
+/// #RULE-CLARIFICATION-NEAR-MISS: a `- Q: ` line of another form.
+pub fn clarification_near_miss(file: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!(
+            "line {line} starts like a clarification but does not match `- Q: <question> \u{2192} A: <answer>`; no question is recorded"
+        ),
+    )
+}
