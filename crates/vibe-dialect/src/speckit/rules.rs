@@ -222,3 +222,35 @@ pub fn clarification_near_miss(file: &str, line: u32) -> Diagnostic {
         ),
     )
 }
+
+/// #RULE-TASK-NEAR-MISS: a checkbox line that gives no work item.
+pub fn task_near_miss(file: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!(
+            "line {line} is a checkbox line but not a task line of the form `- [ ] T<digits> [P] [US<N>] <text>`"
+        ),
+    )
+}
+
+/// #RULE-TASK-UNKNOWN-STORY: a task serves a story its feature lacks.
+pub fn task_unknown_story(
+    file: &str,
+    task: &str,
+    story: &str,
+    feature: &str,
+    line: u32,
+) -> Diagnostic {
+    make(
+        Severity::Error,
+        codes::LINK_MISSING,
+        file,
+        Some((line, line)),
+        format!(
+            "task `{task}` serves `{story}`, but feature `{feature}` has no user story `{story}`"
+        ),
+    )
+}

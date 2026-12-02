@@ -16,6 +16,7 @@ pub mod other;
 pub mod questions;
 pub mod rules;
 pub mod spec;
+pub mod tasks;
 
 #[cfg(test)]
 mod lex_tests;
@@ -157,6 +158,15 @@ fn lower(input: &SourceTree) -> Lowered {
             Role::Constitution => {}
         }
     }
+    for file in admitted.iter().filter(|file| file.role == Role::Tasks) {
+        let feature = file.feature.unwrap_or_default();
+        let units = unit_ids(&documents, feature);
+        let (items, found) = tasks::work_items(feature, file.source, file.text, &units);
+        diagnostics.extend(found);
+        if let Some(change) = changes.get_mut(feature) {
+            change.work_items = items;
+        }
+    }
     documents.sort_by(|a, b| a.path.cmp(&b.path));
     sort_diagnostics(&mut diagnostics);
     Lowered {
@@ -287,4 +297,15 @@ fn feature_change(name: &str) -> LoweredChange {
         work_items: Vec::new(),
         roles: Vec::new(),
     }
+}
+
+/// The unit ids of the lowered document `<feature>/spec`, empty when it was
+/// not lowered (#TASK-STORY-LABEL).
+fn unit_ids(documents: &[LoweredDocument], feature: &str) -> Vec<String> {
+    let path = format!("{feature}/spec");
+    documents
+        .iter()
+        .filter(|document| document.path == path)
+        .flat_map(|document| document.units.iter().map(|unit| unit.id.clone()))
+        .collect()
 }
