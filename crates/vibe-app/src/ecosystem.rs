@@ -219,7 +219,10 @@ fn run_all(
     // What each adapter applied and observed is kept with the
     // installation, so a later `vibe app describe` still says what a
     // version carries — and what it did not (`PROP-075#SLOT-EXTRAS`).
-    remember(ctx, &mut index, &key, &document, &held)?;
+    // An install of named items is not an apply: the applied record keeps the last apply.
+    if !(target.verb == EcosystemVerb::Install && target.given) {
+        remember(ctx, &mut index, &key, &document, &held)?;
+    }
     Ok(document)
 }
 
