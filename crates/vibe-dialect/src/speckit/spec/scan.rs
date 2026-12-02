@@ -38,6 +38,9 @@ static ITEM_NEAR_MISS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static NOT_LAZY: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"^[ \t]*(?:[-*+] |[0-9]+[.)] |#)"));
+static INVALID_TRAILER: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"\[(refines|references|supersedes|serves) [^\]]*\]$"));
+static MODAL: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"\b(MUST|SHALL)\b"));
 static ADDRESS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(
         r"^spec://(?:[^/#.~]+|[^/#~]*\.[^/#~]*/[^/#@~][^/#~]*)(?:/[^/#~]+)+#[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*)*$",
@@ -210,10 +213,11 @@ impl Scan<'_, '_> {
         let draft = item_lines(self.lexed, index, self.end, found.text);
         let last = draft.last;
         match self.keys.claim(found.key, line.number) {
-            Ok(()) => self
-                .plan
-                .items
-                .push(requirement(found.key, found.label, draft)),
+            Ok(()) => {
+                let unit = requirement(found.key, found.label, draft);
+                self.check_item(&unit);
+                self.plan.items.push(unit);
+            }
             Err(first) => self.diagnostics.push(rules::duplicate_key(
                 self.source,
                 found.key,
@@ -222,6 +226,27 @@ impl Scan<'_, '_> {
             )),
         }
         self.after_item(last)
+    }
+
+    /// The warnings of a requirement or criterion unit (#RULE-INVALID-TRAILER,
+    /// #RULE-REQUIREMENT-WITHOUT-MODAL-WORD).
+    fn check_item(&mut self, unit: &ItemUnit) {
+        let lexed = self.lexed;
+        let first = lexed.lines.get(unit.first).map_or(0, |line| line.number);
+        let last = lexed.lines.get(unit.last).map_or(0, |line| line.number);
+        let last_text = unit.text.rsplit('\n').next().unwrap_or_default();
+        if let Some(found) = captures(&INVALID_TRAILER, last_text) {
+            self.diagnostics
+                .push(rules::invalid_trailer(self.source, group(&found, 0), last));
+        }
+        if unit.head.label.as_deref() == Some(REQUIREMENT_LABEL) && !is_match(&MODAL, &unit.text) {
+            self.diagnostics.push(rules::no_modal_word(
+                self.source,
+                &unit.head.key,
+                first,
+                last,
+            ));
+        }
     }
 
     /// The index after an item that ends at line `last`: an unindented line

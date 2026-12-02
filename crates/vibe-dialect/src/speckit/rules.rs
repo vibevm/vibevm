@@ -330,3 +330,27 @@ pub fn lazy_continuation(file: &str, line: u32) -> Diagnostic {
         ),
     )
 }
+
+/// #RULE-REQUIREMENT-WITHOUT-MODAL-WORD over the lines `first` to `last` of the unit.
+pub fn no_modal_word(file: &str, key: &str, first: u32, last: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::NO_MODAL_WORD,
+        file,
+        Some((first, last)),
+        format!("functional requirement `{key}` has neither MUST nor SHALL"),
+    )
+}
+
+/// #RULE-INVALID-TRAILER: a trailer without a spec:// address with an anchor.
+pub fn invalid_trailer(file: &str, trailer: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!(
+            "trailer `{trailer}` at line {line} holds no spec:// address with an anchor; it stays text"
+        ),
+    )
+}
