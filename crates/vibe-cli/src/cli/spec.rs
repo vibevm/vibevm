@@ -12,6 +12,23 @@ pub struct SpecArgs {
 pub enum SpecSubcommand {
     /// Create an addressable document without replacing any existing spec.
     New(SpecNewArgs),
+    /// Check or format editable native specs as one batch.
+    Fmt(SpecFmtArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct SpecFmtArgs {
+    /// Report differences without rewriting files.
+    #[arg(long)]
+    pub check: bool,
+    /// Permit a rewrite to discard the listed XML comments.
+    #[arg(long)]
+    pub allow_comment_loss: bool,
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+    /// Paths relative to the project's specs root.
+    #[arg(required = true, num_args = 1..)]
+    pub paths: Vec<String>,
 }
 
 #[derive(Debug, Default, clap::Args)]

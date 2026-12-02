@@ -1,13 +1,15 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-COMMAND");
 
+mod fmt;
 mod new;
 use crate::cli::{SpecArgs, SpecSubcommand};
 use crate::output::Context;
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-COMMAND")]
 pub(crate) fn run(ctx: &Context, args: SpecArgs) -> anyhow::Result<Option<u8>> {
-    match &args.command {
-        SpecSubcommand::New(args) => new::run(ctx, args),
+    match args.command {
+        SpecSubcommand::New(args) => new::run(ctx, &args),
+        SpecSubcommand::Fmt(args) => fmt::run(ctx, args),
     }
 }
 
