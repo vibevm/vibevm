@@ -1,0 +1,11 @@
+schema = 1
+
+[[operation]]
+id = "op-1"
+class = "remove"
+target = "spec://org.fixture/alpha/common/SESSION#LEGACY-GRACE"
+
+[[operation]]
+id = "op-1"
+class = "remove"
+target = "spec://org.fixture/alpha/common/SESSION#LOGOUT"

@@ -1,0 +1,7 @@
+schema = 1
+
+[[operation]]
+id = "op-1"
+class = "remove"
+target = "spec://org.fixture/alpha/common/SESSION#LEGACY-GRACE"
+payload = "payload/op-1.xml"

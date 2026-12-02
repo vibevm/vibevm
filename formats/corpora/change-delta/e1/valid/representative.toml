@@ -1,0 +1,31 @@
+# Authored overlay of the fixture change.
+schema = 1
+
+[[operation]]
+id = "op-1"
+class = "replace"
+target = "spec://org.fixture/alpha/common/SESSION#IDLE-TIMEOUT"
+base = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+payload = "payload/op-1.xml"
+
+[[operation]]
+id = "op-2"
+class = "remove"
+target = "spec://org.fixture/alpha/common/SESSION#LEGACY-GRACE"
+base = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+reason = "Superseded by IDLE-TIMEOUT."
+heir = "spec://org.fixture/alpha/common/SESSION#IDLE-TIMEOUT"
+
+[[operation]]
+id = "op-3"
+class = "add"
+target = "spec://org.fixture/alpha/common/SESSION#REMEMBER-ME"
+parent = "spec://org.fixture/alpha/common/SESSION#REQUIREMENTS"
+base = "absent"
+payload = "payload/op-3.xml"
+
+[[operation]]
+id = "op-4"
+class = "rename"
+target = "spec://org.fixture/alpha/common/SESSION#LOGOUT"
+to_key = "EXPLICIT-LOGOUT"

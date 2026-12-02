@@ -1474,6 +1474,17 @@ unknown_fields = "deny"
 corpus = "formats/corpora/change-manifest/e1"
 sunset = "none"
 
+# The native delta document of a change (PROP-080 `#DELTA-FORMAT-REGISTRATION`):
+# `<spec root>/changes/<id>/delta.toml`, read by `ChangeDelta::parse_str`.
+[format.change-delta]
+epoch = 1
+schema = "none"
+recoverable = false
+foreign_parsers = "ours"
+unknown_fields = "deny"
+corpus = "formats/corpora/change-delta/e1"
+sunset = "none"
+
 # Rust-owned TOML; meta.schema_version is the in-file compatibility discriminator.
 # Rich retained configuration/basis cannot be silently rebuilt from current inputs.
 [format.lockfile]

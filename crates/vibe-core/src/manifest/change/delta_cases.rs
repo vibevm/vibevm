@@ -384,3 +384,47 @@ fn delta_identity_needs_the_exact_payload_set() {
         assert_eq!(error.reason, reason);
     }
 }
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-FORMAT-REGISTRATION"
+)]
+fn registered_delta_corpus_uses_the_actual_reader() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let registry: toml::Value =
+        toml::from_str(&std::fs::read_to_string(root.join("formats/REGISTRY.toml")).unwrap())
+            .unwrap();
+    let entry = &registry["format"]["change-delta"];
+    assert_eq!(entry["epoch"].as_integer(), Some(1));
+    assert_eq!(entry["schema"].as_str(), Some("none"));
+    assert_eq!(entry["recoverable"].as_bool(), Some(false));
+    assert_eq!(entry["foreign_parsers"].as_str(), Some("ours"));
+    assert_eq!(entry["unknown_fields"].as_str(), Some("deny"));
+    assert_eq!(entry["sunset"].as_str(), Some("none"));
+    let corpus = root.join(entry["corpus"].as_str().unwrap());
+    let change = change();
+    let text = std::fs::read_to_string(corpus.join("valid/representative.toml")).unwrap();
+    assert_eq!(text, DELTA);
+    assert_eq!(
+        ChangeDelta::parse_str(&text, &change)
+            .unwrap()
+            .operations()
+            .len(),
+        4
+    );
+    for (file, expected) in [
+        (
+            "semantic-gap/duplicate-id.toml",
+            DeltaErrorKind::DuplicateId,
+        ),
+        ("semantic-gap/refused-key.toml", DeltaErrorKind::Field),
+        ("structural-invalid/unknown-key.toml", DeltaErrorKind::Field),
+    ] {
+        let text = std::fs::read_to_string(corpus.join(file)).unwrap();
+        assert_eq!(
+            ChangeDelta::parse_str(&text, &change).unwrap_err().kind,
+            expected,
+            "{file}"
+        );
+    }
+}
