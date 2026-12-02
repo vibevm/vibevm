@@ -404,22 +404,35 @@ fn transform_file(
         Err(error) => return Ok(Transformed::Fallback(error.to_string())),
     };
     apply_overlay(&mut doc, &address_prefix, overlay);
-    if format == SpecFormat::Markdown && vibe_specdoc::has_model_attributes(&doc) {
-        return Err(WorkspaceError::SpecMaterialization {
-            path: source.to_path_buf(),
-            reason: format!(
-                "{}: {}",
-                vibe_specdoc::UNSUPPORTED_TARGET_FORMAT,
-                vibe_specdoc::MARKDOWN_HAS_NO_UNIT_MODEL
-            ),
-        });
-    }
     let (converted, output) = match format {
         SpecFormat::Xml => (vibe_specdoc::to_xml(&doc), rel.with_extension("xml")),
-        SpecFormat::Markdown => (vibe_specdoc::to_markdown(&doc), rel.with_extension("md")),
+        SpecFormat::Markdown => (checked_markdown(&doc, source)?, rel.with_extension("md")),
         SpecFormat::Mixed => return Ok(Transformed::Copy),
     };
     Ok(Transformed::Write(output, converted.into_bytes()))
+}
+
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-090#SLOTS-MARKDOWN-HOLD-SPECDOC5"
+)]
+fn checked_markdown(doc: &SpecDoc, path: &Path) -> Result<String, WorkspaceError> {
+    fn legacy_id(id: Option<&str>) -> bool {
+        id.is_some_and(|id| id.contains(' '))
+    }
+    fn has_legacy_id(section: &Section) -> bool {
+        legacy_id(section.id.as_deref()) || section.sections.iter().any(has_legacy_id)
+    }
+    let output = vibe_specdoc::to_markdown(doc);
+    if legacy_id(doc.title.as_ref().and_then(|title| title.id.as_deref()))
+        || doc.sections.iter().any(has_legacy_id)
+        || vibe_specdoc::from_markdown(&output).as_ref().ok() != Some(doc)
+    {
+        return Err(WorkspaceError::SpecMaterialization {
+            path: path.to_owned(),
+            reason: "unsupported-target-format: the document form cannot carry the result; violates REQ spec://org.vibevm.core/vibevm/common/PROP-090#SLOTS-MARKDOWN-HOLD-SPECDOC5 ; fix: keep this document in XML".into(),
+        });
+    }
+    Ok(output)
 }
 
 fn apply_overlay(doc: &mut SpecDoc, address_prefix: &str, overlay: &PackageOverlay) {

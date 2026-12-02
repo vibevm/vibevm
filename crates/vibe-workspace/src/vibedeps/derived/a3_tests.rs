@@ -90,6 +90,68 @@ mod cases {
     }
 
     #[test]
+    fn specdoc5_native_slot_ir_guard() {
+        const REL: &str = "vibevm/vibespecs/common/R.xml";
+        const XML: &str = r#"<spec xmlns="https://vibevm.org/spec/1"><R title="R" kind="req" label="a:b c:d"><relates verb="serves" ref="spec://org.a3/sample/common/R#R"/></R></spec>"#;
+        const LEGACY: &str = r#"<spec xmlns="https://vibevm.org/spec/1"><section id="R kind=req" title="Rule"/></spec>"#;
+        const REASON: &str = "unsupported-target-format: the document form cannot carry the result; violates REQ spec://org.vibevm.core/vibevm/common/PROP-090#SLOTS-MARKDOWN-HOLD-SPECDOC5 ; fix: keep this document in XML";
+        let note = vibe_specdoc::from_xml_with(
+            r#"<spec xmlns="https://vibevm.org/spec/1"><note kind="tip">Tip.</note></spec>"#,
+            vibe_specdoc::doc::Vocabulary::Doc,
+        )
+        .unwrap();
+        assert!(
+            matches!(checked_markdown(&note, Path::new(REL)), Err(WorkspaceError::SpecMaterialization { reason, .. }) if reason == REASON)
+        );
+
+        let pivot = vibe_specdoc::from_xml(XML).unwrap();
+        assert_eq!(pivot.sections[0].label, ["a:b", "c:d"]);
+        assert_eq!(
+            vibe_specdoc::from_xml(LEGACY).unwrap().sections[0]
+                .id
+                .as_deref(),
+            Some("R kind=req")
+        );
+        for rows in [
+            String::new(),
+            row(&format!("file='{REL}'"), "application/xml", "vibe-spec"),
+        ] {
+            let source = source(&rows, "flow");
+            let root = TempDir::new().unwrap();
+            let slot_path = slot(root.path());
+            let original = source.path().join(REL);
+            write(source.path(), REL, XML.as_bytes());
+            install(root.path(), source.path(), SpecFormat::Markdown).unwrap();
+            let output = fs::read_to_string(slot_path.join(REL).with_extension("md")).unwrap();
+            assert_eq!(vibe_specdoc::from_markdown(&output).unwrap(), pivot);
+            assert_eq!(fs::read(&original).unwrap(), XML.as_bytes());
+
+            install(root.path(), source.path(), SpecFormat::Xml).unwrap();
+            let saved = snapshot(&slot_path);
+            assert!(saved.contains_key(Path::new(SLOT_RECORD_FILENAME)));
+            assert_eq!(saved[Path::new(REL)], XML.as_bytes());
+            write(source.path(), REL, LEGACY.as_bytes());
+            let expected_path = if rows.is_empty() {
+                original.as_path()
+            } else {
+                Path::new(REL)
+            };
+            let empty = TempDir::new().unwrap();
+            for destination in [root.path(), empty.path()] {
+                let before = snapshot(destination);
+                let error = install(destination, source.path(), SpecFormat::Markdown).unwrap_err();
+                assert!(
+                    matches!(&error, WorkspaceError::SpecMaterialization { path, reason } if path == expected_path && reason == REASON),
+                    "{error}"
+                );
+                assert_eq!(snapshot(destination), before);
+            }
+            assert_eq!(snapshot(&slot_path), saved);
+            assert!(!slot(empty.path()).exists());
+        }
+    }
+
+    #[test]
     fn specdoc5_recipe_currency() {
         let source = source("", "flow");
         let common = source
