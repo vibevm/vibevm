@@ -1,5 +1,6 @@
 //! Multipart Spot document splitting and authenticated reassembly
 //! (`PROP-087#WIRE-PROTECTION`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PROTECTION");
 
 use std::collections::BTreeMap;
 

@@ -3,7 +3,7 @@
 //!
 //! Contains ZERO Spot wire/protocol/catalog/redirect/recovery logic — only the
 //! narrow Telegram primitives shared with `MockTelegramServer`.
-
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT");
 use super::flood::retry_flood_wait_async;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

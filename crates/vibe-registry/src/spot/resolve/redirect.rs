@@ -1,6 +1,7 @@
 //! Typed redirect-chain dispatcher with cycle detection, hop/byte/time budgets,
 //! source policy, offline cache-only traversal, and credential isolation
 //! (`PROP-087#WIRE-REDIRECT`, `#WIRE-WALK`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-WALK");
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};

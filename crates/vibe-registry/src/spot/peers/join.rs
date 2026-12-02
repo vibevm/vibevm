@@ -2,6 +2,7 @@
 //! username, private invite link, or enrolled peer ID (`PROP-088#UI-CREATE`).
 //!
 //! Adding/importing NEVER creates a chat, key, or META snapshot.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-CREATE");
 
 use crate::spot::accounts::PinnedAccount;
 use crate::spot::transport::{

@@ -1,4 +1,5 @@
 //! Explicit initialization, access export, and verified head recovery.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-CREATE");
 use super::{SpotManagerError, save_new_spot_entry};
 use crate::spot::progress::{self, Phase};
 use crate::spot::{

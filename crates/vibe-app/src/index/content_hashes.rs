@@ -1,4 +1,5 @@
 //! Content identities live beside the proxy-compatible application index.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#proxy-index-upgrade");
 use std::collections::BTreeMap;
 use std::fs;
 

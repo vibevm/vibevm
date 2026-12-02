@@ -1,4 +1,5 @@
 //! Per-document writing measure; persisted defaults are read only at open time.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
 use super::MarkdownEditor;
 use crate::commands::tree::tui::settings::TreeSettings;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

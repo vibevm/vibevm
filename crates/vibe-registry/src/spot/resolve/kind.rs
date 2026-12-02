@@ -2,6 +2,7 @@
 //!
 //! Telegram captions and META rows are discovery hints only; the authenticated
 //! inner `SpotDocumentKind` is authoritative, and any disagreement is a hard error.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-KIND");
 
 use crate::spot::wire::{
     DecodedPartSummary, SpotDocumentKind, SpotEntryKind, SpotMetaSnapshot, SpotProtection,

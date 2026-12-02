@@ -1,4 +1,5 @@
 //! Reusable Unicode-safe Markdown editing controller; rendering lives in `view`.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
 use crate::commands::tg_i18n::UiLang;
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use std::path::PathBuf;

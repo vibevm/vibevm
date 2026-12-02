@@ -1,4 +1,5 @@
 //! Registry publication options.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#PUBLISH-UTILITY");
 use std::path::PathBuf;
 #[derive(Debug, clap::Args)]
 pub struct RegistryPublishArgs {

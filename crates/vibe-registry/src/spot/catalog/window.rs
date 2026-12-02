@@ -3,6 +3,7 @@
 //! (`PROP-086#SPOT-WINDOW`).
 //!
 //! Never downloads package PNG payloads merely to enumerate chat history.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-WINDOW");
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -1,5 +1,6 @@
 //! Secret-free local operation receipts and Telegram write reconciliation after
 //! `TimeoutAfterWrite` (`PROP-086#SPOT-RECOVERY`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RECOVERY");
 
 use std::collections::BTreeMap;
 

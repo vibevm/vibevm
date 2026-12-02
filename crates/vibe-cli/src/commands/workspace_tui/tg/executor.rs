@@ -1,4 +1,5 @@
 //! Execute background actions in-process; only login owns the terminal.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#root");
 use super::actions::PendingAction;
 use anyhow::{Context, Result, bail, ensure};
 use std::{path::Path, process::Command};

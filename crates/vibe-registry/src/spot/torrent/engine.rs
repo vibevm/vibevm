@@ -1,4 +1,5 @@
 //! Live bounded BitTorrent sessions. Tests must opt into loopback-only networking.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE");
 use super::{
     config::{TorrentCatalogEntry, TorrentSettings, TorrentStore},
     metainfo::{self, TorrentMetaSummary},

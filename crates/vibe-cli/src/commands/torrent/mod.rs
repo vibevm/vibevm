@@ -1,4 +1,5 @@
 //! Local torrent commands; only `seed` creates a network session.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE");
 use super::{
     secrets::admitted_settings,
     tg_i18n::tr,

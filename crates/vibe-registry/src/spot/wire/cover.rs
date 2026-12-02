@@ -1,5 +1,6 @@
 //! Default black-square PNG cover generator and external custom PNG validator
 //! (`PROP-087#WIRE-PNG`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG");
 
 use std::io::Cursor;
 

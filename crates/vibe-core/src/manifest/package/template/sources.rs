@@ -1,3 +1,4 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-SOURCE-KINDS");
 use super::{TemplateSection, VersionSource};
 
 /// How discovery obtains a complete version list.

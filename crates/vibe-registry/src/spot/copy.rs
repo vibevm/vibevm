@@ -1,4 +1,5 @@
 //! Verified package-only transfers. Source credentials never enter a destination request.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
 use std::path::Path;
 
 use anyhow::{Result, ensure};

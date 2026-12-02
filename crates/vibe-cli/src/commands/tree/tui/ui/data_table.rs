@@ -1,4 +1,5 @@
 //! Render-only editorial tables. Geometry is produced by the same layout that paints cells.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,

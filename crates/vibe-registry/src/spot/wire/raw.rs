@@ -1,4 +1,5 @@
 //! Explicitly unencrypted archive and index carrier (PROP-087#WIRE-INDEX).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PACKAGE");
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{

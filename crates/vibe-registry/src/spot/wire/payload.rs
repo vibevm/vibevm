@@ -1,5 +1,6 @@
 //! Authenticated JSON payloads for `meta` and `redirect` Spot documents
 //! (`PROP-087#WIRE-INDEX`, `#WIRE-REDIRECT`, `#WIRE-FREEZE`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-INDEX");
 
 use std::collections::BTreeSet;
 

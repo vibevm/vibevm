@@ -1,5 +1,6 @@
 //! Local-only, verified native bootstrap. Configuration and installation stay
 //! owned by the verified distribution's native `vibe self apply` implementation.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#STEP-BINARY-BUNDLE");
 pub mod file_verify;
 pub mod kit;
 mod optional_setup;

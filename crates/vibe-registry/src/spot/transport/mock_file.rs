@@ -1,4 +1,5 @@
 //! Cross-process file-backed stateful mock Telegram transport for CLI/TUI tests.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-MOCK-FIRST");
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;

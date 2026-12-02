@@ -1,4 +1,5 @@
 //! Request-local progress events. Never attach free-form messages, routes or credentials.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-060#DISPLAY");
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, marker::PhantomData, path::Path, rc::Rc, sync::Arc};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

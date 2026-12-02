@@ -1,4 +1,5 @@
 //! Cache-only and explicitly requested cover previews.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG");
 use super::{SpotCatalogClient, SpotCatalogError};
 use crate::spot::accounts::SpotStorageLayout;
 use crate::spot::transport::PeerId;

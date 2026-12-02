@@ -1,4 +1,5 @@
 //! Canonical Telegram message coordinates. Chat invitations are not package identities.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RESOLVE");
 use super::peers::TelegramTarget;
 
 /// One message in a public or already-joined Telegram channel.

@@ -1,4 +1,5 @@
 //! Offline-verified disaster recovery. Only package content crosses account boundaries.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RECOVERY");
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};

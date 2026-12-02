@@ -1,4 +1,5 @@
 //! Package publication request and result.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
 use super::PeerId;
 use std::path::PathBuf;
 /// Request to publish one package directory to a Spot repository.

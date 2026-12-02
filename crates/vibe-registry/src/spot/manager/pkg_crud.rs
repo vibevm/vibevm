@@ -2,6 +2,7 @@
 //! a fresh complete META snapshot so out-of-window packages survive, and separating
 //! catalog unindexing from explicit physical Telegram message deletion
 //! (`PROP-088#UI-PACKAGE`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-PACKAGE");
 
 use std::path::PathBuf;
 

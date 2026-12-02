@@ -1,4 +1,5 @@
 //! Thread-safe in-memory stateful mock Telegram server (`PROP-086#SPOT-TRANSPORT`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT");
 
 use std::sync::{Arc, Mutex, MutexGuard};
 

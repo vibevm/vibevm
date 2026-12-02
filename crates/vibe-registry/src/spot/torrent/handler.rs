@@ -1,4 +1,5 @@
 //! Authenticated BitTorrent redirect target with offline-first verified payload lookup.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-REDIRECT");
 use std::{path::PathBuf, time::Duration};
 
 use super::{

@@ -1,4 +1,5 @@
 //! Public types and error definitions for Spot multi-account management.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT");
 
 use std::fmt;
 

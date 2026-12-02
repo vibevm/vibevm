@@ -7,6 +7,7 @@
 //! - Multipart evidence is grouped into ONE row per `pub_id`;
 //! - Split boundary publications and unindexed posts are flagged non-installable;
 //! - Inspecting a redirect shows its target metadata WITHOUT following the chain.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-BUFFER");
 
 use std::collections::{BTreeMap, BTreeSet};
 

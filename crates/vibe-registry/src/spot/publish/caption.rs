@@ -1,4 +1,5 @@
 //! Caption validation before any publication network operation.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
 use super::SpotPublishError;
 /// Construct and validate the first caption before accessing Telegram (also used by dry-run).
 pub fn package_caption(

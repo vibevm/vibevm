@@ -1,6 +1,7 @@
 //! Live `grammers`/MTProto API configuration, serializable `Session` storage,
 //! peer-ID encoding, and secret-free RPC error mapping (`PROP-086#SPOT-TRANSPORT`,
 //! `PROP-088#TG-ACCOUNT`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT");
 
 use std::collections::BTreeMap;
 use std::fmt;

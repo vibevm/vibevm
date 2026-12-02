@@ -1,3 +1,4 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-DOMAIN-SEAM");
 use super::*;
 use std::collections::BTreeSet;
 use vibe_core::manifest::PaginationMode;

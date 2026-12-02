@@ -1,4 +1,5 @@
 //! Fail-fast batch publication with one consolidated, verified META mutation.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
 use std::time::Duration;
 
 use super::{

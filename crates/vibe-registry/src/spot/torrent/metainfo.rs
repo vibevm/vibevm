@@ -1,4 +1,5 @@
 //! Bounded BEP-3 single-file metadata, validated before opening payload storage.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-REDIRECT");
 use super::{SpotTorrentError, runtime::SyncRuntime};
 use librqbit::{CreateTorrentOptions, Magnet, create_torrent, torrent_from_bytes};
 use std::path::Path;

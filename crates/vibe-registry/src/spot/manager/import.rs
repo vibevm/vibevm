@@ -1,4 +1,5 @@
 //! Verify the selected repository head before persisting imported access data.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ACCESS");
 use super::{SpotManagerError, SpotRepoSummary, list_spot_repos, save_new_spot_entry};
 use crate::spot::{
     accounts::{AccountManager, LoginPrompt, PinnedAccount},

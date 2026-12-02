@@ -1,4 +1,5 @@
 //! Local cache inspection, cleanup and disaster recovery commands.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-CACHE");
 use super::SpotPeerKindArg;
 use clap::{Args, Subcommand};
 use std::path::PathBuf;

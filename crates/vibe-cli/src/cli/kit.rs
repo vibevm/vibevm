@@ -1,4 +1,5 @@
 //! Local kit production, separate from installation and user settings.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#SITE-PROFILE-BOOTSTRAP");
 use clap::{Args, Subcommand};
 use std::path::PathBuf;
 

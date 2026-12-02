@@ -1,5 +1,6 @@
 //! One planning source keeps configured candidate observations through the
 //! incumbent solve/projection/fetch pipeline. It never edits source manifests.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-073#SOURCE-EVIDENCE-LAW");
 use crate::InstallSource;
 use std::{collections::BTreeSet, path::Path};
 use vibe_core::{

@@ -1,3 +1,4 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#STEP-BINARY-BUNDLE");
 use std::io::{self, Read, Seek, Write};
 use std::path::Path;
 

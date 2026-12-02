@@ -1,4 +1,5 @@
 //! Kit discovery and native-child orchestration. Never a second site-profile writer.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#SITE-PROFILE-BOOTSTRAP");
 use crate::{file_verify, regular, verify_bundle};
 use anyhow::{Context, Result, bail};
 use clap::Parser;

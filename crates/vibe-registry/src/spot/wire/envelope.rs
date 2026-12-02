@@ -1,4 +1,5 @@
 //! PNG `vbSp` chunk framing and `VBSP` v1 ChaCha20-Poly1305 AEAD envelope.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PROTECTION");
 
 use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, Nonce, UnboundKey};
 use sha2::{Digest, Sha256};

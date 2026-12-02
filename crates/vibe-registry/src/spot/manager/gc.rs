@@ -1,5 +1,6 @@
 //! GC admits only previously committed posts with positive ownership evidence. Filenames,
 //! captions, extensions, and the absence of a message ID from META are not such evidence.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-PACKAGE");
 use super::super::{
     catalog::{HistoryScanStatus, SpotCatalogClient, SpotCatalogError, scan_history_window},
     pacing::{BunchPacer, PacingPolicy, TelegramBunchQueue, system_entropy},

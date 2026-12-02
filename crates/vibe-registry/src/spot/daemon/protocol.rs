@@ -1,4 +1,5 @@
 //! Version-one daemon management and write-approval wire types.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT");
 use serde::{Deserialize, Serialize};
 use std::{fmt, path::PathBuf};
 

@@ -1,4 +1,5 @@
 //! Retry an explicitly rejected RPC, never an ambiguous write or disconnect.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT");
 use super::TelegramError;
 use crate::spot::progress::{self, Phase};
 use std::time::Duration;

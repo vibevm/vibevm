@@ -1,4 +1,5 @@
 //! Typed batch publication requests and secret-free reports.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};

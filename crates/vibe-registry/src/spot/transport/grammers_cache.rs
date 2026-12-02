@@ -1,4 +1,5 @@
 //! Private per-account peer metadata, distinct from the disposable message archive.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-CACHE");
 use super::{DecodedLivePeer, PeerId, PeerInfo, PeerKind};
 use crate::spot::accounts::{AccountManager, SpotAccountError};
 use grammers_session::types::{DcOption, PeerId as GPeerId, PeerInfo as GPeerInfo, UpdatesState};

@@ -1,4 +1,5 @@
 //! Small, composable render-only primitives and transient notifications.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
 
 use std::time::{Duration, Instant};
 

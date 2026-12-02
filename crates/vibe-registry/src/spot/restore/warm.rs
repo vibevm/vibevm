@@ -1,4 +1,5 @@
 //! Mirroring uses the authenticated catalog, not raw unauthenticated downloads.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-CACHE");
 use super::{RestoreError, SpotCatalogClient, SpotEntryKind, cache_ops, err, wire};
 use serde::{Deserialize, Serialize};
 use std::path::Path;

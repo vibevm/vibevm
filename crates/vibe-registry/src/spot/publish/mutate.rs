@@ -1,6 +1,7 @@
 //! Package publication and META entry mutations using secret-free receipts
 //! and fresh-full-META rebasing (`PROP-086#SPOT-RIGHTS`, `#SPOT-PUBLISH`,
 //! `#SPOT-RECOVERY`, `PROP-088#UI-PACKAGE`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
 
 use crate::spot::progress::{self, Phase};
 use std::collections::BTreeMap;

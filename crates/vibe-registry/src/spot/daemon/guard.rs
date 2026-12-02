@@ -1,4 +1,5 @@
 //! Single-use authorization ledger. No transport calls or interactive UI occur under its lock.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RIGHTS");
 use super::protocol::WriteOpKind;
 use crate::spot::transport::{PeerId, TelegramError};
 use std::{

@@ -1,5 +1,6 @@
 //! On-disk private account/session/key storage and isolated disposable history cache
 //! under `<settings_dir>/tg/` (`PROP-088#TG-CACHE`, `PROP-086#SPOT-ACCESS`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-CACHE");
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;

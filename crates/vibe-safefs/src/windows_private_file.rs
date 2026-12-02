@@ -1,4 +1,5 @@
 //! Current-user-only Windows files. Check the descriptor on the same handle used for I/O.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-000#TS-USER-KEYRING");
 use std::{
     ffi::OsStr,
     fs::File,

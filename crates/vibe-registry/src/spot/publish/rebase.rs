@@ -1,5 +1,6 @@
 //! Fresh-full-META rebase loop and bounded FLOOD_WAIT/TimeoutAfterWrite retry helpers
 //! (`PROP-086#SPOT-PUBLISH`, `#SPOT-RECOVERY`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RECOVERY");
 
 use crate::spot::accounts::{PinnedAccount, SpotStorageLayout};
 use crate::spot::peers::{SpotHeadPointer, VerifiedHead, resolve_head, splice_head_pointer};

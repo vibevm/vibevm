@@ -1,4 +1,5 @@
 //! Plain repositories rely on Telegram chat publishing rights, not a shared encryption key.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-CREATE");
 use super::{SpotManagerError, save_new_spot_entry};
 use crate::spot::accounts::{AccountManager, LoginPrompt};
 use crate::spot::peers::{

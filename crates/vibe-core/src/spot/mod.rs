@@ -1,4 +1,5 @@
 //! Declarations for explicitly configured Spot repositories.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ENTRY");
 mod access;
 pub use access::{SpotAccessFile, SpotSecret};
 use serde::{Deserialize, Serialize};

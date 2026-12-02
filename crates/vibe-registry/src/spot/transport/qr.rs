@@ -1,4 +1,5 @@
 //! Ephemeral login handles. Never use diagnostic formatting to obtain a login URI.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-ACCOUNT");
 use super::{AccountInfo, SessionToken};
 use std::fmt;
 #[derive(Clone, PartialEq, Eq, Hash)]

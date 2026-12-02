@@ -5,6 +5,7 @@
 //! versions outside the configured `depth` history window), verifies staging & canonical
 //! `content_sha256`, supports immutable non-secret lockfile replay, and keeps offline
 //! replay strictly local with zero login or network calls.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-RESOLVE");
 
 use crate::spot::progress::{self, Phase};
 use std::fs;

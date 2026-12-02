@@ -1,4 +1,5 @@
 //! Bounded in-memory reading of Spot access files; never extract or display secrets.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ACCESS");
 use super::{
     accounts::SpotAccountError,
     catalog::SpotCatalogError,

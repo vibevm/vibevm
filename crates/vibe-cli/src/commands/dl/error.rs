@@ -1,3 +1,4 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-068#dl");
 use vibe_net::probe::FailureClass;
 
 /// A classified `vibe dl` failure: a stable code first (the refusal's

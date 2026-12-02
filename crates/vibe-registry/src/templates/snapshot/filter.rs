@@ -1,3 +1,4 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#MIRROR-NPM-DROP");
 use super::{CachedVersionList, TemplateError, filtered_version_list};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};

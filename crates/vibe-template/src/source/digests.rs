@@ -1,3 +1,4 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-075#TEMPLATE-DIGEST-SOURCE");
 use super::*;
 /// One file's digest and, when the source carries it, its byte size.
 ///

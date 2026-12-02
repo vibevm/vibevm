@@ -1,4 +1,5 @@
 //! Bounded cover decoding: validate dimensions before allocating pixels. Preserve valid PNG bytes.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG");
 use super::{PNG_SIGNATURE, SpotWireError, validate_custom_png};
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, codecs::jpeg::JpegEncoder};
 use std::{

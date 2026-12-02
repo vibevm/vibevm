@@ -1,4 +1,5 @@
 //! Pure, source-line diagnostics for the Telegram caption subset.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
 use super::{markdown_to_telegram, safe_url, utf16_len};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

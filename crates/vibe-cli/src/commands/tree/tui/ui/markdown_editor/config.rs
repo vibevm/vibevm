@@ -1,4 +1,5 @@
 //! Context supplied by an embedding screen; no workspace or transport state.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
 use crate::commands::tg_i18n::UiLang;
 use std::path::PathBuf;
 

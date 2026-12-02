@@ -3,6 +3,7 @@
 //! Calls the exact same `repo_ops` library operations as CLI, keeps all 4 route pairs
 //! visible (with the 3 unsupported pairs explicitly non-submittable), and surfaces
 //! progress, offline posture, and Telegram permission refusals without leaking secrets.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-REPO");
 
 use std::path::PathBuf;
 

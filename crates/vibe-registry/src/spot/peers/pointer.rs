@@ -1,5 +1,6 @@
 //! Portable chat-description head pointer formatting, parsing, splicing, and
 //! stripping (`PROP-086#SPOT-HEAD`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-HEAD");
 
 use serde::{Deserialize, Serialize};
 

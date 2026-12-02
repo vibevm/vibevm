@@ -1,3 +1,4 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#STEP-BINARY-BUNDLE");
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};

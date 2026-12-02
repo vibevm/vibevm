@@ -1,4 +1,5 @@
 //! Text spellings of Telegram coordinates. Only non-secret targets can be formatted.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ACCESS");
 const PREFIX: &str = "spot-telegram-";
 
 /// Normalize a text coordinate; the returned string for an invite is private.

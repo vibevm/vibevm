@@ -2,6 +2,7 @@
 //!
 //! Secrets (phone number, OTP login code, 2FA password) are NEVER accepted as
 //! CLI arguments; they are collected interactively through local stdin/TTY only.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#root");
 
 use std::path::PathBuf;
 

@@ -1,6 +1,7 @@
 //! Access-file export/import, registry explicit-reference inspection, and
 //! interactive/non-interactive login onboarding helpers (`PROP-086#SPOT-ACCESS`,
 //! `PROP-088#TG-DEFAULT`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ACCESS");
 
 use std::path::Path;
 

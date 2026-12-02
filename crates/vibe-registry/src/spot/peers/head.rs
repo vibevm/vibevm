@@ -1,6 +1,7 @@
 //! Two-reader authenticated META head resolution and portable publication part
 //! fetching across channels, supergroups, and basic groups
 //! (`PROP-086#SPOT-HEAD`, `PROP-087#WIRE-INDEX`).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-HEAD");
 
 use std::collections::BTreeMap;
 

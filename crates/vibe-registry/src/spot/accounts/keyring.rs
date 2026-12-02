@@ -1,4 +1,5 @@
 //! Account-specific local secret storage. Backend errors never include secret material.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ACCESS");
 use super::SpotAccountError;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ring::{aead, pbkdf2};

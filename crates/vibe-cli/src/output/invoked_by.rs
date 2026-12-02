@@ -1,4 +1,5 @@
 //! The source of the invocation’s agent identity.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-018#invoked-by-agent");
 
 /// Resolved provenance for `--invoked-by` / `VIBE_INVOKED_BY`. Drives
 /// `vibe show config` reporting and lets tests assert which layer

@@ -1,4 +1,5 @@
 //! Bounded decoding for local and cached image previews.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG");
 use super::{MAX_PART_PNG_BYTES, SpotWireError};
 use image::{ImageFormat, ImageReader, imageops::FilterType};
 use std::io::{Cursor, Read};

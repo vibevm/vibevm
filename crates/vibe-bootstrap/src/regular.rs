@@ -1,4 +1,5 @@
 //! The distribution reader's existing no-follow regular-file primitive.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#STEP-BINARY-BUNDLE");
 use std::{fs, io, path::Path};
 
 pub fn open_regular_no_follow(path: &Path) -> io::Result<(fs::File, fs::Metadata)> {

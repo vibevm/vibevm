@@ -1,4 +1,5 @@
 //! Presentation-only names for Telegram documents. Never use these to select an artifact.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-KIND");
 use super::SpotWireError;
 pub fn validate_spot_filename(raw: &str) -> Result<String, SpotWireError> {
     let name = raw.trim();

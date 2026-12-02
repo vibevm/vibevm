@@ -1,4 +1,5 @@
 //! Offline cache inventory, capability-contained cleanup and sanitized mirror storage.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#TG-CACHE");
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 

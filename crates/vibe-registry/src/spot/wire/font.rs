@@ -1,5 +1,6 @@
 //! Minimal original 5x7 ASCII bitmap font for default Spot PNG covers
 //! (authored directly for vibevm under UPL-1.0; zero external font dependency).
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PNG");
 
 pub const GLYPH_W: usize = 5;
 pub const GLYPH_H: usize = 7;

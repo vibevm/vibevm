@@ -1,4 +1,5 @@
 //! Persistent settings and verified local torrent payload cache.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-REDIRECT");
 
 use std::path::{Path, PathBuf};
 

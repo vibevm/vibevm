@@ -1,4 +1,5 @@
 //! Markdown captions for Telegram. All entity coordinates refer to the rendered UTF-16 text.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
 use super::transport::TelegramError;
 use serde::{Deserialize, Serialize};
 

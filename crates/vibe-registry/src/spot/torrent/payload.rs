@@ -1,4 +1,5 @@
 //! Single-file torrent payload framing; encrypted swarms expose only opaque IDs.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-087#WIRE-PROTECTION");
 
 use std::path::{Path, PathBuf};
 

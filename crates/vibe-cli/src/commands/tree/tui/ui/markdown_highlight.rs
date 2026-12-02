@@ -2,6 +2,7 @@
 //!
 //! This deliberately supports the composer's Markdown subset, not HTML or a
 //! complete CommonMark document model. Source highlighting never changes text.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components");
 
 use ratatui_core::style::{Modifier, Style};
 use ratatui_core::text::{Line, Span};

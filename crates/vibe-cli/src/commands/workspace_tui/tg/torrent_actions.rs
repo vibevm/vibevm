@@ -1,4 +1,5 @@
 //! Context-bound local mutations. Targets are pinned by hash before confirmation.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE");
 use super::{Outcome, Row, TgState, TransportKind, actions::PendingAction};
 use crate::commands::{
     tg_i18n::UiLang,

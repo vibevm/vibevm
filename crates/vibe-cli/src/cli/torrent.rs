@@ -1,4 +1,5 @@
 //! Local BitTorrent catalog and foreground seeder commands.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE");
 use clap::{Args, Subcommand};
 use std::path::PathBuf;
 

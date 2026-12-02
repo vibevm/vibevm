@@ -1,4 +1,5 @@
 //! Horizontal, non-destructive switching between mutually exclusive modes.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#radio-group");
 
 use ratatui_core::{buffer::Buffer, layout::Rect};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind};

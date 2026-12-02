@@ -1,4 +1,5 @@
 //! Authenticated loopback transport. Never retry a write after an ambiguous network error.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-TRANSPORT");
 use super::{frame, protocol::*};
 use crate::spot::transport::*;
 use DaemonRequest as R;

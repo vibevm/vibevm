@@ -1,4 +1,5 @@
 //! Sequential Telegram bunch pacing. Compound operations are never replayed.
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-PUBLISH");
 use std::time::Duration;
 
 use super::{

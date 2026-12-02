@@ -8,6 +8,7 @@
 //! If a failure occurs AFTER peer creation, the secret-free `CreateRepoReceipt` preserves
 //! the existing `peer_id` and `key_ref` so retrying with the same `op_id` resumes on that
 //! exact chat instead of creating a duplicate chat!
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#UI-CREATE");
 
 use crate::spot::progress::{self, Phase};
 use std::path::PathBuf;
