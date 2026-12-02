@@ -9,7 +9,7 @@ pub struct ChangeApplyArgs {
     /// The change id.
     pub id: String,
     /// Check every operation and print the plan; write nothing.
-    #[arg(long, required = true)]
+    #[arg(long)]
     pub plan_only: bool,
     /// Let an operation without a pin pass the freshness gate.
     #[arg(long)]
