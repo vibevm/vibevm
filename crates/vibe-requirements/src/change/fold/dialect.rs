@@ -103,13 +103,17 @@ pub fn plan_dialect_fold(
         ..FoldInput::dialect(change)
     };
     let evaluation = plan_input(input, &docs, allow_unpinned);
-    Some(DialectFold {
+    let mut fold = DialectFold {
         evaluation,
         archive,
         stopped: false,
         edits: Vec::new(),
         edited: None,
-    })
+    };
+    if !fold.evaluation.plan.refused() {
+        super::patch_fold(read, change, &mut fold);
+    }
+    Some(fold)
 }
 
 fn stopped(change: &DialectChange, archive: String, diagnostics: Vec<Diagnostic>) -> DialectFold {
