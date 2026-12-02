@@ -30,6 +30,7 @@ impl Check for RedirectBlockCheck {
     fn run(&self, project_root: &Path, _opts: &CheckOptions, report: &mut CheckReport) {
         let limit = declared_codex_limit(project_root);
         report_raised_limit(limit, report);
+        let compiled_lane = lost_block::has_compiled_lane(project_root);
         for name in INSTRUCTION_FILES {
             let path = project_root.join(name);
             let content = match fs::read_to_string(&path) {
@@ -45,6 +46,7 @@ impl Check for RedirectBlockCheck {
                 );
                 continue;
             }
+            lost_block::report_lost_block(name, &content, compiled_lane, report);
             report_codex_budget(name, &content, limit, report);
         }
         report_discoverable_blocks(project_root, report);
@@ -62,6 +64,11 @@ const INSTRUCTION_FILES: [&str; 3] = ["CLAUDE.md", "AGENTS.md", "GEMINI.md"];
 #[path = "redirect_block/discoverable.rs"]
 mod discoverable;
 use discoverable::report_discoverable_blocks;
+
+/// The block that should be there and is gone (PROP-085 §2): out of line
+/// because it asks the boot directory, not the file, whether a block is owed.
+#[path = "redirect_block/lost_block.rs"]
+mod lost_block;
 
 /// How close the block's end may come to a project instruction file's
 /// truncation limit before it is worth saying so. The limit itself and its
