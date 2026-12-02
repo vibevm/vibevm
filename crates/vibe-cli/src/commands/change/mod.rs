@@ -4,6 +4,7 @@ mod answer;
 mod apply;
 mod ask;
 mod close;
+mod dialect;
 mod home;
 mod new;
 mod pin;
@@ -15,8 +16,8 @@ use crate::output::Context;
 use anyhow::{Context as _, Result};
 use std::{fmt::Write as _, path::Path};
 use vibe_requirements::change::{
-    CaptureStatus, ChangeCheck, ChangeList, ChangeReport, change_report, check_changes,
-    list_changes,
+    CaptureStatus, ChangeCheck, ChangeList, ChangeReport, ShownChange, check_changes, list_changes,
+    show_change,
 };
 use vibe_workspace::{SelectedWorkspace, Workspace};
 
@@ -49,8 +50,11 @@ fn list(ctx: &Context, args: ChangeListArgs) -> Result<()> {
 fn show(ctx: &Context, args: ChangeShowArgs) -> Result<()> {
     emit(
         ctx,
-        &change_report(&selected(&args.path)?, &args.id)?,
-        show_text,
+        &show_change(&selected(&args.path)?, &args.id)?,
+        |shown| match shown {
+            ShownChange::Native(report) => show_text(report),
+            ShownChange::Dialect(report) => Ok(dialect::show_text(report)),
+        },
     )
 }
 
@@ -84,6 +88,12 @@ fn list_text(list: &ChangeList) -> Result<String> {
     }
     let mut text = String::new();
     for row in &list.changes {
+        if let Some(mount) = row.mount.as_deref() {
+            let id = dialect::shown_id(&row.id, Some(mount));
+            let suffix = if row.valid { "" } else { " (invalid)" };
+            writeln!(text, "{id}{suffix}")?;
+            continue;
+        }
         writeln!(
             text,
             "{} {}",
@@ -156,7 +166,7 @@ fn check_text(check: &ChangeCheck) -> Result<String> {
         writeln!(
             text,
             "{} {}",
-            row.id,
+            dialect::shown_id(&row.id, row.mount.as_deref()),
             if row.passed { "passed" } else { "failed" }
         )?;
         for problem in &row.problems {
@@ -176,6 +186,9 @@ fn check_text(check: &ChangeCheck) -> Result<String> {
                 op.target,
                 op.freshness.as_str()
             )?;
+        }
+        for diagnostic in &row.diagnostics {
+            text.push_str(&dialect::diagnostic_line(diagnostic));
         }
     }
     writeln!(
