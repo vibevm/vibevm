@@ -12,6 +12,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-083#EDITION-IDENTITY
 
 pub mod body;
 pub mod lex;
+pub mod other;
 pub mod questions;
 pub mod rules;
 pub mod spec;
@@ -147,7 +148,12 @@ fn lower(input: &SourceTree) -> Lowered {
                     change.questions = lowered.questions;
                 }
             }
-            Role::Tasks | Role::Plain => {}
+            Role::Tasks | Role::Plain => {
+                let (document, found) =
+                    other::lower_plain(feature, file.source, &file.path, file.text);
+                documents.push(document);
+                diagnostics.extend(found);
+            }
             Role::Constitution => {}
         }
     }
