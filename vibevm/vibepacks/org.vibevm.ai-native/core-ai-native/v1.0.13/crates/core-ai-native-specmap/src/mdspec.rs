@@ -118,6 +118,7 @@ pub(crate) fn parse_kind_line(line: &str) -> Result<Option<KindLine>, String> {
 /// reader mints into the SAME namespace and must warn with the same words.
 pub(crate) fn duplicate_anchor_warning(anchor: &str, file: &str, line: u32) -> Warning {
     Warning {
+        edgeContext: None,
         code: "duplicate-anchor".to_string(),
         message: format!(
             "anchor `{{#{anchor}}}` already used earlier in this file — \
@@ -191,6 +192,7 @@ fn segment_block_facts(
         }
         let span_text = lines[span_lo..span_hi].join("\n");
         units.push(SpecUnit {
+            tombstone: None,
             uri: format!("spec://{namespace}/{doc_path}#{id}"),
             docPath: doc_path.to_string(),
             file: file.to_string(),
@@ -324,6 +326,7 @@ fn parse_units_with(
 
         if !is_valid_anchor(&anchor) {
             warnings.push(Warning {
+                edgeContext: None,
                 code: "invalid-anchor".to_string(),
                 message: format!(
                     "anchor `{{#{anchor}}}` is not an id `[A-Za-z][A-Za-z0-9_-]*`; unit skipped"
@@ -374,6 +377,7 @@ fn parse_units_with(
                 }
                 Ok(None) => {}
                 Err(msg) => warnings.push(Warning {
+                    edgeContext: None,
                     code: "malformed-kind-line".to_string(),
                     message: msg,
                     file: file.to_string(),
@@ -396,6 +400,7 @@ fn parse_units_with(
                 let section_lines = end - i;
                 if section_lines >= max_section_lines {
                     warnings.push(Warning {
+                        edgeContext: None,
                         code: "long-section".to_string(),
                         message: format!(
                             "section `{heading}` spans {section_lines} lines \
@@ -410,6 +415,7 @@ fn parse_units_with(
         }
 
         units.push(SpecUnit {
+            tombstone: None,
             uri: format!("spec://{namespace}/{doc_path}#{anchor}"),
             docPath: doc_path.clone(),
             file: file.to_string(),

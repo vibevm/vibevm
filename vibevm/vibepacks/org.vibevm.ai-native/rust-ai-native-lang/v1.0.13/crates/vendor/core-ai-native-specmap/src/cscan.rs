@@ -282,6 +282,7 @@ pub(crate) fn join_commands(
     for root in roots {
         let Some(name) = &root.binary_name else {
             warnings.push(Warning {
+                edgeContext: None,
                 code: "command-root-unnamed".to_string(),
                 message: "a #[derive(Parser)] root declares no #[command(name)]; \
                           clap's CARGO_PKG_NAME default is not visible to the AST, \
@@ -297,6 +298,7 @@ pub(crate) fn join_commands(
             .find(|e| e.crate_name == root.crate_name && e.type_name == root.subcommand_type)
         else {
             warnings.push(Warning {
+                edgeContext: None,
                 code: "command-root-no-enum".to_string(),
                 message: format!(
                     "no #[derive(Subcommand)] enum named `{}` was collected in crate `{}`",

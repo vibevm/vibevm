@@ -44,6 +44,7 @@ impl SpecExcludes {
             match glob::Pattern::new(p) {
                 Ok(c) => compiled.push((p.clone(), c)),
                 Err(e) => warnings.push(Warning {
+                    edgeContext: None,
                     code: "bad-exclude-glob".to_string(),
                     message: format!("exclude pattern `{p}` is not a valid glob: {e}"),
                     file: Config::REL_PATH.to_string(),
@@ -79,6 +80,7 @@ impl SpecExcludes {
             .zip(&self.hits)
             .filter(|(_, n)| **n == 0)
             .map(|((p, _), _)| Warning {
+                edgeContext: None,
                 code: "stale-exclude".to_string(),
                 message: format!(
                     "exclude pattern `{p}` matched no spec file — a stale \

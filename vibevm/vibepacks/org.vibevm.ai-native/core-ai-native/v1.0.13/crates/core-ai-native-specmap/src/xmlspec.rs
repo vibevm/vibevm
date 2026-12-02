@@ -400,6 +400,7 @@ impl Minter<'_> {
             None => (None, None, None, None),
         };
         SpecUnit {
+            tombstone: None,
             uri: format!("spec://{}/{}#{anchor}", self.namespace, self.doc_path),
             docPath: self.doc_path.clone(),
             file: self.file.to_string(),
@@ -416,6 +417,7 @@ impl Minter<'_> {
 
     fn warn(&mut self, code: &str, message: String, line: u32) {
         self.warnings.push(Warning {
+            edgeContext: None,
             code: code.to_string(),
             message,
             file: self.file.to_string(),

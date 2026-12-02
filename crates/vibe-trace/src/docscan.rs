@@ -75,6 +75,7 @@ impl CodeScanner for DocScanner {
                     Vec::new(),
                     Vec::new(),
                     vec![Warning {
+                        edgeContext: None,
                         code: "doc-pages-unreadable".to_string(),
                         message: format!("documentation pages were not scanned: {e}"),
                         file: vibe_doc::pages::SPEC_ROOT.to_string(),

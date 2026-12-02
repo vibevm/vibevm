@@ -77,6 +77,7 @@ pub fn build_with_scanner(
             edges: Vec::new(),
             suspects: Vec::new(),
             warnings: vec![Warning {
+                edgeContext: None,
                 code: "reference-authority".into(),
                 message: error.to_string(),
                 file: Config::REL_PATH.into(),
@@ -101,6 +102,7 @@ pub fn build_with_scanner(
     let mut warnings = Vec::new();
     if let Err(error) = edge_authority {
         warnings.push(Warning {
+            edgeContext: None,
             code: "reference-authority".into(),
             message: error.to_string(),
             file: Config::REL_PATH.into(),
@@ -109,6 +111,7 @@ pub fn build_with_scanner(
     }
     if let Err(error) = crate::local_layers::LocalLayers::current(root).validate(root, cfg) {
         warnings.push(Warning {
+            edgeContext: None,
             code: "local-layer-reference".into(),
             message: error.to_string(),
             file: Config::REL_PATH.into(),
@@ -132,6 +135,7 @@ pub fn build_with_scanner(
     for e in &edges {
         match unit_revisions.get(e.uri.as_str()) {
             None => warnings.push(Warning {
+                edgeContext: None,
                 code: "dangling-edge".to_string(),
                 message: format!(
                     "edge `{}` --{}--> `{}`: no spec unit carries this anchor",
@@ -145,6 +149,7 @@ pub fn build_with_scanner(
             Some(None) => {
                 if let Some(p) = e.pinnedR.as_deref() {
                     warnings.push(Warning {
+                        edgeContext: None,
                         code: "pin-into-unmarked-unit".to_string(),
                         message: format!(
                             "edge `{}` pins r{p} but `{}` carries no kind/revision line yet",
@@ -168,6 +173,7 @@ pub fn build_with_scanner(
                         });
                     } else if p > rev {
                         warnings.push(Warning {
+                            edgeContext: None,
                             code: "pin-ahead-of-unit".to_string(),
                             message: format!(
                                 "edge `{}` pins r{p} but `{}` is only at r{rev} — \
@@ -211,6 +217,7 @@ pub fn build_with_scanner(
             let n = uris.len();
             if n >= threshold {
                 warnings.push(Warning {
+                    edgeContext: None,
                     code: "overloaded-item".to_string(),
                     message: format!(
                         "`{symbol}` realises {n} distinct spec points (threshold \

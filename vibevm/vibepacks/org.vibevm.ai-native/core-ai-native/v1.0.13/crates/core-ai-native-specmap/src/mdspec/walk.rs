@@ -67,6 +67,7 @@ fn pair_collisions(sources: &[(String, PathBuf)]) -> Vec<(String, String)> {
 /// the law itself.
 fn pair_collision_warning(md: &str, xml: &str) -> Warning {
     Warning {
+        edgeContext: None,
         code: "pair-collision".to_string(),
         message: format!(
             "`{md}` and `{xml}` are one logical document in two forms — \
@@ -196,6 +197,7 @@ pub fn scan_spec_tree(root: &Path, cfg: &Config) -> (Vec<SpecUnit>, Vec<Warning>
             }
             Err(e) => {
                 warnings.push(Warning {
+                    edgeContext: None,
                     code: "unreadable-file".to_string(),
                     message: format!("could not read: {e}"),
                     file: file_rel.clone(),

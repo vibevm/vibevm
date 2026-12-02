@@ -119,6 +119,7 @@ fn record_edges(
                 reason: None,
             }),
             None => warnings.push(Warning {
+                edgeContext: None,
                 code: "unknown-schema-verb".to_string(),
                 message: format!(
                     "`metadata.spec` verb `{verb}` is not in the closed set \
@@ -166,6 +167,7 @@ struct SharedVocabulary {
 
 fn warning(code: &str, message: String, file: &str, line: u32) -> Warning {
     Warning {
+        edgeContext: None,
         code: code.to_string(),
         message,
         file: file.to_string(),
@@ -447,6 +449,7 @@ fn scan_schema_text_with_vocabulary(
                 Vec::new(),
                 Vec::new(),
                 vec![Warning {
+                    edgeContext: None,
                     code: "invalid-schema-json".to_string(),
                     message: format!("JTD schema does not parse as JSON: {e}"),
                     file: file.to_string(),
@@ -460,6 +463,7 @@ fn scan_schema_text_with_vocabulary(
             Vec::new(),
             Vec::new(),
             vec![Warning {
+                edgeContext: None,
                 code: "schema-not-object".to_string(),
                 message: "a JTD schema's root must be a JSON object".to_string(),
                 file: file.to_string(),
@@ -580,6 +584,7 @@ fn scan_schemas(root: &Path, cfg: &Config) -> (Vec<CodeItem>, Vec<Edge>, Vec<War
                     warnings.append(&mut w);
                 }
                 Err(err) => warnings.push(Warning {
+                    edgeContext: None,
                     code: "unreadable-file".to_string(),
                     message: format!("could not read: {err}"),
                     file,

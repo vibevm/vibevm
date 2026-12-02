@@ -83,6 +83,7 @@ impl FileScan<'_> {
 
     fn warn(&mut self, code: &str, message: String, line: u32) {
         self.warnings.push(Warning {
+            edgeContext: None,
             code: code.to_string(),
             message,
             file: self.file.to_string(),
@@ -404,6 +405,7 @@ pub fn scan_workspace(root: &Path, cfg: &Config) -> (Vec<CodeItem>, Vec<Edge>, V
                     cmd_enums.append(&mut o.cmd_enums);
                 }
                 Err(err) => warnings.push(Warning {
+                    edgeContext: None,
                     code: "unreadable-file".to_string(),
                     message: format!("could not read: {err}"),
                     file,
