@@ -55,7 +55,10 @@ pub fn area(dialect: &str, edition: &str) -> Option<&'static [AreaPath]> {
 
 /// The patch backend of every edition that has one.
 fn backends() -> Vec<(RecipeId, &'static dyn PatchBackend)> {
-    vec![]
+    vec![(
+        crate::openspec::RECIPE_ID,
+        &OPENSPEC_2_2 as &'static dyn PatchBackend,
+    )]
 }
 
 /// The patch backend of an edition (PROP-081 #PATCH-BACKEND), or `None` for

@@ -11,6 +11,8 @@ pub mod change;
 pub mod lex;
 pub mod rules;
 
+pub mod patch;
+
 use std::collections::{BTreeMap, btree_map::Entry};
 
 use crate::diagnostic::{Diagnostic, Severity, UNSUPPORTED_CONSTRUCT, sort_diagnostics};
