@@ -90,6 +90,9 @@ mod tests_requirements;
 /// Authored change declarations observed through held source reads.
 pub mod change;
 
+/// The status of a change's declared process (PROP-084): which artifacts exist, which can be written now and which wait.
+pub mod process;
+
 #[cfg(test)]
 mod tests_installed_sources;
 
