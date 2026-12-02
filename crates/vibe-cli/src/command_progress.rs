@@ -1,7 +1,6 @@
 //! Closed command-level progress policy for the CLI composition root.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-060#COMMAND-COVERAGE");
-
 use crate::cli::{
     AgentCommand, AgenticSubcommand, AiuiSubcommand, BinCmd, CacheSubcommand, Command, DocCommand,
     DocShellCommand, ExtensionsCommand, McpSubcommand, PrefsSubcommand, ProgressFormat,
@@ -37,6 +36,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "deploy",
     "deployments",
     "derive",
+    "dialect",
     "dl",
     "doc",
     "explain",
@@ -315,7 +315,6 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Update(_) => FiniteFallback("Command update"),
         Command::Reinstall(_) => FiniteFallback("Command reinstall"),
         Command::Check(_) => FiniteFallback("Command check"),
-        // `build` compiles one node, `init` writes one file; the five reads below are bounded.
         Command::Prompt(args) => match &args.command {
             PromptCommand::Init { .. } => FiniteFallback("Command prompt init"),
             PromptCommand::Build { .. } => FiniteFallback("Command prompt build"),
@@ -356,6 +355,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             | FactsSubcommand::Report { .. } => FiniteFallback("Command facts"),
         },
         Command::Requirements(_) => FiniteFallback("Command requirements"),
+        Command::Dialect(_) => FastMetadata,
         Command::Change(_) => FiniteFallback("Command change"),
         Command::Why(_) => FiniteFallback("Command why"),
         Command::Derive(_) => FiniteFallback("Command derive"),

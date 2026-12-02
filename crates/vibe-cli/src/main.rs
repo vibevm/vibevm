@@ -402,6 +402,11 @@ fn run() -> ExitCode {
             ),
             Command::Facts(args) => commands::facts::run(&ctx, args),
             Command::Requirements(args) => commands::requirements::run(&ctx, args),
+            Command::Dialect(args) => match commands::dialect::run(&ctx, args) {
+                Ok(Some(code)) => return ExitCode::from(code),
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            },
             Command::Change(args) => match commands::change::run(&ctx, args) {
                 Ok(Some(code)) => return ExitCode::from(code),
                 Ok(None) => Ok(()),

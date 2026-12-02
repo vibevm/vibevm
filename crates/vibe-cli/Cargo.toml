@@ -43,6 +43,7 @@ vibe-doc-server.workspace = true
 # so a plain `cargo build` needs no Node (##SHELL-RELEASE-BUILD).
 vibe-doc-shell.workspace = true
 vibe-facts.workspace = true
+vibe-dialect.workspace = true
 vibe-actions.workspace = true
 vibe-graph.workspace = true
 vibe-install.workspace = true

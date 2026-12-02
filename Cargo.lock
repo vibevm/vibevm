@@ -6700,6 +6700,7 @@ dependencies = [
  "vibe-check",
  "vibe-connections",
  "vibe-core",
+ "vibe-dialect",
  "vibe-doc",
  "vibe-doc-server",
  "vibe-doc-shell",
