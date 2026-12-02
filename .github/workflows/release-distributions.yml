@@ -233,23 +233,15 @@ jobs:
           if [ '${{ inputs.self_check }}' = true ]; then set -- "$@" --self-check; fi
           sh '${{ matrix.script }}' "$@"
 
-      - name: Smoke Intel macOS portable-flow materialization
-        if: ${{ matrix.target == 'x86_64-apple-darwin' }}
+      - name: Smoke the POSIX bootstrap
+        if: ${{ runner.os != 'Windows' }}
         shell: bash
-        run: |
-          set -eu
-          project="$(mktemp -d)"
-          settings="$(mktemp -d)"
-          vibe="$GITHUB_WORKSPACE/dist/vibe-bootstrap-x86_64-apple-darwin"
-          chmod 0755 "$vibe"
-          VIBE_SETTINGS="$settings" "$vibe" init --path "$project" --no-registry --no-progress
-          VIBE_SETTINGS="$settings" "$vibe" install flow:org.vibevm.world/wal \
-            --path "$project" \
-            --registry "$GITHUB_WORKSPACE/vibevm/vibepacks" \
-            --assume-yes \
-            --no-progress
-          VIBE_SETTINGS="$settings" "$vibe" tree --path "$project" --plain \
-            | grep -F 'org.vibevm.world/wal'
+        run: sh distribution/release/smoke-bootstrap.sh "$GITHUB_WORKSPACE/dist/vibe-bootstrap-${{ matrix.target }}" "$GITHUB_WORKSPACE/vibevm/vibepacks"
+
+      - name: Smoke the Windows bootstrap
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: ./distribution/release/smoke-bootstrap.ps1 "$env:GITHUB_WORKSPACE/dist/vibe-bootstrap-${{ matrix.target }}.exe" "$env:GITHUB_WORKSPACE/vibevm/vibepacks"
 
       - name: Retain the native bundle as a workflow artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
