@@ -42,6 +42,7 @@ pub fn observe_installed_source(
         .collect::<Vec<_>>();
     let coordinate = format!("{}/{}", expected.group, expected.name);
     let mut facts = Vec::new();
+    let mut units = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut issue = None;
     for (row, bytes) in &captured {
@@ -63,11 +64,17 @@ pub fn observe_installed_source(
             });
         let parsed = parsed.and_then(|doc| {
             address_prefix(&coordinate, &row.source_path)
-                .map(|prefix| authored_facts(&doc, &prefix))
+                .map(|prefix| {
+                    (
+                        authored_facts(&doc, &prefix),
+                        collect_units(&doc, &prefix, &row.source_path),
+                    )
+                })
                 .map_err(|error| error.to_string())
         });
         match parsed {
-            Ok(rows) => {
+            Ok((rows, found_units)) => {
+                units.extend(found_units);
                 for fact in rows {
                     if !seen.insert(fact.address.clone()) {
                         issue = Some(SourceIssue {
@@ -97,7 +104,13 @@ pub fn observe_installed_source(
         Some(issue) => AuthoredSourceObservation::Invalid { documents, issue },
         None => {
             facts.sort_by(|a, b| a.address.cmp(&b.address));
-            AuthoredSourceObservation::Available { facts, documents }
+            assign_native_spaces(&mut units, |rel| binding.output_for_source(rel).is_some());
+            units.sort_by(|a, b| a.address.cmp(&b.address));
+            AuthoredSourceObservation::Available {
+                facts,
+                documents,
+                units,
+            }
         }
     })
 }

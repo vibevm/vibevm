@@ -99,7 +99,10 @@ fn source_recipe_apply_replay_and_declared_reader_preserve_original_bytes() {
     assert_eq!(source_bytes, DOCUMENT.as_bytes());
     let observed =
         vibe_facts::observe_declared_document(package, SOURCE_PATH, Some(&source_bytes)).unwrap();
-    let vibe_facts::DeclaredDocumentObservation::Facts { provenance, facts } = observed else {
+    let vibe_facts::DeclaredDocumentObservation::Facts {
+        provenance, facts, ..
+    } = observed
+    else {
         panic!("declared XML reader must consume .md exact source: {observed:?}")
     };
     assert_eq!(provenance.reader, Some("vibe-specdoc:xml/spec"));

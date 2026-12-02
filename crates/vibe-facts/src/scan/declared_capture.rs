@@ -58,10 +58,15 @@ pub(super) fn observe(
             documents,
             format!("declared source refused: {error:?}"),
         )),
-        Ok(value) if value.complete => Ok(AuthoredSourceObservation::Available {
-            facts: value.facts,
-            documents,
-        }),
+        Ok(value) if value.complete => {
+            let mut units = value.units;
+            assign_native_spaces(&mut units, |rel| is_plain_file(&root.join(rel)));
+            Ok(AuthoredSourceObservation::Available {
+                facts: value.facts,
+                documents,
+                units,
+            })
+        }
         Ok(value) => {
             let issue = value
                 .documents

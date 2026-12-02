@@ -16,7 +16,9 @@ use crate::{
 
 fn available(root: &std::path::Path) -> (Vec<AuthoredFact>, Vec<SourceFileWitness>) {
     match observe_authored_source(root, "org.example/pkg", SourceKind::Host).unwrap() {
-        AuthoredSourceObservation::Available { facts, documents } => (facts, documents),
+        AuthoredSourceObservation::Available {
+            facts, documents, ..
+        } => (facts, documents),
         AuthoredSourceObservation::Invalid { issue, .. } => panic!(
             "expected Available, got Invalid: {}:{}: {}",
             issue.path.display(),

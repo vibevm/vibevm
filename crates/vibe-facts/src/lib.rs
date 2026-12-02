@@ -461,6 +461,8 @@ mod kinded_rows_tests;
 #[cfg(test)]
 mod scan_tests;
 #[cfg(test)]
+mod scan_units_tests;
+#[cfg(test)]
 mod scan_witness_tests;
 #[cfg(test)]
 mod tests;

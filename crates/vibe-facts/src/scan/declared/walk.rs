@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use vibe_core::manifest::{PackageMeta, SourceSelector};
 
 use super::{DeclaredDocumentObservation, observe_declared_document};
-use crate::AuthoredFact;
+use crate::{AuthoredFact, AuthoredUnit};
 
 /// One host-captured package-relative path. `None` means unavailable bytes,
 /// not an empty file. The host retains origin/containment authority.
@@ -43,6 +43,8 @@ pub enum DeclaredWalkError {
 pub struct DeclaredTreeObservation<'a> {
     pub documents: Vec<(String, DeclaredDocumentObservation<'a>)>,
     pub facts: Vec<AuthoredFact>,
+    /// Units of the selected native documents, sorted by address, each in `Baseline`.
+    pub units: Vec<AuthoredUnit>,
     /// Complete only for an explicit policy, supplied inventory and all declared
     /// exact rows. Unmatched paths are deliberately raw under that policy.
     /// Ambiguous/unavailable/unsupported/invalid rows or an unproved directory
@@ -109,6 +111,7 @@ pub fn observe_declared_source<'a>(
     }
     let mut documents = Vec::with_capacity(paths.len());
     let mut facts = Vec::new();
+    let mut units = Vec::new();
     // A supplied inventory does not prove that every descendant of a declared
     // directory was supplied. Until the host carries a separate census proof,
     // even successfully parsed descendants are only a partial observation.
@@ -126,7 +129,13 @@ pub fn observe_declared_source<'a>(
     for (path, bytes) in paths {
         let observed = observe_declared_document(package, &path, bytes)
             .map_err(|error| DeclaredWalkError::InvalidPath(format!("{error:?}")))?;
-        if let DeclaredDocumentObservation::Facts { facts: rows, .. } = &observed {
+        if let DeclaredDocumentObservation::Facts {
+            facts: rows,
+            units: found,
+            ..
+        } = &observed
+        {
+            units.extend(found.iter().cloned());
             for fact in rows {
                 if let Some(first) = minter.insert(fact.address.clone(), path.clone()) {
                     return Err(DeclaredWalkError::DuplicateFact {
@@ -147,10 +156,12 @@ pub fn observe_declared_source<'a>(
         }
         documents.push((path, observed));
     }
+    units.sort_by(|a, b| a.address.cmp(&b.address));
     facts.sort_by(|left, right| left.address.cmp(&right.address));
     Ok(DeclaredTreeObservation {
         documents,
         facts,
+        units,
         complete,
     })
 }

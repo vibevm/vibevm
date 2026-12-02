@@ -37,7 +37,10 @@ use sha2::{Digest, Sha256};
 use vibe_core::layout;
 use vibe_core::{Group, PackageName};
 
-use crate::{AuthoredFact, FactStatus, Registry, RegistryError, authored_facts};
+use crate::{
+    AuthoredFact, AuthoredUnit, FactStatus, Registry, RegistryError, assign_native_spaces,
+    authored_facts, collect_units,
+};
 
 pub mod declared;
 #[path = "scan/declared_capture.rs"]
@@ -209,6 +212,10 @@ pub enum AuthoredSourceObservation {
     Available {
         facts: Vec<AuthoredFact>,
         documents: Vec<SourceFileWitness>,
+        /// Every unit (section with an id) of the source's documents, read
+        /// from each document directly, with its native space, sorted by
+        /// address (PROP-078 ##KINDED-SECTIONS-READ-XML-DIRECTLY).
+        units: Vec<AuthoredUnit>,
     },
     /// Present bytes whose authored source cannot be trusted (invalid
     /// UTF-8, a same-stem split brain, a Markdown/XML parse or dialect
@@ -297,6 +304,7 @@ pub fn observe_authored_source(
     }
 
     let mut authored = Vec::new();
+    let mut units: Vec<AuthoredUnit> = Vec::new();
     let mut minter_of: BTreeMap<String, String> = BTreeMap::new();
     for (document, raw) in raws {
         let prefix = address_prefix(package_coordinate, &document)?;
@@ -346,9 +354,9 @@ pub fn observe_authored_source(
         let mut rows = authored_facts(&doc, &prefix);
         // PROP-078 ##KINDED-SECTIONS-READ-XML-DIRECTLY: the projection
         // leaves the unit model out, so kinded sections come from the XML.
-        if projection == vibe_specdoc::SourceKind::XmlProjected {
+        let direct = if projection == vibe_specdoc::SourceKind::XmlProjected {
             match vibe_specdoc::from_xml(&text) {
-                Ok(direct) => rows.extend(crate::report::kinded_section_rows(&direct, &prefix)),
+                Ok(direct) => Some(direct),
                 Err(error) => {
                     return Ok(invalid(
                         witnesses,
@@ -360,7 +368,17 @@ pub fn observe_authored_source(
                     ));
                 }
             }
+        } else {
+            None
+        };
+        if let Some(direct) = &direct {
+            rows.extend(crate::report::kinded_section_rows(direct, &prefix));
         }
+        units.extend(collect_units(
+            direct.as_ref().unwrap_or(&doc),
+            &prefix,
+            &document,
+        ));
         for fact in rows {
             if let Some(first) = minter_of.insert(fact.address.clone(), document.clone()) {
                 return Ok(invalid(
@@ -379,10 +397,13 @@ pub fn observe_authored_source(
         }
     }
     authored.sort_by(|a, b| a.address.cmp(&b.address));
+    assign_native_spaces(&mut units, |rel| is_plain_file(&source_root.join(rel)));
+    units.sort_by(|a, b| a.address.cmp(&b.address));
     policy.recheck_unchanged()?;
     Ok(AuthoredSourceObservation::Available {
         facts: authored,
         documents: witnesses,
+        units,
     })
 }
 

@@ -251,7 +251,10 @@ fn actual_source_apply_repeat_and_stale_refusal_use_existing_d1_writer() {
         Some(DOCUMENT.as_bytes()),
     )
     .unwrap();
-    let vibe_facts::DeclaredDocumentObservation::Facts { facts, provenance } = observed else {
+    let vibe_facts::DeclaredDocumentObservation::Facts {
+        facts, provenance, ..
+    } = observed
+    else {
         panic!("selected XML must read despite .md suffix")
     };
     assert_eq!(facts.len(), 1);

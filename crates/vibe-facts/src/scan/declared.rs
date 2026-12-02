@@ -97,6 +97,9 @@ pub enum DeclaredDocumentObservation<'a> {
     Facts {
         provenance: DeclaredReadProvenance,
         facts: Vec<AuthoredFact>,
+        /// The document's units in document order, each in `Baseline`; the
+        /// caller assigns the native space.
+        units: Vec<crate::AuthoredUnit>,
     },
 }
 
@@ -271,6 +274,7 @@ pub(super) fn observe_source_document<'a>(
     Ok(DeclaredDocumentObservation::Facts {
         provenance,
         facts: crate::authored_facts(&document, &prefix),
+        units: crate::collect_units(&document, &prefix, relative_path),
     })
 }
 

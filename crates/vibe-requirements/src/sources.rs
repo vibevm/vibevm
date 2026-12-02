@@ -273,7 +273,9 @@ pub(crate) fn observe(
         observe_authored_source(root, &coord.package, kind)
     };
     match observed {
-        Ok(AuthoredSourceObservation::Available { facts, documents }) => Ok(SourceOutcome {
+        Ok(AuthoredSourceObservation::Available {
+            facts, documents, ..
+        }) => Ok(SourceOutcome {
             result: source_result(
                 &coord.kind,
                 &coord.package,

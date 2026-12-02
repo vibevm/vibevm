@@ -25,6 +25,7 @@ pub(super) fn observe(
         .package()
         .is_some_and(|package| package.kind == vibe_core::PackageKind::Doc);
     let mut facts = Vec::new();
+    let mut units = Vec::new();
     let mut addresses = std::collections::BTreeSet::new();
     let mut native_documents = std::collections::BTreeSet::new();
     let mut issue = None;
@@ -38,7 +39,11 @@ pub(super) fn observe(
         )
         .map_err(|_| policy.unsupported("host facts source selection changed"))?;
         match observation {
-            DeclaredDocumentObservation::Facts { facts: found, .. } => {
+            DeclaredDocumentObservation::Facts {
+                facts: found,
+                units: found_units,
+                ..
+            } => {
                 if !native_documents.insert(vibe_spec::canonical_doc_path(resource.relative())) {
                     issue.get_or_insert_with(|| {
                         format!(
@@ -57,6 +62,7 @@ pub(super) fn observe(
                     }
                     facts.push(fact);
                 }
+                units.extend(found_units);
             }
             DeclaredDocumentObservation::Invalid { reason, .. } => {
                 issue.get_or_insert(reason);
@@ -83,7 +89,13 @@ pub(super) fn observe(
         },
         None => {
             facts.sort_by(|a, b| a.address.cmp(&b.address));
-            AuthoredSourceObservation::Available { facts, documents }
+            assign_native_spaces(&mut units, |rel| is_plain_file(&root.join(rel)));
+            units.sort_by(|a, b| a.address.cmp(&b.address));
+            AuthoredSourceObservation::Available {
+                facts,
+                documents,
+                units,
+            }
         }
     })
 }
