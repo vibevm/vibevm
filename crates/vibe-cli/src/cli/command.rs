@@ -227,6 +227,12 @@ pub enum Command {
     /// closure (PROP-050 ##ALLOW-FRIENDS-EXHAUSTIVE).
     Friends(crate::commands::friends::FriendsArgs),
 
+    /// The declared process of a change (PROP-084): `vibe process status
+    /// --change <id>` shows which artifacts of the change exist, which can
+    /// be written now and which wait for another. Read-only; `--json`
+    /// prints the `vibe-process-status/1` document exactly.
+    Process(ProcessArgs),
+
     /// Inspect computed project state (effective spec, configuration).
     Show(ShowArgs),
 

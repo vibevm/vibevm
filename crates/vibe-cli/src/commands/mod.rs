@@ -70,6 +70,7 @@ pub mod operations;
 pub mod outdated;
 pub(crate) mod personal;
 pub mod prefs;
+pub mod process;
 pub mod progress;
 pub mod progress_evidence;
 pub mod prompt;

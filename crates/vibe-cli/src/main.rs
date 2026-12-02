@@ -417,6 +417,7 @@ fn run() -> ExitCode {
             Command::Derive(args) => commands::derive::run(&ctx, args),
             Command::Refactor(args) => commands::refactor::run(&ctx, args, cli.offline),
             Command::Friends(args) => commands::friends::run(&ctx, args),
+            Command::Process(args) => commands::process::run(&ctx, args),
             Command::Explain(args) => commands::explain::run(&ctx, args),
             Command::Query(args) => commands::query::run(&ctx, args),
             Command::Select(args) => commands::select::run(&ctx, args),

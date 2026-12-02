@@ -56,6 +56,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "outdated",
     "package",
     "prefs",
+    "process",
     "progress",
     "prompt",
     "publish",
@@ -501,9 +502,8 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
                 FastMetadata
             }
         },
-        Command::Ai(_) | Command::Secrets(_) => FastMetadata,
-        Command::Capabilities => SilentMetadata,
-        Command::Version => SilentMetadata,
+        Command::Ai(_) | Command::Secrets(_) | Command::Process(_) => FastMetadata,
+        Command::Capabilities | Command::Version => SilentMetadata,
     }
 }
 
