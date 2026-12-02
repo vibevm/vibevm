@@ -17,6 +17,8 @@ pub enum ChangeSubcommand {
     New(ChangeNewArgs),
     /// Write the current unit digests into the pins of a change's delta.
     Pin(ChangePinArgs),
+    /// Fold a change into its documents; --plan-only prints the plan and writes nothing.
+    Apply(ChangeApplyArgs),
     /// Compare origin captures with the installed packages; --apply moves them.
     Rebase(ChangeRebaseArgs),
     /// Record a question in a change.
