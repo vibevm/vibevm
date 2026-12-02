@@ -1,0 +1,290 @@
+[
+  {
+    "id": "VSDD-PACKAGE-CORE-0",
+    "group": "VSDD-PACKAGE-CORE",
+    "group_title": "Install and use the canonical VibeSDD flow.",
+    "title": "The locally compiled vibe reports version 1.0.14 before the offline package installation and trials.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_local_version local_binary_meets_flow_floor -- --exact",
+    "write": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-cli/tests/vibesdd_local_version.rs"
+    ],
+    "depends_on": [],
+    "order": 5,
+    "facts": []
+  },
+  {
+    "id": "VSDD-PACKAGE-CORE-1",
+    "group": "VSDD-PACKAGE-CORE",
+    "group_title": "Install and use the canonical VibeSDD flow.",
+    "title": "An offline consumer initializes from the shipped VibeSDD flow and folds its first pinned requirement into the unmodified starter.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_core_install starter_accepts_first_pin -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibe.toml",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/bootstrap/principles.xml",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/processes/vibesdd.toml",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/boot/00-flow-vibesdd.xml",
+      "crates/vibe-cli/tests/vibesdd_core_install.rs",
+      "crates/vibe-cli/tests/vibesdd_package/support.rs",
+      "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-CORE-0",
+      "VSDD-FOUNDATION-LOCAL-CHANGE",
+      "VSDD-FOUNDATION-CHANGE-OP",
+      "VSDD-FOUNDATION-SPEC-FMT",
+      "VSDD-FOUNDATION-SPEC-NEW",
+      "VSDD-PROCESS-AUTHORED",
+      "VSDD-PROCESS-GATES",
+      "VSDD-PROCESS-BOOTSTRAP"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-091#VIBESDD-MANIFEST"
+    ]
+  },
+  {
+    "id": "VSDD-PACKAGE-CORE-4",
+    "group": "VSDD-PACKAGE-CORE",
+    "group_title": "Install and use the canonical VibeSDD flow.",
+    "title": "The installed default process follows the native acceptance role when its file moves.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_custom_roles process_follows_acceptance_role -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/vibesdd_custom_roles.rs",
+      "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-CORE-1"
+    ],
+    "order": 12,
+    "facts": [
+      "PROP-091#VIBESDD-PROCESS"
+    ]
+  },
+  {
+    "id": "VSDD-PACKAGE-CORE-5",
+    "group": "VSDD-PACKAGE-CORE",
+    "group_title": "Install and use the canonical VibeSDD flow.",
+    "title": "The shipped sample is visible to the scanner only when deliberately placed under a specs root.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_example_isolation sample_is_outside_scanned_roots -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/examples/sample.xml",
+      "crates/vibe-cli/tests/vibesdd_example_isolation.rs"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-CORE-4"
+    ],
+    "order": 14,
+    "facts": []
+  },
+  {
+    "id": "VSDD-PACKAGE-CORE-6",
+    "group": "VSDD-PACKAGE-CORE",
+    "group_title": "Install and use the canonical VibeSDD flow.",
+    "title": "Rebootstrapping the installed flow reports the existing starter without overwriting it.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_bootstrap_collision starter_collision_preserves_bytes -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/vibesdd_bootstrap_collision.rs"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-CORE-5"
+    ],
+    "order": 16,
+    "facts": []
+  },
+  {
+    "id": "VSDD-PACKAGE-CORE-7",
+    "group": "VSDD-PACKAGE-CORE",
+    "group_title": "Install and use the canonical VibeSDD flow.",
+    "title": "Offline initialization warns about the missing planning flow and leaves native changes usable with the hard dependency closure installed.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_weak_dependency missing_planning_flow_warns_and_skips -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/vibesdd_weak_dependency.rs",
+      "crates/vibe-cli/tests/vibesdd_package/reduced.rs"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-CORE-6"
+    ],
+    "order": 18,
+    "facts": []
+  },
+  {
+    "id": "VSDD-PACKAGE-CORE-2",
+    "group": "VSDD-PACKAGE-CORE",
+    "group_title": "Install and use the canonical VibeSDD flow.",
+    "title": "The installed protocol exposes the ordered VibeSDD method as independently addressable facts.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_protocol installed_protocol_names_method -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/flows/vibesdd/PROTOCOL.xml",
+      "crates/vibe-cli/tests/vibesdd_protocol.rs",
+      "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-CORE-7"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-091#VIBESDD-PROTOCOL"
+    ]
+  },
+  {
+    "id": "VSDD-PACKAGE-CORE-3",
+    "group": "VSDD-PACKAGE-CORE",
+    "group_title": "Install and use the canonical VibeSDD flow.",
+    "title": "The installed authoring guide teaches pinned authoring without introducing baseline requirements.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_authoring_guide installed_guide_is_non_normative -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/flows/vibesdd/AUTHORING-GUIDE.xml",
+      "crates/vibe-cli/tests/vibesdd_authoring_guide.rs",
+      "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-CORE-2",
+      "VSDD-FOUNDATION-SPEC-NEW"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-091#VIBESDD-AUTHORING-GUIDE"
+    ]
+  },
+  {
+    "id": "VSDD-PACKAGE-SKILLS-1",
+    "group": "VSDD-PACKAGE-SKILLS",
+    "group_title": "Project five self-contained VibeSDD skills.",
+    "title": "The projected change skill starts a local or cited change and checks each pin before handing off to build.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_project_change vibesdd_project_change_contract -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibe.toml",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/skills/vibesdd-change/SKILL.md",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/skills/vibesdd-change/references/start.md",
+      "crates/vibe-cli/tests/vibesdd_project_change.rs",
+      "crates/vibe-cli/tests/vibesdd_package/projection.rs",
+      "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-CORE-3",
+      "VSDD-FOUNDATION-LOCAL-CHANGE",
+      "VSDD-FOUNDATION-CHANGE-OP"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-091#VIBESDD-SKILL-CHANGE"
+    ]
+  },
+  {
+    "id": "VSDD-PACKAGE-SKILLS-2",
+    "group": "VSDD-PACKAGE-SKILLS",
+    "group_title": "Project five self-contained VibeSDD skills.",
+    "title": "The projected build skill resumes the next unfinished task and distinguishes an observed test run from an edge alone.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_project_build vibesdd_project_build_contract -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibe.toml",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/skills/vibesdd-build/SKILL.md",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/skills/vibesdd-build/references/evidence.md",
+      "crates/vibe-cli/tests/vibesdd_project_build.rs",
+      "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-SKILLS-1",
+      "VSDD-REVIEW-COVERAGE-S4",
+      "VSDD-PROCESS-GATES"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-091#VIBESDD-SKILL-BUILD"
+    ]
+  },
+  {
+    "id": "VSDD-PACKAGE-SKILLS-3",
+    "group": "VSDD-PACKAGE-SKILLS",
+    "group_title": "Project five self-contained VibeSDD skills.",
+    "title": "The projected review-fold skill reconciles every stale operation against the merge target before whole-delta refresh.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_project_review_fold vibesdd_project_review_fold_contract -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibe.toml",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/skills/vibesdd-review-fold/SKILL.md",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/skills/vibesdd-review-fold/references/reconcile.md",
+      "crates/vibe-cli/tests/vibesdd_project_review_fold.rs",
+      "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-SKILLS-2",
+      "VSDD-REVIEW-CLI-MCP"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-091#VIBESDD-SKILL-REVIEW"
+    ]
+  },
+  {
+    "id": "VSDD-PACKAGE-SKILLS-4",
+    "group": "VSDD-PACKAGE-SKILLS",
+    "group_title": "Project five self-contained VibeSDD skills.",
+    "title": "The projected inspect skill reports each health axis in order without mutating the change.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_project_inspect vibesdd_project_inspect_contract -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibe.toml",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/skills/vibesdd-inspect/SKILL.md",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/skills/vibesdd-inspect/references/report.md",
+      "crates/vibe-cli/tests/vibesdd_project_inspect.rs",
+      "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-SKILLS-3",
+      "VSDD-INSPECTORS-S1-WHERE",
+      "VSDD-INSPECTORS-S2-TREE",
+      "VSDD-REVIEW-CLI-MCP",
+      "VSDD-REVIEW-COVERAGE-S4"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-091#VIBESDD-SKILL-INSPECT"
+    ]
+  },
+  {
+    "id": "VSDD-PACKAGE-SKILLS-5",
+    "group": "VSDD-PACKAGE-SKILLS",
+    "group_title": "Project five self-contained VibeSDD skills.",
+    "title": "The projected adopt skill closes a brownfield observation without adding any baseline norm when the owner promotes nothing.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_project_adopt vibesdd_project_adopt_contract -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibe.toml",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/skills/vibesdd-adopt/SKILL.md",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibevm/vibespecs/skills/vibesdd-adopt/references/track-l.md",
+      "crates/vibe-cli/tests/vibesdd_project_adopt.rs",
+      "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-SKILLS-4",
+      "VSDD-FOUNDATION-SPEC-NEW"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-091#VIBESDD-SKILL-ADOPT",
+      "PROP-091#VIBESDD-DEPENDENCIES"
+    ]
+  },
+  {
+    "id": "VSDD-PACKAGE-SKILLS-6",
+    "group": "VSDD-PACKAGE-SKILLS",
+    "group_title": "Project five self-contained VibeSDD skills.",
+    "title": "The installed boot router leads to exactly five independently usable skills without requiring private files or adding a package-owned command or verdict.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_package_surface installed_router_is_closed -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/vibesdd_package_surface.rs",
+      "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml"
+    ],
+    "depends_on": [
+      "VSDD-PACKAGE-SKILLS-5"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-091#VIBESDD-SKILLS",
+      "PROP-091#VIBESDD-BOOT-SNIPPET",
+      "PROP-091#VIBESDD-NO-DUPLICATION",
+      "PROP-091#VIBESDD-NO-VERDICT",
+      "PROP-091#VIBESDD-BOOTSTRAP"
+    ]
+  }
+]

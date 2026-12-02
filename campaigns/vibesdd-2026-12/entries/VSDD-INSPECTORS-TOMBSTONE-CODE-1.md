@@ -1,0 +1,44 @@
+# VSDD-INSPECTORS-TOMBSTONE-CODE-1
+
+Planned at commit `017ef2917`. Line numbers below are hints; find each place by the quoted text or the item name.
+
+**Outcome.** Host specmap consumers can round-trip structured tombstones and edge diagnostics and still read old schema-3 maps.
+
+**Write.** `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/schemas/specmap.jtd.json`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/generated/specmap/mod.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/xmlspec.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/rscan.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/cscan.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/index.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/jtd.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/explain.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec/walk.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec/excludes.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/generated/specmap/mod.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/xmlspec.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/rscan.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/cscan.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/index.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/jtd.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/explain.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec/walk.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec/excludes.rs`, `crates/vibe-trace/src/docscan.rs`, `crates/vibe-trace/tests/tombstone_wire.rs`
+
+**Check.** `bash tools/cargo-test-ran.sh -p vibe-trace --test tombstone_wire optional_tombstone_wire_roundtrips`
+
+**Depends on.** none
+
+**Read first.**
+- `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/schemas/specmap.jtd.json`: definitions.spec_unit and definitions.warning.
+- `xtask/src/codegen/layout.rs`: specmap_generated_dir.
+- `xtask/src/codegen/mod.rs`: find_jtd_codegen and codegen.
+- `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/generated/specmap/mod.rs`: SpecUnit, Warning and serde renames.
+- `Cargo.toml`: specmap-core path dependency.
+- `crates/vibe-trace/src/docscan.rs`: DocScanner::scan warning literal.
+
+**Spec.** `spec://org.vibevm.core/vibevm/common/PROP-089#CODE-EDGE-TOMBSTONE-FIELD`, `spec://org.vibevm.core/vibevm/common/PROP-089#CODE-EDGE-TO-TOMBSTONE-REPORT`. Leave statuses unchanged.
+
+**Decisions already made.**
+- The map schema integer stays 3. Named JTD definitions `tombstone` and `edge_context` produce reusable generated types; `None` is omitted, not null. The struct field in host Rust is `edgeContext`, renamed on the wire.
+- Line budgets (canonical and matching mirror, wc -l): generated/specmap/mod.rs 263/263, xmlspec.rs 434/434, mdspec.rs 431/431, rscan.rs 571/571, cscan.rs 559/559, index.rs 506/506, jtd.rs 592/592, explain.rs 435/435, mdspec/walk.rs 293/293, mdspec/excludes.rs 244/244; schema 237; docscan.rs 270; test new. Keep src files under 600; no production unwrap/expect; new authored sources use specmark::scope!, functions #[spec(implements = URI)] and tests #[specmark::verifies(URI)]; executable docs for public lib.rs items and traits, cargo fmt, clippy -D warnings. Lead alone regenerates specmap.json.
+
+**Tests and steps.**
+1. Add these two top-level definitions inside `definitions`:
+```json
+"tombstone": {"optionalProperties":{"heir":{"type":"string"}}},
+"edge_context": {"properties":{"symbol":{"type":"string"},"uri":{"type":"string"}},"optionalProperties":{"heir":{"type":"string"}}}
+```
+2. In spec_unit.optionalProperties insert `"tombstone":{"ref":"tombstone"}`. Add warning.optionalProperties with `"edge_context":{"ref":"edge_context"}`. Run `cargo xtask codegen` from host with executable `tools/jtd-codegen/jtd-codegen` (pinned tool, not hand-generated). Copy only generated specmap/mod.rs to the host vendor mirror.
+3. Set `tombstone: None` on existing SpecUnit literals and `edgeContext: None` on existing Warning literals in Write, including explain.rs tests, all warning fallbacks and host DocScanner. Canonical and vendored src files with the same relative path must remain byte-identical. Do not blanket-update other engine versions or other language stacks.
+4. Add `optional_tombstone_wire_roundtrips` in the host integration target, using `specmap_core::generated::specmap::{SpecUnit,Warning}` and serde_json. Deserialize and reserialize these old rows; compare JSON values exactly:
+```json
+{"anchor":"Old","content_hash":"h","doc_path":"D","file":"D.xml","heading":"Old","line":2,"uri":"spec://org.acme/auth/D#Old"}
+{"code":"example","file":"src/lib.rs","line":1,"message":"example"}
+```
+5. Repeat with tombstone `{}` then `{"heir":"spec://org.acme/auth/D#New"}` on the first row and `edge_context` containing `symbol=demo::f`, `uri=spec://org.acme/auth/D#Old`, with and without that heir on the second. Exact-value equality must preserve presence versus absence, including the empty object. Run the named check.
+
+**Not in this entry.** Discovering tombstones, emitting a warning, or changing the committed map.
+
+Entries that write `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/schemas/specmap.jtd.json`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/generated/specmap/mod.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/xmlspec.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/rscan.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/cscan.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/index.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/jtd.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/explain.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec/walk.rs`, `vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec/excludes.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/generated/specmap/mod.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/xmlspec.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/rscan.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/cscan.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/index.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/jtd.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/explain.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec/walk.rs`, `vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec/excludes.rs`, `crates/vibe-trace/src/docscan.rs` run one after another.

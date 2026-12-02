@@ -1,0 +1,436 @@
+[
+  {
+    "id": "VSDD-SPECDOC5-GRAMMAR-1",
+    "group": "VSDD-SPECDOC5-GRAMMAR",
+    "group_title": "Read and write the specdoc/5 unit grammar.",
+    "title": "XML sections retain ordered duplicate labels in a single attribute without changing any zero- or one-label unit digest.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib specdoc5_xml_label_vectors && cargo check --tests -p vibe-dialect -p vibe-facts -p vibe-requirements && bash tools/cargo-test-ran.sh -p vibe-facts --lib specdoc5_report_first_label",
+    "write": [
+      "crates/vibe-specdoc/src/doc.rs",
+      "crates/vibe-specdoc/src/xml_support.rs",
+      "crates/vibe-specdoc/src/xml_out.rs",
+      "crates/vibe-specdoc/src/unit_model.rs",
+      "crates/vibe-specdoc/src/unit_model_tests.rs",
+      "crates/vibe-specdoc/src/xml_model_tests.rs",
+      "crates/vibe-specdoc/src/unit_digest_tests.rs",
+      "crates/vibe-specdoc/src/md_in.rs",
+      "crates/vibe-specdoc/src/md_in/markers.rs",
+      "crates/vibe-specdoc/src/md_attrs.rs",
+      "crates/vibe-specdoc/src/md_out.rs",
+      "crates/vibe-specdoc/src/lib.rs",
+      "crates/vibe-dialect/src/openspec/baseline.rs",
+      "crates/vibe-dialect/src/speckit/body.rs",
+      "crates/vibe-facts/src/units.rs",
+      "crates/vibe-facts/src/scan_units_tests.rs",
+      "crates/vibe-requirements/src/change/fold/effect.rs",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-078#SECTION-FIELDS",
+      "PROP-078#SECTION-ATTRIBUTES-XML",
+      "PROP-078#SECTION-ATTRIBUTE-ORDER",
+      "PROP-078#UNIT-DIGEST",
+      "PROP-078#UNITS-REPORT-UNIT-MEMBERS"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-GRAMMAR-7",
+    "group": "VSDD-SPECDOC5-GRAMMAR",
+    "group_title": "Read and write the specdoc/5 unit grammar.",
+    "title": "The legacy facts scan obtains rows and units exactly once from the native source tree before headings start emitting kind.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --lib specdoc5_legacy_xml_once",
+    "write": [
+      "crates/vibe-facts/src/scan.rs",
+      "crates/vibe-facts/src/report.rs",
+      "crates/vibe-facts/src/scan_units_tests.rs"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-1"
+    ],
+    "order": 15,
+    "facts": [
+      "PROP-090#FACTS-SCAN-PARITY",
+      "PROP-078#KINDED-SECTIONS-READ-XML-DIRECTLY"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-GRAMMAR-2",
+    "group": "VSDD-SPECDOC5-GRAMMAR",
+    "group_title": "Read and write the specdoc/5 unit grammar.",
+    "title": "A section heading reads and emits its ID, kind, key and ordered labels without losing quoted text.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib specdoc5_heading_fields && bash tools/cargo-test-ran.sh -p vibe-facts --lib specdoc5_legacy_xml_once",
+    "write": [
+      "crates/vibe-specdoc/src/md_attrs.rs",
+      "crates/vibe-specdoc/src/md_in.rs",
+      "crates/vibe-specdoc/src/md_out.rs",
+      "crates/vibe-specdoc/src/md_in/metadata.rs",
+      "crates/vibe-specdoc/src/md_in_tests.rs",
+      "crates/vibe-specdoc/src/xml_relates_tests.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-7"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-090#HEADING-BRACE-BLOCK-GRAMMAR",
+      "PROP-090#KEY-STRING-ESCAPING",
+      "PROP-090#LABEL-REPEATABLE",
+      "PROP-090#HEADING-ATTRIBUTE-COMBINATIONS",
+      "PROP-090#HEADING-ATTRIBUTE-ERRORS"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-GRAMMAR-3",
+    "group": "VSDD-SPECDOC5-GRAMMAR",
+    "group_title": "Read and write the specdoc/5 unit grammar.",
+    "title": "Document and section statuses use the narrowest lossless spelling while older point statuses still parse.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib specdoc5_status_spellings && bash tools/cargo-test-ran.sh -p vibe-specdoc --lib markdown_status_comment_with_inline_code_round_trips_verbatim",
+    "write": [
+      "crates/vibe-specdoc/src/md_attrs.rs",
+      "crates/vibe-specdoc/src/md_in.rs",
+      "crates/vibe-specdoc/src/md_in/metadata.rs",
+      "crates/vibe-specdoc/src/md_out.rs",
+      "crates/vibe-specdoc/src/md_in_tests.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-2"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-090#STATUS-THREE-SPELLINGS",
+      "PROP-090#HEADING-ATTRIBUTE-COMBINATIONS"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-GRAMMAR-4",
+    "group": "VSDD-SPECDOC5-GRAMMAR",
+    "group_title": "Read and write the specdoc/5 unit grammar.",
+    "title": "A section preserves its ordered relations, including duplicates, between its optional status and its body.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib specdoc5_ordered_relation_lines",
+    "write": [
+      "crates/vibe-specdoc/src/md_attrs.rs",
+      "crates/vibe-specdoc/src/md_in/metadata.rs",
+      "crates/vibe-specdoc/src/md_in.rs",
+      "crates/vibe-specdoc/src/md_out.rs",
+      "crates/vibe-specdoc/src/xml_relates_tests.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-3"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-090#RELATES-LINE-GRAMMAR"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-GRAMMAR-5",
+    "group": "VSDD-SPECDOC5-GRAMMAR",
+    "group_title": "Read and write the specdoc/5 unit grammar.",
+    "title": "Reserved literal body lines survive XML\u2013Markdown round trips at every backslash depth without escaping fenced text.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib specdoc5_reserved_prefixes",
+    "write": [
+      "crates/vibe-specdoc/src/md_attrs.rs",
+      "crates/vibe-specdoc/src/md_in/metadata.rs",
+      "crates/vibe-specdoc/src/md_in.rs",
+      "crates/vibe-specdoc/src/md_in/map.rs",
+      "crates/vibe-specdoc/src/md_out.rs",
+      "crates/vibe-specdoc/src/md_out/positions.rs",
+      "crates/vibe-specdoc/src/md_in_tests.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-4"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-090#STATUS-RELATES-PLACEMENT",
+      "PROP-090#PROJECTION-CARRIES-MODEL",
+      "PROP-078#PROJECTION-READ-KEEPS-WORKING"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-GRAMMAR-6",
+    "group": "VSDD-SPECDOC5-GRAMMAR",
+    "group_title": "Read and write the specdoc/5 unit grammar.",
+    "title": "Transformed slot currency rejects a specdoc/4 record and accepts the same slot after materialisation with specdoc/5.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib specdoc5_recipe_currency",
+    "write": [
+      "crates/vibe-specdoc/src/lib.rs",
+      "crates/vibe-specdoc/src/xml_relates_tests.rs",
+      "crates/vibe-workspace/src/vibedeps/derived.rs",
+      "crates/vibe-workspace/src/vibedeps/derived/a3_tests.rs",
+      "crates/vibe-dialect/tests/corpus/openspec/2.2/*/expected/lowered/LOWERED.toml",
+      "crates/vibe-dialect/tests/corpus/speckit/1.4/*/expected/lowered/LOWERED.toml",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-5"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-090#CONVERTER-RECIPE-SPECDOC5",
+      "PROP-090#OLD-MARKDOWN-RESPELLED",
+      "PROP-078#ABSENT-ATTRIBUTES-COMPATIBLE"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-SLOTS-FOLD-1",
+    "group": "VSDD-SPECDOC5-SLOTS-FOLD",
+    "group_title": "Materialise Markdown slots and fold native Markdown baselines without losing model data.",
+    "title": "Both slot transformation paths emit native Markdown only when re-reading their emitted bytes preserves the post-overlay pivot.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib specdoc5_native_slot_ir_guard",
+    "write": [
+      "crates/vibe-workspace/src/vibedeps/derived.rs",
+      "crates/vibe-workspace/src/vibedeps/derived/declared.rs",
+      "crates/vibe-workspace/src/vibedeps/derived/a3_tests.rs",
+      "crates/vibe-workspace/src/vibedeps/tests_unit_model.rs"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-6"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-090#SLOTS-MARKDOWN-HOLD-SPECDOC5"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-CONVERSION-1",
+    "group": "VSDD-SPECDOC5-CONVERSION",
+    "group_title": "Classify both native conversion directions by reverse projection.",
+    "title": "Representable canonical native twins classify ByteStable in both directions; XML outside the Markdown grammar fails closed without conversion output.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib specdoc5_conversion_classes",
+    "write": [
+      "crates/vibe-specdoc/src/convert.rs",
+      "crates/vibe-specdoc/src/convert_tests.rs",
+      "crates/vibe-specdoc/src/unit_model.rs",
+      "crates/vibe-specdoc/src/unit_model_tests.rs",
+      "crates/vibe-specdoc/src/lib.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-SLOTS-FOLD-1"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-090#CONVERSION-LOSSLESS",
+      "PROP-090#PROJECTION-CARRIES-MODEL",
+      "PROP-078#PROJECTION-READ-KEEPS-WORKING"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-READERS-1",
+    "group": "VSDD-SPECDOC5-READERS",
+    "group_title": "Observe native Markdown units, checks and specmap identities exactly as for XML.",
+    "title": "Legacy and declared source observations report identical native kinded rows and unit digests from equivalent XML and Markdown without duplicate XML rows.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-facts --lib specdoc5_native_observation_twins",
+    "write": [
+      "crates/vibe-facts/src/scan_units_tests.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-5"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-090#FACTS-SCAN-PARITY",
+      "PROP-078#KINDED-SECTIONS-READ-XML-DIRECTLY",
+      "PROP-078#UNITS-SOURCES"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-READERS-2",
+    "group": "VSDD-SPECDOC5-READERS",
+    "group_title": "Observe native Markdown units, checks and specmap identities exactly as for XML.",
+    "title": "The unit_model cell reports the same ordered structural and relation-address findings for native Markdown as for XML.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-check --lib specdoc5_model_check_twins",
+    "write": [
+      "crates/vibe-check/src/checks/unit_model.rs",
+      "crates/vibe-check/src/checks/unit_model/tests.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-5"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-090#CHECK-UNIT-MODEL-PARITY",
+      "PROP-078#UNIT-MODEL-CHECK"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-READERS-3",
+    "group": "VSDD-SPECDOC5-READERS",
+    "group_title": "Observe native Markdown units, checks and specmap identities exactly as for XML.",
+    "title": "The unit_links cell reports missing and void targets of native Markdown relations without redirecting edges to their heirs.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-check --lib specdoc5_link_check_twins",
+    "write": [
+      "crates/vibe-check/src/checks/unit_links/tests.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-READERS-1"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-090#UNIT-LINKS-PARITY"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-READERS-4",
+    "group": "VSDD-SPECDOC5-READERS",
+    "group_title": "Observe native Markdown units, checks and specmap identities exactly as for XML.",
+    "title": "A package using only Markdown unit attributes receives the existing missing-minimum-version warning.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-check --test polyglot_min_version specdoc5_package_min_version",
+    "write": [
+      "crates/vibe-check/src/checks/manifest_validity/polyglot.rs",
+      "crates/vibe-check/tests/polyglot_min_version.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-5"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-090#POLYGLOT-MIN-VERSION-MARKDOWN"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-READERS-5",
+    "group": "VSDD-SPECDOC5-READERS",
+    "group_title": "Observe native Markdown units, checks and specmap identities exactly as for XML.",
+    "title": "The host-compiled Markdown specmap scanner indexes only the ID of an attributed heading and preserves incoming edges to that ID.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-trace --lib specdoc5_host_heading_edge && bash tools/cargo-test-ran.sh -p vibe-specdoc --lib a_fence_quoting_a_fence_widens_its_run",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec/lines.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec/lines.rs",
+      "crates/vibe-trace/src/relations_host_tests.rs"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-5"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-090#MD-ATTRS-ONE-MODULE",
+      "PROP-090#READER-PARITY",
+      "PROP-078#ENGINE-TOLERANCE"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-SLOTS-FOLD-2",
+    "group": "VSDD-SPECDOC5-SLOTS-FOLD",
+    "group_title": "Materialise Markdown slots and fold native Markdown baselines without losing model data.",
+    "title": "A Markdown dependency slot keeps dialect sources and the lowered XML tree while transforming only native documents to specdoc/5.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib specdoc5_markdown_dialect_slot",
+    "write": [
+      "crates/vibe-workspace/src/vibedeps/derived/dialect.rs",
+      "crates/vibe-workspace/src/vibedeps/derived/dialect_tests.rs",
+      "crates/vibe-workspace/src/vibedeps/tests_dialect.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-SLOTS-FOLD-1",
+      "VSDD-SPECDOC5-CONVERSION-1"
+    ],
+    "order": 140,
+    "facts": [
+      "PROP-090#SLOTS-MARKDOWN-HOLD-SPECDOC5",
+      "PROP-081#MARKDOWN-TARGET-REFUSES",
+      "PROP-081#LOWERED-MANIFEST",
+      "PROP-078#MARKDOWN-FORM-UNSUPPORTED"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-SLOTS-FOLD-3",
+    "group": "VSDD-SPECDOC5-SLOTS-FOLD",
+    "group_title": "Materialise Markdown slots and fold native Markdown baselines without losing model data.",
+    "title": "A native fold applies an XML payload to a canonical Markdown baseline and verifies or restores its bytes using the planned unit digest.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib specdoc5_fold_markdown_baseline",
+    "write": [
+      "crates/vibe-requirements/src/change/fold_apply_cases.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-GRAMMAR-5",
+      "VSDD-REVIEW-STEP7-PREVIEW"
+    ],
+    "order": 150,
+    "facts": [
+      "PROP-090#FOLD-MARKDOWN-BASELINES"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-CONVERSION-2",
+    "group": "VSDD-SPECDOC5-CONVERSION",
+    "group_title": "Classify both native conversion directions by reverse projection.",
+    "title": "Repeated CLI labels keep their order and multiplicity through XML payload publication, Markdown projection and unit digest.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_specdoc5_labels specdoc5_cli_label_matrix",
+    "write": [
+      "crates/vibe-cli/tests/cli_specdoc5_labels.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-CONVERSION-1",
+      "VSDD-FOUNDATION-CHANGE-OP"
+    ],
+    "order": 160,
+    "facts": [
+      "PROP-090#SECTION-LABEL-LIST",
+      "PROP-090#LABEL-REPEATABLE"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-CONVERSION-3",
+    "group": "VSDD-SPECDOC5-CONVERSION",
+    "group_title": "Classify both native conversion directions by reverse projection.",
+    "title": "The host map gives native XML and Markdown twins identical unit URIs, void identities, heir addresses and incoming edge targets.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-trace --lib specdoc5_host_twin_contract",
+    "write": [
+      "crates/vibe-trace/src/relations_host_tests.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml",
+      "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-CONVERSION-1",
+      "VSDD-SPECDOC5-READERS-5",
+      "VSDD-INSPECTORS-TOMBSTONE-CODE"
+    ],
+    "order": 170,
+    "facts": [
+      "PROP-090#READER-PARITY",
+      "PROP-090#MD-ATTRS-ONE-MODULE",
+      "PROP-078#ENGINE-TOLERANCE"
+    ]
+  },
+  {
+    "id": "VSDD-SPECDOC5-SLOTS-FOLD-4",
+    "group": "VSDD-SPECDOC5-SLOTS-FOLD",
+    "group_title": "Materialise Markdown slots and fold native Markdown baselines without losing model data.",
+    "title": "The same canonical Markdown baseline passes both spec fmt --check and native fold byte preflight without a rewrite.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_specdoc5_byte_law specdoc5_fmt_fold_byte_law",
+    "write": [
+      "crates/vibe-cli/tests/cli_specdoc5_byte_law.rs",
+      "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-SLOTS-FOLD-3",
+      "VSDD-FOUNDATION-SPEC-FMT",
+      "VSDD-FOUNDATION-CHANGE-OP",
+      "VSDD-REVIEW-CLI-MCP"
+    ],
+    "order": 180,
+    "facts": [
+      "PROP-090#BYTE-STABLE-LAW"
+    ]
+  }
+]

@@ -1,0 +1,620 @@
+[
+  {
+    "id": "VSDD-INSPECTORS-TOMBSTONE-CODE-1",
+    "group": "VSDD-INSPECTORS-TOMBSTONE-CODE",
+    "group_title": "Report code edges to void units without following their heirs.",
+    "title": "Host specmap consumers can round-trip structured tombstones and edge diagnostics and still read old schema-3 maps.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-trace --test tombstone_wire optional_tombstone_wire_roundtrips",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/schemas/specmap.jtd.json",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/generated/specmap/mod.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/xmlspec.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/rscan.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/cscan.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/index.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/jtd.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/explain.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec/walk.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec/excludes.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/generated/specmap/mod.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/xmlspec.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/rscan.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/cscan.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/index.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/jtd.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/explain.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec/walk.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec/excludes.rs",
+      "crates/vibe-trace/src/docscan.rs",
+      "crates/vibe-trace/tests/tombstone_wire.rs"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-089#CODE-EDGE-TOMBSTONE-FIELD",
+      "PROP-089#CODE-EDGE-TO-TOMBSTONE-REPORT"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-TOMBSTONE-CODE-2",
+    "group": "VSDD-INSPECTORS-TOMBSTONE-CODE",
+    "group_title": "Report code edges to void units without following their heirs.",
+    "title": "XML section tombstones carry their declaring document\u2019s full successor address or an empty object.",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/xmlspec.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/xmlspec.rs",
+      "crates/vibe-trace/tests/tombstone_xml.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-trace --test tombstone_xml xml_void_sections_keep_original_ids",
+    "depends_on": [
+      "VSDD-INSPECTORS-TOMBSTONE-CODE-1"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-089#CODE-EDGE-TOMBSTONE-FIELD"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-TOMBSTONE-CODE-3",
+    "group": "VSDD-INSPECTORS-TOMBSTONE-CODE",
+    "group_title": "Report code edges to void units without following their heirs.",
+    "title": "The host map scanner gives equivalent XML and specdoc/5 Markdown void sections the same IDs and tombstone values.",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec.rs",
+      "crates/vibe-trace/tests/tombstone_parity.rs",
+      "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-trace --test tombstone_parity host_xml_md_void_parity",
+    "depends_on": [
+      "VSDD-INSPECTORS-TOMBSTONE-CODE-2",
+      "VSDD-SPECDOC5-READERS"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-089#CODE-EDGE-TOMBSTONE-FIELD"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-TOMBSTONE-CODE-4",
+    "group": "VSDD-INSPECTORS-TOMBSTONE-CODE",
+    "group_title": "Report code edges to void units without following their heirs.",
+    "title": "Each edge to a void target produces a structured warning at its source while retaining its original target.",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/index.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/index.rs",
+      "crates/vibe-trace/tests/tombstone_edges.rs",
+      "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-trace --test tombstone_edges edges_keep_old_target",
+    "depends_on": [
+      "VSDD-INSPECTORS-TOMBSTONE-CODE-3"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-089#CODE-EDGE-TO-TOMBSTONE-REPORT",
+      "PROP-089#CODE-EDGE-NEVER-REDIRECTED"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-TOMBSTONE-CODE-5",
+    "group": "VSDD-INSPECTORS-TOMBSTONE-CODE",
+    "group_title": "Report code edges to void units without following their heirs.",
+    "title": "vibe check lists each observed code-edge-to-tombstone as a unit_links warning with an optional heir fix.",
+    "write": [
+      "crates/vibe-workspace/src/lib.rs",
+      "crates/vibe-workspace/src/edge_warnings.rs",
+      "crates/vibe-trace/src/lib.rs",
+      "crates/vibe-trace/src/providers.rs",
+      "crates/vibe-check/src/lib.rs",
+      "crates/vibe-check/src/checks/mod.rs",
+      "crates/vibe-check/src/checks/unit_links.rs",
+      "crates/vibe-cli/src/commands/check.rs",
+      "crates/vibe-cli/tests/inspector_check.rs",
+      "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml",
+      "vibevm/vibespecs/common/PROP-079-dialect-names-and-addresses.xml"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test inspector_check check_reports_both_void_edges",
+    "depends_on": [
+      "VSDD-INSPECTORS-TOMBSTONE-CODE-4",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-089#VIBE-CHECK-SURFACES-CODE-EDGES",
+      "PROP-079#TOMBSTONE-IS-REPORTED-NOT-FOLLOWED"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S2-TREE-1",
+    "group": "VSDD-INSPECTORS-S2-TREE",
+    "group_title": "Expose exact segment hashes and full successor rows in an opt-in tree v2.",
+    "title": "Decompiled boot contributions carry the raw-byte digest and the byte range it covers without changing v1 serialization.",
+    "write": [
+      "crates/vibe-workspace/src/tree/model.rs",
+      "crates/vibe-workspace/src/tree/artifacts.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib static_digest_raw_bytes",
+    "depends_on": [],
+    "order": 60,
+    "facts": [
+      "PROP-089#TREE-SEGMENT-HASHES"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S2-TREE-2",
+    "group": "VSDD-INSPECTORS-S2-TREE",
+    "group_title": "Expose exact segment hashes and full successor rows in an opt-in tree v2.",
+    "title": "The boot inventory records full successor rows from every scanned tombstone with an heir.",
+    "write": [
+      "crates/vibe-workspace/src/tree/model.rs",
+      "crates/vibe-workspace/src/tree.rs",
+      "crates/vibe-workspace/src/tree/v2.rs",
+      "crates/vibe-cli/src/commands/tree/plain.rs",
+      "crates/vibe-cli/src/commands/tree/tui/state.rs",
+      "crates/vibe-cli/src/commands/tree/tui/modes.rs",
+      "crates/vibe-cli/src/commands/tree/tui/flatten.rs",
+      "crates/vibe-cli/src/commands/tree/tui/dispatch.rs",
+      "crates/vibe-cli/src/commands/workspace_tui/mod.rs",
+      "crates/vibe-cli/src/commands/tree/tui/menu/mod.rs",
+      "crates/vibe-cli/src/commands/tree/tui/search/mod.rs",
+      "crates/vibe-cli/src/commands/tree/tui/copy/mod.rs",
+      "crates/vibe-workspace/src/tree/v2/tests.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib successor_rows_cross_coordinates",
+    "depends_on": [
+      "VSDD-INSPECTORS-S2-TREE-1",
+      "VSDD-SPECDOC5-READERS"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-089#TREE-RENAMED-ANCHORS"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S2-TREE-3",
+    "group": "VSDD-INSPECTORS-S2-TREE",
+    "group_title": "Expose exact segment hashes and full successor rows in an opt-in tree v2.",
+    "title": "Tree JSON defaults to the unchanged v1 schema and emits the enriched closed schema only for version 2.",
+    "write": [
+      "crates/vibe-cli/resources/package-tree.schema.v2.json",
+      "crates/vibe-cli/src/cli/inspect.rs",
+      "crates/vibe-cli/src/commands/tree/mod.rs",
+      "crates/vibe-workspace/src/tree/v2.rs",
+      "crates/vibe-cli/tests/tree_fixture.rs",
+      "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test tree_fixture schema_version_selects_tree_wire",
+    "depends_on": [
+      "VSDD-INSPECTORS-S2-TREE-2",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-089#TREE-SEGMENT-HASHES",
+      "PROP-089#TREE-RENAMED-ANCHORS",
+      "PROP-089#TREE-SCHEMA-STAYS-V1"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S1-WHERE-1",
+    "group": "VSDD-INSPECTORS-S1-WHERE",
+    "group_title": "Locate the editable origin of a phrase or source position.",
+    "title": "The where report preserves ambiguity and total occurrence count even when only one sorted hit is returned.",
+    "write": [
+      "crates/vibe-workspace/src/lib.rs",
+      "crates/vibe-workspace/src/where_ctx.rs",
+      "crates/vibe-workspace/src/where_ctx/report.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib where_counts_before_limit",
+    "depends_on": [],
+    "order": 90,
+    "facts": [
+      "PROP-089#WHERE-HIT-REPORT"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S1-WHERE-2",
+    "group": "VSDD-INSPECTORS-S1-WHERE",
+    "group_title": "Locate the editable origin of a phrase or source position.",
+    "title": "A contribution hit exposes an editable source only when its coordinate and canonical authoring location are established.",
+    "write": [
+      "crates/vibe-workspace/src/where_ctx.rs",
+      "crates/vibe-workspace/src/where_ctx/sources.rs",
+      "crates/vibe-workspace/src/where_ctx/sources_tests.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib where_never_returns_materialization",
+    "depends_on": [
+      "VSDD-INSPECTORS-S1-WHERE-1"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-089#WHERE-EDITABLE-SOURCE"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S1-WHERE-3",
+    "group": "VSDD-INSPECTORS-S1-WHERE",
+    "group_title": "Locate the editable origin of a phrase or source position.",
+    "title": "A phrase search finds individual case-insensitive occurrences across static bodies, INDEX sources and project units.",
+    "write": [
+      "crates/vibe-workspace/src/where_ctx.rs",
+      "crates/vibe-workspace/src/where_ctx/phrase.rs",
+      "crates/vibe-workspace/src/where_ctx/phrase_tests.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib where_phrase_three_surfaces",
+    "depends_on": [
+      "VSDD-INSPECTORS-S1-WHERE-2",
+      "VSDD-INSPECTORS-S2-TREE-1",
+      "VSDD-SPECDOC5-READERS"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-089#WHERE-PHRASE-MODE",
+      "PROP-089#WHERE-EDITABLE-SOURCE"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S1-WHERE-4",
+    "group": "VSDD-INSPECTORS-S1-WHERE",
+    "group_title": "Locate the editable origin of a phrase or source position.",
+    "title": "A source position resolves to every code-edge target whose annotated item spans that line.",
+    "write": [
+      "crates/vibe-workspace/src/where_ctx.rs",
+      "crates/vibe-workspace/src/where_ctx/provider.rs",
+      "crates/vibe-trace/src/lib.rs",
+      "crates/vibe-trace/src/providers.rs",
+      "crates/vibe-trace/src/providers/position.rs",
+      "crates/vibe-trace/src/providers/position_tests.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-trace --lib where_position_collects_target_edges",
+    "depends_on": [
+      "VSDD-INSPECTORS-S1-WHERE-2",
+      "VSDD-INSPECTORS-TOMBSTONE-CODE-5"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-089#WHERE-POSITION-MODE"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S1-WHERE-5",
+    "group": "VSDD-INSPECTORS-S1-WHERE",
+    "group_title": "Locate the editable origin of a phrase or source position.",
+    "title": "A file:line lookup combines boot span attribution and code positions without treating unmatched positions as phrases.",
+    "write": [
+      "crates/vibe-workspace/src/where_ctx.rs",
+      "crates/vibe-workspace/src/where_ctx/position.rs",
+      "crates/vibe-workspace/src/where_ctx/position_tests.rs",
+      "crates/vibe-workspace/src/where_ctx/layers.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib where_position_layers_and_spans",
+    "depends_on": [
+      "VSDD-INSPECTORS-S1-WHERE-3",
+      "VSDD-INSPECTORS-S1-WHERE-4"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-089#WHERE-POSITION-MODE",
+      "PROP-089#WHERE-EDITABLE-SOURCE"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S1-WHERE-6",
+    "group": "VSDD-INSPECTORS-S1-WHERE",
+    "group_title": "Locate the editable origin of a phrase or source position.",
+    "title": "vibe where answers a phrase or position with the same ordered report in JSON and readable text.",
+    "write": [
+      "crates/vibe-cli/src/cli/command.rs",
+      "crates/vibe-cli/src/commands/where_cmd.rs",
+      "crates/vibe-cli/src/commands/mod.rs",
+      "crates/vibe-cli/src/main.rs",
+      "crates/vibe-cli/src/command_progress.rs",
+      "crates/vibe-cli/src/command_progress/inventory.rs",
+      "crates/vibe-cli/src/composition.rs",
+      "crates/vibe-cli/tests/where_context.rs",
+      "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test where_context cli_where_count_and_position",
+    "depends_on": [
+      "VSDD-INSPECTORS-S1-WHERE-5",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 140,
+    "facts": [
+      "PROP-089#WHERE-COMMAND",
+      "PROP-089#WHERE-PHRASE-MODE",
+      "PROP-089#WHERE-HIT-REPORT",
+      "PROP-089#WHERE-EDITABLE-SOURCE"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S1-WHERE-7",
+    "group": "VSDD-INSPECTORS-S1-WHERE",
+    "group_title": "Locate the editable origin of a phrase or source position.",
+    "title": "MCP where_context returns the identical ordered and limited where report and rejects unknown or out-of-range arguments.",
+    "write": [
+      "crates/vibe-mcp/src/tools/where_context.rs",
+      "crates/vibe-mcp/src/tools.rs",
+      "crates/vibe-mcp/src/skill_template.md",
+      "crates/vibe-mcp/tests/tools_oracle.rs",
+      "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml",
+      "crates/vibe-mcp/tests/strict_arguments_sweep.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-mcp --test tools_oracle where_context_matches_shared_report && bash tools/cargo-test-ran.sh -p vibe-mcp --test strict_arguments_sweep every_default_tool_refuses_an_unknown_member && bash tools/cargo-test-ran.sh -p vibe-mcp --doc WhereContextMcpTool && cargo xtask conform check",
+    "depends_on": [
+      "VSDD-INSPECTORS-S1-WHERE-6",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 150,
+    "facts": [
+      "PROP-089#WHERE-MCP-TOOL",
+      "PROP-089#WHERE-POSITION-MODE"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S3-COMPAT-1",
+    "group": "VSDD-INSPECTORS-S3-COMPAT",
+    "group_title": "Compare versionless public anchors and gate publication on breaking transitions.",
+    "title": "Release inventory retains plain, kinded and void native sections while excluding fact, change and dependency addresses.",
+    "write": [
+      "crates/vibe-publish/src/lib.rs",
+      "crates/vibe-publish/src/compat.rs",
+      "crates/vibe-publish/src/compat/inventory.rs",
+      "crates/vibe-publish/tests/compat_inventory.rs",
+      "crates/vibe-publish/Cargo.toml",
+      "Cargo.lock"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-publish --test compat_inventory native_public_sections",
+    "depends_on": [
+      "VSDD-SPECDOC5-READERS"
+    ],
+    "order": 160,
+    "facts": [
+      "PROP-089#COMPAT-CLASSIFICATIONS"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S3-COMPAT-2",
+    "group": "VSDD-INSPECTORS-S3-COMPAT",
+    "group_title": "Compare versionless public anchors and gate publication on breaking transitions.",
+    "title": "Public inventory includes published lowered baseline sections without importing closed or change-space documents.",
+    "write": [
+      "crates/vibe-publish/src/compat.rs",
+      "crates/vibe-publish/src/compat/inventory.rs",
+      "crates/vibe-publish/src/compat/lowered.rs",
+      "crates/vibe-publish/tests/compat_lowered.rs",
+      "crates/vibe-publish/Cargo.toml",
+      "Cargo.lock"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-publish --test compat_lowered lowered_baseline_only",
+    "depends_on": [
+      "VSDD-INSPECTORS-S3-COMPAT-1"
+    ],
+    "order": 170,
+    "facts": [
+      "PROP-089#COMPAT-CLASSIFICATIONS"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S3-COMPAT-3",
+    "group": "VSDD-INSPECTORS-S3-COMPAT",
+    "group_title": "Compare versionless public anchors and gate publication on breaking transitions.",
+    "title": "Comparing two release inventories reports exactly the classified versionless address transitions in byte order.",
+    "write": [
+      "crates/vibe-publish/src/compat.rs",
+      "crates/vibe-publish/src/compat/compare.rs",
+      "crates/vibe-publish/tests/compat_transitions.rs",
+      "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-publish --test compat_transitions full_transition_table",
+    "depends_on": [
+      "VSDD-INSPECTORS-S3-COMPAT-2"
+    ],
+    "order": 180,
+    "facts": [
+      "PROP-089#COMPAT-CLASSIFICATIONS",
+      "PROP-089#COMPAT-REPORT"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S3-COMPAT-4",
+    "group": "VSDD-INSPECTORS-S3-COMPAT",
+    "group_title": "Compare versionless public anchors and gate publication on breaking transitions.",
+    "title": "Local baseline lookup selects the greatest lower semantic version and never substitutes another release for an explicit target.",
+    "write": [
+      "crates/vibe-publish/src/compat.rs",
+      "crates/vibe-publish/src/compat/baseline.rs",
+      "crates/vibe-publish/tests/compat_baseline.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-publish --test compat_baseline local_baseline_selection",
+    "depends_on": [
+      "VSDD-INSPECTORS-S3-COMPAT-3"
+    ],
+    "order": 190,
+    "facts": [
+      "PROP-089#COMPAT-COMMAND"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S3-COMPAT-5",
+    "group": "VSDD-INSPECTORS-S3-COMPAT",
+    "group_title": "Compare versionless public anchors and gate publication on breaking transitions.",
+    "title": "registry check-compat prints one completed offline comparison with exit 1 only for breaking rows or pre-report refusal.",
+    "write": [
+      "crates/vibe-cli/src/cli/registry.rs",
+      "crates/vibe-cli/src/commands/registry/mod.rs",
+      "crates/vibe-cli/src/commands/registry/compat.rs",
+      "crates/vibe-cli/src/command_progress.rs",
+      "crates/vibe-cli/src/composition.rs",
+      "crates/vibe-cli/tests/registry_check_compat.rs",
+      "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml",
+      "crates/vibe-cli/src/main.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test registry_check_compat offline_compat_exit_and_wire",
+    "depends_on": [
+      "VSDD-INSPECTORS-S3-COMPAT-4",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 200,
+    "facts": [
+      "PROP-089#COMPAT-COMMAND",
+      "PROP-089#COMPAT-REPORT"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S3-COMPAT-6",
+    "group": "VSDD-INSPECTORS-S3-COMPAT",
+    "group_title": "Compare versionless public anchors and gate publication on breaking transitions.",
+    "title": "A Git publisher compares the actual previous tag before any repository creation or release push.",
+    "write": [
+      "crates/vibe-publish/src/compat.rs",
+      "crates/vibe-publish/src/compat/gate.rs",
+      "crates/vibe-publish/src/compat/git_baseline.rs",
+      "crates/vibe-publish/src/orchestrator.rs",
+      "crates/vibe-publish/src/lib.rs",
+      "crates/vibe-publish/tests/compat_publish_git.rs",
+      "crates/vibe-publish/src/git_publish.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-publish --test compat_publish_git gate_before_git_effects",
+    "depends_on": [
+      "VSDD-INSPECTORS-S3-COMPAT-3"
+    ],
+    "order": 210,
+    "facts": [
+      "PROP-089#COMPAT-PUBLISH-GATE"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S3-COMPAT-7",
+    "group": "VSDD-INSPECTORS-S3-COMPAT",
+    "group_title": "Compare versionless public anchors and gate publication on breaking transitions.",
+    "title": "Directory-layout publishing compares the target registry\u2019s previous package before writing the candidate.",
+    "write": [
+      "crates/vibe-publish/src/layout_publish.rs",
+      "crates/vibe-publish/src/compat/layout_baseline.rs",
+      "crates/vibe-publish/src/compat.rs",
+      "crates/vibe-publish/tests/compat_publish_layout.rs",
+      "crates/vibe-publish/src/layout_publish/monorepo.rs",
+      "crates/vibe-publish/src/layout_publish/localdir.rs",
+      "crates/vibe-publish/src/layout_publish/working_copy.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-publish --test compat_publish_layout layout_gate_checks_target_tree",
+    "depends_on": [
+      "VSDD-INSPECTORS-S3-COMPAT-4",
+      "VSDD-INSPECTORS-S3-COMPAT-6"
+    ],
+    "order": 220,
+    "facts": [
+      "PROP-089#COMPAT-PUBLISH-GATE"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S3-COMPAT-8",
+    "group": "VSDD-INSPECTORS-S3-COMPAT",
+    "group_title": "Compare versionless public anchors and gate publication on breaking transitions.",
+    "title": "Spot package publication checks the verified catalog\u2019s previous release before sending a package.",
+    "write": [
+      "crates/vibe-cli/src/commands/registry/publish/spot.rs",
+      "crates/vibe-cli/src/commands/registry/publish/spot_compat.rs",
+      "crates/vibe-cli/tests/spot_anchor_gate.rs",
+      "crates/vibe-cli/src/cli/registry/publish.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test spot_anchor_gate spot_anchor_lookup_is_not_absence",
+    "depends_on": [
+      "VSDD-INSPECTORS-S3-COMPAT-6",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 230,
+    "facts": [
+      "PROP-089#COMPAT-PUBLISH-GATE"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S3-COMPAT-10",
+    "group": "VSDD-INSPECTORS-S3-COMPAT",
+    "group_title": "Compare versionless public anchors and gate publication on breaking transitions.",
+    "title": "The public layout publish wire includes a typed comparison only when a previous release was compared.",
+    "write": [
+      "schemas/registry_layout_publish_report.jtd.json",
+      "crates/vibe-wire/src/generated/registry_layout_publish_report/mod.rs",
+      "crates/vibe-cli/src/commands/registry/publish/layout.rs",
+      "crates/vibe-cli/tests/cli_registry_layout_publish.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_registry_layout_publish typed_layout_anchor_comparison",
+    "depends_on": [
+      "VSDD-INSPECTORS-S3-COMPAT-5",
+      "VSDD-INSPECTORS-S3-COMPAT-7",
+      "VSDD-INSPECTORS-S3-COMPAT-8"
+    ],
+    "order": 235,
+    "facts": [
+      "PROP-089#COMPAT-PUBLISH-GATE"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-S3-COMPAT-9",
+    "group": "VSDD-INSPECTORS-S3-COMPAT",
+    "group_title": "Compare versionless public anchors and gate publication on breaking transitions.",
+    "title": "The publish facade exposes the comparison and allows only an explicit breaking-classification waiver across release transports.",
+    "write": [
+      "crates/vibe-cli/src/commands/registry/publish.rs",
+      "crates/vibe-cli/src/commands/registry/publish/layout.rs",
+      "crates/vibe-cli/src/commands/registry/publish/anchor_output.rs",
+      "crates/vibe-cli/tests/publish_anchor_gate.rs",
+      "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml",
+      "crates/vibe-cli/tests/cli_registry_publish_dry_run.rs",
+      "crates/vibe-cli/tests/cli_workspace_publish.rs",
+      "crates/vibe-cli/src/cli/registry/publish.rs"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test publish_anchor_gate publish_flag_waives_rows_not_lookup && bash tools/cargo-test-ran.sh -p vibe-cli --test cli_registry_publish_dry_run && bash tools/cargo-test-ran.sh -p vibe-cli --test cli_workspace_publish publish_direct_repo_url",
+    "depends_on": [
+      "VSDD-INSPECTORS-S3-COMPAT-5",
+      "VSDD-INSPECTORS-S3-COMPAT-6",
+      "VSDD-INSPECTORS-S3-COMPAT-7",
+      "VSDD-INSPECTORS-S3-COMPAT-8",
+      "VSDD-FOUNDATION-PREP",
+      "VSDD-INSPECTORS-S2-TREE-3",
+      "VSDD-INSPECTORS-S1-WHERE-7",
+      "VSDD-INSPECTORS-S3-COMPAT-10"
+    ],
+    "order": 240,
+    "facts": [
+      "PROP-089#COMPAT-PUBLISH-GATE",
+      "PROP-089#INSPECTORS-ARE-READ-ONLY",
+      "PROP-089#INSPECTORS-ARE-NOT-VERDICTS"
+    ]
+  },
+  {
+    "id": "VSDD-INSPECTORS-HELP-1",
+    "group": "VSDD-INSPECTORS-HELP",
+    "group_title": "Categorize the root help around six developer questions.",
+    "title": "Top-level help presents six questions and each real command once under its category without altering parsing or aliases.",
+    "write": [
+      "crates/vibe-cli/src/cli/command.rs",
+      "crates/vibe-cli/src/cli.rs",
+      "crates/vibe-cli/src/cli/grouped_help.rs",
+      "crates/vibe-cli/src/cli/help_i18n.rs",
+      "crates/vibe-cli/tests/inspector_help.rs",
+      "crates/vibe-cli/tests/snapshots/inspector_help.txt",
+      "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml"
+    ],
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test inspector_help six_questions_and_groups",
+    "depends_on": [
+      "VSDD-FOUNDATION-PREP",
+      "VSDD-FOUNDATION-SPEC-NEW",
+      "VSDD-PROCESS-BOOTSTRAP",
+      "VSDD-INSPECTORS-S1-WHERE-7",
+      "VSDD-REVIEW-COVERAGE-S4",
+      "VSDD-REVIEW-CLI-MCP"
+    ],
+    "order": 250,
+    "facts": [
+      "PROP-089#HELP-HEADING-GROUPS",
+      "PROP-089#HELP-NAMES-NEVER-BREAK",
+      "PROP-089#INSPECTORS-SCOPE"
+    ]
+  }
+]

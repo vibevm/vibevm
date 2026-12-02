@@ -1,0 +1,623 @@
+[
+  {
+    "id": "VSDD-REVIEW-STEP7-PREVIEW-1",
+    "group": "VSDD-REVIEW-STEP7-PREVIEW",
+    "group_title": "Preview the actual writer on the retained fold input.",
+    "title": "Native apply and plan-only refuse exactly the same non-writable documents before publication.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib native_preview_is_the_held_writer_preflight",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/preflight.rs",
+      "crates/vibe-requirements/src/change/fold/apply.rs",
+      "crates/vibe-requirements/src/change/fold/plan.rs",
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/fold/write.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/change/fold/dialect.rs",
+      "crates/vibe-requirements/src/change/fold_apply_cases.rs"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-087#STEP7-PREVIEW",
+      "PROP-080#FOLD-WRITE-NATIVE",
+      "PROP-080#FOLD-COMMAND"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-STEP7-PREVIEW-2",
+    "group": "VSDD-REVIEW-STEP7-PREVIEW",
+    "group_title": "Preview the actual writer on the retained fold input.",
+    "title": "Dialect previews label the existing patch check without replacing earlier refusals or editing authored sources.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib dialect_preview_distinguishes_patch_from_prior_refusal",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/preflight.rs",
+      "crates/vibe-requirements/src/change/fold/dialect.rs",
+      "crates/vibe-requirements/src/change/fold_dialect_patch_cases.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-STEP7-PREVIEW-1"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-087#STEP7-PREVIEW",
+      "PROP-080#FOLD-WRITE-NATIVE",
+      "PROP-080#FOLD-COMMAND"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-REPLAY-1",
+    "group": "VSDD-REVIEW-REPLAY",
+    "group_title": "Evaluate a held native change against one frozen local Git commit.",
+    "title": "A replay reader follows the supplied ref once and reads subsequent baseline bytes by object ID even after the ref moves.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib replay_tree_is_frozen_at_resolution",
+    "write": [
+      "crates/vibe-requirements/src/change/replay.rs",
+      "crates/vibe-requirements/src/change/replay/git_tree.rs",
+      "crates/vibe-requirements/src/change/mod.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-087#REPLAY-MECHANICS",
+      "PROP-087#REPLAY-MISSING-REF",
+      "PROP-087#REPLAY-READS-ONLY"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-REPLAY-2",
+    "group": "VSDD-REVIEW-REPLAY",
+    "group_title": "Evaluate a held native change against one frozen local Git commit.",
+    "title": "Replay resolves the selected node and its native target and parent document paths from the frozen baseline manifest rather than the checkout.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib replay_layout_uses_target_sources_and_no_checkout_fallback",
+    "write": [
+      "crates/vibe-requirements/src/change/replay.rs",
+      "crates/vibe-requirements/src/change/replay/layout.rs",
+      "crates/vibe-requirements/src/change/replay/layout_tests.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-REPLAY-1"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-087#REPLAY-MECHANICS",
+      "PROP-087#REPLAY-READS-ONLY"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-REPLAY-3",
+    "group": "VSDD-REVIEW-REPLAY",
+    "group_title": "Evaluate a held native change against one frozen local Git commit.",
+    "title": "Selecting an explicit native change for replay uses its local delta and payload even after closure while ordinary review remains open-only.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib replay_holds_closed_change_and_uncommitted_payload",
+    "write": [
+      "crates/vibe-requirements/src/change/replay.rs",
+      "crates/vibe-requirements/src/change/evaluation.rs",
+      "crates/vibe-requirements/src/change/model/dialect.rs",
+      "crates/vibe-requirements/src/change/model.rs",
+      "crates/vibe-requirements/src/change/mod.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-REPLAY-2",
+      "VSDD-REVIEW-STEP7-PREVIEW-2",
+      "VSDD-FOUNDATION-LOCAL-CHANGE",
+      "VSDD-FOUNDATION-CHANGE-OP"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-087#REPLAY-CLOSED-CHANGES",
+      "PROP-087#REPLAY-MECHANICS",
+      "PROP-087#REPLAY-READS-ONLY"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-REPLAY-4",
+    "group": "VSDD-REVIEW-REPLAY",
+    "group_title": "Evaluate a held native change against one frozen local Git commit.",
+    "title": "Change check against a local ref emits one target-labelled native row and preserves the no-flag check document and exit rule.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_check_replay check_replay_preserves_pins_row_shape_and_usage",
+    "write": [
+      "crates/vibe-requirements/src/change/check.rs",
+      "crates/vibe-cli/src/cli/change.rs",
+      "crates/vibe-cli/src/commands/change/mod.rs",
+      "crates/vibe-cli/tests/cli_check_replay.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml",
+      "crates/vibe-requirements/src/change/replay.rs",
+      "crates/vibe-cli/src/composition.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-REPLAY-3",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-087#REPLAY-CHECK",
+      "PROP-087#REPLAY-MISSING-REF"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-DIFF-ENGINE-1",
+    "group": "VSDD-REVIEW-DIFF-ENGINE",
+    "group_title": "Project a fold into an honest review of its units and addresses.",
+    "title": "Fold evaluation exposes sorted affected and new live requirements, including subtree edits, without invoking review or coverage.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib projected_sets_follow_live_subtrees_not_operation_targets",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/addresses.rs",
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/fold/plan.rs",
+      "crates/vibe-requirements/src/change/fold/dialect.rs",
+      "crates/vibe-requirements/src/change/fold/address_cases.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-STEP7-PREVIEW-2"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-087#REVIEW-ADDRESSES"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-DIFF-ENGINE-2",
+    "group": "VSDD-REVIEW-DIFF-ENGINE",
+    "group_title": "Project a fold into an honest review of its units and addresses.",
+    "title": "The public canonical section renderer returns the exact XML fragment used by the unit digest, without a document wrapper.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib canonical_review_fragment_is_digest_input",
+    "write": [
+      "crates/vibe-specdoc/src/xml_out.rs",
+      "crates/vibe-specdoc/src/lib.rs",
+      "crates/vibe-specdoc/src/xml_out_tests.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-CHANGE-OP"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-087#REVIEW-OPERATION-MEMBERS"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-DIFF-ENGINE-3",
+    "group": "VSDD-REVIEW-DIFF-ENGINE",
+    "group_title": "Project a fold into an honest review of its units and addresses.",
+    "title": "Each operation exposes the correct absent, two-way or three-way line diff without inventing a refused proposal.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib diff_matrix_separates_presence_pin_and_outcome",
+    "write": [
+      "crates/vibe-requirements/src/change/review/mod.rs",
+      "crates/vibe-requirements/src/change/review/diff.rs",
+      "crates/vibe-requirements/src/change/review/diff_cases.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml",
+      "crates/vibe-requirements/src/change/mod.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-DIFF-ENGINE-2",
+      "VSDD-REVIEW-REPLAY-3"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-087#DIFF-MODES",
+      "PROP-087#REVIEW-OPERATION-MEMBERS"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-DIFF-ENGINE-4",
+    "group": "VSDD-REVIEW-DIFF-ENGINE",
+    "group_title": "Project a fold into an honest review of its units and addresses.",
+    "title": "A digest pin resolves only to the first matching historical native section in the bounded local Git search.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib native_git_base_matches_target_digest_and_stops_at_fifty",
+    "write": [
+      "crates/vibe-requirements/src/change/review/git_base.rs",
+      "crates/vibe-requirements/src/change/review/mod.rs",
+      "crates/vibe-requirements/src/change/review/git_base_cases.rs",
+      "crates/vibe-requirements/src/change/replay/git_tree.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-REPLAY-2",
+      "VSDD-REVIEW-DIFF-ENGINE-3",
+      "VSDD-REVIEW-REPLAY-3"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-087#THREE-WAY-BASE"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-DIFF-ENGINE-5",
+    "group": "VSDD-REVIEW-DIFF-ENGINE",
+    "group_title": "Project a fold into an honest review of its units and addresses.",
+    "title": "A historical dialect base is displayed only when its authored tree lowers with the matching edition and verifies the exact target digest.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib dialect_base_requires_historical_authored_inputs",
+    "write": [
+      "crates/vibe-requirements/src/change/review/git_base.rs",
+      "crates/vibe-requirements/src/change/review/git_base/historical_dialect.rs",
+      "crates/vibe-requirements/src/change/review/git_base/historical_dialect_cases.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-DIFF-ENGINE-4",
+      "VSDD-REVIEW-REPLAY-3"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-087#THREE-WAY-BASE"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-COVERAGE-S4-1",
+    "group": "VSDD-REVIEW-COVERAGE-S4",
+    "group_title": "Report observed coverage over the complete expected-address set.",
+    "title": "One injected map snapshot gives one coverage row per expected address even when the map has no matching entry.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib coverage_join_distinguishes_empty_map_from_provider_failure",
+    "write": [
+      "crates/vibe-requirements/src/lib.rs",
+      "crates/vibe-requirements/src/coverage.rs",
+      "crates/vibe-requirements/src/coverage/provider.rs",
+      "crates/vibe-requirements/src/coverage/row_tests.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-DIFF-ENGINE-1"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-087#COVERAGE-DENOMINATOR",
+      "PROP-087#COVERAGE-STATES",
+      "PROP-087#COVERAGE-REPORT"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-COVERAGE-S4-8",
+    "group": "VSDD-REVIEW-COVERAGE-S4",
+    "group_title": "Report observed coverage over the complete expected-address set.",
+    "title": "A checked build of the compiled map engine distinguishes a failed admitted walk/read from an empty scan and returns a witness of the bytes it parsed.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-trace --test coverage_observed_engine checked_engine_refuses_lost_admitted_input",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/lib.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/observed.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/config.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec/walk.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/rscan.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/jtd.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/authority.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/local_layers.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/lib.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/observed.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/config.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec/walk.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/rscan.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/jtd.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/authority.rs",
+      "vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/local_layers.rs",
+      "crates/vibe-trace/tests/coverage_observed_engine.rs"
+    ],
+    "depends_on": [
+      "VSDD-SPECDOC5-READERS"
+    ],
+    "order": 125,
+    "facts": [
+      "PROP-087#COVERAGE-DENOMINATOR",
+      "PROP-087#COVERAGE-EVIDENCE"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-COVERAGE-S4-2",
+    "group": "VSDD-REVIEW-COVERAGE-S4",
+    "group_title": "Report observed coverage over the complete expected-address set.",
+    "title": "The trace adapter projects one in-memory host map with file-qualified code-item identities and never consults a persisted map.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-trace --lib coverage_adapter_reads_live_xml_and_markdown_not_persisted_map",
+    "write": [
+      "crates/vibe-trace/src/lib.rs",
+      "crates/vibe-trace/src/providers.rs",
+      "crates/vibe-trace/src/providers/coverage.rs",
+      "crates/vibe-trace/src/providers/coverage_tests.rs",
+      "crates/vibe-trace/src/docscan.rs",
+      "crates/vibe-trace/src/docscan/observed.rs",
+      "crates/vibe-doc/src/pages.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-COVERAGE-S4-1",
+      "VSDD-REVIEW-COVERAGE-S4-8"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-087#COVERAGE-DENOMINATOR",
+      "PROP-087#COVERAGE-EVIDENCE"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-COVERAGE-S4-3",
+    "group": "VSDD-REVIEW-COVERAGE-S4",
+    "group_title": "Report observed coverage over the complete expected-address set.",
+    "title": "Map provenance is clean only when the observed map and evaluation can be tied to the same unchanged local revision.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-trace --lib coverage_provenance_rejects_dirty_untracked_and_midbuild_change",
+    "write": [
+      "crates/vibe-trace/src/providers/coverage.rs",
+      "crates/vibe-trace/src/providers/provenance.rs",
+      "crates/vibe-trace/src/providers/provenance_tests.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-COVERAGE-S4-2"
+    ],
+    "order": 140,
+    "facts": [
+      "PROP-087#COVERAGE-EVIDENCE",
+      "PROP-087#COVERAGE-REPORT"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-COVERAGE-S4-4",
+    "group": "VSDD-REVIEW-COVERAGE-S4",
+    "group_title": "Report observed coverage over the complete expected-address set.",
+    "title": "Only validated passing evidence for a unique verifying code item on the eligible revision upgrades a coverage row.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib coverage_evidence_requires_qualified_unique_clean_revision",
+    "write": [
+      "crates/vibe-requirements/src/coverage.rs",
+      "crates/vibe-requirements/src/coverage/evidence.rs",
+      "crates/vibe-requirements/src/coverage/evidence_tests.rs",
+      "crates/vibe-requirements/Cargo.toml",
+      "Cargo.lock"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-COVERAGE-S4-1",
+      "VSDD-REVIEW-COVERAGE-S4-3"
+    ],
+    "order": 150,
+    "facts": [
+      "PROP-087#COVERAGE-EVIDENCE",
+      "PROP-087#COVERAGE-STATES"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-COVERAGE-S4-5",
+    "group": "VSDD-REVIEW-COVERAGE-S4",
+    "group_title": "Report observed coverage over the complete expected-address set.",
+    "title": "The coverage report uses an uncapped live-requirement prefix or the exact fold union and labels evaluation, host map and evidence policy separately.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib coverage_report_uses_complete_denominator_and_labels_replay",
+    "write": [
+      "crates/vibe-requirements/src/coverage.rs",
+      "crates/vibe-requirements/src/coverage/query.rs",
+      "crates/vibe-requirements/src/coverage/query_tests.rs",
+      "crates/vibe-requirements/src/units/query.rs",
+      "crates/vibe-requirements/src/units/mod.rs",
+      "crates/vibe-requirements/src/change/evaluation.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-COVERAGE-S4-4",
+      "VSDD-REVIEW-DIFF-ENGINE-1",
+      "VSDD-REVIEW-REPLAY-3",
+      "VSDD-SPECDOC5-READERS"
+    ],
+    "order": 160,
+    "facts": [
+      "PROP-087#COVERAGE-REPORT",
+      "PROP-087#COVERAGE-DENOMINATOR",
+      "PROP-087#COVERAGE-STATES",
+      "PROP-087#COVERAGE-IS-NOT-A-VERDICT"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-COVERAGE-S4-6",
+    "group": "VSDD-REVIEW-COVERAGE-S4",
+    "group_title": "Report observed coverage over the complete expected-address set.",
+    "title": "The coverage CLI accepts exactly one selector and prints the shared report without turning a coverage state into an exit verdict.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_coverage coverage_cli_requires_one_selector_without_a_state_exit",
+    "write": [
+      "crates/vibe-cli/src/cli/coverage.rs",
+      "crates/vibe-cli/src/cli.rs",
+      "crates/vibe-cli/src/cli/command.rs",
+      "crates/vibe-cli/src/commands/coverage.rs",
+      "crates/vibe-cli/src/commands/mod.rs",
+      "crates/vibe-cli/src/command_progress.rs",
+      "crates/vibe-cli/src/command_progress/inventory.rs",
+      "crates/vibe-cli/src/composition.rs",
+      "crates/vibe-cli/src/main.rs",
+      "crates/vibe-cli/tests/cli_coverage.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-COVERAGE-S4-5",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 170,
+    "facts": [
+      "PROP-087#COVERAGE-COMMAND",
+      "PROP-087#COVERAGE-DENOMINATOR",
+      "PROP-087#COVERAGE-REPORT"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-COVERAGE-S4-7",
+    "group": "VSDD-REVIEW-COVERAGE-S4",
+    "group_title": "Report observed coverage over the complete expected-address set.",
+    "title": "The coverage_query MCP tool validates its exact argument object before any project read and returns the CLI coverage document.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-mcp --test tools_oracle coverage_mcp_validates_before_read_and_returns_library_rows",
+    "write": [
+      "crates/vibe-mcp/src/tools/coverage_query.rs",
+      "crates/vibe-mcp/src/tools.rs",
+      "crates/vibe-mcp/src/skill_template.md",
+      "crates/vibe-mcp/tests/tools_oracle.rs",
+      "crates/vibe-mcp/tests/tools_oracle/coverage.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-COVERAGE-S4-6",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 180,
+    "facts": [
+      "PROP-087#COVERAGE-MCP",
+      "PROP-087#COVERAGE-DENOMINATOR",
+      "PROP-087#COVERAGE-EVIDENCE",
+      "PROP-087#COVERAGE-STATES",
+      "PROP-087#COVERAGE-REPORT",
+      "PROP-087#COVERAGE-IS-NOT-A-VERDICT"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-DIFF-ENGINE-6",
+    "group": "VSDD-REVIEW-DIFF-ENGINE",
+    "group_title": "Project a fold into an honest review of its units and addresses.",
+    "title": "Native review lists only unanswered questions from the held current change, in manifest order, with open or stale state.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib review_questions_come_from_held_manifest_in_order",
+    "write": [
+      "crates/vibe-requirements/src/change/review/mod.rs",
+      "crates/vibe-requirements/src/change/review/questions.rs",
+      "crates/vibe-requirements/src/change/review/question_cases.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-REPLAY-3",
+      "VSDD-REVIEW-DIFF-ENGINE-3"
+    ],
+    "order": 190,
+    "facts": [
+      "PROP-087#REVIEW-OPEN-QUESTIONS"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-DIFF-ENGINE-7",
+    "group": "VSDD-REVIEW-DIFF-ENGINE",
+    "group_title": "Project a fold into an honest review of its units and addresses.",
+    "title": "The fold retains each operation’s actual before/after section and parent without reconstructing them from the final document.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib fold_views_retain_each_ordered_pivot",
+    "write": [
+      "crates/vibe-requirements/src/change/fold/plan.rs",
+      "crates/vibe-requirements/src/change/fold/effect.rs",
+      "crates/vibe-requirements/src/change/fold/dialect.rs",
+      "crates/vibe-requirements/src/change/fold/views.rs",
+      "crates/vibe-requirements/src/change/fold/mod.rs",
+      "crates/vibe-requirements/src/change/fold/view_cases.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-DIFF-ENGINE-1",
+      "VSDD-REVIEW-DIFF-ENGINE-2"
+    ],
+    "order": 200,
+    "facts": [
+      "PROP-087#REVIEW-OPERATION-MEMBERS"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-DIFF-ENGINE-9",
+    "group": "VSDD-REVIEW-DIFF-ENGINE",
+    "group_title": "Project a fold into an honest review of its units and addresses.",
+    "title": "Review JSON projects one completed fold, including canonical operation text, structural destinations and optional coverage from that evaluation.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib review_report_projects_one_fold_and_joins_its_exact_sets",
+    "write": [
+      "crates/vibe-requirements/src/change/review/mod.rs",
+      "crates/vibe-requirements/src/change/review/report.rs",
+      "crates/vibe-requirements/src/change/review/report_cases.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-DIFF-ENGINE-7",
+      "VSDD-REVIEW-DIFF-ENGINE-1",
+      "VSDD-REVIEW-DIFF-ENGINE-3",
+      "VSDD-REVIEW-DIFF-ENGINE-5",
+      "VSDD-REVIEW-DIFF-ENGINE-6",
+      "VSDD-REVIEW-COVERAGE-S4-5"
+    ],
+    "order": 205,
+    "facts": [
+      "PROP-087#REVIEW-REPORT",
+      "PROP-087#REVIEW-OPERATION-MEMBERS",
+      "PROP-087#REVIEW-POWERED-BY-FOLD",
+      "PROP-087#REVIEW-IS-NOT-A-VERDICT",
+      "PROP-087#COVERAGE-REPORT",
+      "PROP-087#COVERAGE-STATES",
+      "PROP-087#COVERAGE-EVIDENCE",
+      "PROP-087#COVERAGE-DENOMINATOR",
+      "PROP-087#COVERAGE-IS-NOT-A-VERDICT"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-DIFF-ENGINE-8",
+    "group": "VSDD-REVIEW-DIFF-ENGINE",
+    "group_title": "Project a fold into an honest review of its units and addresses.",
+    "title": "Text and Markdown render the same review document, with unavailable bases, refusals and structural-only moves distinguishable in a pull request.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib text_and_markdown_render_diffs_and_snapshot_without_replanning",
+    "write": [
+      "crates/vibe-requirements/src/change/review/mod.rs",
+      "crates/vibe-requirements/src/change/review/render.rs",
+      "crates/vibe-requirements/src/change/review/render_cases.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-DIFF-ENGINE-9"
+    ],
+    "order": 210,
+    "facts": [
+      "PROP-087#REVIEW-TEXT-FORM",
+      "PROP-087#REVIEW-MARKDOWN-FORM"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-CLI-MCP-1",
+    "group": "VSDD-REVIEW-CLI-MCP",
+    "group_title": "Expose identical review observations over CLI and MCP.",
+    "title": "The nested review command and visible diff alias print one shared report for working-tree or replay input in text, JSON or Markdown.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_review review_cli_alias_renders_the_same_plan_and_replay",
+    "write": [
+      "crates/vibe-cli/src/cli/change.rs",
+      "crates/vibe-cli/src/commands/change/mod.rs",
+      "crates/vibe-cli/src/commands/change/review.rs",
+      "crates/vibe-cli/tests/cli_change_review.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml",
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml",
+      "crates/vibe-cli/src/composition.rs"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-DIFF-ENGINE-8",
+      "VSDD-REVIEW-REPLAY-4",
+      "VSDD-REVIEW-COVERAGE-S4-7",
+      "VSDD-FOUNDATION-PREP",
+      "VSDD-FOUNDATION-CHANGE-OP",
+      "VSDD-SPECDOC5-READERS"
+    ],
+    "order": 220,
+    "facts": [
+      "PROP-087#REVIEW-COMMAND",
+      "PROP-087#REVIEW-REPORT",
+      "PROP-087#REVIEW-POWERED-BY-FOLD",
+      "PROP-087#STEP7-PREVIEW",
+      "PROP-087#REPLAY-COMMAND",
+      "PROP-087#REPLAY-MECHANICS",
+      "PROP-087#REPLAY-READS-ONLY",
+      "PROP-087#REPLAY-CLOSED-CHANGES",
+      "PROP-087#REPLAY-MISSING-REF",
+      "PROP-080#FOLD-COMMAND",
+      "PROP-080#FOLD-WRITE-NATIVE"
+    ]
+  },
+  {
+    "id": "VSDD-REVIEW-CLI-MCP-2",
+    "group": "VSDD-REVIEW-CLI-MCP",
+    "group_title": "Expose identical review observations over CLI and MCP.",
+    "title": "The change_review MCP tool returns the same JSON report as CLI review or a text-only Markdown PR view for the server project.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-mcp --test tools_oracle change_review_mcp_json_and_text_only_markdown_share_one_report",
+    "write": [
+      "crates/vibe-mcp/src/tools/change_review.rs",
+      "crates/vibe-mcp/src/tools.rs",
+      "crates/vibe-mcp/src/tools/output.rs",
+      "crates/vibe-mcp/src/skill_template.md",
+      "crates/vibe-mcp/tests/tools_oracle.rs",
+      "crates/vibe-mcp/tests/tools_oracle/review.rs",
+      "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml"
+    ],
+    "depends_on": [
+      "VSDD-REVIEW-CLI-MCP-1",
+      "VSDD-REVIEW-COVERAGE-S4-7",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 230,
+    "facts": [
+      "PROP-087#REVIEW-MCP",
+      "PROP-087#COVERAGE-DENOMINATOR",
+      "PROP-087#COVERAGE-EVIDENCE",
+      "PROP-087#COVERAGE-STATES",
+      "PROP-087#COVERAGE-REPORT",
+      "PROP-087#COVERAGE-IS-NOT-A-VERDICT",
+      "PROP-087#REVIEW-IS-NOT-A-VERDICT"
+    ]
+  }
+]

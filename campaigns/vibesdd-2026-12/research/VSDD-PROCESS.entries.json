@@ -1,0 +1,503 @@
+[
+  {
+    "id": "VSDD-PROCESS-BOOTSTRAP-1",
+    "group": "VSDD-PROCESS-BOOTSTRAP",
+    "group_title": "Initialize projects with create-only flow starter files.",
+    "title": "A flow manifest round-trips named process file declarations without selecting a process.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib flow_process_manifest_roundtrips_closed_rows",
+    "write": [
+      "crates/vibe-core/src/manifest/mod.rs",
+      "crates/vibe-core/src/manifest/document.rs",
+      "crates/vibe-core/src/manifest/document/constructors.rs",
+      "crates/vibe-core/src/manifest/package.rs",
+      "crates/vibe-core/src/manifest/package/process.rs",
+      "crates/vibe-core/src/manifest/package/visibility.rs",
+      "crates/vibe-core/src/manifest/package/visibility/conversion.rs"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-088#AUTHORED-PROCESS-FILE",
+      "PROP-088#BOOTSTRAP-MANIFEST"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-AUTHORED-1",
+    "group": "VSDD-PROCESS-AUTHORED",
+    "group_title": "Resolve and observe authored process definitions.",
+    "title": "A process can carry request-owned names and dependencies while built-in identifiers remain borrowed.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --test standard_processes process_ids_distinguish_owned_from_borrowed",
+    "write": [
+      "crates/vibe-dialect/src/process.rs",
+      "crates/vibe-requirements/src/process.rs",
+      "crates/vibe-dialect/tests/standard_processes.rs",
+      "crates/vibe-requirements/src/process/tests.rs"
+    ],
+    "depends_on": [],
+    "order": 20,
+    "facts": [
+      "PROP-088#AUTHORED-PROCESS-SCHEMA"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-AUTHORED-2",
+    "group": "VSDD-PROCESS-AUTHORED",
+    "group_title": "Resolve and observe authored process definitions.",
+    "title": "The process graph validator reports only active-path cycles and accepts shared prerequisites.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --lib authored_cycle_members_allow_diamond_and_order_back_edge",
+    "write": [
+      "crates/vibe-dialect/src/process.rs",
+      "crates/vibe-dialect/src/process/authored.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-AUTHORED-1"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-088#AUTHORED-PROCESS-CYCLE"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-AUTHORED-3",
+    "group": "VSDD-PROCESS-AUTHORED",
+    "group_title": "Resolve and observe authored process definitions.",
+    "title": "Schema-one process text produces typed artifacts and gate declarations or its first staged diagnostic.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --lib authored_reader_precedence_and_native_roles",
+    "write": [
+      "crates/vibe-dialect/src/process.rs",
+      "crates/vibe-dialect/src/process/authored.rs",
+      "crates/vibe-dialect/src/process/authored/wire.rs",
+      "crates/vibe-dialect/src/process/gates.rs",
+      "crates/vibe-dialect/src/process/authored/cases.rs",
+      "crates/vibe-dialect/tests/standard_processes.rs",
+      "crates/vibe-dialect/Cargo.toml",
+      "Cargo.lock",
+      "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-AUTHORED-2",
+      "VSDD-PROCESS-BOOTSTRAP-1"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-088#AUTHORED-PROCESS-SCHEMA",
+      "PROP-088#AUTHORED-PROCESS-PATTERNS",
+      "PROP-088#AUTHORED-PROCESS-CYCLE",
+      "PROP-088#AUTHORED-PROCESS-READER"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-AUTHORED-4",
+    "group": "VSDD-PROCESS-AUTHORED",
+    "group_title": "Resolve and observe authored process definitions.",
+    "title": "Process selection preserves whether a name came from change metadata, the project, or the built-in default.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib process_selection_records_origin_without_identity_input",
+    "write": [
+      "crates/vibe-core/src/manifest/project.rs",
+      "crates/vibe-core/src/manifest/document/constructors.rs",
+      "crates/vibe-cli/src/commands/init/root_role.rs",
+      "crates/vibe-workspace/src/extension_world/tests.rs",
+      "crates/vibe-install/tests/recording_behaviour.rs",
+      "crates/vibe-requirements/src/process.rs",
+      "crates/vibe-requirements/src/process/selection.rs",
+      "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-BOOTSTRAP-1",
+      "VSDD-FOUNDATION-INIT"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-088#PROCESS-SELECTION"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-AUTHORED-5",
+    "group": "VSDD-PROCESS-AUTHORED",
+    "group_title": "Resolve and observe authored process definitions.",
+    "title": "Only flow slots recorded in the workspace lock supply installed process registrations.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib installed_flow_reader_ignores_stray_slots",
+    "write": [
+      "crates/vibe-workspace/src/lib.rs",
+      "crates/vibe-workspace/src/installed_flows.rs",
+      "crates/vibe-core/src/manifest/lockfile/io.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-BOOTSTRAP-1"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-088#AUTHORED-PROCESS-FILE",
+      "PROP-088#PROCESS-RESOLUTION"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-AUTHORED-6",
+    "group": "VSDD-PROCESS-AUTHORED",
+    "group_title": "Resolve and observe authored process definitions.",
+    "title": "Explicit process lookup stops at the first valid tier and implicit status never probes authored definitions.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib process_resolution_observes_tiers_and_never_falls_through",
+    "write": [
+      "crates/vibe-requirements/src/process.rs",
+      "crates/vibe-requirements/src/process/selection.rs",
+      "crates/vibe-requirements/src/process/tests.rs",
+      "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml",
+      "vibevm/vibespecs/common/PROP-084-process-status.xml"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-AUTHORED-3",
+      "VSDD-PROCESS-AUTHORED-4",
+      "VSDD-PROCESS-AUTHORED-5",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-088#PROCESS-RESOLUTION",
+      "PROP-088#AUTHORED-PROCESS-FILE",
+      "PROP-088#AUTHORED-PROCESS-READER",
+      "PROP-084#PROCESS-IS-EDITION-DATA",
+      "PROP-084#PROCESS-AUTHORED-FILES"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-AUTHORED-8",
+    "group": "VSDD-PROCESS-AUTHORED",
+    "group_title": "Resolve and observe authored process definitions.",
+    "title": "A held parent classifies a direct child without following links or reading file contents.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-safefs --lib pinned_child_kind_never_opens_bodies",
+    "write": [
+      "crates/vibe-safefs/src/project.rs",
+      "crates/vibe-safefs/src/project/child_kind.rs",
+      "crates/vibe-safefs/src/lib.rs"
+    ],
+    "depends_on": [],
+    "order": 75,
+    "facts": [
+      "PROP-088#AUTHORED-PROCESS-PATTERNS"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-AUTHORED-7",
+    "group": "VSDD-PROCESS-AUTHORED",
+    "group_title": "Resolve and observe authored process definitions.",
+    "title": "Forward prerequisites in an authored process produce waiting rows in definition order without enabling OpenSpec skip.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib authored_forward_needs_use_complete_presence_snapshot",
+    "write": [
+      "crates/vibe-requirements/src/process.rs",
+      "crates/vibe-requirements/src/process/tests.rs",
+      "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-AUTHORED-6",
+      "VSDD-PROCESS-AUTHORED-8"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-088#AUTHORED-PROCESS-STATES",
+      "PROP-088#AUTHORED-PROCESS-PATTERNS"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-GATES-1",
+    "group": "VSDD-PROCESS-GATES",
+    "group_title": "Observe read-only gates alongside artifact presence.",
+    "title": "Pure gate rules map supplied evidence to ordered, deterministic status and detail fields.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --lib pure_gate_evidence_matrix",
+    "write": [
+      "crates/vibe-dialect/src/process/gates.rs",
+      "crates/vibe-dialect/src/process/gates/cases.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-AUTHORED-3"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-088#GATE-KINDS",
+      "PROP-088#GATE-OBSERVATION",
+      "PROP-088#GATES-ARE-READ-ONLY"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-GATES-2",
+    "group": "VSDD-PROCESS-GATES",
+    "group_title": "Observe read-only gates alongside artifact presence.",
+    "title": "Contained evidence for artifact-content and review gates distinguishes absent matches from unreadable or unsafe paths.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib gate_files_distinguish_absence_and_refusal",
+    "write": [
+      "crates/vibe-requirements/src/process.rs",
+      "crates/vibe-requirements/src/process/gate_files.rs",
+      "crates/vibe-requirements/src/process/tests.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-AUTHORED-7",
+      "VSDD-PROCESS-GATES-1"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-088#GATE-KINDS",
+      "PROP-088#GATES-ARE-READ-ONLY"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-GATES-3",
+    "group": "VSDD-PROCESS-GATES",
+    "group_title": "Observe read-only gates alongside artifact presence.",
+    "title": "Native question and pin gates report unanswered questions and individual nonfresh pins without treating absence as freshness.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib native_gate_evidence_distinguishes_absent_empty_and_invalid",
+    "write": [
+      "crates/vibe-requirements/src/process.rs",
+      "crates/vibe-requirements/src/process/native_gates.rs",
+      "crates/vibe-requirements/src/process/tests.rs",
+      "crates/vibe-requirements/src/change/freshness.rs",
+      "crates/vibe-requirements/src/change/model/documents.rs",
+      "crates/vibe-requirements/src/change/model.rs",
+      "crates/vibe-requirements/src/change/mod.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-GATES-1",
+      "VSDD-PROCESS-AUTHORED-7"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-088#GATE-KINDS",
+      "PROP-088#GATES-ARE-READ-ONLY"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-GATES-4",
+    "group": "VSDD-PROCESS-GATES",
+    "group_title": "Observe read-only gates alongside artifact presence.",
+    "title": "Process status appends gate observations only for declared gates or an explicit request for protocol two.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib gate_protocol_keeps_presence_and_v1_bytes",
+    "write": [
+      "crates/vibe-requirements/src/process.rs",
+      "crates/vibe-requirements/src/process/tests.rs",
+      "crates/vibe-cli/src/commands/process.rs",
+      "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-GATES-2",
+      "VSDD-PROCESS-GATES-3"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-088#GATES-DO-NOT-CHANGE-STATE",
+      "PROP-088#GATE-KINDS",
+      "PROP-088#GATE-OBSERVATION",
+      "PROP-088#GATES-ARE-READ-ONLY"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-GATES-5",
+    "group": "VSDD-PROCESS-GATES",
+    "group_title": "Observe read-only gates alongside artifact presence.",
+    "title": "The CLI accepts --with-gates and preserves the exact legacy JSON and text output when it is omitted.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_process_status cli_gate_flag_controls_protocol_and_text",
+    "write": [
+      "crates/vibe-cli/src/cli/process.rs",
+      "crates/vibe-cli/src/commands/process.rs",
+      "crates/vibe-cli/tests/cli_process_status.rs",
+      "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml",
+      "vibevm/vibespecs/common/PROP-084-process-status.xml"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-GATES-4",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-088#PROCESS-STATUS-PROTOCOL",
+      "PROP-088#PROCESS-STATUS-TEXT",
+      "PROP-088#BUILT-IN-DEFAULT-UNCHANGED",
+      "PROP-084#STATUS-REPORT",
+      "PROP-084#STATUS-COMMAND",
+      "PROP-084#STATUS-IS-READ-ONLY",
+      "PROP-084#PROCESS-GATES"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-MCP-1",
+    "group": "VSDD-PROCESS-MCP",
+    "group_title": "Return the CLI process status report through MCP.",
+    "title": "MCP process_status returns the CLI JSON bytes for identical change and gate selection and rejects undeclared arguments.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-mcp --test tools_oracle process_status_matches_cli_report_bytes",
+    "write": [
+      "crates/vibe-mcp/src/tools.rs",
+      "crates/vibe-mcp/src/tools/process_status.rs",
+      "crates/vibe-mcp/src/skill_template.md",
+      "crates/vibe-mcp/tests/tools_oracle.rs",
+      "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml",
+      "crates/vibe-mcp/tests/strict_arguments_sweep.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-GATES-5",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 140,
+    "facts": [
+      "PROP-088#PROCESS-STATUS-MCP"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-BOOTSTRAP-2",
+    "group": "VSDD-PROCESS-BOOTSTRAP",
+    "group_title": "Initialize projects with create-only flow starter files.",
+    "title": "A flow bootstrap manifest validates every target and its optional registered default process before filesystem access.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib flow_bootstrap_manifest_normalizes_target_components",
+    "write": [
+      "crates/vibe-core/src/manifest/package.rs",
+      "crates/vibe-core/src/manifest/package/bootstrap.rs",
+      "crates/vibe-core/src/manifest/document.rs",
+      "crates/vibe-core/src/manifest/package/visibility.rs",
+      "crates/vibe-core/src/manifest/package/visibility/conversion.rs",
+      "crates/vibe-core/src/manifest/mod.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-BOOTSTRAP-1"
+    ],
+    "order": 150,
+    "facts": [
+      "PROP-088#BOOTSTRAP-MANIFEST"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-BOOTSTRAP-3",
+    "group": "VSDD-PROCESS-BOOTSTRAP",
+    "group_title": "Initialize projects with create-only flow starter files.",
+    "title": "Bootstrap preview verifies all source bytes and target parents and reports collisions without creating anything.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib bootstrap_preflight_lists_all_rows_without_writes",
+    "write": [
+      "crates/vibe-workspace/src/bootstrap.rs",
+      "crates/vibe-workspace/src/bootstrap/preflight.rs",
+      "crates/vibe-workspace/src/lib.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-BOOTSTRAP-2",
+      "VSDD-PROCESS-AUTHORED-5"
+    ],
+    "order": 160,
+    "facts": [
+      "PROP-088#BOOTSTRAP-MANIFEST",
+      "PROP-088#FLOW-BOOTSTRAP-COMMAND",
+      "PROP-088#FLOW-BOOTSTRAP-REPORT"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-BOOTSTRAP-4",
+    "group": "VSDD-PROCESS-BOOTSTRAP",
+    "group_title": "Initialize projects with create-only flow starter files.",
+    "title": "Exclusive file creation retains the created handle even if obtaining its identity or writing bytes fails.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-safefs --lib bootstrap_exclusive_file_owns_only_its_created_handle",
+    "write": [
+      "crates/vibe-safefs/src/file.rs",
+      "crates/vibe-safefs/src/file/bootstrap_create.rs",
+      "crates/vibe-safefs/src/lib.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-BOOTSTRAP-3"
+    ],
+    "order": 170,
+    "facts": [
+      "PROP-088#FLOW-BOOTSTRAP-COMMAND"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-BOOTSTRAP-5",
+    "group": "VSDD-PROCESS-BOOTSTRAP",
+    "group_title": "Initialize projects with create-only flow starter files.",
+    "title": "Create-only bootstrap succeeds uncontended and reports late failures without deleting replacements or pre-existing files.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workspace --lib bootstrap_apply_rolls_back_only_owned_creations",
+    "write": [
+      "crates/vibe-workspace/src/bootstrap.rs",
+      "crates/vibe-workspace/src/bootstrap/apply.rs",
+      "crates/vibe-workspace/src/bootstrap/apply_cases.rs",
+      "crates/vibe-safefs/src/file/bootstrap_create.rs",
+      "crates/vibe-safefs/src/project/pinned.rs",
+      "crates/vibe-safefs/src/transaction/platform/operations.rs",
+      "crates/vibe-safefs/src/transaction/operations.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-BOOTSTRAP-4"
+    ],
+    "order": 180,
+    "facts": [
+      "PROP-088#FLOW-BOOTSTRAP-COMMAND",
+      "PROP-088#BOOTSTRAP-MANIFEST"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-BOOTSTRAP-6",
+    "group": "VSDD-PROCESS-BOOTSTRAP",
+    "group_title": "Initialize projects with create-only flow starter files.",
+    "title": "The flow bootstrap command emits one ordered plan, application or collision report with the specified exit code.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_flow_bootstrap flow_bootstrap_reports_plan_collision_and_apply",
+    "write": [
+      "crates/vibe-cli/src/cli.rs",
+      "crates/vibe-cli/src/cli/command.rs",
+      "crates/vibe-cli/src/cli/flow.rs",
+      "crates/vibe-cli/src/commands/mod.rs",
+      "crates/vibe-cli/src/commands/flow.rs",
+      "crates/vibe-cli/src/main.rs",
+      "crates/vibe-cli/src/composition.rs",
+      "crates/vibe-cli/src/command_progress.rs",
+      "crates/vibe-cli/src/command_progress/inventory.rs",
+      "crates/vibe-cli/tests/cli_flow_bootstrap.rs",
+      "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-BOOTSTRAP-5",
+      "VSDD-FOUNDATION-PREP"
+    ],
+    "order": 190,
+    "facts": [
+      "PROP-088#FLOW-BOOTSTRAP-COMMAND",
+      "PROP-088#FLOW-BOOTSTRAP-REPORT"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-BOOTSTRAP-7",
+    "group": "VSDD-PROCESS-BOOTSTRAP",
+    "group_title": "Initialize projects with create-only flow starter files.",
+    "title": "Init from an installed flow plan declares the package and its validated default before installing and copying its starter files.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_init_from_flow init_from_flow_installs_default_and_preserves_scaffold_on_refusal",
+    "write": [
+      "crates/vibe-cli/src/cli/init.rs",
+      "crates/vibe-cli/src/commands/init/mod.rs",
+      "crates/vibe-cli/src/commands/init/from_flow.rs",
+      "crates/vibe-cli/src/main.rs",
+      "crates/vibe-cli/tests/cli_init_from_flow.rs",
+      "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml",
+      "crates/vibe-cli/src/commands/init/root_role.rs"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-BOOTSTRAP-6",
+      "VSDD-PROCESS-AUTHORED-4",
+      "VSDD-FOUNDATION-PREP",
+      "VSDD-FOUNDATION-INIT"
+    ],
+    "order": 200,
+    "facts": [
+      "PROP-088#INIT-FROM-FLOW",
+      "PROP-088#BOOTSTRAP-MANIFEST"
+    ]
+  },
+  {
+    "id": "VSDD-PROCESS-BOOTSTRAP-8",
+    "group": "VSDD-PROCESS-BOOTSTRAP",
+    "group_title": "Initialize projects with create-only flow starter files.",
+    "title": "Process observation after flow initialization leaves the change, artifact states and installed project unchanged across CLI and MCP.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-mcp --test process_scope process_scope_after_flow_init_is_observation_only",
+    "write": [
+      "crates/vibe-mcp/tests/process_scope.rs",
+      "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml"
+    ],
+    "depends_on": [
+      "VSDD-PROCESS-BOOTSTRAP-7",
+      "VSDD-PROCESS-MCP-1"
+    ],
+    "order": 210,
+    "facts": [
+      "PROP-088#PROCESS-SCOPE"
+    ]
+  }
+]

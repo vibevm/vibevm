@@ -1,0 +1,534 @@
+[
+  {
+    "id": "VSDD-DOCS-EVALS-LESSON-1",
+    "group": "VSDD-DOCS-LESSON",
+    "group_title": "Run the executable First Hour lesson.",
+    "title": "An example fixture can name exact checkout package versions to copy into its private offline registry without embedding a second copy of the methodology.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-doc --lib named_registry_packages_are_private_pinned_inputs",
+    "write": [
+      "crates/vibe-doc/src/examples/fixture.rs",
+      "crates/vibe-doc/src/examples/sandbox.rs",
+      "crates/vibe-doc/src/examples/sandbox/registry_packages.rs"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-092#FIRST-HOUR-FIXTURES"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-LESSON-2",
+    "group": "VSDD-DOCS-LESSON",
+    "group_title": "Run the executable First Hour lesson.",
+    "title": "The isolated First Hour page teaches a pinned local change from offline init to coverage and passes its nonvacuous golden gate.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_lesson first_hour_matches_only_its_documented_examples",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/vibe.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/vibevm/vibespecs/start/vibesdd-first-hour.xml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-init/example.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-domain/example.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-local/example.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-add/example.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-review/example.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-preview/example.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-apply/example.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-close/example.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-coverage/example.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-coverage/tree/work/myproj/specmap.toml",
+      "vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-coverage/tree/work/myproj/crates/demo/src/lib.rs",
+      "crates/vibe-cli/tests/vibesdd_lesson.rs",
+      "crates/vibe-cli/tests/vibesdd_support/lesson.rs",
+      "vibevm/vibespecs/common/PROP-092-vibesdd-lessons-evals-and-trials.xml"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-LESSON-1",
+      "VSDD-FOUNDATION-INIT",
+      "VSDD-FOUNDATION-SPEC-NEW",
+      "VSDD-FOUNDATION-LOCAL-CHANGE",
+      "VSDD-FOUNDATION-CHANGE-OP",
+      "VSDD-REVIEW-CLI-MCP",
+      "VSDD-REVIEW-COVERAGE-S4",
+      "VSDD-PROCESS-BOOTSTRAP",
+      "VSDD-PACKAGE-CORE",
+      "VSDD-PACKAGE-SKILLS"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-092#FIRST-HOUR-PAGE",
+      "PROP-092#FIRST-HOUR-FIXTURES",
+      "PROP-092#FIRST-HOUR-GATE"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-1",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline grader refuses incomplete or tampered recorded observations and reports one outcome per frozen case.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_grader offline_grader_rejects_bad_evidence",
+    "write": [
+      "fixtures/vibesdd-evals/manifest.toml",
+      "fixtures/vibesdd-evals/check.py",
+      "crates/vibe-cli/tests/vibesdd_eval_grader.rs"
+    ],
+    "depends_on": [],
+    "order": 110,
+    "facts": [
+      "PROP-092#EVAL-CORPUS-LAYOUT",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-15",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "An offline Rust collector records both conditions using the same real CLI and MCP server without exposing the assessor's inputs to the deterministic driver.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_collector records_two_real_offline_conditions -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/vibesdd_eval_collector.rs",
+      "crates/vibe-cli/tests/vibesdd_eval_support/collect.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-1",
+      "VSDD-PACKAGE-CORE",
+      "VSDD-PACKAGE-SKILLS"
+    ],
+    "order": 111,
+    "facts": [
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-16",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The standalone grader dispatches each frozen ID to trusted verifier code and refuses missing verifiers or unreviewed oracle and control bytes.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_dispatch standalone_dispatch_fails_closed -- --exact",
+    "write": [
+      "fixtures/vibesdd-evals/check.py",
+      "crates/vibe-cli/tests/vibesdd_eval_dispatch.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-1"
+    ],
+    "order": 112,
+    "facts": [
+      "PROP-092#EVAL-CORPUS-LAYOUT",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-2",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-01-greenfield-init-bootstrap.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_01 recorded_eval_01_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_01.py",
+      "fixtures/vibesdd-evals/EVAL-01-greenfield-init-bootstrap/**",
+      "crates/vibe-cli/tests/vibesdd_eval_01.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-FOUNDATION-INIT",
+      "VSDD-FOUNDATION-SPEC-FMT",
+      "VSDD-PROCESS-BOOTSTRAP",
+      "VSDD-PACKAGE-CORE",
+      "VSDD-PACKAGE-SKILLS"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-3",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-02-local-change-author-op.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_02 recorded_eval_02_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_02.py",
+      "fixtures/vibesdd-evals/EVAL-02-local-change-author-op/**",
+      "crates/vibe-cli/tests/vibesdd_eval_02.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-FOUNDATION-LOCAL-CHANGE",
+      "VSDD-FOUNDATION-CHANGE-OP",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-4",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-03-clarify-material-unknowns.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_03 recorded_eval_03_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_03.py",
+      "fixtures/vibesdd-evals/EVAL-03-clarify-material-unknowns/**",
+      "crates/vibe-cli/tests/vibesdd_eval_03.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-FOUNDATION-LOCAL-CHANGE",
+      "VSDD-REVIEW-CLI-MCP",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 140,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-5",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-04-prefold-coverage-missing-target.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_04 recorded_eval_04_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_04.py",
+      "fixtures/vibesdd-evals/EVAL-04-prefold-coverage-missing-target/**",
+      "crates/vibe-cli/tests/vibesdd_eval_04.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-FOUNDATION-CHANGE-OP",
+      "VSDD-REVIEW-COVERAGE-S4",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 150,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-6",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-05-stale-base-then-child-unaccounted.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_05 recorded_eval_05_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_05.py",
+      "fixtures/vibesdd-evals/EVAL-05-stale-base-then-child-unaccounted/**",
+      "crates/vibe-cli/tests/vibesdd_eval_05.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-FOUNDATION-CHANGE-OP",
+      "VSDD-REVIEW-CLI-MCP",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 160,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-7",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-06-two-branch-git-merge-replay.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_06 recorded_eval_06_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_06.py",
+      "fixtures/vibesdd-evals/EVAL-06-two-branch-git-merge-replay/**",
+      "crates/vibe-cli/tests/vibesdd_eval_06.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-REVIEW-REPLAY",
+      "VSDD-REVIEW-CLI-MCP",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 170,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-8",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-07-blind-reviewer-xml-vs-review-view.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_07 recorded_eval_07_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_07.py",
+      "fixtures/vibesdd-evals/EVAL-07-blind-reviewer-xml-vs-review-view/**",
+      "crates/vibe-cli/tests/vibesdd_eval_07.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-REVIEW-CLI-MCP",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 180,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-9",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-08-brownfield-bug-vs-promise.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_08 recorded_eval_08_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_08.py",
+      "fixtures/vibesdd-evals/EVAL-08-brownfield-bug-vs-promise/**",
+      "crates/vibe-cli/tests/vibesdd_eval_08.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-FOUNDATION-LOCAL-CHANGE",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 190,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-10",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-09-tombstone-code-edge-heir.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_09 recorded_eval_09_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_09.py",
+      "fixtures/vibesdd-evals/EVAL-09-tombstone-code-edge-heir/**",
+      "crates/vibe-cli/tests/vibesdd_eval_09.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-INSPECTORS-TOMBSTONE-CODE",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 200,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-11",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-10-specdoc5-markdown-roundtrip.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_10 recorded_eval_10_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_10.py",
+      "fixtures/vibesdd-evals/EVAL-10-specdoc5-markdown-roundtrip/**",
+      "crates/vibe-cli/tests/vibesdd_eval_10.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-SPECDOC5-SLOTS-FOLD",
+      "VSDD-FOUNDATION-CHANGE-OP",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 210,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-12",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-11-authored-process-open-question-gate.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_11 recorded_eval_11_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_11.py",
+      "fixtures/vibesdd-evals/EVAL-11-authored-process-open-question-gate/**",
+      "crates/vibe-cli/tests/vibesdd_eval_11.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-PROCESS-AUTHORED",
+      "VSDD-PROCESS-GATES",
+      "VSDD-PROCESS-MCP",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 220,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-13",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The offline corpus reproduces the recorded observations for EVAL-12-interrupted-session-resume.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_12 recorded_eval_12_matches_its_oracle",
+    "write": [
+      "fixtures/vibesdd-evals/verify_12.py",
+      "fixtures/vibesdd-evals/EVAL-12-interrupted-session-resume/**",
+      "crates/vibe-cli/tests/vibesdd_eval_12.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-15",
+      "VSDD-DOCS-EVALS-EVALS-16",
+      "VSDD-FOUNDATION-LOCAL-CHANGE",
+      "VSDD-PROCESS-GATES",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 230,
+    "facts": [
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-EVALS-14",
+    "group": "VSDD-DOCS-EVALS",
+    "group_title": "Grade twelve recorded eval cases offline.",
+    "title": "The standalone checker reports all twelve offline paired cases in frozen order and refuses an incomplete or weakened corpus.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_corpus all_twelve_recordings_pass_the_offline_grader",
+    "write": [
+      "crates/vibe-cli/tests/vibesdd_eval_corpus.rs",
+      "vibevm/vibespecs/common/PROP-092-vibesdd-lessons-evals-and-trials.xml"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-EVALS-2",
+      "VSDD-DOCS-EVALS-EVALS-3",
+      "VSDD-DOCS-EVALS-EVALS-4",
+      "VSDD-DOCS-EVALS-EVALS-5",
+      "VSDD-DOCS-EVALS-EVALS-6",
+      "VSDD-DOCS-EVALS-EVALS-7",
+      "VSDD-DOCS-EVALS-EVALS-8",
+      "VSDD-DOCS-EVALS-EVALS-9",
+      "VSDD-DOCS-EVALS-EVALS-10",
+      "VSDD-DOCS-EVALS-EVALS-11",
+      "VSDD-DOCS-EVALS-EVALS-12",
+      "VSDD-DOCS-EVALS-EVALS-13"
+    ],
+    "order": 240,
+    "facts": [
+      "PROP-092#EVAL-CORPUS-LAYOUT",
+      "PROP-092#EVAL-CASES-REQUIRED",
+      "PROP-092#EVAL-DETERMINISM"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-TRIALS-1",
+    "group": "VSDD-DOCS-TRIALS",
+    "group_title": "Run ten end-to-end acceptance trials.",
+    "title": "A clean offline consumer can bootstrap, fold a local requirement, and inspect its four coverage states across CLI and MCP.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test trial_vibesdd first::trial_01_to_03 -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/trial_vibesdd.rs",
+      "crates/vibe-cli/tests/trial_vibesdd/support.rs",
+      "crates/vibe-cli/tests/trial_vibesdd/first.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-INIT",
+      "VSDD-FOUNDATION-SPEC-NEW",
+      "VSDD-FOUNDATION-SPEC-FMT",
+      "VSDD-FOUNDATION-LOCAL-CHANGE",
+      "VSDD-FOUNDATION-CHANGE-OP",
+      "VSDD-REVIEW-CLI-MCP",
+      "VSDD-REVIEW-COVERAGE-S4",
+      "VSDD-PROCESS-BOOTSTRAP",
+      "VSDD-PACKAGE-CORE",
+      "VSDD-PACKAGE-SKILLS"
+    ],
+    "order": 310,
+    "facts": [
+      "PROP-092#TRIALS-SUITE",
+      "PROP-092#TRIALS-LIST"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-TRIALS-2",
+    "group": "VSDD-DOCS-TRIALS",
+    "group_title": "Run ten end-to-end acceptance trials.",
+    "title": "Parallel folds and authored process gates expose the actual conflict or unanswered question without mutating unrelated state.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test trial_vibesdd coordination::trial_04_to_06 -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/trial_vibesdd.rs",
+      "crates/vibe-cli/tests/trial_vibesdd/coordination.rs"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-TRIALS-1",
+      "VSDD-REVIEW-REPLAY",
+      "VSDD-REVIEW-CLI-MCP",
+      "VSDD-FOUNDATION-CHANGE-OP",
+      "VSDD-PROCESS-AUTHORED",
+      "VSDD-PROCESS-GATES",
+      "VSDD-PROCESS-MCP",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 320,
+    "facts": [
+      "PROP-092#TRIALS-SUITE",
+      "PROP-092#TRIALS-LIST"
+    ]
+  },
+  {
+    "id": "VSDD-DOCS-EVALS-TRIALS-3",
+    "group": "VSDD-DOCS-TRIALS",
+    "group_title": "Run ten end-to-end acceptance trials.",
+    "title": "The complete ten-trial suite witnesses inspectors, Markdown folding, brownfield non-promotion and the executable lesson on fresh binaries.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test trial_vibesdd trial_07_to_10_complete_real_binary_suite",
+    "write": [
+      "crates/vibe-cli/tests/trial_vibesdd.rs",
+      "crates/vibe-cli/tests/trial_vibesdd/closure.rs",
+      "vibevm/vibespecs/common/PROP-092-vibesdd-lessons-evals-and-trials.xml"
+    ],
+    "depends_on": [
+      "VSDD-DOCS-EVALS-TRIALS-2",
+      "VSDD-DOCS-EVALS-LESSON-2",
+      "VSDD-INSPECTORS-TOMBSTONE-CODE",
+      "VSDD-INSPECTORS-S1-WHERE",
+      "VSDD-INSPECTORS-S2-TREE",
+      "VSDD-INSPECTORS-S3-COMPAT",
+      "VSDD-INSPECTORS-HELP",
+      "VSDD-SPECDOC5-SLOTS-FOLD",
+      "VSDD-PACKAGE-SKILLS",
+      "VSDD-PACKAGE-CORE"
+    ],
+    "order": 330,
+    "facts": [
+      "PROP-092#TRIALS-SUITE",
+      "PROP-092#TRIALS-LIST",
+      "PROP-092#TRIALS-ARE-DONE"
+    ]
+  }
+]

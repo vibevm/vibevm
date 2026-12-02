@@ -1,0 +1,515 @@
+[
+  {
+    "id": "VSDD-FOUNDATION-PREP-1",
+    "group": "VSDD-FOUNDATION-PREP",
+    "group_title": "Free shared dispatch capacity without changing behavior.",
+    "title": "The CLI inventory, documentation dispatch and MCP query-package registration retain their public behavior after extraction.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_prep extracted_dispatch_contract && cargo xtask conform check",
+    "write": [
+      "crates/vibe-cli/src/command_progress.rs",
+      "crates/vibe-cli/src/command_progress/inventory.rs",
+      "crates/vibe-cli/src/main.rs",
+      "crates/vibe-cli/src/dispatch_doc.rs",
+      "crates/vibe-mcp/src/tools.rs",
+      "crates/vibe-mcp/src/tools/query_package.rs",
+      "crates/vibe-cli/tests/foundation_prep.rs"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-060#COMMAND-COVERAGE"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-PREP-2",
+    "group": "VSDD-FOUNDATION-PREP",
+    "group_title": "Free shared dispatch capacity without changing behavior.",
+    "title": "The diagnostic vocabulary exposes the complete reconciled set of 37 codes to all foundation and downstream producers.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-dialect --lib foundation_vocabulary_matches_normative_table",
+    "write": [
+      "crates/vibe-dialect/src/diagnostic.rs",
+      "crates/vibe-dialect/src/diagnostic/tests.rs",
+      "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml"
+    ],
+    "depends_on": [],
+    "order": 20,
+    "facts": [
+      "PROP-081#DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-INIT-1",
+    "group": "VSDD-FOUNDATION-INIT",
+    "group_title": "Initialize an immediately addressable project.",
+    "title": "The settings reader accepts an optional reverse-DNS default group without relaxing unknown-field rejection.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib foundation_init_settings",
+    "write": [
+      "crates/vibe-core/src/user_config/init.rs",
+      "vibevm/vibespecs/common/PROP-086-native-sdd-foundation.xml"
+    ],
+    "depends_on": [],
+    "order": 30,
+    "facts": [
+      "PROP-086#INIT-SETTINGS-DEFAULT-GROUP"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-INIT-2",
+    "group": "VSDD-FOUNDATION-INIT",
+    "group_title": "Initialize an immediately addressable project.",
+    "title": "Fresh project init resolves the group in flag, prompt, settings, directory-fallback order and minute-zero queries can open it.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_init foundation_init_group && bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe foundation_init_dialogue && bash tools/cargo-test-ran.sh -p vibe-cli --test cli_lifecycle_presets && bash tools/cargo-test-ran.sh -p vibe-cli --test cli_lifecycle_commissioning",
+    "write": [
+      "crates/vibe-cli/src/commands/init/root_role.rs",
+      "crates/vibe-cli/src/commands/init/root_role/group.rs",
+      "crates/vibe-cli/src/commands/init/mod.rs",
+      "crates/vibe-cli/tests/cli_lifecycle_presets.rs",
+      "crates/vibe-cli/tests/lifecycle_commissioning/world.rs",
+      "crates/vibe-cli/tests/foundation_init.rs",
+      "vibevm/vibespecs/common/PROP-086-native-sdd-foundation.xml"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-INIT-1"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-086#INIT-GROUP-PRECEDENCE",
+      "PROP-086#INIT-GROUP-FALLBACK",
+      "PROP-086#INIT-LEGACY-TESTS-UPDATED",
+      "PROP-086#INIT-MINUTE-ZERO"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-INIT-3",
+    "group": "VSDD-FOUNDATION-INIT",
+    "group_title": "Initialize an immediately addressable project.",
+    "title": "The two CLI help surfaces point to the existing MCP install selector --what both.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_help foundation_help_skill_selector",
+    "write": [
+      "crates/vibe-cli/src/cli.rs",
+      "crates/vibe-cli/src/commands/show/config.rs",
+      "crates/vibe-cli/tests/foundation_help.rs",
+      "vibevm/vibespecs/common/PROP-086-native-sdd-foundation.xml"
+    ],
+    "depends_on": [],
+    "order": 50,
+    "facts": [
+      "PROP-086#INIT-WITH-SKILL-PROSE"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-SPEC-NEW-1",
+    "group": "VSDD-FOUNDATION-SPEC-NEW",
+    "group_title": "Create an addressable editable native document without replacing an occupant.",
+    "title": "The shared spec target admission returns an editable native path and refuses physical or canonical-address collisions before creation.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe foundation_spec_admission",
+    "write": [
+      "crates/vibe-cli/src/commands/mod.rs",
+      "crates/vibe-cli/src/commands/spec/mod.rs",
+      "crates/vibe-cli/src/commands/spec/target.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-PREP-1"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-086#SPEC-NEW-COMMAND",
+      "PROP-086#SPEC-NEW-CREATE-ONLY"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-SPEC-FMT-3",
+    "group": "VSDD-FOUNDATION-SPEC-FMT",
+    "group_title": "Check and format a batch of editable native documents.",
+    "title": "A guarded staged file can be committed once through its held directory or discarded without claiming a foreign file.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-safefs --lib foundation_staged_publication && bash tools/cargo-test-ran.sh -p vibe-safefs --doc && cargo xtask conform check",
+    "write": [
+      "crates/vibe-safefs/src/file.rs",
+      "crates/vibe-safefs/src/file/staged.rs",
+      "crates/vibe-safefs/src/file/staged_cases.rs",
+      "crates/vibe-safefs/src/lib.rs"
+    ],
+    "depends_on": [],
+    "order": 65,
+    "facts": [
+      "PROP-086#SPEC-FMT-CANONICAL",
+      "PROP-086#CHANGE-OP-CAS"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-SPEC-NEW-2",
+    "group": "VSDD-FOUNDATION-SPEC-NEW",
+    "group_title": "Create an addressable editable native document without replacing an occupant.",
+    "title": "The spec new XML command exclusively publishes canonical title-only or single-section documents and emits one success or refusal report.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_spec_new foundation_new_xml && bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe foundation_new_transaction && bash tools/cargo-test-ran.sh -p vibe-safefs --lib foundation_staged_publication",
+    "write": [
+      "crates/vibe-cli/src/cli/spec.rs",
+      "crates/vibe-cli/src/cli.rs",
+      "crates/vibe-cli/src/cli/command.rs",
+      "crates/vibe-cli/src/commands/spec/mod.rs",
+      "crates/vibe-cli/src/commands/spec/new.rs",
+      "crates/vibe-cli/src/command_progress.rs",
+      "crates/vibe-cli/src/command_progress/inventory.rs",
+      "crates/vibe-cli/src/main.rs",
+      "crates/vibe-cli/src/composition.rs",
+      "crates/vibe-cli/tests/foundation_spec_new.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-SPEC-NEW-1",
+      "VSDD-FOUNDATION-PREP-2",
+      "VSDD-FOUNDATION-SPEC-FMT-3"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-086#SPEC-NEW-COMMAND",
+      "PROP-086#SPEC-NEW-CREATE-ONLY"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-SPEC-NEW-3",
+    "group": "VSDD-FOUNDATION-SPEC-NEW",
+    "group_title": "Create an addressable editable native document without replacing an occupant.",
+    "title": "The same spec new command creates canonical specdoc/5 Markdown and refuses XML twins in either direction.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_spec_new foundation_new_markdown && bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe foundation_new_transaction && bash tools/cargo-test-ran.sh -p vibe-safefs --lib foundation_staged_publication",
+    "write": [
+      "crates/vibe-cli/src/commands/spec/new.rs",
+      "crates/vibe-cli/tests/foundation_spec_new.rs",
+      "vibevm/vibespecs/common/PROP-086-native-sdd-foundation.xml"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-SPEC-NEW-2",
+      "VSDD-SPECDOC5-GRAMMAR"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-086#SPEC-NEW-COMMAND",
+      "PROP-086#SPEC-NEW-CREATE-ONLY",
+      "PROP-086#SPEC-NEW-CONTENT"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-SPEC-FMT-1",
+    "group": "VSDD-FOUNDATION-SPEC-FMT",
+    "group_title": "Check and format a batch of editable native documents.",
+    "title": "XML preflight reports every dropped XML comment at its physical opening line, including duplicate occurrences.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-specdoc --lib foundation_fmt_comment_occurrences",
+    "write": [
+      "crates/vibe-specdoc/src/xml_annotations.rs",
+      "crates/vibe-specdoc/src/xml_annotations/format_loss.rs",
+      "crates/vibe-specdoc/src/lib.rs"
+    ],
+    "depends_on": [],
+    "order": 90,
+    "facts": [
+      "PROP-086#SPEC-FMT-COMMENT-LOSS"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-SPEC-FMT-2",
+    "group": "VSDD-FOUNDATION-SPEC-FMT",
+    "group_title": "Check and format a batch of editable native documents.",
+    "title": "Spec fmt --check reports a deterministic XML batch difference or refusal without publishing any bytes.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_spec_fmt foundation_fmt_check_xml",
+    "write": [
+      "crates/vibe-cli/src/cli/spec.rs",
+      "crates/vibe-cli/src/commands/spec/mod.rs",
+      "crates/vibe-cli/src/commands/spec/fmt.rs",
+      "crates/vibe-cli/src/commands/spec/fmt/preflight.rs",
+      "crates/vibe-cli/tests/foundation_spec_fmt.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-SPEC-NEW-2",
+      "VSDD-FOUNDATION-SPEC-FMT-1"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-086#SPEC-FMT-CHECK",
+      "PROP-086#SPEC-FMT-COMMENT-LOSS"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-SPEC-FMT-4",
+    "group": "VSDD-FOUNDATION-SPEC-FMT",
+    "group_title": "Check and format a batch of editable native documents.",
+    "title": "Spec fmt rewrites a whole validated XML or specdoc/5 Markdown batch and, on a late failure, restores only verified replacements or reports residual paths.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_spec_fmt foundation_fmt_batch_publish && bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe foundation_fmt_batch_publish",
+    "write": [
+      "crates/vibe-cli/src/commands/spec/fmt.rs",
+      "crates/vibe-cli/src/commands/spec/fmt/preflight.rs",
+      "crates/vibe-cli/src/commands/spec/fmt/publish.rs",
+      "crates/vibe-cli/tests/foundation_spec_fmt.rs",
+      "vibevm/vibespecs/common/PROP-086-native-sdd-foundation.xml"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-SPEC-FMT-2",
+      "VSDD-FOUNDATION-SPEC-FMT-3",
+      "VSDD-SPECDOC5-GRAMMAR"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-086#SPEC-FMT-CANONICAL",
+      "PROP-086#SPEC-FMT-CHECK",
+      "PROP-086#SPEC-FMT-COMMENT-LOSS"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-LOCAL-CHANGE-1",
+    "group": "VSDD-FOUNDATION-LOCAL-CHANGE",
+    "group_title": "Read and author schema-1 local or captured changes.",
+    "title": "The real schema-1 reader accepts both zero-origin spellings with equal identities and preserves frozen bound-change identities.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-core --lib foundation_local_corpus",
+    "write": [
+      "crates/vibe-core/src/manifest/change/mod.rs",
+      "crates/vibe-core/src/manifest/change/validation.rs",
+      "crates/vibe-core/src/manifest/change/m_02_b_1_cases.rs",
+      "formats/corpora/change-manifest/e1/valid/local-omitted.toml",
+      "formats/corpora/change-manifest/e1/valid/local-empty.toml",
+      "formats/corpora/change-manifest/e1/semantic-gap/duplicate-origin.toml",
+      "formats/corpora/change-manifest/e1/semantic-gap/malformed-capture.toml",
+      "vibevm/vibespecs/common/PROP-071-change-bindings-and-closure.xml"
+    ],
+    "depends_on": [],
+    "order": 130,
+    "facts": [
+      "PROP-071#CHANGE-LOCAL-ORIGINS",
+      "PROP-071#CHANGE-INDEPENDENT-IDENTITIES",
+      "PROP-071#CHANGE-AUTHORED-GRAMMAR"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-LOCAL-CHANGE-2",
+    "group": "VSDD-FOUNDATION-LOCAL-CHANGE",
+    "group_title": "Read and author schema-1 local or captured changes.",
+    "title": "Change new authors a local change or groups repeated installed fact citations into one validated scaffold.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_new foundation_local_scaffold",
+    "write": [
+      "crates/vibe-cli/src/cli/change.rs",
+      "crates/vibe-cli/src/cli/change/write.rs",
+      "crates/vibe-cli/src/commands/change/new.rs",
+      "crates/vibe-cli/tests/cli_change_new.rs",
+      "vibevm/vibespecs/common/PROP-071-change-bindings-and-closure.xml",
+      "crates/vibe-cli/src/commands/change/home.rs",
+      "crates/vibe-requirements/src/change/capture.rs",
+      "crates/vibe-cli/tests/change_support/mod.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-LOCAL-CHANGE-1"
+    ],
+    "order": 140,
+    "facts": [
+      "PROP-071#CHANGE-SCAFFOLD",
+      "PROP-071#CHANGE-LOCAL-ORIGINS"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-LOCAL-CHANGE-3",
+    "group": "VSDD-FOUNDATION-LOCAL-CHANGE",
+    "group_title": "Read and author schema-1 local or captured changes.",
+    "title": "The shared check report distinguishes a valid local declaration from unreadable, stale or missing operations.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_check_freshness foundation_local_check",
+    "write": [
+      "crates/vibe-requirements/src/change/check.rs",
+      "crates/vibe-cli/tests/cli_change_check_freshness.rs",
+      "vibevm/vibespecs/common/PROP-071-change-bindings-and-closure.xml",
+      "crates/vibe-requirements/src/change/read.rs",
+      "crates/vibe-requirements/src/change/drift.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-LOCAL-CHANGE-2"
+    ],
+    "order": 150,
+    "facts": [
+      "PROP-071#CHANGE-ORIGIN-CAPTURE"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-LOCAL-CHANGE-4",
+    "group": "VSDD-FOUNDATION-LOCAL-CHANGE",
+    "group_title": "Read and author schema-1 local or captured changes.",
+    "title": "Local origin-dependent commands rebase as a read-only informational no-op and allow only unbound questions.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_local_commands foundation_local_origin_commands",
+    "write": [
+      "crates/vibe-cli/src/commands/change/rebase.rs",
+      "crates/vibe-cli/tests/foundation_local_commands.rs",
+      "vibevm/vibespecs/common/PROP-071-change-bindings-and-closure.xml",
+      "crates/vibe-cli/src/commands/change/ask.rs",
+      "crates/vibe-cli/src/commands/change/questions.rs",
+      "crates/vibe-cli/src/commands/change/answer.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-LOCAL-CHANGE-2",
+      "VSDD-FOUNDATION-LOCAL-CHANGE-3",
+      "VSDD-FOUNDATION-PREP-2"
+    ],
+    "order": 160,
+    "facts": [
+      "PROP-071#CHANGE-REBASE",
+      "PROP-071#CHANGE-QUESTIONS",
+      "PROP-071#CHANGE-LOCAL-ORIGINS"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-CHANGE-OP-5",
+    "group": "VSDD-FOUNDATION-CHANGE-OP",
+    "group_title": "Append one native operation, optionally pinned, with its payload under a shared exclusive lock.",
+    "title": "Native delta writers can read and recheck a selected change through the same held directory that will own their lock.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-requirements --lib foundation_held_change_reader",
+    "write": [
+      "crates/vibe-requirements/src/change/read.rs",
+      "crates/vibe-requirements/src/change/model.rs",
+      "crates/vibe-requirements/src/change/model/held.rs",
+      "crates/vibe-requirements/src/change/mod.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-LOCAL-CHANGE-3"
+    ],
+    "order": 165,
+    "facts": [
+      "PROP-086#CHANGE-OP-CAS"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-CHANGE-OP-1",
+    "group": "VSDD-FOUNDATION-CHANGE-OP",
+    "group_title": "Append one native operation, optionally pinned, with its payload under a shared exclusive lock.",
+    "title": "Native pin and refresh refuse an occupied delta.lock before reading a native manifest and publish all pin edits under one guard.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test cli_change_pin foundation_pin_lock && bash tools/cargo-test-ran.sh -p vibe-safefs --lib foundation_delta_lock_guard && bash tools/cargo-test-ran.sh -p vibe-requirements --lib foundation_native_pin_transaction",
+    "write": [
+      "crates/vibe-core/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-safefs/src/lib.rs",
+      "crates/vibe-requirements/src/change/model/dialect.rs",
+      "crates/vibe-core/src/manifest/change/delta/lock.rs",
+      "crates/vibe-core/src/manifest/change/delta.rs",
+      "crates/vibe-core/src/manifest/change/mod.rs",
+      "crates/vibe-safefs/src/file.rs",
+      "crates/vibe-safefs/src/file/delta_lock.rs",
+      "crates/vibe-cli/src/commands/change/pin.rs",
+      "crates/vibe-cli/tests/cli_change_pin.rs",
+      "crates/vibe-safefs/src/file/source_read.rs",
+      "crates/vibe-requirements/src/change/model/held.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-SPEC-FMT-3",
+      "VSDD-FOUNDATION-PREP-2",
+      "VSDD-FOUNDATION-CHANGE-OP-5"
+    ],
+    "order": 170,
+    "facts": [
+      "PROP-080#PIN-COMMAND",
+      "PROP-086#CHANGE-OP-CAS"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-CHANGE-OP-2",
+    "group": "VSDD-FOUNDATION-CHANGE-OP",
+    "group_title": "Append one native operation, optionally pinned, with its payload under a shared exclusive lock.",
+    "title": "The op command appends one form-validated payload-free remove, rename or move and reports only its present fields.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_change_op foundation_op_structural",
+    "write": [
+      "crates/vibe-core/src/manifest/change/delta/author.rs",
+      "crates/vibe-core/src/manifest/change/delta.rs",
+      "crates/vibe-core/src/manifest/change/mod.rs",
+      "crates/vibe-requirements/src/change/mod.rs",
+      "crates/vibe-requirements/src/change/op.rs",
+      "crates/vibe-cli/src/cli/change.rs",
+      "crates/vibe-cli/src/cli/change/op.rs",
+      "crates/vibe-cli/src/commands/change/mod.rs",
+      "crates/vibe-cli/src/commands/change/op.rs",
+      "crates/vibe-cli/tests/foundation_change_op.rs",
+      "vibevm/vibespecs/common/PROP-086-native-sdd-foundation.xml"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-CHANGE-OP-1",
+      "VSDD-FOUNDATION-LOCAL-CHANGE-2"
+    ],
+    "order": 180,
+    "facts": [
+      "PROP-086#CHANGE-OP-PAYLOAD-AND-OPID",
+      "PROP-086#CHANGE-OP-REMOVE",
+      "PROP-086#CHANGE-OP-RENAME",
+      "PROP-086#CHANGE-OP-MOVE",
+      "PROP-086#CHANGE-OP-REPORT"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-CHANGE-OP-6",
+    "group": "VSDD-FOUNDATION-CHANGE-OP",
+    "group_title": "Append one native operation, optionally pinned, with its payload under a shared exclusive lock.",
+    "title": "The shared native operation reader retains the admitted physical source for each logical target or parent, including numbered XML and Markdown aliases.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_numbered_change foundation_numbered_observation",
+    "write": [
+      "crates/vibe-requirements/src/change/model/documents.rs",
+      "crates/vibe-cli/tests/foundation_numbered_change.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-SPEC-NEW-3",
+      "VSDD-FOUNDATION-CHANGE-OP-1"
+    ],
+    "order": 185,
+    "facts": [
+      "PROP-080#PIN-COMMAND",
+      "PROP-086#CHANGE-OP-REPLACE"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-CHANGE-OP-3",
+    "group": "VSDD-FOUNDATION-CHANGE-OP",
+    "group_title": "Append one native operation, optionally pinned, with its payload under a shared exclusive lock.",
+    "title": "Add, retext and replace each publish exactly one canonical payload with the appended operation or leave neither behind.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_op_payload foundation_payload_classes && bash tools/cargo-test-ran.sh -p vibe-requirements --lib foundation_payload_transaction",
+    "write": [
+      "crates/vibe-cli/src/cli/change/op.rs",
+      "crates/vibe-cli/src/commands/change/op.rs",
+      "crates/vibe-requirements/src/change/op.rs",
+      "crates/vibe-requirements/src/change/op/payload.rs",
+      "crates/vibe-cli/tests/foundation_op_payload.rs",
+      "vibevm/vibespecs/common/PROP-086-native-sdd-foundation.xml",
+      "crates/vibe-requirements/src/change/model.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-CHANGE-OP-2",
+      "VSDD-FOUNDATION-CHANGE-OP-6",
+      "VSDD-SPECDOC5-GRAMMAR"
+    ],
+    "order": 190,
+    "facts": [
+      "PROP-086#CHANGE-OP-ADD",
+      "PROP-086#CHANGE-OP-RETEXT",
+      "PROP-086#CHANGE-OP-REPLACE",
+      "PROP-086#CHANGE-OP-PAYLOAD-AND-OPID",
+      "PROP-086#CHANGE-OP-CAS"
+    ]
+  },
+  {
+    "id": "VSDD-FOUNDATION-CHANGE-OP-4",
+    "group": "VSDD-FOUNDATION-CHANGE-OP",
+    "group_title": "Append one native operation, optionally pinned, with its payload under a shared exclusive lock.",
+    "title": "Explicit --pin appends the new op and its observed base together in the sole manifest publication and prints vibe-change-op/1.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_op_pin foundation_op_append_and_pin && bash tools/cargo-test-ran.sh -p vibe-requirements --lib foundation_atomic_pin_op && bash tools/cargo-test-ran.sh -p vibe-cli --test foundation_numbered_change foundation_numbered_observation",
+    "write": [
+      "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml",
+      "crates/vibe-cli/src/cli/change/op.rs",
+      "crates/vibe-cli/src/commands/change/op.rs",
+      "crates/vibe-requirements/src/change/op.rs",
+      "crates/vibe-requirements/src/change/op/pin.rs",
+      "crates/vibe-cli/tests/foundation_op_pin.rs",
+      "vibevm/vibespecs/common/PROP-086-native-sdd-foundation.xml",
+      "crates/vibe-core/src/manifest/change/delta/pin.rs"
+    ],
+    "depends_on": [
+      "VSDD-FOUNDATION-CHANGE-OP-3",
+      "VSDD-FOUNDATION-SPEC-FMT-4"
+    ],
+    "order": 200,
+    "facts": [
+      "PROP-086#CHANGE-OP-COMMAND",
+      "PROP-086#CHANGE-OP-CAS",
+      "PROP-086#CHANGE-OP-PIN",
+      "PROP-086#CHANGE-OP-REPORT",
+      "PROP-086#FOUNDATION-CODES",
+      "PROP-080#FRESHNESS-DEFAULT-IS-NOT-FRESH",
+      "PROP-080#PIN-COMMAND"
+    ]
+  }
+]

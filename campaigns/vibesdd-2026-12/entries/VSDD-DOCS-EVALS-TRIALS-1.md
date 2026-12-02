@@ -1,0 +1,46 @@
+# VSDD-DOCS-EVALS-TRIALS-1
+
+Planned at commit `017ef2917`. Line numbers below are hints; find each place by the quoted text or the item name.
+
+**Outcome.** A clean offline consumer can bootstrap, fold a local requirement, and inspect its four coverage states across CLI and MCP.
+
+**Write.** `crates/vibe-cli/tests/trial_vibesdd.rs`, `crates/vibe-cli/tests/trial_vibesdd/support.rs`, `crates/vibe-cli/tests/trial_vibesdd/first.rs`
+
+**Check.** `bash tools/cargo-test-ran.sh -p vibe-cli --test trial_vibesdd first::trial_01_to_03 -- --exact`
+
+**Depends on.** `VSDD-FOUNDATION-INIT`, `VSDD-FOUNDATION-SPEC-NEW`, `VSDD-FOUNDATION-SPEC-FMT`, `VSDD-FOUNDATION-LOCAL-CHANGE`, `VSDD-FOUNDATION-CHANGE-OP`, `VSDD-REVIEW-CLI-MCP`, `VSDD-REVIEW-COVERAGE-S4`, `VSDD-PROCESS-BOOTSTRAP`, `VSDD-PACKAGE-CORE`, `VSDD-PACKAGE-SKILLS`
+
+**Read first.**
+- `vibevm/vibespecs/common/PROP-092-vibesdd-lessons-evals-and-trials.xml`: TRIALS-SUITE, TRIALS-LIST and TRIALS-ARE-DONE.
+- `crates/vibe-cli/tests/trial_fold.rs`: vibe_at, assert_exit, fold and closure oracle.
+- `crates/vibe-test-support/src/lib.rs`: UserScratch::vibe and temp settings.
+- `crates/vibe-trace/src/relations_host_tests.rs`: host_tree and verifying code item.
+- `crates/vibe-mcp/src/lib.rs`: PROTOCOL_VERSION and newline-framed request dispatch.
+- `vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml`: COVERAGE-EVIDENCE and COVERAGE-REPORT.
+- `crates/vibe-cli/tests/vibesdd_package/support.rs`: offline registry, address-filtered sample and starter oracle.
+- `crates/vibe-cli/tests/cli_requirements.rs`: rows and truncated.
+
+**Spec.** `spec://org.vibevm.core/vibevm/common/PROP-092#TRIALS-SUITE`, `spec://org.vibevm.core/vibevm/common/PROP-092#TRIALS-LIST`.
+
+**Decisions already made.**
+- Baseline wc -l: suite and test modules 0 at planning commit, PROP-092 24. No existing src growth; keep total changed lines ≤500, per-module <600. Target budgets: support 90, first 300, coordination 300, closure 360. Ordinary Cargo-discovered vibe-cli integration test. First Rust item specmark::scope! at TRIALS-SUITE; annotate each test with #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-092#TRIALS-LIST")]. No public library surface, production unwrap/expect, new Cargo dependencies or specmap regeneration. cargo fmt; clippy -D warnings. VSDD-PACKAGE-CORE supplies the locally aligned real 1.0.14 workspace/lock; verify the Cargo-built binary version in the shared helper before use. Lead owns the repository map; no publishing, host-home reads or stale PATH binary.
+- Every trial builds scratch inputs, never the output under test. `run` returns real stdout bytes, `report` its parsed JSON; make each trial function `pub(super)` for the terminal aggregate. Compare durable fields, not time or incidental output order. No conditional passes.
+
+**Tests and steps.**
+1. In first.rs add the exact `#[test] fn trial_01_to_03()` calling `trial_01_offline_first_pin()`, `trial_02_pinned_lifecycle()`, `trial_03_four_state_denominators()` directly; a missing function must fail compilation, a failing trial fails the aggregate. Put `#[path = "trial_vibesdd/support.rs"] mod support;` and `#[path = "trial_vibesdd/first.rs"] mod first;` in the new suite. Implement reusable sandbox helpers in support.rs: `pub(super) fn run(user: &UserScratch, cwd: &Path, args: &[&str], code: i32) -> Vec<u8>`, `pub(super) fn report(user: &UserScratch,cwd:&Path,args:&[&str],code:i32)->serde_json::Value` (prepend --json), `pub(super) fn init_flow(user:&UserScratch,parent:&Path)->PathBuf`, `pub(super) fn mcp(user:&UserScratch,root:&Path,name:&str,args:serde_json::Value)->serde_json::Value`. Share fixed ID `chg-0123456789abcdef0123456789abcdef`. Run ordinary commands with `user.vibe().current_dir(cwd)`; include stdout/stderr/exit on assertion failure. For MCP launch this very binary via the scratch command `mcp serve --path ROOT` using assert_cmd `write_stdin(frames).output()` on `user.vibe().current_dir(root).args(...)`; supply all three LF-delimited frames, including a final LF, in a single byte buffer: JSON-RPC `initialize` id 1 (protocolVersion 2024-11-05, capabilities {}, clientInfo name trial/version 1), `notifications/initialized`, then `tools/call` id 2 params `{name,arguments}`. Require process success, parse every stdout frame; accept exactly one JSON-RPC success response for each of ids 1 and 2, no unknown/duplicate/missing ids, negotiated protocol 2024-11-05 and no RPC error or tool isError. Return id 2 result, not a local library serialization. No static server or host configs. Fresh temp project plus UserScratch per test. Helpers exercised by these trials, no standalone passing sentinel.
+2. Trial 1 `trial_01_offline_first_pin`: init_flow runs exactly `--offline init myproj --from-flow org.vibevm.world/vibesdd --registry REG` in empty parent, REG absolute canonical checkout `vibevm/vibepacks`. No group/author overrides, symlink tricks, pretend version or manual TOML edits. Assert project.group=local.myproj, installed bootstrap/principles.xml bytes equal consumer file (canonical title-only, no comments). Domain absent, then explicitly run `spec new domain.xml --title Domain` inside myproj and inspect created `vibevm/vibespecs/domain.xml`. Run `units --json`, `requirements --json` and `check`; query both host and package address ranges without truncation and assert no address ending `#SAMPLE-ONLY` (read actual package examples/sample.xml to confirm sentinel exists). Run `spec fmt --check principles.xml`, then create local change, add pinned `#First` on the fragmentless principles URI with kind req, title/key First, body `Return one receipt.`. Plan-only then apply on *the original unformatted starter*, inspect report, changed bytes and exact new baseline address; no fmt write. Ordinary CLI installation must enforce the genuine floor.
+3. Trial 2 `trial_02_pinned_lifecycle`: call init_flow on a new tempdir. `spec new domain.xml --title Domain`, `change new --title Receipt --id ID` with no --from. Parse native change.toml with omitted-or-empty origins; intent and acceptance exist, work and delta do not. Fill intent/acceptance as authored inputs `# Intent\nReturn one receipt.\n` and `# Acceptance\nOne receipt per request.\n`. `change op add --change ID --op-id op-receipt --target DOC#Receipt --parent DOC --kind req --key Receipt --title Receipt --body "Return one receipt." --pin`, DOC=`spec://local.myproj/myproj/domain`. Assert stored operation base `absent`. Run review twice, Markdown then JSON: summary checked-ok, addition diff with actual body, diff_mode absent, before_text null, after_text a canonical section, no invented previous text. Apply: outcome applied and domain saved; compare exact expected XML below. Close: outcome closed, closure.toml path/file and same domain bytes. Re-run whole lifecycle in second scratch with same explicit id; final document identical. No fixtures seed payload, review, folded file or closure.
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">Domain</title>
+  <Receipt title="Receipt" kind="req" key="Receipt">
+    <p>Return one receipt.</p>
+  </Receipt>
+</spec>
+```
+4. Trial 3 `trial_03_four_state_denominators`: create clean Git project org.demo/eval; configure `specmap.toml` namespace org.demo/eval, scan_roots=["crates/*"], spec_roots=["vibevm/vibespecs/indexed"]. Canonical native indexed/D.xml holds reqs Bare, Edge, Seen; `unindexed/U.xml` starts title-only. All are project sources for units. Real install --offline to generate authority. Seed actual Rust code items in crates/x/src/lib.rs annotated with `#[verifies("spec://org.demo/eval/indexed/D#Edge")]` and same for #Seen, distinct symbols edge, seen. Author a pinned local change: retext all three reqs from `Before.` to `After.`, add req `Missing` to unindexed/U. Commit all inputs including op payloads and delta. Use real coverage without evidence to read unique mapped crate_name and qualified verifying symbol for Seen; seed eligible JSON evidence in gitignored, non-scanned `runs/evidence.json` with actual clean OID, `run_id="trial-03"`, those exact names and outcome pass. No persisted map/report input. `coverage --change ID --evidence runs/evidence.json` and real MCP coverage_query with matching change/evidence must show identical ordered rows, four distinct addresses/states mapped respectively Missing→target-missing-from-map, Bare→present-no-verifies-edge, Edge→edge-present-run-not-observed, Seen→verified-observed; exact denominator change, snapshot eligible. Without evidence Seen drops to edge-present-run-not-observed. Fold and commit; before refreshing evidence prior OID no longer counts. Update evidence to new OID; baseline `--prefix spec://org.demo/eval/` with MCP prefix must produce same four states, denominator prefix. Assert snapshot.map_head, nonempty Seen observations and empty for others; never patch map or handwrite output. Use bounded private map configuration (include no package req rows in denominator).
+
+**Not in this entry.** Product changes, mocked verdicts, network access or editing other milestones.
+
+Entries that write crates/vibe-cli/tests/trial_vibesdd.rs run one after another.
