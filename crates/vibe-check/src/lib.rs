@@ -64,10 +64,10 @@ pub use checks::{
     ActivationConflictCheck, ApplicationIconsCheck, BootDirectoryCheck, BridgeProvenanceCheck,
     DocMediaCheck, DocPackageContractCheck, DocTranslationCheck, FactsSyncCheck,
     FeaturesGraphCheck, I18nCoverageCheck, LocalSourceFreshnessCheck, LockSlotHashCheck,
-    LockfileFilesCheck, ManifestEpochCheck, ManifestValidityCheck, RedirectBlockCheck,
-    ReviewAgingCheck, SnippetPresuppositionCheck, SubskillStructureCheck, SystemPromptCheck,
-    TemplateRenderCheck, UnitModelCheck, VibeDirectoryCheck, VisibilityHygieneCheck,
-    WalFreshnessCheck, WalWellformedCheck,
+    LockfileFilesCheck, LoweredMirrorCheck, ManifestEpochCheck, ManifestValidityCheck,
+    RedirectBlockCheck, ReviewAgingCheck, SnippetPresuppositionCheck, SubskillStructureCheck,
+    SystemPromptCheck, TemplateRenderCheck, UnitModelCheck, VibeDirectoryCheck,
+    VisibilityHygieneCheck, WalFreshnessCheck, WalWellformedCheck,
 };
 
 /// Stable identifier for a single check. Used in [`Finding::check`]
@@ -185,6 +185,11 @@ pub enum CheckId {
     /// `principle` is not inside a `req`, sibling keys differ, and every
     /// relation ref is a `spec://` address with an anchor.
     UnitModel,
+    /// PROP-081 #MIRROR-CHECK — the host mirror of each dialect row of the
+    /// selected node is the tree this vibe derives: a stale mirror warns to
+    /// `vibe reinstall`; an authored mount directory or an edition no recipe
+    /// reads is an error.
+    LoweredMirror,
 }
 
 impl CheckId {
@@ -218,6 +223,7 @@ impl CheckId {
             CheckId::SystemPrompt => "system_prompt",
             CheckId::VibeDirectory => "vibe_directory",
             CheckId::UnitModel => "unit_model",
+            CheckId::LoweredMirror => "lowered_mirror",
         }
     }
 
@@ -254,6 +260,7 @@ impl CheckId {
             CheckId::SystemPrompt,
             CheckId::VibeDirectory,
             CheckId::UnitModel,
+            CheckId::LoweredMirror,
         ]
     }
 }
@@ -445,7 +452,7 @@ pub trait Check {
 /// use vibe_check::{CheckId, all_checks};
 ///
 /// let checks = all_checks();
-/// assert_eq!(checks.len(), 26);
+/// assert_eq!(checks.len(), 27);
 /// assert_eq!(checks[0].id(), CheckId::ManifestValidity);
 /// ```
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter")]
@@ -477,6 +484,7 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
         Box::new(SystemPromptCheck),
         Box::new(VibeDirectoryCheck),
         Box::new(UnitModelCheck),
+        Box::new(LoweredMirrorCheck),
     ]
 }
 

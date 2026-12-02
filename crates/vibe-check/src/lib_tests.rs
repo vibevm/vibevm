@@ -60,6 +60,7 @@ fn registration_matches_the_historical_dispatch_order() {
             CheckId::SystemPrompt,
             CheckId::VibeDirectory,
             CheckId::UnitModel,
+            CheckId::LoweredMirror,
         ]
     );
 }

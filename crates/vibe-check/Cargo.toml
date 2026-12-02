@@ -14,6 +14,8 @@ description = "Deterministic spec linter for vibevm projects (M1+)"
 specmark.workspace = true
 semver.workspace = true
 vibe-facts.workspace = true
+# The lowered tree a dialect row derives, compared with the host mirror (PROP-081 #MIRROR-CHECK).
+vibe-dialect.workspace = true
 # The PROP-045 projection dispatch: boot-directory validation reads XML
 # boot files through the dialect (##LOADER-LAW, ##PROJECTION-READ).
 vibe-specdoc.workspace = true

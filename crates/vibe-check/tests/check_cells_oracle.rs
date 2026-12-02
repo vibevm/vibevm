@@ -20,8 +20,8 @@ use vibe_check::{
     ActivationConflictCheck, ApplicationIconsCheck, BootDirectoryCheck, BridgeProvenanceCheck,
     Check, CheckId, CheckOptions, CheckReport, DocMediaCheck, DocPackageContractCheck,
     DocTranslationCheck, FactsSyncCheck, FeaturesGraphCheck, I18nCoverageCheck,
-    LocalSourceFreshnessCheck, LockSlotHashCheck, LockfileFilesCheck, ManifestEpochCheck,
-    ManifestValidityCheck, RedirectBlockCheck, ReviewAgingCheck, Severity,
+    LocalSourceFreshnessCheck, LockSlotHashCheck, LockfileFilesCheck, LoweredMirrorCheck,
+    ManifestEpochCheck, ManifestValidityCheck, RedirectBlockCheck, ReviewAgingCheck, Severity,
     SnippetPresuppositionCheck, SubskillStructureCheck, SystemPromptCheck, TemplateRenderCheck,
     UnitModelCheck, VibeDirectoryCheck, VisibilityHygieneCheck, WalFreshnessCheck,
     WalWellformedCheck, all_checks, check_project,
@@ -118,6 +118,7 @@ fn each_cell_reports_its_own_check_id() {
         (Box::new(SystemPromptCheck), CheckId::SystemPrompt),
         (Box::new(VibeDirectoryCheck), CheckId::VibeDirectory),
         (Box::new(UnitModelCheck), CheckId::UnitModel),
+        (Box::new(LoweredMirrorCheck), CheckId::LoweredMirror),
     ];
     assert_eq!(cells.len(), CheckId::all().len(), "one cell per CheckId");
     for (cell, expected) in &cells {
@@ -160,6 +161,7 @@ fn all_checks_registers_every_cell_in_dispatch_order() {
             CheckId::SystemPrompt,
             CheckId::VibeDirectory,
             CheckId::UnitModel,
+            CheckId::LoweredMirror,
         ]
     );
 }
