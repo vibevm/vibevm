@@ -66,6 +66,7 @@ mod query;
 mod rows;
 mod sources;
 pub mod text;
+pub mod units;
 
 mod error;
 pub use error::QueryError;

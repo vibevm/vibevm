@@ -1,0 +1,16 @@
+//! The units query (PROP-078 §8): every kinded unit of the selected project and
+//! of every package its lock selects, as the document vibe-units-report/1.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-078#UNITS-REPORT");
+
+mod query;
+mod report;
+pub use query::{UNITS_LIMIT_MAX, UNITS_LIMIT_MIN, UnitsQuery, UnitsQueryError};
+pub use report::{
+    UNITS_REPORT_PROTOCOL, UnitEntry, UnitOrigin, UnitRelation, UnitSource, UnitsObservation,
+    UnitsQueryEcho, UnitsReport,
+};
+pub use vibe_facts::UnitSpace;
+pub use vibe_specdoc::UnitKind;
+
+#[cfg(test)]
+mod tests;

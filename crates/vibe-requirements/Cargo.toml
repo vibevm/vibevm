@@ -23,6 +23,8 @@ vibe-safefs.workspace = true
 vibe-spec.workspace = true
 # The A2a one-read seams: observe_authored_source, Registry::load_with_witnesses.
 vibe-facts.workspace = true
+vibe-specdoc.workspace = true
+vibe-dialect.workspace = true
 # Workspace discovery + materialised slot location (never a reverse edge).
 vibe-workspace.workspace = true
 # The generated RequirementsReport root and its relational validator —

@@ -7248,10 +7248,12 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "vibe-core",
+ "vibe-dialect",
  "vibe-facts",
  "vibe-lifecycle",
  "vibe-safefs",
  "vibe-spec",
+ "vibe-specdoc",
  "vibe-wire",
  "vibe-workspace",
 ]
