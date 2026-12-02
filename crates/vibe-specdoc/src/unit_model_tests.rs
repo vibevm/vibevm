@@ -1,10 +1,9 @@
-//! Whether a document uses the unit model, and the Markdown refusal (PROP-078 ##MARKDOWN-FORM-UNSUPPORTED).
+//! Detection and Markdown conversion of the PROP-078 unit model.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-078#MARKDOWN-FORM-UNSUPPORTED");
 
 use crate::doc::{Relation, RelationVerb, Section, SpecDoc, UnitKind, Vocabulary};
 use crate::{
-    Conversion, Direction, MARKDOWN_HAS_NO_UNIT_MODEL, UNSUPPORTED_TARGET_FORMAT, convert,
-    convert_with, from_markdown, has_model_attributes, to_xml,
+    Conversion, Direction, convert, convert_with, from_markdown, has_model_attributes, to_xml,
 };
 
 fn plain_leaf() -> Section {
@@ -49,7 +48,7 @@ fn a_kind_key_label_or_relation_at_any_depth_is_seen() {
 }
 
 #[test]
-fn conversion_to_markdown_refuses_a_document_with_model_attributes() {
+fn a_document_with_model_attributes_converts_byte_stable() {
     let plain = plain_xml();
     let kinded = plain.replace("<R title=\"R\">", "<R title=\"R\" kind=\"req\">");
     assert_ne!(kinded, plain);
@@ -57,14 +56,7 @@ fn conversion_to_markdown_refuses_a_document_with_model_attributes() {
         convert(&kinded, Direction::ToMarkdown),
         convert_with(&kinded, Direction::ToMarkdown, Vocabulary::Doc),
     ] {
-        let Conversion::IrDivergent { detail } = verdict.unwrap() else {
-            panic!("expected a Markdown refusal")
-        };
-        assert!(detail.starts_with("unsupported-target-format:"));
-        assert_eq!(
-            detail,
-            format!("{UNSUPPORTED_TARGET_FORMAT}: {MARKDOWN_HAS_NO_UNIT_MODEL}")
-        );
+        assert!(matches!(verdict.unwrap(), Conversion::ByteStable { .. }));
     }
 }
 

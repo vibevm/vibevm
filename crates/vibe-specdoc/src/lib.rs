@@ -28,9 +28,9 @@
 //!   one-document-one-form pair-collision law ([`pair_collisions_in`],
 //!   [`discover_pair_collision`]).
 //!
-//! The dialect is isomorphic to the Markdown-expressible structure — it
-//! cannot express what MD cannot, which is what makes the owner's
-//! degradation law hold by construction rather than by a lossy converter.
+//! Native XML and Markdown share a pivot, but not every XML document has a
+//! Markdown spelling. Use [`convert`] for a migration verdict; a read-only
+//! projection does not check the reverse trip.
 //! Inline content stays Markdown (##INLINE-STAYS-MARKDOWN): the pivot does
 //! not model inline grammar, and unit text round-trips verbatim.
 //!
@@ -153,8 +153,8 @@ pub use md_in::from_markdown;
 pub use md_out::to_markdown;
 pub use unit_digest::unit_digest;
 pub use unit_model::{
-    MARKDOWN_HAS_NO_UNIT_MODEL, UNSUPPORTED_TARGET_FORMAT, UnitRule, UnitRuleViolation,
-    has_model_attributes, unit_rule_violations,
+    UNSUPPORTED_TARGET_FORMAT, UnitRule, UnitRuleViolation, has_model_attributes,
+    unit_rule_violations,
 };
 pub use xml_comment::{
     XmlCommentCodecError, decode_generated_xml_comment, decode_generated_xml_comment_payload,

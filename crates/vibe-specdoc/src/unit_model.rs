@@ -1,5 +1,4 @@
-//! Whether a document uses the PROP-078 unit model: the section
-//! attributes and relations that the Markdown form cannot spell.
+//! Detection and structural checks for PROP-078 section attributes and relations.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-078#MARKDOWN-FORM-UNSUPPORTED");
 
@@ -9,17 +8,12 @@ use specmark::spec;
 
 use crate::doc::{Section, SpecDoc, UnitKind};
 
-/// The refusal code of a conversion or a materialisation into a form
-/// that cannot spell the unit model (PROP-078 ##MARKDOWN-FORM-UNSUPPORTED).
+/// Refusal code when the target format cannot represent the document.
 pub const UNSUPPORTED_TARGET_FORMAT: &str = "unsupported-target-format";
 
-/// The text that follows [`UNSUPPORTED_TARGET_FORMAT`] in such a refusal.
-pub const MARKDOWN_HAS_NO_UNIT_MODEL: &str = "the Markdown form has no spelling for kind, key, label or relates — keep this document in XML (spec://org.vibevm.core/vibevm/common/PROP-078#MARKDOWN-FORM-UNSUPPORTED)";
-
 /// Whether any section of `doc`, at any depth, has a kind, a key, a
-/// label or at least one relation (PROP-078 ##MARKDOWN-FORM-UNSUPPORTED).
-/// Such a document has no Markdown spelling, so conversion to Markdown
-/// refuses it.
+/// label or at least one relation. This detects model fields; it does not
+/// decide whether a document can be converted to Markdown.
 ///
 /// ```
 /// use vibe_specdoc::{from_xml, has_model_attributes};

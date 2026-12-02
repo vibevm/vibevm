@@ -1,6 +1,139 @@
 use crate::convert::classify_projection;
 use crate::doc::{SpecDoc, Title};
-use crate::{Conversion, Direction, convert, from_markdown, to_xml};
+use crate::{
+    Conversion, Direction, Vocabulary, convert, convert_with, from_markdown, from_xml,
+    project_spec_text, project_spec_text_with, to_xml, unit_digest,
+};
+use std::path::Path;
+
+#[test]
+fn specdoc5_conversion_classes() {
+    let md = concat!(
+        "## R {#R kind=req key=\"K\" label=\"a:b\" label=\"a:b\"}\n",
+        "@status:spec/done\n@relates:serves spec://org.demo/p/D#R\n\n\\@status:literal\n\n"
+    );
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <R title="R" kind="req" key="K" label="a:b a:b">
+    <status stage="spec" state="done"/>
+    <relates verb="serves" ref="spec://org.demo/p/D#R"/>
+    <p>@status:literal</p>
+  </R>
+</spec>
+"#;
+    for (source, direction, output) in [
+        (md, Direction::ToXml, xml),
+        (xml, Direction::ToMarkdown, md),
+    ] {
+        assert_eq!(
+            convert(source, direction).unwrap(),
+            Conversion::ByteStable {
+                output: output.into()
+            }
+        );
+    }
+    let native = from_xml(xml).unwrap();
+    assert_eq!(to_xml(&native), xml);
+    assert_eq!(
+        unit_digest(&native.sections[0]),
+        unit_digest(&from_markdown(md).unwrap().sections[0])
+    );
+    let comment = "  <!--note-->";
+    let point = r#"<status stage="spec" state="done"/>"#;
+    for (source, direction, deleted) in [
+        (
+            xml.replace("  <R ", &format!("{comment}\n  <R ")),
+            Direction::ToMarkdown,
+            comment,
+        ),
+        (
+            md.replace("@status:spec/done", point),
+            Direction::ToXml,
+            point,
+        ),
+    ] {
+        let Conversion::IrStableLoss { loss, .. } = convert(&source, direction).unwrap() else {
+            panic!("expected spelling loss: {source}")
+        };
+        assert!(
+            loss.lines()
+                .any(|line| line.strip_prefix('-') == Some(deleted)),
+            "{loss}"
+        );
+    }
+    assert_eq!(
+        convert(&md.replace("kind=req", "kind=unknown"), Direction::ToXml)
+            .unwrap_err()
+            .line,
+        1
+    );
+}
+
+#[test]
+fn specdoc5_conversion_classes_literal_heading() {
+    let xml =
+        r#"<spec xmlns="https://vibevm.org/spec/1"><R title="R"><p>## Fake {#Fake}</p></R></spec>"#;
+    let native = from_xml(xml).unwrap();
+    let md = "## R {#R}\n\n\\## Fake {#Fake}\n\n";
+    assert_eq!(
+        convert(&to_xml(&native), Direction::ToMarkdown).unwrap(),
+        Conversion::ByteStable { output: md.into() }
+    );
+    let doc = from_markdown(md).unwrap();
+    assert_eq!(doc, native);
+    assert_eq!(doc.sections.len(), 1);
+    let parent = &doc.sections[0];
+    assert!(parent.sections.is_empty());
+    assert_eq!(parent.blocks.len(), 1);
+    assert!(matches!(
+        parent.blocks[0].block,
+        crate::doc::Block::Paragraph(_)
+    ));
+    assert_eq!(unit_digest(parent), unit_digest(&native.sections[0]));
+    let path = Path::new("R.xml");
+    for projection in [
+        project_spec_text(path, xml),
+        project_spec_text_with(path, xml, Vocabulary::Spec),
+    ] {
+        assert_eq!(from_markdown(&projection.unwrap().0).unwrap(), native);
+    }
+}
+
+#[test]
+fn specdoc5_conversion_classes_representability() {
+    let canonical = |body: &str| {
+        to_xml(
+            &from_xml(&format!(
+                r#"<spec xmlns="https://vibevm.org/spec/1">{body}</spec>"#
+            ))
+            .unwrap(),
+        )
+    };
+    for body in [
+        r#"<section id="R kind=req" title="Rule"/>"#,
+        r#"<R title="R"><section id="Nested id" title="Child"/></R>"#,
+        r#"<title id="Title id">T</title>"#,
+        "<p>```</p>",
+        r#"<p>&lt;status stage="bad" state="done"/&gt;</p>"#,
+    ] {
+        let xml = canonical(body);
+        for result in [
+            convert(&xml, Direction::ToMarkdown),
+            convert_with(&xml, Direction::ToMarkdown, Vocabulary::Spec),
+        ] {
+            assert!(
+                matches!(result.unwrap(), Conversion::IrDivergent { detail } if detail.starts_with("unsupported-target-format:")),
+                "{body}"
+            );
+        }
+    }
+    let xml = canonical(r#"<section id="R" title="Rule" kind="req"/>"#);
+    let Conversion::ByteStable { output } = convert(&xml, Direction::ToMarkdown).unwrap() else {
+        panic!("expected representable ID and kind")
+    };
+    assert_eq!(output, "## Rule {#R kind=req}\n\n");
+    assert_eq!(from_markdown(&output).unwrap(), from_xml(&xml).unwrap());
+}
 
 const CANONICAL_MD: &str = "# T {#t}\n\n@fact:A body @status:impl/done\n\n";
 

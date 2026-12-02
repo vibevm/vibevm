@@ -6,11 +6,10 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-051#convert-source");
 
-use crate::doc::{SpecDoc, Vocabulary};
-use crate::unit_model::{
-    MARKDOWN_HAS_NO_UNIT_MODEL, UNSUPPORTED_TARGET_FORMAT, has_model_attributes,
-};
+use crate::doc::{Section, SpecDoc, Vocabulary};
+use crate::unit_model::UNSUPPORTED_TARGET_FORMAT;
 use crate::{Result, from_markdown, from_xml_with, to_markdown, to_xml};
+use specmark::spec;
 
 /// Target serialisation for a conversion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +36,7 @@ pub enum Conversion {
 /// An error means the supplied source does not parse in the selected source
 /// format. Failures after that point are reported as [`Conversion::IrDivergent`]
 /// so callers can distinguish a bad input from a broken pivot round-trip.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#CONVERSION-LOSSLESS")]
 pub fn convert(source: &str, direction: Direction) -> Result<Conversion> {
     convert_with(source, direction, Vocabulary::Spec)
 }
@@ -50,10 +50,19 @@ pub fn convert(source: &str, direction: Direction) -> Result<Conversion> {
 /// the same IR. A caller converting a documentation page to Markdown is
 /// asking for a reading projection, not a source migration.
 ///
-/// A document that uses the PROP-078 unit model (a kind, a key, a label
-/// or a relation on any section) has no Markdown spelling: its conversion
-/// to Markdown is [`Conversion::IrDivergent`] with a detail that starts
-/// with `unsupported-target-format:` (##MARKDOWN-FORM-UNSUPPORTED).
+/// Native Markdown carries kinds, keys, labels and relations. Even canonical
+/// XML must have representable heading IDs and survive reverse projection;
+/// otherwise conversion to Markdown returns [`Conversion::IrDivergent`] with
+/// `unsupported-target-format:` and no output.
+///
+/// ```
+/// use vibe_specdoc::{Conversion, Direction, Vocabulary, convert_with};
+/// let md = "## R {#R kind=req}\n\n";
+/// assert!(matches!(convert_with(md, Direction::ToXml, Vocabulary::Spec)?,
+///     Conversion::ByteStable { .. }));
+/// # Ok::<(), vibe_specdoc::Error>(())
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#CONVERSION-LOSSLESS")]
 pub fn convert_with(source: &str, direction: Direction, vocab: Vocabulary) -> Result<Conversion> {
     match direction {
         Direction::ToXml => convert_markdown(source, vocab),
@@ -85,24 +94,49 @@ fn convert_markdown(source: &str, vocab: Vocabulary) -> Result<Conversion> {
 
 fn convert_xml(source: &str, vocab: Vocabulary) -> Result<Conversion> {
     let ir = from_xml_with(source, vocab)?;
-    if has_model_attributes(&ir) {
-        return Ok(Conversion::IrDivergent {
-            detail: format!("{UNSUPPORTED_TARGET_FORMAT}: {MARKDOWN_HAS_NO_UNIT_MODEL}"),
-        });
+    let title_id = ir.title.as_ref().and_then(|title| title.id.as_deref());
+    if let Some(id) = title_id
+        .filter(|id| id.contains(' '))
+        .or_else(|| spaced_section_id(&ir.sections))
+    {
+        return Ok(unsupported_markdown(format!(
+            "heading ID `{id}` contains a space"
+        )));
     }
     let output = to_markdown(&ir);
     let back_ir = match from_markdown(&output) {
         Ok(doc) => doc,
         Err(error) => {
-            return Ok(Conversion::IrDivergent {
-                detail: format!("emitted Markdown did not parse: {error}"),
-            });
+            return Ok(unsupported_markdown(format!(
+                "emitted Markdown did not parse: {error}"
+            )));
         }
     };
     let back = to_xml(&back_ir);
-    Ok(classify_projection(source, &back, &ir, &back_ir, output, {
-        move |text| from_xml_with(text, vocab)
-    }))
+    Ok(
+        match classify_projection(source, &back, &ir, &back_ir, output, |text| {
+            from_xml_with(text, vocab)
+        }) {
+            Conversion::IrDivergent { detail } => unsupported_markdown(detail),
+            stable => stable,
+        },
+    )
+}
+
+fn spaced_section_id(sections: &[Section]) -> Option<&str> {
+    sections.iter().find_map(|section| {
+        section
+            .id
+            .as_deref()
+            .filter(|id| id.contains(' '))
+            .or_else(|| spaced_section_id(&section.sections))
+    })
+}
+
+fn unsupported_markdown(reason: String) -> Conversion {
+    Conversion::IrDivergent {
+        detail: format!("{UNSUPPORTED_TARGET_FORMAT}: {reason}"),
+    }
 }
 
 /// Pure seam for the class-3 proof: tests can supply genuinely distinct IRs
