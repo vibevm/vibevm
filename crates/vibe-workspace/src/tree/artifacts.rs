@@ -15,6 +15,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#static
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use specmark::spec;
 use thiserror::Error;
 use vibe_specdoc::XmlCommentCodecError;
@@ -109,16 +110,21 @@ pub fn decompile_static(
             });
         }
         let body = &lines[body_start.min(lines.len())..body_end.min(lines.len())];
-        let bytes =
-            (offset(body_end.min(lines.len())) - offset(body_start.min(lines.len()))) as u64;
         let embeds = embeds::scan(body, body_start, &fenced)?;
+        let (body_start, body_end) = (offset(body_start), offset(body_end));
+        let bytes = &text.as_bytes()[body_start..body_end];
+        let content_sha256 = format!("{:x}", Sha256::digest(bytes));
         out.push(StaticContribution {
             order: order as u64,
             origin: marker.origin.clone(),
             source_path: marker.source_path.clone(),
-            bytes,
+            bytes: bytes.len() as u64,
             lines: body.len() as u64,
             embeds,
+            hash12: content_sha256[..12].to_owned(),
+            content_sha256,
+            body_start,
+            body_end,
         });
     }
     Ok(out)
@@ -264,6 +270,42 @@ body line
         // bounds it).
         assert!(c[0].lines > 0);
         assert!(c[0].embeds.is_empty());
+    }
+
+    #[test]
+    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-089#TREE-SEGMENT-HASHES")]
+    fn static_digest_raw_bytes() {
+        let text = concat!(
+            "<!-- vibe:static host — rules.md -->\r\n",
+            "A\r\n",
+            "<!-- vibe:static host — tail.md -->\r\n",
+        );
+        let rows = decompile_static(text).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(&text[rows[0].body_start..rows[0].body_end], "A\r\n");
+        assert_eq!(rows[0].bytes, 3);
+        assert_eq!(
+            rows[0].content_sha256,
+            "26ffd5886253906a36a7ea0f6e26056fc36472626cb4894bcb100a34dc69d1db"
+        );
+        assert_eq!(
+            (rows[1].body_start, rows[1].body_end),
+            (text.len(), text.len())
+        );
+        assert_eq!(rows[1].bytes, 0);
+        assert_eq!(
+            rows[1].content_sha256,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        for row in &rows {
+            assert_eq!(row.hash12, row.content_sha256[..12]);
+            let json = serde_json::to_value(row).unwrap();
+            for key in ["content_sha256", "hash12", "body_start", "body_end"] {
+                assert!(json.get(key).is_none(), "v1 must omit {key}");
+            }
+        }
+        let lf = decompile_static(&text.replace("\r\n", "\n")).unwrap();
+        assert_ne!(lf[0].content_sha256, rows[0].content_sha256);
     }
 
     #[test]

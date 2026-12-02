@@ -235,6 +235,18 @@ pub struct StaticContribution {
     pub bytes: u64,
     pub lines: u64,
     pub embeds: Vec<EmbedSpan>,
+    /// SHA-256 of the raw body bytes, in lowercase hex.
+    #[serde(skip)]
+    pub content_sha256: String,
+    /// First twelve hex digits of `content_sha256`.
+    #[serde(skip)]
+    pub hash12: String,
+    /// Inclusive byte offset of the body in the static lane.
+    #[serde(skip)]
+    pub body_start: usize,
+    /// Exclusive byte offset of the body in the static lane.
+    #[serde(skip)]
+    pub body_end: usize,
 }
 
 /// A nested `<!-- embed: … -->` span attributed inside a static region.
