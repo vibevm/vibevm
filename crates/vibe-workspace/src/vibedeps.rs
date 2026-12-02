@@ -461,3 +461,6 @@ mod tests_report;
 
 #[cfg(test)]
 mod tests_transformed;
+
+#[cfg(test)]
+mod tests_unit_model;

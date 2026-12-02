@@ -110,6 +110,16 @@ pub(in crate::vibedeps) fn prepare(
                         "converted output collides with a reserved generated boot destination",
                     ));
                 }
+                if format == SpecFormat::Markdown && vibe_specdoc::has_model_attributes(&doc) {
+                    return Err(WorkspaceError::SpecMaterialization {
+                        path: relative.to_path_buf(),
+                        reason: format!(
+                            "{}: {}",
+                            vibe_specdoc::UNSUPPORTED_TARGET_FORMAT,
+                            vibe_specdoc::MARKDOWN_HAS_NO_UNIT_MODEL
+                        ),
+                    });
+                }
                 let bytes = if format == SpecFormat::Xml {
                     vibe_specdoc::to_xml(&doc)
                 } else {

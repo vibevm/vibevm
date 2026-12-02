@@ -394,6 +394,16 @@ fn transform_file(
         Err(error) => return Ok(Transformed::Fallback(error.to_string())),
     };
     apply_overlay(&mut doc, &address_prefix, overlay);
+    if format == SpecFormat::Markdown && vibe_specdoc::has_model_attributes(&doc) {
+        return Err(WorkspaceError::SpecMaterialization {
+            path: source.to_path_buf(),
+            reason: format!(
+                "{}: {}",
+                vibe_specdoc::UNSUPPORTED_TARGET_FORMAT,
+                vibe_specdoc::MARKDOWN_HAS_NO_UNIT_MODEL
+            ),
+        });
+    }
     let (converted, output) = match format {
         SpecFormat::Xml => (vibe_specdoc::to_xml(&doc), rel.with_extension("xml")),
         SpecFormat::Markdown => (vibe_specdoc::to_markdown(&doc), rel.with_extension("md")),
