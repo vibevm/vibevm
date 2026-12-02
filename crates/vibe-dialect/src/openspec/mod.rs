@@ -7,6 +7,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#EDITION-IDENTITY
 
 pub mod baseline;
 pub mod lex;
+pub mod rules;
 
 use std::collections::{BTreeMap, btree_map::Entry};
 
@@ -41,6 +42,11 @@ pub fn lower(input: &SourceTree) -> Lowered {
     files.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.bytes.cmp(&b.bytes)));
     let mut lowered = Lowered::default();
     let baseline = baseline::lower_baseline(&files, &mut lowered.diagnostics);
+    for document in &baseline {
+        lowered
+            .diagnostics
+            .extend(rules::capability_rules(&document.source, &document.spec));
+    }
     lowered
         .documents
         .extend(baseline.into_iter().map(|b| LoweredDocument {
