@@ -3,43 +3,93 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND");
 
 use crate::{cli::ChangeApplyArgs, output::Context};
 use vibe_requirements::change::{
-    FoldOutcome, FoldPlan, FoldResult, OperationOutcome, apply_fold, plan_fold, read_change_model,
-    read_documents,
+    FoldOutcome, FoldPlan, FoldResult, Named, OperationOutcome, apply_fold, plan_fold,
+    read_change_model, read_documents,
 };
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND")]
 pub(super) fn run(ctx: &Context, args: ChangeApplyArgs) -> anyhow::Result<Option<u8>> {
     let selected = super::selected(&args.path)?;
-    let model = read_change_model(&selected, &args.id)?;
-    let docs = read_documents(&selected, &model)?;
+    let read = vibe_requirements::change::read_dialect_changes(&selected)?;
+    match vibe_requirements::change::resolve(&read, &args.id)? {
+        Named::Native(id) => native(ctx, &args, &selected, id),
+        Named::Dialect(change) => dialect(ctx, &args, &selected, &read, change),
+    }
+}
+
+fn native(
+    ctx: &Context,
+    args: &ChangeApplyArgs,
+    selected: &vibe_workspace::SelectedWorkspace,
+    id: &str,
+) -> anyhow::Result<Option<u8>> {
+    let model = read_change_model(selected, id)?;
+    let docs = read_documents(selected, &model)?;
     let evaluation = plan_fold(&model, &docs, args.allow_unpinned);
     if args.plan_only {
-        if ctx.is_json() {
-            println!("{}", serde_json::to_string_pretty(&evaluation.plan)?);
-        } else {
-            print_text(&evaluation.plan);
-        }
-        return Ok(evaluation
-            .plan
-            .refused()
-            .then_some(crate::exit_code::GENERAL));
+        let plan = &evaluation.plan;
+        print_plan(ctx, &plan.change, plan)?;
+        return Ok(plan.refused().then_some(crate::exit_code::GENERAL));
     }
-    let result = apply_fold(&selected, &model, &docs, evaluation)?;
-    if ctx.is_json() {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        print_result(&result);
-    }
+    let result = apply_fold(selected, &model, &docs, evaluation)?;
+    print_result(ctx, &result.change, &result)?;
     Ok((result.outcome != FoldOutcome::Applied).then_some(crate::exit_code::GENERAL))
 }
 
-fn print_result(result: &FoldResult) {
+/// `vibe change apply` for an open change of a dialect source (PROP-082 section 9).
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-082#FOLD-CLOSURE-FOR-OPENSPEC"
+)]
+fn dialect(
+    ctx: &crate::output::Context,
+    args: &crate::cli::ChangeApplyArgs,
+    selected: &vibe_workspace::SelectedWorkspace,
+    read: &vibe_requirements::change::DialectChanges,
+    change: &vibe_requirements::change::DialectChange,
+) -> anyhow::Result<Option<u8>> {
+    // PROP-082 ARCHIVE-MOVE: the date is read once, in UTC, and used by the plan and the move.
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let fold = vibe_requirements::change::plan_dialect_fold(read, change, args.allow_unpinned, &today)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "violates REQ spec://org.vibevm.core/vibevm/common/PROP-082#FOLD-CLOSURE-FOR-OPENSPEC: the change `{}` has no source row in this read ; fix: report this as a defect",
+                change.id
+            )
+        })?;
+    let shown = super::dialect::shown_id(&change.id, Some(&change.mount));
+    if args.plan_only {
+        print_plan(ctx, &shown, &fold.evaluation.plan)?;
+        print_diagnostics(ctx, &fold.evaluation.plan.diagnostics);
+        let refused = fold.stopped || fold.evaluation.plan.refused();
+        return Ok(refused.then_some(crate::exit_code::GENERAL));
+    }
+    let result = vibe_requirements::change::apply_dialect_fold(selected, read, change, fold)?;
+    print_result(ctx, &shown, &result)?;
+    print_diagnostics(ctx, &result.diagnostics);
+    Ok((result.outcome != FoldOutcome::Applied).then_some(crate::exit_code::GENERAL))
+}
+
+/// The diagnostics of a dialect fold, one line each, in the text form only.
+fn print_diagnostics(ctx: &crate::output::Context, diagnostics: &[vibe_dialect::Diagnostic]) {
+    if ctx.is_json() {
+        return;
+    }
+    for diagnostic in diagnostics {
+        print!("{}", super::dialect::diagnostic_line(diagnostic));
+    }
+}
+
+fn print_result(ctx: &Context, shown: &str, result: &FoldResult) -> anyhow::Result<()> {
+    if ctx.is_json() {
+        println!("{}", serde_json::to_string_pretty(result)?);
+        return Ok(());
+    }
     let outcome = match result.outcome {
         FoldOutcome::Applied => "applied",
         FoldOutcome::Refused => "refused",
         FoldOutcome::Restored => "restored",
     };
-    println!("change {}: {outcome}", result.change);
+    println!("change {shown}: {outcome}");
     for op in &result.operations {
         print!("  {} ", op.id);
         print_operation_outcome(op.outcome, op.code);
@@ -47,6 +97,7 @@ fn print_result(result: &FoldResult) {
     for path in &result.files {
         println!("  wrote {path}");
     }
+    Ok(())
 }
 
 fn print_operation_outcome(outcome: OperationOutcome, code: Option<&str>) {
@@ -62,10 +113,14 @@ fn print_operation_outcome(outcome: OperationOutcome, code: Option<&str>) {
     }
 }
 
-fn print_text(plan: &FoldPlan) {
+fn print_plan(ctx: &Context, shown: &str, plan: &FoldPlan) -> anyhow::Result<()> {
+    if ctx.is_json() {
+        println!("{}", serde_json::to_string_pretty(plan)?);
+        return Ok(());
+    }
     println!(
         "change {}: freshness {}, {} operation(s)",
-        plan.change,
+        shown,
         plan.freshness.as_str(),
         plan.operations.len()
     );
@@ -80,4 +135,5 @@ fn print_text(plan: &FoldPlan) {
             drop.target
         );
     }
+    Ok(())
 }
