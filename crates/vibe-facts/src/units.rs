@@ -62,6 +62,23 @@ pub struct AuthoredUnit {
     pub digest: String,
     /// The relations the section states, in written order.
     pub relations: Vec<Relation>,
+    /// Where the unit was read from when it comes from a dialect file; `None` for a native document.
+    pub origin: Option<DialectOrigin>,
+}
+
+/// Where a unit read from a dialect file comes from (PROP-078 ##UNITS-REPORT-ORIGIN).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DialectOrigin {
+    /// The dialect of the row, for example `openspec`.
+    pub dialect: String,
+    /// The edition of the row, for example `2.2`.
+    pub edition: String,
+    /// The dialect file, relative to the root of its node (its node path).
+    pub file: String,
+    /// 1-based, inclusive (PROP-081 #UNIT-ORIGIN).
+    pub start_line: u32,
+    /// 1-based, inclusive (PROP-081 #UNIT-ORIGIN).
+    pub end_line: u32,
 }
 
 /// Every unit of `doc` in document order (PROP-078 ##UNIT-DEFINITION),
@@ -95,6 +112,7 @@ fn collect_section(
             space: UnitSpace::Baseline,
             digest: vibe_specdoc::unit_digest(section),
             relations: section.relations.clone(),
+            origin: None,
         });
         if section.kind.is_some() {
             kinded = Some(address);

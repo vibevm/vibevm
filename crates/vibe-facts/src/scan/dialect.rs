@@ -4,7 +4,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-SOURCE-TREE");
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -18,7 +18,7 @@ use vibe_spec::source_policy::{
 };
 
 use super::{AuthoredSourceObservation, SourceFileWitness, SourceIssue, address_prefix};
-use crate::{RegistryError, UnitSpace, authored_facts, collect_units};
+use crate::{DialectOrigin, RegistryError, UnitSpace, authored_facts, collect_units};
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#SOURCE-SCAN-DIALECT-BRANCH")]
 pub(super) fn with_dialect_sources(
@@ -38,6 +38,7 @@ pub(super) fn with_dialect_sources(
         mut facts,
         mut units,
         mut documents,
+        mut diagnostics,
     } = observation
     else {
         return Ok(observation);
@@ -68,7 +69,8 @@ pub(super) fn with_dialect_sources(
         let tree = capture_in(&project, directory, area, node_rows)?;
         captures.push((directory, area, witnesses(directory, &tree)));
         let mount = vibe_core::manifest::mount_directory(&source.mount);
-        for document in recipe.lower(&tree).documents {
+        let lowered = recipe.lower(&tree);
+        for document in lowered.documents {
             let path = format!("{mount}/{}.xml", document.path);
             let prefix = address_prefix(coordinate, &path)?;
             for fact in authored_facts(&document.doc, &prefix) {
@@ -86,11 +88,33 @@ pub(super) fn with_dialect_sources(
                 vibe_dialect::Space::Change => UnitSpace::Change,
                 vibe_dialect::Space::Closed => UnitSpace::Closed,
             };
+            let origins: BTreeMap<_, _> = document
+                .units
+                .iter()
+                .map(|origin| (origin.id.as_str(), origin))
+                .collect();
             for mut unit in collect_units(&document.doc, &prefix, &path) {
                 unit.space = space;
+                if let Some(origin) = unit
+                    .address
+                    .strip_prefix(&prefix)
+                    .and_then(|id| origins.get(id))
+                {
+                    unit.origin = Some(DialectOrigin {
+                        dialect: source.dialect.clone(),
+                        edition: source.edition.clone(),
+                        file: node_path(directory, &document.source),
+                        start_line: origin.start_line,
+                        end_line: origin.end_line,
+                    });
+                }
                 units.push(unit);
             }
         }
+        diagnostics.extend(lowered.diagnostics.into_iter().map(|mut diagnostic| {
+            diagnostic.file = diagnostic.file.map(|file| node_path(directory, &file));
+            diagnostic
+        }));
     }
     for (directory, area, captured) in captures {
         let current = capture_in(&project, directory, area, node_rows)?;
@@ -117,6 +141,7 @@ pub(super) fn with_dialect_sources(
         facts,
         units,
         documents,
+        diagnostics,
     })
 }
 

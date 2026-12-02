@@ -55,6 +55,7 @@ fn assert_lowered(observed: &AuthoredSourceObservation) {
         facts,
         documents,
         units,
+        ..
     } = observed
     else {
         unreachable!()

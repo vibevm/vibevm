@@ -216,6 +216,11 @@ pub enum AuthoredSourceObservation {
         /// from each document directly, with its native space, sorted by
         /// address (PROP-078 ##KINDED-SECTIONS-READ-XML-DIRECTLY).
         units: Vec<AuthoredUnit>,
+        /// The diagnostics of the recipes of the node's dialect rows, each
+        /// `file` a node path, row after row in manifest order and in the
+        /// recipe's order inside a row (PROP-081 #UNITS-FROM-DIALECT-SOURCES).
+        /// Empty for a node without a dialect row.
+        diagnostics: Vec<vibe_dialect::Diagnostic>,
     },
     /// Present bytes whose authored source cannot be trusted (invalid
     /// UTF-8, a same-stem split brain, a Markdown/XML parse or dialect
@@ -423,6 +428,7 @@ fn observe_with_policy(
         facts: authored,
         documents: witnesses,
         units,
+        diagnostics: Vec::new(),
     })
 }
 

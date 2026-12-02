@@ -65,6 +65,7 @@ pub(super) fn observe(
                 facts: value.facts,
                 documents,
                 units,
+                diagnostics: Vec::new(),
             })
         }
         Ok(value) => {

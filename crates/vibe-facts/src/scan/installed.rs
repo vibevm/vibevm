@@ -110,6 +110,7 @@ pub fn observe_installed_source(
                 facts,
                 documents,
                 units,
+                diagnostics: Vec::new(),
             }
         }
     })

@@ -95,6 +95,7 @@ pub(super) fn observe(
                 facts,
                 documents,
                 units,
+                diagnostics: Vec::new(),
             }
         }
     })

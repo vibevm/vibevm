@@ -38,7 +38,9 @@ pub use scan::{
     observe_installed_source, scan_authored_facts,
 };
 pub use store::{Registry, RegistrySnapshot};
-pub use units::{AuthoredUnit, UnitSpace, assign_native_spaces, collect_units, native_unit_space};
+pub use units::{
+    AuthoredUnit, DialectOrigin, UnitSpace, assign_native_spaces, collect_units, native_unit_space,
+};
 
 /// A validated progress-core stage/state pair as it appears on the TOML wire.
 ///
