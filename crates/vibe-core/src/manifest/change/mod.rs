@@ -398,10 +398,12 @@ mod closure_cases;
 mod delta;
 pub use delta::{
     BasePin, ChangeDelta, DELTA_FILE, DELTA_RECIPE, DeltaError, DeltaErrorKind, DeltaIdentity,
-    DeltaPayload, Operation, OperationClass, PAYLOAD_DIR,
+    DeltaPayload, DeltaPin, DeltaPinPlan, Operation, OperationClass, PAYLOAD_DIR, plan_delta_pins,
 };
 #[cfg(test)]
 mod delta_cases;
+#[cfg(test)]
+mod delta_pin_cases;
 mod pins;
 pub use pins::{ChangePins, PINS_FILE, Pin, PinsError, PinsErrorKind};
 #[cfg(test)]

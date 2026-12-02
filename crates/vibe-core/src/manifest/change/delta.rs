@@ -1,6 +1,8 @@
 //! The native delta document of a change (PROP-080); reading it grants no write.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-DOCUMENT");
+mod pin;
 use super::{ChangeManifest, declarant_path};
+pub use pin::{DeltaPin, DeltaPinPlan, plan_delta_pins};
 use std::{collections::BTreeSet, fmt, path::Path};
 
 /// Name of the optional operations document.
