@@ -409,7 +409,7 @@ fn run() -> ExitCode {
             },
             Command::Why(args) => commands::why::run(&ctx, args),
             Command::Derive(args) => commands::derive::run(&ctx, args),
-            Command::Refactor(args) => commands::refactor::run(&ctx, args),
+            Command::Refactor(args) => commands::refactor::run(&ctx, args, cli.offline),
             Command::Friends(args) => commands::friends::run(&ctx, args),
             Command::Explain(args) => commands::explain::run(&ctx, args),
             Command::Query(args) => commands::query::run(&ctx, args),

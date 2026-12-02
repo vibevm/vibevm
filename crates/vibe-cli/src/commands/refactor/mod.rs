@@ -200,12 +200,12 @@ pub(crate) fn machine_entry(args: &RefactorArgs) -> Option<std::process::ExitCod
 
 /// Run one refactoring-family command.
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-051#convert-source")]
-pub fn run(ctx: &output::Context, args: RefactorArgs) -> Result<()> {
+pub fn run(ctx: &output::Context, args: RefactorArgs, offline: bool) -> Result<()> {
     match args.command {
         RefactorCommand::PlanMigration(_) | RefactorCommand::MigrationOperation(_) => {
             bail!("pure migration planning requires its early entry")
         }
-        RefactorCommand::RenamePackage(args) => rename_package::run(ctx, args),
+        RefactorCommand::RenamePackage(args) => rename_package::run(ctx, args, offline),
         RefactorCommand::ConvertSource(args) => run_convert_source(ctx, args),
         RefactorCommand::ConvertPackageSrc(args) => run_convert_package_src(ctx, args),
         RefactorCommand::ConvertSpecSrc(args) => run_convert_spec_src(ctx, args),

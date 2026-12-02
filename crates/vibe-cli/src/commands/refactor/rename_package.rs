@@ -1,6 +1,7 @@
 //! Bounded package-coordinate rename. Each manifest publication is atomic;
 //! the set is not a transaction.
 mod census;
+mod regenerate;
 mod spec_uris;
 use crate::output::Context;
 use anyhow::{Context as _, Result, bail};
@@ -29,6 +30,9 @@ pub(crate) struct RenamePackageArgs {
     /// Print the plan without writing anything.
     #[arg(long)]
     pub(crate) dry_run: bool,
+    /// Skip running `vibe install` after rewriting.
+    #[arg(long)]
+    pub(crate) no_install: bool,
 }
 #[derive(PartialEq, Eq)]
 struct Coordinate {
@@ -155,7 +159,7 @@ fn execute(args: &RenamePackageArgs, plan: &RenamePlan, effect: &mut Effect) -> 
     Ok(())
 }
 
-pub(super) fn run(ctx: &Context, args: RenamePackageArgs) -> Result<()> {
+pub(super) fn run(ctx: &Context, args: RenamePackageArgs, offline: bool) -> Result<()> {
     let planned = prepare(&args);
     let mut effect = Effect::new();
     let (plan, result) = match planned {
@@ -180,6 +184,21 @@ pub(super) fn run(ctx: &Context, args: RenamePackageArgs) -> Result<()> {
             "inspect reported paths and resolve publication state; then preview again before applying"
         });
     }
+    let install = match &plan {
+        Some(p)
+            if result.is_ok()
+                && !args.dry_run
+                && !args.no_install
+                && !effect.written.is_empty() =>
+        {
+            regenerate::run_install(&p.root, offline, ctx.is_json())
+        }
+        _ => regenerate::skipped(
+            (!args.dry_run)
+                .then(|| "run vibe install if generated state is stale or unverified".into()),
+        ),
+    };
+    let install_ok = matches!(install.state.as_str(), "succeeded" | "skipped");
     let edits = plan
         .as_ref()
         .map(|p| p.edits.as_slice())
@@ -190,7 +209,7 @@ pub(super) fn run(ctx: &Context, args: RenamePackageArgs) -> Result<()> {
         .unwrap_or_default();
     let scope = serde_json::json!({"operation":"package-coordinate","census":"bounded","declared":["workspace-manifests","native-spec-uris"],"complete_within_declared":plan.is_some(),"project_complete":false,"excluded":["non-key-manifest-references","non-uri-spec-text","non-md-xml-spec-files","skipped-directories","symlinks","source-code","external-profiles","outside-workspace","generated-materializations"]});
     if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({"ok":result.is_ok(),"command":"refactor rename-package","from":args.old,"to":args.new,"dry_run":args.dry_run,"applied":!effect.written.is_empty(),"edits":edits,"untouched":untouched,"scope":scope,"effect":effect}))?;
+        ctx.emit_json(&serde_json::json!({"ok":result.is_ok() && install_ok,"command":"refactor rename-package","from":args.old,"to":args.new,"dry_run":args.dry_run,"applied":!effect.written.is_empty(),"edits":edits,"untouched":untouched,"scope":scope,"effect":effect,"install":install}))?;
     } else {
         for edit in edits {
             ctx.summary(&format!(
@@ -216,6 +235,35 @@ pub(super) fn run(ctx: &Context, args: RenamePackageArgs) -> Result<()> {
         if !effect.uncertain.is_empty() || effect.state == "partial" {
             ctx.summary(&serde_json::to_string(&effect)?);
         }
+        if install.ran {
+            ctx.summary(&format!(
+                "install exit={} args={}",
+                install
+                    .exit_code
+                    .map_or_else(|| "signal".into(), |code| code.to_string()),
+                install.args.join(" ")
+            ));
+        } else if args.no_install && !effect.written.is_empty() {
+            ctx.summary("install skipped; run `vibe install` to regenerate vibe.lock and vibedeps");
+        }
+        if let Some(action) = &install.next_action {
+            ctx.summary(action);
+        }
     }
-    result
+    result?;
+    if !install_ok {
+        if let Some(code) = install.exit_code {
+            bail!(
+                "rename-package: files were rewritten, but `vibe install` exited with {code}; fix the cause and run `vibe install`"
+            );
+        }
+        bail!(
+            "rename-package: files were rewritten, but {}; inspect generated state and run `vibe install` explicitly",
+            install
+                .error
+                .as_deref()
+                .unwrap_or("install outcome is unknown")
+        );
+    }
+    Ok(())
 }
