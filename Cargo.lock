@@ -6640,6 +6640,7 @@ dependencies = [
  "vibe-doc",
  "vibe-facts",
  "vibe-registry",
+ "vibe-requirements",
  "vibe-resolver",
  "vibe-spec",
  "vibe-specdoc",

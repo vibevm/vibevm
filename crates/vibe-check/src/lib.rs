@@ -66,7 +66,7 @@ pub use checks::{
     FeaturesGraphCheck, I18nCoverageCheck, LocalSourceFreshnessCheck, LockSlotHashCheck,
     LockfileFilesCheck, LoweredMirrorCheck, ManifestEpochCheck, ManifestValidityCheck,
     RedirectBlockCheck, ReviewAgingCheck, SnippetPresuppositionCheck, SubskillStructureCheck,
-    SystemPromptCheck, TemplateRenderCheck, UnitModelCheck, VibeDirectoryCheck,
+    SystemPromptCheck, TemplateRenderCheck, UnitLinksCheck, UnitModelCheck, VibeDirectoryCheck,
     VisibilityHygieneCheck, WalFreshnessCheck, WalWellformedCheck,
 };
 
@@ -190,6 +190,12 @@ pub enum CheckId {
     /// `vibe reinstall`; an authored mount directory or an edition no recipe
     /// reads is an error.
     LoweredMirror,
+    /// PROP-078 ##UNITS-REPORT-RELATION-STATE — a relation of one of the
+    /// project's own units (outside space `closed`) whose target names
+    /// nothing is an Error `link-missing`; one whose target is a
+    /// tombstone is a Warning `link-void` naming the heir. A ref that is
+    /// not a `spec://` address with an anchor is `unit_model`'s finding.
+    UnitLinks,
 }
 
 impl CheckId {
@@ -224,6 +230,7 @@ impl CheckId {
             CheckId::VibeDirectory => "vibe_directory",
             CheckId::UnitModel => "unit_model",
             CheckId::LoweredMirror => "lowered_mirror",
+            CheckId::UnitLinks => "unit_links",
         }
     }
 
@@ -261,6 +268,7 @@ impl CheckId {
             CheckId::VibeDirectory,
             CheckId::UnitModel,
             CheckId::LoweredMirror,
+            CheckId::UnitLinks,
         ]
     }
 }
@@ -452,7 +460,7 @@ pub trait Check {
 /// use vibe_check::{CheckId, all_checks};
 ///
 /// let checks = all_checks();
-/// assert_eq!(checks.len(), 27);
+/// assert_eq!(checks.len(), 28);
 /// assert_eq!(checks[0].id(), CheckId::ManifestValidity);
 /// ```
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter")]
@@ -485,6 +493,7 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
         Box::new(VibeDirectoryCheck),
         Box::new(UnitModelCheck),
         Box::new(LoweredMirrorCheck),
+        Box::new(UnitLinksCheck),
     ]
 }
 

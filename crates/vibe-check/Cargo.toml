@@ -30,6 +30,10 @@ vibe-resolver.workspace = true
 # a slot says it holds with what the lock pins, and a second parser of
 # `.vibe-slot.toml` would be a second grammar for it.
 vibe-workspace.workspace = true
+# The project's relations are resolved by the units observation of
+# PROP-078 (`vibe_requirements::units::unit_links`); a second resolver
+# here would be a second answer to the same question.
+vibe-requirements.workspace = true
 # The documentation pipeline owns everything with content in it
 # (PROP-057 `##PIPE-LIBRARY`), and the card's limits are content: the
 # permitted formats, the proportions and the byte ceilings are declared
