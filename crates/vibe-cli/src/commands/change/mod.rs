@@ -4,6 +4,7 @@ mod answer;
 mod ask;
 mod home;
 mod new;
+mod pin;
 mod questions;
 mod rebase;
 
@@ -24,6 +25,7 @@ pub(crate) fn run(ctx: &Context, args: ChangeArgs) -> Result<Option<u8>> {
         ChangeSubcommand::Show(args) => show(ctx, args).map(|()| None),
         ChangeSubcommand::Check(args) => check(ctx, args),
         ChangeSubcommand::New(args) => new::run(ctx, args).map(|()| None),
+        ChangeSubcommand::Pin(args) => pin::run(ctx, args).map(|()| None),
         ChangeSubcommand::Rebase(args) => rebase::run(ctx, args).map(|()| None),
         ChangeSubcommand::Ask(args) => ask::run(ctx, args).map(|()| None),
         ChangeSubcommand::Answer(args) => answer::run(ctx, args).map(|()| None),

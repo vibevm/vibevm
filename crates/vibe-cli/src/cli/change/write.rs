@@ -3,6 +3,19 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SCAFFOLD"
 
 use std::path::PathBuf;
 
+/// Arguments of `vibe change pin`.
+#[derive(Debug, clap::Args)]
+pub struct ChangePinArgs {
+    /// The change id.
+    pub id: String,
+    /// Rewrite every pin, not only the missing ones.
+    #[arg(long)]
+    pub refresh: bool,
+    /// Project root; defaults to the current directory.
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}
+
 #[derive(Debug, clap::Args)]
 pub struct ChangeNewArgs {
     /// The spec:// fact of an installed package this change starts from.

@@ -15,6 +15,8 @@ pub struct ChangeArgs {
 pub enum ChangeSubcommand {
     /// Create a change from a cited fact of an installed package.
     New(ChangeNewArgs),
+    /// Write the current unit digests into the pins of a change's delta.
+    Pin(ChangePinArgs),
     /// Compare origin captures with the installed packages; --apply moves them.
     Rebase(ChangeRebaseArgs),
     /// Record a question in a change.
