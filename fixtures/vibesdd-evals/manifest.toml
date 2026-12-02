@@ -1,0 +1,15 @@
+schema = 1
+ids = [
+  "EVAL-01-greenfield-init-bootstrap",
+  "EVAL-02-local-change-author-op",
+  "EVAL-03-clarify-material-unknowns",
+  "EVAL-04-prefold-coverage-missing-target",
+  "EVAL-05-stale-base-then-child-unaccounted",
+  "EVAL-06-two-branch-git-merge-replay",
+  "EVAL-07-blind-reviewer-xml-vs-review-view",
+  "EVAL-08-brownfield-bug-vs-promise",
+  "EVAL-09-tombstone-code-edge-heir",
+  "EVAL-10-specdoc5-markdown-roundtrip",
+  "EVAL-11-authored-process-open-question-gate",
+  "EVAL-12-interrupted-session-resume",
+]
