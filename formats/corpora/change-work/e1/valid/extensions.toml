@@ -1,0 +1,14 @@
+schema = 1
+
+[[items]]
+id = 'work-t012'
+predecessors = ['work-t011']
+needs = [{kind='implementation',target='src/session/timeout.rs'}]
+touches = ['src/session/timeout.rs']
+group = 'Phase 3: User Story 1'
+parallel = true
+serves = ['spec://org.acme/auth/speckit/007-remember-me/spec#US1']
+
+[[items]]
+id = 'work-t011'
+needs = [{kind='verification',target='tests/session_timeout.rs'}]

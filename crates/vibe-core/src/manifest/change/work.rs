@@ -37,6 +37,15 @@ pub struct WorkItem {
     pub needs: Vec<WorkNeed>,
     #[serde(default)]
     pub touches: Vec<String>,
+    /// Authored phase or group label.
+    #[serde(default)]
+    pub group: Option<String>,
+    /// No ordering constraint within the group beyond the declared predecessors.
+    #[serde(default)]
+    pub parallel: bool,
+    /// Units this item serves, in declaration order. The reader does not resolve them.
+    #[serde(default)]
+    pub serves: Vec<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -75,6 +84,50 @@ fn canonical_unique<T: Ord>(values: &mut [T], field: &str) -> Result<(), ChangeE
     }
     Ok(())
 }
+fn serves_address(value: &str) -> bool {
+    let Some((path, id)) = value
+        .strip_prefix("spec://")
+        .and_then(|s| s.split_once('#'))
+    else {
+        return false;
+    };
+    let mut bytes = id.bytes();
+    path.contains('/')
+        && !path.contains(char::is_whitespace)
+        && bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#WORK-ITEM-EXTENSIONS")]
+fn validate_extensions(item: &WorkItem) -> Result<(), ChangeError> {
+    if item
+        .group
+        .as_ref()
+        .is_some_and(|g| g.is_empty() || g.contains(char::is_control))
+    {
+        return Err(refusal(
+            "work.items.group",
+            "group must be non-empty text without control characters",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for address in &item.serves {
+        if !serves_address(address) {
+            return Err(refusal(
+                "work.items.serves",
+                "serves must list spec:// addresses with an id",
+            ));
+        }
+        if !seen.insert(address) {
+            return Err(refusal(
+                "work.items.serves",
+                "duplicate authored declaration",
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl WorkGraph {
     /// Merge only explicitly supplied authored work documents, then validate
     /// one graph. No filesystem, implicit roots or completion observations.
@@ -124,6 +177,7 @@ impl WorkGraph {
                         refusal("work.items.touches", "nonportable relative touches hint")
                     })?;
                 }
+                validate_extensions(&item)?;
                 if items.insert(item.id.clone(), item).is_some() {
                     return Err(refusal("work.items.id", "duplicate work ID"));
                 }
