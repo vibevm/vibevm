@@ -80,6 +80,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-045#root");
 pub mod commonmark;
 pub mod doc;
 pub mod load;
+pub mod names;
 pub mod xml_data;
 
 mod annotated;
