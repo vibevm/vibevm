@@ -72,7 +72,7 @@ fn observed(
         .ok_or(SavedChangeError::Unavailable(boundary))
 }
 
-fn context(
+pub(super) fn context(
     project: &Project,
     selected_node: &str,
     spec_root: Option<&Path>,
@@ -93,17 +93,26 @@ fn inputs(
     project: &Project,
     change: &ChangeManifest,
 ) -> Result<Vec<(PathBuf, Vec<u8>)>, SavedChangeError> {
-    let mut result = Vec::new();
-    for document in change.documents().iter().filter(|d| d.input) {
-        let path = change.directory().join(&document.path);
+    read_inputs_with(change, |name| {
+        let path = change.directory().join(name);
         let relative = path
             .to_str()
             .ok_or(SavedChangeError::Unavailable("role path"))?;
-        let bytes = project
+        project
             .read_source_bytes(relative)
-            .map_err(|_| SavedChangeError::Unavailable("held role input"))?
+            .map_err(|_| SavedChangeError::Unavailable("held role input"))
+    })
+}
+
+pub(super) fn read_inputs_with(
+    change: &ChangeManifest,
+    mut observe: impl FnMut(&str) -> Result<Option<Vec<u8>>, SavedChangeError>,
+) -> Result<Vec<(PathBuf, Vec<u8>)>, SavedChangeError> {
+    let mut result = Vec::new();
+    for document in change.documents().iter().filter(|d| d.input) {
+        let bytes = observe(&document.path)?
             .ok_or_else(|| SavedChangeError::MissingDocument(document.path.clone()))?;
-        result.push((path, bytes));
+        result.push((change.directory().join(&document.path), bytes));
     }
     Ok(result)
 }
@@ -155,14 +164,22 @@ pub(super) fn read_declaration(
         &directory.join(CHANGE_MANIFEST),
         "change manifest",
     )?;
-    let text =
-        std::str::from_utf8(&bytes).map_err(|_| SavedChangeError::Unavailable("change UTF8"))?;
-    let manifest = ChangeManifest::parse_str(text, &context, &directory)?;
+    let manifest = parse_declaration(&bytes, &context, &directory)?;
     Ok(Declaration {
         project,
         manifest,
         bytes,
     })
+}
+
+pub(super) fn parse_declaration(
+    bytes: &[u8],
+    context: &ChangeContext,
+    directory: &Path,
+) -> Result<ChangeManifest, SavedChangeError> {
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| SavedChangeError::Unavailable("change UTF8"))?;
+    Ok(ChangeManifest::parse_str(text, context, directory)?)
 }
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SAVED-READ")]

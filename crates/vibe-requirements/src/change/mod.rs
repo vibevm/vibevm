@@ -52,8 +52,8 @@ mod freshness_cases;
 mod model;
 pub use model::{
     ChangeModel, CurrentDocument, DialectChange, DialectChanges, DialectSourceRead, DocumentForm,
-    DocumentSet, ModelError, Named, PayloadUnit, dialect_operation_states, read_change_model,
-    read_dialect_changes, read_documents, resolve,
+    DocumentSet, HeldChange, HeldChangeRead, ModelError, Named, PayloadUnit,
+    dialect_operation_states, read_change_model, read_dialect_changes, read_documents, resolve,
 };
 #[cfg(test)]
 mod dialect_change_cases;

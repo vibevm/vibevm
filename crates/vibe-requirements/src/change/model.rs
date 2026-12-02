@@ -1,6 +1,8 @@
 //! One change model over the native storage form (PROP-080); reading writes nothing.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL");
 
+mod held;
+pub use held::{HeldChange, HeldChangeRead};
 mod dialect;
 pub use dialect::{Named, resolve};
 mod documents;
@@ -11,7 +13,7 @@ pub use dialect::{
 pub use documents::{CurrentDocument, DocumentForm, DocumentSet, read_documents};
 pub(crate) use documents::{find_section, is_tombstone, split_address, taken_ids};
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 impl DocumentSet {
     /// A retained document by its logical path, without the format extension.
@@ -116,6 +118,10 @@ pub enum ModelError {
         "violates REQ spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-SOURCE-TREE: the files of dialect source `{directory}` changed while they were observed ; fix: run the command again once the files no longer change"
     )]
     SourceChanged { directory: String },
+    #[error(
+        "violates REQ spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-CAS: concurrent-manifest-edit: delta.toml changed during the operation; fix: retry the operation"
+    )]
+    ConcurrentManifestEdit,
 }
 
 /// Read the optional delta and its payload files without reading the targeted documents.
@@ -142,10 +148,24 @@ pub(super) fn read_declared_model(
         .map_err(|_| ModelError::Unavailable("selected node".into()))?;
     let directory = manifest.directory().to_path_buf();
     let delta_path = vibe_core::machine_json_path(&directory.join(DELTA_FILE));
-    let (delta, delta_text) = match project
+    let bytes = project
         .read_source_bytes(&delta_path)
-        .map_err(|_| ModelError::Unavailable(delta_path))?
-    {
+        .map_err(|_| ModelError::Unavailable(delta_path))?;
+    parse_model(manifest, bytes, |path| {
+        project
+            .read_source_bytes(&vibe_core::machine_json_path(&directory.join(path)))
+            .ok()
+            .flatten()
+    })
+}
+
+fn parse_model(
+    manifest: ChangeManifest,
+    bytes: Option<Vec<u8>>,
+    read_payload: impl Fn(&str) -> Option<Vec<u8>>,
+) -> Result<ChangeModel, ModelError> {
+    let directory = manifest.directory().to_path_buf();
+    let (delta, delta_text) = match bytes {
         Some(bytes) => {
             let text = String::from_utf8(bytes).map_err(|_| DeltaError {
                 kind: DeltaErrorKind::Syntax,
@@ -160,7 +180,7 @@ pub(super) fn read_declared_model(
     let mut payload = Vec::new();
     for op in delta.operations() {
         if let Some(path) = &op.payload {
-            payload.push(read_payload(&project, &directory, op, path)?);
+            payload.push(parse_payload(op, path, read_payload(path))?);
         }
     }
     let observations: Vec<_> = payload
@@ -186,11 +206,10 @@ pub(super) fn read_declared_model(
     })
 }
 
-fn read_payload(
-    project: &Project,
-    directory: &Path,
+fn parse_payload(
     op: &Operation,
     path: &str,
+    bytes: Option<Vec<u8>>,
 ) -> Result<PayloadUnit, DeltaError> {
     let refuse = |reason| DeltaError {
         kind: DeltaErrorKind::Payload,
@@ -198,11 +217,7 @@ fn read_payload(
         key: "payload".into(),
         reason,
     };
-    let bytes = project
-        .read_source_bytes(&vibe_core::machine_json_path(&directory.join(path)))
-        .ok()
-        .flatten()
-        .ok_or_else(|| refuse("payload file is missing or unreadable"))?;
+    let bytes = bytes.ok_or_else(|| refuse("payload file is missing or unreadable"))?;
     let text = std::str::from_utf8(&bytes).map_err(|_| refuse("payload file is not UTF-8"))?;
     let mut doc = vibe_specdoc::from_xml(text)
         .map_err(|_| refuse("payload file is not a native XML spec document"))?;
