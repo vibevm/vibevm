@@ -11,6 +11,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-083#EDITION-IDENTITY");
 
 pub mod body;
+pub mod constitution;
 pub mod lex;
 pub mod other;
 pub mod questions;
@@ -155,7 +156,11 @@ fn lower(input: &SourceTree) -> Lowered {
                 documents.push(document);
                 diagnostics.extend(found);
             }
-            Role::Constitution => {}
+            Role::Constitution => {
+                let (document, found) = constitution::lower_constitution(file.source, file.text);
+                documents.push(document);
+                diagnostics.extend(found);
+            }
         }
     }
     for file in admitted.iter().filter(|file| file.role == Role::Tasks) {
