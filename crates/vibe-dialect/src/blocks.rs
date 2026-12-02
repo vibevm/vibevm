@@ -124,8 +124,154 @@ fn map_block(markdown: &str, top: &TopBlock<'_>) -> Result<Block, Opaque> {
         }
         Some(Event::Start(Tag::HtmlBlock)) => Err(Opaque::Html),
         Some(Event::Start(Tag::Heading { .. })) => Err(Opaque::Heading),
+        Some(Event::Start(Tag::List(start))) => list(markdown, top, *start),
+        Some(Event::Start(Tag::Table(_))) => table(markdown, top),
+        Some(Event::Start(Tag::BlockQuote(_))) => quote(markdown, top),
         _ => Err(Opaque::Other),
     }
+}
+
+type Events<'e, 'a> = &'e [(Event<'a>, Range<usize>)];
+
+/// The direct children of a container whose events (its own start and end
+/// included) are `events`, each child as the slice of its events.
+fn children<'e, 'a>(events: Events<'e, 'a>) -> Vec<Events<'e, 'a>> {
+    let inner = events.get(1..events.len().saturating_sub(1)).unwrap_or(&[]);
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut begin = 0usize;
+    for (at, (event, _)) in inner.iter().enumerate() {
+        match event {
+            Event::Start(_) => {
+                if depth == 0 {
+                    begin = at;
+                }
+                depth += 1;
+            }
+            Event::End(_) => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    out.push(&inner[begin..=at]);
+                }
+            }
+            _ if depth == 0 => out.push(&inner[at..=at]),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Whether a child is a block (anything but inline content).
+fn is_block(child: Events<'_, '_>) -> bool {
+    match child.first() {
+        Some((Event::Start(tag), _)) => !matches!(
+            tag,
+            Tag::Emphasis
+                | Tag::Strong
+                | Tag::Strikethrough
+                | Tag::Superscript
+                | Tag::Subscript
+                | Tag::Link { .. }
+                | Tag::Image { .. }
+        ),
+        Some((Event::Rule | Event::Html(_) | Event::DisplayMath(_), _)) => true,
+        _ => false,
+    }
+}
+
+/// The source range of a container's content, between its own start and end events.
+fn content_range(container: Events<'_, '_>) -> Option<Range<usize>> {
+    let first = container.get(1)?;
+    let last = container.get(container.len().checked_sub(2)?)?;
+    Some(first.1.start..last.1.end.max(first.1.start))
+}
+
+fn list(markdown: &str, top: &TopBlock<'_>, start: Option<u64>) -> Result<Block, Opaque> {
+    if start.is_some_and(|first| first != 1) {
+        return Err(Opaque::Other);
+    }
+    let mut items = Vec::new();
+    let mut tokens = false;
+    for item in children(&top.events) {
+        let parts = children(item);
+        let paragraphs = parts
+            .iter()
+            .filter(|part| matches!(part.first(), Some((Event::Start(Tag::Paragraph), _))))
+            .count();
+        let blocks = parts.iter().filter(|part| is_block(part)).count();
+        let inline = parts.len() - blocks;
+        let one_paragraph =
+            (paragraphs == 1 && blocks == 1 && inline == 0) || (blocks == 0 && inline > 0);
+        let Some(range) = content_range(item).filter(|_| one_paragraph) else {
+            return Err(Opaque::Other);
+        };
+        let lines = text_lines(&markdown[range]);
+        tokens |= lines.iter().any(|line| mints_fact(line));
+        items.push(Unit {
+            fact: None,
+            text: lines.join("\n").trim().to_string(),
+        });
+    }
+    if tokens {
+        return Err(Opaque::FactToken);
+    }
+    Ok(Block::List {
+        ordered: start.is_some(),
+        items,
+    })
+}
+
+fn table(markdown: &str, top: &TopBlock<'_>) -> Result<Block, Opaque> {
+    let mut rows: Vec<Vec<Unit>> = Vec::new();
+    let mut tokens = false;
+    for (event, range) in &top.events {
+        match event {
+            Event::Start(Tag::TableHead | Tag::TableRow) => rows.push(Vec::new()),
+            Event::Start(Tag::TableCell) => {
+                let text = markdown[range.clone()].trim();
+                if text.contains('|') || text.contains('\n') {
+                    return Err(Opaque::Other);
+                }
+                tokens |= mints_fact(text);
+                let Some(row) = rows.last_mut() else {
+                    return Err(Opaque::Other);
+                };
+                row.push(Unit {
+                    fact: None,
+                    text: text.to_string(),
+                });
+            }
+            _ => {}
+        }
+    }
+    if tokens {
+        return Err(Opaque::FactToken);
+    }
+    Ok(Block::Table { rows })
+}
+
+fn quote(markdown: &str, top: &TopBlock<'_>) -> Result<Block, Opaque> {
+    let parts = children(&top.events);
+    let [paragraph] = parts.as_slice() else {
+        return Err(Opaque::Other);
+    };
+    if !matches!(paragraph.first(), Some((Event::Start(Tag::Paragraph), _))) {
+        return Err(Opaque::Other);
+    }
+    let Some(range) = paragraph.first().map(|(_, range)| range.clone()) else {
+        return Err(Opaque::Other);
+    };
+    let lines: Vec<&str> = text_lines(&markdown[range])
+        .into_iter()
+        .map(|line| line.strip_prefix('>').unwrap_or(line).trim_start())
+        .collect();
+    if lines.iter().any(|line| mints_fact(line)) {
+        return Err(Opaque::FactToken);
+    }
+    Ok(Block::Quote(Unit {
+        fact: None,
+        text: lines.join("\n").trim().to_string(),
+    }))
 }
 
 /// The lines of a source slice, each without its trailing `\r` and its leading whitespace.
