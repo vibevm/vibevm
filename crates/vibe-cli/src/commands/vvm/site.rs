@@ -12,7 +12,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#site-profile");
 #[path = "site/apply.rs"]
 mod apply;
 #[path = "site/diff.rs"]
-mod diff;
+pub(crate) mod diff;
 #[path = "site/layers.rs"]
 mod layers;
 #[path = "site/manage.rs"]

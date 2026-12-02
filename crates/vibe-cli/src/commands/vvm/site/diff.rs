@@ -18,7 +18,7 @@ enum Op {
 ///
 /// The edit script comes from an LCS table filled from the end, so the walk
 /// forward always knows whether keeping, removing or adding is optimal.
-pub(super) fn line_diff(old: &str, new: &str) -> String {
+pub(crate) fn line_diff(old: &str, new: &str) -> String {
     if old == new {
         return String::new();
     }
