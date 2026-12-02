@@ -74,16 +74,24 @@ pub const AMBIGUOUS_KEY: &str = "ambiguous-key";
 pub const CARRIED_MIRROR_MISMATCH: &str = "carried-mirror-mismatch";
 /// A replace drops a live child unit that no remove of the same change names (PROP-080).
 pub const CHILD_UNACCOUNTED: &str = "child-unaccounted";
+/// A code edge targets a tombstone (PROP-089).
+pub const CODE_EDGE_TO_TOMBSTONE: &str = "code-edge-to-tombstone";
+/// A delta writer could not acquire the change lock or found its manifest preimage had changed (PROP-086).
+pub const CONCURRENT_MANIFEST_EDIT: &str = "concurrent-manifest-edit";
 /// Operations of one change contradict each other (PROP-080, PROP-082).
 pub const CONFLICTING_OPERATIONS: &str = "conflicting-operations";
 /// One key is used twice where it must be unique: two requirements, or two delta entries of one kind, with one name in an OpenSpec file (PROP-082); two units with one key, or two task lines with one task id, in one Spec Kit file (PROP-083); two sibling units in a fold result (PROP-080).
 pub const DUPLICATE_KEY: &str = "duplicate-key";
 /// A native target document is not byte-stable, so writing it would change bytes the change did not ask for (PROP-080).
 pub const FOLD_WOULD_REFORMAT: &str = "fold-would-reformat";
+/// Formatting would discard XML comments without explicit consent (PROP-086).
+pub const FORMAT_WOULD_DROP_COMMENTS: &str = "format-would-drop-comments";
 /// A key gives no valid id under its identity policy, or an id in a dialect file breaks the form its edition requires; no unit and no work item is made from it (PROP-079, PROP-080, PROP-082, PROP-083).
 pub const INVALID_KEY: &str = "invalid-key";
 /// A patch backend returned text edits that break TEXT-EDIT-RULES; none of them is applied (TEXT-EDIT-RULES).
 pub const INVALID_TEXT_EDIT: &str = "invalid-text-edit";
+/// A public live unit changed kind (PROP-089).
+pub const KIND_CHANGED: &str = "kind-changed";
 /// The target of a relation resolves to no unit and no fact: relation state `missing` (PROP-078), reported by `vibe check`; or the story label of a Spec Kit task names no user story of its feature, reported by the recipe (PROP-083).
 pub const LINK_MISSING: &str = "link-missing";
 /// The target of a relation is a tombstone: relation state `void`, with its heir when one is named (PROP-079), reported by `vibe check`.
@@ -94,6 +102,8 @@ pub const LOWERED_STALE: &str = "lowered-stale";
 pub const NEAR_MISS_KEY: &str = "near-miss-key";
 /// A requirement has neither SHALL nor MUST in its body (PROP-082, PROP-083).
 pub const NO_MODAL_WORD: &str = "no-modal-word";
+/// A local change has no origin captures to refresh (PROP-071).
+pub const NO_ORIGINS_TO_REBASE: &str = "no-origins-to-rebase";
 /// A requirement has no scenario (PROP-082).
 pub const NO_SCENARIO: &str = "no-scenario";
 /// `vibe change close` found an operation that is not applied (PROP-080).
@@ -102,6 +112,14 @@ pub const NOT_APPLIED: &str = "not-applied";
 pub const OPAQUE_BLOCK: &str = "opaque-block";
 /// A unit read back after writing, or lowered after applying edits in memory, does not have the planned digest (PROP-080, PATCH-POST-VERIFY).
 pub const POST_VERIFY_MISMATCH: &str = "post-verify-mismatch";
+/// Dependencies in an authored process form a cycle (PROP-088).
+pub const PROCESS_CYCLE: &str = "process-cycle";
+/// Explicit process selection did not identify one applicable process (PROP-088).
+pub const PROCESS_UNKNOWN: &str = "process-unknown";
+/// A previously public live anchor disappeared without a tombstone (PROP-089).
+pub const REMOVED_WITHOUT_TOMBSTONE: &str = "removed-without-tombstone";
+/// The requested replay revision or comparison baseline cannot be resolved (PROP-087, PROP-089).
+pub const REPLAY_TARGET_NOT_FOUND: &str = "replay-target-not-found";
 /// The Purpose of an OpenSpec capability spec has fewer than 50 characters (PROP-082 #RULE-PURPOSE-LENGTH).
 pub const SHORT_PURPOSE: &str = "short-purpose";
 /// A package source that the requirements query would not report as available contributes no units (PROP-078#UNITS-SOURCES).
@@ -127,25 +145,34 @@ pub const UNSUPPORTED_TARGET_FORMAT: &str = "unsupported-target-format";
 #[spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST"
 )]
-pub const ALL_CODES: [&str; 28] = [
+pub const ALL_CODES: [&str; 37] = [
     ALREADY_APPLIED,
     AMBIGUOUS_KEY,
     CARRIED_MIRROR_MISMATCH,
     CHILD_UNACCOUNTED,
+    CODE_EDGE_TO_TOMBSTONE,
+    CONCURRENT_MANIFEST_EDIT,
     CONFLICTING_OPERATIONS,
     DUPLICATE_KEY,
     FOLD_WOULD_REFORMAT,
+    FORMAT_WOULD_DROP_COMMENTS,
     INVALID_KEY,
     INVALID_TEXT_EDIT,
+    KIND_CHANGED,
     LINK_MISSING,
     LINK_VOID,
     LOWERED_STALE,
     NEAR_MISS_KEY,
     NO_MODAL_WORD,
+    NO_ORIGINS_TO_REBASE,
     NO_SCENARIO,
     NOT_APPLIED,
     OPAQUE_BLOCK,
     POST_VERIFY_MISMATCH,
+    PROCESS_CYCLE,
+    PROCESS_UNKNOWN,
+    REMOVED_WITHOUT_TOMBSTONE,
+    REPLAY_TARGET_NOT_FOUND,
     SHORT_PURPOSE,
     SOURCE_UNAVAILABLE,
     STALE_BASE,

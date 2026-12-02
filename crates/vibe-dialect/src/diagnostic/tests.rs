@@ -31,20 +31,29 @@ fn all_codes_are_the_closed_list_in_byte_order() {
         "ambiguous-key",
         "carried-mirror-mismatch",
         "child-unaccounted",
+        "code-edge-to-tombstone",
+        "concurrent-manifest-edit",
         "conflicting-operations",
         "duplicate-key",
         "fold-would-reformat",
+        "format-would-drop-comments",
         "invalid-key",
         "invalid-text-edit",
+        "kind-changed",
         "link-missing",
         "link-void",
         "lowered-stale",
         "near-miss-key",
         "no-modal-word",
+        "no-origins-to-rebase",
         "no-scenario",
         "not-applied",
         "opaque-block",
         "post-verify-mismatch",
+        "process-cycle",
+        "process-unknown",
+        "removed-without-tombstone",
+        "replay-target-not-found",
         "short-purpose",
         "source-unavailable",
         "stale-base",
@@ -65,6 +74,55 @@ fn all_codes_are_the_closed_list_in_byte_order() {
     assert_eq!(CARRIED_MIRROR_MISMATCH, "carried-mirror-mismatch");
     assert_eq!(UNSUPPORTED_EDITION, "unsupported-edition");
     assert_eq!(SHORT_PURPOSE, "short-purpose");
+}
+
+#[test]
+#[spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-081#DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST"
+)]
+fn foundation_vocabulary_matches_normative_table() {
+    let prop =
+        include_str!("../../../../vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml");
+    let (_, after_fact) = prop
+        .split_once("</DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST></p>")
+        .expect("closed-list fact");
+    let table = after_fact
+        .trim_start()
+        .strip_prefix("<table>")
+        .expect("table immediately after fact");
+    let (table, _) = table
+        .split_once("</table>")
+        .expect("end of vocabulary table");
+    let mut cells = table.split("<tr>").skip(1).map(|row| {
+        let first = row
+            .trim_start()
+            .strip_prefix("<td>")
+            .expect("first table cell");
+        first
+            .split_once("</td>")
+            .expect("end of code cell")
+            .0
+            .trim()
+            .trim_matches('`')
+    });
+    assert_eq!(cells.next(), Some("Code"));
+    let mut codes: Vec<_> = cells.collect();
+    codes.sort_unstable();
+    assert_eq!(codes, ALL_CODES);
+    assert!(ALL_CODES.windows(2).all(|pair| pair[0] < pair[1]));
+    for code in [
+        CODE_EDGE_TO_TOMBSTONE,
+        CONCURRENT_MANIFEST_EDIT,
+        FORMAT_WOULD_DROP_COMMENTS,
+        KIND_CHANGED,
+        NO_ORIGINS_TO_REBASE,
+        PROCESS_CYCLE,
+        PROCESS_UNKNOWN,
+        REMOVED_WITHOUT_TOMBSTONE,
+        REPLAY_TARGET_NOT_FOUND,
+    ] {
+        assert!(ALL_CODES.contains(&code), "missing {code}");
+    }
 }
 
 #[test]
