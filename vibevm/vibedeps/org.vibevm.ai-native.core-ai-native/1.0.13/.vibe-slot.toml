@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:c45832776c92396f40d8ef1e550ab08ddbae6194fcf630ea0af05831915914a5"
+source_hash = "sha256:011721c1a0c6ad81b5ddac6eebf27d8aa54ddca4915cac84c75a06c0ab92a0b5"
 spec_format = "xml"
 converter_recipe = "specdoc/4"
-derived_hash = "sha256:17b5886b2eec46ec01321cf37dc1ad3a6ca07e2eb78d926914bb927926125352"
+derived_hash = "sha256:043cea36314c2069ba2145f9b2e9df5577c2226d6753561572ae242b191e4fd1"
 
 [[file]]
 path = "Cargo.lock"
@@ -420,7 +420,7 @@ source = "crates/core-ai-native-specmap/src/tripwire.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/xmlspec.rs"
-sha256 = "c2a13559f4109b8f7f13eab98015babc8af3b058da1b03abf66dc6ba80b7c952"
+sha256 = "106f7e849583b3fac5eb3e891c86274ff6b8f04998d6a18d03c63f75555f88a3"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/xmlspec.rs"
 
@@ -432,7 +432,7 @@ source = "crates/core-ai-native-specmap/src/xmlspec/blocks.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/xmlspec/doc.rs"
-sha256 = "e737145a42efe05e15662564b858286a085e173c1043412a6d99da1ddbda0978"
+sha256 = "9846e05e12044dc1fd171d4a7dedaf1e5207a90237692e92387ebad656502046"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/xmlspec/doc.rs"
 
@@ -447,6 +447,12 @@ path = "crates/core-ai-native-specmap/src/xmlspec/mdout.rs"
 sha256 = "70f607e20b1488e9bf7da56733f5140089758df0bf330dca3bcc82f871e327d9"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/xmlspec/mdout.rs"
+
+[[file]]
+path = "crates/core-ai-native-specmap/src/xmlspec/model_tests.rs"
+sha256 = "e3858172e2a8151ff03bb059e90797fa94e23a926f3d045926311f4f5ba0907b"
+disposition = "copied"
+source = "crates/core-ai-native-specmap/src/xmlspec/model_tests.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/xmlspec/reader.rs"

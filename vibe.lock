@@ -1,6 +1,6 @@
 [meta]
 generated_by = "vibe 1.0.13"
-generated_at = "2026-11-26T11:19:05Z"
+generated_at = "2026-12-02T08:45:42Z"
 schema_version = 7
 root_dependencies = [
     "stack:org.vibevm.ai-native/rust-ai-native@^1.0.13",
@@ -134,10 +134,10 @@ group = "org.vibevm.ai-native"
 version = "1.0.13"
 authors = ["Oleg Chirukhin"]
 source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13"
-content_hash = "sha256:c45832776c92396f40d8ef1e550ab08ddbae6194fcf630ea0af05831915914a5"
+content_hash = "sha256:011721c1a0c6ad81b5ddac6eebf27d8aa54ddca4915cac84c75a06c0ab92a0b5"
 files_written = []
 admitted_by = "public-chain"
-source_kind = "registry"
+source_kind = "local"
 
 [[package]]
 kind = "lang"
@@ -146,11 +146,11 @@ group = "org.vibevm.ai-native"
 version = "1.0.13"
 authors = ["Oleg Chirukhin"]
 source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13"
-content_hash = "sha256:0c57a4f1359566c5a4cb7811561dd2bbab9773318f36ab86abea41b7ab9cba46"
+content_hash = "sha256:a82559f9866924c7ea149c857cb2e1a2c82f8c2a9f763b4cedd80ceb37a7b5c0"
 files_written = []
 dependencies = ["flow:org.vibevm.ai-native/core-ai-native@=1.0.13"]
 admitted_by = "public-chain"
-source_kind = "registry"
+source_kind = "local"
 
 [[package]]
 kind = "mcp"
@@ -159,11 +159,11 @@ group = "org.vibevm.ai-native"
 version = "1.0.13"
 authors = ["Oleg Chirukhin"]
 source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-mcp/v1.0.13"
-content_hash = "sha256:4237bda6daa48ef7ad5b1701acec65d10be4d34a0d61f0281a8ca6f944b62048"
+content_hash = "sha256:25908904e1b35e55406888c5c7800d2b461b505231abcc376a3f69a78b06880f"
 files_written = []
 dependencies = ["lang:org.vibevm.ai-native/rust-ai-native-lang@=1.0.13"]
 admitted_by = "public-chain"
-source_kind = "registry"
+source_kind = "local"
 
 [[package]]
 kind = "lang"
@@ -172,11 +172,11 @@ group = "org.vibevm.ai-native"
 version = "1.0.13"
 authors = ["Oleg Chirukhin"]
 source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/typescript-ai-native-lang/v1.0.13"
-content_hash = "sha256:2f121217553b76280987c0f7b8d19cc1cc33266866f02a480c278bb11e47cbd1"
+content_hash = "sha256:2378247815b3f319030f2ce639e5ca3cc60944f969cbe8f34acaf5da5546d2c9"
 files_written = []
 dependencies = ["flow:org.vibevm.ai-native/core-ai-native@=1.0.13"]
 admitted_by = "public-chain"
-source_kind = "registry"
+source_kind = "local"
 
 [[package]]
 kind = "mcp"
@@ -185,11 +185,11 @@ group = "org.vibevm.ai-native"
 version = "1.0.13"
 authors = ["Oleg Chirukhin"]
 source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/typescript-ai-native-mcp/v1.0.13"
-content_hash = "sha256:88ffd43c6c72aa501e56f94c0f8d18f37d7b7538d24c8ce2912f75c2219f9d0a"
+content_hash = "sha256:190ed21164334174c241ce1361e135fae9e16b0b12b08ad8eb2f0e6e1300a594"
 files_written = []
 dependencies = ["lang:org.vibevm.ai-native/typescript-ai-native-lang@=1.0.13"]
 admitted_by = "public-chain"
-source_kind = "registry"
+source_kind = "local"
 
 [[package]]
 kind = "flow"

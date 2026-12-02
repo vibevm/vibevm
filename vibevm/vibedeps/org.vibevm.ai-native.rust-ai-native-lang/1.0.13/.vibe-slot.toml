@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:0c57a4f1359566c5a4cb7811561dd2bbab9773318f36ab86abea41b7ab9cba46"
+source_hash = "sha256:a82559f9866924c7ea149c857cb2e1a2c82f8c2a9f763b4cedd80ceb37a7b5c0"
 spec_format = "xml"
 converter_recipe = "specdoc/4"
-derived_hash = "sha256:997274c9e186d30dae33c4016d0a3de7f7f098071319bd0c68f780d4db5b77c5"
+derived_hash = "sha256:6de85f20ca78946832fb4a287a13e3fd48963cc50143b352b6c49da1ccc12ddb"
 
 [[file]]
 path = "Cargo.lock"
@@ -516,7 +516,7 @@ source = "crates/vendor/core-ai-native-specmap/src/fingerprint.rs"
 
 [[file]]
 path = "crates/vendor/core-ai-native-specmap/src/generated/mod.rs"
-sha256 = "20574c3ae953aed714da74e54cda332e24e623ea9619f94b01e108a00366ed72"
+sha256 = "3bfa680f0be9c5cb4d44d38968994d13acdd568bf80b2c62eb70522e479a2cac"
 disposition = "copied"
 source = "crates/vendor/core-ai-native-specmap/src/generated/mod.rs"
 
@@ -654,7 +654,7 @@ source = "crates/vendor/core-ai-native-specmap/src/tripwire.rs"
 
 [[file]]
 path = "crates/vendor/core-ai-native-specmap/src/xmlspec.rs"
-sha256 = "c2a13559f4109b8f7f13eab98015babc8af3b058da1b03abf66dc6ba80b7c952"
+sha256 = "106f7e849583b3fac5eb3e891c86274ff6b8f04998d6a18d03c63f75555f88a3"
 disposition = "copied"
 source = "crates/vendor/core-ai-native-specmap/src/xmlspec.rs"
 
@@ -666,7 +666,7 @@ source = "crates/vendor/core-ai-native-specmap/src/xmlspec/blocks.rs"
 
 [[file]]
 path = "crates/vendor/core-ai-native-specmap/src/xmlspec/doc.rs"
-sha256 = "e737145a42efe05e15662564b858286a085e173c1043412a6d99da1ddbda0978"
+sha256 = "9846e05e12044dc1fd171d4a7dedaf1e5207a90237692e92387ebad656502046"
 disposition = "copied"
 source = "crates/vendor/core-ai-native-specmap/src/xmlspec/doc.rs"
 
@@ -681,6 +681,12 @@ path = "crates/vendor/core-ai-native-specmap/src/xmlspec/mdout.rs"
 sha256 = "70f607e20b1488e9bf7da56733f5140089758df0bf330dca3bcc82f871e327d9"
 disposition = "copied"
 source = "crates/vendor/core-ai-native-specmap/src/xmlspec/mdout.rs"
+
+[[file]]
+path = "crates/vendor/core-ai-native-specmap/src/xmlspec/model_tests.rs"
+sha256 = "e3858172e2a8151ff03bb059e90797fa94e23a926f3d045926311f4f5ba0907b"
+disposition = "copied"
+source = "crates/vendor/core-ai-native-specmap/src/xmlspec/model_tests.rs"
 
 [[file]]
 path = "crates/vendor/core-ai-native-specmap/src/xmlspec/reader.rs"
