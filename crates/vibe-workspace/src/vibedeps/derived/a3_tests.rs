@@ -90,6 +90,98 @@ mod cases {
     }
 
     #[test]
+    fn specdoc5_recipe_currency() {
+        let source = source("", "flow");
+        let common = source
+            .path()
+            .join(layout::current_specs_root())
+            .join("common");
+        let heading = b"## R {#R}\n\n";
+        let pairs = [
+            (
+                "Plain.md",
+                "## R {#R}\n\n<status stage=\"spec\" state=\"done\"/>\n\nBody.\n\n",
+                "## R {#R}\n@status:spec/done\n\nBody.\n\n",
+            ),
+            (
+                "Ref.md",
+                "## R {#R}\n\n<status stage=\"impl\" state=\"void\" ref=\"#NEXT\"/>\n\nBody.\n\n",
+                "## R {#R}\n@status:impl/void ref=\"#NEXT\"\n\nBody.\n\n",
+            ),
+            (
+                "Comment.md",
+                "## R {#R}\n\n<status stage=\"impl\" state=\"work\" comment=\"later\"/>\n\nBody.\n\n",
+                "## R {#R}\n\n<status stage=\"impl\" state=\"work\" comment=\"later\"/>\n\nBody.\n\n",
+            ),
+        ];
+        write(&common, "R.md", heading);
+        assert_eq!(fs::read(common.join("R.md")).unwrap(), heading);
+        for (name, old, expected) in pairs {
+            write(&common, name, old.as_bytes());
+            let authored = fs::read_to_string(common.join(name)).unwrap();
+            let pivot = vibe_specdoc::from_markdown(&authored).unwrap();
+            let projected = vibe_specdoc::to_markdown(&pivot);
+            assert_eq!(projected, expected, "{name}");
+            assert_eq!(
+                vibe_specdoc::from_markdown(&projected).unwrap(),
+                pivot,
+                "{name}"
+            );
+        }
+
+        let root = TempDir::new().unwrap();
+        let current = slot(root.path());
+        let materialise = || {
+            install(root.path(), source.path(), SpecFormat::Xml).unwrap();
+            assert!(format_is_current(&current, SpecFormat::Xml));
+            assert_eq!(
+                read_slot_record(&current)
+                    .unwrap()
+                    .converter_recipe
+                    .as_deref(),
+                Some("specdoc/5")
+            );
+            assert_eq!(fs::read(common.join("R.md")).unwrap(), heading);
+            for (name, old, _) in pairs {
+                assert_eq!(
+                    fs::read(common.join(name)).unwrap(),
+                    old.as_bytes(),
+                    "{name}"
+                );
+            }
+        };
+        materialise();
+        let path = current.join(SLOT_RECORD_FILENAME);
+        let record = fs::read_to_string(&path).unwrap();
+        fs::write(
+            path,
+            record.replace(
+                "converter_recipe = \"specdoc/5\"",
+                "converter_recipe = \"specdoc/4\"",
+            ),
+        )
+        .unwrap();
+        assert!(!format_is_current(&current, SpecFormat::Xml));
+        materialise();
+
+        let legacy = TempDir::new().unwrap();
+        let mut manifest = read_derived_manifest(&current).unwrap();
+        assert_eq!(
+            manifest.overlay_hash,
+            current_overlay_hash_for_slot(legacy.path())
+        );
+        for (recipe, expected) in [("specdoc/4", false), ("specdoc/5", true)] {
+            manifest.converter_recipe = recipe.into();
+            fs::write(
+                legacy.path().join(DERIVED_MANIFEST_FILENAME),
+                toml::to_string(&manifest).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(format_is_current(legacy.path(), SpecFormat::Xml), expected);
+        }
+    }
+
+    #[test]
     fn m_06_a_3_raw_same_stem_invalid_and_non_utf8_keep_original_bytes_all_targets() {
         for target in [SpecFormat::Mixed, SpecFormat::Markdown, SpecFormat::Xml] {
             let md = path_to_slash(&layout::current_specs_root().join("docs/pair.md"));
@@ -122,7 +214,7 @@ mod cases {
             assert!(record.files.iter().all(|file| target == SpecFormat::Mixed
                 || file.disposition == Some(SlotFileDisposition::Copied)));
             if target != SpecFormat::Mixed {
-                assert_eq!(record.converter_recipe.as_deref(), Some("specdoc/4"));
+                assert_eq!(record.converter_recipe.as_deref(), Some("specdoc/5"));
             }
         }
     }
@@ -178,7 +270,7 @@ mod cases {
                 .unwrap();
             assert_eq!(retained.source.as_deref(), Some(source_path));
             assert_eq!(retained.disposition, Some(SlotFileDisposition::Converted));
-            assert_eq!(record.converter_recipe.as_deref(), Some("specdoc/4"));
+            assert_eq!(record.converter_recipe.as_deref(), Some("specdoc/5"));
         }
     }
 
@@ -311,7 +403,7 @@ mod cases {
                 fs::read(slot(target_a.path()).join(&output)).unwrap(),
                 fs::read(slot(target_b.path()).join(&output)).unwrap()
             );
-            assert_eq!(CONVERTER_RECIPE, "specdoc/4");
+            assert_eq!(CONVERTER_RECIPE, "specdoc/5");
         }
     }
 }

@@ -288,7 +288,7 @@ fn a_document_without_the_model_is_unchanged() {
             .all(|section| section.relations.is_empty())
     );
     assert_eq!(to_xml(&doc), WITHOUT_MODEL);
-    assert_eq!(CONVERTER_RECIPE, "specdoc/4");
+    assert_eq!(CONVERTER_RECIPE, "specdoc/5");
 }
 
 /// A document whose only top-level section is `R` with `body` inside.

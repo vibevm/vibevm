@@ -1,6 +1,6 @@
 schema = 1
 recipe = "openspec/2.2#1"
-converter_recipe = "specdoc/4"
+converter_recipe = "specdoc/5"
 source_directory = "input"
 
 [[document]]

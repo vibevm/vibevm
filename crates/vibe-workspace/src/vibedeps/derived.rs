@@ -227,6 +227,7 @@ pub fn format_is_current(slot: &Path, expected: SpecFormat) -> bool {
         SpecFormat::Markdown | SpecFormat::Xml => {
             read_derived_manifest(slot).is_ok_and(|manifest| {
                 manifest.output_format == expected
+                    && manifest.converter_recipe == CONVERTER_RECIPE
                     && manifest.overlay_hash == current_overlay_hash_for_slot(slot)
             })
         }
