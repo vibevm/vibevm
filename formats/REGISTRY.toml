@@ -1485,6 +1485,18 @@ unknown_fields = "deny"
 corpus = "formats/corpora/change-delta/e1"
 sunset = "none"
 
+# The closure record of a fully applied change (PROP-080
+# `#CLOSURE-FORMAT-REGISTRATION`): `<spec root>/changes/<id>/closure.toml`,
+# written by `vibe change close`.
+[format.change-closure]
+epoch = 1
+schema = "none"
+recoverable = false
+foreign_parsers = "ours"
+unknown_fields = "deny"
+corpus = "formats/corpora/change-closure/e1"
+sunset = "none"
+
 # Rust-owned TOML; meta.schema_version is the in-file compatibility discriminator.
 # Rich retained configuration/basis cannot be silently rebuilt from current inputs.
 [format.lockfile]

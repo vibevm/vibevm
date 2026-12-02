@@ -390,6 +390,11 @@ pub use identity::{
 };
 pub use work::{WorkGraph, WorkItem, WorkNeed, WorkNeedKind};
 
+mod closure;
+pub use closure::{CLOSURE_FILE, ClosureError, ClosureOperation, ClosureRecord};
+#[cfg(test)]
+mod closure_cases;
+
 mod delta;
 pub use delta::{
     BasePin, ChangeDelta, DELTA_FILE, DELTA_RECIPE, DeltaError, DeltaErrorKind, DeltaIdentity,

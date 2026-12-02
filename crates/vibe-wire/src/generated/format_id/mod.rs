@@ -50,6 +50,7 @@ pub enum FormatId {
     BootSystemMeta,
     BootSystemPrompt,
     BootSystemTemplate,
+    ChangeClosure,
     ChangeDelta,
     ChangeManifest,
     ChangeWork,

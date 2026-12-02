@@ -1,0 +1,4 @@
+schema = 1
+change = "chg-0123456789abcdef0123456789abcdef"
+delta_identity = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+verified = true

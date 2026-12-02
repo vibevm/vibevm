@@ -1,0 +1,15 @@
+schema = 1
+change = "chg-0123456789abcdef0123456789abcdef"
+delta_identity = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+
+[[operation]]
+id = "op-1"
+target = "spec://org.acme/auth/common/SESSION#IDLE-TIMEOUT"
+base = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+result = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+[[operation]]
+id = "op-3"
+target = "spec://org.acme/auth/common/SESSION#REMEMBER-ME"
+base = "absent"
+result = "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
