@@ -1,6 +1,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#cli-surface");
 
 mod diff;
+mod rebase;
 pub(crate) mod record;
 mod show;
 mod source;
@@ -14,6 +15,16 @@ use std::{io::ErrorKind, path::PathBuf};
 
 #[derive(Debug, Subcommand)]
 pub enum DeriveCommand {
+    /// Take upstream changes into the files you did not edit. Without --accept, only shows the plan.
+    Rebase {
+        name: String,
+        #[arg(long)]
+        accept: bool,
+        #[arg(long, requires = "accept")]
+        keep_local: bool,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
     /// Compare a copy with the installed version of its package, file by file.
     Diff {
         name: String,
@@ -96,6 +107,20 @@ pub fn run(ctx: &output::Context, args: DeriveArgs) -> Result<()> {
     match args.command {
         Some(DeriveCommand::List { path }) => {
             return show::list(ctx, &super::resolve_project_root(&path)?);
+        }
+        Some(DeriveCommand::Rebase {
+            name,
+            accept,
+            keep_local,
+            path,
+        }) => {
+            return rebase::run_rebase(
+                ctx,
+                &super::resolve_project_root(&path)?,
+                &name,
+                accept,
+                keep_local,
+            );
         }
         Some(DeriveCommand::Diff { name, path }) => {
             return diff::run_diff(ctx, &super::resolve_project_root(&path)?, &name);
