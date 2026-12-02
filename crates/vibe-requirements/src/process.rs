@@ -1,6 +1,7 @@
 //! The status of one change's standard process (PROP-084): existence of files only; nothing is written, run or lowered.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-084#ARTIFACT-STATES");
 use std::{
+    borrow::Cow,
     collections::BTreeSet,
     fmt::{Display, Write},
     fs,
@@ -28,13 +29,13 @@ pub enum ArtifactState {
 /// One element of `artifacts` (PROP-084 ##STATUS-REPORT).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ArtifactStatus {
-    pub id: &'static str,
+    pub id: Cow<'static, str>,
     pub state: ArtifactState,
     pub skipped: bool,
     /// Matching files relative to the change directory, `/`-separated, sorted by bytes.
     pub files: Vec<String>,
     /// The ids of `needs` that are not done, in definition order; empty unless `waiting`.
-    pub missing: Vec<&'static str>,
+    pub missing: Vec<Cow<'static, str>>,
 }
 
 /// The `vibe-process-status/1` document (PROP-084 ##STATUS-REPORT); a
@@ -47,7 +48,7 @@ pub struct ProcessStatus {
     pub dialect: String,
     pub edition: Option<String>,
     pub mount: Option<String>,
-    pub process: &'static str,
+    pub process: Cow<'static, str>,
     pub artifacts: Vec<ArtifactStatus>,
 }
 
@@ -316,7 +317,7 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
         dialect: dialect.to_owned(),
         edition,
         mount,
-        process: process.name,
+        process: process.name.clone(),
         artifacts: artifacts(&dir, &process, skip_specs)?,
     })
 }
@@ -392,7 +393,7 @@ fn artifacts(
                     .filter(|row| {
                         row.state != ArtifactState::Done && artifact.needs.contains(&row.id)
                     })
-                    .map(|row| row.id),
+                    .map(|row| row.id.clone()),
             );
             if missing.is_empty() {
                 ArtifactState::Ready
@@ -401,7 +402,7 @@ fn artifacts(
             }
         };
         statuses.push(ArtifactStatus {
-            id: artifact.id,
+            id: artifact.id.clone(),
             state,
             files,
             missing,

@@ -2,20 +2,21 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-084#PROCESS-IS-EDITION-DATA");
 
+use std::borrow::Cow;
 use vibe_core::manifest::change::{ChangeDocument, ChangeDocumentRole};
-use vibe_dialect::{FilePattern, Process, edition_process, native_process};
+use vibe_dialect::{Artifact, FilePattern, Process, edition_process, native_process};
 
-type Shape = Vec<(&'static str, Vec<FilePattern>, Vec<&'static str>)>;
+type Shape<'a> = Vec<(&'a str, Vec<FilePattern>, Vec<&'a str>)>;
 
-fn shape(process: &Process) -> Shape {
+fn shape(process: &Process) -> Shape<'_> {
     process
         .artifacts
         .iter()
         .map(|artifact| {
             (
-                artifact.id,
+                artifact.id.as_ref(),
                 artifact.patterns.clone(),
-                artifact.needs.clone(),
+                artifact.needs.iter().map(|id| id.as_ref()).collect(),
             )
         })
         .collect()
@@ -147,6 +148,31 @@ fn patterns_match_a_literal_path_or_files_below_a_directory() {
 }
 
 #[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-SCHEMA")]
+fn process_ids_distinguish_owned_from_borrowed() {
+    let name = String::from("draft");
+    let id = String::from("text");
+    let authored = Process {
+        name: Cow::Owned(name),
+        artifacts: vec![Artifact {
+            id: Cow::Owned(id),
+            patterns: vec![literal("text.md")],
+            needs: vec![],
+        }],
+    };
+    assert!(matches!(authored.name, Cow::Owned(_)));
+    assert!(matches!(authored.artifacts[0].id, Cow::Owned(_)));
+
+    let native = native_process(&[]);
+    assert!(matches!(native.name, Cow::Borrowed("native")));
+    assert!(matches!(native.artifacts[0].id, Cow::Borrowed("intent")));
+    assert!(matches!(
+        native.artifacts[2].needs[0],
+        Cow::Borrowed("intent")
+    ));
+}
+
+#[test]
 fn every_process_is_an_acyclic_list() {
     for process in [
         edition_process("openspec", "2.2").unwrap(),
@@ -157,14 +183,14 @@ fn every_process_is_an_acyclic_list() {
         for artifact in process.artifacts {
             for id in artifact.needs {
                 assert!(
-                    earlier.contains(id),
+                    earlier.contains(&id),
                     "{}: {} needs {id} before it is defined",
                     process.name,
                     artifact.id
                 );
             }
             assert!(
-                earlier.insert(artifact.id),
+                earlier.insert(artifact.id.clone()),
                 "{}: duplicate {}",
                 process.name,
                 artifact.id

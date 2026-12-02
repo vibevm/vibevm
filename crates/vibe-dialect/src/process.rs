@@ -4,6 +4,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-084#PROCESS-IS-EDITION-DATA");
 
 use specmark::spec;
+use std::borrow::Cow;
 use vibe_core::manifest::change::{ChangeDocument, ChangeDocumentRole};
 
 /// One file pattern of an artifact, relative to the change directory
@@ -60,16 +61,16 @@ impl FilePattern {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-084#PROCESS-DEFINITION")]
 pub struct Artifact {
-    pub id: &'static str,
+    pub id: Cow<'static, str>,
     pub patterns: Vec<FilePattern>,
-    pub needs: Vec<&'static str>,
+    pub needs: Vec<Cow<'static, str>>,
 }
 
 /// A named, ordered list of artifacts (PROP-084 ##PROCESS-DEFINITION).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-084#PROCESS-DEFINITION")]
 pub struct Process {
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     pub artifacts: Vec<Artifact>,
 }
 
@@ -79,9 +80,9 @@ fn literal(path: &str) -> FilePattern {
 
 fn artifact(id: &'static str, patterns: Vec<FilePattern>, needs: &[&'static str]) -> Artifact {
     Artifact {
-        id,
+        id: Cow::Borrowed(id),
         patterns,
-        needs: needs.to_vec(),
+        needs: needs.iter().copied().map(Cow::Borrowed).collect(),
     }
 }
 
@@ -98,7 +99,7 @@ fn artifact(id: &'static str, patterns: Vec<FilePattern>, needs: &[&'static str]
 pub fn edition_process(dialect: &str, edition: &str) -> Option<Process> {
     match (dialect, edition) {
         ("openspec", "2.2") => Some(Process {
-            name: "spec-driven",
+            name: Cow::Borrowed("spec-driven"),
             artifacts: vec![
                 artifact("proposal", vec![literal("proposal.md")], &[]),
                 artifact(
@@ -114,7 +115,7 @@ pub fn edition_process(dialect: &str, edition: &str) -> Option<Process> {
             ],
         }),
         ("speckit", "1.4") => Some(Process {
-            name: "core",
+            name: Cow::Borrowed("core"),
             artifacts: vec![
                 artifact("spec", vec![literal("spec.md")], &[]),
                 artifact("plan", vec![literal("plan.md")], &["spec"]),
@@ -144,7 +145,7 @@ pub fn native_process(documents: &[ChangeDocument]) -> Process {
             .collect()
     };
     Process {
-        name: "native",
+        name: Cow::Borrowed("native"),
         artifacts: vec![
             artifact("intent", of(ChangeDocumentRole::Intent), &[]),
             artifact("acceptance", of(ChangeDocumentRole::Acceptance), &[]),

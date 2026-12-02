@@ -85,7 +85,7 @@ fn a_native_change_reads_only_its_manifest() {
     assert_eq!(
         (
             status.dialect.as_str(),
-            status.process,
+            status.process.as_ref(),
             status.edition,
             status.mount
         ),
@@ -131,7 +131,7 @@ fn a_speckit_feature_and_openspec_metadata() {
             kit.edition.as_deref(),
             kit.mount.as_deref(),
             kit.directory.as_str(),
-            kit.process
+            kit.process.as_ref()
         ),
         (
             "speckit",
