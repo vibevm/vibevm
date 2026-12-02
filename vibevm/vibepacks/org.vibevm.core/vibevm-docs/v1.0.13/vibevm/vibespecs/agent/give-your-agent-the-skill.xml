@@ -61,7 +61,7 @@
     <rule ref="spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-INSTALL"/>
     <example id="skill-list" fixture="hello-vibe">
       <run>vibe skill list --path hello-vibe</run>
-      <expect>  → wal-status [flow:wal] → agents: all — Read the project WAL end to end and emit a ten-line orientation: phase, attention items, next step; warn on staleness
+      <expect>  wal-status [flow:wal] → agents: all — Read the project WAL end to end and emit a ten-line orientation: phase, attention items, next step; warn on staleness
 1 skill(s) declared.</expect>
     </example>
     <p>The skill of this manual, `vibevm-docs`, arrives the same way once the manual is in the machine [store](../glossary/index.xml#store).</p>

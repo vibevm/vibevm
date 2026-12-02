@@ -29,23 +29,27 @@
     <p>1. Create the project. The name becomes the folder:</p>
     <example id="init" fixture="empty">
       <run>vibe init hello-vibevm</run>
-      <expect>Initializing project `hello-vibevm` in `hello-vibevm`
-  ✓ created  vibevm/vibespecs/boot/00-core.md
-  ✓ created  vibevm/vibespecs/boot/90-user.md
-  ✓ created  vibe.toml
-  ✓ created  vibe.lock
-  ✓ created  .vibe/.gitignore
-  ✓ created  .gitignore
-  ✓ created  vibevm/vibespecs/boot/INDEX.md
-  ✓ created  CLAUDE.md
-  ✓ created  AGENTS.md
-  ✓ created  GEMINI.md
+      <expect>── initializing project hello-vibevm in hello-vibevm ───────────────────────────
 
-Done. Project `hello-vibevm`: 10 files created, 0 kept.
+✓ created  vibevm/vibespecs/boot/00-core.md
+✓ created  vibevm/vibespecs/boot/90-user.md
+✓ created  vibe.toml
+✓ created  vibe.lock
+✓ created  .vibe/.gitignore
+✓ created  .gitignore
+✓ created  vibevm/vibespecs/boot/INDEX.md
+✓ created  vibevm/vibespecs/boot/.vibe-boot-artifacts.lock
+✓ created  CLAUDE.md
+✓ created  AGENTS.md
+✓ created  GEMINI.md
 
-Next:
-  • edit vibevm/vibespecs/boot/00-core.md and vibevm/vibespecs/common as your project takes shape
-  • install packages with `vibe install &lt;kind&gt;:&lt;name&gt;` (e.g. flow:wal)</expect>
+  edit these as your project takes shape
+  vibevm/vibespecs/boot/00-core.md
+  vibevm/vibespecs/common
+  install a package, for example
+  vibe install org.vibevm.world/wal
+
+✻ initialized project hello-vibevm · 11 files created · &lt;ELAPSED&gt; · &lt;TMP&gt;/work/hello-vibevm</expect>
     </example>
     <p>2. Open `hello-vibevm/vibe.toml`, the project's [manifest](../glossary/index.xml#manifest). Add one line under `[project]`:</p>
     <fence lang="toml">[project]

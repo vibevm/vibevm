@@ -33,3 +33,8 @@ default_profile = "local"
 [deploy.profiles.local]
 targets = ["local"]
 """
+
+# The deploy plan names the host operating system; the page shows one.
+[[normalize.replace]]
+pattern = 'on `(?:windows|linux|macos)`$'
+with = 'on `<OS>`'

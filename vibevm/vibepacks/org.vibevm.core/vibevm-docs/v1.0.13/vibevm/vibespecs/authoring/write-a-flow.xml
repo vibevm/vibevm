@@ -56,7 +56,7 @@ link = "dynamic"</expect>
     <p>5. Check and publish:</p>
     <example id="check" fixture="flow-slot">
       <run>vibe check --path vibevm/vibepacks/org.acme/review-notes/v0.1.0</run>
-      <expect>vibe check: clean — every check passed against `&lt;TMP&gt;/work/vibevm/vibepacks/org.acme/review-notes/v0.1.0`</expect>
+      <expect>✓ clean · every check passed · &lt;TMP&gt;/…/v0.1.0</expect>
     </example>
   </by-hand>
   <the-snippet title="The snippet is the expensive part">

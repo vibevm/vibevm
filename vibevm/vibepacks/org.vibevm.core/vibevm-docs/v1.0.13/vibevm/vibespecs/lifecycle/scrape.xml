@@ -18,7 +18,8 @@
     <example id="scrape-contract" fixture="hello-cargo">
       <run>vibe scrape contract init --path hello-vibe</run>
       <expect>Scrape contract
-  ✓ created  &lt;TMP&gt;/work/hello-vibe/vibevm/scrape/contract.toml
+
+✓ created  &lt;TMP&gt;/work/hello-vibe/vibevm/scrape/contract.toml
 Review the contract, then run `vibe scrape contract check`.</expect>
     </example>
     <p>2. Adapt it. A fresh project has no modification baseline for vibe's files, so the two `[[classify]]` rules refuse them as unknown. If you never edited those trees, set `modified = "delete"` on both. Replace the `[[healthcheck]]` if the project is not a Rust workspace. Then validate: `vibe scrape contract check --path hello-vibe`.</p>

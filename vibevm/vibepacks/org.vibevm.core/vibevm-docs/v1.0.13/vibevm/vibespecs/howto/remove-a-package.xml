@@ -17,11 +17,13 @@
     <p>1. Remove by [coordinate](../glossary/index.xml#coordinate); the version is not needed:</p>
     <example id="uninstall" fixture="hello-vibe">
       <run>vibe uninstall org.vibevm.world/wal --path hello-vibe --assume-yes</run>
-      <expect>
-Uninstall org.vibevm.world/wal@1.0.0 — remove `vibevm/vibedeps/org.vibevm.world.wal/1.0.0` and regenerate boot.
-  - removed  vibevm/vibedeps/org.vibevm.world.wal/1.0.0
+      <expect>── uninstall org.vibevm.world/wal@1.0.0 · remove 1 packages ────────────────────
 
-Uninstalled org.vibevm.world/wal@1.0.0 — removed its vibedeps/ slot, regenerated boot.</expect>
+  org.vibevm.world/wal@1.0.0
+
+✓ removed  vibevm/vibedeps/org.vibevm.world.wal/1.0.0
+
+✻ uninstalled org.vibevm.world/wal@1.0.0 · 1 packages removed · boot regenerated · &lt;ELAPSED&gt;</expect>
     </example>
     <p>2. Check the reading list:</p>
     <example id="tree" fixture="hello-vibe-removed">

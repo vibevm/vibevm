@@ -18,7 +18,8 @@
     <example id="cache-add" fixture="empty">
       <run>vibe cache add org.vibevm.world/wal</run>
       <expect>Pre-warming the machine store (&lt;TMP&gt;/home/cache)
-  ✓ created  org.vibevm.world/wal@1.0.0
+
+✓ created  org.vibevm.world/wal@1.0.0
 
 1 fetched, 0 already present — nothing materialised into any project.</expect>
     </example>

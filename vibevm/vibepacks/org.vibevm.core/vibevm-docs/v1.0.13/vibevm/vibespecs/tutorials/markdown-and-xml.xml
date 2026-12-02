@@ -37,23 +37,27 @@
     <p>1. Create a project in an empty folder, as on [Create your first project](../start/first-project.xml). The name becomes the folder:</p>
     <example id="init" fixture="empty">
       <run>vibe init review-lab</run>
-      <expect>Initializing project `review-lab` in `review-lab`
-  ✓ created  vibevm/vibespecs/boot/00-core.md
-  ✓ created  vibevm/vibespecs/boot/90-user.md
-  ✓ created  vibe.toml
-  ✓ created  vibe.lock
-  ✓ created  .vibe/.gitignore
-  ✓ created  .gitignore
-  ✓ created  vibevm/vibespecs/boot/INDEX.md
-  ✓ created  CLAUDE.md
-  ✓ created  AGENTS.md
-  ✓ created  GEMINI.md
+      <expect>── initializing project review-lab in review-lab ───────────────────────────────
 
-Done. Project `review-lab`: 10 files created, 0 kept.
+✓ created  vibevm/vibespecs/boot/00-core.md
+✓ created  vibevm/vibespecs/boot/90-user.md
+✓ created  vibe.toml
+✓ created  vibe.lock
+✓ created  .vibe/.gitignore
+✓ created  .gitignore
+✓ created  vibevm/vibespecs/boot/INDEX.md
+✓ created  vibevm/vibespecs/boot/.vibe-boot-artifacts.lock
+✓ created  CLAUDE.md
+✓ created  AGENTS.md
+✓ created  GEMINI.md
 
-Next:
-  • edit vibevm/vibespecs/boot/00-core.md and vibevm/vibespecs/common as your project takes shape
-  • install packages with `vibe install &lt;kind&gt;:&lt;name&gt;` (e.g. flow:wal)</expect>
+  edit these as your project takes shape
+  vibevm/vibespecs/boot/00-core.md
+  vibevm/vibespecs/common
+  install a package, for example
+  vibe install org.vibevm.world/wal
+
+✻ initialized project review-lab · 11 files created · &lt;ELAPSED&gt; · &lt;TMP&gt;/work/review-lab</expect>
     </example>
     <p>2. Open `review-lab/vibe.toml`, the project's [manifest](../glossary/index.xml#manifest), and add one line under `[project]`:</p>
     <fence lang="toml">[project]
@@ -160,15 +164,17 @@ fact with a status.
       <run>vibe install org.acme/review --assume-yes</run>
       <expect>Resolving 1 root package…
 
-Materialising 1 package into vibedeps/:
-  org.acme/review@0.1.0
+── plan for 1 package ──────────────────────────────────────────────────────────
 
-closure diff:
-  → + org.acme/review@0.1.0 (root-edge)
-  → lane vibevm/vibespecs/boot/INDEX.md: 737 -&gt; 781 B
-  → lane vibevm/vibespecs/boot/STATIC.xml: absent -&gt; 2809 B
+  org.acme/review  0.1.0  unknown source
 
-Materialised 1 package into vibedeps/; regenerated boot artifacts for 1 node(s).</expect>
+── closure diff ────────────────────────────────────────────────────────────────
+
+  + org.acme/review@0.1.0 (root-edge)
+  lane vibevm/vibespecs/boot/INDEX.md: 737 → 781 B
+  lane vibevm/vibespecs/boot/STATIC.xml: absent → 2809 B
+
+✻ installed 1 package · 1 boot node · org.acme/review@0.1.0 · &lt;ELAPSED&gt;</expect>
     </example>
     <p>The install copies the package into `vibevm/vibedeps/`, converting both documents to XML. It also compiles the [boot lane](../glossary/index.xml#boot-lane), the ordered list of files an agent reads at session start. The last two lines of the diff are that lane: `INDEX.md` gained the line that names the compiled file, and `STATIC.xml` appeared.</p>
     <p>5. Open the contract as the agent will read it:</p>
@@ -230,13 +236,16 @@ fact with a status.&lt;/p&gt;
       <run>vibe install org.acme/review --assume-yes</run>
       <expect>Resolving 1 root package…
 
-Materialising 1 package into vibedeps/:
-  org.acme/review@0.1.0
+── plan for 1 package ──────────────────────────────────────────────────────────
 
-closure diff:
-  → lane vibevm/vibespecs/boot/STATIC.xml: 2809 -&gt; 4557 B
+  org.acme/review  0.1.0  unknown source
 
-Materialised 1 package into vibedeps/; regenerated boot artifacts for 1 node(s).</expect>
+── closure diff ────────────────────────────────────────────────────────────────
+
+  lane vibevm/vibespecs/boot/STATIC.xml: 2809 → 4557 B
+
+✻ installed 1 package · 1 boot node · org.acme/review@0.1.0 · &lt;ELAPSED&gt;</expect>
+      <stderr>! org.acme/review@0.1.0: upstream content changed (sha256:e7ed21aaccf6 → sha256:30fef78663fe). Keeping the locked bytes. To refresh, run `vibe install org.acme/review --refresh`.</stderr>
     </example>
     <p>No package was added, so the lane is the only line of the diff: the compiled file grew by the implementation.</p>
     <p>4. Ask vibe what an agent reads first:</p>
@@ -431,12 +440,13 @@ summary converted=0 already=0 lossy-confirmed=0 refused=0 skipped-generated=0 sk
       <run>vibe install org.acme/review --assume-yes</run>
       <expect>Resolving 1 root package…
 
-Materialising 1 package into vibedeps/:
-  org.acme/review@0.1.0
+── plan for 1 package ──────────────────────────────────────────────────────────
 
-  → closure unchanged (1 packages)
+  org.acme/review  0.1.0  unknown source
+  closure unchanged (1 packages)
 
-Materialised 1 package into vibedeps/; regenerated boot artifacts for 1 node(s).</expect>
+✻ installed 1 package · 1 boot node · org.acme/review@0.1.0 · &lt;ELAPSED&gt;</expect>
+      <stderr>! org.acme/review@0.1.0: upstream content changed (sha256:30fef78663fe → sha256:6c7b5d64df7e). Keeping the locked bytes. To refresh, run `vibe install org.acme/review --refresh`.</stderr>
     </example>
     <p>5. Open the record again:</p>
     <example id="slot-record-after" fixture="review-xml-installed">

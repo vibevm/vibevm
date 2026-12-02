@@ -6,7 +6,7 @@
   <example id="extensions" fixture="hello-vibe">
     <run>vibe extensions --path hello-vibe</run>
     <expect>Extensions
-  → [0] @vibe/package/skill/org.vibevm.world/wal/wal-status — point=phase:package handler=builtin provider=org.vibevm.world/wal@1.0.0 tier=preset state=effective
+  [0] @vibe/package/skill/org.vibevm.world/wal/wal-status — point=phase:package handler=builtin provider=org.vibevm.world/wal@1.0.0 tier=preset state=effective
 1 extension declaration(s), 1 effective</expect>
   </example>
   <points-and-contributions title="Points and contributions">
