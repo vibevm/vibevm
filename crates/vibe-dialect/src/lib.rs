@@ -12,6 +12,7 @@ pub mod blocks;
 pub mod diagnostic;
 pub mod recipe;
 pub mod registry;
+pub mod speckit;
 
 pub use diagnostic::{ALL_CODES, Diagnostic, Severity, sort_diagnostics};
 pub use recipe::{
