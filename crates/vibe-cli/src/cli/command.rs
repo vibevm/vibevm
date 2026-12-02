@@ -192,6 +192,12 @@ pub enum Command {
     /// — the edges a specmap carries. `--json` is the generated report
     /// exactly; combining the axes into a verdict is never this query's.
     Requirements(RequirementsArgs),
+    /// Every unit that has a kind (`req`, `scenario`, `principle`, `prop`,
+    /// `design`, `guide`) of the selected project and of the packages its
+    /// lock selects, with kind, key, label, parent, space, digest and
+    /// relations (PROP-078 ##UNITS-QUERY-SURFACES). `--json` prints the
+    /// `vibe-units-report/1` document exactly.
+    Units(UnitsArgs),
     /// The dialect editions this vibe reads, and the lowering of a project's
     /// dialect sources with its diagnostics (PROP-081). Reads no dependency and
     /// writes nothing.

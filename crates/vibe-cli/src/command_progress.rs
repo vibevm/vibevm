@@ -88,6 +88,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "tree",
     "undeploy",
     "uninstall",
+    "units",
     "update",
     "user",
     "validate",
@@ -355,6 +356,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             | FactsSubcommand::Report { .. } => FiniteFallback("Command facts"),
         },
         Command::Requirements(_) => FiniteFallback("Command requirements"),
+        Command::Units(_) => FiniteFallback("Command units"),
         Command::Dialect(_) => FastMetadata,
         Command::Change(_) => FiniteFallback("Command change"),
         Command::Why(_) => FiniteFallback("Command why"),
@@ -473,10 +475,8 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Trace { .. } => TerminalPassthrough,
         Command::Vars(_) => FastMetadata,
         Command::Artifacts(_) => FiniteFallback("Command artifacts"),
-        // PROP-068 `#dl`: its own phase rows and the transfer bar.
-        Command::Dl(_) => ExistingRoot,
-        // PROP-068 `#proxy-tool`: terminal handoff and Ctrl-C waits have no progress.
-        Command::Tool(_) => FastMetadata,
+        Command::Dl(_) => ExistingRoot, // PROP-068 `#dl`: phase rows and transfer bar.
+        Command::Tool(_) => FastMetadata, // PROP-068 `#proxy-tool`: terminal handoff or Ctrl-C wait.
         Command::Operations(_) => FastMetadata,
         Command::Transfers(args) => match args.command {
             Some(crate::cli::TransfersCommand::Watch) => PersistentProtocol,

@@ -109,6 +109,7 @@ pub mod trace;
 pub mod transfers;
 pub mod tree;
 pub mod uninstall;
+pub mod units;
 pub mod update;
 pub(crate) mod update_review_ui;
 pub mod user;
