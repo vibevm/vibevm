@@ -157,6 +157,28 @@ pub struct Installation {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_hosting: Option<HostingView>,
+
+    /// The choice groups of the selected installer's recorded common
+    /// configuration, each with the members this installation was installed
+    /// with (PROP-069#INSTALLED-CHOICES).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<InstalledChoice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstalledChoice {
+    pub group: String,
+
+    pub name: String,
+
+    pub selected: Vec<InstalledChoiceMember>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstalledChoiceMember {
+    pub id: String,
+
+    pub name: String,
 }
 
 /// One launch point with its menu and desktop-entry metadata (PROP-059#menu,

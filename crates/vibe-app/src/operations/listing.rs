@@ -112,6 +112,7 @@ fn row(
     let places = launch::IconPlaces::new(catalog.home(), None, record, &root);
     let lifecycle = &record.lifecycle;
     wire::Installation {
+        choices: choices(record),
         source_hosting: vibe_registry::source_hosting(record.source_evidence.as_ref()),
         source_evidence: record.source_evidence.clone(),
         key: key.to_owned(),
@@ -181,6 +182,50 @@ fn row(
             })
             .collect(),
     }
+}
+
+/// The choice groups of the recorded selected-installer configuration with
+/// the members this installation was installed with, labelled by the
+/// recorded definition; an unanswered group reports no member.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-069#INSTALLED-CHOICES")]
+fn choices(record: &Installation) -> Vec<wire::InstalledChoice> {
+    use vibe_wire::generated::shared::ConfigurationGroup;
+    let Some(configuration) = &record.configuration else {
+        return Vec::new();
+    };
+    let definition = &configuration.definition;
+    definition
+        .groups
+        .iter()
+        .filter_map(|group| match group {
+            ConfigurationGroup::Choice(group) => Some(group),
+            ConfigurationGroup::Closure(_) => None,
+        })
+        .map(|group| {
+            let selected = configuration
+                .evaluation
+                .controls
+                .iter()
+                .find(|control| control.id == group.id)
+                .and_then(|control| control.selection.clone())
+                .unwrap_or_default();
+            wire::InstalledChoice {
+                group: group.id.clone(),
+                name: group.name.clone(),
+                selected: selected
+                    .into_iter()
+                    .map(|id| wire::InstalledChoiceMember {
+                        name: definition
+                            .features
+                            .iter()
+                            .find(|feature| feature.id == id)
+                            .map_or_else(|| id.clone(), |feature| feature.name.clone()),
+                        id,
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
 }
 
 /// A summary of each launch point with its effective categories and

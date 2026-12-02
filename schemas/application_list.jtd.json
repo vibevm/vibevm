@@ -88,7 +88,8 @@
      "required_by",
      "env",
      "source_evidence",
-     "source_hosting"
+     "source_hosting",
+     "choices"
     ]
    },
    "properties": {
@@ -127,6 +128,15 @@
     }
    },
    "optionalProperties": {
+    "choices": {
+     "elements": {
+      "ref": "installed_choice"
+     },
+     "metadata": {
+      "x-empty": "omit",
+      "description": "The choice groups of the selected installer's recorded common configuration, each with the members this installation was installed with (PROP-069#INSTALLED-CHOICES)."
+     }
+    },
     "source_hosting": {
      "ref": "hosting_view",
      "metadata": {
@@ -532,6 +542,47 @@
    ],
    "metadata": {
     "x-vocabulary": "closed"
+   }
+  },
+  "installed_choice": {
+   "metadata": {
+    "x-wire-order": [
+     "group",
+     "name",
+     "selected"
+    ]
+   },
+   "properties": {
+    "group": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "selected": {
+     "elements": {
+      "ref": "installed_choice_member"
+     },
+     "metadata": {
+      "x-empty": "emit"
+     }
+    }
+   }
+  },
+  "installed_choice_member": {
+   "metadata": {
+    "x-wire-order": [
+     "id",
+     "name"
+    ]
+   },
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    }
    }
   },
   "env_entry": {
