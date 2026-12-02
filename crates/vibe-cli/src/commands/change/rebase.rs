@@ -7,6 +7,7 @@ use anyhow::Result;
 use vibe_core::manifest::change::{
     ChangeOrigin, ChangeOriginDocument, OriginRebase, plan_origin_rebase,
 };
+use vibe_dialect::{Diagnostic, Severity, diagnostic::NO_ORIGINS_TO_REBASE};
 use vibe_requirements::change::{OriginCapture, SavedChange, capture_origin, read_saved_change};
 
 #[derive(serde::Serialize)]
@@ -14,6 +15,8 @@ struct RebaseReport {
     change_id: String,
     applied: bool,
     origins: Vec<OriginReport>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    diagnostics: Vec<Diagnostic>,
 }
 
 #[derive(serde::Serialize)]
@@ -131,7 +134,34 @@ fn apply(home: &ChangeHome, saved: &SavedChange, observations: &[Observation<'_>
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-REBASE")]
 pub(super) fn run(ctx: &Context, args: ChangeRebaseArgs) -> Result<()> {
     let home = change_home(&args.path)?;
-    let saved = read_saved_change(&home.selected_root, ".", None, &args.id)?;
+    let saved = read_saved_change(
+        &home.selected_root,
+        home.context.selected_node(),
+        None,
+        &args.id,
+    )?;
+    if saved.manifest.origins().is_empty() {
+        let diagnostic = Diagnostic {
+            severity: Severity::Info,
+            code: NO_ORIGINS_TO_REBASE,
+            message: "This local change has no origin captures to rebase.".into(),
+            file: None,
+            start_line: None,
+            end_line: None,
+            address: None,
+            fix: None,
+        };
+        if ctx.is_json() {
+            return ctx.emit_json(&RebaseReport {
+                change_id: args.id,
+                applied: false,
+                origins: Vec::new(),
+                diagnostics: vec![diagnostic],
+            });
+        }
+        println!("{}: {}", diagnostic.code, diagnostic.message);
+        return Ok(());
+    }
     let observations: Vec<_> = saved
         .manifest
         .origins()
@@ -143,6 +173,7 @@ pub(super) fn run(ctx: &Context, args: ChangeRebaseArgs) -> Result<()> {
         change_id: args.id,
         applied: args.apply,
         origins: observations.iter().map(Observation::report).collect(),
+        diagnostics: Vec::new(),
     };
     if ctx.is_json() {
         return ctx.emit_json(&report);

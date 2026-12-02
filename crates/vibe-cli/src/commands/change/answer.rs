@@ -21,7 +21,12 @@ struct AnswerReport {
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-QUESTIONS")]
 pub(super) fn run(ctx: &Context, args: ChangeAnswerArgs) -> Result<()> {
     let home = change_home(&args.path)?;
-    let saved = read_saved_change(&home.selected_root, ".", None, &args.id)?;
+    let saved = read_saved_change(
+        &home.selected_root,
+        home.context.selected_node(),
+        None,
+        &args.id,
+    )?;
     let qid = args.question;
     let Some(row) = question_rows(&saved.manifest)?
         .into_iter()
