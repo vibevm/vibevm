@@ -90,6 +90,7 @@ pub use annotated::{
 pub use annotated::{AnnotatedXml, SourceComment, from_markdown_annotated};
 mod md_in;
 mod md_out;
+mod unit_model;
 mod xml_annotations;
 mod xml_blocks;
 mod xml_comment;
@@ -116,6 +117,8 @@ mod convert_tests;
 #[cfg(test)]
 mod md_in_tests;
 #[cfg(test)]
+mod unit_model_tests;
+#[cfg(test)]
 mod xml_comment_tests;
 #[cfg(test)]
 mod xml_doc_element_tests;
@@ -139,6 +142,7 @@ pub use load::{
 };
 pub use md_in::from_markdown;
 pub use md_out::to_markdown;
+pub use unit_model::{MARKDOWN_HAS_NO_UNIT_MODEL, UNSUPPORTED_TARGET_FORMAT, has_model_attributes};
 pub use xml_comment::{
     XmlCommentCodecError, decode_generated_xml_comment, decode_generated_xml_comment_payload,
     encode_generated_xml_comment, frame_generated_xml_comment,

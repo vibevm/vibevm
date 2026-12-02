@@ -7,6 +7,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-051#convert-source");
 
 use crate::doc::{SpecDoc, Vocabulary};
+use crate::unit_model::{
+    MARKDOWN_HAS_NO_UNIT_MODEL, UNSUPPORTED_TARGET_FORMAT, has_model_attributes,
+};
 use crate::{Result, from_markdown, from_xml_with, to_markdown, to_xml};
 
 /// Target serialisation for a conversion.
@@ -46,6 +49,11 @@ pub fn convert(source: &str, direction: Direction) -> Result<Conversion> {
 /// `prompt` re-parses as fences, so the reverse projection cannot return
 /// the same IR. A caller converting a documentation page to Markdown is
 /// asking for a reading projection, not a source migration.
+///
+/// A document that uses the PROP-078 unit model (a kind, a key, a label
+/// or a relation on any section) has no Markdown spelling: its conversion
+/// to Markdown is [`Conversion::IrDivergent`] with a detail that starts
+/// with `unsupported-target-format:` (##MARKDOWN-FORM-UNSUPPORTED).
 pub fn convert_with(source: &str, direction: Direction, vocab: Vocabulary) -> Result<Conversion> {
     match direction {
         Direction::ToXml => convert_markdown(source, vocab),
@@ -77,6 +85,11 @@ fn convert_markdown(source: &str, vocab: Vocabulary) -> Result<Conversion> {
 
 fn convert_xml(source: &str, vocab: Vocabulary) -> Result<Conversion> {
     let ir = from_xml_with(source, vocab)?;
+    if has_model_attributes(&ir) {
+        return Ok(Conversion::IrDivergent {
+            detail: format!("{UNSUPPORTED_TARGET_FORMAT}: {MARKDOWN_HAS_NO_UNIT_MODEL}"),
+        });
+    }
     let output = to_markdown(&ir);
     let back_ir = match from_markdown(&output) {
         Ok(doc) => doc,
