@@ -96,6 +96,19 @@ mod tests_requirements;
 /// Authored change declarations observed through held source reads.
 pub mod change;
 
+/// Join expected requirement addresses to an injected trace snapshot.
+///
+/// ```
+/// use vibe_requirements::coverage::{provider::{MapObservation, MapState}, rows};
+/// let map = MapObservation {
+///     head: None, state: MapState::Unknown, addresses: Default::default(),
+///     edges: vec![], items: vec![],
+/// };
+/// let expected = [String::from("spec://org.fixture/alpha/d#A")].into();
+/// assert_eq!(rows(&expected, &map)[0].coverage_state, "target-missing-from-map");
+/// ```
+pub mod coverage;
+
 /// The status of a change's declared process (PROP-084): which artifacts exist, which can be written now and which wait.
 pub mod process;
 
