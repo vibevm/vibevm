@@ -122,7 +122,7 @@ pub use workspace::*;
                   them into project-level spec content that AI agents read at session boot."
 )]
 pub struct Cli {
-    /// Request cooperative project cancellation by creating this file. Vibe never deletes it.
+    /// Request a cooperative stop of this operation by creating this file. Vibe never deletes it.
     #[arg(long, global = true)]
     pub stop_file: Option<PathBuf>,
 

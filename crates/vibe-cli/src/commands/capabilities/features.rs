@@ -1,7 +1,7 @@
 //! Named binary capabilities. Probes parse command lines without executing them.
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary");
 
-use crate::{cli::Cli, composition::cancellation::supported};
+use crate::{cli::Cli, composition::cancellation::stop_route};
 
 pub(crate) enum Probe {
     Parses,
@@ -77,7 +77,7 @@ pub(crate) fn advertised() -> Vec<String> {
             feature.argv.iter().all(|argv| match feature.probe {
                 Probe::Parses => probe(&[], argv).is_ok(),
                 Probe::StopFile => {
-                    probe(STOP_PREFIX, argv).is_ok_and(|cli| supported(&cli.command))
+                    probe(STOP_PREFIX, argv).is_ok_and(|cli| stop_route(&cli.command).is_some())
                 }
             })
         })
@@ -115,10 +115,9 @@ mod tests {
             .iter()
             .filter(|f| matches!(f.probe, Probe::StopFile))
         {
-            let admitted = feature
-                .argv
-                .iter()
-                .all(|argv| probe(STOP_PREFIX, argv).is_ok_and(|cli| supported(&cli.command)));
+            let admitted = feature.argv.iter().all(|argv| {
+                probe(STOP_PREFIX, argv).is_ok_and(|cli| stop_route(&cli.command).is_some())
+            });
             assert_eq!(
                 names.contains(&feature.name.to_string()),
                 admitted,
@@ -137,7 +136,8 @@ mod tests {
                 "source-policy",
                 "activation",
                 "self-import-no-profile",
-                "stop-file:project"
+                "stop-file:project",
+                "stop-file:app"
             ]
         );
     }

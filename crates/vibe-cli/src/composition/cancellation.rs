@@ -15,24 +15,54 @@ mod question;
 mod signals;
 mod watch;
 
-pub(crate) fn supported(command: &Command) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StopRoute {
+    /// The operation's cancellation token polls the file.
+    Token,
+    /// Application steps poll `Context::stop_file` through their interrupt owner.
+    Steps,
+}
+
+pub(crate) fn stop_route(command: &Command) -> Option<StopRoute> {
+    use StopRoute::{Steps, Token};
     match command {
-        Command::Install(args) => !args.global || args.user_project,
-        Command::Update(args) => !args.global || args.user_project,
-        Command::Publish(_) => true,
-        Command::Registry(args) => matches!(&args.command, Some(RegistrySubcommand::Publish(_))),
+        Command::Install(args) => (!args.global
+            || args.user_project
+            || !args.packages.iter().any(|p| p.starts_with("mcp:")))
+        .then_some(Token),
+        Command::Update(args) if !args.global || args.user_project => Some(Token),
+        Command::Update(args) => {
+            (!args.packages.iter().any(|p| p.starts_with("mcp:"))).then_some(Steps)
+        }
+        Command::Uninstall(args) => {
+            (args.global && !args.user_project && !args.package.starts_with("mcp:"))
+                .then_some(Steps)
+        }
+        Command::App(args) => matches!(
+            args.command,
+            crate::cli::AppCommand::Modify { .. } | crate::cli::AppCommand::Import(_)
+        )
+        .then_some(Steps),
+        Command::Publish(_) => Some(Token),
+        Command::Registry(args) => {
+            matches!(&args.command, Some(RegistrySubcommand::Publish(_))).then_some(Token)
+        }
         // PROP-068 `#dl`: a download is an operation a stop removes.
-        Command::Dl(_) => true,
-        Command::Torrent(args) => matches!(args.command, crate::cli::TorrentSubcommand::Seed(_)),
+        Command::Dl(_) => Some(Token),
+        Command::Torrent(args) => {
+            matches!(args.command, crate::cli::TorrentSubcommand::Seed(_)).then_some(Token)
+        }
         // PROP-068 `#proxy-tool`: `serve` runs until it is stopped, and
         // `exec` lives as long as the child it lent px to.
-        Command::Tool(_) => true,
+        Command::Tool(_) => Some(Token),
         // PROP-074 `#USER-PROJECT-ROOT-GRAMMAR`: init is a finite operation a
         // stop may interrupt; status is read-only and accepts the same input
         // so the grammar does not fork.
-        Command::User(_) => true,
-        Command::Mcp(args) => !matches!(args.command, crate::cli::McpSubcommand::Serve(_)),
-        _ => false,
+        Command::User(_) => Some(Token),
+        Command::Mcp(args) => {
+            (!matches!(args.command, crate::cli::McpSubcommand::Serve(_))).then_some(Token)
+        }
+        _ => None,
     }
 }
 
@@ -128,19 +158,15 @@ pub(crate) fn for_command(
     command: &Command,
     stop: Option<PathBuf>,
 ) -> anyhow::Result<(crate::output::Context, CancellationToken, StopInput)> {
-    // Inferred global installs get a cancellable metadata-only classification.
-    // Their destination owner must refuse legacy stop modes before acquisition.
-    let inferred = matches!(command, Command::Install(args) if args.global && !args.user_project && !args.packages.iter().any(|p| p.starts_with("mcp:")));
-    if supported(command) || inferred {
-        return Ok(attach(ctx, stop));
+    match stop_route(command) {
+        Some(StopRoute::Token) => Ok(attach(ctx, stop)),
+        None if stop.is_some() => anyhow::bail!(
+            "--stop-file is supported only for project install/update, application install/update/uninstall -g, app modify/import, registry publish, dl, tool and user init/status"
+        ),
+        Some(StopRoute::Steps) | None => {
+            Ok((ctx.clone(), CancellationToken::new(), StopInput::none()))
+        }
     }
-    if stop.is_some() {
-        anyhow::bail!(
-            "--stop-file is supported only for project install/update, registry publish, dl, \
-             tool, torrent seed and user init/status"
-        );
-    }
-    Ok((ctx.clone(), CancellationToken::new(), StopInput::none()))
 }
 
 #[cfg(test)]
