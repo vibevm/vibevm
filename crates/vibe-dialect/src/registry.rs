@@ -7,9 +7,14 @@ use specmark::spec;
 
 use crate::recipe::{AreaPath, LoweringRecipe, RecipeId};
 
+static SPECKIT_1_4: crate::speckit::SpecKit14 = crate::speckit::SpecKit14;
+
 /// One recipe and its area per pair of dialect and edition, the latest revision of each.
 fn editions() -> Vec<(&'static dyn LoweringRecipe, &'static [AreaPath])> {
-    vec![]
+    vec![(
+        &SPECKIT_1_4 as &'static dyn LoweringRecipe,
+        crate::speckit::AREA,
+    )]
 }
 
 fn find(

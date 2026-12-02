@@ -55,3 +55,78 @@ pub fn unclosed_comment(file: &str, line: u32, last: u32) -> Diagnostic {
         ),
     )
 }
+
+/// #RULE-NOT-UTF8: a file the edition would lower is not valid UTF-8.
+pub fn not_utf8(file: &str) -> Diagnostic {
+    make(
+        Severity::Error,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        None,
+        format!("file `{file}` is not valid UTF-8; it is not lowered"),
+    )
+}
+
+/// #RULE-STRAY-FILE: a file directly in `specs/`.
+pub fn stray_file(file: &str) -> Diagnostic {
+    make(
+        Severity::Info,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        None,
+        format!(
+            "file `{file}` lies directly in `specs/` and belongs to no feature; it is not lowered"
+        ),
+    )
+}
+
+/// #RULE-NON-MARKDOWN-FILE: a file of a feature whose name does not end with `.md`.
+pub fn non_markdown_file(file: &str) -> Diagnostic {
+    make(
+        Severity::Info,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        None,
+        format!("file `{file}` is not Markdown; it is not lowered"),
+    )
+}
+
+/// #RULE-FEATURE-NAME-REFUSED: a file below `specs/<name>/` with a refused name.
+pub fn feature_name_refused(file: &str, name: &str) -> Diagnostic {
+    make(
+        Severity::Info,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        None,
+        format!(
+            "file `{file}` lies in `specs/{name}`, whose name is outside `[0-9A-Za-z][0-9A-Za-z_-]*`; it is not lowered"
+        ),
+    )
+}
+
+/// #FEATURE-DOCUMENT-PATHS: PROP-079 refuses the document path of a file.
+pub fn document_path_refused(file: &str, path: &str) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        None,
+        format!(
+            "file `{file}` gives the document path `{path}`, which PROP-079 does not admit; it is not lowered"
+        ),
+    )
+}
+
+/// PROP-081 #LOWERED-DOCUMENT: a document path equal to an earlier one
+/// without regard to letter case.
+pub fn path_collision(file: &str, path: &str, first_file: &str, first_path: &str) -> Diagnostic {
+    make(
+        Severity::Error,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        None,
+        format!(
+            "file `{file}` gives the document path `{path}`, which equals `{first_path}` of file `{first_file}` when letter case is ignored; it is not lowered"
+        ),
+    )
+}
