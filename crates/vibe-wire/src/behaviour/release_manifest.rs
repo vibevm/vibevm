@@ -435,8 +435,8 @@ impl AggregateDistributionManifest {
     /// The **consuming** contract (`PROP-019#release-sources`): an
     /// installation reads one platform out of an aggregate, so what it
     /// needs is this host's target, described exactly once. An aggregate
-    /// that also describes the other four is the published shape and
-    /// satisfies this too.
+    /// that also describes every other supported target is the published
+    /// shape and satisfies this too.
     ///
     /// Why a partial aggregate may be consumed when it may not be
     /// published: nothing authenticates the aggregate document as a whole.
@@ -447,7 +447,7 @@ impl AggregateDistributionManifest {
     /// name, size and SHA-256, cross-checked afterwards against the bundle's
     /// own embedded manifest. Those digests are per entry: an entry neither
     /// gains nor loses strength from its neighbours' presence. A forger who
-    /// can rewrite one entry can write five consistent ones just as cheaply,
+    /// can rewrite one entry can write all of them consistently just as cheaply,
     /// so requiring the full matrix buys a consumer nothing — while it
     /// refuses an air-gapped site that copied only the platform it runs
     /// (B-247). The cold-start installers already read an aggregate this
@@ -455,16 +455,35 @@ impl AggregateDistributionManifest {
     /// never counts the rest, and `install.sh` refuses with "release
     /// manifest has no bootstrap for `<target>`".
     ///
-    /// Still refused: an entry for an unsupported target, the same target
-    /// twice, an aggregate with no entries, and an aggregate that does not
-    /// describe `target` — that last one by name, because the operator's
-    /// question is which file to copy next.
+    /// An entry for a target this vibe does not support is skipped unread,
+    /// so a release that adds a target stays installable by consumers from
+    /// this version on; the publishing `validate` still refuses it.
+    ///
+    /// Still refused: the same supported target twice, an aggregate with no
+    /// entries, and an aggregate that does not describe `target` — that last
+    /// one by name, because the operator's question is which file to copy
+    /// next.
     #[spec(
         implements = "spec://org.vibevm.core/vibevm/common/PROP-019#RELEASE-SOURCE-PARTIAL-AGGREGATE"
     )]
     pub fn validate_for_target(&self, target: &str) -> Result<(), ReleaseManifestError> {
-        self.validate_entries()?;
-        if !self
+        let known = retain_supported(self);
+        if known.platforms.is_empty() {
+            if self.platforms.is_empty() {
+                return self.validate_entries();
+            }
+            validate_schema(self.schema_version)?;
+            validate_identity(
+                &self.product,
+                &self.repository,
+                &self.version,
+                &self.tag,
+                &self.source_commit,
+            )?;
+        } else {
+            known.validate_entries()?;
+        }
+        if !known
             .platforms
             .iter()
             .any(|platform| platform.target == target)

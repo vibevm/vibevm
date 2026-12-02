@@ -16,16 +16,17 @@ use super::download::copy_download;
 /// Read the aggregate manifest of one release, as the installation that
 /// will install `target` out of it.
 ///
-/// The complete five-target matrix is the publishing rule, not a condition
+/// The complete target matrix is the publishing rule, not a condition
 /// of reading: a release drop an administrator filled by hand may hold only
-/// the platforms that site runs, and nothing about the other four entries
+/// the platforms that site runs, and nothing about the other entries
 /// authenticates this one — the aggregate carries no signature and no outer
 /// digest, and every byte it covers is covered per entry, by name, size and
 /// SHA-256, then cross-checked against the bundle's own embedded manifest
 /// (`AggregateDistributionManifest::validate_for_target`, PROP-019
-/// `#release-sources`, B-247). What is still refused: an unsupported
-/// target, the same target twice, and an aggregate that does not describe
-/// `target` — that one naming the target the drop is missing.
+/// `#release-sources`, B-247). Entries for targets this vibe does not
+/// support are skipped. What is still refused: the same target twice, and
+/// an aggregate that does not describe `target` — that one naming the
+/// target the drop is missing.
 pub(super) fn read_aggregate(path: &Path, target: &str) -> Result<AggregateDistributionManifest> {
     let (mut file, metadata) = open_regular_no_follow(path)
         .with_context(|| format!("reading aggregate manifest `{}`", path.display()))?;

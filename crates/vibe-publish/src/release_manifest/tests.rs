@@ -132,6 +132,39 @@ fn aggregate_requires_the_exact_v1_target_matrix() {
 /// drop may carry only the targets that site runs (`#release-sources`,
 /// B-247) — while every rule that is actually load-bearing per entry stays.
 #[test]
+fn a_consumer_skips_entries_for_targets_it_does_not_know() {
+    let host = SUPPORTED_DISTRIBUTION_TARGETS[0];
+    let unknown = "riscv64gc-unknown-linux-gnu";
+    let mut manifest = aggregate();
+    manifest.platforms.push(fragment(unknown));
+    manifest.validate_for_target(host).unwrap();
+    let parsed = AggregateDistributionManifest::from_json_slice_for_target(
+        &serde_json::to_vec(&manifest).unwrap(),
+        host,
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.platforms.len(),
+        SUPPORTED_DISTRIBUTION_TARGETS.len() + 1
+    );
+    assert!(matches!(
+        manifest.validate(),
+        Err(ReleaseManifestError::UnsupportedTarget { .. })
+    ));
+
+    manifest.platforms.retain(|entry| entry.target == unknown);
+    let absent = manifest.validate_for_target(host).unwrap_err();
+    assert!(matches!(absent, ReleaseManifestError::TargetAbsent { .. }));
+    assert!(absent.to_string().contains(unknown));
+    manifest.product = "other".into();
+    let invalid = manifest.validate_for_target(host).unwrap_err();
+    assert!(!matches!(
+        invalid,
+        ReleaseManifestError::TargetAbsent { .. }
+    ));
+}
+
+#[test]
 fn a_consumer_accepts_an_aggregate_holding_its_own_target_alone() {
     let host = SUPPORTED_DISTRIBUTION_TARGETS[0];
     let other = SUPPORTED_DISTRIBUTION_TARGETS[1];
@@ -158,7 +191,7 @@ fn a_consumer_accepts_an_aggregate_holding_its_own_target_alone() {
         Err(ReleaseManifestError::TargetAbsent { .. })
     ));
 
-    // Still refused: the same target twice, an unsupported target, and an
+    // Still refused: the same target twice, an aggregate holding only unknown targets, and an
     // aggregate with no platforms at all.
     let mut twice = only_host.clone();
     twice.platforms.push(twice.platforms[0].clone());
@@ -171,7 +204,7 @@ fn a_consumer_accepts_an_aggregate_holding_its_own_target_alone() {
     unknown.platforms[0].bundle.target = "powerpc64-unknown-linux-gnu".to_string();
     assert!(matches!(
         unknown.validate_for_target(host),
-        Err(ReleaseManifestError::UnsupportedTarget { .. })
+        Err(ReleaseManifestError::TargetAbsent { .. })
     ));
     let mut empty = only_host.clone();
     empty.platforms.clear();

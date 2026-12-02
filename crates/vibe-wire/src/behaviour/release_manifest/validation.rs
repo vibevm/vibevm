@@ -4,11 +4,21 @@ use std::path::{Component, Path};
 use semver::Version;
 
 use super::{
-    DISTRIBUTION_COMPONENT_MAX_BYTES, DISTRIBUTION_PRODUCT, DISTRIBUTION_REPOSITORY,
-    DISTRIBUTION_SCHEMA_VERSION, DISTRIBUTION_SOURCE_ARCHIVE_MAX_BYTES, DistributionAsset,
-    DistributionComponent, DistributionComponentName, DistributionSourceArchive,
+    AggregateDistributionManifest, DISTRIBUTION_COMPONENT_MAX_BYTES, DISTRIBUTION_PRODUCT,
+    DISTRIBUTION_REPOSITORY, DISTRIBUTION_SCHEMA_VERSION, DISTRIBUTION_SOURCE_ARCHIVE_MAX_BYTES,
+    DistributionAsset, DistributionComponent, DistributionComponentName, DistributionSourceArchive,
     ReleaseManifestError, SUPPORTED_DISTRIBUTION_TARGETS,
 };
+
+pub(super) fn retain_supported(
+    aggregate: &AggregateDistributionManifest,
+) -> AggregateDistributionManifest {
+    let mut known = aggregate.clone();
+    known
+        .platforms
+        .retain(|platform| SUPPORTED_DISTRIBUTION_TARGETS.contains(&platform.target.as_str()));
+    known
+}
 
 pub(super) fn validate_schema(actual: u32) -> Result<(), ReleaseManifestError> {
     if actual != DISTRIBUTION_SCHEMA_VERSION {

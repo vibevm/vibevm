@@ -820,7 +820,7 @@ the built-in GitHub release page.</RELEASE-SOURCES-LEAD></p>
   embedded manifest only, because no publisher manifest is there to check the
   outer digest against.</RELEASE-SOURCE-VERIFY>
         <RELEASE-SOURCE-PARTIAL-AGGREGATE fact="true" status="impl/done">**A drop may carry a partial aggregate — the targets that site runs.** The
-  five-target matrix is the *publishing* rule (`#release-production`): a
+  complete target matrix is the *publishing* rule (`#release-production`): a
   release, and a mirror republishing one, must describe every supported target
   exactly once. An installation reads one platform out of a
   `DISTRIBUTIONS.json`, so `self update`, `self install X.Y.Z`,
@@ -833,10 +833,13 @@ the built-in GitHub release page.</RELEASE-SOURCES-LEAD></p>
   authenticates it authenticates **per entry**, by asset name, size and
   SHA-256, cross-checked against the bundle's own embedded manifest. An entry
   neither gains nor loses strength from its neighbours' presence, and anyone
-  who could forge one could forge five consistently. The cold-start installers
-  already read an aggregate this way. Still refused: an entry for an
-  unsupported target, the same target twice, an aggregate with no entries, and
-  an aggregate that does not describe the running host's target — that one
+  who could forge one could forge them all consistently. The cold-start
+  installers already read an aggregate this way. An entry for a target this
+  vibe does not support is skipped unread, so a release that adds a target
+  stays installable by consumers from this version on; vibes released before
+  this rule refuse such an aggregate. Still refused: the same supported target
+  twice, an aggregate with no entries, and an aggregate that does not describe
+  the running host's target — that one
   naming the missing target, so the operator knows which file to copy.</RELEASE-SOURCE-PARTIAL-AGGREGATE>
       </facts>
     </release-sources>
