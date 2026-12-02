@@ -278,6 +278,10 @@ pub(super) fn observe_source_document<'a>(
 #[path = "declared/data_tests.rs"]
 mod data_tests;
 
+#[cfg(test)]
+#[path = "declared/dialect_walk_tests.rs"]
+mod dialect_walk_tests;
+
 /// The native facts pivot dispatch, shared by original and installed readers.
 pub(super) fn parse_native_document(
     text: &str,

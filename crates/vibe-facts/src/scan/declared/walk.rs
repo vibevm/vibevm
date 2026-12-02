@@ -59,7 +59,7 @@ pub fn exact_declared_files(package: &PackageMeta) -> Result<Vec<String>, Declar
     }
     let rows = package.sources.as_deref().unwrap_or(&[]);
     let mut paths = BTreeSet::new();
-    for row in rows {
+    for row in rows.iter().filter(|row| row.dialect().is_none()) {
         match row.selector() {
             SourceSelector::File(path) => {
                 paths.insert(path.clone());
@@ -118,7 +118,10 @@ pub fn observe_declared_source<'a>(
             .as_deref()
             .unwrap_or(&[])
             .iter()
-            .any(|descriptor| matches!(descriptor.selector(), SourceSelector::Directory(_)));
+            .any(|descriptor| {
+                descriptor.dialect().is_none()
+                    && matches!(descriptor.selector(), SourceSelector::Directory(_))
+            });
     let mut minter = BTreeMap::<String, String>::new();
     for (path, bytes) in paths {
         let observed = observe_declared_document(package, &path, bytes)
