@@ -48,11 +48,21 @@ pub fn lower(input: &SourceTree) -> Lowered {
             .diagnostics
             .extend(rules::capability_rules(&document.source, &document.spec));
     }
+    let keys = baseline
+        .iter()
+        .map(|b| {
+            (
+                b.capability.clone(),
+                b.spec.requirements.iter().map(|r| r.key.clone()).collect(),
+            )
+        })
+        .collect();
     let config_schema = change::read_config(&files, &mut lowered.diagnostics);
     for open in change::open_changes(&files, &mut lowered.diagnostics) {
         let (change, documents) = change::lower_open_change(
             &open,
             &files,
+            &keys,
             config_schema.as_ref(),
             &mut lowered.diagnostics,
         );

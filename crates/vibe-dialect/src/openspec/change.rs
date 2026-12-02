@@ -3,6 +3,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#CHANGE-DISCOVERY
 
 pub mod delta;
 pub mod document;
+pub mod pins;
 pub mod tasks;
 
 /// Discover delta files in capability order (which can differ from full source path order).
@@ -179,6 +180,24 @@ fn check_metadata(
     if let Some(file) = change.direct_file(".openspec.yaml") {
         if let Some(lexed) = lex(&file.bytes) {
             schema = schema_line(&lexed.lines).map(|value| (value, file.path.as_str()));
+            if let Some(n) = lexed
+                .lines
+                .iter()
+                .zip(&lexed.masked)
+                .position(|(line, masked)| {
+                    !masked && line.trim_end_matches(' ') == "skip_specs: true"
+                })
+                .map(line_number)
+            {
+                let root = format!("{}/specs", change.directory);
+                if change
+                    .files
+                    .iter()
+                    .any(|f| super::baseline::capability_path(&f.path, &root).is_some())
+                {
+                    diagnostics.push(diagnostic(Severity::Error,UNSUPPORTED_CONSTRUCT,format!("change `{}` sets skip_specs but has delta specs; remove one of the two",change.name),&file.path,Some((n,n))));
+                }
+            }
             if let Some(n) = flag_line(&lexed.lines, "retire_capabilities") {
                 diagnostics.push(diagnostic(Severity::Warning,UNSUPPORTED_CONSTRUCT,format!("change `{}` sets retire_capabilities; vibe never deletes a capability spec",change.name),&file.path,Some((n,n))));
             }
@@ -210,6 +229,7 @@ fn check_metadata(
 pub fn lower_open_change(
     change: &OpenChange<'_>,
     files: &[&SourceFile],
+    keys: &BTreeMap<String, Vec<String>>,
     config_schema: Option<&(String, u32)>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> (LoweredChange, Vec<crate::LoweredDocument>) {
@@ -234,6 +254,12 @@ pub fn lower_open_change(
     let mut documents = Vec::new();
     let mut operations = Vec::new();
     for spec in delta_specs(change, diagnostics) {
+        diagnostics.extend(super::rules::near_miss_rules(
+            &spec.source,
+            &spec.entries,
+            keys.get(&spec.capability).map(Vec::as_slice).unwrap_or(&[]),
+        ));
+        diagnostics.extend(super::rules::conflict_rules(&spec.source, &spec.entries));
         let baseline = format!("specs/{}/spec.md", spec.capability);
         document::delta_text_rules(&spec, files.iter().any(|f| f.path == baseline), diagnostics);
         if spec.operations.is_empty() {
@@ -246,6 +272,19 @@ pub fn lower_open_change(
             &change.directory,
         ));
         operations.extend(spec.operations);
+    }
+    pins::apply_pins(change, &mut operations, diagnostics);
+    if operations.is_empty()
+        && let Some(file) = change.direct_file("proposal.md")
+        && let Some(lexed) = lex(&file.bytes)
+        && let Some(i) = lexed
+            .lines
+            .iter()
+            .zip(&lexed.masked)
+            .position(|(line, masked)| !masked && legacy_bullet(line))
+    {
+        let n = line_number(i);
+        diagnostics.push(diagnostic(Severity::Error,UNSUPPORTED_CONSTRUCT,"proposal.md lists changes as bullets; vibe does not derive operations from them; write delta specs below specs/".into(),&file.path,Some((n,n))));
     }
     document::misplaced_deltas(
         &change.files,
@@ -264,4 +303,26 @@ pub fn lower_open_change(
         },
         documents,
     )
+}
+
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-082#UNSUPPORTED-LEGACY-DELTAS"
+)]
+fn legacy_bullet(line: &str) -> bool {
+    let Some(text) = line
+        .trim_start()
+        .strip_prefix("-")
+        .and_then(|s| s.trim_start().strip_prefix("**"))
+    else {
+        return false;
+    };
+    let Some(i) = text.find(['*', ':']) else {
+        return false;
+    };
+    let tail = &text[i..];
+    i != 0
+        && tail
+            .strip_prefix(":**")
+            .or_else(|| tail.strip_prefix("**:"))
+            .is_some_and(|s| !s.is_empty())
 }
