@@ -96,7 +96,7 @@ impl PackagePolicyObservation {
             Path::new(vibe_core::layout::LEGACY_SPECS_DIR).join(parent),
         ];
         for relative in parents {
-            if !rows.iter().any(|row| matches!(row.selector(),SourceSelector::Directory(path) if relative.starts_with(path))) {continue;}
+            if !rows.iter().any(|row| row.dialect().is_none() && matches!(row.selector(), SourceSelector::Directory(path) if relative.starts_with(path))) {continue;}
 
             let mut directory = self.project.root_dir().map_err(|e| {
                 self.cited_failure(SourcePolicyErrorKind::Unavailable, e.to_string())

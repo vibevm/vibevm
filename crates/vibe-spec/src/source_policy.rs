@@ -313,7 +313,13 @@ impl PolicyState {
             None => PackageSourceMode::MissingManifest,
             Some(manifest) => match manifest.package.as_ref() {
                 Some(package) if package.has_explicit_source_policy() => {
-                    if package.sources.as_deref().unwrap_or(&[]).is_empty() {
+                    if package
+                        .sources
+                        .as_deref()
+                        .unwrap_or(&[])
+                        .iter()
+                        .all(|row| row.dialect().is_some())
+                    {
                         PackageSourceMode::ExplicitEmpty
                     } else {
                         PackageSourceMode::Explicit
@@ -322,9 +328,12 @@ impl PolicyState {
                 _ => match manifest
                     .project
                     .as_ref()
-                    .and_then(|project| project.sources.as_ref())
+                    .and_then(|project| project.sources.as_deref())
                 {
-                    Some(rows) if rows.is_empty() => PackageSourceMode::ExplicitEmpty,
+                    Some([]) => PackageSourceMode::ExplicitEmpty,
+                    Some(rows) if !vibe_core::manifest::sources_opt_in(rows) => {
+                        PackageSourceMode::Legacy
+                    }
                     Some(_) => PackageSourceMode::Explicit,
                     None => PackageSourceMode::Legacy,
                 },
@@ -510,6 +519,10 @@ impl PackagePolicyCheckpoint {
 #[cfg(test)]
 #[path = "source_policy/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "source_policy/dialect_mode_tests.rs"]
+mod dialect_mode_tests;
 
 mod host;
 pub use host::CitedNativeSource;

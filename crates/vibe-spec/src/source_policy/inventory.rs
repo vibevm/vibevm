@@ -104,6 +104,9 @@ impl PackagePolicyObservation {
             .source_rows()
             .ok_or_else(|| self.unsupported("missing declared host policy"))?
         {
+            if row.dialect().is_some() {
+                continue;
+            }
             match row.selector() {
                 SourceSelector::File(path) => {
                     if interpretation.is_some()
@@ -282,6 +285,12 @@ impl PackagePolicyObservation {
                 .map_err(|error| self.inventory_error(error.reason()))?;
             let relative = format!("{prefix}/{name}");
             if vibe_core::layout::is_generated_boot_output(Path::new(&relative)) {
+                continue;
+            }
+            if vibe_core::manifest::in_mount_directory(
+                self.source_rows().unwrap_or_default(),
+                &relative,
+            ) {
                 continue;
             }
             if let Some(wanted) = interpretation
