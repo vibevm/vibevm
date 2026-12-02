@@ -90,6 +90,112 @@ fn t() {{}}
 }
 
 #[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-090#READER-PARITY")]
+fn specdoc5_host_heading_edge() {
+    let canonical: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../vibevm/vibepacks/org.vibevm.ai-native/",
+        "core-ai-native/v1.0.13/crates/core-ai-native-specmap/src/mdspec/lines.rs"
+    ));
+    let vendor: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../vibevm/vibepacks/org.vibevm.ai-native/",
+        "rust-ai-native-lang/v1.0.13/crates/vendor/core-ai-native-specmap/src/mdspec/lines.rs"
+    ));
+    assert!(
+        canonical == vendor,
+        "canonical and host heading scanners differ"
+    );
+
+    let md = tempfile::tempdir().unwrap();
+    let xml = tempfile::tempdir().unwrap();
+    let target = host_tree(md.path(), "org.example/demo");
+    host_tree(xml.path(), "org.example/demo");
+    let specs = vibe_core::layout::current_specs_root();
+    let md_file = md.path().join(&specs).join("D.md");
+    let xml_dir = xml.path().join(&specs);
+    fs::remove_file(xml_dir.join("D.md")).unwrap();
+    fs::write(
+        xml_dir.join("D.xml"),
+        r##"<spec xmlns="https://vibevm.org/spec/1">
+  <section id="req-r" title="Rule" kind="req" key="Pay &quot;Q&quot; {#trap}" label="a:b c:d">
+    <fence lang="md">```
+## Fake {#Fake kind=req}
+@status:spec/void ref="#Missing"
+~~~</fence>
+  </section>
+  <section id="End" title="End" kind="req"/>
+</spec>
+"##,
+    )
+    .unwrap();
+
+    let scan = |root: &Path| {
+        let cfg = specmap_core::config::Config::load(root)
+            .unwrap()
+            .expect("host_tree wrote specmap.toml");
+        let map = crate::docscan::host_map(root, &cfg);
+        for w in &map.warnings {
+            assert_ne!(w.code, "invalid-anchor", "{}", w.message);
+        }
+        let mut units: Vec<_> = map
+            .specUnits
+            .into_iter()
+            .map(|u| (u.uri, u.heading))
+            .collect();
+        units.sort();
+        let edges: Vec<_> = map
+            .edges
+            .into_iter()
+            .filter(|e| matches!(e.verb, specmap_core::generated::specmap::EdgeVerb::Verifies))
+            .map(|e| (e.uri, e.fromSymbol))
+            .collect();
+        (units, edges)
+    };
+    let twin = scan(xml.path());
+    assert_eq!(
+        twin.0,
+        [
+            ("spec://org.example/demo/D#End".into(), "End".into()),
+            (target.clone(), "Rule".into())
+        ]
+    );
+    assert_eq!(twin.1, [(target, "x::t".into())]);
+
+    for fence in [
+        r##"````md
+```
+## Fake {#Fake kind=req}
+@status:spec/void ref="#Missing"
+~~~
+````"##,
+        r##"~~~~md
+~~~
+## Short {#Short kind=req}
+````
+## Mismatch {#Mismatch kind=req}
+~~~~not-a-close
+## Before {#Before kind=req}
+@status:spec/void ref="#Missing"
+## After {#After kind=req}
+~~~~~"##,
+    ] {
+        fs::write(
+            &md_file,
+            format!(
+                r#"## Rule {{#req-r key="Pay \"Q\" {{#trap}}" label="a:b" kind=req label="c:d"}}
+
+{fence}
+## End {{#End kind=req}}
+"#
+            ),
+        )
+        .unwrap();
+        assert_eq!(scan(md.path()), twin, "fence sample:\n{fence}");
+    }
+}
+
+#[test]
 fn host_config_absent_malformed_and_namespace_mismatch_are_typed_losses() {
     let root = tempfile::TempDir::new().unwrap();
     let source = provider_source(
