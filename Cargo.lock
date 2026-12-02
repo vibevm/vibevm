@@ -6776,6 +6776,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibe-dialect"
+version = "1.0.13"
+dependencies = [
+ "core-ai-native-specmark",
+ "progress-core",
+ "pulldown-cmark",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.18",
+ "toml 0.9.12+spec-1.1.0",
+ "vibe-core",
+ "vibe-specdoc",
+]
+
+[[package]]
 name = "vibe-doc"
 version = "1.0.13"
 dependencies = [

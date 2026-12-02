@@ -16,6 +16,7 @@ members = [
     "crates/vibe-connections",
     "crates/vibe-cli",
     "crates/vibe-core",
+    "crates/vibe-dialect",
     "crates/vibe-doc",
     "crates/vibe-doc-server",
     "crates/vibe-doc-shell",
@@ -59,6 +60,7 @@ default-members = [
     "crates/vibe-connections",
     "crates/vibe-cli",
     "crates/vibe-core",
+    "crates/vibe-dialect",
     "crates/vibe-doc",
     "crates/vibe-doc-server",
     "crates/vibe-doc-shell",
@@ -118,6 +120,7 @@ vibe-settings = { path = "crates/vibe-settings", version = "1.0.13" }
 vibe-secrets = { path = "crates/vibe-secrets", version = "1.0.13" }
 vibe-connections = { path = "crates/vibe-connections", version = "1.0.13" }
 vibe-core = { path = "crates/vibe-core", version = "1.0.13" }
+vibe-dialect = { path = "crates/vibe-dialect", version = "1.0.13" }
 # The PROP-057 documentation pipeline: the example runner and the
 # `derived` generators every documentation surface projects.
 vibe-doc = { path = "crates/vibe-doc", version = "1.0.13" }

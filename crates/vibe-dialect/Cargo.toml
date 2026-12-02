@@ -1,0 +1,33 @@
+[package]
+name = "vibe-dialect"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Dialect editions lowered into the vibe spec model: recipes, block lowering, lowered trees and their manifest (PROP-081)"
+
+[dependencies]
+specmark.workspace = true
+# A lowered document is a pivot document (PROP-081 #RECIPE-CONTRACT).
+vibe-specdoc.workspace = true
+# Source rows, the one mount check and the change vocabulary.
+vibe-core.workspace = true
+# Stage and State of the void status of a tombstone (PROP-079 #TOMBSTONE-FORM).
+progress-core.workspace = true
+# CommonMark body text of a unit, at the workspace pin (PROP-081 #BLOCK-LOWERING).
+pulldown-cmark.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+# The reader of LOWERED.toml (PROP-081 #LOWERED-MANIFEST-READER).
+toml.workspace = true
+# source_sha256 and output_sha256 of a lowered tree (PROP-081 #LOWERED-MANIFEST).
+sha2.workspace = true
+# Line patterns of the Spec Kit edition (PROP-083).
+regex.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
