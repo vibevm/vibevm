@@ -1,0 +1,120 @@
+schema = 1
+recipe = "speckit/1.4#1"
+converter_recipe = "specdoc/4"
+source_directory = "input"
+
+[[document]]
+path = "001-template/spec"
+space = "change"
+change = "001-template"
+source = "specs/001-template/spec.md"
+source_sha256 = "sha256:3945437fc35cd30a5b2bf7beea680337c3516826d3efa5a6b92c4a7eca1ba28e"
+output_sha256 = "sha256:3462a7983d451022357d8c04fbe0ad05a201820152e2deb5007db15f6d6790e5"
+
+[[document.unit]]
+id = "US1"
+start_line = 26
+end_line = 37
+attrs = { priority = "P1" }
+
+[[document.unit]]
+id = "US1-AC1"
+start_line = 36
+end_line = 36
+
+[[document.unit]]
+id = "US1-AC2"
+start_line = 37
+end_line = 37
+
+[[document.unit]]
+id = "US2"
+start_line = 41
+end_line = 51
+attrs = { priority = "P2" }
+
+[[document.unit]]
+id = "US2-AC1"
+start_line = 51
+end_line = 51
+
+[[document.unit]]
+id = "US3"
+start_line = 55
+end_line = 69
+attrs = { priority = "P3" }
+
+[[document.unit]]
+id = "US3-AC1"
+start_line = 65
+end_line = 65
+
+[[document.unit]]
+id = "Edge_Cases"
+start_line = 71
+end_line = 79
+
+[[document.unit]]
+id = "FR-001"
+start_line = 90
+end_line = 90
+
+[[document.unit]]
+id = "FR-002"
+start_line = 91
+end_line = 91
+
+[[document.unit]]
+id = "FR-003"
+start_line = 92
+end_line = 92
+
+[[document.unit]]
+id = "FR-004"
+start_line = 93
+end_line = 93
+
+[[document.unit]]
+id = "FR-005"
+start_line = 94
+end_line = 94
+
+[[document.unit]]
+id = "FR-006"
+start_line = 98
+end_line = 98
+
+[[document.unit]]
+id = "FR-007"
+start_line = 99
+end_line = 99
+
+[[document.unit]]
+id = "Key_Entities"
+start_line = 101
+end_line = 104
+
+[[document.unit]]
+id = "SC-001"
+start_line = 115
+end_line = 115
+
+[[document.unit]]
+id = "SC-002"
+start_line = 116
+end_line = 116
+
+[[document.unit]]
+id = "SC-003"
+start_line = 117
+end_line = 117
+
+[[document.unit]]
+id = "SC-004"
+start_line = 118
+end_line = 118
+
+[[document.unit]]
+id = "Assumptions"
+start_line = 120
+end_line = 131

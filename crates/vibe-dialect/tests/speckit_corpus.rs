@@ -11,15 +11,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use vibe_dialect::tree::render_tree;
-use vibe_dialect::{Lowered, SourceFile, SourceTree, recipe};
+use vibe_dialect::{Lowered, QuestionState, SourceFile, SourceTree, recipe};
 
 /// The cases this file checks, in byte order.
-const CASES: [&str; 5] = [
+const CASES: [&str; 6] = [
     "continuation-lines",
     "fenced-decoy",
     "task-story-label",
     "two-features-same-fr",
     "two-stories",
+    "unfilled-template",
 ];
 
 fn corpus() -> PathBuf {
@@ -242,4 +243,51 @@ fn task_story_label() {
             .all(|item| item.source == "specs/005-remember/tasks.md")
     );
     assert!(change.questions.is_empty());
+}
+
+#[test]
+fn unfilled_template() {
+    let lowered = check_case("unfilled-template");
+    assert_eq!(lowered.documents.len(), 1);
+    assert_eq!(lowered.changes.len(), 1);
+    let change = &lowered.changes[0];
+    assert_eq!(change.name, "001-template");
+    let questions: Vec<_> = change
+        .questions
+        .iter()
+        .map(|question| {
+            let about = question
+                .about
+                .id
+                .as_deref()
+                .map(|id| address(&question.about.document, id));
+            (
+                question.id.as_str(),
+                question.text.as_str(),
+                question.state == QuestionState::Open,
+                about,
+                question.line,
+            )
+        })
+        .collect();
+    assert_eq!(
+        questions,
+        vec![
+            (
+                "q-1",
+                "auth method not specified - email/password, SSO, OAuth?",
+                true,
+                Some("spec://org.acme/shop/speckit/001-template/spec#FR-006".to_string()),
+                98,
+            ),
+            (
+                "q-2",
+                "retention period not specified",
+                true,
+                Some("spec://org.acme/shop/speckit/001-template/spec#FR-007".to_string()),
+                99,
+            ),
+        ]
+    );
+    assert!(change.work_items.is_empty());
 }

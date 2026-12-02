@@ -1,0 +1,52 @@
+[
+  {
+    "severity": "info",
+    "code": "opaque-block",
+    "message": "an HTML block is kept verbatim as text",
+    "file": "specs/001-template/spec.md",
+    "start_line": 13,
+    "end_line": 24,
+    "address": null,
+    "fix": null
+  },
+  {
+    "severity": "info",
+    "code": "opaque-block",
+    "message": "an HTML block is kept verbatim as text",
+    "file": "specs/001-template/spec.md",
+    "start_line": 73,
+    "end_line": 76,
+    "address": null,
+    "fix": null
+  },
+  {
+    "severity": "info",
+    "code": "opaque-block",
+    "message": "an HTML block is kept verbatim as text",
+    "file": "specs/001-template/spec.md",
+    "start_line": 83,
+    "end_line": 86,
+    "address": null,
+    "fix": null
+  },
+  {
+    "severity": "info",
+    "code": "opaque-block",
+    "message": "an HTML block is kept verbatim as text",
+    "file": "specs/001-template/spec.md",
+    "start_line": 108,
+    "end_line": 111,
+    "address": null,
+    "fix": null
+  },
+  {
+    "severity": "info",
+    "code": "opaque-block",
+    "message": "an HTML block is kept verbatim as text",
+    "file": "specs/001-template/spec.md",
+    "start_line": 122,
+    "end_line": 126,
+    "address": null,
+    "fix": null
+  }
+]

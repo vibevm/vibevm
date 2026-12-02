@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>[FEATURE NAME]</title>
+  <p>**Feature Branch**: `[###-feature-name]`</p>
+  <p>**Created**: [DATE]</p>
+  <p>**Status**: Draft</p>
+  <p>**Input**: User description: "$ARGUMENTS"</p>
+  <section title="User Scenarios &amp; Testing *(mandatory)*">
+    <fence lang="text">&lt;!--
+  IMPORTANT: User stories should be PRIORITIZED as user journeys ordered by importance.
+  Each user story/journey must be INDEPENDENTLY TESTABLE - meaning if you implement just ONE of them,
+  you should still have a viable MVP (Minimum Viable Product) that delivers value.
+
+  Assign priorities (P1, P2, P3, etc.) to each story, where P1 is the most critical.
+  Think of each story as a standalone slice of functionality that can be:
+  - Developed independently
+  - Tested independently
+  - Deployed independently
+  - Demonstrated to users independently
+--&gt;</fence>
+    <US1 title="[Brief Title]" kind="req" key="US1" label="speckit:user-story">
+      <p>[Describe this user journey in plain language]</p>
+      <p>**Why this priority**: [Explain the value and why it has this priority level]</p>
+      <p>**Independent Test**: [Describe how this can be tested independently - e.g., "Can be fully tested by [specific action] and delivers [specific value]"]</p>
+      <US1-AC1 title="US1-AC1" kind="scenario" key="US1-AC1">
+        <p>**Given** [initial state], **When** [action], **Then** [expected outcome]</p>
+      </US1-AC1>
+      <US1-AC2 title="US1-AC2" kind="scenario" key="US1-AC2">
+        <p>**Given** [initial state], **When** [action], **Then** [expected outcome]</p>
+      </US1-AC2>
+    </US1>
+    <US2 title="[Brief Title]" kind="req" key="US2" label="speckit:user-story">
+      <p>[Describe this user journey in plain language]</p>
+      <p>**Why this priority**: [Explain the value and why it has this priority level]</p>
+      <p>**Independent Test**: [Describe how this can be tested independently]</p>
+      <US2-AC1 title="US2-AC1" kind="scenario" key="US2-AC1">
+        <p>**Given** [initial state], **When** [action], **Then** [expected outcome]</p>
+      </US2-AC1>
+    </US2>
+    <US3 title="[Brief Title]" kind="req" key="US3" label="speckit:user-story">
+      <p>[Describe this user journey in plain language]</p>
+      <p>**Why this priority**: [Explain the value and why it has this priority level]</p>
+      <p>**Independent Test**: [Describe how this can be tested independently]</p>
+      <p>[Add more user stories as needed, each with an assigned priority]</p>
+      <US3-AC1 title="US3-AC1" kind="scenario" key="US3-AC1">
+        <p>**Given** [initial state], **When** [action], **Then** [expected outcome]</p>
+      </US3-AC1>
+    </US3>
+    <Edge_Cases title="Edge Cases" key="Edge Cases" label="speckit:edge-cases">
+      <fence lang="text">&lt;!--
+  ACTION REQUIRED: The content in this section represents placeholders.
+  Fill them out with the right edge cases.
+--&gt;</fence>
+      <list ordered="false">
+        <item>What happens when [boundary condition]?</item>
+        <item>How does system handle [error scenario]?</item>
+      </list>
+    </Edge_Cases>
+  </section>
+  <section title="Requirements *(mandatory)*">
+    <fence lang="text">&lt;!--
+  ACTION REQUIRED: The content in this section represents placeholders.
+  Fill them out with the right functional requirements.
+--&gt;</fence>
+    <section title="Functional Requirements">
+      <p>*Example of marking unclear requirements:*</p>
+      <FR-001 title="FR-001" kind="req" key="FR-001" label="speckit:functional-requirement">
+        <p>System MUST [specific capability, e.g., "allow users to create accounts"]</p>
+      </FR-001>
+      <FR-002 title="FR-002" kind="req" key="FR-002" label="speckit:functional-requirement">
+        <p>System MUST [specific capability, e.g., "validate email addresses"]</p>
+      </FR-002>
+      <FR-003 title="FR-003" kind="req" key="FR-003" label="speckit:functional-requirement">
+        <p>Users MUST be able to [key interaction, e.g., "reset their password"]</p>
+      </FR-003>
+      <FR-004 title="FR-004" kind="req" key="FR-004" label="speckit:functional-requirement">
+        <p>System MUST [data requirement, e.g., "persist user preferences"]</p>
+      </FR-004>
+      <FR-005 title="FR-005" kind="req" key="FR-005" label="speckit:functional-requirement">
+        <p>System MUST [behavior, e.g., "log all security events"]</p>
+      </FR-005>
+      <FR-006 title="FR-006" kind="req" key="FR-006" label="speckit:functional-requirement">
+        <p>System MUST authenticate users via [NEEDS CLARIFICATION: auth method not specified - email/password, SSO, OAuth?]</p>
+      </FR-006>
+      <FR-007 title="FR-007" kind="req" key="FR-007" label="speckit:functional-requirement">
+        <p>System MUST retain user data for [NEEDS CLARIFICATION: retention period not specified]</p>
+      </FR-007>
+    </section>
+    <Key_Entities title="Key Entities *(include if feature involves data)*" key="Key Entities" label="speckit:key-entities">
+      <list ordered="false">
+        <item>**[Entity 1]**: [What it represents, key attributes without implementation]</item>
+        <item>**[Entity 2]**: [What it represents, relationships to other entities]</item>
+      </list>
+    </Key_Entities>
+  </section>
+  <section title="Success Criteria *(mandatory)*">
+    <fence lang="text">&lt;!--
+  ACTION REQUIRED: Define measurable success criteria.
+  These must be technology-agnostic and measurable.
+--&gt;</fence>
+    <section title="Measurable Outcomes">
+      <SC-001 title="SC-001" kind="req" key="SC-001" label="speckit:success-criterion">
+        <p>[Measurable metric, e.g., "Users can complete account creation in under 2 minutes"]</p>
+      </SC-001>
+      <SC-002 title="SC-002" kind="req" key="SC-002" label="speckit:success-criterion">
+        <p>[Measurable metric, e.g., "System handles 1000 concurrent users without degradation"]</p>
+      </SC-002>
+      <SC-003 title="SC-003" kind="req" key="SC-003" label="speckit:success-criterion">
+        <p>[User satisfaction metric, e.g., "90% of users successfully complete primary task on first attempt"]</p>
+      </SC-003>
+      <SC-004 title="SC-004" kind="req" key="SC-004" label="speckit:success-criterion">
+        <p>[Business metric, e.g., "Reduce support tickets related to [X] by 50%"]</p>
+      </SC-004>
+    </section>
+  </section>
+  <Assumptions title="Assumptions" key="Assumptions" label="speckit:assumptions">
+    <fence lang="text">&lt;!--
+  ACTION REQUIRED: The content in this section represents placeholders.
+  Fill them out with the right assumptions based on reasonable defaults
+  chosen when the feature description did not specify certain details.
+--&gt;</fence>
+    <list ordered="false">
+      <item>[Assumption about target users, e.g., "Users have stable internet connectivity"]</item>
+      <item>[Assumption about scope boundaries, e.g., "Mobile support is out of scope for v1"]</item>
+      <item>[Assumption about data/environment, e.g., "Existing authentication system will be reused"]</item>
+      <item>[Dependency on existing system/service, e.g., "Requires access to the existing user profile API"]</item>
+    </list>
+  </Assumptions>
+</spec>
