@@ -87,11 +87,32 @@ pub(crate) fn materialise_with_spec_format_report(
     collect_files(content_src, content_src, view.as_ref(), &mut sources)?;
     sources.sort_by(|a, b| a.0.cmp(&b.0));
 
+    let payload: Vec<String> = sources.iter().map(|(rel, _)| path_to_slash(rel)).collect();
+    let lowering = match policy
+        .manifest()
+        .and_then(|manifest| manifest.package.as_ref())
+    {
+        Some(package) => Some(super::lower_slot(
+            content_src,
+            package,
+            spec_format,
+            &payload,
+            &|path| policy.read_source_bytes(path),
+        )?),
+        None => None,
+    };
+
     let mut outputs = BTreeSet::new();
     let mut incoming = Vec::new();
     let mut files = Vec::new();
     let mut fallbacks = Vec::new();
     for (rel, source) in sources {
+        if lowering
+            .as_ref()
+            .is_some_and(|lowering| lowering.carried.contains(&path_to_slash(&rel)))
+        {
+            continue;
+        }
         let (output_rel, bytes) =
             match transform_file(&source, &rel, spec_format, &package, &overlay)? {
                 Transformed::Write(path, bytes) => (path, Some(bytes)),
@@ -148,6 +169,30 @@ pub(crate) fn materialise_with_spec_format_report(
             disposition: Some(disposition),
         });
         incoming.push(prepared);
+    }
+
+    for output in lowering
+        .map(|lowering| lowering.outputs)
+        .unwrap_or_default()
+    {
+        if !outputs.insert(output.path.clone()) {
+            return Err(WorkspaceError::SpecMaterialization {
+                path: slot.join(&output.path),
+                reason: format!(
+                    "more than one source maps to `{}` under {} output",
+                    output.path,
+                    spec_format.as_str()
+                ),
+            });
+        }
+        let file = PreparedSlotFile::from_bytes(PathBuf::from(&output.path), output.bytes);
+        files.push(SlotFile {
+            path: output.path,
+            sha256: file.sha256().to_string(),
+            source: Some(output.source),
+            disposition: Some(SlotFileDisposition::Converted),
+        });
+        incoming.push(file);
     }
 
     // One canonical order for the payload vector and the persisted rows:

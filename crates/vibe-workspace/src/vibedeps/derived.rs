@@ -121,14 +121,8 @@ mod a3_preservation_tests;
 #[cfg(test)]
 mod a3_tests;
 mod declared;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "POLY-DIALECT-SLOT-2 calls lower_slot from the routes and removes this attribute"
-    )
-)]
 mod dialect;
+pub(in crate::vibedeps) use dialect::lower_slot;
 #[cfg(test)]
 mod dialect_tests;
 pub(super) use declared::prepare as prepare_declared;

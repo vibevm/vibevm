@@ -216,8 +216,8 @@ fn materialise_observed_report(
     }
     refuse_reserved_source_record(content_src)?;
 
-    let incoming = slot_diff::prepare_source_tree(content_src, mode, policy)?;
-    let files = incoming
+    let mut incoming = slot_diff::prepare_source_tree(content_src, mode, policy)?;
+    let mut files: Vec<SlotFile> = incoming
         .iter()
         .map(|file| SlotFile {
             path: file.path_wire(),
@@ -226,6 +226,37 @@ fn materialise_observed_report(
             disposition: None,
         })
         .collect();
+    if let Some(package) = policy
+        .manifest()
+        .and_then(|manifest| manifest.package.as_ref())
+    {
+        let payload: Vec<String> = incoming
+            .iter()
+            .map(slot_diff::PreparedSlotFile::path_wire)
+            .collect();
+        let lowering = derived::lower_slot(
+            content_src,
+            package,
+            vibe_core::manifest::SpecFormat::Mixed,
+            &payload,
+            &|path| policy.read_source_bytes(path),
+        )?;
+        incoming.retain(|file| !lowering.carried.contains(&file.path_wire()));
+        files.retain(|row| !lowering.carried.contains(&row.path));
+        for output in lowering.outputs {
+            let file =
+                slot_diff::PreparedSlotFile::from_bytes(PathBuf::from(&output.path), output.bytes);
+            files.push(SlotFile {
+                path: output.path,
+                sha256: file.sha256().to_string(),
+                source: Some(output.source),
+                disposition: Some(SlotFileDisposition::Converted),
+            });
+            incoming.push(file);
+        }
+        slot_diff::sort_prepared_files(&mut incoming);
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+    }
     let record = SlotRecord {
         schema: SLOT_RECORD_SCHEMA,
         source_hash: source_hash.clone(),
@@ -459,6 +490,8 @@ mod tests_diff;
 #[cfg(test)]
 mod tests_report;
 
+#[cfg(test)]
+mod tests_dialect;
 #[cfg(test)]
 mod tests_transformed;
 

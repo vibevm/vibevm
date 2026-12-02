@@ -20,12 +20,31 @@ pub(in crate::vibedeps) fn prepare(
         .manifest()
         .and_then(|manifest| manifest.package.as_ref())
         .ok_or_else(|| refused(policy.root(), "declared package metadata missing"))?;
+    let payload: Vec<String> = policy
+        .inventory()
+        .map(|(path, _)| path.to_owned())
+        .collect();
+    let lowering = super::lower_slot(policy.root(), package, format, &payload, &|path| {
+        policy
+            .inventory()
+            .find(|(captured, _)| *captured == path)
+            .map(|(_, observation)| observation.bytes().to_vec())
+            .ok_or_else(|| {
+                refused(
+                    &policy.root().join(path),
+                    "dialect input is not part of the captured payload",
+                )
+            })
+    })?;
     let mut outputs = BTreeMap::new();
     let mut addresses = BTreeMap::new();
     let mut native_sources = BTreeSet::new();
     let mut incoming = Vec::new();
     let mut rows = Vec::new();
     for (original, observation) in policy.inventory() {
+        if lowering.carried.contains(original) {
+            continue;
+        }
         let relative = Path::new(original);
         let descriptor = match package
             .select_source(original)
@@ -172,6 +191,33 @@ pub(in crate::vibedeps) fn prepare(
             sha256: file.sha256().to_owned(),
             source: (format != SpecFormat::Mixed).then(|| original.to_owned()),
             disposition: (format != SpecFormat::Mixed).then_some(disposition),
+        });
+        incoming.push(file);
+    }
+    for output in lowering.outputs {
+        if output.path.ends_with(".xml") {
+            let address = vibe_spec::canonical_doc_path(&output.path);
+            reserve(
+                &mut addresses,
+                &address,
+                &output.path,
+                "native address",
+                policy.root(),
+            )?;
+        }
+        reserve(
+            &mut outputs,
+            &output.path,
+            &output.path,
+            "output path",
+            policy.root(),
+        )?;
+        let file = PreparedSlotFile::from_bytes(PathBuf::from(&output.path), output.bytes);
+        rows.push(SlotFile {
+            path: output.path,
+            sha256: file.sha256().to_owned(),
+            source: Some(output.source),
+            disposition: Some(SlotFileDisposition::Converted),
         });
         incoming.push(file);
     }

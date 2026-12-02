@@ -65,6 +65,14 @@ impl SourcePolicy {
             .package()
             .is_some_and(|package| package.has_explicit_source_policy())
     }
+    /// One file of the source through the held policy observation (PROP-081 #SLOT-LOWERING).
+    pub(super) fn read_source_bytes(&self, relative: &str) -> Result<Vec<u8>, WorkspaceError> {
+        self.observed
+            .read_source_bytes(relative)
+            .map_err(|error| refused(&self.root.join(relative), error))?
+            .ok_or_else(|| refused(&self.root.join(relative), "dialect input is missing"))
+    }
+
     pub(super) fn manifest(&self) -> Option<&Manifest> {
         self.observed.manifest()
     }

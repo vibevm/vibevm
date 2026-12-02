@@ -478,9 +478,11 @@ fn validate_mixed_shape(record: &SlotRecord) -> Result<(), ValidationError> {
         );
     }
     for (index, file) in record.files.iter().enumerate() {
-        if file.source.is_some() || file.disposition.is_some() {
+        let lowered =
+            file.source.is_some() && file.disposition == Some(SlotFileDisposition::Converted);
+        if !lowered && (file.source.is_some() || file.disposition.is_some()) {
             return invariant(format!(
-                "mixed file[{index}] must omit source and disposition"
+                "mixed file[{index}] must omit source and disposition, or carry both with disposition = \"converted\""
             ));
         }
     }
