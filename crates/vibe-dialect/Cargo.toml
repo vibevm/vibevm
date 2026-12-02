@@ -24,6 +24,7 @@ serde.workspace = true
 thiserror.workspace = true
 # The reader of LOWERED.toml (PROP-081 #LOWERED-MANIFEST-READER).
 toml.workspace = true
+toml_edit.workspace = true
 # source_sha256 and output_sha256 of a lowered tree (PROP-081 #LOWERED-MANIFEST).
 sha2.workspace = true
 # Line patterns of the Spec Kit edition (PROP-083).

@@ -5,6 +5,8 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-084#PROCESS-IS-EDITI
 
 /// Validation of authored process definitions.
 pub mod authored;
+/// Typed declarations for read-only process gates.
+pub mod gates;
 
 use specmark::spec;
 use std::borrow::Cow;
@@ -75,6 +77,8 @@ pub struct Artifact {
 pub struct Process {
     pub name: Cow<'static, str>,
     pub artifacts: Vec<Artifact>,
+    /// Read-only gate declarations in definition order; empty for built-ins.
+    pub gates: Vec<gates::GateDef>,
 }
 
 fn literal(path: &str) -> FilePattern {
@@ -103,6 +107,7 @@ pub fn edition_process(dialect: &str, edition: &str) -> Option<Process> {
     match (dialect, edition) {
         ("openspec", "2.2") => Some(Process {
             name: Cow::Borrowed("spec-driven"),
+            gates: vec![],
             artifacts: vec![
                 artifact("proposal", vec![literal("proposal.md")], &[]),
                 artifact(
@@ -119,6 +124,7 @@ pub fn edition_process(dialect: &str, edition: &str) -> Option<Process> {
         }),
         ("speckit", "1.4") => Some(Process {
             name: Cow::Borrowed("core"),
+            gates: vec![],
             artifacts: vec![
                 artifact("spec", vec![literal("spec.md")], &[]),
                 artifact("plan", vec![literal("plan.md")], &["spec"]),
@@ -149,6 +155,7 @@ pub fn native_process(documents: &[ChangeDocument]) -> Process {
     };
     Process {
         name: Cow::Borrowed("native"),
+        gates: vec![],
         artifacts: vec![
             artifact("intent", of(ChangeDocumentRole::Intent), &[]),
             artifact("acceptance", of(ChangeDocumentRole::Acceptance), &[]),

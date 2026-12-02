@@ -154,6 +154,7 @@ fn process_ids_distinguish_owned_from_borrowed() {
     let id = String::from("text");
     let authored = Process {
         name: Cow::Owned(name),
+        gates: vec![],
         artifacts: vec![Artifact {
             id: Cow::Owned(id),
             patterns: vec![literal("text.md")],
