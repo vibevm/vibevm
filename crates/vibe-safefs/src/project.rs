@@ -9,10 +9,12 @@ use specmark::spec;
 use crate::component::ensure_safe_component;
 
 pub(crate) mod absolute;
+mod child_kind;
 mod enumerate;
 mod reset;
 
 pub use absolute::{PinnedAbsentPath, PinnedAbsoluteFile};
+pub use child_kind::ChildKind;
 
 /// The pinned project-root capability every mutation goes through.
 ///
