@@ -1,12 +1,18 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-090#HEADING-BRACE-BLOCK-GRAMMAR");
 
 use crate::Result;
-use crate::md_attrs::{HeadingAttrs, heading_attrs};
+use crate::doc::StatusEl;
+use crate::md_attrs::{HeadingAttrs, heading_attrs, parse_status_line};
 use progress_core::doc::{BlockKind, ParsedDoc};
 use progress_core::parse::parse_document;
 use std::collections::BTreeMap;
 
-pub(super) type Headings = BTreeMap<usize, HeadingAttrs>;
+#[derive(Default)]
+pub(super) struct Metadata {
+    pub headings: BTreeMap<usize, HeadingAttrs>,
+    // Original heading line; zero denotes the document (with or without title).
+    pub statuses: BTreeMap<usize, StatusEl>,
+}
 
 /// The block lexer handles single-line comments. A standalone HTML comment
 /// spanning lines can contain ATX headings too; hide it before indexing them.
@@ -45,50 +51,101 @@ fn mask_comments(text: &str, doc: &ParsedDoc) -> Option<String> {
     scan
 }
 
-/// With no attributes the initial parse is already final. Otherwise a
-/// same-width scan copy lets the ordinary anchor laws see just the ID.
+/// Index metadata by its heading and mask it without shifting source offsets.
+/// The final block parse sees ordinary anchors and no standalone metadata.
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-090#HEADING-BRACE-BLOCK-GRAMMAR"
 )]
-pub(super) fn parse(text: &str) -> Result<(ParsedDoc, Headings)> {
+pub(super) fn parse(text: &str) -> Result<(ParsedDoc, Metadata)> {
     let mut parsed = parse_document("<specdoc>", text);
     let comments = mask_comments(text, &parsed);
     if let Some(scan) = &comments {
         parsed = parse_document("<specdoc>", scan);
     }
     let text = comments.as_deref().unwrap_or(text);
-    let mut headings = Headings::new();
+    let mut metadata = Metadata::default();
     let mut scan = None;
     let mut offset = 0;
-    let mut lines = text.split_inclusive('\n').enumerate().map(|(i, line)| {
+    let mut blocks = parsed.blocks.iter().peekable();
+    let mut units = parsed.units.iter().enumerate();
+    let (mut owner, mut id, mut body, mut seen) = (0, String::from("root"), false, false);
+    for (i, raw) in text.split_inclusive('\n').enumerate() {
+        let number = i + 1;
         let start = offset;
-        offset += line.len();
-        (i + 1, start, line)
-    });
-    for block in parsed
-        .blocks
-        .iter()
-        .filter(|b| b.kind == BlockKind::Heading)
-    {
-        let Some((number, start, line)) = lines.find(|(n, _, _)| *n == block.line_start) else {
-            break;
-        };
-        // Scan only visible heading text, but decode quoted values from the
-        // source, not a copy in which inline Markdown has been masked.
-        let end = block.scan_text.trim_end().len();
-        let Some((range, attrs)) = heading_attrs(&line[..end], number)? else {
+        offset += raw.len();
+        let line = raw.trim_end_matches(['\n', '\r']);
+        while blocks.peek().is_some_and(|b| b.line_end < number) {
+            blocks.next();
+        }
+        let Some(block) = blocks.peek().filter(|b| b.line_start <= number) else {
             continue;
         };
-        if attrs.kind.is_some() || attrs.key.is_some() || !attrs.label.is_empty() {
-            let copy = scan.get_or_insert_with(|| text.to_owned());
-            let close = start + range.start + 2 + attrs.id.len();
-            let end = start + range.end;
-            copy.replace_range(close..end, &format!("}}{}", " ".repeat(end - close - 1)));
-            headings.insert(number, attrs);
+        match block.kind {
+            BlockKind::Heading => {
+                let Some((idx, u)) = units.next() else {
+                    continue;
+                };
+                let title = idx == 0 && u.level == 1;
+                if !title {
+                    owner = number;
+                    body = false;
+                    seen = false;
+                }
+                id = u.anchor.as_deref().unwrap_or("root").to_owned();
+                let end = block.scan_text.trim_end().len();
+                if let Some((range, attrs)) = heading_attrs(&line[..end], number)? {
+                    id.clone_from(&attrs.id);
+                    if attrs.kind.is_some() || attrs.key.is_some() || !attrs.label.is_empty() {
+                        let copy = scan.get_or_insert_with(|| text.to_owned());
+                        let close = start + range.start + 2 + attrs.id.len();
+                        let end = start + range.end;
+                        copy.replace_range(
+                            close..end,
+                            &format!("}}{}", " ".repeat(end - close - 1)),
+                        );
+                        metadata.headings.insert(number, attrs);
+                    }
+                }
+            }
+            BlockKind::Comment => (),
+            BlockKind::Code => body = true,
+            BlockKind::Text | BlockKind::MarkerOnly => {
+                let status = parse_status_line(line, number)?;
+                // A late bare marker may have no Marker in the initial parse:
+                // it is still a status line for placement and duplicate errors.
+                let bare = line.trim();
+                let legacy = block.kind == BlockKind::MarkerOnly
+                    && progress_core::element::lex_shorthand(bare, 0)
+                        .is_some_and(|s| s.len == bare.len());
+                if status.is_none() && !legacy {
+                    body |= !line.trim().is_empty();
+                    continue;
+                }
+                if seen {
+                    return Err(crate::Error::at(
+                        number,
+                        format!("the unit `{id}` has more than one status line"),
+                    ));
+                }
+                if body {
+                    return Err(crate::Error::at(
+                        number,
+                        format!(
+                            "the status line of `{id}` must come before the blocks and child sections of its section"
+                        ),
+                    ));
+                }
+                seen = true;
+                if let Some(st) = status {
+                    metadata.statuses.insert(owner, st);
+                    scan.get_or_insert_with(|| text.to_owned())
+                        .replace_range(start..start + line.len(), &" ".repeat(line.len()));
+                }
+            }
         }
     }
     Ok((
         scan.map_or(parsed, |scan| parse_document("<specdoc>", &scan)),
-        headings,
+        metadata,
     ))
 }

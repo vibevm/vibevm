@@ -1,7 +1,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-090#HEADING-BRACE-BLOCK-GRAMMAR");
 
-use crate::doc::Section;
+use crate::doc::{Section, StatusEl};
 use crate::{Error, Result, UnitKind, is_unit_key, is_unit_label};
+use progress_core::element::{decode_attrs, lex_element};
+use progress_core::model::{Stage, State};
 use specmark::spec;
 use std::ops::Range;
 
@@ -196,4 +198,97 @@ fn quoted_value<'a>(
         }
     }
     Err(malformed(number, id))
+}
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#STATUS-THREE-SPELLINGS")]
+pub(crate) fn metadata_status(st: &StatusEl) -> String {
+    if st.action.is_some()
+        || st.actionstage.is_some()
+        || !st.audience.is_empty()
+        || st.comment.is_some()
+    {
+        return status_element_md(st);
+    }
+    let mut line = format!("@status:{}/{}", st.stage, st.state);
+    if let Some(target) = &st.r#ref {
+        line.push_str(&format!(" ref=\"{target}\""));
+    }
+    line
+}
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#STATUS-THREE-SPELLINGS")]
+pub(crate) fn parse_status_line(line: &str, n: usize) -> Result<Option<StatusEl>> {
+    let line = line.trim();
+    let invalid = || Error::at(n, "invalid status line");
+    if let Some(body) = line.strip_prefix("@status:") {
+        let (token, tail) = body.split_at(body.find(char::is_whitespace).unwrap_or(body.len()));
+        let (stage, state) = token.split_once('/').ok_or_else(invalid)?;
+        let target = if tail.is_empty() {
+            None
+        } else {
+            Some(
+                tail.strip_prefix(" ref=\"")
+                    .and_then(|v| v.strip_suffix('"'))
+                    .filter(|v| !v.contains(['"', '\n', '\r']))
+                    .ok_or_else(invalid)?
+                    .to_owned(),
+            )
+        };
+        return Ok(Some(StatusEl {
+            stage: Stage::parse(stage).ok_or_else(invalid)?,
+            state: State::parse(state).ok_or_else(invalid)?,
+            r#ref: target,
+            action: None,
+            actionstage: None,
+            audience: Vec::new(),
+            comment: None,
+        }));
+    }
+    let Some(el) = lex_element(line, 0).filter(|el| el.self_closing && el.tag_len == line.len())
+    else {
+        return Ok(None);
+    };
+    let d = decode_attrs(&el.attrs);
+    if !el.errors.is_empty() || !d.violations.is_empty() {
+        return Err(invalid());
+    }
+    Ok(Some(StatusEl {
+        stage: d.stage.ok_or_else(invalid)?,
+        state: d.state.ok_or_else(invalid)?,
+        action: d.action,
+        actionstage: d.actionstage,
+        audience: d.audience,
+        comment: d.comment,
+        r#ref: d.r#ref,
+    }))
+}
+
+/// The `<status …/>` point element, MD spelling (the attribute order
+/// matches the XML backend's canonical order).
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#STATUS-THREE-SPELLINGS")]
+pub(crate) fn status_element_md(s: &StatusEl) -> String {
+    let mut out = format!("<status stage=\"{}\" state=\"{}\"", s.stage, s.state);
+    if let Some(a) = s.action {
+        out.push_str(&format!(" action=\"{a}\""));
+    }
+    if let Some(a) = s.actionstage {
+        out.push_str(&format!(" actionstage=\"{a}\""));
+    }
+    if !s.audience.is_empty() {
+        let joined = s
+            .audience
+            .iter()
+            .map(|a| a.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        out.push_str(&format!(" audience=\"{joined}\""));
+    }
+    if let Some(c) = &s.comment {
+        out.push_str(&format!(" comment=\"{c}\""));
+    }
+    if let Some(r) = &s.r#ref {
+        out.push_str(&format!(" ref=\"{r}\""));
+    }
+    out.push_str("/>");
+    out
 }

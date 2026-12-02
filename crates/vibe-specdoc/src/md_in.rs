@@ -91,8 +91,11 @@ impl<'a> Adapter<'a> {
         }
     }
 
-    fn run(&self, mut headings: metadata::Headings) -> Result<SpecDoc> {
-        let mut out = SpecDoc::default();
+    fn run(&self, mut metadata: metadata::Metadata) -> Result<SpecDoc> {
+        let mut out = SpecDoc {
+            status: metadata.statuses.remove(&0),
+            ..Default::default()
+        };
         // (heading level, section) in document order; nested at the end.
         let mut flat: Vec<(usize, Section)> = Vec::new();
         let mut unit_idx = 0usize;
@@ -113,7 +116,7 @@ impl<'a> Adapter<'a> {
                     }
                     let u = &self.doc.units[unit_idx];
                     unit_idx += 1;
-                    let attrs = headings.remove(&b.line_start);
+                    let attrs = metadata.headings.remove(&b.line_start);
                     if first_heading && u.level == 1 {
                         if attrs.is_some() {
                             return Err(Error::at(
@@ -133,6 +136,7 @@ impl<'a> Adapter<'a> {
                             Section {
                                 id: u.anchor.clone(),
                                 title: u.heading.clone(),
+                                status: metadata.statuses.remove(&b.line_start),
                                 kind: attrs.kind,
                                 key: attrs.key,
                                 label: attrs.label,

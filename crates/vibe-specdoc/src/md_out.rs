@@ -48,19 +48,30 @@ pub(crate) fn render(doc: &SpecDoc, capture: bool) -> Output {
             out.push_str(&format!(" {{#{id}}}"));
         }
         out.record_heading(before, text_start, &t.text);
-        out.push_str("\n\n");
     }
-    if let Some(s) = &doc.status {
-        let before = out.len();
-        out.push_str(&status_element_md(s));
-        out.record_status(before);
-        out.push_str("\n\n");
-    }
+    heading_metadata(doc.status.as_ref(), doc.title.is_some(), &mut out);
     blocks_md(&doc.preamble, 1, &mut out);
     for s in &doc.sections {
         section_md(s, 2, &mut out);
     }
     out
+}
+
+fn heading_metadata(status: Option<&StatusEl>, has_heading: bool, out: &mut Output) {
+    let line = status.map(crate::md_attrs::metadata_status);
+    if has_heading {
+        out.push_str(if line.as_deref().is_some_and(|s| s.starts_with('@')) {
+            "\n"
+        } else {
+            "\n\n"
+        });
+    }
+    if let Some(line) = line {
+        let before = out.len();
+        out.push_str(&line);
+        out.record_status(before);
+        out.push_str("\n\n");
+    }
 }
 
 fn section_md(s: &Section, level: usize, out: &mut Output) {
@@ -79,13 +90,7 @@ fn section_md(s: &Section, level: usize, out: &mut Output) {
     }
     out.push_str(&crate::md_attrs::heading_suffix(s));
     out.record_heading(before, text_start, &s.title);
-    out.push_str("\n\n");
-    if let Some(st) = &s.status {
-        let before = out.len();
-        out.push_str(&status_element_md(st));
-        out.record_status(before);
-        out.push_str("\n\n");
-    }
+    heading_metadata(s.status.as_ref(), true, out);
     blocks_md(&s.blocks, level, out);
     for sub in &s.sections {
         section_md(sub, level + 1, out);
@@ -348,45 +353,11 @@ fn fact_prefix_md(f: &Fact, typed_id: Option<&str>) -> String {
 /// The status suffix: the qualified shorthand when the payload is just
 /// stage/state, the point element when it carries more.
 fn status_suffix_md(st: &StatusEl) -> String {
-    if st.action.is_none()
-        && st.actionstage.is_none()
-        && st.audience.is_empty()
-        && st.comment.is_none()
-        && st.r#ref.is_none()
-    {
-        format!("@status:{}/{}", st.stage, st.state)
+    if st.r#ref.is_some() {
+        crate::md_attrs::status_element_md(st)
     } else {
-        status_element_md(st)
+        crate::md_attrs::metadata_status(st)
     }
-}
-
-/// The `<status …/>` point element, MD spelling (the attribute order
-/// matches the XML backend's canonical order).
-fn status_element_md(s: &StatusEl) -> String {
-    let mut out = format!("<status stage=\"{}\" state=\"{}\"", s.stage, s.state);
-    if let Some(a) = s.action {
-        out.push_str(&format!(" action=\"{a}\""));
-    }
-    if let Some(a) = s.actionstage {
-        out.push_str(&format!(" actionstage=\"{a}\""));
-    }
-    if !s.audience.is_empty() {
-        let joined = s
-            .audience
-            .iter()
-            .map(|a| a.to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        out.push_str(&format!(" audience=\"{joined}\""));
-    }
-    if let Some(c) = &s.comment {
-        out.push_str(&format!(" comment=\"{c}\""));
-    }
-    if let Some(r) = &s.r#ref {
-        out.push_str(&format!(" ref=\"{r}\""));
-    }
-    out.push_str("/>");
-    out
 }
 
 /// The fence run that safely wraps `text`: at least three backticks, one

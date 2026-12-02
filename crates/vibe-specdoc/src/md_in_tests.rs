@@ -6,6 +6,104 @@ fn doc(md: &str) -> SpecDoc {
 }
 
 #[test]
+fn specdoc5_status_spellings() {
+    use crate::to_markdown;
+    for (point, spelling, gap) in [
+        (
+            r#"<status stage="spec" state="done"/>"#,
+            "@status:spec/done",
+            "\n",
+        ),
+        (
+            r##"<status stage="impl" state="void" ref="#NEXT"/>"##,
+            r##"@status:impl/void ref="#NEXT""##,
+            "\n",
+        ),
+        (
+            r#"<status stage="spec" state="work" comment="later"/>"#,
+            r#"<status stage="spec" state="work" comment="later"/>"#,
+            "\n\n",
+        ),
+    ] {
+        for (heading, title) in [("# T {#t}", true), ("## R {#R}", false)] {
+            let old = format!("{heading}\n\n{point}\n\n");
+            let new = format!("{heading}{gap}{spelling}\n\n");
+            let d = doc(&old);
+            assert_eq!(d.status.is_some(), title);
+            assert!(d.preamble.is_empty());
+            if !title {
+                assert_eq!(d.sections[0].id.as_deref(), Some("R"));
+                assert!(d.sections[0].status.is_some() && d.sections[0].blocks.is_empty());
+            }
+            assert_eq!(to_markdown(&d), new);
+            assert_eq!(doc(&new), d);
+            assert_eq!(to_markdown(&doc(&new)), new);
+        }
+    }
+    let target = "spec://org.acme/ledger/specs/ledger#NEW-NAME";
+    let md = format!(
+        "## Old name {{#OLD-NAME key=\"Old name\"}}\n@status:spec/void ref=\"{target}\"\n\n"
+    );
+    let d = doc(&md);
+    let s = &d.sections[0];
+    assert_eq!(
+        (s.id.as_deref(), s.key.as_deref(), s.kind),
+        (Some("OLD-NAME"), Some("Old name"), None)
+    );
+    let st = s.status.as_ref().unwrap();
+    assert_eq!(
+        (st.stage, st.state, st.r#ref.as_deref()),
+        (
+            progress_core::model::Stage::Spec,
+            progress_core::model::State::Void,
+            Some(target)
+        )
+    );
+    assert_eq!(to_markdown(&d), md);
+}
+
+#[test]
+fn specdoc5_status_spellings_placement() {
+    let md = "@status:impl/done\n\n## R {#R}\n@status:spec/void ref=\"#NEXT\"\n\n@fact:A Claim. @status:impl/work\n\n";
+    assert_eq!(crate::to_markdown(&doc(md)), md);
+    for (text, n, message) in [
+        (
+            "## R {#R}\nBody.\n@status:spec/done",
+            3,
+            "the status line of `R` must come before the blocks and child sections of its section",
+        ),
+        (
+            "# T {#t}\n@status:spec/done\nBody.\n@status:impl/done",
+            4,
+            "the unit `t` has more than one status line",
+        ),
+        (
+            "## R {#R}\n@spec/work\n\nBody.\n@status:impl/done",
+            5,
+            "the unit `R` has more than one status line",
+        ),
+        (
+            "## R {#R}\n@status:spec/work\nBody.\n\n@impl/done",
+            5,
+            "the unit `R` has more than one status line",
+        ),
+        (
+            "@status:spec/work\n@status:impl/done",
+            2,
+            "the unit `root` has more than one status line",
+        ),
+        (
+            "## R {#R}\n@status:spec/done ref=unquoted",
+            2,
+            "invalid status line",
+        ),
+    ] {
+        let err = from_markdown(text).unwrap_err();
+        assert_eq!((err.line, err.message.as_str()), (n, message));
+    }
+}
+
+#[test]
 fn title_status_and_preamble() {
     let d = doc(
         "# T {#t}\n\n<status stage=\"spec\" state=\"work\"/>\n\n@fact:A First. @status:impl/done\n",
