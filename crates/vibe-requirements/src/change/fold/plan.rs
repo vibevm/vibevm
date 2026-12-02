@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use vibe_dialect::diagnostic::{
     ALREADY_APPLIED, CHILD_UNACCOUNTED, CONFLICTING_OPERATIONS, DUPLICATE_KEY, INVALID_KEY,
     STALE_BASE, TARGET_EXISTS, TARGET_MISSING, UNIT_RULE_VIOLATED, UNPINNED_BASE,
+    UNSUPPORTED_TARGET_FORMAT,
 };
 use vibe_dialect::{Diagnostic, Severity};
 use vibe_specdoc::doc::SpecDoc;
@@ -161,6 +162,22 @@ fn checked_effect(
     Err(refusal)
 }
 
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-NATIVE-CHANGE-TARGETS-NATIVE-DOCUMENTS"
+)]
+fn lowered_source<'a>(op: &Operation, docs: &'a DocumentSet) -> Option<&'a (String, String)> {
+    if docs.mounts.is_empty() {
+        return None;
+    }
+    let target = split_address(&op.target);
+    let parent = op.parent.as_deref().and_then(split_address);
+    let segments = [target.as_ref(), parent.as_ref()]
+        .map(|address| address.and_then(|(path, _)| path.split('/').next()));
+    docs.mounts
+        .iter()
+        .find(|(mount, _)| segments.contains(&Some(mount.as_str())))
+}
+
 fn wording(code: &str) -> (&'static str, Option<&'static str>) {
     match code {
         CHILD_UNACCOUNTED => (
@@ -244,8 +261,17 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
         } else {
             None
         };
+        let mut mount_diagnostic = None;
         let (outcome, code) = if conflicts.contains(&op.id) {
             (OperationOutcome::Refused, Some(CONFLICTING_OPERATIONS))
+        } else if let Some((mount, directory)) = lowered_source(op, docs) {
+            mount_diagnostic = Some((
+                format!(
+                    "the operation names the lowered tree `{mount}` of the dialect source `{directory}`; a native change cannot change it"
+                ),
+                Some("change these units through a change of that dialect"),
+            ));
+            (OperationOutcome::Refused, Some(UNSUPPORTED_TARGET_FORMAT))
         } else {
             decide(op, state, docs, renamed_to.as_deref(), allow_unpinned)
         };
@@ -276,14 +302,20 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
                     .then_some((Severity::Info, ALREADY_APPLIED))
             })
         {
-            let (message, fix) = wording(diagnostic_code);
+            let (message, fix) = mount_diagnostic.unwrap_or_else(|| {
+                let (message, fix) = wording(diagnostic_code);
+                (
+                    match detail {
+                        Some(detail) => format!("{message} {detail}"),
+                        None => message.into(),
+                    },
+                    fix,
+                )
+            });
             diagnostics.push(Diagnostic {
                 severity,
                 code: diagnostic_code,
-                message: match detail {
-                    Some(detail) => format!("{message} {detail}"),
-                    None => message.into(),
-                },
+                message,
                 file: split_address(&op.target)
                     .and_then(|(path, _)| docs.get(&path))
                     .map(|d| d.path.clone()),
