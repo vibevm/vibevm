@@ -200,6 +200,25 @@ fn rows(before: &[(String, Option<u64>)], after: &[(String, Option<u64>)]) -> Ve
         .collect()
 }
 
+pub(super) fn render(rows: &[BootDeltaRow]) -> Vec<String> {
+    if rows.is_empty() {
+        return vec!["boot: unchanged".to_string()];
+    }
+    let size =
+        |bytes: Option<u64>| bytes.map_or_else(|| "absent".to_string(), |n| format!("{n} B"));
+    rows.iter()
+        .map(|row| {
+            let delta = i128::from(row.after.unwrap_or(0)) - i128::from(row.before.unwrap_or(0));
+            format!(
+                "boot: {} {} -> {} ({delta:+} B)",
+                row.lane,
+                size(row.before),
+                size(row.after)
+            )
+        })
+        .collect()
+}
+
 struct BootDeltaGate<'a> {
     ctx: &'a output::Context,
 }
@@ -216,5 +235,37 @@ impl vibe_orchestrator::ports::ConfirmGate for BootDeltaGate<'_> {
             confirm: None,
             ..super::trust::judgment(self.ctx, false)?
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_names_each_changed_lane_with_signed_delta() {
+        let rows = [
+            ("vibevm/vibespecs/boot/INDEX.md", Some(814), Some(963)),
+            ("vibevm/vibespecs/boot/STATIC.xml", None, Some(1976)),
+            ("vibevm/vibespecs/boot/STATIC.md", Some(500), None),
+        ]
+        .map(|(lane, before, after)| BootDeltaRow {
+            lane: lane.to_string(),
+            before,
+            after,
+        });
+        assert_eq!(
+            render(&rows),
+            [
+                "boot: vibevm/vibespecs/boot/INDEX.md 814 B -> 963 B (+149 B)",
+                "boot: vibevm/vibespecs/boot/STATIC.xml absent -> 1976 B (+1976 B)",
+                "boot: vibevm/vibespecs/boot/STATIC.md 500 B -> absent (-500 B)",
+            ]
+        );
+    }
+
+    #[test]
+    fn render_unchanged_is_one_line() {
+        assert_eq!(render(&[]), vec!["boot: unchanged".to_string()]);
     }
 }

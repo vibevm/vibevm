@@ -118,6 +118,11 @@ fn run_with_selected(
         &contributions,
         crate::output::language::viewport(),
     ));
+    if let Some(rows) = &report.boot_delta {
+        for line in super::boot_delta::render(rows) {
+            ctx.step(&line);
+        }
+    }
     if let Some(remaps) = &report.remaps
         && !remaps.is_empty()
     {
