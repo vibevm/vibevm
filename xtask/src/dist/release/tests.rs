@@ -515,6 +515,9 @@ mod replace_guard;
 #[path = "tests/prepare.rs"]
 mod prepare;
 
+#[path = "tests/workflow.rs"]
+mod workflow;
+
 #[test]
 fn a_manifest_reads_back_equal_whatever_order_its_components_were_pushed_in() {
     // The bundle writer pushes `vibe`, `vibe-index`, `vibe-app-proxy`; the

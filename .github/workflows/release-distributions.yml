@@ -28,6 +28,11 @@ on:
         required: true
         type: boolean
         default: false
+      replace_published:
+        description: Let prepare delete and replace an already published release of this version
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -61,9 +66,13 @@ jobs:
         if: ${{ inputs.upload }}
         env:
           VIBEVM_DIST_VERSION: ${{ inputs.version }}
+          VIBEVM_DIST_REPLACE_PUBLISHED: ${{ inputs.replace_published }}
           VIBEVM_PUBLISH_TOKEN_GITHUB: ${{ secrets.GITHUB_TOKEN }}
           CARGO_MANIFEST_DIR: ${{ github.workspace }}/xtask
-        run: target/debug/xtask dist prepare --version "$VIBEVM_DIST_VERSION"
+        run: |
+          set -- --version "$VIBEVM_DIST_VERSION"
+          if [ "$VIBEVM_DIST_REPLACE_PUBLISHED" = true ]; then set -- "$@" --replace-published; fi
+          target/debug/xtask dist prepare "$@"
 
       - name: Build-only run needs no GitHub draft
         if: ${{ inputs.upload == false }}
