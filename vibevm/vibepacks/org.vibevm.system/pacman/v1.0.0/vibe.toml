@@ -1,0 +1,80 @@
+[package]
+name = "pacman"
+group = "org.vibevm.system"
+kind = "app"
+version = "1.0.0"
+authors = ["Oleg Chirukhin"]
+license = "UPL-1.0"
+description = "Arch Linux pacman as a vibe system adapter: the system packages of this machine"
+keywords = ["pacman", "arch", "system", "adapter"]
+
+[application]
+id = "pacman"
+
+# pacman, declared as a platform adapter: vibe drives these verbs without
+# knowing one pacman word. `list` answers into the file vibe names.
+[[application.ecosystem]]
+id = "pacman"
+name = "pacman packages"
+description = "The system packages pacman manages on this Arch Linux machine"
+scope = "system"
+elevated = ["install", "remove", "upgrade"]
+migration = false
+
+[application.ecosystem.detect]
+id = "pacman-detect"
+title = "Check that pacman runs on this machine"
+kind = "recipe"
+script = "adapter/detect.sh"
+
+[application.ecosystem.list]
+id = "pacman-list"
+title = "List the explicitly installed system packages"
+kind = "recipe"
+script = "adapter/list.sh"
+
+[application.ecosystem.install]
+id = "pacman-install"
+title = "Install system packages with pacman"
+kind = "recipe"
+script = "adapter/install.sh"
+
+[application.ecosystem.remove]
+id = "pacman-remove"
+title = "Remove system packages with pacman"
+kind = "recipe"
+script = "adapter/remove.sh"
+
+[application.ecosystem.upgrade]
+id = "pacman-upgrade"
+title = "Upgrade the whole system with pacman"
+kind = "recipe"
+script = "adapter/upgrade.sh"
+
+[[installer_options]]
+id = "linux-x64"
+name = "pacman adapter"
+platform = "linux"
+platform_name = "Linux"
+arch = "x86_64"
+
+[[installer_options.steps]]
+id = "adapter"
+title = "Copy the pacman adapter scripts"
+kind = "copy"
+from = "adapter"
+to = "adapter"
+
+[[installer_options]]
+id = "linux-arm64"
+name = "pacman adapter"
+platform = "linux"
+platform_name = "Linux"
+arch = "aarch64"
+
+[[installer_options.steps]]
+id = "adapter"
+title = "Copy the pacman adapter scripts"
+kind = "copy"
+from = "adapter"
+to = "adapter"
