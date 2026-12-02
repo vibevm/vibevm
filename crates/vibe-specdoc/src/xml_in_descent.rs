@@ -12,9 +12,10 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-045#shape");
 
 use super::xml_in::{Ev, Parser, is_doc_block};
 use super::xml_support::{
-    last_unit_fact_id, only_attrs, only_attrs_slot, take_model_attrs, take_when,
+    is_relation_ref, last_unit_fact_id, no_id_message, only_attrs, only_attrs_slot,
+    take_model_attrs, take_when,
 };
-use crate::doc::{Block, BlockNode, Section, SpecDoc, Title, Vocabulary};
+use crate::doc::{Block, BlockNode, Relation, RelationVerb, Section, SpecDoc, Title, Vocabulary};
 use crate::{Error, Result};
 
 impl<'a> Parser<'a> {
@@ -173,6 +174,59 @@ impl<'a> Parser<'a> {
         Ok(doc)
     }
 
+    /// One `<relates verb=".." ref=".."/>` (PROP-078 ##RELATES-ELEMENT-XML).
+    fn relates_element(
+        &mut self,
+        attrs: &[(String, String)],
+        at: (usize, usize),
+        was_empty: bool,
+    ) -> Result<Relation> {
+        only_attrs(attrs, &["verb", "ref"], "relates", at, self)?;
+        let Some((_, verb)) = attrs.iter().find(|(k, _)| k == "verb") else {
+            return Err(self.err(
+                at,
+                "the <relates> element requires a `verb` attribute".into(),
+            ));
+        };
+        let Some((_, target)) = attrs.iter().find(|(k, _)| k == "ref") else {
+            return Err(self.err(
+                at,
+                "the <relates> element requires a `ref` attribute".into(),
+            ));
+        };
+        let Some(verb) = RelationVerb::parse(verb) else {
+            return Err(self.err(
+                at,
+                format!("the `verb` attribute of <relates> has the unknown value `{verb}` — the verbs are references, refines, supersedes, serves"),
+            ));
+        };
+        if !is_relation_ref(target) {
+            return Err(self.err(
+                at,
+                format!("the `ref` attribute of <relates> must be a spec:// address with an anchor, got `{target}`"),
+            ));
+        }
+        if !was_empty {
+            match self.evs.get(self.i) {
+                Some(Ev::End(n)) if n == "relates" => self.i += 1,
+                Some(_) => {
+                    let at2 = self.poss[self.i];
+                    return Err(self.err(at2, "a <relates> element has no content".into()));
+                }
+                None => {
+                    return Err(Error::at(
+                        0,
+                        "unexpected end of input — <relates> never closed",
+                    ));
+                }
+            }
+        }
+        Ok(Relation {
+            verb,
+            target: target.clone(),
+        })
+    }
+
     fn section(
         &mut self,
         element_name: &str,
@@ -266,6 +320,19 @@ impl<'a> Parser<'a> {
                         at,
                         "a section <status> must be the section's first child — that is where the Markdown form can place it".into(),
                     ));
+                }
+                "relates" if !attrs.iter().any(|(k, _)| k == "title") => {
+                    if s.id.is_none() {
+                        return Err(self.err(at, no_id_message("relates")));
+                    }
+                    if !blocks.is_empty() || have_subsection {
+                        return Err(self.err(
+                            at,
+                            "a <relates> element must come before the blocks and child sections of its section".into(),
+                        ));
+                    }
+                    let relation = self.relates_element(&attrs, at, was_empty)?;
+                    s.relations.push(relation);
                 }
                 "section" => {
                     have_subsection = true;

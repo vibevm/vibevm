@@ -151,6 +151,17 @@ fn section(w: &mut W, depth: usize, s: &Section) {
     if let Some(st) = &s.status {
         empty(w, depth + 1, "status", status_attrs(st).as_slice());
     }
+    for relation in &s.relations {
+        empty(
+            w,
+            depth + 1,
+            "relates",
+            &[
+                ("verb", relation.verb.as_str().to_string()),
+                ("ref", relation.target.clone()),
+            ],
+        );
+    }
     for b in &s.blocks {
         block_node(w, depth + 1, b);
     }

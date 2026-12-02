@@ -192,6 +192,17 @@ pub(super) fn take_model_attrs(
     Ok((kind, key, label))
 }
 
+/// Whether `value` passes the reader's check of a relation target
+/// (PROP-078 ##RELATES-ELEMENT-XML): it starts with `spec://` and the text
+/// after its first `#` is non-empty. The full address parse is the check
+/// cell's, because this crate does not depend on vibe-spec.
+pub(super) fn is_relation_ref(value: &str) -> bool {
+    value.starts_with("spec://")
+        && value
+            .split_once('#')
+            .is_some_and(|(_, anchor)| !anchor.is_empty())
+}
+
 pub(super) fn last_unit_fact_id(b: &Block) -> Option<&str> {
     let unit = match b {
         Block::Paragraph(u) | Block::Quote(u) => Some(u),

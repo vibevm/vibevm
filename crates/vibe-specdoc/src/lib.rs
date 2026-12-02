@@ -132,6 +132,8 @@ mod xml_in_tests;
 mod xml_model_tests;
 #[cfg(test)]
 mod xml_out_tests;
+#[cfg(test)]
+mod xml_relates_tests;
 
 pub use convert::{Conversion, Direction, convert, convert_with};
 pub use doc::{Relation, RelationVerb, UnitKind, Vocabulary, is_unit_key, is_unit_label};
