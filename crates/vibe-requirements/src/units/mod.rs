@@ -4,6 +4,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-078#UNITS-REPORT");
 
 mod query;
 mod report;
+pub mod text;
 pub use query::{UNITS_LIMIT_MAX, UNITS_LIMIT_MIN, UnitsQuery, UnitsQueryError};
 pub use report::{
     UNITS_REPORT_PROTOCOL, UnitEntry, UnitOrigin, UnitRelation, UnitSource, UnitsObservation,
