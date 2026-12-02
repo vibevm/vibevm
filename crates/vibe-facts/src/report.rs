@@ -84,23 +84,6 @@ fn kinded_row(section: &Section, prefix: &str) -> Option<AuthoredFact> {
     })
 }
 
-/// Only the rows of kinded sections, in document order — what a scan
-/// that took its fact rows from the Markdown projection adds from the
-/// directly read XML (PROP-078 ##KINDED-SECTIONS-READ-XML-DIRECTLY).
-pub(crate) fn kinded_section_rows(doc: &SpecDoc, address_prefix: &str) -> Vec<AuthoredFact> {
-    fn walk(section: &Section, prefix: &str, out: &mut Vec<AuthoredFact>) {
-        out.extend(kinded_row(section, prefix));
-        for child in &section.sections {
-            walk(child, prefix, out);
-        }
-    }
-    let mut out = Vec::new();
-    for section in &doc.sections {
-        walk(section, address_prefix, &mut out);
-    }
-    out
-}
-
 fn collect_section(section: &Section, prefix: &str, out: &mut Vec<AuthoredFact>) {
     out.extend(kinded_row(section, prefix));
     collect_blocks(&section.blocks, prefix, out);

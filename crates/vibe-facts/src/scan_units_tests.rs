@@ -112,6 +112,47 @@ fn the_legacy_scan_carries_units_with_their_space() {
 }
 
 #[test]
+fn specdoc5_legacy_xml_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let coordinate = "org.example/demo";
+    write_spec(
+        root,
+        "vibe.toml",
+        "[project]\ngroup='org.example'\nname='demo'\nversion='0.1.0'\n",
+    );
+    let doc = spec_rel("common/DOC.xml");
+    let prefix = address_prefix(coordinate, &doc).unwrap();
+    let idle = format!("{prefix}Idle");
+    let kept = format!("{prefix}Kept");
+    let fake_heading = DOC.replace("The system SHALL end an idle session.", "## Fake {#Fake}");
+    for xml in [DOC, &fake_heading] {
+        write_spec(root, &doc, xml);
+        let (facts, units) =
+            match observe_authored_source(root, coordinate, SourceKind::Host).unwrap() {
+                AuthoredSourceObservation::Available { facts, units, .. } => (facts, units),
+                AuthoredSourceObservation::Invalid { issue, .. } => panic!("{issue:?}"),
+            };
+        let [row] = facts.as_slice() else {
+            panic!("unexpected facts: {facts:?}")
+        };
+        assert_eq!(row.address, idle);
+        let [parent, child] = units.as_slice() else {
+            panic!("unexpected units: {units:?}")
+        };
+        assert_eq!(parent.address, idle);
+        assert_eq!(parent.kind, Some(UnitKind::Req));
+        let native = vibe_specdoc::from_xml(xml).unwrap();
+        assert_eq!(
+            parent.digest,
+            vibe_specdoc::unit_digest(&native.sections[0])
+        );
+        assert_eq!(child.address, kept);
+        assert_eq!(child.parent.as_ref(), Some(&idle));
+    }
+}
+
+#[test]
 fn specdoc5_report_first_label() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

@@ -11,16 +11,11 @@
 //! extension, and [`vibe_spec::canonical_doc_path`] strips it, so source
 //! and output are one address.
 //!
-//! Reading goes through the PROP-045 pivot —
-//! [`vibe_specdoc::load_spec_text`] projects an XML source to its
-//! canonical Markdown before [`vibe_specdoc::from_markdown`] sees it —
-//! so no caller re-decides the extension test. The R7.5 A2a one-read
-//! seam sits here: [`observe_authored_source`] reads every document
-//! exactly once as raw bytes, witnesses each read as
-//! [`SourceFileWitness`] metadata (no prose crosses the boundary), and
-//! projects those same in-memory bytes through
-//! [`vibe_specdoc::project_spec_text`]; [`scan_authored_facts`] is its
-//! thin facts-only wrapper. The join side keeps the
+//! [`observe_authored_source`] reads each document once and records a
+//! [`SourceFileWitness`] over its raw bytes. The legacy scan parses those
+//! bytes in their source format and collects facts and units from the same
+//! document tree. [`scan_authored_facts`] is its thin facts-only wrapper.
+//! The join side keeps the
 //! four adoption observations four (R7.5 PROP-054
 //! `##REQUIREMENT-OBSERVATION-AXES`): it reads the registry and nothing
 //! else, writes nothing, and never collapses presence into a boolean.
@@ -234,9 +229,8 @@ pub enum AuthoredSourceObservation {
 
 /// Observe one authored source in ONE read pass: enumerate and sort the
 /// documents, read every document exactly once as raw bytes and witness
-/// it, then UTF-8/project/parse those same in-memory bytes through the
-/// [`vibe_specdoc::project_spec_text`] pivot and collect the addressed
-/// facts.
+/// it, then parse those same bytes in their source format to collect the
+/// addressed facts and units.
 ///
 /// The outer [`Err`] is authority/I/O/unavailability — an invalid
 /// coordinate, an enumeration failure or a raw read failure (a file that
@@ -335,9 +329,6 @@ fn observe_with_policy(
     for (document, raw) in raws {
         let prefix = address_prefix(package_coordinate, &document)?;
         let path = source_root.join(&document);
-        // UTF-8 first, then the pivot's one extension dispatch over the
-        // already-owned text — no second read, no caller-side md/xml
-        // branch. A UTF-8 failure names present-but-untrustworthy bytes.
         let text = match String::from_utf8(raw) {
             Ok(text) => text,
             Err(error) => {
@@ -351,20 +342,15 @@ fn observe_with_policy(
                 ));
             }
         };
-        let (projected, projection) = match vibe_specdoc::project_spec_text(&path, &text) {
-            Ok(projected) => projected,
-            Err(error) => {
-                return Ok(invalid(
-                    witnesses,
-                    SourceIssue {
-                        path: path.clone(),
-                        line: 1,
-                        message: error.message,
-                    },
-                ));
-            }
+        let parsed = if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
+        {
+            vibe_specdoc::from_xml(&text)
+        } else {
+            vibe_specdoc::from_markdown(&text)
         };
-        let doc = match vibe_specdoc::from_markdown(&projected) {
+        let doc = match parsed {
             Ok(doc) => doc,
             Err(error) => {
                 return Ok(invalid(
@@ -377,35 +363,8 @@ fn observe_with_policy(
                 ));
             }
         };
-        let mut rows = authored_facts(&doc, &prefix);
-        // PROP-078 ##KINDED-SECTIONS-READ-XML-DIRECTLY: the projection
-        // leaves the unit model out, so kinded sections come from the XML.
-        let direct = if projection == vibe_specdoc::SourceKind::XmlProjected {
-            match vibe_specdoc::from_xml(&text) {
-                Ok(direct) => Some(direct),
-                Err(error) => {
-                    return Ok(invalid(
-                        witnesses,
-                        SourceIssue {
-                            path: path.clone(),
-                            line: error.line,
-                            message: error.message,
-                        },
-                    ));
-                }
-            }
-        } else {
-            None
-        };
-        if let Some(direct) = &direct {
-            rows.extend(crate::report::kinded_section_rows(direct, &prefix));
-        }
-        units.extend(collect_units(
-            direct.as_ref().unwrap_or(&doc),
-            &prefix,
-            &document,
-        ));
-        for fact in rows {
+        units.extend(collect_units(&doc, &prefix, &document));
+        for fact in authored_facts(&doc, &prefix) {
             if let Some(first) = minter_of.insert(fact.address.clone(), document.clone()) {
                 return Ok(invalid(
                     witnesses,
@@ -441,9 +400,8 @@ fn observe_with_policy(
 /// [`SourceKind::Package`]. The coordinate is validated before anything
 /// else is read. Documents are the `.md`/`.xml` files under the current specs
 /// root (a package adds a root `README.md`/`README.xml`), minus the
-/// generated boot lane (`INDEX.md`, `STATIC.md`, `STATIC.xml`); both
-/// forms load through the [`vibe_specdoc::load_spec_text`] pivot, and an
-/// explicit symlink is never followed as a document. One logical document
+/// generated boot lane (`INDEX.md`, `STATIC.md`, `STATIC.xml`). Each form
+/// uses its native parser; symlinks are never followed as documents. One logical document
 /// lives in one form: a same-stem Markdown/XML pair refuses through
 /// [`vibe_specdoc::pair_collisions_in`] before either form is parsed,
 /// whatever its anchors. The result is sorted by full address, and a
