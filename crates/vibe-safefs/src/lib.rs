@@ -45,8 +45,9 @@ pub use component::{
     paths_overlap, split_relative,
 };
 pub use file::{
-    ContentDigest, FileIdentity, OwnedFileReceipt, OwnedPublication, OwnedPublishError, Presence,
-    SourceObservation, StableFileSnapshot, StableFileState,
+    CommitFailure, CommittedFile, ContentDigest, FileIdentity, OwnedFileReceipt, OwnedPublication,
+    OwnedPublishError, PreparedFile, Presence, SourceObservation, StableFileSnapshot,
+    StableFileState,
 };
 #[cfg(any(test, feature = "inject-failures"))]
 pub use file::{fail_after_publish, fail_before_publish, fail_before_stage_cleanup};

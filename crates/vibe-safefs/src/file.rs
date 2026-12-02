@@ -34,6 +34,8 @@ pub(crate) mod identity;
 mod source_read;
 pub use source_read::SourceObservation;
 mod stable;
+mod staged;
+pub use staged::{CommitFailure, CommittedFile, PreparedFile};
 mod stream;
 pub use bounded::StableFileSnapshot;
 #[cfg(any(test, feature = "inject-failures"))]
@@ -48,6 +50,7 @@ pub use stream::ContentDigest;
 /// How many distinct staging names to try before refusing. Exceeding this
 /// means something is minting `.vibe-stage-*` faster than we can claim one.
 const STAGE_ATTEMPTS: u32 = 64;
+static STAGE_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// What a declared path looks like on disk right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +74,7 @@ impl Project {
 
 /// Refuse to publish over anything that is not an ordinary replaceable file.
 fn refuse_unpublishable_destination(destination: &Pinned, name: &str) -> Result<()> {
-    let mut options = cap_options();
+    let mut options = regular_read_options();
     match destination.dir.open_with(name, options.read(true)) {
         Ok(file) => {
             let std_file = file.into_std();
@@ -100,8 +103,9 @@ fn create_unique_stage_mode(
     mode: Option<u32>,
 ) -> Result<(String, cap_std::fs::File)> {
     let pid = std::process::id();
-    for attempt in 0..STAGE_ATTEMPTS {
-        let name = format!("{STAGE_PREFIX}{pid}-{attempt}");
+    for _ in 0..STAGE_ATTEMPTS {
+        let sequence = STAGE_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = format!("{STAGE_PREFIX}{pid}-{sequence}");
         let mut options = cap_options();
         #[cfg(unix)]
         if let Some(mode) = mode {
