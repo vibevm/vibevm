@@ -10,5 +10,13 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CRATE");
 
 pub mod blocks;
 pub mod diagnostic;
+pub mod recipe;
+pub mod registry;
 
 pub use diagnostic::{ALL_CODES, Diagnostic, Severity, sort_diagnostics};
+pub use recipe::{
+    AreaPath, Lowered, LoweredChange, LoweredDocument, LoweredOperation, LoweredQuestion,
+    LoweredWorkItem, LoweringRecipe, QuestionState, RecipeId, RoleFile, SKIPPED_DIRECTORY_NAMES,
+    SourceFile, SourceTree, Space, UnitOrigin, UnitRef, in_area, may_enter, source_tree,
+};
+pub use registry::{area, recipe, recipes};
