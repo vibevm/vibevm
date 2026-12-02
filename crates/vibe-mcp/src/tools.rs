@@ -2,16 +2,13 @@
 //! [`McpTool`] seam — it describes itself and runs against parsed
 //! arguments plus the read-only [`ServerContext`]. The server registers
 //! them at one point ([`default_tools`]) and dispatches by name.
-
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools");
-
+use crate::{ServerContext, ToolDescriptor, ToolError};
 use serde_json::{Value, json};
 use specmark::{cell, spec};
 use vibe_core::{
     Group, PackageRef, cancellation::CancellationToken, machine_json_path, progress::Progress,
 };
-
-use crate::{ServerContext, ToolDescriptor, ToolError};
 
 pub mod migration_operation;
 pub mod migration_plan;
@@ -126,6 +123,7 @@ pub fn default_tools() -> Vec<Box<dyn McpTool>> {
         Box::new(LifecycleTasksMcpTool),
         Box::new(LifecycleRunMcpTool),
         Box::new(RequirementsQueryMcpTool),
+        Box::new(UnitsQueryMcpTool),
         Box::new(ChangeQueryMcpTool),
         Box::new(ReadDocMcpTool),
         Box::new(ReadSpecMcpTool),
@@ -580,6 +578,8 @@ pub mod lifecycle_run;
 pub use lifecycle_run::LifecycleRunMcpTool;
 pub mod requirements_query;
 pub use requirements_query::RequirementsQueryMcpTool;
+pub mod units_query;
+pub use units_query::UnitsQueryMcpTool;
 pub mod change_query;
 pub use change_query::ChangeQueryMcpTool;
 

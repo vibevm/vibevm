@@ -134,6 +134,14 @@ Tools:
   only when `relations=true` — current/carried specmap relation provenance.
   It returns no fact prose, recommendation, ranking or next task. The tool is
   algorithmic and read-only: no sync, project write, provider or LLM call.
+- **`units_query(address_prefix?, kind?, space?, key?, limit?)`** — list the
+  units that have a kind (`req`, `scenario`, `principle`, `prop`, `design`,
+  `guide`) in this project and in the packages its lock selects: address,
+  kind, key, label, parent, space (`baseline`, `change`, `closed`), digest
+  and relations with their state. It returns the `vibe-units-report/1`
+  document, the same one `vibe units --json` prints, and no unit text. Ask
+  `space="baseline"` for what is in force now. Read-only: no sync, project
+  write, provider or LLM call.
 - **`change_query(mode, id?, ids?)`** — read authored changes of the
   selected workspace node (PROP-071): `list` names every change, `show`
   returns one change's digests, documents, work items and origin drift,

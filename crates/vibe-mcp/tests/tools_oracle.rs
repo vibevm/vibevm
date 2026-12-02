@@ -11,9 +11,10 @@ use serde_json::{Value, json};
 use vibe_core::manifest::CURRENT_SCHEMA_VERSION;
 use vibe_mcp::tools::{
     AgenticExplainMcpTool, ListToolsMcpTool, MaterialiseSubskillMcpTool, McpTool, QueryMcpTool,
-    QueryPackageMcpTool, ReadDocMcpTool, ReadSubskillMcpTool, SelectMcpTool, default_tools,
+    QueryPackageMcpTool, ReadDocMcpTool, ReadSubskillMcpTool, SelectMcpTool, UnitsQueryMcpTool,
+    default_tools,
 };
-use vibe_mcp::{ServerContext, dispatch_one};
+use vibe_mcp::{ServerContext, ToolError, dispatch_one};
 
 // The dispatcher-compatibility oracles for the three result arms live
 // out of line for the 600-line file budget, by the crate's own idiom.
@@ -108,10 +109,7 @@ fn each_cell_descriptor_names_itself() {
 
 // --- query (A5A-MAPSEARCH: the map-search surface over the shared library) -
 
-/// ПРОВЕРЬ-7: the `query` cell is registered at the one registration point
-/// (`default_tools`), so it is reachable by the name its descriptor carries —
-/// not merely constructible. A new tool is a new cell added there, not an
-/// edit to the dispatcher.
+/// ПРОВЕРЬ-7: the query cell is reachable by its descriptor name through `default_tools`.
 #[test]
 fn query_cell_is_registered_in_default_tools() {
     let names: Vec<String> = default_tools()
@@ -168,10 +166,7 @@ fn project_with_specmap() -> (tempfile::TempDir, ServerContext) {
     (dir, ctx)
 }
 
-/// Acceptance 7: the MCP tool answers the same query the CLI does, through the
-/// SAME library function (`vibe_trace::search::query`), not a copy of the
-/// logic. `kind = "fn"` returns the code items of that kind, built fresh from
-/// the project tree.
+/// Acceptance 7: query the project through the same `vibe_trace::search::query` as the CLI.
 #[test]
 fn query_cell_answers_through_the_shared_library() {
     let (_dir, ctx) = project_with_specmap();
@@ -204,113 +199,8 @@ fn query_cell_uri_filter_returns_exactly_one_spec_unit() {
     assert_eq!(results[0]["uri"], "spec://demo/D#req-r");
 }
 
-// --- select (А5b: the traversal level over the same shared library) ------
-
-/// The `select` cell answers through the SAME library the CLI drives — the
-/// grammar, the walk and the rendering all live in `vibe_trace::select`, and
-/// the tool only passes a string through. Driving it here is also this cell's
-/// behaviour oracle: without it the cell has no integration test in its crate
-/// and the discipline gate says so (`cell-has-oracle`, R-040).
-#[test]
-fn select_cell_answers_through_the_shared_library() {
-    let (_dir, ctx) = project_with_specmap();
-    let out = SelectMcpTool
-        .run(&json!({"where": "kind:fn"}), &ctx)
-        .unwrap();
-    let results = out["results"].as_array().expect("results array");
-    assert!(!results.is_empty(), "the fixture plants `fn`s");
-    // The envelope states the grammar it was parsed under and echoes the query,
-    // so a consumer can branch on the version without asking for it.
-    assert_eq!(out["grammar"], 1);
-    assert_eq!(out["query"], "kind:fn");
-    // Seeds are reported at hop 0 — the distance is what separates what was
-    // asked for from what a walk would have dragged in.
-    assert!(results.iter().all(|r| r["depth"] == 0));
-    assert_eq!(out["count"], results.len());
-    assert_eq!(out["truncated"], false);
-}
-
-/// `depth` expands the seed set and keeps the seeds, and every hit carries the
-/// hop it was reached at. The fixture's spec unit is the seed; whatever the
-/// walk adds arrives at a strictly greater depth.
-#[test]
-fn select_cell_depth_keeps_the_seed_and_reports_the_hop() {
-    let (_dir, ctx) = project_with_specmap();
-    let out = SelectMcpTool
-        .run(&json!({"where": "uri:spec://demo/D#req-r depth:1"}), &ctx)
-        .unwrap();
-    let results = out["results"].as_array().expect("results array");
-    let seeds: Vec<&Value> = results.iter().filter(|r| r["depth"] == 0).collect();
-    assert_eq!(seeds.len(), 1, "the seed stays in the answer: {results:?}");
-    assert_eq!(seeds[0]["uri"], "spec://demo/D#req-r");
-    assert!(
-        results.iter().all(|r| r["depth"].as_u64().unwrap() <= 1),
-        "nothing is reached beyond the requested depth: {results:?}"
-    );
-}
-
-/// A query the grammar cannot read is an ARGUMENT error naming the offending
-/// token — never a silent fall-through to "everything", and never a map build.
-#[test]
-fn select_cell_refuses_an_unreadable_query_by_naming_the_token() {
-    let (_dir, ctx) = project_with_specmap();
-    let err = SelectMcpTool
-        .run(&json!({"where": "kind:fn frobnicate:x"}), &ctx)
-        .expect_err("an unknown predicate is refused");
-    let msg = format!("{err}");
-    assert!(msg.contains("frobnicate:x"), "names the token: {msg}");
-    assert!(msg.contains("lacks:"), "lists what was expected: {msg}");
-
-    let empty = SelectMcpTool
-        .run(&json!({"where": "   "}), &ctx)
-        .expect_err("an empty query is refused rather than read as everything");
-    assert!(format!("{empty}").contains("empty"));
-}
-
-// --- list_tools (В3: the registry surface over the shared library) -------
-
-/// The cell returns a JSON array, and an empty project is an empty array
-/// rather than an error — "nothing is installed" is an answer, and a
-/// surface that failed here would be useless in a fresh tree.
-#[test]
-fn list_tools_cell_returns_an_array_and_tolerates_an_empty_project() {
-    let (_dir, ctx) = project_with_locked(&LOCKFILE_FIXTURE);
-    let out = ListToolsMcpTool.run(&json!({}), &ctx).unwrap();
-    let arr = out.as_array().expect("an array");
-    // The fixture's package declares no `[[binary]]`, so the registry is
-    // legitimately empty — and empty is a value, not a failure.
-    assert!(arr.is_empty(), "fixture declares no tools: {out:?}");
-}
-
-/// End-to-end through the registered server, so the tool is reachable by
-/// the name the skill template teaches — not merely constructible.
-#[test]
-fn list_tools_is_reachable_through_the_dispatcher() {
-    let (_dir, ctx) = project_with_locked(&LOCKFILE_FIXTURE);
-    let reply = dispatch_one(
-        ctx,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": "list_tools", "arguments": {}}
-        })
-        .to_string(),
-    )
-    .expect("a reply");
-    let v: Value = serde_json::from_str(&reply).expect("json");
-    assert!(v["error"].is_null(), "dispatch errored: {v}");
-}
-
-/// The descriptor takes no arguments and says so — an agent reading the
-/// schema must not have to guess whether something is required.
-#[test]
-fn list_tools_declares_no_arguments() {
-    let d = ListToolsMcpTool.descriptor();
-    assert_eq!(d.input_schema["type"], "object");
-    assert!(d.input_schema.get("required").is_none());
-    assert_eq!(d.input_schema["additionalProperties"], false);
-}
+#[path = "tools_oracle/select_and_list.rs"]
+mod select_and_list;
 
 // --- agentic_explain (PROP-018 §2.8 dual transport) ----------------------
 
@@ -625,3 +515,86 @@ version = \"^1.0\"
     let page = out["page"].as_str().unwrap_or_default();
     assert!(page.contains("[p01]"), "{page}");
 }
+
+const IDLE: &str = "spec://org.example/demo/common/SESSION#Idle";
+const LEAST: &str = "spec://org.example/demo/common/SESSION#Least";
+
+fn units_project() -> (tempfile::TempDir, ServerContext) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("vibe.toml"),
+        "[project]\ngroup = \"org.example\"\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let common = dir
+        .path()
+        .join(vibe_core::layout::current_specs_root())
+        .join("common");
+    std::fs::create_dir_all(&common).unwrap();
+    std::fs::write(common.join("SESSION.xml"), UNITS_SESSION).unwrap();
+    let ctx = ServerContext::new(dir.path().to_path_buf());
+    (dir, ctx)
+}
+
+#[test]
+fn units_query_cell_answers_through_the_shared_library() {
+    let (_dir, ctx) = units_project();
+    let out = UnitsQueryMcpTool.run(&json!({}), &ctx).unwrap();
+    assert!(!out.is_error());
+    let report = out.structured();
+    assert_eq!(report["protocol"], "vibe-units-report/1");
+    let rows = report["units"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["address"], IDLE);
+    assert_eq!(rows[1]["address"], LEAST);
+    assert!(out.text().starts_with("units 1: units=2 truncated=false\n"));
+    let out = UnitsQueryMcpTool
+        .run(&json!({"kind":"principle"}), &ctx)
+        .unwrap();
+    let report = out.structured();
+    assert_eq!(report["units"].as_array().unwrap().len(), 1);
+    assert_eq!(report["units"][0]["address"], LEAST);
+    assert_eq!(report["query"]["kind"], "principle");
+}
+
+#[test]
+fn units_query_cell_refuses_bad_arguments_before_reading() {
+    let (dir, ctx) = units_project();
+    for args in [
+        json!({"path":"."}),
+        json!({"kind":"requirement"}),
+        json!({"space":"draft"}),
+        json!({"limit":0}),
+        json!({"address_prefix":"org.example/demo"}),
+        json!(7),
+        json!([]),
+    ] {
+        assert!(
+            matches!(
+                UnitsQueryMcpTool.run(&args, &ctx),
+                Err(ToolError::InvalidArguments(_))
+            ),
+            "{args}"
+        );
+    }
+    assert!(!dir.path().join(".vibe").exists());
+}
+
+#[test]
+fn units_query_is_served_by_default_tools() {
+    assert!(
+        default_tools()
+            .iter()
+            .any(|tool| tool.descriptor().name == "units_query")
+    );
+}
+
+const UNITS_SESSION: &str = r#"<spec xmlns="https://vibevm.org/spec/1">
+  <Idle title="Idle" kind="req" key="Idle timeout">
+    <p>The system SHALL end an idle session.</p>
+  </Idle>
+  <Least title="Least" kind="principle">
+    <p>Grant only what a task needs.</p>
+  </Least>
+</spec>
+"#;
