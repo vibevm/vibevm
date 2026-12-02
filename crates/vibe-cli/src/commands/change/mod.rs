@@ -158,6 +158,21 @@ fn check_text(check: &ChangeCheck) -> Result<String> {
         for problem in &row.problems {
             writeln!(text, "  {problem}")?;
         }
+        for op in &row.operations {
+            let marker = if op.already_applied {
+                " already-applied"
+            } else {
+                ""
+            };
+            writeln!(
+                text,
+                "  op {} {} {} {}{marker}",
+                op.id,
+                op.class,
+                op.target,
+                op.freshness.as_str()
+            )?;
+        }
     }
     writeln!(
         text,
