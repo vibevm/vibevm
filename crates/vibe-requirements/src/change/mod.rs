@@ -1,5 +1,13 @@
 //! Read-only authored change observation; no scheduler or mutation authority.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SAVED-READ");
+mod freshness;
+pub use freshness::{
+    Freshness, OperationState, PIN_PROTOCOL, PinReport, PinRow, change_freshness, operation_states,
+    plan_pins,
+};
+#[cfg(test)]
+mod freshness_cases;
+
 mod model;
 pub use model::{
     ChangeModel, CurrentDocument, DocumentForm, DocumentSet, ModelError, PayloadUnit,
