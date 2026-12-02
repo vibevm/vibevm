@@ -276,6 +276,24 @@ fn a_failure_reports_the_exact_retry_command_and_never_rolls_anything_back() {
     );
 }
 
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-075#SLOT-EXTRAS")]
+fn an_explicit_install_retries_as_install_with_its_items() {
+    let items = ["typescript".to_owned(), "pnpm@9".to_owned()];
+    let given = Target {
+        given: true,
+        ..aim(None, EcosystemVerb::Install)
+    };
+    assert_eq!(
+        given.retry("npm", &items),
+        "vibe app extras install runtime --ecosystem npm typescript pnpm@9"
+    );
+    assert_eq!(
+        aim(None, EcosystemVerb::Install).retry("npm", &items),
+        "vibe app extras apply runtime --ecosystem npm"
+    );
+}
+
 /// The `install` verb's wire spelling, which every adapter declares.
 pub(super) fn extras_wire_verb() -> vibe_wire::generated::application_extras::Verb {
     vibe_wire::generated::application_extras::Verb::Install
