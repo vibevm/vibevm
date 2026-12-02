@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>Remember me</title>
+  <section title="User Scenarios &amp; Testing *(mandatory)*">
+    <US1 title="Stay signed in" kind="req" key="US1" label="speckit:user-story">
+      <p>A returning user stays signed in on a trusted device.</p>
+    </US1>
+    <US2 title="Sign out everywhere" kind="req" key="US2" label="speckit:user-story">
+      <p>A user ends every session at once.</p>
+    </US2>
+  </section>
+</spec>

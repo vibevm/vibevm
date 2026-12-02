@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>Tasks: Remember me</title>
+  <list ordered="false">
+    <item>[ ] T001 Write the release note in docs/remember-me.md</item>
+  </list>
+  <section title="Phase 3: User Story 1 - Stay signed in (Priority: P1)">
+    <list ordered="false">
+      <item>[ ] T010 [P] [US1] Add the remember-me box in src/ui/login.tsx</item>
+      <item>[ ] T011 [US7] Write the session cleanup job in src/jobs/cleanup.rs</item>
+    </list>
+  </section>
+  <section title="Phase 4: User Story 2 - Sign out everywhere (Priority: P2)">
+    <list ordered="false">
+      <item>[X] T012 [US2] Add the sign-out button in src/ui/account.tsx</item>
+    </list>
+  </section>
+</spec>

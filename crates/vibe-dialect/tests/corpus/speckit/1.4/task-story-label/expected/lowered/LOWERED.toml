@@ -1,0 +1,32 @@
+schema = 1
+recipe = "speckit/1.4#1"
+converter_recipe = "specdoc/4"
+source_directory = "input"
+
+[[document]]
+path = "005-remember/spec"
+space = "change"
+change = "005-remember"
+source = "specs/005-remember/spec.md"
+source_sha256 = "sha256:66ec88aaa1d69aa557a94c85768430980a5c01ad12287382e8f55ea57c52653b"
+output_sha256 = "sha256:e06abf6ecc0397341936e2877524cb2039bb6fc6c54e73c9b53630463adb47d4"
+
+[[document.unit]]
+id = "US1"
+start_line = 5
+end_line = 7
+attrs = { priority = "P1" }
+
+[[document.unit]]
+id = "US2"
+start_line = 9
+end_line = 11
+attrs = { priority = "P2" }
+
+[[document]]
+path = "005-remember/tasks"
+space = "change"
+change = "005-remember"
+source = "specs/005-remember/tasks.md"
+source_sha256 = "sha256:dff140f5293a09658576404d5c6e4f69c339f954116d9474ad60cbd5448fa3e5"
+output_sha256 = "sha256:1d0be498310ec801ecdc52a26b6335fa7fece6cbd3f39d156ca865d646388fa1"

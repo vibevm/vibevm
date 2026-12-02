@@ -1,0 +1,17 @@
+schema = 1
+recipe = "speckit/1.4#1"
+converter_recipe = "specdoc/4"
+source_directory = "input"
+
+[[document]]
+path = "004-import/spec"
+space = "change"
+change = "004-import"
+source = "specs/004-import/spec.md"
+source_sha256 = "sha256:b6c0f32b37b41a19822ea5c2f3ef1ed227afd56aa4da68eb4dda772a8936718b"
+output_sha256 = "sha256:309d436102a8d974b36bc943516f82aa508173d94389bfded0e434ba3d2dbb85"
+
+[[document.unit]]
+id = "FR-001"
+start_line = 7
+end_line = 7

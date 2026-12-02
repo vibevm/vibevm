@@ -14,7 +14,13 @@ use vibe_dialect::tree::render_tree;
 use vibe_dialect::{Lowered, SourceFile, SourceTree, recipe};
 
 /// The cases this file checks, in byte order.
-const CASES: [&str; 3] = ["continuation-lines", "two-features-same-fr", "two-stories"];
+const CASES: [&str; 5] = [
+    "continuation-lines",
+    "fenced-decoy",
+    "task-story-label",
+    "two-features-same-fr",
+    "two-stories",
+];
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/speckit/1.4")
@@ -160,4 +166,80 @@ fn two_features_same_fr() {
 fn continuation_lines() {
     let lowered = check_case("continuation-lines");
     assert_eq!(lowered.documents.len(), 1);
+}
+
+#[test]
+fn fenced_decoy() {
+    let lowered = check_case("fenced-decoy");
+    let units: Vec<&str> = lowered.documents[0]
+        .units
+        .iter()
+        .map(|unit| unit.id.as_str())
+        .collect();
+    assert_eq!(units, vec!["FR-001"]);
+    assert!(lowered.changes[0].questions.is_empty());
+}
+
+#[test]
+fn task_story_label() {
+    let lowered = check_case("task-story-label");
+    let change = &lowered.changes[0];
+    let items: Vec<_> = change
+        .work_items
+        .iter()
+        .map(|item| {
+            let serves: Vec<_> = item
+                .serves
+                .iter()
+                .map(|unit| address(&unit.document, unit.id.as_deref().unwrap_or_default()))
+                .collect();
+            (
+                item.id.as_str(),
+                item.group.as_deref(),
+                item.parallel,
+                serves,
+                item.checked,
+                item.line,
+            )
+        })
+        .collect();
+    let phase_3 = Some("Phase 3: User Story 1 - Stay signed in (Priority: P1)");
+    let phase_4 = Some("Phase 4: User Story 2 - Sign out everywhere (Priority: P2)");
+    assert_eq!(
+        items,
+        vec![
+            ("work-t001", None, false, vec![], false, 3),
+            (
+                "work-t010",
+                phase_3,
+                true,
+                vec!["spec://org.acme/shop/speckit/005-remember/spec#US1".to_string()],
+                false,
+                7
+            ),
+            (
+                "work-t011",
+                phase_3,
+                false,
+                vec!["spec://org.acme/shop/speckit/005-remember/spec#US7".to_string()],
+                false,
+                8
+            ),
+            (
+                "work-t012",
+                phase_4,
+                false,
+                vec!["spec://org.acme/shop/speckit/005-remember/spec#US2".to_string()],
+                true,
+                12
+            ),
+        ]
+    );
+    assert!(
+        change
+            .work_items
+            .iter()
+            .all(|item| item.source == "specs/005-remember/tasks.md")
+    );
+    assert!(change.questions.is_empty());
 }

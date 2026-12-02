@@ -1,0 +1,12 @@
+[
+  {
+    "severity": "error",
+    "code": "link-missing",
+    "message": "task `T011` serves `US7`, but feature `005-remember` has no user story `US7`",
+    "file": "specs/005-remember/tasks.md",
+    "start_line": 8,
+    "end_line": 8,
+    "address": null,
+    "fix": null
+  }
+]

@@ -1,0 +1,12 @@
+[
+  {
+    "severity": "info",
+    "code": "opaque-block",
+    "message": "an HTML block is kept verbatim as text",
+    "file": "specs/004-import/spec.md",
+    "start_line": 15,
+    "end_line": 17,
+    "address": null,
+    "fix": null
+  }
+]
