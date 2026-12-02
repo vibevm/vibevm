@@ -1,8 +1,7 @@
 //! `vibe change pin`: write the current state into the pins of a delta.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#PIN-COMMAND");
 
-use vibe_core::manifest::change::{DELTA_FILE, DeltaPin, plan_delta_pins};
-use vibe_requirements::change::{plan_pins, read_change_model, read_documents};
+use vibe_requirements::change::HeldChange;
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#PIN-COMMAND")]
 pub(super) fn run(
@@ -54,34 +53,16 @@ pub(super) fn run(
             return Ok(pins.refused.then_some(crate::exit_code::GENERAL));
         }
     };
-    let model = read_change_model(&selected, id)?;
-    let docs = read_documents(&selected, &model)?;
-    let report = plan_pins(&model, &docs, args.refresh);
-    let pins: Vec<_> = report
+    let report = HeldChange::pin(&selected, id, args.refresh).map_err(anyhow::Error::from_boxed)?;
+    let written = report
         .operations
         .iter()
         .filter(|row| row.after != row.before)
-        .filter_map(|row| {
-            Some(DeltaPin {
-                operation: &row.id,
-                base: row.after.as_deref()?,
-            })
-        })
-        .collect();
-    let mut written = 0;
-    if !pins.is_empty() {
-        let text = model.delta_text.as_deref().ok_or_else(|| anyhow::anyhow!("violates REQ spec://org.vibevm.core/vibevm/common/PROP-080#PIN-COMMAND ; fix: the change has no delta.toml"))?;
-        let plan = plan_delta_pins(text, &model.manifest, &pins)?;
-        if plan.after != plan.before {
-            vibe_safefs::Project::open(&selected.selected_root)?
-                .write_atomic(
-                    &vibe_core::machine_json_path(&model.directory.join(DELTA_FILE)),
-                    plan.after.as_bytes(),
-                )
-                .map_err(vibe_safefs::PublishError::into_report)?;
-            written = pins.len();
-        }
-    }
+        .count();
+    let refused = report
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == vibe_dialect::Severity::Error);
     if ctx.is_json() {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
@@ -95,6 +76,13 @@ pub(super) fn run(
             );
         }
         for diagnostic in &report.diagnostics {
+            if diagnostic.severity == vibe_dialect::Severity::Error {
+                print!("{}", super::dialect::diagnostic_line(diagnostic));
+                if let Some(fix) = &diagnostic.fix {
+                    println!("  fix: {fix}");
+                }
+                continue;
+            }
             println!(
                 "  warning {} {}",
                 diagnostic.code,
@@ -102,5 +90,5 @@ pub(super) fn run(
             );
         }
     }
-    Ok(None)
+    Ok(refused.then_some(crate::exit_code::GENERAL))
 }

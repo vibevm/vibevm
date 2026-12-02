@@ -102,19 +102,57 @@ fn native_ids(root: &std::path::Path) -> Vec<String> {
     let Ok(names) = project.child_names(&directory) else {
         return Vec::new();
     };
-    let changes = vibe_core::machine_json_path(&changes);
     let mut ids: Vec<String> = names
         .into_iter()
         .filter(|name| ChangeId::parse(name).is_ok())
         .filter(|name| {
-            matches!(
-                project.read_source_bytes(&format!("{changes}/{name}/{CHANGE_MANIFEST}")),
-                Ok(Some(_))
-            )
+            directory
+                .open_child_checked(name)
+                .ok()
+                .flatten()
+                .is_some_and(|child| {
+                    project
+                        .probe_readable_source_in(&child, CHANGE_MANIFEST)
+                        .is_ok()
+                })
         })
         .collect();
     ids.sort();
     ids
+}
+
+#[cfg(unix)]
+#[cfg(test)]
+#[test]
+#[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-CAS")]
+fn foundation_native_pin_transaction_unreadable_candidate() {
+    use crate::change::dialect_change_cases::{REMEMBER, project};
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let id = "chg-0123456789abcdef0123456789abcdef";
+    let root = project(&[(&format!("{id}/specs/session/spec.md"), REMEMBER)]);
+    let selected = vibe_workspace::Workspace::discover_selected(root.path()).unwrap();
+    let dir = root
+        .path()
+        .join(vibe_core::layout::current_specs_root())
+        .join("changes")
+        .join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let manifest = dir.join("change.toml");
+    fs::write(&manifest, "[").unwrap();
+    let read = read_dialect_changes(&selected).unwrap();
+    assert!(matches!(
+        resolve(&read, id),
+        Err(ModelError::AmbiguousChange { .. })
+    ));
+    fs::set_permissions(&manifest, fs::Permissions::from_mode(0)).unwrap();
+    // Privileged processes can bypass mode bits: never assert a simulated denial.
+    if let Err(error) = fs::File::open(&manifest) {
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        let read = read_dialect_changes(&selected).unwrap();
+        assert!(matches!(resolve(&read, id), Ok(Named::Dialect(c)) if c.mount == "openspec"));
+    } else {
+        eprintln!("permission-denied case requires an unprivileged user");
+    }
 }
 
 /// What an id given to `vibe change show` or `vibe change check` names.

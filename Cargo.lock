@@ -6760,6 +6760,8 @@ version = "1.0.13"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "cap-fs-ext",
+ "cap-std",
  "core-ai-native-specmark",
  "icu_normalizer",
  "indexmap 2.14.0",

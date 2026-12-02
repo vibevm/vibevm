@@ -11,6 +11,8 @@ homepage.workspace = true
 description = "Core types, manifest schemas, and graph model for vibevm"
 
 [dependencies]
+cap-std.workspace = true
+cap-fs-ext.workspace = true
 base64.workspace = true
 libc.workspace = true
 specmark.workspace = true

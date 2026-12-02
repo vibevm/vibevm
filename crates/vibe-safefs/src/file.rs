@@ -30,6 +30,8 @@ pub(crate) mod bounded;
 mod owned;
 pub use owned::{OwnedFileReceipt, OwnedPublication, OwnedPublishError};
 mod create_new;
+mod delta_lock;
+pub use delta_lock::HeldDeltaLock;
 pub(crate) mod identity;
 mod source_read;
 pub use source_read::SourceObservation;

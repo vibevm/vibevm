@@ -407,8 +407,9 @@ mod closure_cases;
 
 mod delta;
 pub use delta::{
-    BasePin, ChangeDelta, DELTA_FILE, DELTA_RECIPE, DeltaError, DeltaErrorKind, DeltaIdentity,
-    DeltaPayload, DeltaPin, DeltaPinPlan, Operation, OperationClass, PAYLOAD_DIR, plan_delta_pins,
+    BasePin, ChangeDelta, DELTA_FILE, DELTA_LOCK, DELTA_RECIPE, DeltaError, DeltaErrorKind,
+    DeltaIdentity, DeltaPayload, DeltaPin, DeltaPinPlan, Operation, OperationClass, PAYLOAD_DIR,
+    acquire_delta_lock, plan_delta_pins,
 };
 #[cfg(test)]
 mod delta_cases;

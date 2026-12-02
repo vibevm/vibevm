@@ -20,6 +20,53 @@ parent = "spec://org.fixture/alpha/common/SESSION#REQUIREMENTS"
 payload = "payload/op-3.xml"
 "##;
 
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-CAS")]
+fn foundation_pin_lock() {
+    let o = Overlay::new(
+        DELTA,
+        &[("op-1.xml", REPLACE_15), ("op-3.xml", REMEMBER_ME)],
+    );
+    let dir = o.change_dir();
+    let manifest = dir.join("change.toml");
+    let delta = dir.join("delta.toml");
+    let lock = dir.join("delta.lock");
+    let original = std::fs::read(&manifest).unwrap();
+    std::fs::write(
+        &lock,
+        format!("foreign writer\n--json change pin {ID} --refresh\n"),
+    )
+    .unwrap();
+    std::fs::write(&manifest, "[").unwrap();
+    std::fs::write(&delta, "[").unwrap();
+    let before = o.snapshot();
+    for refresh in [false, true] {
+        let mut args = vec!["--json", "change", "pin", ID];
+        if refresh {
+            args.push("--refresh");
+        }
+        let output = o.vibe(&args);
+        assert_eq!(output.status.code(), Some(1));
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["protocol"], "vibe-change-pin/1");
+        assert_eq!(report["change"], ID);
+        assert_eq!(report["operations"], serde_json::json!([]));
+        assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1);
+        let d = &report["diagnostics"][0];
+        assert_eq!(d["severity"], "error");
+        assert_eq!(d["code"], "concurrent-manifest-edit");
+        assert_eq!(d["message"], "delta.lock is held");
+        assert_eq!(d["fix"], "retry when the other delta writer finishes");
+        assert_eq!(o.snapshot(), before);
+    }
+    std::fs::write(manifest, original).unwrap();
+    std::fs::write(&delta, DELTA).unwrap();
+    std::fs::remove_file(&lock).unwrap();
+    stdout(o.vibe(&["change", "pin", ID]));
+    assert_ne!(o.read(&delta), DELTA);
+    assert!(!lock.exists());
+}
+
 fn stdout(output: std::process::Output) -> String {
     assert!(
         output.status.success(),

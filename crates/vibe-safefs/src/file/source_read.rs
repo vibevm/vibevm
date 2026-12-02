@@ -171,6 +171,17 @@ impl Project {
         }))
     }
 
+    /// Admit a readable regular file by opening it without consuming any bytes.
+    #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-CAS")]
+    pub fn probe_readable_source_in(&self, parent: &Pinned, name: &str) -> Result<()> {
+        crate::ensure_safe_component(name)?;
+        let file = parent
+            .dir
+            .open_with(name, regular_read_options().read(true))?;
+        regular(&file.into_std(), &parent.join(name))?;
+        Ok(())
+    }
+
     /// Check source file membership without reading content. Shared regular
     /// files count; directories/absence do not. Links and special entries
     /// refuse. This finite metadata observation does not pin later bytes.
@@ -248,6 +259,23 @@ fn compare_pass(reader: &mut impl Read, expected: &[u8]) -> Result<()> {
         }
         offset += used;
     }
+}
+
+#[cfg(test)]
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-CAS")]
+fn foundation_delta_lock_guard_readability_probe_skips_content() {
+    let root = tempfile::tempdir().unwrap();
+    let project = Project::open(root.path()).unwrap();
+    let parent = project.root_dir().unwrap();
+    std::fs::write(root.path().join("change.toml"), b"[\xff").unwrap();
+    crate::arm_before_bounded_read(Some(Box::new(|_, _| {
+        panic!("probe entered a content read")
+    })));
+    project
+        .probe_readable_source_in(&parent, "change.toml")
+        .unwrap();
+    crate::arm_before_bounded_read(None);
 }
 
 #[cfg(test)]
