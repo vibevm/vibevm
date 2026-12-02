@@ -54,6 +54,7 @@ pub(crate) fn regenerate_boot_from_bound_native<P: OwnerNativeCompileProvider>(
     }
     epoch.assert_resolution(&workspace.root, resolution)?;
     super::super::source_admission::validate_source_admission(workspace, resolution, spec_format)?;
+    super::super::dialect_mirror::write_host_mirrors(workspace)?;
     let mut sources = boot_artifacts::declared_sources::DeclaredBootSources::prepare_with_nodes(
         workspace,
         resolution,

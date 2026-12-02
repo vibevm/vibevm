@@ -129,6 +129,7 @@ pub fn regenerate_boot_from_traced_prepared(
     lowering: OwnerRuntimeLowering,
 ) -> Result<BootRegeneration, WorkspaceError> {
     super::source_admission::validate_source_admission(workspace, resolution, spec_format)?;
+    super::dialect_mirror::write_host_mirrors(workspace)?;
     let mut sources = boot_artifacts::declared_sources::DeclaredBootSources::prepare_with_nodes(
         workspace,
         resolution,

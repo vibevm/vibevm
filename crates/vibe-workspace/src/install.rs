@@ -35,6 +35,8 @@ use crate::{Workspace, WorkspaceError, vibedeps};
 /// Stale-slot pruning — removing every dependency slot the current
 /// resolution no longer names, out of line per the file-length budget.
 mod source_admission;
+
+mod dialect_mirror;
 pub use source_admission::{validate_declared_source_operation, validate_source_admission};
 mod prune;
 use prune::prune_stale_slots;
