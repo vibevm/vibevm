@@ -217,3 +217,31 @@ pub fn decode_title(id: &str) -> Result<String, NameError> {
         _ => Err(NameError::NotCanonical),
     }
 }
+
+/// The three characters that join a parent id and the encoded key of a child
+/// unit named under the `title` policy. They cannot occur inside an encoded
+/// title, because there every `-` is followed by two hexadecimal digits and
+/// `s` is not one.
+pub const CHILD_JOINER: &str = "-s-";
+
+/// The id of a child unit named under the `title` policy (PROP-079 §5): the
+/// full id of its parent, then [`CHILD_JOINER`], then `encode_title` of the
+/// child's key. The parent id is used as given and may itself be composite.
+/// A refused child key returns the error of `encode_title`.
+///
+/// ```
+/// use vibe_specdoc::names::child_id;
+///
+/// assert_eq!(
+///     child_id("Idle_timeout", "Active session is kept"),
+///     Ok("Idle_timeout-s-Active_session_is_kept".to_string())
+/// );
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-079#CHILD-UNIT-ID")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-079#CHILD-ID-JOINER-IS-UNAMBIGUOUS")]
+pub fn child_id(parent_id: &str, child_key: &str) -> Result<String, NameError> {
+    Ok(format!(
+        "{parent_id}{CHILD_JOINER}{}",
+        encode_title(child_key)?
+    ))
+}
