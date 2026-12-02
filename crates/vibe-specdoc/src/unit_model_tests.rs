@@ -33,7 +33,7 @@ fn a_kind_key_label_or_relation_at_any_depth_is_seen() {
             ..plain_leaf()
         },
         Section {
-            label: Some("openspec:purpose".into()),
+            label: vec!["openspec:purpose".into()],
             ..plain_leaf()
         },
         Section {

@@ -106,8 +106,8 @@ pub struct Section {
     pub kind: Option<UnitKind>,
     /// The name the unit's dialect gives it, verbatim (##UNIT-KEY).
     pub key: Option<String>,
-    /// A dialect-qualified description the kernel never reads (##UNIT-LABEL).
-    pub label: Option<String>,
+    /// Dialect-qualified labels in written order, including duplicates (##UNIT-LABEL).
+    pub label: Vec<String>,
     /// The relations the unit states, in written order (##UNIT-RELATIONS).
     pub relations: Vec<Relation>,
     pub blocks: Vec<BlockNode>,

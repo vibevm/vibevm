@@ -70,7 +70,7 @@ fn the_digest_changes_with_every_part() {
     changes("title", |s| s.title = "Other".into());
     changes("kind", |s| s.kind = Some(UnitKind::Principle));
     changes("key", |s| s.key = Some("Other".into()));
-    changes("label", |s| s.label = Some("openspec:requirement".into()));
+    changes("label", |s| s.label = vec!["openspec:requirement".into()]);
     changes("status", |s| {
         s.status = Some(StatusEl {
             stage: Stage::Spec,

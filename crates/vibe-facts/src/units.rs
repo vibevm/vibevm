@@ -149,7 +149,7 @@ fn collect_section(
             document: document.to_string(),
             kind: section.kind,
             key: section.key.clone(),
-            label: section.label.clone(),
+            label: section.label.first().cloned(),
             parent: parent.map(str::to_string),
             space: UnitSpace::Baseline,
             digest: vibe_specdoc::unit_digest(section),

@@ -112,6 +112,33 @@ fn the_legacy_scan_carries_units_with_their_space() {
 }
 
 #[test]
+fn specdoc5_report_first_label() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let coordinate = "org.example/demo";
+    write_spec(
+        root,
+        "vibe.toml",
+        "[project]\ngroup='org.example'\nname='demo'\nversion='0.1.0'\n",
+    );
+    let doc = spec_rel("common/DOC.xml");
+    write_spec(
+        root,
+        &doc,
+        r#"<spec xmlns="https://vibevm.org/spec/1">
+  <A title="A" kind="req" label="a:b c:d a:b"/>
+  <B title="B" kind="req"/>
+</spec>"#,
+    );
+    let observed = units(root, coordinate, SourceKind::Host);
+    assert_eq!(
+        find(&observed, coordinate, &doc, "A").label.as_deref(),
+        Some("a:b")
+    );
+    assert_eq!(find(&observed, coordinate, &doc, "B").label, None);
+}
+
+#[test]
 fn the_declared_host_scan_carries_units() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

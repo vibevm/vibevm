@@ -77,9 +77,7 @@ fn section_md(s: &Section, level: usize, out: &mut Output) {
     if let Some(c) = &s.when {
         out.push_str(&format!(" ({c})"));
     }
-    if let Some(id) = &s.id {
-        out.push_str(&format!(" {{#{id}}}"));
-    }
+    out.push_str(&crate::md_attrs::heading_suffix(s));
     out.record_heading(before, text_start, &s.title);
     out.push_str("\n\n");
     if let Some(st) = &s.status {

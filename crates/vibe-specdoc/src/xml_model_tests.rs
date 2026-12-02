@@ -44,7 +44,7 @@ fn kind_key_and_label_round_trip_byte_for_byte() {
     let req = &doc.sections[0];
     assert_eq!(req.kind, Some(UnitKind::Req));
     assert_eq!(req.key.as_deref(), Some("Idle timeout"));
-    assert_eq!(req.label, None);
+    assert!(req.label.is_empty());
     let scenario = &req.sections[0];
     assert_eq!(scenario.kind, Some(UnitKind::Scenario));
     assert_eq!(scenario.key.as_deref(), Some("Active session is kept"));
@@ -52,7 +52,7 @@ fn kind_key_and_label_round_trip_byte_for_byte() {
     assert_eq!(principle.id.as_deref(), Some("2-retention"));
     assert_eq!(principle.kind, Some(UnitKind::Principle));
     assert_eq!(principle.key, None);
-    assert_eq!(principle.label.as_deref(), Some("speckit:principle"));
+    assert_eq!(principle.label, ["speckit:principle"]);
     assert_eq!(to_xml(&doc), ROUND_TRIP);
 }
 
@@ -63,7 +63,7 @@ fn the_writer_orders_title_kind_key_label_then_when() {
         title: "R".into(),
         kind: Some(UnitKind::Req),
         key: Some("K".into()),
-        label: Some("a:b".into()),
+        label: vec!["a:b".into()],
         when: Some(Cond::Os(CondOs::Linux)),
         ..Default::default()
     };
@@ -79,6 +79,49 @@ fn the_writer_orders_title_kind_key_label_then_when() {
     });
     assert!(xml.contains(r#"<R title="R" kind="req" key="K" label="a:b" when="os:linux">"#));
     assert!(xml.contains(r#"<section id="1-r" title="T" kind="design">"#));
+}
+
+#[test]
+fn specdoc5_xml_label_vectors() {
+    let mut digests = Vec::new();
+    for (element, labels) in [
+        (r#"<R title="R"/>"#, &[][..]),
+        (r#"<R title="R" label="a:b"/>"#, &["a:b"][..]),
+        (r#"<R title="R" label="a:b c:d"/>"#, &["a:b", "c:d"][..]),
+        (r#"<R title="R" label="a:b a:b"/>"#, &["a:b", "a:b"][..]),
+    ] {
+        let doc = from_xml(&one(element)).unwrap();
+        let section = &doc.sections[0];
+        assert_eq!(section.label, labels);
+        let xml = to_xml(&doc);
+        assert_eq!(
+            xml.matches(" label=").count(),
+            usize::from(!labels.is_empty())
+        );
+        assert!(xml.contains(&element.replace("/>", ">")));
+        assert_eq!(from_xml(&xml).unwrap(), doc);
+        digests.push(crate::unit_digest(section));
+    }
+    assert_eq!(
+        digests[0],
+        "sha256:82786275a582e32e92bdc6c110d8220f2b9007655eb84d2a70118c9bb524eb27"
+    );
+    assert_eq!(
+        digests[1],
+        "sha256:0fea43e7c2430f6b455fc403e6dddc04bf508c85238606f88f424935e45773b5"
+    );
+    assert_ne!(digests[1], digests[3]);
+    let reversed = from_xml(&one(r#"<R title="R" label="c:d a:b"/>"#)).unwrap();
+    assert_ne!(digests[2], crate::unit_digest(&reversed.sections[0]));
+
+    for tag in ["R", r#"section id="1-r""#] {
+        let attrs = r#"title="R" kind="req" key="K" label="a:b a:b" when="os:linux""#;
+        let input = format!("<{tag} {attrs}/>").replace("a:b a:b", "a:b   a:b");
+        let doc = from_xml_with(&one(&input), Vocabulary::Doc).unwrap();
+        let xml = to_xml(&doc);
+        assert!(xml.contains(&format!("<{tag} {attrs}>")));
+        assert_eq!(from_xml_with(&xml, Vocabulary::Doc).unwrap(), doc);
+    }
 }
 
 #[test]
@@ -125,6 +168,9 @@ fn a_bad_key_is_refused() {
 #[test]
 fn a_bad_label_is_refused() {
     for value in [
+        "",
+        " a:b",
+        "a:b ",
         "SpecKit:story",
         "speckit",
         "speckit:",
@@ -191,7 +237,7 @@ fn a_document_without_model_attributes_reads_none() {
     let section = &doc.sections[0];
     assert_eq!(section.kind, None);
     assert_eq!(section.key, None);
-    assert_eq!(section.label, None);
+    assert!(section.label.is_empty());
     assert!(section.relations.is_empty());
     assert_eq!(to_xml(&doc), PLAIN);
 }

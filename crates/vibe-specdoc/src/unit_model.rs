@@ -37,7 +37,7 @@ pub fn has_model_attributes(doc: &SpecDoc) -> bool {
 fn section_has_model_attributes(section: &Section) -> bool {
     section.kind.is_some()
         || section.key.is_some()
-        || section.label.is_some()
+        || !section.label.is_empty()
         || !section.relations.is_empty()
         || section.sections.iter().any(section_has_model_attributes)
 }

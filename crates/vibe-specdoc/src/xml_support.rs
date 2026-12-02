@@ -139,6 +139,30 @@ pub(super) fn no_id_message(name: &str) -> String {
     )
 }
 
+/// Parse one XML attribute without losing label order or multiplicity.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-078#SECTION-ATTRIBUTES-XML"
+)]
+pub(crate) fn xml_labels(value: Option<&str>) -> std::result::Result<Vec<String>, &str> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    if value.is_empty() || value.starts_with(' ') || value.ends_with(' ') {
+        return Err(value);
+    }
+    value
+        .split(' ')
+        .filter(|token| !token.is_empty())
+        .map(|token| {
+            if is_unit_label(token) {
+                Ok(token.to_owned())
+            } else {
+                Err(value)
+            }
+        })
+        .collect()
+}
+
 /// The unit model's three section attributes (PROP-078
 /// ##SECTION-ATTRIBUTES-XML): `kind` in its wire spelling, `key` and
 /// `label` checked against ##UNIT-KEY and ##UNIT-LABEL. Only a section
@@ -149,7 +173,7 @@ pub(super) fn take_model_attrs(
     has_id: bool,
     at: (usize, usize),
     p: &Parser<'_>,
-) -> Result<(Option<UnitKind>, Option<String>, Option<String>)> {
+) -> Result<(Option<UnitKind>, Option<String>, Vec<String>)> {
     let get = |name: &str| {
         attrs
             .iter()
@@ -182,13 +206,10 @@ pub(super) fn take_model_attrs(
             format!("the `key` attribute of <{element}> must be non-empty text without control characters and without surrounding whitespace"),
         ));
     }
-    let label = get("label");
-    if let Some(value) = label.as_deref().filter(|value| !is_unit_label(value)) {
-        return Err(p.err(
-            at,
-            format!("the `label` attribute of <{element}> must look like `dialect:word` in lowercase, got `{value}`"),
-        ));
-    }
+    let label = xml_labels(get("label").as_deref()).map_err(|value| p.err(
+        at,
+        format!("the `label` attribute of <{element}> must look like `dialect:word` in lowercase, got `{value}`"),
+    ))?;
     Ok((kind, key, label))
 }
 

@@ -265,7 +265,7 @@ pub fn lower_capability_spec(
                 spec.requirements_lines = Some((start_line, end_line));
                 read_requirements(lexed, file, body, &mut section, &mut spec, &mut diagnostics);
             } else {
-                section.label = Some("openspec:purpose".into());
+                section.label = vec!["openspec:purpose".into()];
                 spec.purpose = Some(PurposeFacts {
                     start_line,
                     end_line,

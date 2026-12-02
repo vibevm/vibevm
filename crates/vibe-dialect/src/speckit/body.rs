@@ -126,7 +126,7 @@ fn build(
                 title: head.title.clone(),
                 kind: head.kind,
                 key: Some(head.key.clone()),
-                label: head.label.clone(),
+                label: head.label.iter().cloned().collect(),
                 ..Section::default()
             }
         }
@@ -269,7 +269,7 @@ fn item_section(file: &str, lexed: &Lexed, item: &ItemUnit, out: &mut Assembled)
         title: item.head.title.clone(),
         kind: item.head.kind,
         key: Some(item.head.key.clone()),
-        label: item.head.label.clone(),
+        label: item.head.label.iter().cloned().collect(),
         relations: item.relations.clone(),
         blocks,
         ..Section::default()

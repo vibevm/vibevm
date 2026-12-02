@@ -203,7 +203,7 @@ fn void(comment: Option<String>, r#ref: Option<String>) -> StatusEl {
 fn remove(section: &mut Section, reason: Option<String>, heir: Option<String>) {
     section.blocks.clear();
     section.kind = None;
-    section.label = None;
+    section.label.clear();
     section.relations.clear();
     section.status = section.id.as_ref().map(|_| void(reason, heir));
     for child in &mut section.sections {

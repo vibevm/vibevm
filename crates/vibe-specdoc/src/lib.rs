@@ -89,6 +89,7 @@ pub use annotated::{
     AnnotatedMarkdown, MarkdownComment, MarkdownCommentPlacement, project_annotated_xml_to_markdown,
 };
 pub use annotated::{AnnotatedXml, SourceComment, from_markdown_annotated};
+mod md_attrs;
 mod md_in;
 mod md_out;
 mod unit_digest;

@@ -142,8 +142,8 @@ fn section(w: &mut W, depth: usize, s: &Section) {
     if let Some(key) = &s.key {
         attrs.push(("key", key.clone()));
     }
-    if let Some(label) = &s.label {
-        attrs.push(("label", label.clone()));
+    if !s.label.is_empty() {
+        attrs.push(("label", s.label.join(" ")));
     }
     push_when(&mut attrs, s.when.as_ref());
     start(w, depth, tag, &attrs);
