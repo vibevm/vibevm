@@ -62,11 +62,7 @@ pub struct InitArgs {
 
     /// Detect the project's stack from its marker files (Cargo.toml,
     /// package.json, tsconfig.json, go.mod) instead of naming it with --stack.
-    #[arg(
-        long = "detect-stack",
-        conflicts_with = "stack",
-        requires = "plan_only"
-    )]
+    #[arg(long = "detect-stack", conflicts_with = "stack")]
     pub detect_stack: bool,
 
     /// With --detect-stack: print what init would detect and write, and write nothing.

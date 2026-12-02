@@ -166,3 +166,90 @@ fn plan_writes_list_matches_what_init_creates() {
         .collect();
     assert_eq!(predicted, actual);
 }
+
+#[test]
+fn detect_apply_initializes_without_active_and_keeps_claude_text() {
+    let user = UserScratch::new();
+    let root = fixture(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+        ),
+        ("CLAUDE.md", "# Notes\nmine\n"),
+    ]);
+    let install = "vibe install stack:org.vibevm.ai-native/rust-ai-native";
+    assert_eq!(
+        plan(&user, root.path())["next_commands"],
+        json!(["vibe init --detect-stack", install])
+    );
+    let out = user
+        .vibe()
+        .args(["init", "--detect-stack", "--path"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("next: {install}")));
+    let manifest = fs::read_to_string(root.path().join("vibe.toml"))
+        .unwrap()
+        .parse::<toml::Table>()
+        .unwrap();
+    assert!(!manifest.contains_key("active"));
+    let notes = fs::read_to_string(root.path().join("CLAUDE.md")).unwrap();
+    assert_eq!(
+        notes
+            .split_once("</vibevm>")
+            .unwrap()
+            .1
+            .trim_start_matches('\n'),
+        "# Notes\nmine\n"
+    );
+}
+
+#[test]
+fn detect_apply_refuses_existing_manifest() {
+    let user = UserScratch::new();
+    let root = fixture(&[("Cargo.toml", "[package]\n")]);
+    user.init_project(root.path());
+    let before = snapshot(root.path());
+    assert_eq!(plan(&user, root.path())["next_commands"], json!([]));
+    let out = user
+        .vibe()
+        .args(["init", "--detect-stack", "--path"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("already exists"));
+    assert_eq!(snapshot(root.path()), before);
+}
+
+#[test]
+fn detect_apply_refuses_ambiguous_stack_unattended() {
+    let user = UserScratch::new();
+    let root = fixture(&[("Cargo.toml", "[package]\n"), ("package.json", "{}\n")]);
+    assert_eq!(
+        plan(&user, root.path())["next_commands"],
+        json!([
+            "vibe install stack:org.vibevm.ai-native/rust-ai-native",
+            "vibe install stack:org.vibevm.ai-native/typescript-ai-native"
+        ])
+    );
+    let before = snapshot(root.path());
+    let out = user
+        .vibe()
+        .args(["init", "--detect-stack", "--unattended", "--path"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    for expected in ["ambiguous_stack", "rust-ai-native", "typescript-ai-native"] {
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_eq!(snapshot(root.path()), before);
+}

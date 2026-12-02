@@ -74,11 +74,25 @@ pub(super) struct Proposal {
     writes: Vec<PlannedFile>,
     skipped: Vec<SkippedPath>,
     assumptions: Vec<String>,
+    next_commands: Vec<String>,
 }
 
 impl Proposal {
     pub(super) fn new(detection: Detection, root: &Path) -> Self {
+        let mut next_commands = Vec::new();
+        if !root.join(Manifest::FILENAME).exists() {
+            if detection.stacks.len() == 1 {
+                next_commands.push("vibe init --detect-stack".to_string());
+            }
+            next_commands.extend(
+                detection
+                    .stacks
+                    .iter()
+                    .map(|stack| format!("vibe install stack:{}", stack.coordinate)),
+            );
+        }
         Self {
+            next_commands,
             ok: true,
             command: "init",
             plan_only: true,
@@ -120,6 +134,9 @@ impl Proposal {
         }
         for text in &self.assumptions {
             ctx.hint(&format!("assumption: {text}"));
+        }
+        for command in &self.next_commands {
+            ctx.hint(&format!("next: {command}"));
         }
         let n = self.stacks.len();
         ctx.trailer(&format!(

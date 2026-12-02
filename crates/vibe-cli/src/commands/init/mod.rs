@@ -19,6 +19,7 @@ mod package;
 mod prompts;
 mod proposal;
 mod root_role;
+mod stack_choice;
 
 use specmark::spec;
 use std::fs;
@@ -128,6 +129,9 @@ pub fn run(ctx: &output::Context, args: InitArgs) -> Result<()> {
     let interactive = console::user_attended() && !ctx.is_json() && !ctx.is_unattended();
 
     match mode {
+        InitMode::Project if args.detect_stack => {
+            stack_choice::run(ctx, &args, &project_path, &mut user_config, interactive)?;
+        }
         InitMode::Project => {
             create_project(ctx, &args, &project_path, &mut user_config, interactive)?
                 .report(ctx)?;
