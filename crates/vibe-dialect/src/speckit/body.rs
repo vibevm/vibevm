@@ -54,6 +54,8 @@ pub struct BodyPlan {
     pub consumed: Vec<usize>,
     /// The item units of the body in source order; they become the first child sections of the body's section.
     pub items: Vec<ItemUnit>,
+    /// Construct lines of the body (#CONSTRUCT-LINES), ascending: each is carried as a text fence and splits the body.
+    pub constructs: Vec<usize>,
 }
 
 /// The parts of a document that its outline gives.
@@ -150,11 +152,52 @@ fn build(
     section
 }
 
+/// Lower the body `range` (#BODY-TEXT): its construct lines are carried as
+/// `text` fences, and the lines before and after each are lowered on their
+/// own (#CONSTRUCT-LINES).
+fn body_blocks(
+    file: &str,
+    lexed: &Lexed,
+    range: Range<usize>,
+    plan: Option<&BodyPlan>,
+) -> (Vec<BlockNode>, Vec<Diagnostic>) {
+    let mut constructs: Vec<usize> = plan
+        .map(|plan| {
+            plan.constructs
+                .iter()
+                .copied()
+                .filter(|index| range.contains(index))
+                .collect()
+        })
+        .unwrap_or_default();
+    constructs.sort_unstable();
+    let mut blocks = Vec::new();
+    let mut diagnostics = Vec::new();
+    let mut start = range.start;
+    for construct in constructs {
+        let (part, found) = part_blocks(file, lexed, start..construct, plan);
+        blocks.extend(part);
+        diagnostics.extend(found);
+        if let Some(line) = lexed.lines.get(construct) {
+            blocks.push(BlockNode::plain(Block::Fence {
+                lang: Some("text".to_string()),
+                fact: None,
+                text: line.text.clone(),
+            }));
+        }
+        start = construct + 1;
+    }
+    let (part, found) = part_blocks(file, lexed, start..range.end, plan);
+    blocks.extend(part);
+    diagnostics.extend(found);
+    (blocks, diagnostics)
+}
+
 /// Lower the body `range` line for line (#BODY-TEXT): the title line, the
 /// separator lines, the lines of a front matter and the lines the plan
 /// consumes reach block lowering as empty lines, so line k of the text is
 /// source line s + k - 1.
-fn body_blocks(
+fn part_blocks(
     file: &str,
     lexed: &Lexed,
     range: Range<usize>,

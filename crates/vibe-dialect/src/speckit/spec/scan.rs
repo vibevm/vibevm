@@ -33,6 +33,11 @@ static SC_SHAPE: LazyLock<Option<Regex>> =
 static TRAILER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(r"[ \t]*\[(refines|references|supersedes|serves) (spec://[^\s\[\]#]+#[^\s\[\]]+)\]$")
 });
+static ITEM_NEAR_MISS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    pattern(r"^[ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+(?:\*\*)?|\*\*)(?:FR|SC)-[0-9]")
+});
+static NOT_LAZY: LazyLock<Option<Regex>> =
+    LazyLock::new(|| pattern(r"^[ \t]*(?:[-*+] |[0-9]+[.)] |#)"));
 static ADDRESS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(
         r"^spec://(?:[^/#.~]+|[^/#~]*\.[^/#~]*/[^/#@~][^/#~]*)(?:/[^/#~]+)+#[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*)*$",
@@ -55,6 +60,9 @@ struct Role<'a> {
     requirements: bool,
     /// A body that #SUCCESS-CRITERIA-SECTION names.
     criteria: bool,
+    /// A level-3 section without a unit whose heading text starts with
+    /// "User Story " (#RULE-SCENARIO-OUTSIDE-STORY).
+    story_like: bool,
 }
 
 /// The plan of every body of `spec.md`: `plans[0]` for the preamble and
@@ -100,6 +108,7 @@ fn role<'a>(lexed: &Lexed, heads: &'a [Option<UnitHead>], index: usize) -> Role<
         requirements: is_match(&FR_SECTION, line_text(lexed, heading.line)),
         criteria: is_match(&SC_SECTION, line_text(lexed, heading.line))
             || (heading.level == 3 && head.is_none() && inside_criteria),
+        story_like: heading.level == 3 && head.is_none() && heading.text.starts_with("User Story "),
     }
 }
 
@@ -158,23 +167,32 @@ impl Scan<'_, '_> {
             if line.masked || line.is_blank() {
                 index += 1;
             } else if line.text == SCENARIO_START {
-                index = self.scenario_start(index);
+                index = self.scenario_start(index, line.number);
             } else if let Some(found) = item_form(self.role, &line.text) {
                 index = self.item(index, line, found);
             } else {
-                self.other_line(line);
+                self.other_line(index, line);
                 index += 1;
             }
         }
     }
 
-    /// A line `**Acceptance Scenarios**:` at `index`; gives the index to go on from.
-    fn scenario_start(&mut self, index: usize) -> usize {
+    /// A line `**Acceptance Scenarios**:` at `index` (line `number`); gives
+    /// the index to go on from (#ACCEPTANCE-SCENARIOS-BLOCK).
+    fn scenario_start(&mut self, index: usize, number: u32) -> usize {
         let Some(story) = self.role.story else {
+            if !self.role.story_like {
+                self.plan.constructs.push(index);
+                self.diagnostics
+                    .push(rules::scenario_outside_story(self.source, number));
+            }
             return index + 1;
         };
         let drafts = scenario_block(self.lexed, index, self.end);
         let Some(last) = drafts.last().map(|draft| draft.last) else {
+            self.plan.constructs.push(index);
+            self.diagnostics
+                .push(rules::empty_scenario_block(self.source, number));
             return index + 1;
         };
         self.plan.consumed.push(index);
@@ -182,7 +200,7 @@ impl Scan<'_, '_> {
             self.scenarios += 1;
             self.plan.items.push(scenario(story, self.scenarios, draft));
         }
-        last + 1
+        self.after_item(last)
     }
 
     /// A functional requirement or success criterion item at `index`
@@ -190,7 +208,7 @@ impl Scan<'_, '_> {
     /// index to go on from.
     fn item(&mut self, index: usize, line: &Line, found: Found<'_>) -> usize {
         let draft = item_lines(self.lexed, index, self.end, found.text);
-        let next = draft.last + 1;
+        let last = draft.last;
         match self.keys.claim(found.key, line.number) {
             Ok(()) => self
                 .plan
@@ -203,32 +221,73 @@ impl Scan<'_, '_> {
                 first,
             )),
         }
-        next
+        self.after_item(last)
     }
 
-    /// A line that is no item: an id of the wrong form gives
-    /// #RULE-MALFORMED-ID and the line stays text.
-    fn other_line(&mut self, line: &Line) {
-        if self.role.requirements
-            && let Some(found) = captures(&FR_SHAPE, &line.text)
+    /// The index after an item that ends at line `last`: an unindented line
+    /// directly after it is a construct line (#RULE-LAZY-CONTINUATION).
+    fn after_item(&mut self, last: usize) -> usize {
+        let lexed = self.lexed;
+        let next = last + 1;
+        if next >= self.end {
+            return next;
+        }
+        let Some(line) = lexed.lines.get(next) else {
+            return next;
+        };
+        if line.masked
+            || line.is_blank()
+            || is_continuation(&line.text)
+            || is_match(&NOT_LAZY, &line.text)
         {
-            self.diagnostics.push(rules::invalid_key(
-                self.source,
-                group(&found, 1),
-                line.number,
-                "functional requirement id",
-                "the form is FR- followed by at least three digits",
-            ));
-        } else if self.role.criteria
-            && let Some(found) = captures(&SC_SHAPE, &line.text)
-        {
-            self.diagnostics.push(rules::invalid_key(
-                self.source,
-                group(&found, 1),
-                line.number,
-                "success criterion id",
-                "the form is SC- followed by at least three digits",
-            ));
+            return next;
+        }
+        self.plan.constructs.push(next);
+        self.diagnostics
+            .push(rules::lazy_continuation(self.source, line.number));
+        next + 1
+    }
+
+    /// A line that is no item: an id of the wrong form (#RULE-MALFORMED-ID),
+    /// an item outside its section (#RULE-ITEM-OUTSIDE-SECTION) or a near miss
+    /// (#RULE-ITEM-NEAR-MISS).
+    fn other_line(&mut self, index: usize, line: &Line) {
+        if let Some(found) = captures(&FR_SHAPE, &line.text) {
+            if self.role.requirements {
+                self.diagnostics.push(rules::invalid_key(
+                    self.source,
+                    group(&found, 1),
+                    line.number,
+                    "functional requirement id",
+                    "the form is FR- followed by at least three digits",
+                ));
+            } else {
+                self.plan.constructs.push(index);
+                self.diagnostics
+                    .push(rules::requirement_outside_section(self.source, line.number));
+            }
+            return;
+        }
+        if let Some(found) = captures(&SC_SHAPE, &line.text) {
+            if self.role.criteria {
+                self.diagnostics.push(rules::invalid_key(
+                    self.source,
+                    group(&found, 1),
+                    line.number,
+                    "success criterion id",
+                    "the form is SC- followed by at least three digits",
+                ));
+            } else {
+                self.plan.constructs.push(index);
+                self.diagnostics
+                    .push(rules::criterion_outside_section(self.source, line.number));
+            }
+            return;
+        }
+        if (self.role.requirements || self.role.criteria) && is_match(&ITEM_NEAR_MISS, &line.text) {
+            self.plan.constructs.push(index);
+            self.diagnostics
+                .push(rules::item_near_miss(self.source, line.number));
         }
     }
 }

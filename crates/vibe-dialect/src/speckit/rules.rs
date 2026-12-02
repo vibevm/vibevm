@@ -254,3 +254,79 @@ pub fn task_unknown_story(
         ),
     )
 }
+
+/// #RULE-SCENARIO-OUTSIDE-STORY.
+pub fn scenario_outside_story(file: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!("acceptance scenarios at line {line} lie outside a user story; they stay text"),
+    )
+}
+
+/// #RULE-EMPTY-SCENARIO-BLOCK.
+pub fn empty_scenario_block(file: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!(
+            "`**Acceptance Scenarios**:` at line {line} is not followed by a numbered item; no scenario unit is made"
+        ),
+    )
+}
+
+/// #RULE-ITEM-NEAR-MISS.
+pub fn item_near_miss(file: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!(
+            "line {line} looks like a requirement or criterion item but does not match `- **FR-<digits>**: <text>` or `- **SC-<digits>**: <text>`; it stays text"
+        ),
+    )
+}
+
+/// #RULE-ITEM-OUTSIDE-SECTION for a functional requirement item.
+pub fn requirement_outside_section(file: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!(
+            "line {line} is a functional requirement item outside `### Functional Requirements`; it stays text"
+        ),
+    )
+}
+
+/// #RULE-ITEM-OUTSIDE-SECTION for a success criterion item.
+pub fn criterion_outside_section(file: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!(
+            "line {line} is a success criterion item outside `## Success Criteria`; it stays text"
+        ),
+    )
+}
+
+/// #RULE-LAZY-CONTINUATION.
+pub fn lazy_continuation(file: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!(
+            "line {line} continues an item without indentation; indent it by two spaces to make it part of the item"
+        ),
+    )
+}
