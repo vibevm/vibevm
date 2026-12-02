@@ -1,0 +1,52 @@
+{
+  "metadata": {
+    "description": "Version 1 answer of vibe app extras list with no slot: every runtime ecosystem adapter of every installed slot's default version, with the global packages its list verb observes there. Every item string is opaque: vibe never parses, splits, quotes, escapes, validates or reorders one.",
+    "spec": {
+      "implements": "spec://org.vibevm.core/vibevm/common/PROP-075#SLOT-EXTRAS"
+    },
+    "rustOptions": {
+      "package": "vibe_wire::application_packages"
+    },
+    "x-rust-type": "ApplicationPackages",
+    "x-wire-order": ["protocol", "managers", "notices"]
+  },
+  "properties": {
+    "protocol": { "type": "string" },
+    "managers": {
+      "elements": { "ref": "manager" },
+      "metadata": { "x-empty": "emit", "description": "One row per adapter: slots in name order, adapters in declaration order." }
+    }
+  },
+  "optionalProperties": {
+    "notices": {
+      "elements": { "type": "string" },
+      "metadata": { "x-empty": "omit", "description": "Slots the listing could not read, each with its reason. The listing itself still answers." }
+    }
+  },
+  "definitions": {
+    "kind": {
+      "enum": ["runtime"],
+      "metadata": { "x-vocabulary": "open", "description": "Where a manager comes from: runtime is an ecosystem adapter run inside one installed runtime version. Open, so a later kind reads into Unknown on an older reader." }
+    },
+    "verb": {
+      "enum": ["install", "list", "remove", "self_upgrade", "upgrade", "detect"],
+      "metadata": { "x-vocabulary": "closed", "description": "The six verbs of an adapter; install is required of every one." }
+    },
+    "manager": {
+      "metadata": { "x-wire-order": ["kind", "slot", "key", "version", "ecosystem", "name", "verbs", "items", "unobserved"] },
+      "properties": {
+        "kind": { "ref": "kind" },
+        "slot": { "type": "string" },
+        "key": { "type": "string", "metadata": { "description": "The installation key the adapter runs inside." } },
+        "version": { "type": "string" },
+        "ecosystem": { "type": "string", "metadata": { "description": "The adapter's opaque id, as the package wrote it." } },
+        "name": { "type": "string" },
+        "verbs": { "elements": { "ref": "verb" }, "metadata": { "x-empty": "emit", "description": "The verbs this adapter declares, in verb order." } },
+        "items": { "elements": { "type": "string" }, "metadata": { "x-empty": "emit", "description": "What the adapter's list verb observed in that installation, in the order it reported." } }
+      },
+      "optionalProperties": {
+        "unobserved": { "type": "string", "metadata": { "x-default": null, "description": "Why items is not an observation: the adapter declares no list verb, or the verb failed." } }
+      }
+    }
+  }
+}

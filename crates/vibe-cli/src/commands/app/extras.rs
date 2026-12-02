@@ -31,6 +31,9 @@ use crate::cli::{AppExtrasArgs, ExtrasCommand, ExtrasTargetArgs};
 use crate::output;
 use crate::output::language::{Role, Stream, paint, rule_width, viewport};
 
+#[path = "extras/home.rs"]
+mod home;
+
 #[path = "extras/render.rs"]
 mod render;
 
@@ -46,7 +49,19 @@ pub(super) fn run(
 ) -> Result<Option<i32>> {
     match args.command {
         ExtrasCommand::List {
-            slot,
+            slot: None,
+            decline,
+            target,
+        } => {
+            if decline.no_extras {
+                anyhow::bail!(
+                    "`--no-extras` reads one slot's list; name the slot: `vibe app extras list <slot> --no-extras`"
+                );
+            }
+            home::list(ctx, settings, &target, embedded_root, offline)
+        }
+        ExtrasCommand::List {
+            slot: Some(slot),
             decline,
             target,
         } => list(

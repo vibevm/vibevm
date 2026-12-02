@@ -73,8 +73,9 @@ pub enum ExtrasCommand {
     /// The final list answers this invocation's own `--no-extras` and
     /// `--no-recommends`, so a listing is an honest preview of the apply.
     List {
-        /// The application slot, as `vibe app alternatives` names it.
-        slot: String,
+        /// The application slot, as `vibe app alternatives` names it; omitted, every installed
+        /// slot's runtime adapters are listed in one document (`vibe-app-packages/1`).
+        slot: Option<String>,
         #[command(flatten)]
         decline: NoExtrasArgs,
         #[command(flatten)]

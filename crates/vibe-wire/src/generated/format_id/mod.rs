@@ -72,6 +72,7 @@ pub enum FormatId {
     CliApplicationList,
     CliApplicationMigration,
     CliApplicationOutdated,
+    CliApplicationPackages,
     CliApplicationPlan,
     CliApplicationRemoval,
     CliApplicationReport,

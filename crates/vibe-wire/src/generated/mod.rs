@@ -30,6 +30,7 @@ pub mod application_launchers_all;
 pub mod application_list;
 pub mod application_migration;
 pub mod application_outdated;
+pub mod application_packages;
 pub mod application_plan;
 pub mod application_removal;
 pub mod application_report;

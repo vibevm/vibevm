@@ -574,6 +574,18 @@ unknown_fields = "deny"
 corpus = "none"
 sunset = "none"
 
+# `vibe app extras list` with no slot (PROP-075 `#SLOT-EXTRAS`): every
+# ecosystem adapter of every installed slot's default version and the global
+# packages its `list` verb observes, in one document.
+[format.cli-application-packages]
+epoch = 1
+schema = "schemas/application_packages.jtd.json"
+recoverable = true
+foreign_parsers = "many"
+unknown_fields = "deny"
+corpus = "none"
+sunset = "none"
+
 # `vibe app versions --json` (PROP-075 `#VERSIONS-LIST-OUTPUT`): one row per
 # version of a package's whole domain with its origin, channels and local
 # state, the resolved channel table, and a template's provenance.

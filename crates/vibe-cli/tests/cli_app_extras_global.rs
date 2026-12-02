@@ -144,3 +144,64 @@ fn an_explicit_install_runs_the_install_verb_with_exactly_those_items() {
         "vibe app extras install runtime --ecosystem npm eslint"
     );
 }
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-075#SLOT-EXTRAS")]
+fn the_home_listing_shows_every_runtimes_global_packages_in_one_document() {
+    let r = AppRegistry::new();
+    let root = runtime(&r, "1.0.0");
+    let manifest = root.join("vibe.toml");
+    let mut text = fs::read_to_string(&manifest).unwrap();
+    for verb in ["upgrade", "detect"] {
+        text.push_str(&format!("\n[application.ecosystem.{verb}]\nid='{verb}'\ntitle='{verb}'\nkind='recipe'\nscript='eco/{verb}.sh'\n"));
+        verb_script(&root, verb, "exit 0\n");
+    }
+    text.push_str("\n[[application.ecosystem]]\nid='os'\nname='system packages'\nscope='system'\n[application.ecosystem.install]\nid='os-install'\ntitle='Install'\nkind='recipe'\nscript='eco/install.sh'\n");
+    fs::write(manifest, text).unwrap();
+    install(&r, "1.0.0");
+    let plain = r.package("plain", "1.0.0", "plain", option_body());
+    r.script(&plain, "pl", "pl-1.0.0");
+    ok(&r.app(
+        &["install", "-g"],
+        "org.example/plain@1.0.0",
+        &["--offline", "--unattended", "--json"],
+    ));
+    fs::write(r.home().join("installed"), "typescript@5.6.3\n").unwrap();
+    let registry = r.registry();
+    let registry = registry.to_str().unwrap();
+    let document = json(&r.vibe(&[
+        "app",
+        "extras",
+        "list",
+        "--registry",
+        registry,
+        "--offline",
+        "--json",
+    ]));
+    assert_eq!(document["protocol"], "vibe-app-packages/1");
+    let rows = document["managers"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{document}");
+    let row = &rows[0];
+    assert_eq!(row["kind"], "runtime");
+    assert_eq!(row["slot"], "runtime");
+    assert_eq!(row["version"], "1.0.0");
+    assert_eq!(row["ecosystem"], "npm");
+    assert_eq!(
+        row["verbs"],
+        serde_json::json!(["install", "list", "remove", "upgrade", "detect"])
+    );
+    assert_eq!(row["items"], serde_json::json!(["typescript@5.6.3"]));
+    assert!(row.get("unobserved").is_none());
+    assert!(document.get("notices").is_none());
+    let refused = r.vibe(&[
+        "app",
+        "extras",
+        "list",
+        "--no-extras",
+        "--registry",
+        registry,
+        "--offline",
+    ]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("name the slot"));
+}
