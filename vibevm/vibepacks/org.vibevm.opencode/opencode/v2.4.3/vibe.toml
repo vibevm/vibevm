@@ -1,0 +1,458 @@
+[package]
+name = "opencode"
+group = "org.vibevm.opencode"
+kind = "app"
+version = "2.4.3"
+epoch = 1
+format = "normal"
+authors = ["Oleg Chirukhin"]
+license = "MIT"
+description = "OpenCode 2.4.3, the official standalone upstream build — one self-contained binary — as a portable Vibe application putting opencode on PATH"
+keywords = ["opencode", "development", "cli", "application"]
+homepage = "https://github.com/anomalyco/opencode"
+
+[compatibility]
+min_vibe_version = "1.0.13"
+requires_kinds = []
+
+[application]
+id = "opencode"
+keywords = ["opencode", "development"]
+
+[[installer_options]]
+id = "linux-x64"
+name = "OpenCode 2.4.3"
+platform = "linux"
+platform_name = "Linux (glibc)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.configuration.groups]]
+id = "build"
+name = "Build"
+description = "Choose the OpenCode binary for this system."
+mode = "choice"
+cardinality = "zero-or-one"
+members = ["standard", "musl"]
+defaults = ["standard"]
+
+[[installer_options.configuration.features]]
+id = "standard"
+name = "Standard build"
+description = "For systems using glibc."
+
+[[installer_options.configuration.features]]
+id = "musl"
+name = "Musl build"
+description = "For systems using musl libc."
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-x64.tar.gz"
+sha256 = "1bf509e8055b00693bf14d1623fd74712a7c6c107565e2acf38044944e7535d7"
+size = 130429864
+unless = [{ feature = "musl" }]
+
+[[installer_options.steps]]
+id = "opencode-musl"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-x64-musl.tar.gz"
+sha256 = "c20fcaac71aec0b6d34c474f5679406862e4cd6dd307a10a2fc8f59b229ac09f"
+size = 129861028
+when = [{ feature = "musl" }]
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "linux-arm64"
+name = "OpenCode 2.4.3"
+platform = "linux"
+platform_name = "Linux (glibc)"
+arch = "aarch64"
+arch_name = "ARM 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-arm64.tar.gz"
+sha256 = "6c7390a391917b0c241a1530b2efb40ac7255d9a2c49dd363f5c7dc8178adaeb"
+size = 128656842
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "linux-musl-x64"
+name = "OpenCode 2.4.3"
+platform = "linux-musl"
+platform_name = "Linux (musl: Alpine and others)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-x64-musl.tar.gz"
+sha256 = "c20fcaac71aec0b6d34c474f5679406862e4cd6dd307a10a2fc8f59b229ac09f"
+size = 129861028
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "linux-musl-arm64"
+name = "OpenCode 2.4.3"
+platform = "linux-musl"
+platform_name = "Linux (musl: Alpine and others)"
+arch = "aarch64"
+arch_name = "ARM 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-arm64-musl.tar.gz"
+sha256 = "25523be398c27925efb7265a1834e8544eec9f95ebbf33583ed268f81f726979"
+size = 127416923
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "linux-x64-baseline"
+name = "OpenCode 2.4.3"
+platform = "linux-baseline"
+platform_name = "Linux (glibc, CPU without AVX2)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-x64-baseline.tar.gz"
+sha256 = "1bf509e8055b00693bf14d1623fd74712a7c6c107565e2acf38044944e7535d7"
+size = 130429864
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "linux-musl-x64-baseline"
+name = "OpenCode 2.4.3"
+platform = "linux-musl-baseline"
+platform_name = "Linux (musl, CPU without AVX2)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "tar_gz"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-x64-baseline-musl.tar.gz"
+sha256 = "c20fcaac71aec0b6d34c474f5679406862e4cd6dd307a10a2fc8f59b229ac09f"
+size = 129861028
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "macos-x64"
+name = "OpenCode 2.4.3"
+platform = "macos"
+platform_name = "macOS"
+arch = "x86_64"
+arch_name = "Intel 64-bit"
+
+[[installer_options.configuration.groups]]
+id = "build"
+name = "Build"
+description = "Choose the OpenCode binary for this system."
+mode = "choice"
+cardinality = "zero-or-one"
+members = ["standard", "baseline"]
+defaults = ["standard"]
+
+[[installer_options.configuration.features]]
+id = "standard"
+name = "Standard build"
+description = "For Intel Macs with AVX2."
+
+[[installer_options.configuration.features]]
+id = "baseline"
+name = "Baseline build"
+description = "For Intel Macs without AVX2."
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-darwin-x64.zip"
+sha256 = "59b31589021b96f6817e04c6e4d0ca5ee929233a39e11aec35f1fb89b8277aac"
+size = 115157388
+unless = [{ feature = "baseline" }]
+
+[[installer_options.steps]]
+id = "opencode-baseline"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-darwin-x64-baseline.zip"
+sha256 = "ca22a1deb848ed90fd2bed5536f9ad0257c7273313132f7e3a40bb4461fec098"
+size = 115157394
+when = [{ feature = "baseline" }]
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "macos-arm64"
+name = "OpenCode 2.4.3"
+platform = "macos"
+platform_name = "macOS"
+arch = "aarch64"
+arch_name = "Apple silicon"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-darwin-arm64.zip"
+sha256 = "81a7abcf4587e2d48ff814206a41ae9ff3937efec155eb4e74d4ba034e678233"
+size = 114965807
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "macos-x64-baseline"
+name = "OpenCode 2.4.3"
+platform = "macos-baseline"
+platform_name = "macOS (Intel CPU without AVX2)"
+arch = "x86_64"
+arch_name = "Intel 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-darwin-x64-baseline.zip"
+sha256 = "ca22a1deb848ed90fd2bed5536f9ad0257c7273313132f7e3a40bb4461fec098"
+size = 115157394
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "windows-x64"
+name = "OpenCode 2.4.3"
+platform = "windows"
+platform_name = "Windows"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.configuration.groups]]
+id = "build"
+name = "Build"
+description = "Choose the OpenCode binary for this system."
+mode = "choice"
+cardinality = "zero-or-one"
+members = ["standard", "baseline"]
+defaults = ["standard"]
+
+[[installer_options.configuration.features]]
+id = "standard"
+name = "Standard build"
+description = "For x64 processors with AVX2."
+
+[[installer_options.configuration.features]]
+id = "baseline"
+name = "Baseline build"
+description = "For x64 processors without AVX2."
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-windows-x64.zip"
+sha256 = "4b78df40b66b70bb1f7c02690294d4a0467c38f4563b2f35309b402bc77ad92d"
+size = 132301057
+unless = [{ feature = "baseline" }]
+
+[[installer_options.steps]]
+id = "opencode-baseline"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-windows-x64-baseline.zip"
+sha256 = "a065b729123d395d0d25816bc950e90b09008a2ed48cbce397f019b2711a1a53"
+size = 132301056
+when = [{ feature = "baseline" }]
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode.exe"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "windows-arm64"
+name = "OpenCode 2.4.3"
+platform = "windows"
+platform_name = "Windows"
+arch = "aarch64"
+arch_name = "ARM 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-windows-arm64.zip"
+sha256 = "60318d6b6eaf8d5d11d76553452fe0fa516b4c1068843344ab13550b4afb7651"
+size = 125112258
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode.exe"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
+
+[[installer_options]]
+id = "windows-x64-baseline"
+name = "OpenCode 2.4.3"
+platform = "windows-baseline"
+platform_name = "Windows (CPU without AVX2)"
+arch = "x86_64"
+arch_name = "Intel/AMD 64-bit"
+
+[[installer_options.steps]]
+id = "opencode"
+title = "Download and unpack the standalone OpenCode 2.4.3 binary"
+kind = "archive"
+format = "zip"
+source = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-windows-x64-baseline.zip"
+sha256 = "a065b729123d395d0d25816bc950e90b09008a2ed48cbce397f019b2711a1a53"
+size = 132301056
+
+[[installer_options.launchers]]
+id = "opencode"
+name = "opencode"
+description = "The OpenCode command line (one self-contained binary, no runtime on PATH)"
+executable = "opencode.exe"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "opencode"
+launcher = "opencode"
