@@ -89,6 +89,75 @@ fn a_document_that_is_not_byte_stable_is_refused() {
 }
 
 #[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-090#FOLD-MARKDOWN-BASELINES"
+)]
+fn specdoc5_fold_markdown_baseline() {
+    use super::documents_cases::ID;
+    use vibe_specdoc::{from_markdown, from_xml, to_markdown, unit_digest};
+
+    const LOGIN: &str = "vibevm/vibespecs/common/LOGIN.md";
+    const LOCKOUT: &str = r#"<LOCKOUT title="Lockout" kind="req" key="Lockout" label="a:b c:d"><relates verb="references" ref="spec://org.fixture/alpha/common/LOGIN#LOCKOUT"/><p>The system SHALL lock an account after 3 failures.</p></LOCKOUT>"#;
+    let xml =
+        |title: &str| format!(r#"<spec xmlns="https://vibevm.org/spec/1">{title}{LOCKOUT}</spec>"#);
+    let payload = xml("");
+    let twin = from_xml(&xml("<title>Login</title>")).unwrap();
+    let xml_digest = unit_digest(&twin.sections[0]);
+    let baseline = to_markdown(&from_markdown("# Login\n\n## Lockout {#LOCKOUT}\n\nThe system SHALL lock an account after 5 failures.\n").unwrap());
+    let delta = REPLACE.replace("SESSION#IDLE-TIMEOUT", "LOGIN#LOCKOUT");
+    let setup = |baseline: &str| {
+        let root = project(&delta, &[("op-1.xml", &payload)], SESSION);
+        fs::write(root.path().join(LOGIN), baseline).unwrap();
+        root
+    };
+
+    let root = setup(&baseline);
+    let result = apply(&root, |e| {
+        assert_eq!(e.plan.operations[0].planned.as_ref(), Some(&xml_digest));
+    });
+    assert_eq!(result.outcome, FoldOutcome::Applied);
+    assert_eq!(result.files, [LOGIN]);
+    assert_eq!(session(&root), SESSION);
+    let payload_path = format!("vibevm/vibespecs/changes/{ID}/payload/op-1.xml");
+    assert_eq!(
+        fs::read_to_string(root.path().join(payload_path)).unwrap(),
+        payload
+    );
+    let written = fs::read_to_string(root.path().join(LOGIN)).unwrap();
+    assert_eq!(written, to_markdown(&twin));
+    assert_eq!(
+        unit_digest(&from_markdown(&written).unwrap().sections[0]),
+        xml_digest
+    );
+
+    let noncanonical = format!("{baseline}\n");
+    let root = setup(&noncanonical);
+    let result = apply(&root, |e| {
+        assert!(e.plan.refused());
+        assert_eq!(e.plan.operations[0].code, Some("fold-would-reformat"));
+    });
+    assert_eq!(result.outcome, FoldOutcome::Refused);
+    assert_eq!(result.operations[0].code, Some("fold-would-reformat"));
+    assert!(result.files.is_empty());
+    assert_eq!(
+        fs::read_to_string(root.path().join(LOGIN)).unwrap(),
+        noncanonical
+    );
+
+    let root = setup(&baseline);
+    let result = apply(&root, |e| {
+        e.touched[0].digest = format!("sha256:{}", "0".repeat(64));
+    });
+    assert_eq!(result.outcome, FoldOutcome::Restored);
+    assert_eq!(result.diagnostics[0].code, "post-verify-mismatch");
+    assert!(result.files.is_empty());
+    assert_eq!(
+        fs::read_to_string(root.path().join(LOGIN)).unwrap(),
+        baseline
+    );
+}
+
+#[test]
 #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#STEP7-PREVIEW")]
 fn native_preview_is_the_held_writer_preflight() {
     let noncanonical =
