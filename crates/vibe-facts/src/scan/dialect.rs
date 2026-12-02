@@ -9,8 +9,11 @@ use std::fs;
 use std::path::Path;
 
 use specmark::spec;
-use vibe_core::manifest::SourceDescriptor;
-use vibe_dialect::{AreaPath, SourceFile, SourceTree};
+use vibe_core::manifest::{DialectSource, SourceDescriptor, dialect_rows, mount_directory};
+use vibe_dialect::diagnostic::LOWERED_STALE;
+use vibe_dialect::manifest::LoweredManifest;
+use vibe_dialect::tree::LOWERED_MANIFEST_FILE;
+use vibe_dialect::{AreaPath, Diagnostic, Severity, SourceFile, SourceTree, UnitOrigin};
 use vibe_safefs::{Pinned, Project};
 
 use vibe_spec::source_policy::{
@@ -18,7 +21,7 @@ use vibe_spec::source_policy::{
 };
 
 use super::{AuthoredSourceObservation, SourceFileWitness, SourceIssue, address_prefix};
-use crate::{DialectOrigin, RegistryError, UnitSpace, authored_facts, collect_units};
+use crate::{AuthoredUnit, DialectOrigin, RegistryError, UnitSpace, authored_facts, collect_units};
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#SOURCE-SCAN-DIALECT-BRANCH")]
 pub(super) fn with_dialect_sources(
@@ -83,11 +86,7 @@ pub(super) fn with_dialect_sources(
                 }
                 facts.push(fact);
             }
-            let space = match document.space {
-                vibe_dialect::Space::Baseline => UnitSpace::Baseline,
-                vibe_dialect::Space::Change => UnitSpace::Change,
-                vibe_dialect::Space::Closed => UnitSpace::Closed,
-            };
+            let space = unit_space(document.space);
             let origins: BTreeMap<_, _> = document
                 .units
                 .iter()
@@ -143,6 +142,122 @@ pub(super) fn with_dialect_sources(
         documents,
         diagnostics,
     })
+}
+
+fn unit_space(space: vibe_dialect::Space) -> UnitSpace {
+    match space {
+        vibe_dialect::Space::Baseline => UnitSpace::Baseline,
+        vibe_dialect::Space::Change => UnitSpace::Change,
+        vibe_dialect::Space::Closed => UnitSpace::Closed,
+    }
+}
+
+pub(super) fn slot_tree_path(source: &DialectSource) -> String {
+    format!("{}/{LOWERED_MANIFEST_FILE}", mount_directory(&source.mount))
+}
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#UNITS-FROM-DIALECT-SOURCES")]
+pub(super) fn with_slot_trees(
+    source_root: &Path,
+    coordinate: &str,
+    policy: &PackagePolicyObservation,
+    mut observation: AuthoredSourceObservation,
+) -> Result<AuthoredSourceObservation, RegistryError> {
+    let (
+        Some(manifest),
+        AuthoredSourceObservation::Available {
+            documents,
+            units,
+            diagnostics,
+            ..
+        },
+    ) = (policy.manifest(), &mut observation)
+    else {
+        return Ok(observation);
+    };
+    let mut trees = Vec::new();
+    for (_, source) in dialect_rows(manifest) {
+        let relative = slot_tree_path(source);
+        let path = source_root.join(&relative);
+        let bytes = if super::is_plain_file(&path) {
+            let bytes = fs::read(&path).map_err(|source| RegistryError::Io { path, source })?;
+            documents.push(SourceFileWitness::of(relative, &bytes));
+            Some(bytes)
+        } else {
+            None
+        };
+        trees.push((source, bytes));
+    }
+    apply_slot_trees(coordinate, trees, units, diagnostics)?;
+    documents.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(observation)
+}
+
+/// The lowered trees of a package slot, read as they are (PROP-081
+/// #UNITS-FROM-DIALECT-SOURCES, #LOWERED-MANIFEST): `trees` pairs each dialect
+/// row of the slot manifest, in manifest order, with the bytes of its
+/// `<mount directory>/LOWERED.toml`, `None` when the slot has no such file.
+/// Every unit of a lowered document gets the space of its document and the
+/// origin of its unit row; a tree of another recipe or converter recipe, or of
+/// a row no recipe reads, adds one `lowered-stale` warning.
+pub(super) fn apply_slot_trees(
+    coordinate: &str,
+    trees: Vec<(&DialectSource, Option<Vec<u8>>)>,
+    units: &mut [AuthoredUnit],
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<(), RegistryError> {
+    for (source, bytes) in trees {
+        let Some(tree) = bytes
+            .as_deref()
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .and_then(|text| LoweredManifest::parse(text).ok())
+        else {
+            continue;
+        };
+        let current = vibe_dialect::recipe(&source.dialect, &source.edition)
+            .map(|recipe| recipe.id().to_string());
+        if current.as_deref() != Some(tree.recipe.as_str())
+            || tree.converter_recipe != vibe_specdoc::CONVERTER_RECIPE
+        {
+            diagnostics.push(Diagnostic {
+                severity: Severity::Warning,
+                code: LOWERED_STALE,
+                message: format!(
+                    "the lowered tree `{}` of `{coordinate}` was produced by `{}`; run `vibe install` to derive it again",
+                    source.mount, tree.recipe
+                ),
+                file: None,
+                start_line: None,
+                end_line: None,
+                address: None,
+                fix: None,
+            });
+        }
+        for document in &tree.documents {
+            let path = format!("{}/{}.xml", mount_directory(&source.mount), document.path);
+            let prefix = address_prefix(coordinate, &path)?;
+            let file = node_path(&tree.source_directory, &document.source);
+            let lines: BTreeMap<&str, &UnitOrigin> = document
+                .units
+                .iter()
+                .map(|origin| (origin.id.as_str(), origin))
+                .collect();
+            for unit in units.iter_mut() {
+                let Some(id) = unit.address.strip_prefix(prefix.as_str()) else {
+                    continue;
+                };
+                unit.space = unit_space(document.space);
+                unit.origin = lines.get(id).map(|origin| DialectOrigin {
+                    dialect: source.dialect.clone(),
+                    edition: source.edition.clone(),
+                    file: file.clone(),
+                    start_line: origin.start_line,
+                    end_line: origin.end_line,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn witnesses(directory: &str, tree: &SourceTree) -> Vec<SourceFileWitness> {

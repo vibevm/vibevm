@@ -258,7 +258,9 @@ pub fn observe_authored_source(
         SourceKind::Host => {
             dialect::with_dialect_sources(source_root, package_coordinate, &policy, observation)
         }
-        SourceKind::Package => Ok(observation),
+        SourceKind::Package => {
+            dialect::with_slot_trees(source_root, package_coordinate, &policy, observation)
+        }
     }
 }
 

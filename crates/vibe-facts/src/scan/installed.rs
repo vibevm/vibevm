@@ -36,7 +36,7 @@ pub fn observe_installed_source(
         )?;
         captured.push((row, bytes));
     }
-    let documents = captured
+    let mut documents = captured
         .iter()
         .map(|(row, bytes)| SourceFileWitness::of(&row.source_path, bytes))
         .collect::<Vec<_>>();
@@ -99,18 +99,47 @@ pub fn observe_installed_source(
             break;
         }
     }
+    assign_native_spaces(&mut units, |rel| binding.output_for_source(rel).is_some());
+    let mut trees = Vec::new();
+    for (_, source) in binding
+        .manifest()
+        .into_iter()
+        .flat_map(vibe_core::manifest::dialect_rows)
+    {
+        let relative = super::dialect::slot_tree_path(source);
+        let bytes = if binding.output_for_source(&relative).is_some() {
+            let bytes = resolver.read_installed_source(
+                expected.group.as_str(),
+                &expected.name,
+                &relative,
+                None,
+            )?;
+            documents.push(SourceFileWitness::of(relative, &bytes));
+            Some(bytes)
+        } else {
+            None
+        };
+        trees.push((source, bytes));
+    }
+    let mut diagnostics = Vec::new();
+    super::dialect::apply_slot_trees(&coordinate, trees, &mut units, &mut diagnostics).map_err(
+        |error| ResolveError::SourceObservation {
+            path: coordinate.clone(),
+            reason: error.to_string(),
+        },
+    )?;
+    documents.sort_by(|a, b| a.path.cmp(&b.path));
     resolver.recheck_installed_package(expected.group.as_str(), &expected.name)?;
     Ok(match issue {
         Some(issue) => AuthoredSourceObservation::Invalid { documents, issue },
         None => {
             facts.sort_by(|a, b| a.address.cmp(&b.address));
-            assign_native_spaces(&mut units, |rel| binding.output_for_source(rel).is_some());
             units.sort_by(|a, b| a.address.cmp(&b.address));
             AuthoredSourceObservation::Available {
                 facts,
                 documents,
                 units,
-                diagnostics: Vec::new(),
+                diagnostics,
             }
         }
     })
