@@ -64,8 +64,8 @@ fn a_document_that_is_not_byte_stable_is_refused() {
     let delta = REPLACE.replace("SESSION#IDLE-TIMEOUT", "LOGIN#LOCKOUT");
     let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
 <spec xmlns="https://vibevm.org/spec/1">
-  <LOCKOUT title="Lockout" kind="req" key="Lockout">
-    <p>The system SHALL lock an account after 3 failures.</p>
+  <LOCKOUT title="Lockout">
+    <p>- The system SHALL lock an account after 3 failures.</p>
   </LOCKOUT>
 </spec>
 "#;
@@ -73,11 +73,129 @@ fn a_document_that_is_not_byte_stable_is_refused() {
     let path = root.path().join("vibevm/vibespecs/common/LOGIN.md");
     let text = vibe_specdoc::to_markdown(&vibe_specdoc::from_markdown("# Login\n\n## Lockout {#LOCKOUT}\n\nThe system SHALL lock an account after 5 failures.\n").unwrap());
     fs::write(&path, &text).unwrap();
-    let result = apply(&root, |_| {});
+    let result = apply(&root, |e| {
+        let planned = &e.documents["common/LOGIN"];
+        let bytes = vibe_specdoc::to_markdown(planned);
+        assert_ne!(
+            vibe_specdoc::from_markdown(&bytes).ok().as_ref(),
+            Some(planned)
+        );
+        assert_eq!(e.writable_preview, WritablePreview::CheckedRefused);
+    });
     assert_eq!(result.outcome, FoldOutcome::Refused);
     assert_eq!(result.operations[0].code, Some("unsupported-target-format"));
     assert!(result.files.is_empty());
     assert_eq!(fs::read_to_string(path).unwrap(), text);
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#STEP7-PREVIEW")]
+fn native_preview_is_the_held_writer_preflight() {
+    let noncanonical =
+        SESSION.replace("  <title>Session</title>\n", "  <title>Session</title>\n\n");
+    let root = fixture(&noncanonical);
+    let (model, docs) = load(&root);
+    fs::write(root.path().join(FILE), SESSION).unwrap();
+    let e = plan_fold(&model, &docs, true);
+    assert_eq!(e.writable_preview, WritablePreview::CheckedRefused);
+    let row = &e.plan.operations[0];
+    assert_eq!(row.outcome, OperationOutcome::Refused);
+    assert_eq!(row.code, Some("fold-would-reformat"));
+    assert_eq!(row.planned, None);
+    let json = serde_json::to_value(&e.plan).unwrap();
+    let keys: std::collections::BTreeSet<_> = json
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "protocol",
+            "change",
+            "freshness",
+            "operations",
+            "would_drop",
+            "diagnostics"
+        ]
+        .into()
+    );
+    let selected = Workspace::discover_selected(root.path()).unwrap();
+    let diagnostics = e.plan.diagnostics.clone();
+    let result = apply_fold(&selected, &model, &docs, e).unwrap();
+    assert_eq!(result.outcome, FoldOutcome::Refused);
+    assert_eq!(result.operations[0].outcome, OperationOutcome::Refused);
+    assert_eq!(result.operations[0].code, Some("fold-would-reformat"));
+    assert_eq!(result.diagnostics, diagnostics);
+    assert!(result.files.is_empty());
+    assert_eq!(session(&root), SESSION);
+
+    let e = plan_fold(&model, &docs, false);
+    assert_eq!(e.writable_preview, WritablePreview::UncheckedRefusedPlan);
+    assert_eq!(
+        e.plan
+            .diagnostics
+            .iter()
+            .map(|d| d.code)
+            .collect::<Vec<_>>(),
+        ["unpinned-base"]
+    );
+    let root = fixture(SESSION);
+    let (model, docs) = load(&root);
+    assert_eq!(
+        plan_fold(&model, &docs, true).writable_preview,
+        WritablePreview::CheckedOk
+    );
+
+    let delta = format!(
+        "{REPLACE}\n[[operation]]\nid = \"op-remove\"\nclass = \"remove\"\ntarget = \"{ADDR}#GONE\"\n"
+    );
+    let root = project(&delta, &[("op-1.xml", REPLACE_15)], &noncanonical);
+    let (model, docs) = load(&root);
+    let e = plan_fold(&model, &docs, true);
+    assert_eq!(e.writable_preview, WritablePreview::CheckedRefused);
+    let gone = &e.plan.operations[0];
+    assert_eq!(gone.id, "op-remove");
+    assert_eq!(
+        (gone.outcome, gone.code),
+        (OperationOutcome::AlreadyApplied, None)
+    );
+    assert_eq!(e.plan.operations[1].code, Some("fold-would-reformat"));
+    assert!(
+        e.plan
+            .diagnostics
+            .iter()
+            .all(|d| d.address.as_deref() != Some(&gone.target) || d.code == "already-applied")
+    );
+
+    let root = project("schema = 1\noperation = []\n", &[], &noncanonical);
+    let result = apply(&root, |e| {
+        assert_eq!(e.writable_preview, WritablePreview::CheckedOk);
+        assert!(e.plan.operations.is_empty());
+    });
+    assert_eq!(result.outcome, FoldOutcome::Applied);
+    assert!(result.files.is_empty());
+    assert_eq!(session(&root), noncanonical);
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#STEP7-PREVIEW")]
+fn raw_plan_input_cannot_publish_native_files() {
+    let root = fixture(SESSION);
+    let (model, docs) = load(&root);
+    let raw = plan_input(FoldInput::native(&model), &docs, true);
+    assert_eq!(raw.plan.operations[0].outcome, OperationOutcome::Apply);
+    let selected = Workspace::discover_selected(root.path()).unwrap();
+    // A public preview verdict alone is not evidence that native files were prepared.
+    let mut checked = raw.clone();
+    checked.writable_preview = WritablePreview::CheckedOk;
+    for e in [raw, checked] {
+        let result = apply_fold(&selected, &model, &docs, e).unwrap();
+        assert_eq!(result.outcome, FoldOutcome::Refused);
+        assert!(result.files.is_empty());
+        assert_eq!(session(&root), SESSION);
+    }
 }
 
 #[test]

@@ -10,6 +10,7 @@ use vibe_specdoc::doc::SpecDoc;
 
 use super::input::FoldInput;
 use super::plan::{FoldEvaluation, plan_input};
+use super::preflight::WritablePreview;
 use super::report::{FOLD_PLAN_PROTOCOL, FoldPlan};
 use crate::change::model::is_tombstone;
 use crate::change::{
@@ -127,6 +128,8 @@ fn stopped(change: &DialectChange, archive: String, diagnostics: Vec<Diagnostic>
                 would_drop: Vec::new(),
                 diagnostics,
             },
+            writable_preview: WritablePreview::UncheckedRefusedPlan,
+            native_files: None,
             documents: Default::default(),
             touched: Vec::new(),
         },

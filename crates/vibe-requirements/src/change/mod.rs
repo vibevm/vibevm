@@ -12,8 +12,8 @@ mod fold;
 pub use fold::{
     DialectFold, FOLD_PLAN_PROTOCOL, FOLD_RESULT_PROTOCOL, FoldEvaluation, FoldInput, FoldOutcome,
     FoldPlan, FoldResult, IdentityPolicy, OperationOutcome, PlannedOperation, ResultOperation,
-    TouchedUnit, WouldDrop, apply_dialect_fold, apply_fold, archive_name, plan_dialect_fold,
-    plan_fold, plan_input,
+    TouchedUnit, WouldDrop, WritablePreview, apply_dialect_fold, apply_fold, archive_name,
+    plan_dialect_fold, plan_fold, plan_input,
 };
 #[cfg(test)]
 mod fold_apply_cases;

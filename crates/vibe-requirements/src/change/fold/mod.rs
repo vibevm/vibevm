@@ -9,6 +9,7 @@ mod effect;
 mod input;
 mod invariants;
 mod plan;
+mod preflight;
 mod report;
 mod write;
 #[cfg(test)]
@@ -19,4 +20,5 @@ pub use dialect_apply::apply_dialect_fold;
 pub(crate) use dialect_patch::patch_fold;
 pub use input::{FoldInput, IdentityPolicy};
 pub use plan::{FoldEvaluation, TouchedUnit, plan_fold, plan_input};
+pub use preflight::WritablePreview;
 pub use report::{FOLD_PLAN_PROTOCOL, FoldPlan, OperationOutcome, PlannedOperation, WouldDrop};

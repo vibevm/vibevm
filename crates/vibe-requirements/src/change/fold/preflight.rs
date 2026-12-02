@@ -1,0 +1,135 @@
+//! Check the held native documents before exposing a plan or publishing its bytes.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#STEP7-PREVIEW");
+
+use super::write::FileWrite;
+use super::{FoldEvaluation, OperationOutcome};
+use crate::change::{CurrentDocument, DocumentForm, DocumentSet, model::split_address};
+use std::collections::BTreeMap;
+use vibe_dialect::diagnostic::{FOLD_WOULD_REFORMAT, UNSUPPORTED_TARGET_FORMAT};
+use vibe_dialect::{Diagnostic, Severity};
+use vibe_specdoc::doc::SpecDoc;
+
+/// The writer's verdict on the planned documents, separate from the plan wire format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WritablePreview {
+    CheckedOk,
+    CheckedRefused,
+    UncheckedRefusedPlan,
+}
+
+/// A complete batch prepared against one native observation, in publication order.
+#[derive(Debug, Clone)]
+pub(super) struct PreparedNative(Vec<FileWrite>);
+
+impl PreparedNative {
+    pub(super) fn into_files(self) -> Vec<FileWrite> {
+        self.0
+    }
+}
+
+fn wording(code: &str) -> (&'static str, &'static str) {
+    match code {
+        FOLD_WOULD_REFORMAT => (
+            "the document is not byte-stable in its own form",
+            "rewrite the document in its canonical form first",
+        ),
+        UNSUPPORTED_TARGET_FORMAT => (
+            "the document form cannot carry the result",
+            "convert the document to XML first",
+        ),
+        _ => unreachable!("only native write codes have wording"),
+    }
+}
+
+fn diagnostic(code: &'static str, path: Option<&str>, address: String) -> Diagnostic {
+    let (message, fix) = wording(code);
+    Diagnostic {
+        severity: Severity::Error,
+        code,
+        message: message.into(),
+        file: path.map(str::to_owned),
+        start_line: None,
+        end_line: None,
+        address: Some(address),
+        fix: Some(fix.into()),
+    }
+}
+
+fn emit(doc: &SpecDoc, form: DocumentForm) -> Vec<u8> {
+    match form {
+        DocumentForm::Xml => vibe_specdoc::to_xml(doc),
+        DocumentForm::Markdown => vibe_specdoc::to_markdown(doc),
+    }
+    .into_bytes()
+}
+
+pub(super) fn parse(bytes: &[u8], form: DocumentForm) -> Option<SpecDoc> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    match form {
+        DocumentForm::Xml => vibe_specdoc::from_xml(text).ok(),
+        DocumentForm::Markdown => vibe_specdoc::from_markdown(text).ok(),
+    }
+}
+
+fn prepare(source: &CurrentDocument, after: &SpecDoc) -> Result<FileWrite, &'static str> {
+    if emit(&source.doc, source.form) != source.bytes {
+        return Err(FOLD_WOULD_REFORMAT);
+    }
+    let new = emit(after, source.form);
+    if parse(&new, source.form).as_ref() != Some(after) {
+        return Err(UNSUPPORTED_TARGET_FORMAT);
+    }
+    Ok(FileWrite {
+        document: source.document.clone(),
+        path: source.path.clone(),
+        old: Some(source.bytes.clone()),
+        new,
+    })
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#STEP7-PREVIEW")]
+pub(super) fn native(e: &mut FoldEvaluation, docs: &DocumentSet) {
+    if e.plan.refused() {
+        return;
+    }
+    let mut documents = Vec::new();
+    let mut failures = BTreeMap::new();
+    for (key, after) in &e.documents {
+        if let Some(source) = docs.get(key) {
+            documents.push((source, after));
+        } else {
+            failures.insert(key.as_str(), (None, UNSUPPORTED_TARGET_FORMAT));
+        }
+    }
+    documents.sort_by_key(|(source, _)| &source.path);
+    let mut files = Vec::new();
+    for (source, after) in documents {
+        match prepare(source, after) {
+            Ok(file) => files.push(file),
+            Err(code) => {
+                failures.insert(source.document.as_str(), (Some(source.path.as_str()), code));
+            }
+        }
+    }
+    if failures.is_empty() {
+        e.native_files = Some(PreparedNative(files));
+        e.writable_preview = WritablePreview::CheckedOk;
+        return;
+    }
+    e.native_files = None;
+    e.writable_preview = WritablePreview::CheckedRefused;
+    for row in &mut e.plan.operations {
+        if row.outcome == OperationOutcome::Apply
+            && let Some((doc, _)) = split_address(&row.target)
+            && let Some(&(path, code)) = failures.get(doc.as_str())
+        {
+            row.outcome = OperationOutcome::Refused;
+            row.code = Some(code);
+            row.planned = None;
+            e.plan
+                .diagnostics
+                .push(diagnostic(code, path, row.target.clone()));
+        }
+    }
+}

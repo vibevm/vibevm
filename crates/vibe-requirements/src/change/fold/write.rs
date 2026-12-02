@@ -21,6 +21,7 @@ use crate::change::model::{find_section, split_address};
 /// set, such as `common/SESSION` or `openspec/session`), its path relative to
 /// the node root, the bytes step 1 read (`None` for a file the fold creates)
 /// and its new bytes.
+#[derive(Debug, Clone)]
 pub(crate) struct FileWrite {
     pub(crate) document: String,
     pub(crate) path: String,

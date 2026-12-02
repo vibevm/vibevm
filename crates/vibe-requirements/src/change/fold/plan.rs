@@ -9,6 +9,7 @@ use super::{
     effect::Working,
     input::{FoldInput, IdentityPolicy},
     invariants,
+    preflight::{self, PreparedNative, WritablePreview},
     report::{FOLD_PLAN_PROTOCOL, FoldPlan, OperationOutcome, PlannedOperation, WouldDrop},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,6 +31,8 @@ pub struct TouchedUnit {
 #[derive(Debug, Clone)]
 pub struct FoldEvaluation {
     pub plan: FoldPlan,
+    pub writable_preview: WritablePreview,
+    pub(super) native_files: Option<PreparedNative>,
     pub documents: BTreeMap<String, SpecDoc>,
     pub touched: Vec<TouchedUnit>,
 }
@@ -227,7 +230,9 @@ fn wording(code: &str) -> (&'static str, Option<&'static str>) {
 /// Evaluate the ordered operations against a single observation of their documents.
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS")]
 pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) -> FoldEvaluation {
-    plan_input(FoldInput::native(model), docs, allow_unpinned)
+    let mut evaluation = plan_input(FoldInput::native(model), docs, allow_unpinned);
+    preflight::native(&mut evaluation, docs);
+    evaluation
 }
 
 /// Plan a change using the identity policy of its target documents.
@@ -398,6 +403,8 @@ pub fn plan_input(
             would_drop,
             diagnostics,
         },
+        writable_preview: WritablePreview::UncheckedRefusedPlan,
+        native_files: None,
         documents: working.documents,
         touched,
     }
