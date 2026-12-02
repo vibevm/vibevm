@@ -1,0 +1,92 @@
+//! Closing a change: record that every operation is applied (PROP-080 section 7).
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CLOSURE-RECORD");
+
+use super::{
+    ModelError, freshness::already_applied, model::split_address, read_change_model, read_documents,
+};
+use vibe_core::manifest::change::{CLOSURE_FILE, ClosureOperation, ClosureRecord};
+use vibe_dialect::diagnostic::NOT_APPLIED;
+use vibe_dialect::{Diagnostic, Severity};
+use vibe_safefs::Project;
+use vibe_workspace::SelectedWorkspace;
+
+pub const CLOSE_PROTOCOL: &str = "vibe-change-close/1";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseOutcome {
+    Closed,
+    Refused,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#CLOSURE-REPORT")]
+pub struct CloseReport {
+    pub protocol: &'static str,
+    pub change: String,
+    pub outcome: CloseOutcome,
+    pub path: Option<String>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Record the current results only if every operation is already applied.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#CLOSURE-RECORD")]
+pub fn close_change(selected: &SelectedWorkspace, id: &str) -> Result<CloseReport, ModelError> {
+    let model = read_change_model(selected, id)?;
+    let docs = read_documents(selected, &model)?;
+    let diagnostics: Vec<_> = model
+        .operations
+        .iter()
+        .filter(|op| !already_applied(op, &model, &docs))
+        .map(|op| Diagnostic {
+            severity: Severity::Error,
+            code: NOT_APPLIED,
+            message: "this operation is not applied".into(),
+            file: split_address(&op.target)
+                .and_then(|(path, _)| docs.get(&path))
+                .map(|d| d.path.clone()),
+            start_line: None,
+            end_line: None,
+            address: Some(op.target.clone()),
+            fix: Some("run vibe change apply first".into()),
+        })
+        .collect();
+    if !diagnostics.is_empty() {
+        return Ok(CloseReport {
+            protocol: CLOSE_PROTOCOL,
+            change: model.id,
+            outcome: CloseOutcome::Refused,
+            path: None,
+            diagnostics,
+        });
+    }
+
+    let operations = model
+        .operations
+        .into_iter()
+        .map(|op| ClosureOperation {
+            base: op.base.as_wire().map(String::from),
+            result: docs.section(&op.target).map(vibe_specdoc::unit_digest),
+            id: op.id,
+            target: op.target,
+        })
+        .collect();
+    let record = ClosureRecord {
+        change: model.id,
+        delta_identity: model.delta_identity,
+        operations,
+    };
+    let path = vibe_core::machine_json_path(&model.directory.join(CLOSURE_FILE));
+    let project = Project::open(&selected.selected_root)
+        .map_err(|_| ModelError::Unavailable(path.clone()))?;
+    project
+        .write_atomic(&path, record.render().as_bytes())
+        .map_err(|_| ModelError::Unavailable(path.clone()))?;
+    Ok(CloseReport {
+        protocol: CLOSE_PROTOCOL,
+        change: record.change,
+        outcome: CloseOutcome::Closed,
+        path: Some(path),
+        diagnostics,
+    })
+}

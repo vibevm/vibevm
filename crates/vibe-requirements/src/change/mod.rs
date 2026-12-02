@@ -1,6 +1,11 @@
 //! Authored changes: read-only observation and planning, except that `fold` and
 //! `close` write project files under the fold rules of PROP-080; no scheduler.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SAVED-READ");
+mod close;
+pub use close::{CLOSE_PROTOCOL, CloseOutcome, CloseReport, close_change};
+#[cfg(test)]
+mod close_cases;
+
 mod fold;
 pub use fold::{
     FOLD_PLAN_PROTOCOL, FOLD_RESULT_PROTOCOL, FoldEvaluation, FoldOutcome, FoldPlan, FoldResult,
