@@ -50,11 +50,11 @@ use super::extension::{ExtensionDecl, ExtensionsControl};
 use super::i18n::I18nDecl;
 use super::mechanism::{MechanismDecl, MechanismRoutes};
 use super::package::{
-    ApplicationDecl, BinaryDecl, BootSnippet, Compatibility, ConditionalTarget, ConflictsList,
-    DocumentationDecl, DocumentsDecl, EmbeddedSourceDecl, FeaturesTable, GlossaryDecl, LinkType,
-    ManifestWire, McpServerDecl, MediaDecl, NavigationDecl, Obsoletes, OverrideTable, PackageMeta,
-    ProcessDecl, Provides, Recommends, Requires, RequiresAny, SkillDecl, Suggests, TranslatesDecl,
-    VisibilityMeta,
+    ApplicationDecl, BinaryDecl, BootSnippet, BootstrapDecl, Compatibility, ConditionalTarget,
+    ConflictsList, DocumentationDecl, DocumentsDecl, EmbeddedSourceDecl, FeaturesTable,
+    GlossaryDecl, LinkType, ManifestWire, McpServerDecl, MediaDecl, NavigationDecl, Obsoletes,
+    OverrideTable, PackageMeta, ProcessDecl, Provides, Recommends, Requires, RequiresAny,
+    SkillDecl, Suggests, TranslatesDecl, VisibilityMeta,
 };
 use super::project::{
     ActiveSection, LlmSection, MirrorSection, OverrideSection, ProjectSection, RegistrySection,
@@ -165,6 +165,10 @@ pub struct Manifest {
     /// `[[process]]` — named process files offered by a flow package.
     #[serde(default, rename = "process", skip_serializing_if = "Vec::is_empty")]
     pub processes: Vec<ProcessDecl>,
+
+    /// `[bootstrap]` — files and optional default process offered by a flow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bootstrap: Option<BootstrapDecl>,
 
     /// `[[binary]]` — runnable tools this code-bearing package ships,
     /// built in the slot and dispatched by `vibe bin` (PROP-025).

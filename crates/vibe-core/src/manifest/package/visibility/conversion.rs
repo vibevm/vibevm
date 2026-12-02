@@ -1,11 +1,16 @@
 //! Manifest wire conversion retains all source-policy and plane validation.
-use super::super::process::validate_processes;
+use super::super::{bootstrap::validate_bootstrap, process::validate_processes};
 use super::*;
 
 impl TryFrom<ManifestWire> for Manifest {
     type Error = String;
 
     fn try_from(wire: ManifestWire) -> Result<Self, Self::Error> {
+        validate_bootstrap(
+            wire.bootstrap.as_ref(),
+            wire.package.as_ref(),
+            &wire.processes,
+        )?;
         validate_processes(wire.package.as_ref(), &wire.processes)?;
         if wire.translations.is_some() {
             return Err(
@@ -84,6 +89,7 @@ impl TryFrom<ManifestWire> for Manifest {
             embedded_sources: wire.embedded_sources,
             skills: wire.skills,
             processes: wire.processes,
+            bootstrap: wire.bootstrap,
             binaries: wire.binaries,
             mcp_servers: wire.mcp_servers,
             documents: wire.documents,
@@ -125,6 +131,11 @@ impl TryFrom<Manifest> for ManifestWire {
     type Error = String;
 
     fn try_from(manifest: Manifest) -> Result<Self, Self::Error> {
+        validate_bootstrap(
+            manifest.bootstrap.as_ref(),
+            manifest.package.as_ref(),
+            &manifest.processes,
+        )?;
         validate_processes(manifest.package.as_ref(), &manifest.processes)?;
         manifest.validate().map_err(|error| error.to_string())?;
         let has_project = manifest.project.is_some();
@@ -185,6 +196,7 @@ impl TryFrom<Manifest> for ManifestWire {
             embedded_sources: manifest.embedded_sources,
             skills: manifest.skills,
             processes: manifest.processes,
+            bootstrap: manifest.bootstrap,
             binaries: manifest.binaries,
             mcp_servers: manifest.mcp_servers,
             documents: manifest.documents,

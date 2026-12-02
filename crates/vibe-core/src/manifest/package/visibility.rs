@@ -20,10 +20,10 @@ use crate::manifest::project::{
 };
 
 use super::{
-    BinaryDecl, BootSnippet, Compatibility, ConditionalTarget, ConflictsList, DocumentationDecl,
-    DocumentsDecl, EmbeddedSourceDecl, FeaturesTable, GlossaryDecl, McpServerDecl, MediaDecl,
-    NavigationDecl, Obsoletes, PackageMeta, ProcessDecl, Provides, Recommends, Requires,
-    RequiresAny, SkillDecl, Suggests, TranslatesDecl,
+    BinaryDecl, BootSnippet, BootstrapDecl, Compatibility, ConditionalTarget, ConflictsList,
+    DocumentationDecl, DocumentsDecl, EmbeddedSourceDecl, FeaturesTable, GlossaryDecl,
+    McpServerDecl, MediaDecl, NavigationDecl, Obsoletes, PackageMeta, ProcessDecl, Provides,
+    Recommends, Requires, RequiresAny, SkillDecl, Suggests, TranslatesDecl,
 };
 
 /// Per-edge seepage level: how far the target travels toward consumers.
@@ -343,6 +343,8 @@ pub(crate) struct ManifestWire {
     skills: Vec<SkillDecl>,
     #[serde(default, rename = "process", skip_serializing_if = "Vec::is_empty")]
     processes: Vec<ProcessDecl>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bootstrap: Option<BootstrapDecl>,
     #[serde(default, rename = "binary", skip_serializing_if = "Vec::is_empty")]
     binaries: Vec<BinaryDecl>,
     #[serde(default, rename = "mcp_server", skip_serializing_if = "Vec::is_empty")]

@@ -34,6 +34,7 @@ use crate::package_ref::{PackageKind, PackageRef, VersionSpec};
 
 pub(crate) mod application;
 mod binary;
+mod bootstrap;
 mod configuration_intent;
 mod deps;
 mod documentation;
@@ -52,6 +53,7 @@ mod wire;
 
 pub use application::ApplicationDecl;
 pub use binary::BinaryDecl;
+pub use bootstrap::{BootstrapDecl, BootstrapFile};
 pub use deps::{GitPackageDep, GitRefKind, PathPackageDep, VarRegistryDep};
 pub use documentation::{
     ABSTRACT_LIMIT, DocumentationDecl, DocumentsDecl, GlossaryDecl, MediaDecl,
