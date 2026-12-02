@@ -43,9 +43,9 @@
   <publish-errors title="Publishing">
     <table>
       <tr><td>Message</td><td>What it means</td><td>Way out</td><td>Rule</td></tr>
-      <tr><td>`publish refused: no token available for host …`</td><td>no publish token in the environment or under `~/.vibe/`</td><td>place the token where the settings page says; never in the repository</td><td>`PROP-000#token-secrecy`</td></tr>
+      <tr><td>`publish refused: no token available for host …`</td><td>no publish token in the environment or under `~/.vibe/`; only a real publish needs one, `--dry-run` goes on and reports repository presence as not checked</td><td>place the token where the settings page says; never in the repository</td><td>`PROP-000#token-secrecy`</td></tr>
       <tr><td>`publish refused: token lacks repo:create permission …`</td><td>the token cannot create repositories in the organisation</td><td>a token with the right scope, or `--repo-url` to an existing repository</td><td>`PROP-002#SHAPE-OWN-REPO`</td></tr>
-      <tr><td>`publish refused: tag … already exists on …`</td><td>the version was published before</td><td>bump the version; published versions never move</td><td>`PROP-002#IDENTITY-CONSEQUENCE`</td></tr>
+      <tr><td>`publish refused: … changed concurrently …`</td><td>another publish moved the registry's `main` or the version tag between vibe reading them and pushing; this run changed neither</td><td>run `vibe registry publish` again: it publishes on top of the new head, and publishing identical content again changes nothing</td><td>`PROP-002#PUBLISH-MUTABLE-VERSIONS`</td></tr>
       <tr><td>`publish refused: source directory … does not look like a vibevm package`</td><td>the folder has no manifest with a `[package]` table</td><td>publish the package's root, or add the table</td><td>`PROP-007#PACKAGE-XOR-PROJECT`</td></tr>
       <tr><td>`publish refused: organization … does not exist on …` or `no push access`</td><td>the registry's organisation or your rights on it</td><td>check the registry address and the token's owner</td><td>`PROP-002#REG-FIELD-URL`</td></tr>
     </table>

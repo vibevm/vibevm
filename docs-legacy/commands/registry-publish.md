@@ -20,7 +20,7 @@ vibe registry publish <source> [--registry <name>] [--path <project>]
 | --- | --- | --- |
 | `--registry <name>` | Which `[[registry]]` in `vibe.toml` to publish into. | the first registry |
 | `--path <project>` | Project directory containing `vibe.toml`. | `.` |
-| `--dry-run` | Describe what would happen but make no API calls or pushes. | off |
+| `--dry-run` | Describe what would happen and push nothing. With a publish token, checks repository presence with one read-only API call; without one, reports presence as not checked. | off |
 | `--json` | Structured payload. Schema: [`schemas/registry_publish_report.jtd.json`](../../schemas/registry_publish_report.jtd.json). | off |
 | `--quiet` | One-line summary. | off |
 
@@ -37,7 +37,7 @@ Other hosts: clean error pointing at [PROP-002 §2.10](../../spec/modules/vibe-r
 
 ## Authentication
 
-A publish token is required. Order of precedence:
+A real publish requires a publish token; `--dry-run` runs without one. Order of precedence:
 
 1. `VIBEVM_PUBLISH_TOKEN` environment variable (highest; useful in CI).
 2. `~/.vibe/<host-prefix>.publish.token` — per-host file. The prefix is the first label of the host: `github.publish.token` for `github.com`, `gitverse.publish.token` for `gitverse.ru`, `gitlab.publish.token` for `gitlab.com`, etc.
@@ -53,10 +53,10 @@ Token must be issued by the host and must have `repo:create` permission in the t
 2. **Compute repo name** under the org via the registry's `naming` convention. Default `fqdn` produces `<group>.<name>`; alternatives are `kind-name`, `name`, or `kind/name` per [PROP-002 §2.2](../../spec/modules/vibe-registry/PROP-002-decentralized-registry.md#registry-model) / [PROP-008 §2.5](../../spec/modules/vibe-registry/PROP-008-qualified-naming.md).
 3. **Pick host adapter** from the registry URL's host. Loads the appropriate token via the precedence above.
 4. **Check or create repo.** `GET /repos/{org}/{repo}` (or the host's analogue) probes existence; if missing, `POST /orgs/{org}/repos` creates it with `auto_init = false` (we push our own initial commit). On hosts that don't expose org-scoped creation (current GitVerse), the operator pre-creates the empty repo via the web UI; the publisher then takes the `repo_exists() == true` path and proceeds straight to push.
-5. **Stage in a temp working tree.** Contents copied (excluding any `.git/` subtree); `git init`, repo-local identity (`publish@vibevm.local`), `git add -A`, commit `Release <name>@<version>`.
-6. **Push** `main` first, then the annotated tag `v<version>`. The push URL — `clone_url` for SSH-auth hosts (GitVerse), `https://x-access-token:<TOKEN>@…` for HTTPS-token-auth hosts (GitHub) — is constructed by the host adapter via `RepoCreator::push_url()`.
+5. **Stage in a temp working tree.** An existing `main` is fetched and becomes the parent of one new commit whose tree is an exact copy of the package content (excluding any `.git/` subtree; stale files are deleted); a repository with no history gets one initial commit.
+6. **Push** `main` and the version tag `v<version>` together in one atomic push, each guarded by an exact lease on the value observed before staging. An identical repeat (same payload, tag already on it) changes no ref; if either ref moved concurrently the publish refuses and changes nothing. The push URL — `clone_url` for SSH-auth hosts (GitVerse), `https://x-access-token:<TOKEN>@…` for HTTPS-token-auth hosts (GitHub) — is constructed by the host adapter via `RepoCreator::push_url()`.
 
-`--dry-run` runs steps 1–4's read leg only. The `repo_exists()` probe still runs (read-only); creation, staging, and push are skipped. The dry-run output describes what *would* happen.
+`--dry-run` runs steps 1–3 and skips staging and push. With a publish token it also runs the read-only `repo_exists()` probe of step 4 and prints `repository presence: checked (read-only API call)`; without a token it prints `repository presence: not checked (no publish token for <host>)` and exits 0. The `--json` report carries `repo_presence`: `exists`, `absent` or `unchecked`.
 
 ## Errors
 
@@ -65,9 +65,9 @@ Token must be issued by the host and must have `repo:create` permission in the t
 | `401` / `403` from API | "publish refused: token lacks `repo:create` permission in `<org>` on `<host>`". |
 | `404` from API on org-level endpoint | "publish refused: organization `<org>` does not exist on `<host>` (or the token cannot see it)". |
 | `git push` denied | "publish refused: no push access to `<repo>`. Ask a maintainer of that repo to grant push." |
-| Tag already exists | "publish refused: tag `<tag>` already exists. Pick a new version — `vibe registry publish` does not force-push." |
+| Concurrent move of `main` or the version tag | "publish refused: `<repo>` changed concurrently after its `main` and version-tag refs were observed. … Re-run `vibe registry publish` against the new head." |
 | Network unreachable | "publish refused: host `<host>` is unreachable." |
-| Token missing | "publish refused: no token available. Set `VIBEVM_PUBLISH_TOKEN` or write a token to `~/.vibe/<host>.publish.token` (e.g. `github.publish.token`)." |
+| Token missing | "publish refused: no token available. Set `VIBEVM_PUBLISH_TOKEN` or write a token to `~/.vibe/<host>.publish.token` (e.g. `github.publish.token`)." Only a real publish refuses; `--dry-run` reports repository presence as not checked. |
 | Unsupported host | "publish refused: no RepoCreator adapter for host `<host>`. Configured registry URL points at an unsupported host; add an adapter per PROP-002 §2.10 or use a supported host." |
 
 ## Examples

@@ -43,9 +43,9 @@
   <publish-errors title="Публикация">
     <table>
       <tr><td>Сообщение</td><td>Что значит</td><td>Выход</td><td>Правило</td></tr>
-      <tr><td>`publish refused: no token available for host …`</td><td>нет токена публикации ни в окружении, ни под `~/.vibe/`</td><td>положите токен туда, куда говорит страница настроек; никогда в репозиторий</td><td>`PROP-000#token-secrecy`</td></tr>
+      <tr><td>`publish refused: no token available for host …`</td><td>нет токена публикации ни в окружении, ни под `~/.vibe/`; он нужен только настоящей публикации, `--dry-run` продолжает и сообщает, что наличие репозитория не проверено</td><td>положите токен туда, куда говорит страница настроек; никогда в репозиторий</td><td>`PROP-000#token-secrecy`</td></tr>
       <tr><td>`publish refused: token lacks repo:create permission …`</td><td>токен не может создавать репозитории в организации</td><td>токен с нужной областью или `--repo-url` на существующий репозиторий</td><td>`PROP-002#SHAPE-OWN-REPO`</td></tr>
-      <tr><td>`publish refused: tag … already exists on …`</td><td>версия уже публиковалась</td><td>поднимите версию; опубликованные версии не двигаются</td><td>`PROP-002#IDENTITY-CONSEQUENCE`</td></tr>
+      <tr><td>`publish refused: … changed concurrently …`</td><td>другая публикация передвинула `main` реестра или тег версии между чтением и пушем; этот прогон не изменил ни того, ни другого</td><td>запустите `vibe registry publish` ещё раз: публикация ляжет поверх новой вершины, а повтор с тем же содержимым ничего не меняет</td><td>`PROP-002#PUBLISH-MUTABLE-VERSIONS`</td></tr>
       <tr><td>`publish refused: source directory … does not look like a vibevm package`</td><td>в папке нет манифеста с таблицей `[package]`</td><td>публикуйте корень пакета или добавьте таблицу</td><td>`PROP-007#PACKAGE-XOR-PROJECT`</td></tr>
       <tr><td>`publish refused: organization … does not exist on …` или `no push access`</td><td>организация реестра или ваши права на неё</td><td>проверьте адрес реестра и владельца токена</td><td>`PROP-002#REG-FIELD-URL`</td></tr>
     </table>
