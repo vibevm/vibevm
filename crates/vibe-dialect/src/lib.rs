@@ -13,6 +13,7 @@ pub mod diagnostic;
 pub mod manifest;
 pub mod openspec;
 pub mod patch;
+pub mod process;
 pub mod recipe;
 pub mod registry;
 pub mod speckit;
@@ -24,6 +25,7 @@ pub use patch::{
     PatchBackend, PatchVerification, PlannedDigest, PlannedOperation, TextEdit, apply_edits,
     verify_patch,
 };
+pub use process::{Artifact, FilePattern, Process, edition_process, native_process};
 pub use recipe::{
     AreaPath, Lowered, LoweredChange, LoweredDocument, LoweredOperation, LoweredQuestion,
     LoweredWorkItem, LoweringRecipe, QuestionState, RecipeId, RoleFile, SKIPPED_DIRECTORY_NAMES,
