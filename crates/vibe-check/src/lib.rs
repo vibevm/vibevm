@@ -66,7 +66,8 @@ pub use checks::{
     FeaturesGraphCheck, I18nCoverageCheck, LocalSourceFreshnessCheck, LockSlotHashCheck,
     LockfileFilesCheck, ManifestEpochCheck, ManifestValidityCheck, RedirectBlockCheck,
     ReviewAgingCheck, SnippetPresuppositionCheck, SubskillStructureCheck, SystemPromptCheck,
-    TemplateRenderCheck, VisibilityHygieneCheck, WalFreshnessCheck, WalWellformedCheck,
+    TemplateRenderCheck, VibeDirectoryCheck, VisibilityHygieneCheck, WalFreshnessCheck,
+    WalWellformedCheck,
 };
 
 /// Stable identifier for a single check. Used in [`Finding::check`]
@@ -175,6 +176,10 @@ pub enum CheckId {
     /// for a tracked one, which `#SYS-ARTIFACTS-NOT-TRACKED` calls an
     /// error in those words.
     SystemPrompt,
+    /// PROP-085 §4 — `.vibe/skills/` holds another coding agent's skills,
+    /// and the root `.gitignore` or `.vibe/.gitignore` of an older project
+    /// still hides it from git. Warning; reads files only, never runs git.
+    VibeDirectory,
 }
 
 impl CheckId {
@@ -206,6 +211,7 @@ impl CheckId {
             CheckId::LockSlotHash => "lock_slot_hash",
             CheckId::TemplateRender => "template_render",
             CheckId::SystemPrompt => "system_prompt",
+            CheckId::VibeDirectory => "vibe_directory",
         }
     }
 
@@ -240,6 +246,7 @@ impl CheckId {
             CheckId::LockSlotHash,
             CheckId::TemplateRender,
             CheckId::SystemPrompt,
+            CheckId::VibeDirectory,
         ]
     }
 }
@@ -431,7 +438,7 @@ pub trait Check {
 /// use vibe_check::{CheckId, all_checks};
 ///
 /// let checks = all_checks();
-/// assert_eq!(checks.len(), 24);
+/// assert_eq!(checks.len(), 25);
 /// assert_eq!(checks[0].id(), CheckId::ManifestValidity);
 /// ```
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter")]
@@ -461,6 +468,7 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
         Box::new(LockSlotHashCheck),
         Box::new(TemplateRenderCheck),
         Box::new(SystemPromptCheck),
+        Box::new(VibeDirectoryCheck),
     ]
 }
 
