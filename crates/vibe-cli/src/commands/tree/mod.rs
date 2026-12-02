@@ -59,7 +59,8 @@ pub fn run(ctx: &output::Context, args: TreeArgs, offline: bool) -> Result<()> {
     let manifest =
         vibe_core::manifest::Manifest::read(root.join(vibe_core::manifest::Manifest::FILENAME))?;
     let format = super::reinstall::effective_rederive_format(&manifest)?;
-    let tree = build::build_tree_bound(&root, format)?;
+    let mut tree = build::build_tree_bound(&root, format)?;
+    annotate_derived(&root, &mut tree);
 
     if args.layers {
         if args.terminal && !args.plain && !ctx.is_json() && !host::in_vibeterm() {
@@ -135,6 +136,22 @@ pub fn run(ctx: &output::Context, args: TreeArgs, offline: bool) -> Result<()> {
     }
     print!("{}", plain::render(&tree));
     Ok(())
+}
+
+/// Append tracked destinations to their source package's text-only label.
+fn annotate_derived(root: &Path, tree: &mut model::PackageTree) {
+    let Ok(records) = super::derive::record::DeriveRecords::read(root) else {
+        return;
+    };
+    for copy in records.copies {
+        for package in &mut tree.packages {
+            if format!("{}/{}", package.group, package.name) == copy.package {
+                package
+                    .provenance_suffix
+                    .push_str(&format!(" [derived: {}]", copy.to));
+            }
+        }
+    }
 }
 
 /// Resolve which project the tree opens — the VibeTree "works from anywhere"
