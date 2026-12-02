@@ -31,6 +31,20 @@ fn relative(root: &Path, path: &Path) -> Result<String> {
 }
 
 impl Inventory {
+    pub(super) fn rows(&self) -> impl Iterator<Item = (&str, &'static str, Option<&str>)> {
+        self.0.iter().map(|(path, entry)| {
+            let (class, text) = match entry {
+                Entry::Directory => ("directory", None),
+                Entry::Skipped => ("skipped-directory", None),
+                Entry::Symlink => ("symlink", None),
+                Entry::Unsupported => ("unsupported-format", None),
+                Entry::Authored(text) => ("authored", Some(text.as_str())),
+                Entry::Generated(text) => ("generated", Some(text.as_str())),
+            };
+            (path.as_str(), class, text)
+        })
+    }
+
     pub(super) fn capture(workspace: &Workspace) -> Result<Self> {
         let root = &workspace.root;
         let project = Project::open(root)?;

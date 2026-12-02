@@ -32,7 +32,21 @@ pub(super) struct Untouched {
     pub(super) path: String,
     pub(super) reason: &'static str,
 }
+pub(super) const DECLARED: &[&str] = &["workspace-manifests", "native-spec-uris"];
+pub(super) const EXCLUDED: &[&str] = &[
+    "non-key-manifest-references",
+    "non-uri-spec-text",
+    "non-md-xml-spec-files",
+    "skipped-directories",
+    "symlinks",
+    "source-code",
+    "external-profiles",
+    "outside-workspace",
+    "generated-materializations",
+];
+
 pub(super) struct RenamePlan {
+    pub(super) revision: String,
     pub(super) root: PathBuf,
     pub(super) edits: Vec<FileEdit>,
     pub(super) untouched: Vec<Untouched>,
@@ -93,8 +107,17 @@ pub(super) fn plan(
     old: &Coordinate,
     new: &Coordinate,
 ) -> Result<RenamePlan> {
-    let project = Project::open(&workspace.root)?;
+    plan_pinned(&Project::open(&workspace.root)?, workspace, old, new)
+}
+
+pub(super) fn plan_pinned(
+    project: &Project,
+    workspace: &Workspace,
+    old: &Coordinate,
+    new: &Coordinate,
+) -> Result<RenamePlan> {
     let mut plan = RenamePlan {
+        revision: String::new(),
         root: workspace.root.clone(),
         edits: vec![],
         untouched: vec![],
@@ -205,7 +228,60 @@ pub(super) fn plan(
     plan.edits.sort_by(|a, b| a.path.cmp(&b.path));
     plan.untouched
         .sort_by(|a, b| (&a.path, a.reason).cmp(&(&b.path, b.reason)));
+    plan.revision = revision(&plan, workspace, old, new)?;
     Ok(plan)
+}
+
+fn digest(bytes: impl AsRef<[u8]>) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn revision(
+    plan: &RenamePlan,
+    workspace: &Workspace,
+    old: &Coordinate,
+    new: &Coordinate,
+) -> Result<String> {
+    let mut declared = DECLARED.to_vec();
+    let mut excluded = EXCLUDED.to_vec();
+    declared.sort_unstable();
+    excluded.sort_unstable();
+    let nodes: BTreeSet<_> = workspace.iter_nodes().map(|(rel, _)| rel).collect();
+    let mut inputs: BTreeMap<_, _> = plan
+        .inputs
+        .iter()
+        .map(|(p, t)| (p.as_str(), digest(t)))
+        .collect();
+    let inventory: Vec<_> = plan
+        .specs
+        .rows()
+        .map(|(path, class, text)| {
+            if let Some(text) = text {
+                inputs.insert(path, digest(text));
+            }
+            (path, class)
+        })
+        .collect();
+    let inputs: Vec<_> = inputs.into_iter().collect();
+    let edits: Vec<_> = plan
+        .edits
+        .iter()
+        .map(|e| (&e.path, e.kind, digest(&e.rewritten)))
+        .collect();
+    let fields = (
+        "vibe-rename-package/1",
+        vibe_core::machine_json_path(&plan.root),
+        old.to_string(),
+        new.to_string(),
+        declared,
+        excluded,
+        nodes,
+        inputs,
+        inventory,
+        edits,
+    );
+    Ok(digest(serde_json::to_vec(&fields)?))
 }
 
 #[cfg(test)]

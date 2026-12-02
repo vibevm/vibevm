@@ -1,10 +1,11 @@
 //! Bounded package-coordinate rename. Each manifest publication is atomic;
 //! the set is not a transaction.
+mod apply;
 mod census;
 mod regenerate;
 mod spec_uris;
 use crate::output::Context;
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use census::RenamePlan;
 use clap::Args;
 use serde::Serialize;
@@ -13,7 +14,6 @@ use std::{
     fmt,
     path::{Path, PathBuf},
 };
-use vibe_safefs::{Project, PublishStage};
 use vibe_workspace::Workspace;
 
 #[derive(Debug, Args)]
@@ -33,6 +33,9 @@ pub(crate) struct RenamePackageArgs {
     /// Skip running `vibe install` after rewriting.
     #[arg(long)]
     pub(crate) no_install: bool,
+    /// Require the revision printed by a previous preview.
+    #[arg(long, value_name = "REV")]
+    pub(crate) expect_revision: Option<String>,
 }
 #[derive(PartialEq, Eq)]
 struct Coordinate {
@@ -83,6 +86,21 @@ impl Effect {
             next_action: None,
         }
     }
+    fn failed(&mut self, e: &anyhow::Error) {
+        self.error = Some(format!("{e:#}"));
+        self.state = if !self.uncertain.is_empty() {
+            "unknown"
+        } else if !self.written.is_empty() {
+            "partial"
+        } else {
+            "not-started"
+        };
+        self.next_action = Some(if self.state == "not-started" {
+            "resolve the refusal and preview again"
+        } else {
+            "inspect reported paths and resolve publication state; then preview again before applying"
+        });
+    }
     fn directories(&mut self, root: &Path, dirs: Vec<PathBuf>) {
         self.created_directories.extend(
             dirs.iter()
@@ -99,90 +117,19 @@ fn prepare(args: &RenamePackageArgs) -> Result<RenamePlan> {
 }
 const CHANGED: &str =
     "rename-package refused: workspace inputs changed after planning; preview again";
-fn ensure_current(project: &Project, path: &str, expected: &str) -> Result<()> {
-    if project
-        .read_file(path)
-        .with_context(|| format!("{CHANGED}: `{path}`"))?
-        .as_deref()
-        != Some(expected.as_bytes())
-    {
-        bail!("{CHANGED}: `{path}`");
-    }
-    Ok(())
-}
-fn execute(args: &RenamePackageArgs, plan: &RenamePlan, effect: &mut Effect) -> Result<()> {
-    effect.pending = plan.edits.iter().map(|e| e.path.clone()).collect();
-    let project = Project::open(&plan.root)?;
-    project.preflight_set(&effect.pending)?;
-    let current = Workspace::discover(&args.path)
-        .with_context(|| format!("{CHANGED}: `{}`", args.path.display()))?;
-    let paths: BTreeSet<_> = current
-        .iter_nodes()
-        .map(|(rel, _)| census::manifest_path(rel))
-        .collect();
-    let expected: BTreeSet<_> = plan.inputs.keys().cloned().collect();
-    if current.root != plan.root {
-        bail!("{CHANGED}: `{}`", current.root.display());
-    }
-    if let Some(path) = paths.symmetric_difference(&expected).next() {
-        bail!("{CHANGED}: `{path}`");
-    }
-    for (path, text) in &plan.inputs {
-        ensure_current(&project, path, text)?;
-    }
-    plan.specs.revalidate(&current)?;
-    if args.dry_run {
-        return Ok(());
-    }
-    for edit in &plan.edits {
-        ensure_current(&project, &edit.path, &edit.original)?;
-        match project.write_atomic(&edit.path, edit.rewritten.as_bytes()) {
-            Ok(p) => {
-                effect.directories(&plan.root, p.created_directories);
-                effect.written.push(edit.path.clone());
-            }
-            Err(e) => {
-                let stage = e.stage;
-                effect.directories(&plan.root, e.created_directories);
-                if matches!(stage, PublishStage::PossiblyPublished) {
-                    effect.uncertain.push(edit.path.clone());
-                    effect.pending.remove(0);
-                }
-                return Err(e
-                    .source
-                    .context(format!("publishing `{}`: {stage:?}", edit.path)));
-            }
-        }
-        effect.pending.remove(0);
-    }
-    effect.state = "complete";
-    Ok(())
-}
-
 pub(super) fn run(ctx: &Context, args: RenamePackageArgs, offline: bool) -> Result<()> {
     let planned = prepare(&args);
     let mut effect = Effect::new();
+    let mut census_complete = false;
     let (plan, result) = match planned {
         Ok(p) => {
-            let r = execute(&args, &p, &mut effect);
+            let r = apply::execute(&args, &p, &mut effect, &mut census_complete);
             (Some(p), r)
         }
         Err(e) => (None, Err(e)),
     };
     if let Err(e) = &result {
-        effect.error = Some(format!("{e:#}"));
-        effect.state = if !effect.uncertain.is_empty() {
-            "unknown"
-        } else if !effect.written.is_empty() {
-            "partial"
-        } else {
-            "not-started"
-        };
-        effect.next_action = Some(if effect.state == "not-started" {
-            "resolve the refusal and preview again"
-        } else {
-            "inspect reported paths and resolve publication state; then preview again before applying"
-        });
+        effect.failed(e);
     }
     let install = match &plan {
         Some(p)
@@ -207,10 +154,13 @@ pub(super) fn run(ctx: &Context, args: RenamePackageArgs, offline: bool) -> Resu
         .as_ref()
         .map(|p| p.untouched.as_slice())
         .unwrap_or_default();
-    let scope = serde_json::json!({"operation":"package-coordinate","census":"bounded","declared":["workspace-manifests","native-spec-uris"],"complete_within_declared":plan.is_some(),"project_complete":false,"excluded":["non-key-manifest-references","non-uri-spec-text","non-md-xml-spec-files","skipped-directories","symlinks","source-code","external-profiles","outside-workspace","generated-materializations"]});
+    let scope = serde_json::json!({"operation":"package-coordinate","census":"bounded","declared":census::DECLARED,"complete_within_declared":census_complete,"project_complete":false,"excluded":census::EXCLUDED});
     if ctx.is_json() {
-        ctx.emit_json(&serde_json::json!({"ok":result.is_ok() && install_ok,"command":"refactor rename-package","from":args.old,"to":args.new,"dry_run":args.dry_run,"applied":!effect.written.is_empty(),"edits":edits,"untouched":untouched,"scope":scope,"effect":effect,"install":install}))?;
+        ctx.emit_json(&serde_json::json!({"ok":result.is_ok() && install_ok,"command":"refactor rename-package","revision":plan.as_ref().map(|p| &p.revision),"from":args.old,"to":args.new,"dry_run":args.dry_run,"applied":!effect.written.is_empty(),"edits":edits,"untouched":untouched,"scope":scope,"effect":effect,"install":install}))?;
     } else {
+        if let Some(p) = &plan {
+            ctx.summary(&format!("revision {}", p.revision));
+        }
         for edit in edits {
             ctx.summary(&format!(
                 "edit {} kind={} ({} occurrences)",
