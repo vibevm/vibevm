@@ -5,6 +5,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-081#RECIPE-REGISTRY"
 
 use specmark::spec;
 
+use crate::patch::PatchBackend;
 use crate::recipe::{AreaPath, LoweringRecipe, RecipeId};
 
 static SPECKIT_1_4: crate::speckit::SpecKit14 = crate::speckit::SpecKit14;
@@ -49,4 +50,23 @@ pub fn recipes() -> Vec<RecipeId> {
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#EDITION-AREA")]
 pub fn area(dialect: &str, edition: &str) -> Option<&'static [AreaPath]> {
     find(dialect, edition).map(|(_, area)| area)
+}
+
+/// The patch backend of every edition that has one.
+fn backends() -> Vec<(RecipeId, &'static dyn PatchBackend)> {
+    vec![]
+}
+
+/// The patch backend of an edition (PROP-081 #PATCH-BACKEND), or `None` for
+/// a pair without one.
+///
+/// ```
+/// assert!(vibe_dialect::patch_backend("speckit", "1.4").is_none());
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#RECIPE-REGISTRY")]
+pub fn patch_backend(dialect: &str, edition: &str) -> Option<&'static dyn PatchBackend> {
+    backends()
+        .into_iter()
+        .find(|(id, _)| id.dialect == dialect && id.edition == edition)
+        .map(|(_, backend)| backend)
 }

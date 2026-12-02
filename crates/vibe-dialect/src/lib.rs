@@ -12,6 +12,7 @@ pub mod blocks;
 pub mod diagnostic;
 pub mod manifest;
 pub mod openspec;
+pub mod patch;
 pub mod recipe;
 pub mod registry;
 pub mod speckit;
@@ -19,10 +20,14 @@ pub mod tree;
 
 pub use diagnostic::{ALL_CODES, Diagnostic, Severity, sort_diagnostics};
 pub use manifest::{LoweredManifest, ManifestDocument, ManifestError};
+pub use patch::{
+    PatchBackend, PatchVerification, PlannedDigest, PlannedOperation, TextEdit, apply_edits,
+    verify_patch,
+};
 pub use recipe::{
     AreaPath, Lowered, LoweredChange, LoweredDocument, LoweredOperation, LoweredQuestion,
     LoweredWorkItem, LoweringRecipe, QuestionState, RecipeId, RoleFile, SKIPPED_DIRECTORY_NAMES,
     SourceFile, SourceTree, Space, UnitOrigin, UnitRef, in_area, may_enter, source_tree,
 };
-pub use registry::{area, recipe, recipes};
+pub use registry::{area, patch_backend, recipe, recipes};
 pub use tree::{LOWERED_MANIFEST_FILE, RenderedFile, render_tree};
