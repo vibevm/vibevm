@@ -54,6 +54,31 @@ pub struct DialectChanges {
     /// of them has the native change as a candidate (PROP-084
     /// ##STATUS-CHANGE-SELECTION).
     pub native: Vec<String>,
+    pub sources: Vec<DialectSourceRead>,
+}
+
+/// One dialect row of the selected node as `read_dialect_changes` read it:
+/// its declared directory as written (`openspec`, or `.` for the node root),
+/// its dialect, edition and mount, the coordinate of the node, the captured
+/// source tree and its lowering.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DialectSourceRead {
+    pub directory: String,
+    pub dialect: String,
+    pub edition: String,
+    pub mount: String,
+    pub coordinate: String,
+    pub tree: SourceTree,
+    pub lowered: vibe_dialect::Lowered,
+}
+
+impl DialectChanges {
+    /// The row a change was read from (a mount names one row of a manifest).
+    pub fn source_of(&self, change: &DialectChange) -> Option<&DialectSourceRead> {
+        self.sources
+            .iter()
+            .find(|source| source.mount == change.mount)
+    }
 }
 
 /// The ids of the native changes below the node at `root` (see
@@ -93,7 +118,7 @@ fn native_ids(root: &std::path::Path) -> Vec<String> {
 }
 
 /// What an id given to `vibe change show` or `vibe change check` names.
-pub(crate) enum Named<'a> {
+pub enum Named<'a> {
     Native(&'a str),
     Dialect(&'a DialectChange),
 }
@@ -105,7 +130,7 @@ pub(crate) enum Named<'a> {
 /// name), and an id without a candidate goes to the native reader
 /// (PROP-084 ##STATUS-CHANGE-SELECTION).
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL")]
-pub(crate) fn resolve<'a>(read: &'a DialectChanges, id: &'a str) -> Result<Named<'a>, ModelError> {
+pub fn resolve<'a>(read: &'a DialectChanges, id: &'a str) -> Result<Named<'a>, ModelError> {
     if let Some(native) = id.strip_prefix("native:") {
         return Ok(Named::Native(native));
     }
@@ -259,6 +284,15 @@ pub fn read_dialect_changes(
                 &lowered.diagnostics,
             ));
         }
+        read.sources.push(DialectSourceRead {
+            directory: directory.to_string(),
+            dialect: source.dialect.clone(),
+            edition: source.edition.clone(),
+            mount: source.mount.clone(),
+            coordinate: coordinate.clone(),
+            tree,
+            lowered,
+        });
     }
     // PROP-081 ##DIALECT-SOURCE-TREE: before answering, capture every row
     // again through the same walker and compare digests only; these bytes

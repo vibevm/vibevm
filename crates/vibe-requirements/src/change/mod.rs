@@ -25,6 +25,11 @@ mod fold_plan_cases;
 #[cfg(test)]
 mod fold_rule_cases;
 
+mod pin_dialect;
+pub use pin_dialect::{DialectPins, plan_dialect_pins};
+#[cfg(test)]
+mod dialect_pin_cases;
+
 mod freshness;
 pub use freshness::{
     Freshness, OperationState, PIN_PROTOCOL, PinReport, PinRow, change_freshness, operation_states,
@@ -35,9 +40,9 @@ mod freshness_cases;
 
 mod model;
 pub use model::{
-    ChangeModel, CurrentDocument, DialectChange, DialectChanges, DocumentForm, DocumentSet,
-    ModelError, PayloadUnit, dialect_operation_states, read_change_model, read_dialect_changes,
-    read_documents,
+    ChangeModel, CurrentDocument, DialectChange, DialectChanges, DialectSourceRead, DocumentForm,
+    DocumentSet, ModelError, Named, PayloadUnit, dialect_operation_states, read_change_model,
+    read_dialect_changes, read_documents, resolve,
 };
 #[cfg(test)]
 mod dialect_change_cases;

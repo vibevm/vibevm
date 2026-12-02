@@ -196,13 +196,23 @@ pub struct PinReport {
 /// Plan pin changes without writing the delta, preserving any pin that cannot be refreshed.
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#BASE-PIN")]
 pub fn plan_pins(model: &ChangeModel, docs: &DocumentSet, refresh: bool) -> PinReport {
+    pin_report(&model.id, &model.operations, docs, refresh)
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#PIN-COMMAND")]
+pub(crate) fn pin_report(
+    change: &str,
+    operations: &[Operation],
+    docs: &DocumentSet,
+    refresh: bool,
+) -> PinReport {
     let mut report = PinReport {
         protocol: PIN_PROTOCOL,
-        change: model.id.clone(),
+        change: change.to_owned(),
         operations: Vec::new(),
         diagnostics: Vec::new(),
     };
-    for op in &model.operations {
+    for op in operations {
         let before = op.base.as_wire().map(str::to_owned);
         let mut after = before.clone();
         if refresh || before.is_none() {

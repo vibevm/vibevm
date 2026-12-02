@@ -2,9 +2,12 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL");
 
 mod dialect;
-pub(crate) use dialect::{Named, resolve};
+pub use dialect::{Named, resolve};
 mod documents;
-pub use dialect::{DialectChange, DialectChanges, dialect_operation_states, read_dialect_changes};
+pub use dialect::{
+    DialectChange, DialectChanges, DialectSourceRead, dialect_operation_states,
+    read_dialect_changes,
+};
 pub use documents::{CurrentDocument, DocumentForm, DocumentSet, read_documents};
 pub(crate) use documents::{find_section, is_tombstone, split_address, taken_ids};
 
