@@ -40,6 +40,17 @@ pub mod compile_trace;
 pub mod extension_world;
 pub mod freshness;
 pub mod install;
+/// Read flow manifests from the slots named in the workspace lock.
+///
+/// ```
+/// # fn main() -> anyhow::Result<()> {
+/// let root = tempfile::tempdir()?;
+/// let workspace = vibe_safefs::Project::open(root.path())?;
+/// let flows = vibe_workspace::installed_flows::installed_flows(&workspace)?;
+/// assert!(flows.is_empty()); // No workspace lock yet.
+/// # Ok(()) }
+/// ```
+pub mod installed_flows;
 pub mod interpreter;
 /// Validated explicit layer relations shared by boot and views.
 pub mod layer_relations;

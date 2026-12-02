@@ -53,21 +53,14 @@ impl Lockfile {
         }
         lockfile.validate_remap_sources()?;
         lockfile.validate_template_records()?;
-        // `find`/`find_mut`/`remove` below treat `(group, name)` as a
-        // unique key — first match wins. A lockfile carrying duplicate
-        // identities would make those lookups silently
-        // position-dependent; the solver never emits duplicates, so a
-        // duplicate here means a hand-edited or corrupted file.
-        debug_assert!(
-            lockfile
-                .packages
-                .iter()
-                .map(|p| (&p.group, &p.name))
-                .collect::<std::collections::BTreeSet<_>>()
-                .len()
-                == lockfile.packages.len(),
-            "lockfile carries duplicate (group, name) identities"
-        );
+        let mut identities = std::collections::BTreeSet::new();
+        for package in &lockfile.packages {
+            if !identities.insert((&package.group, &package.name)) {
+                return Err(crate::Error::InvalidLockfile {
+                    reason: format!("duplicate lock package: {}/{}", package.group, package.name),
+                });
+            }
+        }
         lockfile.validate_configurations()?;
         Ok(lockfile)
     }
