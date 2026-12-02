@@ -2,7 +2,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CLOSURE-RECORD");
 
 use super::{
-    ModelError, freshness::already_applied, model::split_address, read_change_model, read_documents,
+    DialectChange, DialectChanges, FoldOutcome, ModelError, OperationOutcome, apply_dialect_fold,
+    freshness::already_applied, model::split_address, plan_dialect_fold, read_change_model,
+    read_documents,
 };
 use vibe_core::manifest::change::{CLOSURE_FILE, ClosureOperation, ClosureRecord};
 use vibe_dialect::diagnostic::NOT_APPLIED;
@@ -89,4 +91,68 @@ pub fn close_change(selected: &SelectedWorkspace, id: &str) -> Result<CloseRepor
         path: Some(path),
         diagnostics,
     })
+}
+
+/// `vibe change close` for an open change of a dialect source (PROP-082
+/// CLOSE-FOR-OPENSPEC): when every operation is already applied, the fold
+/// writes `closure.toml` and moves the change to the archive; otherwise each
+/// operation that is not applied gets `not-applied` and nothing is written.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#CLOSE-FOR-OPENSPEC")]
+pub fn close_dialect_change(
+    selected: &vibe_workspace::SelectedWorkspace,
+    read: &DialectChanges,
+    change: &DialectChange,
+    today: &str,
+) -> Result<CloseReport, ModelError> {
+    let mut report = CloseReport {
+        protocol: CLOSE_PROTOCOL,
+        change: change.id.clone(),
+        outcome: CloseOutcome::Refused,
+        path: None,
+        diagnostics: Vec::new(),
+    };
+    let fold = plan_dialect_fold(read, change, true, today)
+        .ok_or_else(|| ModelError::Unavailable(format!("the dialect change {}", change.id)))?;
+    if fold.stopped {
+        report.diagnostics = fold.evaluation.plan.diagnostics;
+        return Ok(report);
+    }
+    report.diagnostics = fold
+        .evaluation
+        .plan
+        .operations
+        .iter()
+        .filter(|row| row.outcome != OperationOutcome::AlreadyApplied)
+        .map(|row| Diagnostic {
+            severity: Severity::Error,
+            code: NOT_APPLIED,
+            message: "this operation is not applied".to_string(),
+            file: split_address(&row.target).and_then(|(document, _)| {
+                read.documents
+                    .get(&document)
+                    .map(|current| current.path.clone())
+            }),
+            start_line: None,
+            end_line: None,
+            address: Some(row.target.clone()),
+            fix: Some("run vibe change apply first".to_string()),
+        })
+        .collect();
+    if !report.diagnostics.is_empty() {
+        return Ok(report);
+    }
+    let result = apply_dialect_fold(selected, read, change, fold)?;
+    report.diagnostics = result
+        .diagnostics
+        .into_iter()
+        .filter(|diagnostic| diagnostic.severity != Severity::Info)
+        .collect();
+    if result.outcome == FoldOutcome::Applied {
+        report.outcome = CloseOutcome::Closed;
+        report.path = result
+            .files
+            .into_iter()
+            .find(|file| file.ends_with(CLOSURE_FILE));
+    }
+    Ok(report)
 }
