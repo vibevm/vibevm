@@ -1,0 +1,54 @@
+schema = 1
+recipe = "speckit/1.4#1"
+converter_recipe = "specdoc/4"
+source_directory = "input"
+
+[[document]]
+path = "001-sign-in/spec"
+space = "change"
+change = "001-sign-in"
+source = "specs/001-sign-in/spec.md"
+source_sha256 = "sha256:08aa5e7e197a713a8d54aa80ec014f2dc39756d848b4f25f1877688fd1f741b3"
+output_sha256 = "sha256:5744cb2f7782f3283edfdcd9641360c5900b84bb3b8388baa29507c46f4e5288"
+
+[[document.unit]]
+id = "US1"
+start_line = 5
+end_line = 12
+attrs = { priority = "P1" }
+
+[[document.unit]]
+id = "US1-AC1"
+start_line = 11
+end_line = 11
+
+[[document.unit]]
+id = "US1-AC2"
+start_line = 12
+end_line = 12
+
+[[document.unit]]
+id = "US2"
+start_line = 16
+end_line = 22
+attrs = { priority = "P2" }
+
+[[document.unit]]
+id = "US2-AC1"
+start_line = 22
+end_line = 22
+
+[[document.unit]]
+id = "FR-001"
+start_line = 28
+end_line = 28
+
+[[document.unit]]
+id = "FR-002"
+start_line = 29
+end_line = 29
+
+[[document.unit]]
+id = "SC-001"
+start_line = 35
+end_line = 35

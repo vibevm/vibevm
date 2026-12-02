@@ -1,0 +1,22 @@
+schema = 1
+recipe = "speckit/1.4#1"
+converter_recipe = "specdoc/4"
+source_directory = "input"
+
+[[document]]
+path = "003-export/spec"
+space = "change"
+change = "003-export"
+source = "specs/003-export/spec.md"
+source_sha256 = "sha256:6b4d428469a01d10b01de8d859ab84a6df8e3eaaf97d4d12e84806cf4310a2bf"
+output_sha256 = "sha256:51dadecee5397822cf8cd470d75e53350c34dbee5d599f59b77f0ac9c16e4414"
+
+[[document.unit]]
+id = "FR-001"
+start_line = 7
+end_line = 10
+
+[[document.unit]]
+id = "FR-002"
+start_line = 11
+end_line = 11

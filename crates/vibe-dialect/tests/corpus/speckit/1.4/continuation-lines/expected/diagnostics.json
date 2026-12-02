@@ -1,0 +1,12 @@
+[
+  {
+    "severity": "warning",
+    "code": "unsupported-construct",
+    "message": "line 12 continues an item without indentation; indent it by two spaces to make it part of the item",
+    "file": "specs/003-export/spec.md",
+    "start_line": 12,
+    "end_line": 12,
+    "address": null,
+    "fix": null
+  }
+]

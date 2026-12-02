@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>Sign in</title>
+  <section title="User Scenarios &amp; Testing *(mandatory)*">
+    <US1 title="Sign in with a password" kind="req" key="US1" label="speckit:user-story">
+      <p>A registered user signs in with an email address and a password.</p>
+      <US1-AC1 title="US1-AC1" kind="scenario" key="US1-AC1">
+        <p>**Given** a registered user, **When** they enter the right password, **Then** they are signed in.</p>
+      </US1-AC1>
+      <US1-AC2 title="US1-AC2" kind="scenario" key="US1-AC2">
+        <p>**Given** a registered user, **When** they enter a wrong password, **Then** they see an error.</p>
+      </US1-AC2>
+    </US1>
+    <US2 title="Stay signed in" kind="req" key="US2" label="speckit:user-story">
+      <p>A returning user stays signed in on a trusted device.</p>
+      <US2-AC1 title="US2-AC1" kind="scenario" key="US2-AC1">
+        <p>**Given** a user who chose "Remember me", **When** they return the next day, **Then** they are still signed in.</p>
+      </US2-AC1>
+    </US2>
+  </section>
+  <section title="Requirements *(mandatory)*">
+    <section title="Functional Requirements">
+      <FR-001 title="FR-001" kind="req" key="FR-001" label="speckit:functional-requirement">
+        <p>System MUST check the password against the stored hash.</p>
+      </FR-001>
+      <FR-002 title="FR-002" kind="req" key="FR-002" label="speckit:functional-requirement">
+        <p>System MUST keep a remembered session for at most 30 days.</p>
+      </FR-002>
+    </section>
+  </section>
+  <section title="Success Criteria *(mandatory)*">
+    <section title="Measurable Outcomes">
+      <SC-001 title="SC-001" kind="req" key="SC-001" label="speckit:success-criterion">
+        <p>95% of sign-ins finish within 2 seconds.</p>
+      </SC-001>
+    </section>
+  </section>
+</spec>

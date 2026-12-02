@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title>Cart</title>
+  <section title="Requirements *(mandatory)*">
+    <section title="Functional Requirements">
+      <FR-001 title="FR-001" kind="req" key="FR-001" label="speckit:functional-requirement">
+        <p>System MUST keep the cart for 7 days.</p>
+      </FR-001>
+    </section>
+  </section>
+</spec>

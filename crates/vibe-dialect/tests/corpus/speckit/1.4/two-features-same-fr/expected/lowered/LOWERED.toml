@@ -1,0 +1,30 @@
+schema = 1
+recipe = "speckit/1.4#1"
+converter_recipe = "specdoc/4"
+source_directory = "input"
+
+[[document]]
+path = "001-cart/spec"
+space = "change"
+change = "001-cart"
+source = "specs/001-cart/spec.md"
+source_sha256 = "sha256:15b91a0c525b6d72149235171b7f18cef47979b4f3a7800d40c08130746f8f9a"
+output_sha256 = "sha256:31e3e74def11593feb0ca619f935e1b6d5b2108cbf42435e124d13ad3df95760"
+
+[[document.unit]]
+id = "FR-001"
+start_line = 7
+end_line = 7
+
+[[document]]
+path = "002-checkout/spec"
+space = "change"
+change = "002-checkout"
+source = "specs/002-checkout/spec.md"
+source_sha256 = "sha256:38ef2542d43bb51d67601341147cd572e1cd4b0f0f893e5539649248c9d640b7"
+output_sha256 = "sha256:9e8af7073c3db72175202b575ba031a7610df68e36990535e01b62ee60a3ec32"
+
+[[document.unit]]
+id = "FR-001"
+start_line = 7
+end_line = 7
