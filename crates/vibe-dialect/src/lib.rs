@@ -15,6 +15,7 @@ pub mod openspec;
 pub mod recipe;
 pub mod registry;
 pub mod speckit;
+pub mod tree;
 
 pub use diagnostic::{ALL_CODES, Diagnostic, Severity, sort_diagnostics};
 pub use manifest::{LoweredManifest, ManifestDocument, ManifestError};
@@ -24,3 +25,4 @@ pub use recipe::{
     SourceFile, SourceTree, Space, UnitOrigin, UnitRef, in_area, may_enter, source_tree,
 };
 pub use registry::{area, recipe, recipes};
+pub use tree::{LOWERED_MANIFEST_FILE, RenderedFile, render_tree};
