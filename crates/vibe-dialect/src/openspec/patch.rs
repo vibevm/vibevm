@@ -15,6 +15,8 @@ use crate::diagnostic::{
     Diagnostic, Severity, TARGET_MISSING, UNSUPPORTED_TARGET_FORMAT, sort_diagnostics,
 };
 use crate::openspec::baseline::is_named_boundary;
+use crate::openspec::change::delta::read_delta_spec;
+use crate::openspec::change::document::new_capability_purpose;
 use crate::openspec::lex::{Lexed, is_blank, lex, mask_fences};
 use crate::openspec::{OpenSpec22, diagnostic};
 use crate::patch::{PatchBackend, PlannedOperation, TextEdit};
@@ -175,10 +177,7 @@ pub fn plan_edits(
         let path = spec_path(document);
         let result = match input.files.iter().find(|file| file.path == path) {
             Some(file) => rewrite(input, &path, &file.bytes, &list),
-            None => Err(list
-                .iter()
-                .map(|operation| no_section(operation, &path))
-                .collect()),
+            None => create(input, document, &path, &list),
         };
         match result {
             Ok(edit) => edits.push(edit),
@@ -191,6 +190,72 @@ pub fn plan_edits(
         sort_diagnostics(&mut diagnostics);
         Err(diagnostics)
     }
+}
+
+/// The text a new capability spec starts from, for the open change `change`:
+/// the title, the Purpose of the delta spec when `new_capability_purpose`
+/// finds it usable or else the placeholder, and the heading of an empty
+/// Requirements section, with LF line endings. A fold lowers it as the
+/// current document of a capability that has no capability spec (PROP-082
+/// #FOLD-CURRENT-DOCUMENTS).
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#PATCH-NEW-CAPABILITY")]
+pub fn new_capability_text(input: &SourceTree, change: &str, capability: &str) -> String {
+    let path = format!("changes/{change}/specs/{capability}/spec.md");
+    let purpose = input
+        .files
+        .iter()
+        .find(|file| file.path == path)
+        .and_then(|file| lex(&file.bytes))
+        .map(|lexed| read_delta_spec(capability, &path, lexed, &mut Vec::new()))
+        .and_then(|spec| new_capability_purpose(&spec))
+        .unwrap_or_else(|| {
+            format!("TBD - created by archiving change {change}. Update Purpose after archive.")
+        });
+    format!("# {capability} Specification\n\n## Purpose\n\n{purpose}\n\n## Requirements\n")
+}
+
+/// The edit that creates a capability spec named by a delta spec; only an
+/// add applies to a capability that has no capability spec.
+fn create(
+    input: &SourceTree,
+    capability: &str,
+    path: &str,
+    operations: &[&PlannedOperation],
+) -> Result<TextEdit, Vec<Diagnostic>> {
+    let refused: Vec<Diagnostic> = operations
+        .iter()
+        .filter(|operation| operation.class != OperationClass::Add)
+        .map(|operation| no_section(operation, path))
+        .collect();
+    if !refused.is_empty() {
+        return Err(refused);
+    }
+    let change = operations
+        .first()
+        .map(|operation| change_of(&operation.source))
+        .unwrap_or_default();
+    let skeleton = new_capability_text(input, change, capability);
+    let Some(pieces) = lex(skeleton.as_bytes()).as_ref().and_then(cut) else {
+        return Err(operations
+            .iter()
+            .map(|operation| no_section(operation, path))
+            .collect());
+    };
+    let texts = assemble(input, path, &pieces, operations)?;
+    Ok(TextEdit {
+        path: path.to_string(),
+        start: 0,
+        end: 0,
+        replacement: normalise(&texts, false),
+    })
+}
+
+/// The change name of a delta spec path `changes/<name>/...`, or the empty text.
+fn change_of(source: &str) -> &str {
+    source
+        .strip_prefix("changes/")
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or_default()
 }
 
 /// The whole-file edit of an existing capability spec.
