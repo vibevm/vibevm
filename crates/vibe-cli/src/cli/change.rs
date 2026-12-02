@@ -19,6 +19,8 @@ pub enum ChangeSubcommand {
     Pin(ChangePinArgs),
     /// Fold a change into its documents; --plan-only prints the plan and writes nothing.
     Apply(ChangeApplyArgs),
+    /// Record that every operation of a change is applied: write closure.toml.
+    Close(ChangeCloseArgs),
     /// Compare origin captures with the installed packages; --apply moves them.
     Rebase(ChangeRebaseArgs),
     /// Record a question in a change.

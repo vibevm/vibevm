@@ -3,6 +3,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-COMMANDS"
 mod answer;
 mod apply;
 mod ask;
+mod close;
 mod home;
 mod new;
 mod pin;
@@ -28,6 +29,7 @@ pub(crate) fn run(ctx: &Context, args: ChangeArgs) -> Result<Option<u8>> {
         ChangeSubcommand::New(args) => new::run(ctx, args).map(|()| None),
         ChangeSubcommand::Pin(args) => pin::run(ctx, args).map(|()| None),
         ChangeSubcommand::Apply(args) => apply::run(ctx, args),
+        ChangeSubcommand::Close(args) => close::run(ctx, args),
         ChangeSubcommand::Rebase(args) => rebase::run(ctx, args).map(|()| None),
         ChangeSubcommand::Ask(args) => ask::run(ctx, args).map(|()| None),
         ChangeSubcommand::Answer(args) => answer::run(ctx, args).map(|()| None),
