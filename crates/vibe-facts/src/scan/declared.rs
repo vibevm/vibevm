@@ -201,7 +201,9 @@ pub(super) fn observe_source_document<'a>(
                 structure,
             });
         }
-        SourceInterpretation::Opaque | SourceInterpretation::XmlData => {
+        SourceInterpretation::Opaque
+        | SourceInterpretation::XmlData
+        | SourceInterpretation::Dialect => {
             return Ok(DeclaredDocumentObservation::Raw {
                 provenance,
                 bytes: raw,

@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 use super::{PackageMeta, declarant_path};
 use crate::layout;
 
+mod mount;
+pub use mount::{MountNameError, RESERVED_MOUNT_NAMES, check_mount_name, mount_directory};
+
 /// The exact file or directory default named by one authored row.
 /// ```
 /// use vibe_core::manifest::SourceSelector;
@@ -47,6 +50,8 @@ pub enum SourceInterpretation {
     Commonmark,
     XmlData,
     Opaque,
+    /// A declared directory written in a dialect edition; it is lowered by its recipe and classifies no file (PROP-081 `#DIALECT-SOURCE-ROW`).
+    Dialect,
 }
 
 /// Authored purpose, independent of the physical suffix.
@@ -76,6 +81,26 @@ pub enum SourceLoading {
     Explicit,
 }
 
+/// The dialect, edition and mount of a dialect source row (PROP-081 `#DIALECT-ROW-TYPES`).
+/// ```
+/// use vibe_core::manifest::SourceDescriptor;
+/// let row: SourceDescriptor = serde_json::from_value(serde_json::json!({
+///     "directory": "openspec", "media": "text/markdown", "interpretation": "dialect",
+///     "role": "spec", "loading": "scan",
+///     "dialect": "openspec", "edition": "2.2", "mount": "openspec"
+/// }))?;
+/// let source = row.dialect().expect("a dialect row");
+/// assert_eq!(source.mount, "openspec");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-ROW-TYPES")]
+pub struct DialectSource {
+    pub dialect: String,
+    pub edition: String,
+    pub mount: String,
+}
+
 /// Validated authored interpretation. The host supplies separate provenance
 /// for the selected declaration and witnessed source bytes.
 /// ```
@@ -95,6 +120,7 @@ pub struct SourceDescriptor {
     interpretation: SourceInterpretation,
     role: SourceRole,
     loading: SourceLoading,
+    dialect: Option<DialectSource>,
 }
 
 impl SourceDescriptor {
@@ -117,6 +143,12 @@ impl SourceDescriptor {
     pub fn loading(&self) -> SourceLoading {
         self.loading
     }
+
+    /// The dialect, edition and mount; `Some` exactly when the interpretation is `dialect`.
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-ROW-TYPES")]
+    pub fn dialect(&self) -> Option<&DialectSource> {
+        self.dialect.as_ref()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -138,6 +170,12 @@ struct SourceDescriptorWire {
     interpretation: SourceInterpretation,
     role: SourceRole,
     loading: SourceLoading,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dialect: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    edition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mount: Option<String>,
 }
 
 fn selector_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -147,16 +185,21 @@ fn selector_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Strin
 impl TryFrom<SourceDescriptorWire> for SourceDescriptor {
     type Error = String;
 
-    fn try_from(value: SourceDescriptorWire) -> Result<Self, Self::Error> {
-        let selector = match (value.file, value.directory) {
+    fn try_from(mut value: SourceDescriptorWire) -> Result<Self, Self::Error> {
+        let selector = match (value.file.take(), value.directory.take()) {
             (Some(path), None) => SourceSelector::File(path),
             (None, Some(path)) => SourceSelector::Directory(path),
             _ => return Err("source row requires exactly one `file` or `directory`".into()),
         };
-        valid_source_path(selector.path())?;
+        if !(value.interpretation == SourceInterpretation::Dialect
+            && matches!(&selector, SourceSelector::Directory(path) if path == "."))
+        {
+            valid_source_path(selector.path())?;
+        }
         if !valid_media(&value.media) {
             return Err("source `media` must be a normalized media type".into());
         }
+        let dialect = dialect_source(&value, &selector)?;
         let valid_pair = match (value.interpretation, value.role) {
             (SourceInterpretation::VibeSpec, SourceRole::Spec) => {
                 matches!(value.media.as_str(), "text/markdown" | "application/xml")
@@ -175,6 +218,7 @@ impl TryFrom<SourceDescriptorWire> for SourceDescriptor {
             (SourceInterpretation::Opaque, SourceRole::Resource | SourceRole::Documentation) => {
                 true
             }
+            (SourceInterpretation::Dialect, SourceRole::Spec) => value.media == "text/markdown",
             _ => false,
         };
         if !valid_pair {
@@ -186,6 +230,7 @@ impl TryFrom<SourceDescriptorWire> for SourceDescriptor {
             interpretation: value.interpretation,
             role: value.role,
             loading: value.loading,
+            dialect,
         })
     }
 }
@@ -196,7 +241,18 @@ impl From<SourceDescriptor> for SourceDescriptorWire {
             SourceSelector::File(path) => (Some(path), None),
             SourceSelector::Directory(path) => (None, Some(path)),
         };
+        let (dialect, edition, mount) = match value.dialect {
+            Some(source) => (
+                Some(source.dialect),
+                Some(source.edition),
+                Some(source.mount),
+            ),
+            None => (None, None, None),
+        };
         Self {
+            dialect,
+            edition,
+            mount,
             file,
             directory,
             media: value.media,
@@ -205,6 +261,86 @@ impl From<SourceDescriptor> for SourceDescriptorWire {
             loading: value.loading,
         }
     }
+}
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-ROW-FIELD-RULES")]
+fn dialect_source(
+    value: &SourceDescriptorWire,
+    selector: &SourceSelector,
+) -> Result<Option<DialectSource>, String> {
+    if value.interpretation != SourceInterpretation::Dialect {
+        if value.dialect.is_some() || value.edition.is_some() || value.mount.is_some() {
+            return Err("source keys `dialect`, `edition` and `mount` belong only to interpretation `dialect`".into());
+        }
+        return Ok(None);
+    }
+    let (Some(dialect), Some(edition), Some(mount)) =
+        (&value.dialect, &value.edition, &value.mount)
+    else {
+        return Err(
+            "a source row with interpretation `dialect` requires `dialect`, `edition` and `mount`"
+                .into(),
+        );
+    };
+    if matches!(selector, SourceSelector::File(_)) {
+        return Err(
+            "a source row with interpretation `dialect` selects a `directory`, never a `file`"
+                .into(),
+        );
+    }
+    if value.loading != SourceLoading::Scan {
+        return Err("a source row with interpretation `dialect` requires loading `scan`".into());
+    }
+    if !mount::is_lower_word(dialect) || dialect == "native" {
+        return Err(format!(
+            "source `dialect` must match [a-z][a-z0-9-]* and must not be `native`, got `{dialect}`"
+        ));
+    }
+    if !edition
+        .split('.')
+        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return Err(format!(
+            "source `edition` must be decimal numbers joined by `.` such as `2.2`, got `{edition}`"
+        ));
+    }
+    check_mount_name(mount).map_err(|_|format!("source `mount` must match [a-z][a-z0-9-]* and must not be boot, changes, common, modules, flows, skills or examples, got `{mount}`"))?;
+    Ok(Some(DialectSource {
+        dialect: dialect.clone(),
+        edition: edition.clone(),
+        mount: mount.clone(),
+    }))
+}
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-079#MOUNT-IS-UNIQUE-IN-A-MANIFEST")]
+fn check_dialect_rows(rows: &[SourceDescriptor]) -> Result<(), String> {
+    let mut mounts = std::collections::BTreeMap::new();
+    for (second, row) in rows.iter().enumerate() {
+        if let Some(source) = row.dialect() {
+            let mount = &source.mount;
+            if let Some(first) = mounts.insert(mount, second) {
+                return Err(format!(
+                    "source rows {first} and {second} name the same mount `{mount}`"
+                ));
+            }
+        }
+    }
+    for source in rows.iter().filter_map(SourceDescriptor::dialect) {
+        let mount = &source.mount;
+        let directory = mount_directory(mount);
+        for row in rows {
+            let path = row.selector().path();
+            if path
+                .strip_prefix(&directory)
+                .is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
+            {
+                return Err(format!(
+                    "source path `{path}` lies inside `{directory}`, the lowered tree of the dialect row with mount `{mount}`"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn valid_media(media: &str) -> bool {
@@ -340,10 +476,15 @@ pub fn select_source_rows<'a>(
 }
 
 #[cfg(test)]
+mod dialect_tests;
+#[cfg(test)]
 mod tests;
 
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#MOUNTS-ARE-UNIQUE")]
 pub(crate) fn declared_sources<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<Vec<crate::manifest::SourceDescriptor>>, D::Error> {
-    Vec::<crate::manifest::SourceDescriptor>::deserialize(d).map(Some)
+    let rows = Vec::<SourceDescriptor>::deserialize(d)?;
+    check_dialect_rows(&rows).map_err(serde::de::Error::custom)?;
+    Ok(Some(rows))
 }
