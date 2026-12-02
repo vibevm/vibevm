@@ -11,6 +11,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CRATE");
 pub mod blocks;
 pub mod diagnostic;
 pub mod manifest;
+pub mod openspec;
 pub mod recipe;
 pub mod registry;
 pub mod speckit;
