@@ -15,7 +15,7 @@ use vibe_safefs::{CommitFailure, CommittedFile, Pinned, PreparedFile};
 use vibe_specdoc::{
     UnitKind,
     doc::{Section, SpecDoc, Title},
-    from_xml, to_xml,
+    from_markdown, from_xml, to_markdown, to_xml,
 };
 
 const FIX: &str = "use an unoccupied editable native spec path";
@@ -28,10 +28,20 @@ struct SpecNewReport {
     diagnostics: Vec<Diagnostic>,
 }
 
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-CONTENT")]
 fn document(args: &SpecNewArgs, form: DocumentForm) -> Result<String> {
+    type Codec = (
+        &'static str,
+        fn(&SpecDoc) -> String,
+        fn(&str) -> vibe_specdoc::Result<SpecDoc>,
+    );
+    let (ext, emit, parse): Codec = match form {
+        DocumentForm::Xml => ("xml", to_xml, from_xml),
+        DocumentForm::Markdown => ("md", to_markdown, from_markdown),
+    };
     ensure!(
-        form == DocumentForm::Xml && args.format.as_deref().is_none_or(|f| f == "xml"),
-        "expected XML format and .xml extension"
+        args.format.as_deref().is_none_or(|f| f == ext),
+        "format disagrees with .{ext} extension"
     );
     ensure!(!args.title.trim().is_empty(), "empty title");
     let mut doc = SpecDoc {
@@ -70,9 +80,12 @@ fn document(args: &SpecNewArgs, form: DocumentForm) -> Result<String> {
             ..Default::default()
         });
     }
-    let xml = to_xml(&doc);
-    ensure!(from_xml(&xml)? == doc, "document cannot round-trip as XML");
-    Ok(xml)
+    let output = emit(&doc);
+    ensure!(
+        parse(&output)? == doc,
+        "document cannot round-trip as {ext}"
+    );
+    Ok(output)
 }
 
 type Publish = fn(&mut PreparedFile) -> Result<CommittedFile, CommitFailure>;
@@ -180,7 +193,7 @@ fn create<A, B>(
     publish: Publish,
 ) -> Result<String, Failure> {
     let first = admit(&args.path, &args.relative_path, true)?;
-    let xml = document(args, first.form)?;
+    let output = document(args, first.form)?;
     before_lock();
     let digest = Sha256::digest(first.address.as_bytes());
     let lock = format!("spec-new-{digest:x}.lock");
@@ -189,7 +202,7 @@ fn create<A, B>(
     let current = admit(&args.path, &args.relative_path, true)?;
     ensure_same(&first, &current)?;
     admitted();
-    install(&current, xml.as_bytes(), publish)?;
+    install(&current, output.as_bytes(), publish)?;
     Ok(current.address)
 }
 
@@ -267,34 +280,27 @@ mod tests {
         verifies = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-CREATE-ONLY"
     )]
     fn foundation_new_transaction_aliases() {
-        let root = fixture();
-        let first = args(root.path(), "common/PROP-017-a.xml");
-        let second = args(root.path(), "common/PROP-017-b.xml");
-        let ready = Barrier::new(2);
-        let locked = Barrier::new(2);
-        let start = || ready.wait();
-        let held = || locked.wait();
-        let publish = PreparedFile::commit_new;
-        thread::scope(|s| {
-            let winner = s.spawn(|| create(&first, start, held, publish));
-            let loser = create(
-                &second,
-                || {
-                    ready.wait();
-                    locked.wait();
-                },
-                || panic!("alias admitted twice"),
-                PreparedFile::commit_new,
-            );
-            assert_eq!(
-                winner.join().unwrap().unwrap(),
-                "spec://local.demo/demo/common/PROP-017"
-            );
-            assert_eq!(loser.unwrap_err().0, TARGET_EXISTS);
-        });
-        let dir = root.path().join("vibevm/vibespecs/common");
-        assert!(dir.join("PROP-017-a.xml").is_file());
-        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        for alias in ["common/PROP-017-b.xml", "common/PROP-017-b.md"] {
+            let root = fixture();
+            let first = args(root.path(), "common/PROP-017-a.xml");
+            let second = args(root.path(), alias);
+            // Both pass initial admission before the winner publishes under the address lock.
+            let locked = Barrier::new(2);
+            let meet = || locked.wait();
+            let publish = PreparedFile::commit_new;
+            thread::scope(|s| {
+                let winner = s.spawn(|| create(&first, || {}, meet, publish));
+                let loser = create(&second, meet, || panic!("alias admitted twice"), publish);
+                assert_eq!(
+                    winner.join().unwrap().unwrap(),
+                    "spec://local.demo/demo/common/PROP-017"
+                );
+                assert_eq!(loser.unwrap_err().0, TARGET_EXISTS);
+            });
+            let dir = root.path().join("vibevm/vibespecs/common");
+            assert!(dir.join("PROP-017-a.xml").is_file());
+            assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        }
     }
 
     fn late<const REPLACE: bool>(stage: &mut PreparedFile) -> Result<CommittedFile, CommitFailure> {
