@@ -6,6 +6,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#EDITION-IDENTITY");
 
 pub mod baseline;
+pub mod change;
 pub mod lex;
 pub mod rules;
 
@@ -46,6 +47,14 @@ pub fn lower(input: &SourceTree) -> Lowered {
         lowered
             .diagnostics
             .extend(rules::capability_rules(&document.source, &document.spec));
+    }
+    let config_schema = change::read_config(&files, &mut lowered.diagnostics);
+    for open in change::open_changes(&files, &mut lowered.diagnostics) {
+        lowered.changes.push(change::lower_open_change(
+            &open,
+            config_schema.as_ref(),
+            &mut lowered.diagnostics,
+        ));
     }
     lowered
         .documents
