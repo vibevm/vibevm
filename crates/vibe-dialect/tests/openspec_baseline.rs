@@ -121,7 +121,7 @@ fn nested_paths_are_sorted_by_document_and_only_the_leaf_is_reserved() {
         ("specs/FEAT-7-parent/9.x_y/spec.md", SESSION.as_bytes()),
         ("specs/platform/FEAT-7-x/spec.md", b""),
         ("specs/platform/.hidden/spec.md", &[0xff]),
-        ("changes/test/specs/platform/spec.md", &[0xff]),
+        ("changes/test/notes.txt", &[0xff]),
     ]));
     let paths: Vec<_> = result.documents.iter().map(|d| d.path.as_str()).collect();
     assert_eq!(

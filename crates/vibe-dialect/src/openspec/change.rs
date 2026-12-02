@@ -1,7 +1,45 @@
 //! Change directories of the edition openspec/2.2 (PROP-082 section 4).
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#CHANGE-DISCOVERY");
 
+pub mod delta;
 pub mod tasks;
+
+/// Discover delta files in capability order (which can differ from full source path order).
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#DELTA-DISCOVERY")]
+pub fn delta_specs(
+    change: &OpenChange<'_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<delta::DeltaSpec> {
+    let root = format!("{}/specs", change.directory);
+    let mut files: Vec<_> = change
+        .files
+        .iter()
+        .filter_map(|&f| super::baseline::capability_path(&f.path, &root).map(|p| (p, f)))
+        .collect();
+    files.sort_by_key(|(p, _)| *p);
+    let mut specs = Vec::new();
+    for (capability, file) in files {
+        if !super::is_document_path(capability) {
+            diagnostics.push(diagnostic(Severity::Error,UNSUPPORTED_CONSTRUCT,format!("the capability path `{capability}` cannot be a document path, so this file is not lowered"),&file.path,None));
+        } else if let Some(lexed) = lex(&file.bytes) {
+            specs.push(delta::read_delta_spec(
+                capability,
+                &file.path,
+                lexed,
+                diagnostics,
+            ));
+        } else {
+            diagnostics.push(diagnostic(
+                Severity::Error,
+                UNSUPPORTED_CONSTRUCT,
+                "this file is not valid UTF-8, so it is not read".into(),
+                &file.path,
+                None,
+            ));
+        }
+    }
+    specs
+}
 
 use super::{
     diagnostic,
@@ -195,7 +233,10 @@ pub fn lower_open_change(
         name: change.name.clone(),
         space: Space::Change,
         directory: change.directory.clone(),
-        operations: Vec::new(),
+        operations: delta_specs(change, diagnostics)
+            .into_iter()
+            .flat_map(|spec| spec.operations)
+            .collect(),
         questions: Vec::new(),
         work_items,
         roles,
