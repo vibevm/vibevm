@@ -138,3 +138,82 @@ pub fn encode_title(key: &str) -> Result<String, NameError> {
     }
     Ok(out)
 }
+
+/// The value of one lowercase hexadecimal digit, or `None`.
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    }
+}
+
+/// The byte written by the two lowercase hexadecimal digits at `at` in `id`,
+/// or `BadEscape` when either digit is missing or not lowercase hexadecimal.
+fn escaped_byte(id: &[u8], at: usize) -> Result<u8, NameError> {
+    let high = id.get(at).copied().and_then(hex_value);
+    let low = id.get(at + 1).copied().and_then(hex_value);
+    match (high, low) {
+        (Some(high), Some(low)) => Ok((high << 4) | low),
+        _ => Err(NameError::BadEscape),
+    }
+}
+
+/// Decode an anchor id back into the dialect key `encode_title` made it from
+/// (PROP-079 §3). An id that `encode_title` cannot produce is refused: an
+/// empty id (`Empty`); a first character that is not an ASCII letter
+/// (`BadFirstCharacter`); an `x` or `-` without two lowercase hexadecimal
+/// digits after it (`BadEscape`); any other character after the first
+/// (`NotCanonical`); bytes that are not UTF-8 (`InvalidUtf8`); and an id that
+/// decodes but is not the one `encode_title` gives for that key
+/// (`NotCanonical`). A composite child id is split at `-s-` before its parts
+/// are decoded.
+///
+/// ```
+/// use vibe_specdoc::names::{NameError, decode_title};
+///
+/// assert_eq!(
+///     decode_title("Rate_limit_-28per_user-29"),
+///     Ok("Rate limit (per user)".to_string())
+/// );
+/// assert_eq!(decode_title("Idle-timeout"), Err(NameError::BadEscape));
+/// assert_eq!(decode_title("x41bc"), Err(NameError::NotCanonical));
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-079#TITLE-CODEC-DECODE")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-079#TITLE-CODEC-REFUSALS")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-079#TITLE-CODEC-HEX-DIGITS")]
+pub fn decode_title(id: &str) -> Result<String, NameError> {
+    let bytes = id.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return Err(NameError::Empty);
+    };
+    let mut decoded: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut at = if first == b'x' {
+        decoded.push(escaped_byte(bytes, 1)?);
+        3
+    } else if first.is_ascii_alphabetic() {
+        decoded.push(first);
+        1
+    } else {
+        return Err(NameError::BadFirstCharacter);
+    };
+    while let Some(&byte) = bytes.get(at) {
+        if byte.is_ascii_alphanumeric() {
+            decoded.push(byte);
+            at += 1;
+        } else if byte == b'_' {
+            decoded.push(b' ');
+            at += 1;
+        } else if byte == b'-' {
+            decoded.push(escaped_byte(bytes, at + 1)?);
+            at += 3;
+        } else {
+            return Err(NameError::NotCanonical);
+        }
+    }
+    let key = String::from_utf8(decoded).map_err(|_| NameError::InvalidUtf8)?;
+    match encode_title(&key) {
+        Ok(again) if again == id => Ok(key),
+        _ => Err(NameError::NotCanonical),
+    }
+}

@@ -2,7 +2,9 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-079#TITLE-CODEC-VECTORS");
 
-use vibe_specdoc::names::{NameError, encode_title};
+use std::collections::BTreeSet;
+
+use vibe_specdoc::names::{NameError, decode_title, encode_title};
 
 /// The sixteen pairs of PROP-079 `#TITLE-CODEC-VECTORS`, key first, then id.
 const VECTORS: [(&str, &str); 16] = [
@@ -110,4 +112,74 @@ fn encode_errors_cite_the_codec_facts() {
         );
         assert!(text.contains("; fix surface: "), "{text}");
     }
+}
+
+/// The eight ids of PROP-079 `#TITLE-CODEC-REFUSED-IDS`, each with its error.
+const REFUSED_IDS: [(&str, NameError); 8] = [
+    ("Idle-timeout", NameError::BadEscape),
+    ("x7", NameError::BadEscape),
+    ("-2dabc", NameError::BadFirstCharacter),
+    ("Idle-2Dx", NameError::BadEscape),
+    ("9abc", NameError::BadFirstCharacter),
+    ("a-zz", NameError::BadEscape),
+    ("xzz", NameError::BadEscape),
+    ("", NameError::Empty),
+];
+
+/// The thirteen ids of PROP-079 `#TITLE-CODEC-MORE-REFUSED-IDS`, each with its
+/// error.
+const MORE_REFUSED_IDS: [(&str, NameError); 13] = [
+    ("Idle timeout", NameError::NotCanonical),
+    ("a.b", NameError::NotCanonical),
+    ("x41bc", NameError::NotCanonical),
+    ("a-41", NameError::NotCanonical),
+    ("a-20b", NameError::NotCanonical),
+    ("a_", NameError::NotCanonical),
+    ("Idle__", NameError::NotCanonical),
+    ("xd0abc", NameError::InvalidUtf8),
+    ("a-ff", NameError::InvalidUtf8),
+    ("_abc", NameError::BadFirstCharacter),
+    ("x", NameError::BadEscape),
+    ("a-", NameError::BadEscape),
+    (
+        "Idle_timeout-s-Active_session_is_kept",
+        NameError::BadEscape,
+    ),
+];
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-079#TITLE-CODEC-VECTORS")]
+fn decode_title_gives_back_the_sixteen_vector_keys() {
+    for (key, id) in VECTORS {
+        assert_eq!(decode_title(id), Ok(key.to_string()), "id {id}");
+    }
+}
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-079#TITLE-CODEC-REFUSED-IDS")]
+fn decode_title_refuses_the_eight_listed_ids() {
+    for (id, error) in REFUSED_IDS {
+        assert_eq!(decode_title(id), Err(error), "id {id:?}");
+    }
+}
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-079#TITLE-CODEC-MORE-REFUSED-IDS")]
+fn decode_title_refuses_the_thirteen_further_ids() {
+    for (id, error) in MORE_REFUSED_IDS {
+        assert_eq!(decode_title(id), Err(error), "id {id:?}");
+    }
+}
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-079#TITLE-CODEC-OUTPUT-PROPERTIES")]
+fn decode_title_round_trips_every_vector_key() {
+    let mut ids = BTreeSet::new();
+    for (key, _) in VECTORS {
+        let id = encode_title(key).unwrap();
+        assert_eq!(decode_title(&id), Ok(key.to_string()), "key {key:?}");
+        ids.insert(id);
+    }
+    // Sixteen different keys give sixteen different ids.
+    assert_eq!(ids.len(), VECTORS.len());
 }
