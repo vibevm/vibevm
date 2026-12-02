@@ -45,6 +45,8 @@ written against recordings of 1.0.11.
 | Stop by file (all platforms, no console needed) | global `--stop-file <path>`: creating the file stops the operation at the next safe point. Accepted today by project `install` and `update`, `registry publish`, `dl`, `tool`, `user`, and `mcp` (except `serve`). Not yet by `install -g` and the `app` verbs: see ADV-CONTROL. | `crates/vibe-cli/src/composition/cancellation.rs` |
 | Bytes written to disk in transfer events | `disk_written_bytes` in transfer progress records | PROP-068 `#disk-writes` |
 | Import a vibe without touching shell profiles | `vibe self import <file> --tag <v> --use --no-profile` | `crates/vibe-cli/src/cli/vvm.rs` |
+| Installed configuration choices with labels | `vibe app list --json` field `choices` (`[{group, name, selected: [{id, name}]}]`, omitted when empty) | `PROP-069#INSTALLED-CHOICES`, commit `e10fc90aa` |
+| Configured catalog app (`org.vibevm.opencode/opencode@2.4.3`, unpublished) | `Build` choice (`standard` vs `musl`/`baseline`) via `vibe app describe --configuration --json`, `vibe app plan --configuration --json` + `--configuration-input`; legacy `vibe app describe --json` refuses with `configuration_unsupported` (exit 2) | `PROP-069#APP-CONFIGURATION-JOURNEY`, commit `55fcfea98` |
 
 ## Coming from ADV-CONTROL (planned)
 
