@@ -8,6 +8,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CRATE");
 
+pub mod blocks;
 pub mod diagnostic;
 
 pub use diagnostic::{ALL_CODES, Diagnostic, Severity, sort_diagnostics};
