@@ -136,6 +136,15 @@ fn section(w: &mut W, depth: usize, s: &Section) {
         attrs.push(("id", id.clone()));
     }
     attrs.push(("title", s.title.clone()));
+    if let Some(kind) = s.kind {
+        attrs.push(("kind", kind.as_str().to_string()));
+    }
+    if let Some(key) = &s.key {
+        attrs.push(("key", key.clone()));
+    }
+    if let Some(label) = &s.label {
+        attrs.push(("label", label.clone()));
+    }
     push_when(&mut attrs, s.when.as_ref());
     start(w, depth, tag, &attrs);
     w.record_heading(before);

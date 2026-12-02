@@ -126,6 +126,7 @@ impl<'a> Adapter<'a> {
                                 when: None,
                                 blocks: Vec::new(),
                                 sections: Vec::new(),
+                                ..Default::default()
                             },
                         ));
                         open = Some(flat.len() - 1);

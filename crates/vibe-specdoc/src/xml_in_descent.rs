@@ -11,7 +11,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-045#shape");
 
 use super::xml_in::{Ev, Parser, is_doc_block};
-use super::xml_support::{last_unit_fact_id, only_attrs, only_attrs_slot, take_when};
+use super::xml_support::{
+    last_unit_fact_id, only_attrs, only_attrs_slot, take_model_attrs, take_when,
+};
 use crate::doc::{Block, BlockNode, Section, SpecDoc, Title, Vocabulary};
 use crate::{Error, Result};
 
@@ -188,16 +190,29 @@ impl<'a> Parser<'a> {
             ));
         }
         let id = if element_name == "section" {
-            only_attrs_slot(attrs, &["id", "title"], "section", at, self)?;
+            only_attrs_slot(
+                attrs,
+                &["id", "title", "kind", "key", "label"],
+                "section",
+                at,
+                self,
+            )?;
             attrs
                 .iter()
                 .find(|(k, _)| k == "id")
                 .map(|(_, v)| v.clone())
         } else {
-            only_attrs_slot(attrs, &["title"], element_name, at, self)?;
+            only_attrs_slot(
+                attrs,
+                &["title", "kind", "key", "label"],
+                element_name,
+                at,
+                self,
+            )?;
             Some(element_name.to_string())
         };
         let when = take_when(attrs, at, self)?;
+        let (kind, key, label) = take_model_attrs(attrs, element_name, id.is_some(), at, self)?;
         let Some((_, title)) = attrs.iter().find(|(k, _)| k == "title") else {
             return Err(self.err(
                 at,
@@ -209,6 +224,10 @@ impl<'a> Parser<'a> {
             title: title.clone(),
             status: None,
             when,
+            kind,
+            key,
+            label,
+            relations: Vec::new(),
             blocks: Vec::new(),
             sections: Vec::new(),
         };

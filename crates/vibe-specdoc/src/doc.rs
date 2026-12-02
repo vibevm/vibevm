@@ -39,6 +39,9 @@ use std::fmt;
 
 use progress_core::model::{Action, ArtifactRequirements, Audience, Stage, State, nearest};
 
+mod unit;
+pub use unit::{Relation, RelationVerb, UnitKind, is_unit_key, is_unit_label};
+
 /// One whole document: the H1 title, the document `<status>`, the
 /// document-level blocks (everything not under a section — the preamble
 /// before the first heading plus any blocks between the H1 and the first
@@ -99,6 +102,14 @@ pub struct Section {
     /// vocabulary only (##DOC-VOCAB-WHEN-SLOT). `None` under the spec
     /// vocabulary, always.
     pub when: Option<Cond>,
+    /// The unit's kind (PROP-078 ##UNIT-KINDS); `None` for a plain unit.
+    pub kind: Option<UnitKind>,
+    /// The name the unit's dialect gives it, verbatim (##UNIT-KEY).
+    pub key: Option<String>,
+    /// A dialect-qualified description the kernel never reads (##UNIT-LABEL).
+    pub label: Option<String>,
+    /// The relations the unit states, in written order (##UNIT-RELATIONS).
+    pub relations: Vec<Relation>,
     pub blocks: Vec<BlockNode>,
     pub sections: Vec<Section>,
 }

@@ -2,7 +2,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-045#shape");
 
-use crate::doc::{Block, Cond, StatusEl, Vocabulary};
+use crate::doc::{Block, Cond, StatusEl, UnitKind, Vocabulary, is_unit_key, is_unit_label};
 use crate::{Error, Result};
 use progress_core::model::{Action, Audience, Stage, State, nearest};
 use quick_xml::escape::unescape;
@@ -129,6 +129,67 @@ pub(super) fn take_when(
             },
         )),
     }
+}
+
+/// The refusal of PROP-078 ##MODEL-ATTRIBUTES-NEED-AN-ID for `name`
+/// (`kind`, `key`, `label` or `relates`).
+pub(super) fn no_id_message(name: &str) -> String {
+    format!(
+        "a <section> without an `id` cannot carry `{name}` — only a section with an id is a unit"
+    )
+}
+
+/// The unit model's three section attributes (PROP-078
+/// ##SECTION-ATTRIBUTES-XML): `kind` in its wire spelling, `key` and
+/// `label` checked against ##UNIT-KEY and ##UNIT-LABEL. Only a section
+/// with an id is a unit (##MODEL-ATTRIBUTES-NEED-AN-ID).
+pub(super) fn take_model_attrs(
+    attrs: &[(String, String)],
+    element: &str,
+    has_id: bool,
+    at: (usize, usize),
+    p: &Parser<'_>,
+) -> Result<(Option<UnitKind>, Option<String>, Option<String>)> {
+    let get = |name: &str| {
+        attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+    };
+    if !has_id {
+        for name in ["kind", "key", "label"] {
+            if get(name).is_some() {
+                return Err(p.err(at, no_id_message(name)));
+            }
+        }
+    }
+    let kind = match get("kind") {
+        None => None,
+        Some(value) => match UnitKind::parse(&value) {
+            Some(kind) => Some(kind),
+            None => {
+                return Err(p.err(
+                    at,
+                    format!("the `kind` attribute of <{element}> has the unknown value `{value}` — the kinds are req, scenario, principle, prop, design, guide"),
+                ));
+            }
+        },
+    };
+    let key = get("key");
+    if key.as_deref().is_some_and(|value| !is_unit_key(value)) {
+        return Err(p.err(
+            at,
+            format!("the `key` attribute of <{element}> must be non-empty text without control characters and without surrounding whitespace"),
+        ));
+    }
+    let label = get("label");
+    if let Some(value) = label.as_deref().filter(|value| !is_unit_label(value)) {
+        return Err(p.err(
+            at,
+            format!("the `label` attribute of <{element}> must look like `dialect:word` in lowercase, got `{value}`"),
+        ));
+    }
+    Ok((kind, key, label))
 }
 
 pub(super) fn last_unit_fact_id(b: &Block) -> Option<&str> {
