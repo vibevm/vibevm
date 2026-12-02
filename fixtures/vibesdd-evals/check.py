@@ -1,6 +1,8 @@
 """Grade recorded bytes only. No case file is executable input."""
 import hashlib
+import importlib.util
 import json
+from types import MappingProxyType
 from pathlib import Path
 import sys
 import tomllib
@@ -13,6 +15,9 @@ IDS = (
     "EVAL-09-tombstone-code-edge-heir", "EVAL-10-specdoc5-markdown-roundtrip",
     "EVAL-11-authored-process-open-question-gate", "EVAL-12-interrupted-session-resume",
 )
+TRUSTED_DIR = Path(__file__).resolve().parent
+VERIFIERS = MappingProxyType({case_id: TRUSTED_DIR / f"verify_{i:02}.py"
+                              for i, case_id in enumerate(IDS, 1)})
 ALLOW = ["vibe", "git", "read", "write", "test"]
 SLOT, DRIVER = "recorded-offline", "deterministic-rust-cli-v1"
 ERRORS = (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError)
@@ -194,7 +199,7 @@ def arm(directory, identity, c, control_hash, rows):
     return [score(a, files) for a in rows], owners, attempts
 
 
-def check_case(case: Path) -> bool:
+def check_case(case: Path, *, pins=None) -> bool:
     try:
         m = tomllib.loads(read(case / "case.toml").decode())
         keys(m, "schema id task model_slot allowed_tools oracle")
@@ -204,8 +209,12 @@ def check_case(case: Path) -> bool:
         inputs = tree(case / "input")
         task = inputs["task.txt"]
         need(task == (m["task"] + "\n").encode(), "task differs")
+        oracle = read(case / "oracle.json")
+        if pins is not None:
+            need(digest(oracle) == pins[0], "oracle digest differs")
+            need(digest(inputs["tools.json"]) == pins[1], "controls digest differs")
         c = controls(inputs["tools.json"])
-        rows = assertions(read(case / "oracle.json"))
+        rows = assertions(oracle)
         identity = dict(schema=1, id=case.name, task_sha256=digest(task), input_sha256=tree_hash(inputs))
         b, c_arm = [arm(case / "runs" / side, identity, c, digest(inputs["tools.json"]), rows) for side in "BC"]
         print(compact({"id": case.name, "B": b[0], "C": c_arm[0]}), file=sys.stderr)
@@ -229,7 +238,29 @@ def check_case(case: Path) -> bool:
         return False
 
 
-def main(root: Path = Path(__file__).resolve().parent) -> int:
+def check_full_case(case: Path) -> bool:
+    """verify(case, 'B'|'C') returns (collection_ok, task_ok), both booleans."""
+    try:
+        path = VERIFIERS[case.name]
+        sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location("_frozen_verifier", path)
+        verifier = importlib.util.module_from_spec(spec)
+        # Compile the checked sibling bytes, never a cached module.
+        exec(compile(read(path), str(path), "exec"), verifier.__dict__)
+        if not check_case(case, pins=(verifier.ORACLE_SHA256, verifier.CONTROLS_SHA256)):
+            return False
+        b, c = [verifier.verify(case, side) for side in "BC"]
+        for integrity, task in (b, c):
+            need(type(integrity) is bool and type(task) is bool, "invalid verifier result")
+        print(compact({"id": case.name, "B_task": b[1], "C_task": c[1]}), file=sys.stderr)
+        return b[0] and c[0] and c[1]
+    except Exception as error:
+        # Bad evidence or an incomplete verifier must not truncate the twelve rows.
+        print(f"{case.name}: {error}", file=sys.stderr)
+        return False
+
+
+def main(root: Path = TRUSTED_DIR) -> int:
     valid = False
     try:
         manifest = tomllib.loads(read(root / "manifest.toml").decode())
@@ -239,7 +270,7 @@ def main(root: Path = Path(__file__).resolve().parent) -> int:
         valid = True
     except ERRORS as error:
         print(error, file=sys.stderr)
-    cases = [{"id": i, "outcome": "pass" if check_case(root / i) else "fail"} for i in IDS]
+    cases = [{"id": i, "outcome": "pass" if check_full_case(root / i) else "fail"} for i in IDS]
     print(json.dumps({"denominator": len(IDS), "cases": cases}, separators=(",", ":")))
     return int(not valid or any(row["outcome"] != "pass" for row in cases))
 
