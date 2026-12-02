@@ -69,8 +69,12 @@ mod drift_cases;
 mod report;
 pub use report::{
     CHANGE_LIST_PROTOCOL, CHANGE_REPORT_PROTOCOL, ChangeDocumentRow, ChangeList, ChangeListRow,
-    ChangeNeedRow, ChangeReport, ChangeWorkRow, change_report, list_changes,
+    ChangeNeedRow, ChangeReport, ChangeWorkRow, DIALECT_CHANGE_REPORT_PROTOCOL,
+    DialectChangeReport, DialectOperationRow, ShownChange, change_report, list_changes,
+    show_change,
 };
+#[cfg(test)]
+mod dialect_list_cases;
 #[cfg(test)]
 mod report_cases;
 

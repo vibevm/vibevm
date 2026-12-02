@@ -135,12 +135,14 @@ fn list_names_valid_and_invalid_changes() {
             ChangeListRow {
                 id: ID.into(),
                 title: Some("Initial user title".into()),
-                valid: true
+                valid: true,
+                mount: None,
             },
             ChangeListRow {
                 id: invalid.into(),
                 title: None,
-                valid: false
+                valid: false,
+                mount: None,
             },
         ]
     );

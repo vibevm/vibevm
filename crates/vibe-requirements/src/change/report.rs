@@ -1,7 +1,12 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-REPORT");
 
-use super::{SavedChangeError, read_saved_change};
+use super::model::{Named, resolve};
+use super::{
+    DialectChange, DialectChanges, ModelError, SavedChangeError, read_dialect_changes,
+    read_saved_change,
+};
 use vibe_core::manifest::change::{CHANGES_DIR, ChangeDocumentRole, ChangeId};
+use vibe_dialect::{Diagnostic, Severity};
 use vibe_safefs::Project;
 use vibe_workspace::SelectedWorkspace;
 
@@ -57,6 +62,97 @@ pub struct ChangeListRow {
     pub id: String,
     pub title: Option<String>,
     pub valid: bool,
+    /// The mount of the dialect source of a dialect change; absent for a native change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mount: Option<String>,
+}
+
+/// The `protocol` member of the report of one dialect change.
+pub const DIALECT_CHANGE_REPORT_PROTOCOL: &str = "vibe-dialect-change-report/1";
+
+/// One operation of a dialect change as `vibe change show` reports it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct DialectOperationRow {
+    pub id: String,
+    pub class: &'static str,
+    pub target: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// The pin: `absent`, a unit digest, or null while unpinned.
+    pub base: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heir: Option<String>,
+}
+
+/// The `vibe-dialect-change-report/1` document (PROP-080
+/// ##DIALECT-CHANGE-REPORT): one open change of a dialect source in the
+/// change model (PROP-080 ##CHANGE-MODEL). It holds no verdict; freshness
+/// is the question of `vibe change check`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-080#DIALECT-CHANGE-REPORT"
+)]
+pub struct DialectChangeReport {
+    pub protocol: &'static str,
+    pub id: String,
+    pub dialect: String,
+    pub edition: String,
+    pub mount: String,
+    pub directory: String,
+    pub operations: Vec<DialectOperationRow>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// What `vibe change show` prints: the report of a native change or of a
+/// dialect change, each serialised as its own document.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(untagged)]
+pub enum ShownChange {
+    Native(ChangeReport),
+    Dialect(DialectChangeReport),
+}
+
+/// The report of the change that `id` names (see `resolve`).
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL")]
+pub fn show_change(
+    selected: &vibe_workspace::SelectedWorkspace,
+    id: &str,
+) -> Result<ShownChange, ModelError> {
+    let read = read_dialect_changes(selected)?;
+    match resolve(&read, id)? {
+        Named::Native(native) => Ok(ShownChange::Native(change_report(selected, native)?)),
+        Named::Dialect(change) => Ok(ShownChange::Dialect(dialect_change_report(change))),
+    }
+}
+
+fn dialect_change_report(change: &DialectChange) -> DialectChangeReport {
+    DialectChangeReport {
+        protocol: DIALECT_CHANGE_REPORT_PROTOCOL,
+        id: change.id.clone(),
+        dialect: change.dialect.clone(),
+        edition: change.edition.clone(),
+        mount: change.mount.clone(),
+        directory: change.directory.clone(),
+        operations: change
+            .operations
+            .iter()
+            .map(|operation| DialectOperationRow {
+                id: operation.id.clone(),
+                class: operation.class.as_str(),
+                target: operation.target.clone(),
+                parent: operation.parent.clone(),
+                base: operation.base.as_wire().map(str::to_string),
+                to_key: operation.to_key.clone(),
+                reason: operation.reason.clone(),
+                heir: operation.heir.clone(),
+            })
+            .collect(),
+        diagnostics: change.diagnostics.clone(),
+    }
 }
 
 /// Report digests over retained inputs and observe each declared path for presence.
@@ -128,7 +224,18 @@ pub fn change_report(
 
 /// List change IDs, retaining unreadable entries without inferring a title.
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-REPORT")]
-pub fn list_changes(selected: &SelectedWorkspace) -> Result<ChangeList, SavedChangeError> {
+pub fn list_changes(selected: &SelectedWorkspace) -> Result<ChangeList, ModelError> {
+    let read = read_dialect_changes(selected)?;
+    Ok(ChangeList {
+        protocol: CHANGE_LIST_PROTOCOL,
+        changes: list_rows(selected, &read)?,
+    })
+}
+
+pub(crate) fn list_rows(
+    selected: &SelectedWorkspace,
+    read: &DialectChanges,
+) -> Result<Vec<ChangeListRow>, ModelError> {
     let unavailable = |_| SavedChangeError::Unavailable("changes directory");
     let project = Project::open(&selected.selected_root).map_err(unavailable)?;
     let mut owned: Vec<String> = vibe_core::layout::current_specs_root()
@@ -154,13 +261,22 @@ pub fn list_changes(selected: &SelectedWorkspace) -> Result<ChangeList, SavedCha
             changes.push(ChangeListRow {
                 id,
                 valid: title.is_some(),
+                mount: None,
                 title,
             });
         }
         changes.sort_by(|a, b| a.id.cmp(&b.id));
     }
-    Ok(ChangeList {
-        protocol: CHANGE_LIST_PROTOCOL,
-        changes,
-    })
+    changes.extend(read.changes.iter().map(|change| {
+        ChangeListRow {
+            id: change.id.clone(),
+            title: None,
+            valid: !change
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.severity == Severity::Error),
+            mount: Some(change.mount.clone()),
+        }
+    }));
+    Ok(changes)
 }

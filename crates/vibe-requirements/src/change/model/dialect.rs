@@ -48,6 +48,94 @@ impl DialectChange {
 pub struct DialectChanges {
     pub changes: Vec<DialectChange>,
     pub documents: DocumentSet,
+    /// The ids of the native changes of the selected node: the directory
+    /// names below `<specs root>/changes/` that `ChangeId::parse` accepts and
+    /// that hold a file `change.toml` the held read returns, sorted. A bare id that is one
+    /// of them has the native change as a candidate (PROP-084
+    /// ##STATUS-CHANGE-SELECTION).
+    pub native: Vec<String>,
+}
+
+/// The ids of the native changes below the node at `root` (see
+/// `DialectChanges::native`), listed and probed through the held no-follow
+/// source read, as `list_changes` lists them (PROP-071
+/// ##CHANGE-SAVED-READ); an absent or unreadable directory gives none.
+fn native_ids(root: &std::path::Path) -> Vec<String> {
+    use vibe_core::manifest::change::{CHANGE_MANIFEST, CHANGES_DIR, ChangeId};
+    let Ok(project) = vibe_safefs::Project::open(root) else {
+        return Vec::new();
+    };
+    let changes = vibe_core::layout::current_specs_root().join(CHANGES_DIR);
+    let owned: Vec<String> = changes
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let parts: Vec<&str> = owned.iter().map(String::as_str).collect();
+    let Ok(Some(directory)) = project.dir_if_present(&parts) else {
+        return Vec::new();
+    };
+    let Ok(names) = project.child_names(&directory) else {
+        return Vec::new();
+    };
+    let changes = vibe_core::machine_json_path(&changes);
+    let mut ids: Vec<String> = names
+        .into_iter()
+        .filter(|name| ChangeId::parse(name).is_ok())
+        .filter(|name| {
+            matches!(
+                project.read_source_bytes(&format!("{changes}/{name}/{CHANGE_MANIFEST}")),
+                Ok(Some(_))
+            )
+        })
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// What an id given to `vibe change show` or `vibe change check` names.
+pub(crate) enum Named<'a> {
+    Native(&'a str),
+    Dialect(&'a DialectChange),
+}
+
+/// Resolves an id: `native:<id>` names a native change, `<mount>:<name>`
+/// the open change `<name>` of the dialect row with that mount; a bare id
+/// names its one candidate (the native change of that id, when its
+/// directory holds `change.toml`, and the open dialect changes of that
+/// name), and an id without a candidate goes to the native reader
+/// (PROP-084 ##STATUS-CHANGE-SELECTION).
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL")]
+pub(crate) fn resolve<'a>(read: &'a DialectChanges, id: &'a str) -> Result<Named<'a>, ModelError> {
+    if let Some(native) = id.strip_prefix("native:") {
+        return Ok(Named::Native(native));
+    }
+    if let Some((mount, name)) = id.split_once(':') {
+        return read
+            .changes
+            .iter()
+            .find(|change| change.mount == mount && change.id == name)
+            .map(Named::Dialect)
+            .ok_or_else(|| ModelError::NoChange { id: id.to_string() });
+    }
+    let native = read.native.iter().any(|native| native == id);
+    let named: Vec<&DialectChange> = read
+        .changes
+        .iter()
+        .filter(|change| change.id == id)
+        .collect();
+    match (native, named.as_slice()) {
+        (_, []) => Ok(Named::Native(id)),
+        (false, [change]) => Ok(Named::Dialect(change)),
+        _ => Err(ModelError::AmbiguousChange {
+            id: id.to_string(),
+            candidates: native
+                .then_some("native")
+                .into_iter()
+                .chain(named.iter().map(|change| change.mount.as_str()))
+                .collect::<Vec<_>>()
+                .join(", "),
+        }),
+    }
 }
 
 /// The node path of `file`, a path below the declared directory `directory`.
@@ -92,7 +180,10 @@ fn file_bytes(tree: &SourceTree, path: &str) -> Vec<u8> {
 pub fn read_dialect_changes(
     selected: &vibe_workspace::SelectedWorkspace,
 ) -> Result<DialectChanges, ModelError> {
-    let mut read = DialectChanges::default();
+    let mut read = DialectChanges {
+        native: native_ids(&selected.selected_root),
+        ..DialectChanges::default()
+    };
     let Some((_, manifest)) = selected
         .workspace
         .iter_nodes()

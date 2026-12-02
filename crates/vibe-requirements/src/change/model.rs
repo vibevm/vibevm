@@ -2,6 +2,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL");
 
 mod dialect;
+pub(crate) use dialect::{Named, resolve};
 mod documents;
 pub use dialect::{DialectChange, DialectChanges, dialect_operation_states, read_dialect_changes};
 pub use documents::{CurrentDocument, DocumentForm, DocumentSet, read_documents};
@@ -100,6 +101,14 @@ pub enum ModelError {
         dialect: String,
         edition: String,
     },
+    #[error(
+        "violates REQ spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL: no change `{id}` in this project ; fix: name a change that `vibe change list` shows"
+    )]
+    NoChange { id: String },
+    #[error(
+        "violates REQ spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL: change `{id}` is ambiguous: {candidates}; write `native:{id}` or `<mount>:{id}` ; fix: qualify the change id with `native:` or with the mount of its dialect source"
+    )]
+    AmbiguousChange { id: String, candidates: String },
     #[error(
         "violates REQ spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-SOURCE-TREE: the files of dialect source `{directory}` changed while they were observed ; fix: run the command again once the files no longer change"
     )]

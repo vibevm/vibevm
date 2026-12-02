@@ -1,9 +1,13 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-ORIGIN-CAPTURE");
 
+use super::model::{Named, resolve};
+use super::report::list_rows;
 use super::{
-    CaptureStatus, Freshness, ModelError, OperationState, SavedChangeError, change_freshness,
-    change_report, list_changes, operation_states, read_change_model, read_documents,
+    CaptureStatus, DialectChange, DocumentSet, Freshness, ModelError, OperationState,
+    change_freshness, change_report, dialect_operation_states, operation_states, read_change_model,
+    read_dialect_changes, read_documents,
 };
+use vibe_dialect::Severity;
 use vibe_workspace::SelectedWorkspace;
 
 pub const CHANGE_CHECK_PROTOCOL: &str = "vibe-change-check/1";
@@ -22,6 +26,13 @@ pub struct ChangeCheckRow {
     pub problems: Vec<String>,
     pub freshness: Option<Freshness>,
     pub operations: Vec<OperationState>,
+    /// The mount of the dialect source of a dialect change; absent for a native change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mount: Option<String>,
+    /// What the lowering reported for the files of a dialect change (PROP-082
+    /// ##CHANGE-ERRORS-STOP-THE-FOLD); an Error fails the row. Absent when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<vibe_dialect::Diagnostic>,
 }
 
 #[specmark::spec(
@@ -51,60 +62,108 @@ fn problem(status: CaptureStatus) -> Option<&'static str> {
 pub fn check_changes(
     selected: &SelectedWorkspace,
     ids: &[String],
-) -> Result<ChangeCheck, SavedChangeError> {
-    let listed: Vec<String>;
-    let ids = if ids.is_empty() {
-        listed = list_changes(selected)?
-            .changes
-            .into_iter()
-            .map(|row| row.id)
-            .collect();
-        &listed[..]
-    } else {
-        ids
-    };
-    let mut changes = Vec::with_capacity(ids.len());
-    for id in ids {
-        let mut problems = Vec::new();
-        let mut operations = Vec::new();
-        match change_report(selected, id) {
-            Err(err) => problems.push(err.to_string()),
-            Ok(report) => {
-                for origin in report.origins {
-                    let package = &origin.package;
-                    if let Some(reason) = problem(origin.manifest.status) {
-                        problems.push(format!("origin {package} manifest is {reason}"));
-                    }
-                    for doc in origin.documents {
-                        if let Some(reason) = problem(doc.status) {
-                            problems.push(format!(
-                                "origin {package} document {} is {reason}",
-                                doc.address
-                            ));
-                        }
-                    }
-                }
-                match checked_operations(selected, id) {
-                    Ok(states) => operations = states,
-                    Err(err) => problems.push(err.to_string()),
-                }
+) -> Result<ChangeCheck, ModelError> {
+    let read = read_dialect_changes(selected)?;
+    let mut changes = Vec::new();
+    if ids.is_empty() {
+        for row in list_rows(selected, &read)? {
+            if let Some(mount) = row.mount {
+                let change = read
+                    .changes
+                    .iter()
+                    .find(|c| c.mount == mount && c.id == row.id)
+                    .ok_or_else(|| ModelError::NoChange {
+                        id: format!("{mount}:{}", row.id),
+                    })?;
+                changes.push(dialect_row(change, &read.documents));
+            } else {
+                changes.push(native_row(selected, &row.id));
             }
         }
-        let freshness = (!operations.is_empty()).then(|| change_freshness(&operations));
-        if freshness == Some(Freshness::Stale) {
-            problems.push("freshness is stale".into());
+    } else {
+        for id in ids {
+            changes.push(match resolve(&read, id) {
+                Ok(Named::Native(native)) => native_row(selected, native),
+                Ok(Named::Dialect(change)) => dialect_row(change, &read.documents),
+                Err(error) => ChangeCheckRow {
+                    id: id.clone(),
+                    passed: false,
+                    problems: vec![error.to_string()],
+                    freshness: None,
+                    operations: Vec::new(),
+                    mount: None,
+                    diagnostics: Vec::new(),
+                },
+            });
         }
-        changes.push(ChangeCheckRow {
-            id: id.clone(),
-            passed: problems.is_empty(),
-            problems,
-            freshness,
-            operations,
-        });
     }
     Ok(ChangeCheck {
         protocol: CHANGE_CHECK_PROTOCOL,
         passed: changes.iter().all(|row| row.passed),
         changes,
     })
+}
+
+fn native_row(selected: &SelectedWorkspace, id: &str) -> ChangeCheckRow {
+    let mut problems = Vec::new();
+    let mut operations = Vec::new();
+    match change_report(selected, id) {
+        Err(err) => problems.push(err.to_string()),
+        Ok(report) => {
+            for origin in report.origins {
+                let package = &origin.package;
+                if let Some(reason) = problem(origin.manifest.status) {
+                    problems.push(format!("origin {package} manifest is {reason}"));
+                }
+                for doc in origin.documents {
+                    if let Some(reason) = problem(doc.status) {
+                        problems.push(format!(
+                            "origin {package} document {} is {reason}",
+                            doc.address
+                        ));
+                    }
+                }
+            }
+            match checked_operations(selected, id) {
+                Ok(states) => operations = states,
+                Err(err) => problems.push(err.to_string()),
+            }
+        }
+    }
+    let freshness = (!operations.is_empty()).then(|| change_freshness(&operations));
+    if freshness == Some(Freshness::Stale) {
+        problems.push("freshness is stale".into());
+    }
+    ChangeCheckRow {
+        id: id.to_owned(),
+        passed: problems.is_empty(),
+        problems,
+        freshness,
+        operations,
+        mount: None,
+        diagnostics: Vec::new(),
+    }
+}
+
+fn dialect_row(change: &DialectChange, docs: &DocumentSet) -> ChangeCheckRow {
+    let operations = dialect_operation_states(change, docs);
+    let freshness = (!operations.is_empty()).then(|| change_freshness(&operations));
+    let mut problems = Vec::new();
+    if freshness == Some(Freshness::Stale) {
+        problems.push("freshness is stale".to_string());
+    }
+    let passed = problems.is_empty()
+        && !change
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.severity == Severity::Error);
+    ChangeCheckRow {
+        id: change.id.clone(),
+        passed,
+        problems,
+        freshness,
+        operations,
+        mount: Some(change.mount.clone()),
+        diagnostics: change.diagnostics.clone(),
+    }
 }
