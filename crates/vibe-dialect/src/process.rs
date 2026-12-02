@@ -3,6 +3,9 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-084#PROCESS-IS-EDITION-DATA");
 
+/// Validation of authored process definitions.
+pub mod authored;
+
 use specmark::spec;
 use std::borrow::Cow;
 use vibe_core::manifest::change::{ChangeDocument, ChangeDocumentRole};
