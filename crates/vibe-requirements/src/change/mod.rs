@@ -1,5 +1,11 @@
 //! Read-only authored change observation; no scheduler or mutation authority.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SAVED-READ");
+mod model;
+pub use model::{ChangeModel, ModelError, PayloadUnit, read_change_model};
+pub use vibe_core::manifest::change::{BasePin, Operation, OperationClass};
+#[cfg(test)]
+mod model_cases;
+
 mod read;
 pub use read::{SavedChange, SavedChangeError, plan_saved_change_migration, read_saved_change};
 #[cfg(test)]

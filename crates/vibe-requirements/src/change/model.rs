@@ -1,0 +1,164 @@
+//! One change model over the native storage form (PROP-080); reading writes nothing.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL");
+
+use std::path::{Path, PathBuf};
+
+use super::{Operation, OperationClass, SavedChangeError, read_saved_change};
+use vibe_core::manifest::change::{
+    ChangeDelta, ChangeManifest, DELTA_FILE, DeltaError, DeltaErrorKind, DeltaPayload,
+};
+use vibe_dialect::Diagnostic;
+use vibe_safefs::Project;
+use vibe_specdoc::doc::Section;
+use vibe_workspace::SelectedWorkspace;
+
+/// The unit brought by an operation and the exact bytes used for its identity.
+#[derive(Debug, Clone, PartialEq)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-PAYLOAD")]
+pub struct PayloadUnit {
+    pub operation: String,
+    pub path: String,
+    pub bytes: Vec<u8>,
+    pub section: Section,
+}
+
+/// A native change with its operations in authored order and its retained payloads.
+#[derive(Debug, Clone)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL")]
+pub struct ChangeModel {
+    pub id: String,
+    pub operations: Vec<Operation>,
+    pub payload: Vec<PayloadUnit>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub manifest: ChangeManifest,
+    pub directory: PathBuf,
+    pub delta_text: Option<String>,
+    pub delta_identity: String,
+}
+
+impl ChangeModel {
+    /// Return the retained payload for an operation that supplied one.
+    pub fn payload_of(&self, operation: &str) -> Option<&PayloadUnit> {
+        self.payload.iter().find(|p| p.operation == operation)
+    }
+}
+
+/// A saved-change, delta, or file-read refusal.
+#[derive(Debug, thiserror::Error)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-READ-REFUSALS")]
+pub enum ModelError {
+    #[error(transparent)]
+    Saved(#[from] SavedChangeError),
+    #[error(transparent)]
+    Delta(#[from] DeltaError),
+    #[error(
+        "violates REQ spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL-STORAGE-FORMS: {0} is unreadable ; fix: make it a readable file below the selected node"
+    )]
+    Unavailable(String),
+}
+
+/// Read the optional delta and its payload files without reading the targeted documents.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-PAYLOAD")]
+pub fn read_change_model(
+    selected: &SelectedWorkspace,
+    id: &str,
+) -> Result<ChangeModel, ModelError> {
+    let saved = read_saved_change(
+        &selected.selected_root,
+        selected.selected.as_str(),
+        None,
+        id,
+    )?;
+    let project = Project::open(&selected.selected_root)
+        .map_err(|_| ModelError::Unavailable("selected node".into()))?;
+    let manifest = saved.manifest;
+    let directory = manifest.directory().to_path_buf();
+    let delta_path = vibe_core::machine_json_path(&directory.join(DELTA_FILE));
+    let (delta, delta_text) = match project
+        .read_source_bytes(&delta_path)
+        .map_err(|_| ModelError::Unavailable(delta_path))?
+    {
+        Some(bytes) => {
+            let text = String::from_utf8(bytes).map_err(|_| DeltaError {
+                kind: DeltaErrorKind::Syntax,
+                operation: "document".into(),
+                key: "document".into(),
+                reason: "delta.toml is not UTF-8",
+            })?;
+            (ChangeDelta::parse_str(&text, &manifest)?, Some(text))
+        }
+        None => (ChangeDelta::default(), None),
+    };
+    let mut payload = Vec::new();
+    for op in delta.operations() {
+        if let Some(path) = &op.payload {
+            payload.push(read_payload(&project, &directory, op, path)?);
+        }
+    }
+    let observations: Vec<_> = payload
+        .iter()
+        .map(|p| DeltaPayload {
+            path: &p.path,
+            bytes: &p.bytes,
+        })
+        .collect();
+    let delta_identity = delta
+        .identity(&manifest, &observations)?
+        .digest()
+        .to_owned();
+    Ok(ChangeModel {
+        id: manifest.id().as_str().into(),
+        operations: delta.operations().to_vec(),
+        payload,
+        diagnostics: Vec::new(),
+        manifest,
+        directory,
+        delta_text,
+        delta_identity,
+    })
+}
+
+fn read_payload(
+    project: &Project,
+    directory: &Path,
+    op: &Operation,
+    path: &str,
+) -> Result<PayloadUnit, DeltaError> {
+    let refuse = |reason| DeltaError {
+        kind: DeltaErrorKind::Payload,
+        operation: op.id.clone(),
+        key: "payload".into(),
+        reason,
+    };
+    let bytes = project
+        .read_source_bytes(&vibe_core::machine_json_path(&directory.join(path)))
+        .ok()
+        .flatten()
+        .ok_or_else(|| refuse("payload file is missing or unreadable"))?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| refuse("payload file is not UTF-8"))?;
+    let mut doc = vibe_specdoc::from_xml(text)
+        .map_err(|_| refuse("payload file is not a native XML spec document"))?;
+    let shape = || {
+        refuse("payload file must hold exactly one top-level section and nothing else but a title")
+    };
+    if doc.sections.len() != 1 || !doc.preamble.is_empty() || doc.status.is_some() {
+        return Err(shape());
+    }
+    let section = doc.sections.pop().ok_or_else(shape)?;
+    if !op
+        .target
+        .split_once('#')
+        .is_some_and(|(_, id)| section.id.as_deref() == Some(id))
+    {
+        return Err(refuse("payload section id differs from the target id"));
+    }
+    if op.class == OperationClass::Retext && !section.sections.is_empty() {
+        return Err(refuse("a retext payload has no child section"));
+    }
+    Ok(PayloadUnit {
+        operation: op.id.clone(),
+        path: path.into(),
+        bytes,
+        section,
+    })
+}
