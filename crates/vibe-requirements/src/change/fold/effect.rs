@@ -5,6 +5,7 @@ use super::super::{
     DocumentSet, Operation, OperationClass, freshness,
     model::{find_section, is_tombstone, split_address},
 };
+use super::input::IdentityPolicy;
 use super::plan::TouchedUnit;
 use progress_core::model::{Stage, State};
 use std::collections::BTreeMap;
@@ -54,6 +55,7 @@ impl Working {
         &mut self,
         op: &Operation,
         payload: Option<&Section>,
+        policy: IdentityPolicy,
     ) -> Result<(), EffectError> {
         use OperationClass::*;
         let (path, id) = self.resolve(&op.target).ok_or(TargetMissing)?;
@@ -90,9 +92,21 @@ impl Working {
             Rename => {
                 let key = op.to_key.as_deref().ok_or(TargetMissing)?;
                 let (base, old) = op.target.split_once('#').ok_or(TargetMissing)?;
-                let tombstone = rename(target, key, format!("{base}#{key}"));
+                let new_id = policy.renamed_id(key).ok_or(TargetMissing)?;
+                let tombstone = rename(target, &new_id, format!("{base}#{new_id}"));
+                if policy == IdentityPolicy::Title {
+                    target.title = key.to_owned();
+                    target.key = Some(key.to_owned());
+                    for child in &mut target.sections {
+                        if let Some(key) = &child.key
+                            && let Ok(id) = vibe_specdoc::names::child_id(&new_id, key)
+                        {
+                            child.id = Some(id);
+                        }
+                    }
+                }
                 siblings.insert(index + 1, tombstone);
-                self.renamed.insert((path, old.into()), key.into());
+                self.renamed.insert((path, old.into()), new_id);
             }
             Move => {
                 // Look up the destination after detaching: its old indices can shift.

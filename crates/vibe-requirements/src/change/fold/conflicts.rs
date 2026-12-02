@@ -2,10 +2,15 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-CONFLICTS");
 
 use super::super::{DocumentSet, Operation, OperationClass, model::find_section};
+use super::input::IdentityPolicy;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-CONFLICTS")]
-pub(super) fn conflicting(operations: &[Operation], docs: &DocumentSet) -> BTreeSet<String> {
+pub(super) fn conflicting(
+    operations: &[Operation],
+    docs: &DocumentSet,
+    policy: IdentityPolicy,
+) -> BTreeSet<String> {
     use OperationClass::*;
     let mut ids = BTreeSet::new();
     let mut targets: BTreeMap<&str, Vec<&Operation>> = BTreeMap::new();
@@ -29,8 +34,10 @@ pub(super) fn conflicting(operations: &[Operation], docs: &DocumentSet) -> BTree
     for op in operations {
         match op.class {
             Rename => {
-                if let Some(((document, _), key)) =
-                    op.target.split_once('#').zip(op.to_key.as_deref())
+                if let Some(((document, _), key)) = op
+                    .target
+                    .split_once('#')
+                    .zip(op.to_key.as_deref().and_then(|key| policy.renamed_id(key)))
                     && let Some(group) = targets.get(format!("{document}#{key}").as_str())
                 {
                     for add in group.iter().filter(|candidate| candidate.class == Add) {

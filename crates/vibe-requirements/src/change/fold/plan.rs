@@ -2,11 +2,12 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS");
 
 use super::super::{
-    ChangeModel, DocumentSet, Freshness, Operation, OperationClass, OperationState,
-    change_freshness, model::split_address, operation_states,
+    ChangeModel, DocumentForm, DocumentSet, Freshness, Operation, OperationClass, OperationState,
+    change_freshness, freshness::state_of, model::split_address,
 };
 use super::{
     effect::Working,
+    input::{FoldInput, IdentityPolicy},
     invariants,
     report::{FOLD_PLAN_PROTOCOL, FoldPlan, OperationOutcome, PlannedOperation, WouldDrop},
 };
@@ -62,12 +63,6 @@ fn parent_exists(op: &Operation, docs: &DocumentSet) -> bool {
     }
 }
 
-fn valid_id(id: &str) -> bool {
-    let mut bytes = id.bytes();
-    bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
-        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-}
-
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-TARGET-STATE")]
 fn target_refusal(
     op: &Operation,
@@ -80,7 +75,7 @@ fn target_refusal(
         Replace | Retext | Rename | Move if docs.live_unit(&op.target).is_none() => {
             Some(TARGET_MISSING)
         }
-        Rename if !op.to_key.as_deref().is_some_and(valid_id) => Some(INVALID_KEY),
+        Rename if renamed_to.is_none() => Some(INVALID_KEY),
         Rename if renamed_to.is_some_and(|address| docs.is_taken(address)) => Some(TARGET_EXISTS),
         Add | Move if !parent_exists(op, docs) => Some(TARGET_MISSING),
         _ => None,
@@ -118,13 +113,13 @@ enum EffectRefusal {
 
 fn checked_effect(
     working: &mut Working,
-    model: &ChangeModel,
+    input: FoldInput<'_>,
     docs: &DocumentSet,
     op: &Operation,
     removed: &BTreeSet<(String, String)>,
 ) -> Result<(), EffectRefusal> {
     let (path, _) = split_address(&op.target).ok_or(EffectRefusal::Missing)?;
-    let payload = model.payload_of(&op.id).map(|p| &p.section);
+    let payload = input.payload_of(&op.id).map(|p| &p.section);
     if op.class == OperationClass::Replace {
         let old = docs.live_unit(&op.target).ok_or(EffectRefusal::Missing)?;
         let missing =
@@ -139,13 +134,14 @@ fn checked_effect(
         .cloned()
         .ok_or(EffectRefusal::Missing)?;
     working
-        .apply(op, payload)
+        .apply(op, payload, input.policy)
         .map_err(|_| EffectRefusal::Missing)?;
     let now = working.documents.get(&path).ok_or(EffectRefusal::Missing)?;
     let violations = invariants::new_violations(&before, now);
-    let form = docs
-        .get(&path)
-        .map_or(super::super::DocumentForm::Xml, |d| d.form);
+    let form = match input.policy {
+        IdentityPolicy::Title => DocumentForm::Xml,
+        IdentityPolicy::Identity => docs.get(&path).map_or(DocumentForm::Xml, |d| d.form),
+    };
     let refusal = if violations
         .iter()
         .any(|v| matches!(v.rule, vibe_specdoc::UnitRule::SiblingKeysDiffer))
@@ -231,7 +227,28 @@ fn wording(code: &str) -> (&'static str, Option<&'static str>) {
 /// Evaluate the ordered operations against a single observation of their documents.
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS")]
 pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) -> FoldEvaluation {
-    let states = operation_states(model, docs);
+    plan_input(FoldInput::native(model), docs, allow_unpinned)
+}
+
+/// Plan a change using the identity policy of its target documents.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS")]
+pub fn plan_input(
+    input: FoldInput<'_>,
+    docs: &DocumentSet,
+    allow_unpinned: bool,
+) -> FoldEvaluation {
+    let states: Vec<_> = input
+        .operations
+        .iter()
+        .map(|op| {
+            state_of(
+                op,
+                input.payload_of(&op.id).map(|p| &p.section),
+                docs,
+                input.new_id(op).as_deref(),
+            )
+        })
+        .collect();
     let freshness = change_freshness(&states);
     let by_id: BTreeMap<_, _> = states
         .iter()
@@ -239,9 +256,9 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
         .collect();
     let mut operations = Vec::with_capacity(states.len());
     let mut diagnostics = Vec::new();
-    let conflicts = super::conflicts::conflicting(&model.operations, docs);
+    let conflicts = super::conflicts::conflicting(input.operations, docs, input.policy);
     let mut working = Working::from_set(docs);
-    let removed = model
+    let removed = input
         .operations
         .iter()
         .filter(|op| op.class == OperationClass::Remove)
@@ -251,12 +268,12 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
         })
         .collect();
     let mut would_drop = Vec::new();
-    for op in fold_order(&model.operations) {
+    for op in fold_order(input.operations) {
         let state = by_id[op.id.as_str()];
         let renamed_to = if op.class == OperationClass::Rename {
             op.target
                 .split_once('#')
-                .zip(op.to_key.as_ref())
+                .zip(input.new_id(op))
                 .map(|((base, _), key)| format!("{base}#{key}"))
         } else {
             None
@@ -264,7 +281,9 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
         let mut mount_diagnostic = None;
         let (outcome, code) = if conflicts.contains(&op.id) {
             (OperationOutcome::Refused, Some(CONFLICTING_OPERATIONS))
-        } else if let Some((mount, directory)) = lowered_source(op, docs) {
+        } else if input.policy == IdentityPolicy::Identity
+            && let Some((mount, directory)) = lowered_source(op, docs)
+        {
             mount_diagnostic = Some((
                 format!(
                     "the operation names the lowered tree `{mount}` of the dialect source `{directory}`; a native change cannot change it"
@@ -276,7 +295,7 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
             decide(op, state, docs, renamed_to.as_deref(), allow_unpinned)
         };
         let (outcome, code, detail) = if outcome == OperationOutcome::Apply
-            && let Err(refusal) = checked_effect(&mut working, model, docs, op, &removed)
+            && let Err(refusal) = checked_effect(&mut working, input, docs, op, &removed)
         {
             let (code, detail) = match refusal {
                 EffectRefusal::Missing => (TARGET_MISSING, None),
@@ -339,6 +358,18 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
             renamed_to,
         });
     }
+    if let Some(finish) = input.finish {
+        let named: BTreeSet<_> = input
+            .operations
+            .iter()
+            .filter_map(|op| split_address(&op.target).map(|(doc, _)| doc))
+            .collect();
+        for (key, doc) in &mut working.documents {
+            if named.contains(key) {
+                finish(key, doc);
+            }
+        }
+    }
     let mut touched = Vec::new();
     let mut changed = std::collections::BTreeSet::new();
     for row in &mut operations {
@@ -361,7 +392,7 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
     FoldEvaluation {
         plan: FoldPlan {
             protocol: FOLD_PLAN_PROTOCOL,
-            change: model.id.clone(),
+            change: input.id.to_owned(),
             freshness,
             operations,
             would_drop,

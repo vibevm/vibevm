@@ -3,6 +3,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS");
 mod apply;
 mod conflicts;
 mod effect;
+mod input;
 mod invariants;
 mod plan;
 mod report;
@@ -10,5 +11,6 @@ mod write;
 #[cfg(test)]
 mod write_cases;
 pub use apply::{FOLD_RESULT_PROTOCOL, FoldOutcome, FoldResult, ResultOperation, apply_fold};
-pub use plan::{FoldEvaluation, TouchedUnit, plan_fold};
+pub use input::{FoldInput, IdentityPolicy};
+pub use plan::{FoldEvaluation, TouchedUnit, plan_fold, plan_input};
 pub use report::{FOLD_PLAN_PROTOCOL, FoldPlan, OperationOutcome, PlannedOperation, WouldDrop};

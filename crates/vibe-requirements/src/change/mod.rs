@@ -8,9 +8,9 @@ mod close_cases;
 
 mod fold;
 pub use fold::{
-    FOLD_PLAN_PROTOCOL, FOLD_RESULT_PROTOCOL, FoldEvaluation, FoldOutcome, FoldPlan, FoldResult,
-    OperationOutcome, PlannedOperation, ResultOperation, TouchedUnit, WouldDrop, apply_fold,
-    plan_fold,
+    FOLD_PLAN_PROTOCOL, FOLD_RESULT_PROTOCOL, FoldEvaluation, FoldInput, FoldOutcome, FoldPlan,
+    FoldResult, IdentityPolicy, OperationOutcome, PlannedOperation, ResultOperation, TouchedUnit,
+    WouldDrop, apply_fold, plan_fold, plan_input,
 };
 #[cfg(test)]
 mod fold_apply_cases;
@@ -24,6 +24,8 @@ mod fold_mount_cases;
 mod fold_plan_cases;
 #[cfg(test)]
 mod fold_rule_cases;
+#[cfg(test)]
+mod fold_title_cases;
 
 mod pin_dialect;
 pub use pin_dialect::{DialectPins, plan_dialect_pins};
