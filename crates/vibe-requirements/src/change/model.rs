@@ -1,7 +1,38 @@
 //! One change model over the native storage form (PROP-080); reading writes nothing.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL");
 
+mod documents;
+pub use documents::{CurrentDocument, DocumentForm, DocumentSet, read_documents};
+pub(crate) use documents::{find_section, is_tombstone, split_address, taken_ids};
+
 use std::path::{Path, PathBuf};
+
+impl DocumentSet {
+    /// A retained document by its logical path, without the format extension.
+    pub fn get(&self, document: &str) -> Option<&CurrentDocument> {
+        self.documents.get(document)
+    }
+
+    /// The addressed section, including a tombstone if one exists.
+    pub fn section(&self, address: &str) -> Option<&Section> {
+        let (document, id) = split_address(address)?;
+        find_section(&self.get(&document)?.doc.sections, &id?)
+    }
+
+    /// The addressed section only if it is live.
+    pub fn live_unit(&self, address: &str) -> Option<&Section> {
+        self.section(address).filter(|s| !is_tombstone(s))
+    }
+
+    /// Whether a title, section or fact already occupies the addressed ID.
+    pub fn is_taken(&self, address: &str) -> bool {
+        let Some((document, Some(id))) = split_address(address) else {
+            return false;
+        };
+        self.get(&document)
+            .is_some_and(|d| taken_ids(&d.doc).contains(&id))
+    }
+}
 
 use super::{Operation, OperationClass, SavedChangeError, read_saved_change};
 use vibe_core::manifest::change::{
@@ -55,6 +86,10 @@ pub enum ModelError {
         "violates REQ spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL-STORAGE-FORMS: {0} is unreadable ; fix: make it a readable file below the selected node"
     )]
     Unavailable(String),
+    #[error(
+        "violates REQ spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS: document {path} cannot be read: {reason} ; fix: keep exactly one readable form of the document"
+    )]
+    Document { path: String, reason: &'static str },
 }
 
 /// Read the optional delta and its payload files without reading the targeted documents.
