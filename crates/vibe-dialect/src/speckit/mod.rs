@@ -10,8 +10,10 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-083#EDITION-IDENTITY");
 
+pub mod body;
 pub mod lex;
 pub mod rules;
+pub mod spec;
 
 #[cfg(test)]
 mod lex_tests;
@@ -22,8 +24,8 @@ use specmark::spec;
 
 use crate::diagnostic::{Diagnostic, sort_diagnostics};
 use crate::recipe::{
-    AreaPath, Lowered, LoweredChange, LoweringRecipe, RecipeId, SourceFile, SourceTree, Space,
-    in_area,
+    AreaPath, Lowered, LoweredChange, LoweredDocument, LoweringRecipe, RecipeId, SourceFile,
+    SourceTree, Space, in_area,
 };
 
 /// The constitution, relative to the declared directory.
@@ -72,10 +74,28 @@ fn place(path: &str) -> Place<'_> {
     }
 }
 
-/// A file that passed every file rule: its source path and its document path.
+/// What the edition makes of an admitted file (#FEATURE-FILES).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// `specs/<feature>/spec.md`.
+    Spec,
+    /// `specs/<feature>/tasks.md`.
+    Tasks,
+    /// Every other Markdown file below a feature directory.
+    Plain,
+    /// `.specify/memory/constitution.md`.
+    Constitution,
+}
+
+/// A file that passed every file rule.
 struct Admitted<'a> {
     source: &'a str,
+    /// The document path.
     path: String,
+    /// The feature; `None` for the constitution.
+    feature: Option<&'a str>,
+    role: Role,
+    text: &'a str,
 }
 
 /// Lower one source tree (PROP-083 sections 2 to 10).
@@ -113,10 +133,24 @@ fn lower(input: &SourceTree) -> Lowered {
             admitted.push(found);
         }
     }
-    settle_collisions(&admitted, &mut diagnostics);
+    let admitted = settle_collisions(admitted, &mut diagnostics);
+    let mut documents: Vec<LoweredDocument> = Vec::new();
+    for file in &admitted {
+        let feature = file.feature.unwrap_or_default();
+        match file.role {
+            Role::Spec => {
+                let lowered = spec::lower_spec(feature, file.source, &file.path, file.text);
+                documents.push(lowered.document);
+                diagnostics.extend(lowered.diagnostics);
+            }
+            Role::Tasks | Role::Plain => {}
+            Role::Constitution => {}
+        }
+    }
+    documents.sort_by(|a, b| a.path.cmp(&b.path));
     sort_diagnostics(&mut diagnostics);
     Lowered {
-        documents: Vec::new(),
+        documents,
         changes: changes.into_values().collect(),
         diagnostics,
     }
@@ -124,7 +158,7 @@ fn lower(input: &SourceTree) -> Lowered {
 
 /// The file rules for one file of the area: Markdown only
 /// (#RULE-NON-MARKDOWN-FILE), UTF-8 only (#RULE-NOT-UTF8), a document path
-/// PROP-079 admits (#FEATURE-DOCUMENT-PATHS).
+/// PROP-079 admits (#FEATURE-DOCUMENT-PATHS); and its role (#FEATURE-FILES).
 fn admit<'a>(
     file: &'a SourceFile,
     feature: Option<&'a str>,
@@ -134,18 +168,25 @@ fn admit<'a>(
         diagnostics.push(rules::non_markdown_file(&file.path));
         return None;
     }
-    if std::str::from_utf8(&file.bytes).is_err() {
+    let Ok(text) = std::str::from_utf8(&file.bytes) else {
         diagnostics.push(rules::not_utf8(&file.path));
         return None;
-    }
-    let path = match feature {
-        Some(_) => file
-            .path
-            .strip_prefix("specs/")
-            .and_then(|below| below.strip_suffix(".md"))
-            .unwrap_or_default()
-            .to_string(),
-        None => "constitution".to_string(),
+    };
+    let (path, role) = match feature {
+        Some(name) => {
+            let below = file.path.strip_prefix("specs/").unwrap_or_default();
+            let rest = below
+                .strip_prefix(name)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .unwrap_or_default();
+            let role = match rest {
+                "spec.md" => Role::Spec,
+                "tasks.md" => Role::Tasks,
+                _ => Role::Plain,
+            };
+            (below.strip_suffix(".md").unwrap_or(below).to_string(), role)
+        }
+        None => ("constitution".to_string(), Role::Constitution),
     };
     if !is_document_path(&path) {
         diagnostics.push(rules::document_path_refused(&file.path, &path));
@@ -154,28 +195,37 @@ fn admit<'a>(
     Some(Admitted {
         source: &file.path,
         path,
+        feature,
+        role,
+        text,
     })
 }
 
 /// PROP-081 #LOWERED-DOCUMENT: of the admitted files whose document paths are
 /// equal when ASCII letters are compared without regard to case, the first in
 /// byte order of its source path keeps its document; each other one is
-/// reported. `admitted` is in byte order of the source paths.
-fn settle_collisions(admitted: &[Admitted<'_>], diagnostics: &mut Vec<Diagnostic>) {
-    for (index, file) in admitted.iter().enumerate() {
-        let first = admitted
+/// reported and dropped. `admitted` is in byte order of the source paths.
+fn settle_collisions<'a>(
+    admitted: Vec<Admitted<'a>>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<Admitted<'a>> {
+    let mut kept: Vec<Admitted<'a>> = Vec::new();
+    for file in admitted {
+        if let Some(first) = kept
             .iter()
-            .take(index)
-            .find(|earlier| earlier.path.eq_ignore_ascii_case(&file.path));
-        if let Some(first) = first {
+            .find(|earlier| earlier.path.eq_ignore_ascii_case(&file.path))
+        {
             diagnostics.push(rules::path_collision(
                 file.source,
                 &file.path,
                 first.source,
                 &first.path,
             ));
+            continue;
         }
+        kept.push(file);
     }
+    kept
 }
 
 /// #FEATURE-NAME: `^[0-9A-Za-z][0-9A-Za-z_-]*$`.
