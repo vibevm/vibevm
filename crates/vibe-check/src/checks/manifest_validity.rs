@@ -11,6 +11,8 @@ use vibe_core::manifest::{Lockfile, Manifest};
 
 use crate::{Check, CheckId, CheckOptions, CheckReport, Finding, Severity};
 
+mod polyglot;
+
 /// The [`CheckId::ManifestValidity`] cell.
 #[cell(seam = "Check", variant = "manifest-validity")]
 pub struct ManifestValidityCheck;
@@ -34,25 +36,28 @@ impl Check for ManifestValidityCheck {
             );
             return;
         }
-        if let Err(e) = Manifest::read(&manifest_path) {
-            // `e`'s `Display` is already a complete, self-contained sentence —
-            // "failed to parse `vibe.toml`: <diagnosis> (violates …; fix: …)" —
-            // so it is surfaced verbatim rather than re-wrapped (which used to
-            // double the "failed to parse" framing and the filename).
-            let source = fs::read_to_string(&manifest_path).unwrap_or_default();
-            let place = place_of(&e, &source);
-            report.push(Finding {
-                why: None,
-                fix: None,
-                check: CheckId::ManifestValidity,
-                severity: Severity::Error,
-                path: Some(PathBuf::from(Manifest::FILENAME)),
-                line: place.line,
-                column: place.column,
-                field: place.field,
-                package: None,
-                message: format!("{e}"),
-            });
+        match Manifest::read(&manifest_path) {
+            Err(e) => {
+                // `e`'s `Display` is already a complete, self-contained sentence —
+                // "failed to parse `vibe.toml`: <diagnosis> (violates …; fix: …)" —
+                // so it is surfaced verbatim rather than re-wrapped (which used to
+                // double the "failed to parse" framing and the filename).
+                let source = fs::read_to_string(&manifest_path).unwrap_or_default();
+                let place = place_of(&e, &source);
+                report.push(Finding {
+                    why: None,
+                    fix: None,
+                    check: CheckId::ManifestValidity,
+                    severity: Severity::Error,
+                    path: Some(PathBuf::from(Manifest::FILENAME)),
+                    line: place.line,
+                    column: place.column,
+                    field: place.field,
+                    package: None,
+                    message: format!("{e}"),
+                });
+            }
+            Ok(manifest) => polyglot::check(project_root, &manifest, report),
         }
 
         let lockfile_path = project_root.join(Lockfile::FILENAME);
