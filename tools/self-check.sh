@@ -2,9 +2,12 @@
 # vibevm self-check — the small integration/release gate.
 #
 # This gate intentionally covers the host product only. Independently shipped
-# package workspaces, documentation/browser suites, self-traces and historical
-# policy ratchets are affected-area checks, not release blockers. Run those
-# commands directly when their inputs change.
+# package workspaces, other documentation/browser suites, self-traces and
+# historical policy ratchets are affected-area checks, not release blockers.
+# Run those commands directly when their inputs change. The one documentation
+# check it does run is the English manual's documented examples (PROP-057
+# OBS-EXAMPLES-GOLDEN): a command whose output changed turns the gate red with
+# the example named.
 
 set -u
 
@@ -27,7 +30,7 @@ done
 
 cd "$(dirname "$0")/.." || exit 2
 
-STEP_TOTAL=8
+STEP_TOTAL=9
 STEP_NO=0
 OVERALL=0
 
@@ -107,6 +110,9 @@ run_step "cargo clippy --workspace --all-targets -- -D warnings" \
   cargo clippy --workspace --all-targets --quiet -- -D warnings || OVERALL=$?
 run_step "vibe check --path . --quiet" \
   cargo run --quiet -p vibe-cli -- check --path . --quiet || OVERALL=$?
+run_step "vibe doc check --examples (English manual)" \
+  cargo run --quiet -p vibe-cli -- doc check --examples \
+    --path vibevm/vibepacks/org.vibevm.core/vibevm-docs/v1.0.13 || OVERALL=$?
 # A Windows main thread owns 1 MiB of stack and a Linux one 8 MiB, so a debug
 # build that grows past the smaller limit at startup (clap's derived builders
 # did on 2026-10-31) passes every step above and dies on `vibe --version`
