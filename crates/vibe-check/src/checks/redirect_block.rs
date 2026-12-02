@@ -37,6 +37,7 @@ impl Check for RedirectBlockCheck {
                 Ok(c) => c,
                 Err(_) => continue, // an absent file is fine — `vibe` creates it
             };
+            neighbours::report_unpaired_neighbours(name, &content, report);
             if let Some(reason) = malformed_vibevm_block(&content) {
                 report.err(
                     CheckId::RedirectBlock,
@@ -64,6 +65,10 @@ const INSTRUCTION_FILES: [&str; 3] = ["CLAUDE.md", "AGENTS.md", "GEMINI.md"];
 #[path = "redirect_block/discoverable.rs"]
 mod discoverable;
 use discoverable::report_discoverable_blocks;
+
+/// Another tool's block markers, read and never written (PROP-085 §3).
+#[path = "redirect_block/neighbours.rs"]
+mod neighbours;
 
 /// The block that should be there and is gone (PROP-085 §2): out of line
 /// because it asks the boot directory, not the file, whether a block is owed.
