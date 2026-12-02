@@ -1,0 +1,206 @@
+//! Plan a fold against the current documents, without modifying them.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS");
+
+use super::super::{
+    ChangeModel, DocumentSet, Freshness, Operation, OperationClass, OperationState,
+    change_freshness, model::split_address, operation_states,
+};
+use super::report::{FOLD_PLAN_PROTOCOL, FoldPlan, OperationOutcome, PlannedOperation};
+use std::collections::BTreeMap;
+use vibe_dialect::diagnostic::{
+    ALREADY_APPLIED, INVALID_KEY, STALE_BASE, TARGET_EXISTS, TARGET_MISSING, UNPINNED_BASE,
+};
+use vibe_dialect::{Diagnostic, Severity};
+use vibe_specdoc::doc::SpecDoc;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TouchedUnit {
+    pub document: String,
+    pub id: String,
+    pub digest: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct FoldEvaluation {
+    pub plan: FoldPlan,
+    pub documents: BTreeMap<String, SpecDoc>,
+    pub touched: Vec<TouchedUnit>,
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-ORDER")]
+pub(crate) fn fold_order(operations: &[Operation]) -> Vec<&Operation> {
+    let mut ordered: Vec<_> = operations.iter().collect();
+    ordered.sort_by_key(|op| {
+        (
+            match op.class {
+                OperationClass::Rename => 0,
+                OperationClass::Remove => 1,
+                OperationClass::Replace | OperationClass::Retext => 2,
+                OperationClass::Move => 3,
+                OperationClass::Add => 4,
+            },
+            op.id.as_str(),
+        )
+    });
+    ordered
+}
+
+fn parent_exists(op: &Operation, docs: &DocumentSet) -> bool {
+    let Some(parent) = op.parent.as_deref() else {
+        return false;
+    };
+    match split_address(parent) {
+        Some((document, None)) => docs.get(&document).is_some(),
+        Some((_, Some(_))) => docs.live_unit(parent).is_some(),
+        None => false,
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    let mut bytes = id.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-TARGET-STATE")]
+fn target_refusal(
+    op: &Operation,
+    docs: &DocumentSet,
+    renamed_to: Option<&str>,
+) -> Option<&'static str> {
+    use OperationClass::*;
+    match op.class {
+        Add if docs.is_taken(&op.target) => Some(TARGET_EXISTS),
+        Replace | Retext | Rename | Move if docs.live_unit(&op.target).is_none() => {
+            Some(TARGET_MISSING)
+        }
+        Rename if !op.to_key.as_deref().is_some_and(valid_id) => Some(INVALID_KEY),
+        Rename if renamed_to.is_some_and(|address| docs.is_taken(address)) => Some(TARGET_EXISTS),
+        Add | Move if !parent_exists(op, docs) => Some(TARGET_MISSING),
+        _ => None,
+    }
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-FRESHNESS-GATE")]
+fn decide(
+    op: &Operation,
+    state: &OperationState,
+    docs: &DocumentSet,
+    renamed_to: Option<&str>,
+    allow_unpinned: bool,
+) -> (OperationOutcome, Option<&'static str>) {
+    if state.already_applied {
+        return (OperationOutcome::AlreadyApplied, None);
+    }
+    let code = match state.freshness {
+        Freshness::Stale => Some(STALE_BASE),
+        Freshness::Unknown if !allow_unpinned => Some(UNPINNED_BASE),
+        _ => target_refusal(op, docs, renamed_to),
+    };
+    match code {
+        Some(code) => (OperationOutcome::Refused, Some(code)),
+        None => (OperationOutcome::Apply, None),
+    }
+}
+
+fn wording(code: &str) -> (&'static str, Option<&'static str>) {
+    match code {
+        ALREADY_APPLIED => (
+            "the documents already hold the result of this operation",
+            None,
+        ),
+        STALE_BASE => (
+            "the unit changed after this operation was pinned",
+            Some(
+                "read the unit as it is now, correct the payload, then run vibe change pin --refresh",
+            ),
+        ),
+        UNPINNED_BASE => (
+            "this operation has no pin",
+            Some("run vibe change pin, or apply with --allow-unpinned"),
+        ),
+        TARGET_EXISTS => (
+            "the id this operation wants is taken",
+            Some("use another id or remove the existing unit first"),
+        ),
+        TARGET_MISSING => (
+            "the target or parent unit is missing",
+            Some("check the address against the current document"),
+        ),
+        INVALID_KEY => (
+            "to_key gives no valid id",
+            Some("use a to_key matching [A-Za-z][A-Za-z0-9_-]*"),
+        ),
+        _ => unreachable!("only fold decision codes have wording"),
+    }
+}
+
+/// Evaluate the ordered operations against a single observation of their documents.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS")]
+pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) -> FoldEvaluation {
+    let states = operation_states(model, docs);
+    let freshness = change_freshness(&states);
+    let by_id: BTreeMap<_, _> = states
+        .iter()
+        .map(|state| (state.id.as_str(), state))
+        .collect();
+    let mut operations = Vec::with_capacity(states.len());
+    let mut diagnostics = Vec::new();
+    for op in fold_order(&model.operations) {
+        let state = by_id[op.id.as_str()];
+        let renamed_to = if op.class == OperationClass::Rename {
+            op.target
+                .split_once('#')
+                .zip(op.to_key.as_ref())
+                .map(|((base, _), key)| format!("{base}#{key}"))
+        } else {
+            None
+        };
+        let (outcome, code) = decide(op, state, docs, renamed_to.as_deref(), allow_unpinned);
+        if let Some((severity, diagnostic_code)) =
+            code.map(|c| (Severity::Error, c)).or_else(|| {
+                (outcome == OperationOutcome::AlreadyApplied)
+                    .then_some((Severity::Info, ALREADY_APPLIED))
+            })
+        {
+            let (message, fix) = wording(diagnostic_code);
+            diagnostics.push(Diagnostic {
+                severity,
+                code: diagnostic_code,
+                message: message.into(),
+                file: split_address(&op.target)
+                    .and_then(|(path, _)| docs.get(&path))
+                    .map(|d| d.path.clone()),
+                start_line: None,
+                end_line: None,
+                address: Some(op.target.clone()),
+                fix: fix.map(str::to_owned),
+            });
+        }
+        operations.push(PlannedOperation {
+            id: op.id.clone(),
+            class: op.class.as_str(),
+            target: op.target.clone(),
+            parent: op.parent.clone(),
+            freshness: state.freshness,
+            outcome,
+            code,
+            base: op.base.as_wire().map(str::to_owned),
+            current: state.current.clone(),
+            planned: None,
+            renamed_to,
+        });
+    }
+    FoldEvaluation {
+        plan: FoldPlan {
+            protocol: FOLD_PLAN_PROTOCOL,
+            change: model.id.clone(),
+            freshness,
+            operations,
+            would_drop: Vec::new(),
+            diagnostics,
+        },
+        documents: BTreeMap::new(),
+        touched: Vec::new(),
+    }
+}

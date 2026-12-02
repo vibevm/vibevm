@@ -1,5 +1,13 @@
 //! Read-only authored change observation; no scheduler or mutation authority.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SAVED-READ");
+mod fold;
+pub use fold::{
+    FOLD_PLAN_PROTOCOL, FoldEvaluation, FoldPlan, OperationOutcome, PlannedOperation, TouchedUnit,
+    WouldDrop, plan_fold,
+};
+#[cfg(test)]
+mod fold_plan_cases;
+
 mod freshness;
 pub use freshness::{
     Freshness, OperationState, PIN_PROTOCOL, PinReport, PinRow, change_freshness, operation_states,
