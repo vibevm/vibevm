@@ -1,0 +1,13 @@
+
+Proposal warnings in proposal.md (non-blocking):
+  ⚠ Why section must be at least 50 characters
+Task status: No tasks
+
+Specs to update:
+  session: update
+Applying changes to openspec/specs/session/spec.md:
+  ~ 1 modified
+  → 1 renamed
+Totals: + 0, ~ 1, - 0, → 1
+Specs updated successfully.
+Change 'rename-and-shorten' archived as '0000-00-00-rename-and-shorten'.

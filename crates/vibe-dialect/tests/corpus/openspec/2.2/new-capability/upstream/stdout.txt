@@ -1,0 +1,12 @@
+
+Proposal warnings in proposal.md (non-blocking):
+  ⚠ Why section must be at least 50 characters
+Task status: No tasks
+
+Specs to update:
+  notifications: create
+Applying changes to openspec/specs/notifications/spec.md:
+  + 1 added
+Totals: + 1, ~ 0, - 0, → 0
+Specs updated successfully.
+Change 'add-notifications' archived as '0000-00-00-add-notifications'.

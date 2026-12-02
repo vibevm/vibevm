@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "id": "tune-remember-me",
+      "type": "change",
+      "valid": true,
+      "issues": [
+        {
+          "level": "INFO",
+          "path": "session/spec.md",
+          "message": "Archive would refuse this delta: session MODIFIED failed for header \"### Requirement: Remember me\" - not found"
+        }
+      ],
+      "durationMs": 27
+    }
+  ],
+  "summary": {
+    "totals": {
+      "items": 1,
+      "passed": 1,
+      "failed": 0
+    },
+    "byType": {
+      "change": {
+        "items": 1,
+        "passed": 1,
+        "failed": 0
+      }
+    }
+  },
+  "version": "1.0",
+  "root": {
+    "path": "<project>",
+    "source": "nearest"
+  }
+}

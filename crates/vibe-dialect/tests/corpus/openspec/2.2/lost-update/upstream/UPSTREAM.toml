@@ -1,0 +1,5 @@
+tool = "@fission-ai/openspec"
+version = "2.2.0"
+command = "openspec archive ten-minutes --yes && openspec archive twenty-minutes --yes"
+recorded_at = "2026-12-02T11:38:55Z"
+sha256 = "sha256:581d78a058c9e0d11e40b0f7a1ffb36282e54394f22ac02a8d04f3b1bb408cde"

@@ -1,0 +1,24 @@
+
+Proposal warnings in proposal.md (non-blocking):
+  ⚠ Why section must be at least 50 characters
+Task status: No tasks
+
+Specs to update:
+  session: update
+Applying changes to openspec/specs/session/spec.md:
+  ~ 1 modified
+Totals: + 0, ~ 1, - 0, → 0
+Specs updated successfully.
+Change 'ten-minutes' archived as '0000-00-00-ten-minutes'.
+
+Proposal warnings in proposal.md (non-blocking):
+  ⚠ Why section must be at least 50 characters
+Task status: No tasks
+
+Specs to update:
+  session: update
+Applying changes to openspec/specs/session/spec.md:
+  ~ 1 modified
+Totals: + 0, ~ 1, - 0, → 0
+Specs updated successfully.
+Change 'twenty-minutes' archived as '0000-00-00-twenty-minutes'.

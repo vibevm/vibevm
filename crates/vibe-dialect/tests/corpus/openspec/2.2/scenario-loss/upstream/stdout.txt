@@ -1,0 +1,15 @@
+{
+  "archive": null,
+  "root": {
+    "path": "<project>",
+    "source": "nearest"
+  },
+  "status": [
+    {
+      "severity": "error",
+      "code": "archive_spec_update_failed",
+      "message": "session MODIFIED failed for header \"### Requirement: Idle timeout\" - current spec contains scenario(s) not present in the modified block: \"Active session is kept\". The modified block has 1 scenario; the current spec has 2 scenarios. It adds none. Refresh the change spec before archiving to avoid dropping scenarios.",
+      "fix": "Fix the change delta specs and rerun. No files were changed."
+    }
+  ]
+}
