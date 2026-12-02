@@ -35,7 +35,8 @@ mod source_policy;
 pub use source_descriptor::{
     DialectSource, MountNameError, RESERVED_MOUNT_NAMES, SelectedSource, SourceDescriptor,
     SourceInterpretation, SourceLoading, SourceRole, SourceSelectionError, SourceSelector,
-    check_mount_name, mount_directory, select_source_rows,
+    check_mount_name, dialect_rows, in_mount_directory, mount_directory, select_source_rows,
+    sources_opt_in,
 };
 pub use source_policy::{
     CanonicalSourceBinding, EffectiveSourcePolicy, HostingSelector, RegistryPin, SourcePolicyDecl,

@@ -53,9 +53,9 @@ pub struct PackageMeta {
     /// `[project]` does (the role-equipotence law, PROP-024
     /// ##MANIFEST-ROLES-ARE-EQUIPOTENT).
     pub spec_format: Option<SpecFormat>,
-    /// Explicit interpretation rows. Some(empty) declares zero semantic sources
-    /// and survives serialization. Legacy requires both source fields absent;
-    /// use `has_explicit_source_policy` rather than interpreting this alone.
+    /// Source declarations. Some(empty) declares zero semantic sources and
+    /// survives serialization. Dialect rows alone do not opt into explicit
+    /// classification; use `has_explicit_source_policy` for that decision.
     pub sources: Option<Vec<crate::manifest::SourceDescriptor>>,
     /// Named ordinary sections; presence opts into explicit source policy.
     pub source_exports: Option<Vec<super::SourceExport>>,
@@ -158,7 +158,7 @@ pub struct PackageMeta {
 }
 
 impl PackageMeta {
-    /// Presence of either source metadata key opts in, even for an empty list.
+    /// Presence of either source metadata key opts in, even for an empty list; a list of dialect rows only does not.
     /// ```
     /// use vibe_core::manifest::PackageMeta;
     /// let p: PackageMeta = toml::from_str("name='demo'\ngroup='org.demo'\nkind='flow'\nversion='1.0.0'\nsource_exports=[]\n")?;
@@ -169,7 +169,13 @@ impl PackageMeta {
     #[specmark::spec(
         implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-PACKAGE-OPT-IN"
     )]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-ROW-DOES-NOT-CLASSIFY"
+    )]
     pub fn has_explicit_source_policy(&self) -> bool {
-        self.sources.is_some() || self.source_exports.is_some()
+        self.sources
+            .as_deref()
+            .is_some_and(crate::manifest::sources_opt_in)
+            || self.source_exports.is_some()
     }
 }

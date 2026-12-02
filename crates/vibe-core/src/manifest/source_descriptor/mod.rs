@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{PackageMeta, declarant_path};
+use super::{Manifest, PackageMeta, declarant_path};
 use crate::layout;
 
 mod mount;
@@ -376,6 +376,59 @@ pub(in crate::manifest) fn valid_source_path(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a present `sources` list opts its node into explicit classification:
+/// an empty list does, a list of dialect rows only does not, any other list does
+/// (PROP-081 `#DIALECT-ROW-DOES-NOT-CLASSIFY`).
+///
+/// ```
+/// assert!(vibe_core::manifest::sources_opt_in(&[]));
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-ROW-DOES-NOT-CLASSIFY")]
+pub fn sources_opt_in(rows: &[SourceDescriptor]) -> bool {
+    rows.is_empty() || rows.iter().any(|row| row.dialect().is_none())
+}
+
+/// Whether the node path `path` is the mount directory of a dialect row of
+/// `rows` or lies inside it (PROP-081 `#MOUNT-IS-NOT-A-SOURCE`).
+///
+/// ```
+/// assert!(!vibe_core::manifest::in_mount_directory(&[], "vibevm/vibespecs/openspec"));
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#MOUNT-IS-NOT-A-SOURCE")]
+pub fn in_mount_directory(rows: &[SourceDescriptor], path: &str) -> bool {
+    rows.iter()
+        .filter_map(SourceDescriptor::dialect)
+        .any(|source| {
+            let directory = mount_directory(&source.mount);
+            path == directory
+                || path
+                    .strip_prefix(directory.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+}
+
+/// The dialect rows of a node manifest, in manifest order: `[[package.sources]]`
+/// of a package, otherwise `[[project.sources]]` (PROP-081 `#DIALECT-SOURCE-ROW`).
+///
+/// ```
+/// let manifest = vibe_core::manifest::Manifest::parse_str("[project]\nname = 'demo'\nversion = '1.0.0'\n").unwrap();
+/// assert!(vibe_core::manifest::dialect_rows(&manifest).is_empty());
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-SOURCE-ROW")]
+pub fn dialect_rows(manifest: &Manifest) -> Vec<(&SourceDescriptor, &DialectSource)> {
+    let rows = match &manifest.package {
+        Some(package) => package.sources.as_deref(),
+        None => manifest
+            .project
+            .as_ref()
+            .and_then(|project| project.sources.as_deref()),
+    };
+    rows.unwrap_or(&[])
+        .iter()
+        .filter_map(|row| row.dialect().map(|source| (row, source)))
+        .collect()
+}
+
 /// Pure selection result. `NeedsInput` names the exact logical resource and
 /// the conflicting declaration rows in their authored order.
 /// ```
@@ -427,6 +480,7 @@ impl PackageMeta {
 /// Non-addressing scoped consumers may supply a diagnostic root label and
 /// discard the returned identity; the selector never validates or grants a
 /// native coordinate. It reads neither filesystem metadata nor source bytes.
+/// Dialect rows classify no file, and a file of a mount directory is unclassified (PROP-081 `#DIALECT-ROW-DOES-NOT-CLASSIFY`).
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-DESCRIPTOR-PRECEDENCE")]
 pub fn select_source_rows<'a>(
     coordinate: &str,
@@ -435,9 +489,15 @@ pub fn select_source_rows<'a>(
 ) -> Result<SelectedSource<'a>, SourceSelectionError> {
     valid_source_path(file).map_err(SourceSelectionError::InvalidPath)?;
     let identity = format!("{coordinate}:{file}");
+    if in_mount_directory(rows, file) {
+        return Ok(SelectedSource::Unclassified { identity });
+    }
     let mut best: Option<(u8, usize)> = None;
     let mut winners = Vec::new();
     for (index, descriptor) in rows.iter().enumerate() {
+        if descriptor.dialect().is_some() {
+            continue;
+        }
         let specificity = match descriptor.selector() {
             SourceSelector::File(path) if path == file => Some((1, path.split('/').count())),
             SourceSelector::Directory(path)
@@ -475,6 +535,8 @@ pub fn select_source_rows<'a>(
     })
 }
 
+#[cfg(test)]
+mod classify_tests;
 #[cfg(test)]
 mod dialect_tests;
 #[cfg(test)]
