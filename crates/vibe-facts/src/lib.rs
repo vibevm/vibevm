@@ -39,7 +39,8 @@ pub use scan::{
 };
 pub use store::{Registry, RegistrySnapshot};
 pub use units::{
-    AuthoredUnit, DialectOrigin, UnitSpace, assign_native_spaces, collect_units, native_unit_space,
+    AuthoredUnit, DialectOrigin, Tombstone, UnitSpace, assign_native_spaces, collect_units,
+    native_unit_space,
 };
 
 /// A validated progress-core stage/state pair as it appears on the TOML wire.
@@ -468,6 +469,8 @@ mod scan_units_tests;
 mod scan_witness_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tombstone_tests;
 #[cfg(test)]
 mod units_tests;
 

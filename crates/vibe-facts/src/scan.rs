@@ -549,6 +549,7 @@ fn is_plain_file(path: &Path) -> bool {
 ///     address: "spec://org.example/pkg/RULE#A".to_string(),
 ///     requirements: None,
 ///     status: None,
+///     tombstone: None,
 /// }];
 /// let rows = join_adoption(&Registry::default(), "org.example/pkg", SourceKind::Package, &authored).unwrap();
 /// assert_eq!(rows[0].adoption, AdoptionObservation::Absent);

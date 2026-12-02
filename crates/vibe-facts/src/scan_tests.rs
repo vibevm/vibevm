@@ -78,6 +78,7 @@ fn markdown_and_xml_forms_mint_the_same_canonical_address() {
                     .unwrap(),
                 ),
             status: Some(status("impl/done")),
+            tombstone: None,
         }]
     );
 }
@@ -264,21 +265,25 @@ fn join_reaches_all_four_adoption_states_and_keeps_host_rows_pure() {
                     .unwrap(),
             ),
             status: Some(status("spec/plan")),
+            tombstone: None,
         },
         AuthoredFact {
             address: "spec://org.example/pkg/RULE#MARKED".to_string(),
             requirements: None,
             status: Some(status("spec/work")),
+            tombstone: None,
         },
         AuthoredFact {
             address: "spec://org.example/pkg/RULE#RECORDED".to_string(),
             requirements: None,
             status: Some(status("spec/plan")),
+            tombstone: None,
         },
         AuthoredFact {
             address: "spec://org.example/demo/common/RULE#HOST".to_string(),
             requirements: None,
             status: Some(status("spec/work")),
+            tombstone: None,
         },
     ];
 
@@ -347,16 +352,19 @@ fn shuffled_authored_input_cannot_change_joined_output_order() {
             address: "spec://org.example/pkg/RULE#C".to_string(),
             requirements: None,
             status: None,
+            tombstone: None,
         },
         AuthoredFact {
             address: "spec://org.example/pkg/RULE#A".to_string(),
             requirements: None,
             status: None,
+            tombstone: None,
         },
         AuthoredFact {
             address: "spec://org.example/pkg/RULE#B".to_string(),
             requirements: None,
             status: None,
+            tombstone: None,
         },
     ];
     let straight =

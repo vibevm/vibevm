@@ -13,6 +13,11 @@ pub struct AuthoredFact {
     pub address: String,
     pub requirements: Option<progress_core::model::ArtifactRequirements>,
     pub status: Option<FactStatus>,
+    /// `Some` when the status state of the fact, or of the kinded section
+    /// the row stands for, is `void`: the address is a tombstone, with the
+    /// full address of its heir when the status names one (PROP-078
+    /// ##UNITS-REPORT-RELATION-STATE).
+    pub tombstone: Option<crate::Tombstone>,
 }
 
 /// Consumer adoption counts for one source package.
@@ -66,13 +71,16 @@ fn kinded_row(section: &Section, prefix: &str) -> Option<AuthoredFact> {
     if !matches!(section.kind, Some(UnitKind::Req | UnitKind::Principle)) {
         return None;
     }
+    let address = format!("{prefix}{id}");
+    let tombstone = crate::Tombstone::of(section.status.as_ref(), &address);
     Some(AuthoredFact {
-        address: format!("{prefix}{id}"),
+        address,
         requirements: None,
         status: section
             .status
             .as_ref()
             .map(|status| FactStatus::new(status.stage, status.state)),
+        tombstone,
     })
 }
 
@@ -141,9 +149,12 @@ fn collect_unit(unit: &Unit, prefix: &str, out: &mut Vec<AuthoredFact>) {
         .status
         .as_ref()
         .map(|status| FactStatus::new(status.stage, status.state));
+    let address = format!("{prefix}{id}");
+    let tombstone = crate::Tombstone::of(fact.status.as_ref(), &address);
     out.push(AuthoredFact {
-        address: format!("{prefix}{id}"),
+        address,
         requirements: fact.requirements.clone(),
         status,
+        tombstone,
     });
 }

@@ -3,9 +3,10 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-078#UNIT-DEFINITION");
 
+use progress_core::model::State;
 use specmark::spec;
 use vibe_core::manifest::change::CHANGES_DIR;
-use vibe_specdoc::doc::{Relation, Section, SpecDoc, UnitKind};
+use vibe_specdoc::doc::{Relation, Section, SpecDoc, StatusEl, UnitKind};
 
 /// The file whose presence closes a change directory
 /// (PROP-078 ##NATIVE-UNIT-SPACE).
@@ -44,6 +45,44 @@ impl UnitSpace {
     }
 }
 
+/// What a status in state `void` says about the address that carries it:
+/// the unit or fact is a tombstone (PROP-079 ##TOMBSTONE-FORM), and `heir`
+/// is the full address its status `ref` names (PROP-079 ##TOMBSTONE-RENAME,
+/// PROP-078 ##UNITS-REPORT-RELATION-STATE). vibe never follows it on its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tombstone {
+    /// The status `ref` as a full address: a `#<id>` ref names `<id>` in the
+    /// document of the tombstone's own address; a `spec://` ref is kept as written.
+    pub heir: Option<String>,
+}
+
+impl Tombstone {
+    /// `Some` exactly when `status` is present and its state is `void`;
+    /// `address` is the address of the unit or fact that carries `status`.
+    #[spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-079#TOMBSTONE-IS-REPORTED-NOT-FOLLOWED"
+    )]
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-079#TOMBSTONE-RENAME")]
+    pub fn of(status: Option<&StatusEl>, address: &str) -> Option<Tombstone> {
+        status
+            .filter(|status| status.state == State::Void)
+            .map(|status| Tombstone {
+                heir: status
+                    .r#ref
+                    .as_deref()
+                    .map(|heir| match heir.strip_prefix('#') {
+                        Some(id) => {
+                            let document = address
+                                .split_once('#')
+                                .map_or(address, |(document, _)| document);
+                            format!("{document}#{id}")
+                        }
+                        None => heir.to_string(),
+                    }),
+            })
+    }
+}
+
 /// One unit of an authored document: a section that has an id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthoredUnit {
@@ -64,6 +103,9 @@ pub struct AuthoredUnit {
     pub relations: Vec<Relation>,
     /// Where the unit was read from when it comes from a dialect file; `None` for a native document.
     pub origin: Option<DialectOrigin>,
+    /// `Some` when the section's status state is `void`: the unit is a
+    /// tombstone, with the full address of its heir when the status names one.
+    pub tombstone: Option<Tombstone>,
 }
 
 /// Where a unit read from a dialect file comes from (PROP-078 ##UNITS-REPORT-ORIGIN).
@@ -113,6 +155,7 @@ fn collect_section(
             digest: vibe_specdoc::unit_digest(section),
             relations: section.relations.clone(),
             origin: None,
+            tombstone: Tombstone::of(section.status.as_ref(), &address),
         });
         if section.kind.is_some() {
             kinded = Some(address);
