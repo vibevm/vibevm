@@ -13,6 +13,7 @@ pub enum Client {
     Claude,
     Codex,
     OpenCode,
+    Qwen,
 }
 
 impl Client {
@@ -21,6 +22,7 @@ impl Client {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::OpenCode => "opencode",
+            Self::Qwen => "qwen",
         }
     }
     pub fn override_var(self) -> &'static str {
@@ -28,6 +30,7 @@ impl Client {
             Self::Claude => "VIBE_LIVE_CLAUDE_BIN",
             Self::Codex => "VIBE_LIVE_CODEX_BIN",
             Self::OpenCode => "VIBE_LIVE_OPENCODE_BIN",
+            Self::Qwen => "VIBE_LIVE_QWEN_BIN",
         }
     }
     pub fn skills_relative(self) -> &'static str {
@@ -35,6 +38,7 @@ impl Client {
             Self::Claude => ".claude/skills",
             Self::Codex => ".agents/skills",
             Self::OpenCode => ".config/opencode/skills",
+            Self::Qwen => ".qwen/skills",
         }
     }
 }
@@ -120,7 +124,7 @@ impl IsolatedHome {
             Client::Codex => {
                 cmd.env("CODEX_HOME", self.path().join(".codex"));
             }
-            Client::OpenCode => {}
+            Client::OpenCode | Client::Qwen => {}
         }
         for var in ["PATH", "TMPDIR", "TEMP", "TMP", "LANG"] {
             if let Some(value) = env::var_os(var) {
@@ -193,6 +197,7 @@ impl RealHomeSentinel {
             ".claude/skills/live-skill",
             ".agents/skills/live-skill",
             ".config/opencode/skills/live-skill",
+            ".qwen/skills/live-skill",
         ] {
             seen.push((path.into(), fs::symlink_metadata(home.join(path)).is_ok()));
         }

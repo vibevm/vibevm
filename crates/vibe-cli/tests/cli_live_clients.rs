@@ -1,5 +1,6 @@
 //! Opt-in local client checks, never part of CI. Run with
 //! `cargo test -p vibe-cli --test cli_live_clients -- --ignored live_deploy_ --nocapture`.
+//! Qwen uses a separate skill-only lane: `--ignored --exact live_skill_install_qwen`.
 //! Expected for the versions this fixture targets: Claude passes; Codex 0.167.x and
 //! OpenCode 2.2.x are outside the provider's 0.148.x and 1.17.x pins. OpenCode's
 //! node launcher also needs PATH, which the provider does not forward.
@@ -15,12 +16,10 @@ use std::{fs, path::Path};
 use vibe_test_support::UserScratch;
 
 const FOREIGN: &str = "foreign neighbour\n";
+const LIVE_SKILL: &str = "---\nname: live-skill\ndescription: Live check skill.\n---\n\nBody.\n";
 fn deploy_project(root: &Path, client: Client) {
     for (name, body) in [
-        (
-            "skills/live-skill/SKILL.md",
-            "---\nname: live-skill\ndescription: Live check skill.\n---\n\nBody.\n",
-        ),
+        ("skills/live-skill/SKILL.md", LIVE_SKILL),
         (
             "plugin/plugin.json",
             "{\n  \"name\": \"live-plugin\",\n  \"version\": \"0.1.0\",\n  \"description\": \"Live check plugin.\"\n}\n",
@@ -86,11 +85,110 @@ fn plant_foreign(home: &Path, client: Client) {
     fs::write(foreign.join("SKILL.md"), FOREIGN).unwrap();
 }
 
+fn skill_project(root: &Path) {
+    let source = root.join("skills/live-skill");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("SKILL.md"), LIVE_SKILL).unwrap();
+    fs::write(
+        root.join("vibe.toml"),
+        r#"[package]
+group = "org.example"
+name = "live-clients"
+kind = "tool"
+version = "0.1.0"
+authors = ["Fixture"]
+license = "UPL-1.0"
+description = "live client check fixture"
+keywords = ["fixture"]
+
+[[skill]]
+name = "live-skill"
+path = "skills/live-skill"
+description = "Live check skill"
+include = ["SKILL.md"]
+"#,
+    )
+    .unwrap();
+}
+
+fn run_skill_lane(client: Client) {
+    let word = client.word();
+    let bin = match locate(client) {
+        Located::Skip(reason) => {
+            eprintln!("SKIP {word}: {reason}");
+            return;
+        }
+        Located::Found(bin) => bin,
+    };
+    let sentinel = RealHomeSentinel::capture();
+    let home = IsolatedHome::new();
+    let user = UserScratch::new();
+    let project = tempfile::tempdir().unwrap();
+    skill_project(project.path());
+    plant_foreign(home.path(), client);
+    let version = home
+        .client_command(client, &bin)
+        .arg("--version")
+        .output()
+        .map(|out| version_token(&String::from_utf8_lossy(&out.stdout)))
+        .unwrap_or_else(|_| "unknown".into());
+    let skills = home.path().join(client.skills_relative());
+    let target = skills.join("live-skill");
+    let run = |verb: &str, status: &str, projected: &dyn Fn() -> bool| match home
+        .vibe_command(&user, bin.parent().unwrap())
+        .args([
+            "--json", "skill", verb, "--agent", word, "--scope", "user", "--yes", "--path",
+        ])
+        .arg(project.path())
+        .output()
+    {
+        Ok(out) => {
+            let ok = out.status.success()
+                && serde_json::from_slice::<serde_json::Value>(&out.stdout)
+                    .is_ok_and(|doc| doc["results"][0]["status"] == status)
+                && projected();
+            if !ok {
+                eprintln!(
+                    "skill {verb}: {}\n{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+            ok
+        }
+        Err(e) => {
+            eprintln!("skill {verb}: {e}");
+            false
+        }
+    };
+    let (deploy, undeploy) = if run("install", "created", &|| target.join("SKILL.md").is_file()) {
+        let removed = run("uninstall", "removed", &|| {
+            fs::symlink_metadata(&target).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                && fs::read(skills.join("foreign-skill/SKILL.md"))
+                    .is_ok_and(|bytes| bytes == FOREIGN.as_bytes())
+        });
+        ("ok", if removed { "ok" } else { "fail" })
+    } else {
+        ("fail", "not-run")
+    };
+    let line = summary(word, &version, deploy, "unverifiable", undeploy);
+    println!("{line}");
+    sentinel.assert_unchanged();
+    assert!(deploy == "ok" && undeploy == "ok", "{line}");
+}
+
+#[test]
+#[ignore = "live: needs the real client binary — cargo test -p vibe-cli --test cli_live_clients -- --ignored --nocapture"]
+fn live_skill_install_qwen() {
+    run_skill_lane(Client::Qwen);
+}
+
 fn listing(home: &IsolatedHome, client: Client, bin: &Path) -> Option<bool> {
     let parser = match client {
         Client::Claude => claude_lists,
         Client::Codex => codex_lists,
         Client::OpenCode => return None,
+        Client::Qwen => unreachable!("qwen has no deploy lane; see run_skill_lane"),
     };
     let output = home
         .client_command(client, bin)
@@ -106,6 +204,7 @@ fn listing(home: &IsolatedHome, client: Client, bin: &Path) -> Option<bool> {
         Client::Claude => doc.as_array()?,
         Client::Codex => doc["installed"].as_array()?,
         Client::OpenCode => return None,
+        Client::Qwen => unreachable!("qwen has no deploy lane; see run_skill_lane"),
     };
     Some(parser(
         &String::from_utf8_lossy(&output.stdout),
@@ -165,6 +264,7 @@ fn run_deploy_lane(client: Client) {
             None => match client {
                 Client::OpenCode => "unverifiable",
                 Client::Claude | Client::Codex => "fail",
+                Client::Qwen => unreachable!("qwen has no deploy lane; see run_skill_lane"),
             },
         };
         let listed = status(listing(&home, client, &bin), true);
