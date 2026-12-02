@@ -389,6 +389,14 @@ pub use identity::{
     WorkIdentity,
 };
 pub use work::{WorkGraph, WorkItem, WorkNeed, WorkNeedKind};
+
+mod delta;
+pub use delta::{
+    BasePin, ChangeDelta, DELTA_FILE, DeltaError, DeltaErrorKind, Operation, OperationClass,
+    PAYLOAD_DIR,
+};
+#[cfg(test)]
+mod delta_cases;
 #[cfg(test)]
 mod m_02_b_2_cases;
 #[cfg(test)]
