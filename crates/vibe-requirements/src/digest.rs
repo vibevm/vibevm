@@ -117,6 +117,90 @@ pub(crate) fn scope_digest(
     finish(hasher)
 }
 
+fn optional(hasher: &mut Sha256, member: &[u8], value: Option<&str>) {
+    presence(hasher, member, value.is_some());
+    if let Some(value) = value {
+        field(hasher, member, value.as_bytes());
+    }
+}
+
+/// Recipe 4: a units answer, independent of its observation time.
+pub(crate) fn units_observation_id(report: &crate::units::UnitsReport) -> String {
+    let mut h = seed(b"vibe-units-observation-id\0epoch=1\0");
+    field(&mut h, b"protocol", report.protocol.as_bytes());
+    field(
+        &mut h,
+        b"source_digest",
+        report.observation.source_digest.as_bytes(),
+    );
+    let q = &report.query;
+    optional(&mut h, b"address_prefix", q.address_prefix.as_deref());
+    optional(&mut h, b"kind", q.kind.as_deref());
+    optional(&mut h, b"space", q.space.as_deref());
+    optional(&mut h, b"key", q.key.as_deref());
+    field(&mut h, b"limit", q.limit.to_string().as_bytes());
+    count(&mut h, b"unit_count", report.units.len());
+    for unit in &report.units {
+        field(&mut h, b"address", unit.address.as_bytes());
+        field(&mut h, b"kind", unit.kind.as_bytes());
+        optional(&mut h, b"key", unit.key.as_deref());
+        optional(&mut h, b"label", unit.label.as_deref());
+        optional(&mut h, b"parent", unit.parent.as_deref());
+        field(&mut h, b"space", unit.space.as_bytes());
+        field(&mut h, b"digest", unit.digest.as_bytes());
+        field(&mut h, b"source.kind", unit.source.kind.as_bytes());
+        field(&mut h, b"source.package", unit.source.package.as_bytes());
+        presence(&mut h, b"origin", unit.origin.is_some());
+        if let Some(o) = &unit.origin {
+            field(&mut h, b"origin.dialect", o.dialect.as_bytes());
+            field(&mut h, b"origin.edition", o.edition.as_bytes());
+            field(&mut h, b"origin.file", o.file.as_bytes());
+            field(
+                &mut h,
+                b"origin.start_line",
+                o.start_line.to_string().as_bytes(),
+            );
+            field(
+                &mut h,
+                b"origin.end_line",
+                o.end_line.to_string().as_bytes(),
+            );
+        }
+        count(&mut h, b"relation_count", unit.relations.len());
+        for r in &unit.relations {
+            field(&mut h, b"verb", r.verb.as_bytes());
+            field(&mut h, b"target", r.target.as_bytes());
+            field(&mut h, b"state", r.state.as_bytes());
+            optional(&mut h, b"heir", r.heir.as_deref());
+        }
+    }
+    count(&mut h, b"diagnostic_count", report.diagnostics.len());
+    for d in &report.diagnostics {
+        field(&mut h, b"severity", d.severity.as_str().as_bytes());
+        field(&mut h, b"code", d.code.as_bytes());
+        field(&mut h, b"message", d.message.as_bytes());
+        optional(&mut h, b"file", d.file.as_deref());
+        optional(
+            &mut h,
+            b"start_line",
+            d.start_line.map(|v| v.to_string()).as_deref(),
+        );
+        optional(
+            &mut h,
+            b"end_line",
+            d.end_line.map(|v| v.to_string()).as_deref(),
+        );
+        optional(&mut h, b"address", d.address.as_deref());
+        optional(&mut h, b"fix", d.fix.as_deref());
+    }
+    field(
+        &mut h,
+        b"truncated",
+        if report.truncated { b"true" } else { b"false" },
+    );
+    finish(h)
+}
+
 /// **Recipe 3** — `observation.observation_id`: every canonical report
 /// member in authored schema order except `observation_id` and
 /// `observed_at`. The run join key's presence/value IS framed (a changed
@@ -313,7 +397,7 @@ pub fn kind_spelling(kind: &RequirementSourceKind) -> &'static str {
     }
 }
 
-fn source_state_spelling(state: &SourceResultState) -> &'static str {
+pub(crate) fn source_state_spelling(state: &SourceResultState) -> &'static str {
     match state {
         SourceResultState::Available => "available",
         SourceResultState::Unavailable => "unavailable",

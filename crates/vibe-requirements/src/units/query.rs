@@ -1,9 +1,15 @@
 //! The units query's grammar (PROP-078 ##UNITS-QUERY-SURFACES): what a caller may ask, refused before anything is read.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-078#UNITS-QUERY-SURFACES");
 
-use super::{UnitKind, UnitSpace};
+use super::{
+    UNITS_REPORT_PROTOCOL, UnitEntry, UnitKind, UnitRelation, UnitSource, UnitSpace,
+    UnitsObservation, UnitsQueryEcho, UnitsReport,
+};
 use crate::QueryError;
+use crate::{digest, sources};
 use specmark::spec;
+use std::{collections::BTreeSet, path::PathBuf};
+use vibe_wire::generated::requirements_report::SourceResultState;
 
 /// Smallest accepted result limit.
 pub const UNITS_LIMIT_MIN: u32 = 1;
@@ -106,6 +112,156 @@ impl UnitsQuery {
     }
 }
 
+/// Inputs supplied by the caller for one units observation.
+#[derive(Debug, Clone)]
+pub struct UnitsContext {
+    pub selected_root: PathBuf,
+    pub observed_at: crate::Timestamp,
+    pub materialized_format: Option<vibe_core::manifest::SpecFormat>,
+}
+
+impl UnitsQuery {
+    pub(crate) fn echo(&self) -> UnitsQueryEcho {
+        UnitsQueryEcho {
+            address_prefix: self.address_prefix.clone(),
+            kind: self.kind.map(|k| k.as_str().into()),
+            space: self.space.map(|s| s.as_str().into()),
+            key: self.key.clone(),
+            limit: self.limit,
+        }
+    }
+    fn admits(&self, entry: &UnitEntry, kind: UnitKind, space: UnitSpace) -> bool {
+        self.address_prefix()
+            .is_none_or(|p| entry.address.starts_with(p))
+            && self.kind.is_none_or(|k| k == kind)
+            && self.space.is_none_or(|s| s == space)
+            && self.key().is_none_or(|k| entry.key.as_deref() == Some(k))
+    }
+}
+
+/// Observe all selected sources before filtering, so relation targets outside
+/// the returned page still resolve and filtering never changes the scope digest.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-078#UNITS-SOURCES")]
+pub fn units_query(
+    query: &UnitsQuery,
+    context: &UnitsContext,
+) -> Result<UnitsReport, UnitsQueryError> {
+    let selected = vibe_workspace::Workspace::discover_selected(&context.selected_root)
+        .map_err(|source| QueryError::Workspace { source })?;
+    let snapshot = vibe_facts::Registry::load_with_witnesses(&selected.selected_root)
+        .map_err(|source| QueryError::Registry { source })?;
+    let root = &selected.workspace.root;
+    let coords = sources::enumerate(root, &selected, &snapshot.registry)?;
+    let mut outcomes = Vec::with_capacity(coords.len());
+    let mut digests = Vec::new();
+    for c in &coords {
+        let outcome = if c.root.is_some() {
+            sources::observe(c, root, &coords, context.materialized_format)?
+        } else {
+            sources::orphan_or_unavailable(c, &snapshot.registry)?
+        };
+        if let Some(d) = &outcome.result.digest {
+            digests.push((c.kind.clone(), c.package.clone(), d.clone()));
+        }
+        outcomes.push(outcome);
+    }
+    let known: BTreeSet<&str> = outcomes
+        .iter()
+        .filter(|o| o.result.state == SourceResultState::Available)
+        .flat_map(|o| {
+            o.facts
+                .iter()
+                .map(|f| f.address.as_str())
+                .chain(o.units.iter().map(|u| u.address.as_str()))
+        })
+        .collect();
+    let mut units = Vec::new();
+    let mut diagnostics = Vec::new();
+    for o in &outcomes {
+        let source = &o.result.source;
+        if o.result.state != SourceResultState::Available {
+            let state = digest::source_state_spelling(&o.result.state);
+            let reason = o
+                .result
+                .reason_code
+                .as_ref()
+                .map(|code| format!(" ({code})"))
+                .unwrap_or_default();
+            diagnostics.push(vibe_dialect::Diagnostic {
+                severity: vibe_dialect::Severity::Warning,
+                code: vibe_dialect::diagnostic::SOURCE_UNAVAILABLE,
+                message: format!(
+                    "source `{}` is {state}{reason}; it contributes no units",
+                    source.package
+                ),
+                file: None,
+                start_line: None,
+                end_line: None,
+                address: None,
+                fix: None,
+            });
+            continue;
+        }
+        for unit in &o.units {
+            let Some(kind) = unit.kind else { continue };
+            let entry = UnitEntry {
+                address: unit.address.clone(),
+                kind: kind.as_str().into(),
+                key: unit.key.clone(),
+                label: unit.label.clone(),
+                parent: unit.parent.clone(),
+                space: unit.space.as_str().into(),
+                digest: unit.digest.clone(),
+                source: UnitSource {
+                    kind: digest::kind_spelling(&source.kind).into(),
+                    package: source.package.clone(),
+                },
+                origin: None,
+                relations: unit
+                    .relations
+                    .iter()
+                    .map(|r| UnitRelation {
+                        verb: r.verb.as_str().into(),
+                        target: r.target.clone(),
+                        state: if known.contains(r.target.as_str()) {
+                            "resolved"
+                        } else {
+                            "missing"
+                        }
+                        .into(),
+                        heir: None,
+                    })
+                    .collect(),
+            };
+            if query.admits(&entry, kind, unit.space) {
+                units.push(entry);
+            }
+        }
+    }
+    units.sort_by(|a, b| a.address.cmp(&b.address));
+    let limit = query.limit as usize;
+    let truncated = units.len() > limit;
+    units.truncate(limit);
+    let mut report = UnitsReport {
+        protocol: UNITS_REPORT_PROTOCOL.into(),
+        observation: UnitsObservation {
+            observation_id: String::new(),
+            observed_at: context.observed_at,
+            source_digest: digest::scope_digest(
+                selected.selected.as_str(),
+                &digests,
+                &snapshot.witnesses,
+            ),
+        },
+        query: query.echo(),
+        units,
+        diagnostics,
+        truncated,
+    };
+    report.observation.observation_id = digest::units_observation_id(&report);
+    Ok(report)
+}
+
 /// An invalid filter or an error from the underlying requirements query.
 #[derive(Debug, thiserror::Error)]
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-078#UNITS-QUERY-SURFACES")]
@@ -122,3 +278,6 @@ pub enum UnitsQueryError {
     #[error(transparent)]
     Query(#[from] QueryError),
 }
+
+#[cfg(test)]
+mod tests;

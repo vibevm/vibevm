@@ -9,8 +9,8 @@ use std::path::PathBuf;
 
 use vibe_core::manifest::Lockfile;
 use vibe_facts::{
-    AuthoredFact, AuthoredSourceObservation, Registry, RegistryError, SourceKind as FactsKind,
-    observe_authored_source, package_from_address,
+    AuthoredFact, AuthoredSourceObservation, AuthoredUnit, Registry, RegistryError,
+    SourceKind as FactsKind, observe_authored_source, package_from_address,
 };
 use vibe_wire::generated::requirements_report::{
     RequirementSourceKind, SourceResult, SourceResultState,
@@ -51,6 +51,7 @@ pub(crate) struct SourceCoord {
 pub(crate) struct SourceOutcome {
     pub result: SourceResult,
     pub facts: Vec<AuthoredFact>,
+    pub units: Vec<AuthoredUnit>,
 }
 
 /// The host coordinate from the one selected-workspace epoch — the
@@ -266,6 +267,7 @@ pub(crate) fn observe(
                         None,
                     ),
                     facts: Vec::new(),
+                    units: Vec::new(),
                 });
             }
         }
@@ -274,7 +276,10 @@ pub(crate) fn observe(
     };
     match observed {
         Ok(AuthoredSourceObservation::Available {
-            facts, documents, ..
+            facts,
+            documents,
+            units,
+            ..
         }) => Ok(SourceOutcome {
             result: source_result(
                 &coord.kind,
@@ -289,6 +294,7 @@ pub(crate) fn observe(
                 None,
             ),
             facts,
+            units,
         }),
         Ok(AuthoredSourceObservation::Invalid { documents, .. }) => Ok(SourceOutcome {
             result: source_result(
@@ -304,6 +310,7 @@ pub(crate) fn observe(
                 None,
             ),
             facts: Vec::new(),
+            units: Vec::new(),
         }),
         Err(RegistryError::SourcePolicy(_)) if coord.kind == RequirementSourceKind::Host => {
             Ok(SourceOutcome {
@@ -316,6 +323,7 @@ pub(crate) fn observe(
                     None,
                 ),
                 facts: Vec::new(),
+                units: Vec::new(),
             })
         }
         Err(RegistryError::Io { .. }) => Ok(SourceOutcome {
@@ -328,6 +336,7 @@ pub(crate) fn observe(
                 None,
             ),
             facts: Vec::new(),
+            units: Vec::new(),
         }),
         Err(source) => Err(QueryError::Invariant(format!(
             "unexpected scanner failure for `{}`: {source}",
@@ -383,6 +392,7 @@ pub(crate) fn orphan_or_unavailable(
             adoption_entries,
         ),
         facts: Vec::new(),
+        units: Vec::new(),
     })
 }
 
