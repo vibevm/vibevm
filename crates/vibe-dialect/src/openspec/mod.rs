@@ -43,7 +43,7 @@ pub fn lower(input: &SourceTree) -> Lowered {
     let mut files: Vec<_> = input.files.iter().collect();
     files.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.bytes.cmp(&b.bytes)));
     let mut lowered = Lowered::default();
-    let baseline = baseline::lower_baseline(&files, &mut lowered.diagnostics);
+    let mut baseline = baseline::lower_baseline(&files, &mut lowered.diagnostics);
     for document in &baseline {
         lowered
             .diagnostics
@@ -75,6 +75,10 @@ pub fn lower(input: &SourceTree) -> Lowered {
             archive::lower_archived_change(&archived, &files, &mut lowered.diagnostics);
         lowered.changes.push(history);
         lowered.documents.extend(documents);
+    }
+    for document in &mut baseline {
+        let fates = archive::fates(&document.capability, &lowered.changes);
+        archive::add_tombstones(&mut document.spec.doc, &fates);
     }
     lowered
         .documents

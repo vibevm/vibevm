@@ -14,7 +14,121 @@ use crate::{
     Diagnostic, LoweredChange, LoweredDocument, Severity, SourceFile, Space,
     diagnostic::UNSUPPORTED_CONSTRUCT,
 };
-use std::collections::BTreeMap;
+use progress_core::model::{Stage, State};
+use std::collections::{BTreeMap, BTreeSet};
+use vibe_core::manifest::change::OperationClass;
+use vibe_specdoc::{
+    doc::{Section, SpecDoc, StatusEl},
+    names::{decode_title, encode_title},
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fate {
+    RenamedTo(String),
+    Removed(Option<String>),
+}
+
+/// Replay archived renames before removals within each change, updating all earlier aliases.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-082#TOMBSTONES-FROM-ARCHIVE"
+)]
+pub fn fates(capability: &str, changes: &[LoweredChange]) -> BTreeMap<String, Fate> {
+    let mut closed: Vec<_> = changes
+        .iter()
+        .filter(|c| c.space == Space::Closed)
+        .collect();
+    closed.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut result = BTreeMap::new();
+    for change in closed {
+        for class in [OperationClass::Rename, OperationClass::Remove] {
+            for op in change
+                .operations
+                .iter()
+                .filter(|op| op.document == capability && op.class == class)
+            {
+                let Ok(old) = decode_title(&op.target) else {
+                    continue;
+                };
+                let fate = if class == OperationClass::Remove {
+                    Fate::Removed(op.reason.clone())
+                } else if let Some(new) = &op.to_key {
+                    Fate::RenamedTo(new.clone())
+                } else {
+                    continue;
+                };
+                for prior in result.values_mut() {
+                    if matches!(prior,Fate::RenamedTo(name) if name == &old) {
+                        *prior = fate.clone();
+                    }
+                }
+                result.insert(old, fate);
+            }
+        }
+    }
+    result
+}
+
+/// The only child of a tombstone: stage `spec`, state `void` (PROP-079 TOMBSTONE-FORM).
+fn tombstone_status(comment: Option<String>, heir: Option<String>) -> StatusEl {
+    StatusEl {
+        stage: Stage::Spec,
+        state: State::Void,
+        action: None,
+        actionstage: None,
+        audience: Vec::new(),
+        comment,
+        r#ref: heir,
+    }
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#TOMBSTONE-SECTIONS")]
+pub fn add_tombstones(doc: &mut SpecDoc, fates: &BTreeMap<String, Fate>) {
+    if fates.is_empty() {
+        return;
+    }
+    let mut ids = BTreeSet::new();
+    let mut sections: Vec<_> = doc.sections.iter().collect();
+    while let Some(section) = sections.pop() {
+        if let Some(id) = &section.id {
+            ids.insert(id.as_str());
+        }
+        sections.extend(&section.sections);
+    }
+    let mut tombstones = Vec::new();
+    for (name, fate) in fates {
+        let Ok(id) = encode_title(name) else {
+            continue;
+        };
+        if ids.contains(id.as_str()) {
+            continue;
+        }
+        let status = match fate {
+            Fate::RenamedTo(new) => {
+                tombstone_status(None, encode_title(new).ok().map(|id| format!("#{id}")))
+            }
+            Fate::Removed(reason) => {
+                tombstone_status(reason.as_ref().map(|s| s.replace('"', "'")), None)
+            }
+        };
+        tombstones.push(Section {
+            id: Some(id),
+            key: Some(name.clone()),
+            title: name.clone(),
+            status: Some(status),
+            ..Default::default()
+        });
+    }
+    tombstones.sort_by(|a, b| a.id.cmp(&b.id));
+    if let Some(parent) = doc
+        .sections
+        .iter_mut()
+        .find(|s| s.id.as_deref() == Some("Requirements"))
+    {
+        parent.sections.extend(tombstones);
+    } else {
+        doc.sections.extend(tombstones);
+    }
+}
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#ARCHIVE-DISCOVERY")]
 pub fn archived_changes<'a>(
