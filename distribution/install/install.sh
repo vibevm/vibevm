@@ -68,8 +68,11 @@ vibe_install_detect_target() {
                         printf '%s\n' 'x86_64-unknown-linux-gnu'
                     fi
                     ;;
+                aarch64|arm64)
+                    printf '%s\n' 'aarch64-unknown-linux-musl'
+                    ;;
                 *)
-                    vibe_install_fail "unsupported Linux architecture '$vibe_install_arch'; this release supports x86_64 only"
+                    vibe_install_fail "unsupported Linux architecture '$vibe_install_arch'; this release supports x86_64 and aarch64"
                     ;;
             esac
             ;;

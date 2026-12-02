@@ -98,4 +98,25 @@ if (
     exit 1
 fi
 
+# Linux aarch64 and arm64 select the static musl build
+(
+    uname() {
+        case "$1" in
+            -s) echo Linux ;;
+            -m) echo "$fake_arch" ;;
+        esac
+    }
+    for fake_arch in aarch64 arm64; do
+        if [ "$(vibe_install_detect_target)" != aarch64-unknown-linux-musl ]; then
+            printf '%s\n' "$fake_arch was not mapped to aarch64-unknown-linux-musl" >&2
+            exit 1
+        fi
+    done
+    fake_arch=riscv64
+    if ( vibe_install_detect_target ) >/dev/null 2>&1; then
+        printf '%s\n' 'riscv64 unexpectedly accepted' >&2
+        exit 1
+    fi
+)
+
 printf '%s\n' 'install.sh offline tests passed'
