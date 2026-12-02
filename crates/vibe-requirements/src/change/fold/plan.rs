@@ -8,7 +8,8 @@ use super::super::{
 use super::report::{FOLD_PLAN_PROTOCOL, FoldPlan, OperationOutcome, PlannedOperation};
 use std::collections::BTreeMap;
 use vibe_dialect::diagnostic::{
-    ALREADY_APPLIED, INVALID_KEY, STALE_BASE, TARGET_EXISTS, TARGET_MISSING, UNPINNED_BASE,
+    ALREADY_APPLIED, CONFLICTING_OPERATIONS, INVALID_KEY, STALE_BASE, TARGET_EXISTS,
+    TARGET_MISSING, UNPINNED_BASE,
 };
 use vibe_dialect::{Diagnostic, Severity};
 use vibe_specdoc::doc::SpecDoc;
@@ -105,6 +106,10 @@ fn decide(
 
 fn wording(code: &str) -> (&'static str, Option<&'static str>) {
     match code {
+        CONFLICTING_OPERATIONS => (
+            "this operation contradicts another operation of the same change",
+            Some("keep one operation per unit and do not touch a unit the change removes"),
+        ),
         ALREADY_APPLIED => (
             "the documents already hold the result of this operation",
             None,
@@ -146,6 +151,7 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
         .collect();
     let mut operations = Vec::with_capacity(states.len());
     let mut diagnostics = Vec::new();
+    let conflicts = super::conflicts::conflicting(&model.operations, docs);
     for op in fold_order(&model.operations) {
         let state = by_id[op.id.as_str()];
         let renamed_to = if op.class == OperationClass::Rename {
@@ -156,7 +162,11 @@ pub fn plan_fold(model: &ChangeModel, docs: &DocumentSet, allow_unpinned: bool) 
         } else {
             None
         };
-        let (outcome, code) = decide(op, state, docs, renamed_to.as_deref(), allow_unpinned);
+        let (outcome, code) = if conflicts.contains(&op.id) {
+            (OperationOutcome::Refused, Some(CONFLICTING_OPERATIONS))
+        } else {
+            decide(op, state, docs, renamed_to.as_deref(), allow_unpinned)
+        };
         if let Some((severity, diagnostic_code)) =
             code.map(|c| (Severity::Error, c)).or_else(|| {
                 (outcome == OperationOutcome::AlreadyApplied)
