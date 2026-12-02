@@ -35,6 +35,17 @@ use vibe_core::{RelPath, manifest::Manifest};
 pub mod bins;
 pub mod boot;
 pub mod boot_artifacts;
+/// Preview the files an installed flow declares for the selected project.
+///
+/// ```
+/// # fn main() -> anyhow::Result<()> {
+/// let root = tempfile::tempdir()?;
+/// std::fs::write(root.path().join("vibe.toml"), "[project]\nname='demo'\nversion='1.0.0'\n")?;
+/// let selected = vibe_workspace::Workspace::discover_selected(root.path())?;
+/// assert!(vibe_workspace::bootstrap::preview(&selected, "org.demo/starter").is_err());
+/// # Ok(()) }
+/// ```
+pub mod bootstrap;
 pub mod cargo_build;
 pub mod compile_trace;
 pub mod extension_world;
