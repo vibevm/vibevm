@@ -58,7 +58,7 @@ pub(super) fn validate(
             "does not match configured root and immutable ID",
         ));
     }
-    if wire.origins.is_empty() {
+    if epoch != 1 && wire.origins.is_empty() {
         return Err(invalid(
             ChangeErrorKind::Origin,
             "origins",

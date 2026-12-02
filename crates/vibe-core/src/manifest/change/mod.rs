@@ -326,7 +326,17 @@ impl ChangeManifest {
         directory: &Path,
         epoch: u32,
     ) -> Result<Self, ChangeError> {
-        let wire: Wire = toml::from_str(text).map_err(|_| {
+        let wire: Wire = if epoch == 1 {
+            toml::from_str::<toml::Table>(text).and_then(|mut table| {
+                table
+                    .entry("origins")
+                    .or_insert_with(|| toml::Value::Array(Vec::new()));
+                table.try_into()
+            })
+        } else {
+            toml::from_str(text)
+        }
+        .map_err(|_| {
             invalid(
                 ChangeErrorKind::Syntax,
                 "manifest",
