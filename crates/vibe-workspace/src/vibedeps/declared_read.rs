@@ -205,8 +205,73 @@ fn prepare(
     }
     let package =
         observed_package.ok_or_else(|| fail("declared package manifest is absent".into()))?;
+    let node_rows = package.sources.as_deref().unwrap_or(&[]);
+    let tree_manifests: Vec<String> = node_rows
+        .iter()
+        .filter_map(|row| row.dialect())
+        .map(|source| {
+            format!(
+                "{}/LOWERED.toml",
+                vibe_core::manifest::mount_directory(&source.mount)
+            )
+        })
+        .collect();
     let mut rows = Vec::new();
     for output in &record.files {
+        if vibe_core::manifest::in_mount_directory(node_rows, &output.path) {
+            let manifest = tree_manifests.contains(&output.path);
+            if output.disposition != Some(SlotFileDisposition::Converted)
+                || output.source.is_none()
+                || !(manifest || output.path.ends_with(".xml"))
+            {
+                return Err(fail(format!(
+                    "invalid source/output disposition for `{}`",
+                    output.source.as_deref().unwrap_or(&output.path)
+                )));
+            }
+            let bytes = project
+                .read_source_bytes_in(slot, &output.path)
+                .map_err(|e| fail(e.to_string()))?
+                .ok_or_else(|| fail(format!("recorded output `{}` is absent", output.path)))?;
+            if sha256_bytes(&bytes) != output.sha256 {
+                return Err(fail(format!(
+                    "recorded output digest changed for `{}`",
+                    output.path
+                )));
+            }
+            let (interpretation, media, native_address) = if manifest {
+                (None, "application/toml", None)
+            } else {
+                if parse_native {
+                    vibe_spec::project_declared_native(
+                        &bytes,
+                        "application/xml",
+                        SourceInterpretation::VibeSpec,
+                    )
+                    .map_err(&fail)?;
+                }
+                (
+                    Some(SourceInterpretation::VibeSpec),
+                    "application/xml",
+                    Some(vibe_spec::canonical_doc_path(&output.path)),
+                )
+            };
+            rows.push(PreparedOutputRow {
+                source_path: output.path.clone(),
+                output_path: output.path.clone(),
+                interpretation,
+                media: media.into(),
+                sha256: output.sha256.clone(),
+                native_address,
+            });
+            continue;
+        }
+        if materialized_format == SpecFormat::Mixed && output.source.is_some() {
+            return Err(fail(format!(
+                "invalid source/output disposition for `{}`",
+                output.path
+            )));
+        }
         let source = if materialized_format == SpecFormat::Mixed {
             output.path.as_str()
         } else {
@@ -315,5 +380,7 @@ fn prepare(
     Ok(Some(binding))
 }
 
+#[cfg(test)]
+mod lowered_tests;
 #[cfg(test)]
 mod tests;
