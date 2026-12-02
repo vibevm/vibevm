@@ -351,15 +351,9 @@ fn artifacts_match(binding: &ProjectSkillBinding, artifacts: &[StateArtifact]) -
         })
         .collect::<Vec<_>>();
     let mut expected = binding
-        .targets
-        .iter()
-        .map(|target| {
-            (
-                binding.artifact_id(target.agent),
-                machine_json_path(&target.path),
-                "agent-skill".to_string(),
-            )
-        })
+        .artifact_rows()
+        .into_iter()
+        .map(|(id, path)| (id, path, "agent-skill".to_string()))
         .collect::<Vec<_>>();
     actual.sort();
     expected.sort();

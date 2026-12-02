@@ -10,6 +10,27 @@ use super::support::{
 };
 
 #[test]
+#[verifies("spec://org.vibevm.core/vibevm/common/PROP-054#PHASE-PACKAGE")]
+fn codex_and_pi_share_one_skill_directory_and_package_succeeds() {
+    let user = UserScratch::new();
+    let project = project(true, &["codex", "pi"], false);
+    let fake_home = tempfile::tempdir().unwrap();
+    let (_, first) = run_json(&user, project.path(), fake_home.path());
+    assert_eq!(report_status(&first, SKILL_KEY), "ok");
+    let artifacts = &lifecycle_state(project.path()).execution[SKILL_KEY].artifacts;
+    assert_eq!(artifacts.len(), 1);
+    let dir = project.path().join(".agents/skills/demo");
+    assert_eq!(artifacts[0].path, vibe_core::machine_json_path(&dir));
+    assert_eq!(
+        artifacts[0].id,
+        "org.example/lifecycle-skills#skill:demo:codex"
+    );
+    assert_eq!(fs::read_to_string(dir.join("SKILL.md")).unwrap(), "first\n");
+    let (_, second) = run_json(&user, project.path(), fake_home.path());
+    assert_eq!(report_status(&second, SKILL_KEY), "fresh");
+}
+
+#[test]
 #[verifies("spec://org.vibevm.core/vibevm/common/PROP-054#PRESET-LAW")]
 #[verifies("spec://org.vibevm.core/vibevm/common/PROP-054#ORDER-LAW")]
 fn reserved_project_only_preset_is_queryable_ordered_and_narrated() {

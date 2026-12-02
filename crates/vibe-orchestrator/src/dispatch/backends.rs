@@ -120,12 +120,12 @@ impl PackageBindingBackend for ProjectPackageBindingBackend<'_> {
         .map_err(|error| error.to_string())?;
         let artifacts = if binding.selected_files.is_some() {
             binding
-                .targets
-                .iter()
-                .map(|target| PackageBindingArtifact {
-                    id: binding.artifact_id(target.agent),
+                .artifact_rows()
+                .into_iter()
+                .map(|(id, path)| PackageBindingArtifact {
+                    id,
                     kind: "agent-skill".into(),
-                    path: vibe_core::machine_json_path(&target.path),
+                    path,
                 })
                 .collect()
         } else {

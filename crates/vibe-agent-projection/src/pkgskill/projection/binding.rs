@@ -60,6 +60,20 @@ impl ProjectSkillBinding {
         )
     }
 
+    /// One artifact per physical directory, identified by its first target in binding order.
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-054#PHASE-PACKAGE")]
+    pub fn artifact_rows(&self) -> Vec<(String, String)> {
+        let mut seen = BTreeSet::new();
+        self.targets
+            .iter()
+            .filter_map(|target| {
+                let path = vibe_core::machine_json_path(&target.path);
+                seen.insert(receipt::fold_key(&path))
+                    .then(|| (self.artifact_id(target.agent), path))
+            })
+            .collect()
+    }
+
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-054#PHASE-PACKAGE")]
     pub fn artifact_id(&self, agent: Agent) -> String {
         format!(
