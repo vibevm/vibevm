@@ -303,6 +303,60 @@ pub fn lower_capability_spec(
     (spec, diagnostics)
 }
 
+/// The nonhidden capability directory containing `spec.md`, relative to the given specs root.
+pub fn capability_path<'a>(path: &'a str, specs_dir: &str) -> Option<&'a str> {
+    let path = path
+        .strip_prefix(specs_dir)?
+        .strip_prefix('/')?
+        .strip_suffix("/spec.md")?;
+    path.split('/')
+        .all(|s| !s.is_empty() && !s.starts_with('.'))
+        .then_some(path)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaselineDocument {
+    pub capability: String,
+    pub source: String,
+    pub spec: CapabilitySpec,
+}
+
+/// Discover baseline sources and lower each usable file independently.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#BASELINE-DISCOVERY")]
+pub fn lower_baseline(
+    files: &[&crate::recipe::SourceFile],
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<BaselineDocument> {
+    let mut documents = Vec::new();
+    for file in files {
+        let Some(capability) = capability_path(&file.path, "specs") else {
+            continue;
+        };
+        if !super::is_document_path(capability) {
+            diagnostics.push(diagnostic(Severity::Error, UNSUPPORTED_CONSTRUCT, format!("the capability path `{capability}` cannot be a document path, so this file is not lowered"), &file.path, None));
+            continue;
+        }
+        let Some(lexed) = super::lex::lex(&file.bytes) else {
+            diagnostics.push(diagnostic(
+                Severity::Error,
+                UNSUPPORTED_CONSTRUCT,
+                "this file is not valid UTF-8, so it is not lowered".into(),
+                &file.path,
+                None,
+            ));
+            continue;
+        };
+        let (spec, notes) = lower_capability_spec(&lexed, &file.path, capability);
+        diagnostics.extend(notes);
+        documents.push(BaselineDocument {
+            capability: capability.into(),
+            source: file.path.clone(),
+            spec,
+        });
+    }
+    documents
+}
+
 #[cfg(test)]
 mod capability_tests;
 #[cfg(test)]

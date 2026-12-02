@@ -8,7 +8,99 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#EDITION-IDENTITY
 pub mod baseline;
 pub mod lex;
 
-use crate::diagnostic::{Diagnostic, Severity};
+use std::collections::{BTreeMap, btree_map::Entry};
+
+use crate::diagnostic::{Diagnostic, Severity, UNSUPPORTED_CONSTRUCT, sort_diagnostics};
+use crate::recipe::{
+    AreaPath, Lowered, LoweredDocument, LoweringRecipe, RecipeId, SourceTree, Space,
+};
+
+pub const RECIPE_ID: RecipeId = RecipeId {
+    dialect: "openspec",
+    edition: "2.2",
+    revision: 1,
+};
+pub const AREA: &[AreaPath] = &[AreaPath::All];
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#EDITION-IDENTITY")]
+pub struct OpenSpec22;
+
+impl LoweringRecipe for OpenSpec22 {
+    fn id(&self) -> RecipeId {
+        RECIPE_ID
+    }
+    fn lower(&self, input: &SourceTree) -> Lowered {
+        lower(input)
+    }
+}
+
+/// Lower capabilities from the supplied bytes only; callers need not pre-sort the tree.
+pub fn lower(input: &SourceTree) -> Lowered {
+    let mut files: Vec<_> = input.files.iter().collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.bytes.cmp(&b.bytes)));
+    let mut lowered = Lowered::default();
+    let baseline = baseline::lower_baseline(&files, &mut lowered.diagnostics);
+    lowered
+        .documents
+        .extend(baseline.into_iter().map(|b| LoweredDocument {
+            path: b.capability,
+            space: Space::Baseline,
+            change: None,
+            source: b.source,
+            doc: b.spec.doc,
+            units: b.spec.units,
+        }));
+    finish(&mut lowered);
+    lowered
+}
+
+/// Resolve collisions by source path before ordering the surviving output by document path.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-082#DOCUMENT-PATH-COLLISION"
+)]
+pub fn finish(lowered: &mut Lowered) {
+    lowered.documents.sort_by(|a, b| a.source.cmp(&b.source));
+    let mut sources = BTreeMap::new();
+    lowered.documents.retain(|doc| match sources.entry(doc.path.to_ascii_lowercase()) {
+        Entry::Vacant(slot) => { slot.insert(doc.source.clone()); true }
+        Entry::Occupied(slot) => {
+            lowered.diagnostics.push(diagnostic(Severity::Error, UNSUPPORTED_CONSTRUCT,format!("the document path `{}` collides with the document of `{}` when letter case is ignored, so this file gives no document", doc.path,slot.get()), &doc.source,None));
+            false
+        }
+    });
+    lowered.documents.sort_by(|a, b| a.path.cmp(&b.path));
+    lowered
+        .changes
+        .sort_by(|a, b| a.directory.cmp(&b.directory));
+    sort_diagnostics(&mut lowered.diagnostics);
+}
+
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-079#LOWERED-DOCUMENT-PATH-REFUSED-SEGMENTS"
+)]
+pub fn is_document_path(path: &str) -> bool {
+    let mut segments = path.split('/').peekable();
+    while let Some(segment) = segments.next() {
+        let mut bytes = segment.bytes();
+        if !bytes.next().is_some_and(|b| b.is_ascii_alphanumeric())
+            || !bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
+            return false;
+        }
+        if segments.peek().is_none()
+            && let Some(suffix) = segment
+                .strip_prefix("PROP-")
+                .or_else(|| segment.strip_prefix("FEAT-"))
+            && let Some((number, _)) = suffix.split_once('-')
+            && !number.is_empty()
+            && number.bytes().all(|b| b.is_ascii_digit())
+        {
+            return false;
+        }
+    }
+    true
+}
 
 /// One diagnostic of this edition (PROP-081 DIAGNOSTIC-FIELDS): the source
 /// file as the source tree names it, its lines when there are any, no

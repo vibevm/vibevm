@@ -9,13 +9,14 @@ use crate::patch::PatchBackend;
 use crate::recipe::{AreaPath, LoweringRecipe, RecipeId};
 
 static SPECKIT_1_4: crate::speckit::SpecKit14 = crate::speckit::SpecKit14;
+static OPENSPEC_2_2: crate::openspec::OpenSpec22 = crate::openspec::OpenSpec22;
 
 /// One recipe and its area per pair of dialect and edition, the latest revision of each.
 fn editions() -> Vec<(&'static dyn LoweringRecipe, &'static [AreaPath])> {
-    vec![(
-        &SPECKIT_1_4 as &'static dyn LoweringRecipe,
-        crate::speckit::AREA,
-    )]
+    vec![
+        (&OPENSPEC_2_2, crate::openspec::AREA),
+        (&SPECKIT_1_4, crate::speckit::AREA),
+    ]
 }
 
 fn find(
