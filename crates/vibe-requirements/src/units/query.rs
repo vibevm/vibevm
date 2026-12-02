@@ -8,7 +8,7 @@ use super::{
 use crate::QueryError;
 use crate::{digest, sources};
 use specmark::spec;
-use std::{collections::BTreeSet, path::PathBuf};
+use std::path::PathBuf;
 use vibe_wire::generated::requirements_report::SourceResultState;
 
 /// Smallest accepted result limit.
@@ -165,16 +165,7 @@ pub fn units_query(
         }
         outcomes.push(outcome);
     }
-    let known: BTreeSet<&str> = outcomes
-        .iter()
-        .filter(|o| o.result.state == SourceResultState::Available)
-        .flat_map(|o| {
-            o.facts
-                .iter()
-                .map(|f| f.address.as_str())
-                .chain(o.units.iter().map(|u| u.address.as_str()))
-        })
-        .collect();
+    let index = super::links::LinkIndex::from_outcomes(&outcomes);
     let mut units = Vec::new();
     let mut diagnostics = Vec::new();
     for o in &outcomes {
@@ -227,16 +218,14 @@ pub fn units_query(
                 relations: unit
                     .relations
                     .iter()
-                    .map(|r| UnitRelation {
-                        verb: r.verb.as_str().into(),
-                        target: r.target.clone(),
-                        state: if known.contains(r.target.as_str()) {
-                            "resolved"
-                        } else {
-                            "missing"
+                    .map(|r| {
+                        let (state, heir) = index.state(&r.target);
+                        UnitRelation {
+                            verb: r.verb.as_str().into(),
+                            target: r.target.clone(),
+                            state: state.into(),
+                            heir,
                         }
-                        .into(),
-                        heir: None,
                     })
                     .collect(),
             };

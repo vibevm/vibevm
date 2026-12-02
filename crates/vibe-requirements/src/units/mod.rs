@@ -2,6 +2,9 @@
 //! of every package its lock selects, as the document vibe-units-report/1.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-078#UNITS-REPORT");
 
+mod links;
+#[cfg(test)]
+mod links_tests;
 mod query;
 mod report;
 pub mod text;
