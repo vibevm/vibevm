@@ -7,6 +7,20 @@ use progress_core::model::{Stage, State};
 use specmark::spec;
 use std::ops::Range;
 
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#STATUS-RELATES-PLACEMENT")]
+pub(crate) fn escape_prefix(line: &str) -> bool {
+    let tail = line.trim_start_matches('\\');
+    tail.starts_with('#')
+        || tail.starts_with("@status:")
+        || tail.starts_with("@relates:")
+        || (tail.len() != line.len() && tail.starts_with('@'))
+}
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#STATUS-RELATES-PLACEMENT")]
+pub(crate) fn literal_prefix(line: &str) -> bool {
+    line.strip_prefix('\\').is_some_and(escape_prefix)
+}
+
 #[derive(Default)]
 pub(crate) struct HeadingAttrs {
     pub(crate) id: String,

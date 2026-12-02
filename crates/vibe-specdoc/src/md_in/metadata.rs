@@ -13,6 +13,7 @@ pub(super) struct Metadata {
     // Original heading line; zero denotes the document (with or without title).
     pub statuses: BTreeMap<usize, StatusEl>,
     pub relations: BTreeMap<usize, Vec<Relation>>,
+    pub literals: std::collections::BTreeSet<usize>,
 }
 
 /// The block lexer handles single-line comments. A standalone HTML comment
@@ -111,6 +112,14 @@ pub(super) fn parse(text: &str) -> Result<(ParsedDoc, Metadata)> {
             BlockKind::Comment => (),
             BlockKind::Code => body = true,
             BlockKind::Text | BlockKind::MarkerOnly => {
+                if crate::md_attrs::literal_prefix(line) {
+                    let marker = start + line.len() - line.trim_start_matches('\\').len();
+                    scan.get_or_insert_with(|| text.to_owned())
+                        .replace_range(marker..marker + 1, "x");
+                    metadata.literals.insert(number);
+                    body = true;
+                    continue;
+                }
                 if let Some(rel) = relation_line(line, number)? {
                     let Some(id) = id.as_deref().filter(|_| owner != 0) else {
                         return Err(crate::Error::at(

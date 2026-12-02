@@ -126,7 +126,15 @@ fn blocks_md(blocks: &[BlockNode], level: usize, out: &mut Output) {
             out.push_str(&when_heading_md(c, level));
         }
         let before = out.len();
-        block_md(&node.block, typed_id, out);
+        let mut block = Output::new(out.capture);
+        block_md(&node.block, typed_id, &mut block);
+        if matches!(
+            node.block,
+            Block::Paragraph(_) | Block::List { .. } | Block::Table { .. } | Block::Quote(_)
+        ) {
+            block.escape_body();
+        }
+        out.append(block);
         out.record_block(before);
     }
     if !blocks.is_empty() {

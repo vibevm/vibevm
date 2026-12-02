@@ -54,7 +54,7 @@ pub(crate) fn from_markdown_mapped(text: &str) -> Result<(SpecDoc, map::SourceMa
 }
 
 fn parse(text: &str, capture: bool) -> Result<(SpecDoc, map::SourceMap)> {
-    let (parsed, headings) = metadata::parse(text)?;
+    let (parsed, mut headings) = metadata::parse(text)?;
     if parsed.error_count() > 0 {
         let errs: Vec<String> = parsed
             .issues
@@ -71,7 +71,12 @@ fn parse(text: &str, capture: bool) -> Result<(SpecDoc, map::SourceMap)> {
             ),
         ));
     }
-    let adapter = Adapter::new(text, &parsed, capture);
+    let adapter = Adapter::new(
+        text,
+        &parsed,
+        capture,
+        std::mem::take(&mut headings.literals),
+    );
     let document = adapter.run(headings)?;
     Ok((document, adapter.capture.unwrap_or_default().finish()))
 }
@@ -79,12 +84,33 @@ fn parse(text: &str, capture: bool) -> Result<(SpecDoc, map::SourceMap)> {
 struct Adapter<'a> {
     lines: Vec<&'a str>,
     doc: &'a ParsedDoc,
+    literals: std::collections::BTreeSet<usize>,
+    // progress-core joins physical lines with LF; keep both coordinate systems.
+    normalized: Vec<usize>,
+    physical: Vec<usize>,
     capture: Option<map::Capture>,
 }
 
 impl<'a> Adapter<'a> {
-    fn new(text: &'a str, doc: &'a ParsedDoc, capture: bool) -> Self {
+    fn new(
+        text: &'a str,
+        doc: &'a ParsedDoc,
+        capture: bool,
+        literals: std::collections::BTreeSet<usize>,
+    ) -> Self {
+        let mut physical = vec![0];
+        let mut normalized = vec![0];
+        for raw in text.split_inclusive('\n') {
+            physical.push(physical.last().copied().unwrap_or_default() + raw.len());
+            normalized.push(
+                normalized.last().copied().unwrap_or_default() + raw.len()
+                    - usize::from(raw.ends_with("\r\n")),
+            );
+        }
         Adapter {
+            physical,
+            normalized,
+            literals,
             lines: text.lines().collect(),
             doc,
             capture: capture.then(map::Capture::default),
@@ -207,11 +233,11 @@ impl<'a> Adapter<'a> {
         };
         if let Some(capture) = &self.capture {
             let start = self.line_offset(b.line_start);
-            let content_start = self.line_offset(b.line_start + 1);
+            let content_start = self.normalized[b.line_start];
             capture.texts.borrow_mut().push(map::TextSource {
                 start,
                 end: self.line_offset(b.line_end + 1),
-                bytes: (content_start..=content_start + text.len()).collect(),
+                bytes: self.source_bytes(content_start, text.len()),
                 value: text.clone(),
             });
         }
@@ -415,7 +441,7 @@ impl<'a> Adapter<'a> {
             strip_marker(&effective[after_anchor..], marker),
             f.requirements.as_ref(),
         );
-        self.record_fact(b, f, &effective, bare);
+        let text = self.fact_text(b, f, &effective, bare.trim());
         let fact = Fact {
             id: f.id.clone(),
             requirements: f.requirements.clone(),
@@ -423,7 +449,7 @@ impl<'a> Adapter<'a> {
         };
         Unit {
             fact: fact.is_meaningful().then_some(fact),
-            text: bare.trim().to_string(),
+            text,
         }
     }
 

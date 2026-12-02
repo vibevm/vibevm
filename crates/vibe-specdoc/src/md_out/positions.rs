@@ -138,6 +138,41 @@ impl Output {
             self.statuses.extend(inner.statuses);
         }
     }
+    /// Prefix physical body lines after their list, table or quote markers are in place.
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#STATUS-RELATES-PLACEMENT")]
+    pub(super) fn escape_body(&mut self) {
+        use progress_core::parse::{closes_fence, fence_run};
+        let mut inserts = Vec::new();
+        let mut fence = None;
+        let mut start = 0;
+        for line in self.text.split_inclusive('\n') {
+            let trimmed = line.trim();
+            if let Some((ch, width)) = fence {
+                if closes_fence(trimmed, ch, width) {
+                    fence = None;
+                }
+            } else if let Some(open) = fence_run(trimmed) {
+                fence = Some(open);
+            } else if crate::md_attrs::escape_prefix(line) {
+                inserts.push(start);
+            }
+            start += line.len();
+        }
+        if inserts.is_empty() {
+            return;
+        }
+        let mut escaped = String::with_capacity(self.len() + inserts.len());
+        let mut from = 0;
+        for &at in &inserts {
+            escaped.push_str(&self.text[from..at]);
+            escaped.push('\\');
+            from = at;
+        }
+        escaped.push_str(&self.text[from..]);
+        self.text = escaped;
+        self.remap(|p| p + inserts.partition_point(|&at| at <= p));
+    }
+
     fn remap(&mut self, map: impl Fn(usize) -> usize) {
         for text in &mut self.texts {
             text.before = map(text.before);

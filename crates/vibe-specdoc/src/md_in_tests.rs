@@ -104,6 +104,126 @@ fn specdoc5_status_spellings_placement() {
 }
 
 #[test]
+fn specdoc5_reserved_prefixes() {
+    use crate::{
+        Vocabulary, from_xml, project_spec_text, project_spec_text_with, to_markdown, to_xml,
+        unit_digest,
+    };
+    let xml = r#"<spec xmlns="https://vibevm.org/spec/1"><R title="R" kind="req"><p>@status:spec/done
+@relates:serves spec://org.demo/p/D#R
+\@literal
+\\@literal
+\\\@status:spec/work</p><fence lang="text">@status:spec/done
+\@literal</fence><C title="C"><p>@relates:literal</p></C></R></spec>"#;
+    let expected = r"## R {#R kind=req}
+
+\@status:spec/done
+\@relates:serves spec://org.demo/p/D#R
+\\@literal
+\\\@literal
+\\\\@status:spec/work
+
+```text
+@status:spec/done
+\@literal
+```
+
+### C {#C}
+
+\@relates:literal
+
+";
+    let path = std::path::Path::new("D.xml");
+    let verify = |xml: &str, expected: &str| {
+        let native = from_xml(xml).unwrap();
+        for md in [
+            to_markdown(&native),
+            project_spec_text(path, xml).unwrap().0,
+            project_spec_text_with(path, xml, Vocabulary::Spec)
+                .unwrap()
+                .0,
+        ] {
+            assert_eq!(md, expected);
+            let read = doc(&md);
+            assert_eq!(read, native);
+            assert_eq!(
+                unit_digest(&read.sections[0]),
+                unit_digest(&native.sections[0])
+            );
+            assert_eq!(to_xml(&read), to_xml(&native));
+            assert_eq!(to_markdown(&read), md);
+        }
+    };
+    verify(xml, expected);
+    verify(
+        r#"<spec xmlns="https://vibevm.org/spec/1"><R title="R"><p>## Fake {#Fake}</p></R></spec>"#,
+        "## R {#R}\n\n\\## Fake {#Fake}\n\n",
+    );
+}
+
+#[test]
+fn specdoc5_reserved_prefixes_physical_lines() {
+    let input = "## R {#R}\n@status:spec/done\n@relates:serves spec://org.demo/p/D#R\n\n> # quote\n> \\@other\n\n- # item\n\\# continuation\n\n| # header | \\@other |\n| --- | --- |\n| # cell | \\@other |\n\n@fact:A # text @status:impl/work\n\n";
+    let parsed = doc(input);
+    assert_eq!(crate::to_markdown(&parsed), input);
+    let Block::List { items, .. } = &parsed.sections[0].blocks[1].block else {
+        panic!("expected a list");
+    };
+    assert_eq!(items[0].text, "# item\n# continuation");
+}
+
+#[test]
+fn specdoc5_reserved_prefixes_byte_maps() {
+    let md = r"
+
+## R {#R}
+
+é before
+\#
+\#not-a-heading
+\\#
+\\\#
+\## Fake {#Fake}
+\@relates:é
+\@other
+trailing words
+
+~~~~
+```
+## Fake {#Fake}
+\@status:spec/work
+```
+~~~~
+
+";
+    for input in [md.to_owned(), md.replace('\n', "\r\n")] {
+        let (parsed, source) = crate::md_in::from_markdown_mapped(&input).unwrap();
+        let out = crate::md_out::render(&parsed, true);
+        let para = "é before\n#\n#not-a-heading\n\\#\n\\\\#\n## Fake {#Fake}\n@relates:é\n\\@other\ntrailing words";
+        assert_eq!(source.texts[0].value, para);
+        assert_eq!(out.texts[0].value, para);
+        assert_eq!(
+            out.text,
+            md.trim_start()
+                .replace("~~~~", "````")
+                .replace("\\@other", "\\\\@other")
+        );
+        for (src, dst) in source.texts.iter().zip(&out.texts) {
+            for (i, &byte) in src.value.as_bytes().iter().enumerate() {
+                assert_eq!(input.as_bytes()[src.bytes[i]], byte);
+                assert_eq!(out.text.as_bytes()[dst.bytes[i]], byte);
+            }
+        }
+        assert_eq!(doc(&out.text), parsed);
+    }
+    let err = from_markdown("\n## R {#R}\n\n\\@relates:literal\n@relates:invalid\n").unwrap_err();
+    assert_eq!(
+        (err.line, err.message.as_str()),
+        (5, "a relation line requires a verb and one target")
+    );
+}
+
+#[test]
 fn title_status_and_preamble() {
     let d = doc(
         "# T {#t}\n\n<status stage=\"spec\" state=\"work\"/>\n\n@fact:A First. @status:impl/done\n",

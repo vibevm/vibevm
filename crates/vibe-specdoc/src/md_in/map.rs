@@ -39,11 +39,28 @@ impl Capture {
 
 impl super::Adapter<'_> {
     pub(super) fn line_offset(&self, one_based: usize) -> usize {
-        self.lines
-            .iter()
-            .take(one_based.saturating_sub(1))
-            .map(|line| line.len() + 1)
-            .sum()
+        self.physical[one_based - 1]
+    }
+
+    /// Map an offset in progress-core's LF-joined document to a source byte.
+    fn original(&self, pos: usize) -> usize {
+        let line = self.normalized.partition_point(|&start| start <= pos) - 1;
+        let col = pos - self.normalized[line];
+        let cr = self.lines.get(line).is_some_and(|s| col == s.len())
+            && self
+                .physical
+                .get(line + 1)
+                .is_some_and(|&next| next == self.physical[line] + col + 2);
+        self.physical[line] + col + usize::from(cr)
+    }
+
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-090#STATUS-RELATES-PLACEMENT"
+    )]
+    pub(super) fn source_bytes(&self, start: usize, len: usize) -> Vec<usize> {
+        (start..=start + len)
+            .map(|pos| self.original(pos))
+            .collect()
     }
 
     pub(super) fn record_plain(
@@ -54,30 +71,55 @@ impl super::Adapter<'_> {
         trimmed: &str,
     ) {
         if let Some(capture) = &self.capture {
-            let base = self.line_offset(block.line_start);
+            let base = self.normalized[block.line_start - 1];
             let offset = trimmed.as_ptr() as usize - block.source_text.as_ptr() as usize;
             capture.texts.borrow_mut().push(TextSource {
-                start: base + start,
-                end: base + end,
-                bytes: (base + offset..=base + offset + trimmed.len()).collect(),
+                start: self.original(base + start),
+                end: self.original(base + end),
+                bytes: self.source_bytes(base + offset, trimmed.len()),
                 value: trimmed.to_owned(),
             });
         }
     }
 
-    pub(super) fn record_fact(
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-090#STATUS-RELATES-PLACEMENT"
+    )]
+    pub(super) fn fact_text(
         &self,
         b: &progress_core::doc::Block,
         f: &progress_core::doc::Fact,
         effective: &str,
-        bare: &str,
-    ) {
+        trimmed: &str,
+    ) -> String {
         use progress_core::doc::FactKind;
         use progress_core::parse::blockquote_prefix_len;
         let body = &b.source_text[f.span.0..f.span.1];
+        let start = self.normalized[b.line_start - 1] + f.span.0;
+        let end = self.normalized[b.line_start - 1] + f.span.1;
+        let offset = trimmed.as_ptr() as usize - effective.as_ptr() as usize;
+        let base = start + offset;
+        let mut value = String::new();
+        let mut skipped = Vec::new();
+        let mut cursor = 0;
+        for &number in self.literals.range(f.line..=b.line_end) {
+            let pos = self.normalized[number - 1];
+            if pos >= end || pos >= base + trimmed.len() {
+                break;
+            }
+            if pos < base {
+                continue;
+            }
+            let at = pos - base;
+            let line = self.lines[number - 1];
+            let past = line.len() - line.trim_start_matches('\\').len() + 1;
+            value.push_str(&trimmed[cursor..at]);
+            value.push_str(&line[1..past]);
+            cursor = at + past;
+            skipped.push(at);
+        }
+        value.push_str(&trimmed[cursor..]);
         if let Some(capture) = &self.capture {
-            let start = self.line_offset(b.line_start) + f.span.0;
-            let end = self.line_offset(b.line_start) + f.span.1;
             let quoted = (f.kind == FactKind::Para || f.kind == FactKind::Lead)
                 && body.lines().all(|line| line.trim_start().starts_with('>'));
             let mut origins = Vec::new();
@@ -96,14 +138,20 @@ impl super::Adapter<'_> {
             } else {
                 origins.extend(start..=end);
             }
-            let trimmed = bare.trim();
-            let offset = trimmed.as_ptr() as usize - effective.as_ptr() as usize;
+            let mut skip = skipped.into_iter().peekable();
+            let bytes = origins[offset..=offset + trimmed.len()]
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| skip.next_if_eq(i).is_none())
+                .map(|(_, &pos)| self.original(pos))
+                .collect();
             capture.texts.borrow_mut().push(TextSource {
-                start,
-                end,
-                value: trimmed.to_owned(),
-                bytes: origins[offset..=offset + trimmed.len()].to_vec(),
+                start: self.original(start),
+                end: self.original(end),
+                value: value.clone(),
+                bytes,
             });
         }
+        value
     }
 }
