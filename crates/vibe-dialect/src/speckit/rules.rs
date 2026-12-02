@@ -9,6 +9,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-083#DIAGNOSTIC-FORM");
 
 use crate::diagnostic::{self as codes, Diagnostic, Severity};
+use std::collections::BTreeMap;
 
 /// One diagnostic of this edition; `lines` are its first and last line.
 fn make(
@@ -128,5 +129,33 @@ pub fn path_collision(file: &str, path: &str, first_file: &str, first_path: &str
         format!(
             "file `{file}` gives the document path `{path}`, which equals `{first_path}` of file `{first_file}` when letter case is ignored; it is not lowered"
         ),
+    )
+}
+
+/// The keys of the units that one file opened, each with the line that
+/// opened it (#RULE-DUPLICATE-ID).
+#[derive(Debug, Default)]
+pub struct Keys(BTreeMap<String, u32>);
+
+impl Keys {
+    /// Claim `key` for the unit opened at `line`; a key claimed before gives
+    /// back the line that claimed it first.
+    pub fn claim(&mut self, key: &str, line: u32) -> Result<(), u32> {
+        if let Some(first) = self.0.get(key) {
+            return Err(*first);
+        }
+        self.0.insert(key.to_string(), line);
+        Ok(())
+    }
+}
+
+/// #RULE-DUPLICATE-ID: `key` at `line` repeats the key of line `first`.
+pub fn duplicate_key(file: &str, key: &str, line: u32, first: u32) -> Diagnostic {
+    make(
+        Severity::Error,
+        codes::DUPLICATE_KEY,
+        file,
+        Some((line, line)),
+        format!("`{key}` at line {line} repeats `{key}` of line {first}; only line {first} counts"),
     )
 }

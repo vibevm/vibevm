@@ -9,6 +9,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-083#LEXING-NORMALISA
 
 use std::ops::Range;
 
+use regex::Regex;
 use specmark::spec;
 
 use super::rules;
@@ -321,4 +322,18 @@ fn mark_separators(lines: &mut [Line], title: Option<usize>, headings: &[Heading
             line.separator = !line.masked && line.text == "---" && after_structure;
         }
     }
+}
+
+/// A pattern of this edition (PROP-083 #REGEX-NOTATION). Every source is a
+/// literal of this edition; one that did not compile would match no line,
+/// and the tests of the edition would fail.
+pub fn pattern(source: &str) -> Option<Regex> {
+    Regex::new(source).ok()
+}
+
+/// Whether `pattern` matches `text`.
+pub fn is_match(pattern: &Option<Regex>, text: &str) -> bool {
+    pattern
+        .as_ref()
+        .is_some_and(|compiled| compiled.is_match(text))
 }
