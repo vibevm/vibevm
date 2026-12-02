@@ -38,6 +38,165 @@ const CLOSED_PAYLOAD: &str = concat!(
     "</spec>\n",
 );
 
+const COORDINATE: &str = "org.example/demo";
+const PREFIX: &str = "spec://org.example/demo/common/DOC#";
+const TWIN_MD: &str = r#"## Rule {#R kind=req key="Rule" label="a:b" label="c:d"}
+@status:spec/done
+@relates:refines spec://org.example/demo/common/DOC#P
+
+@fact:F A clause.
+
+### Example {#S kind=scenario}
+
+## Principle {#P kind=principle}
+"#;
+
+// None selects the legacy host; either declared route includes the same
+// native-looking CommonMark decoy. All three read fresh, single-form roots.
+const ROUTES: [Option<SourceKind>; 3] = [None, Some(SourceKind::Host), Some(SourceKind::Package)];
+
+fn observe_twin(
+    route: Option<SourceKind>,
+    extension: &str,
+    text: &str,
+) -> (Vec<crate::AuthoredFact>, Vec<AuthoredUnit>) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let doc = spec_rel(&format!("common/DOC.{extension}"));
+    let table = if route == Some(SourceKind::Package) {
+        "package"
+    } else {
+        "project"
+    };
+    let mut manifest = format!("[{table}]\ngroup='org.example'\nname='demo'\nversion='1.0.0'\n");
+    if table == "package" {
+        manifest.push_str("kind='flow'\n");
+    }
+    let mut witnesses = vec![crate::SourceFileWitness::of(&doc, text.as_bytes())];
+    if route.is_some() {
+        let decoy = spec_rel("common/NOTES.md");
+        let media = if extension == "xml" {
+            "application/xml"
+        } else {
+            "text/markdown"
+        };
+        for (path, media, interpretation, role) in [
+            (&doc, media, "vibe-spec", "spec"),
+            (&decoy, "text/markdown", "commonmark", "documentation"),
+        ] {
+            manifest.push_str(&format!("[[{table}.sources]]\nfile='{path}'\nmedia='{media}'\ninterpretation='{interpretation}'\nrole='{role}'\nloading='explicit'\n"));
+        }
+        write_spec(root, &decoy, TWIN_MD);
+        witnesses.push(crate::SourceFileWitness::of(decoy, TWIN_MD.as_bytes()));
+    }
+    write_spec(root, "vibe.toml", &manifest);
+    write_spec(root, &doc, text);
+    match observe_authored_source(root, COORDINATE, route.unwrap_or(SourceKind::Host)).unwrap() {
+        AuthoredSourceObservation::Available {
+            facts,
+            units,
+            documents,
+            diagnostics,
+        } => {
+            assert_eq!(documents, witnesses, "{route:?} {doc}");
+            assert!(diagnostics.is_empty());
+            assert!(
+                units
+                    .iter()
+                    .all(|u| u.document == doc && u.origin.is_none())
+            );
+            (facts, units)
+        }
+        AuthoredSourceObservation::Invalid { issue, .. } => panic!("{route:?} {doc}: {issue:?}"),
+    }
+}
+
+#[test]
+fn specdoc5_native_observation_twins() {
+    let model = vibe_specdoc::from_markdown(TWIN_MD).unwrap();
+    let xml = vibe_specdoc::to_xml(&model);
+    let rule = &model.sections[0];
+    for route in ROUTES {
+        for (ext, text) in [("md", TWIN_MD), ("xml", xml.as_str())] {
+            let (facts, units) = observe_twin(route, ext, text);
+            let expected = ["F", "P", "R"].map(|id| format!("{PREFIX}{id}"));
+            assert_eq!(
+                facts.iter().map(|f| &f.address).collect::<Vec<_>>(),
+                expected.each_ref()
+            );
+            assert_eq!(facts[0].status, None);
+            assert_eq!(facts[1].status, None);
+            assert_eq!(
+                facts[2].status,
+                Some(crate::FactStatus::parse("spec/done").unwrap())
+            );
+            assert!(facts.iter().all(|f| f.requirements.is_none()));
+
+            let expected = ["P", "R", "S"].map(|id| format!("{PREFIX}{id}"));
+            assert_eq!(
+                units.iter().map(|u| &u.address).collect::<Vec<_>>(),
+                expected.each_ref()
+            );
+            let doc = spec_rel(&format!("common/DOC.{ext}"));
+            for (id, kind, section) in [
+                ("R", UnitKind::Req, rule),
+                ("P", UnitKind::Principle, &model.sections[1]),
+                ("S", UnitKind::Scenario, &rule.sections[0]),
+            ] {
+                let unit = find(&units, COORDINATE, &doc, id);
+                assert_eq!(unit.kind, Some(kind));
+                assert_eq!(unit.digest, vibe_specdoc::unit_digest(section));
+                assert_eq!(unit.key.as_deref(), (id == "R").then_some("Rule"));
+                assert_eq!(unit.label.as_deref(), (id == "R").then_some("a:b"));
+                assert_eq!(unit.parent.as_ref(), (id == "S").then_some(&expected[1]));
+                if id == "R" {
+                    let [relation] = unit.relations.as_slice() else {
+                        panic!("expected one refines relation")
+                    };
+                    assert_eq!(relation.verb.as_str(), "refines");
+                    assert_eq!(relation.target, expected[0]);
+                } else {
+                    assert!(unit.relations.is_empty());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn specdoc5_native_observation_twins_literal_heading_and_xml_id() {
+    let xml = r#"<spec xmlns="https://vibevm.org/spec/1"><R title="Rule" kind="req"><p>## Fake {#Fake}</p></R></spec>"#;
+    let md = "## Rule {#R kind=req}\n\n\\## Fake {#Fake}\n";
+    let digest = vibe_specdoc::unit_digest(&vibe_specdoc::from_xml(xml).unwrap().sections[0]);
+    let generic =
+        r#"<spec xmlns="https://vibevm.org/spec/1"><section id="R kind=req" title="Rule"/></spec>"#;
+    let generic_digest =
+        vibe_specdoc::unit_digest(&vibe_specdoc::from_xml(generic).unwrap().sections[0]);
+    for route in ROUTES {
+        for (ext, text) in [("md", md), ("xml", xml)] {
+            let (facts, units) = observe_twin(route, ext, text);
+            let [fact] = facts.as_slice() else {
+                panic!("unexpected facts: {facts:?}")
+            };
+            let [unit] = units.as_slice() else {
+                panic!("unexpected units: {units:?}")
+            };
+            assert_eq!(fact.address, format!("{PREFIX}R"));
+            assert_eq!(unit.address, fact.address);
+            assert_eq!(unit.kind, Some(UnitKind::Req));
+            assert_eq!(unit.digest, digest);
+        }
+        let (facts, units) = observe_twin(route, "xml", generic);
+        assert!(facts.is_empty());
+        let [unit] = units.as_slice() else {
+            panic!("unexpected units: {units:?}")
+        };
+        assert_eq!(unit.address, format!("{PREFIX}R kind=req"));
+        assert_eq!(unit.kind, None);
+        assert_eq!(unit.digest, generic_digest);
+    }
+}
+
 const NOTES: &str = "# Notes {#notes}\n\n## Plain {#plain}\n\nText.\n";
 const OPEN: &str = "chg-0123456789abcdef0123456789abcdef";
 const CLOSED: &str = "chg-ffffffffffffffffffffffffffffffff";
