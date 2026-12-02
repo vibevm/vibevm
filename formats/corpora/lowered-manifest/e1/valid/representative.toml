@@ -1,0 +1,50 @@
+schema = 1
+recipe = "openspec/2.2#1"
+converter_recipe = "specdoc/4"
+source_directory = "openspec"
+
+[[document]]
+path = "007-remember-me/spec"
+space = "change"
+change = "007-remember-me"
+source = "specs/007-remember-me/spec.md"
+source_sha256 = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+output_sha256 = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+
+[[document.unit]]
+id = "US1"
+start_line = 21
+end_line = 34
+attrs = { priority = "P1" }
+
+[[document]]
+path = "session"
+space = "baseline"
+source = "specs/session/spec.md"
+source_sha256 = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+output_sha256 = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+
+[[document.unit]]
+id = "Purpose"
+start_line = 3
+end_line = 5
+
+[[document.unit]]
+id = "Requirements"
+start_line = 7
+end_line = 21
+
+[[document.unit]]
+id = "Idle_timeout"
+start_line = 9
+end_line = 21
+
+[[document.unit]]
+id = "Idle_timeout-s-Active_session_is_kept"
+start_line = 13
+end_line = 16
+
+[[document.unit]]
+id = "Idle_timeout-s-Session_ends_when_idle"
+start_line = 18
+end_line = 21

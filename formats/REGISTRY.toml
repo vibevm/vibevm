@@ -1535,6 +1535,18 @@ foreign_parsers = "none"
 corpus = "formats/corpora/boot-artifact-transaction/e1"
 sunset = "none"
 
+# `vibevm/vibespecs/<mount>/LOWERED.toml`, the manifest of the lowered tree of a
+# dialect source (PROP-081 `#LOWERED-MANIFEST`). Derived data: deleting it and
+# lowering again rebuilds it without a human, so it is recoverable.
+[format.lowered-manifest]
+epoch = 1
+schema = "none"
+recoverable = true
+foreign_parsers = "ours"
+unknown_fields = "deny"
+corpus = "formats/corpora/lowered-manifest/e1"
+sunset = "none"
+
 # ── The cache-stable system-prompt prefix, PROP-076 ────────────────────────
 # Four paths under the selected node's own `vibevm/vibespecs/boot/`, in three
 # roles. `SYSTEM-TEMPLATE.md` is authored by the user and never generated;

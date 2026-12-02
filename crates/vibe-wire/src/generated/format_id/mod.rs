@@ -204,6 +204,7 @@ pub enum FormatId {
     LlmOpenaiCompatibleChatResponse,
     Llms,
     Lockfile,
+    LoweredManifest,
     Manifest,
     McpLifecycleTasks,
     McpRegistrationReceipt,

@@ -1,0 +1,17 @@
+schema = 1
+recipe = "openspec/2.2#1"
+converter_recipe = "specdoc/4"
+source_directory = "openspec"
+
+[[document]]
+path = "session"
+space = "baseline"
+source = "specs/session/spec.md"
+source_sha256 = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+output_sha256 = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+
+[[document.unit]]
+id = "Idle_timeout"
+start_line = 9
+end_line = 21
+weight = 2
