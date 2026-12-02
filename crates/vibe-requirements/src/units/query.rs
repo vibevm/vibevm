@@ -2,7 +2,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-078#UNITS-QUERY-SURFACES");
 
 use super::{
-    UNITS_REPORT_PROTOCOL, UnitEntry, UnitKind, UnitRelation, UnitSource, UnitSpace,
+    UNITS_REPORT_PROTOCOL, UnitEntry, UnitKind, UnitOrigin, UnitRelation, UnitSource, UnitSpace,
     UnitsObservation, UnitsQueryEcho, UnitsReport,
 };
 use crate::QueryError;
@@ -202,6 +202,7 @@ pub fn units_query(
             });
             continue;
         }
+        diagnostics.extend_from_slice(&o.diagnostics);
         for unit in &o.units {
             let Some(kind) = unit.kind else { continue };
             let entry = UnitEntry {
@@ -216,7 +217,13 @@ pub fn units_query(
                     kind: digest::kind_spelling(&source.kind).into(),
                     package: source.package.clone(),
                 },
-                origin: None,
+                origin: unit.origin.as_ref().map(|origin| UnitOrigin {
+                    dialect: origin.dialect.clone(),
+                    edition: origin.edition.clone(),
+                    file: origin.file.clone(),
+                    start_line: origin.start_line,
+                    end_line: origin.end_line,
+                }),
                 relations: unit
                     .relations
                     .iter()
@@ -279,5 +286,7 @@ pub enum UnitsQueryError {
     Query(#[from] QueryError),
 }
 
+#[cfg(test)]
+mod dialect_tests;
 #[cfg(test)]
 mod tests;

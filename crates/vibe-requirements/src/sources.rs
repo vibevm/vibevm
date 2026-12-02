@@ -52,6 +52,8 @@ pub(crate) struct SourceOutcome {
     pub result: SourceResult,
     pub facts: Vec<AuthoredFact>,
     pub units: Vec<AuthoredUnit>,
+    /// What the observation reported for its dialect sources (PROP-081 #UNITS-FROM-DIALECT-SOURCES); empty unless available.
+    pub diagnostics: Vec<vibe_dialect::Diagnostic>,
 }
 
 /// The host coordinate from the one selected-workspace epoch — the
@@ -268,6 +270,7 @@ pub(crate) fn observe(
                     ),
                     facts: Vec::new(),
                     units: Vec::new(),
+                    diagnostics: Vec::new(),
                 });
             }
         }
@@ -279,7 +282,7 @@ pub(crate) fn observe(
             facts,
             documents,
             units,
-            ..
+            diagnostics,
         }) => Ok(SourceOutcome {
             result: source_result(
                 &coord.kind,
@@ -295,6 +298,7 @@ pub(crate) fn observe(
             ),
             facts,
             units,
+            diagnostics,
         }),
         Ok(AuthoredSourceObservation::Invalid { documents, .. }) => Ok(SourceOutcome {
             result: source_result(
@@ -311,6 +315,7 @@ pub(crate) fn observe(
             ),
             facts: Vec::new(),
             units: Vec::new(),
+            diagnostics: Vec::new(),
         }),
         Err(RegistryError::SourcePolicy(_)) if coord.kind == RequirementSourceKind::Host => {
             Ok(SourceOutcome {
@@ -324,6 +329,7 @@ pub(crate) fn observe(
                 ),
                 facts: Vec::new(),
                 units: Vec::new(),
+                diagnostics: Vec::new(),
             })
         }
         Err(RegistryError::Io { .. }) => Ok(SourceOutcome {
@@ -337,6 +343,7 @@ pub(crate) fn observe(
             ),
             facts: Vec::new(),
             units: Vec::new(),
+            diagnostics: Vec::new(),
         }),
         Err(source) => Err(QueryError::Invariant(format!(
             "unexpected scanner failure for `{}`: {source}",
@@ -393,6 +400,7 @@ pub(crate) fn orphan_or_unavailable(
         ),
         facts: Vec::new(),
         units: Vec::new(),
+        diagnostics: Vec::new(),
     })
 }
 
