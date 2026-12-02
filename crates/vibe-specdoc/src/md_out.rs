@@ -49,7 +49,7 @@ pub(crate) fn render(doc: &SpecDoc, capture: bool) -> Output {
         }
         out.record_heading(before, text_start, &t.text);
     }
-    heading_metadata(doc.status.as_ref(), doc.title.is_some(), &mut out);
+    heading_metadata(doc.status.as_ref(), &[], doc.title.is_some(), &mut out);
     blocks_md(&doc.preamble, 1, &mut out);
     for s in &doc.sections {
         section_md(s, 2, &mut out);
@@ -57,20 +57,31 @@ pub(crate) fn render(doc: &SpecDoc, capture: bool) -> Output {
     out
 }
 
-fn heading_metadata(status: Option<&StatusEl>, has_heading: bool, out: &mut Output) {
+fn heading_metadata(
+    status: Option<&StatusEl>,
+    relations: &[crate::doc::Relation],
+    has_heading: bool,
+    out: &mut Output,
+) {
     let line = status.map(crate::md_attrs::metadata_status);
     if has_heading {
-        out.push_str(if line.as_deref().is_some_and(|s| s.starts_with('@')) {
-            "\n"
-        } else {
-            "\n\n"
-        });
+        out.push('\n');
+        if line.as_deref().is_some_and(|s| !s.starts_with('@')) {
+            out.push('\n');
+        }
     }
-    if let Some(line) = line {
+    if let Some(line) = &line {
         let before = out.len();
-        out.push_str(&line);
+        out.push_str(line);
         out.record_status(before);
-        out.push_str("\n\n");
+        out.push('\n');
+    }
+    for r in relations {
+        out.push_str(&crate::md_attrs::render_relation(r));
+        out.push('\n');
+    }
+    if has_heading || line.is_some() || !relations.is_empty() {
+        out.push('\n');
     }
 }
 
@@ -90,7 +101,7 @@ fn section_md(s: &Section, level: usize, out: &mut Output) {
     }
     out.push_str(&crate::md_attrs::heading_suffix(s));
     out.record_heading(before, text_start, &s.title);
-    heading_metadata(s.status.as_ref(), true, out);
+    heading_metadata(s.status.as_ref(), &s.relations, true, out);
     blocks_md(&s.blocks, level, out);
     for sub in &s.sections {
         section_md(sub, level + 1, out);

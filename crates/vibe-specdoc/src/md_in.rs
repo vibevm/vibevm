@@ -137,6 +137,10 @@ impl<'a> Adapter<'a> {
                                 id: u.anchor.clone(),
                                 title: u.heading.clone(),
                                 status: metadata.statuses.remove(&b.line_start),
+                                relations: metadata
+                                    .relations
+                                    .remove(&b.line_start)
+                                    .unwrap_or_default(),
                                 kind: attrs.kind,
                                 key: attrs.key,
                                 label: attrs.label,

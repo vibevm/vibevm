@@ -1,6 +1,6 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-090#HEADING-BRACE-BLOCK-GRAMMAR");
 
-use crate::doc::{Section, StatusEl};
+use crate::doc::{Relation, RelationVerb, Section, StatusEl};
 use crate::{Error, Result, UnitKind, is_unit_key, is_unit_label};
 use progress_core::element::{decode_attrs, lex_element};
 use progress_core::model::{Stage, State};
@@ -261,6 +261,34 @@ pub(crate) fn parse_status_line(line: &str, n: usize) -> Result<Option<StatusEl>
         comment: d.comment,
         r#ref: d.r#ref,
     }))
+}
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#RELATES-LINE-GRAMMAR")]
+pub(crate) fn relation_line(line: &str, n: usize) -> Result<Option<Relation>> {
+    let Some(body) = line.strip_prefix("@relates:") else {
+        return Ok(None);
+    };
+    let (verb, target) = body
+        .split_once(' ')
+        .filter(|(v, t)| !v.is_empty() && !t.is_empty() && !t.contains(char::is_whitespace))
+        .ok_or_else(|| Error::at(n, "a relation line requires a verb and one target"))?;
+    let verb = RelationVerb::parse(verb)
+        .ok_or_else(|| Error::at(n, format!("unknown relation verb `{verb}`")))?;
+    if !crate::xml_support::is_relation_ref(target) {
+        return Err(Error::at(
+            n,
+            format!("a relation target must be a spec:// address with an anchor, got `{target}`"),
+        ));
+    }
+    Ok(Some(Relation {
+        verb,
+        target: target.into(),
+    }))
+}
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#RELATES-LINE-GRAMMAR")]
+pub(crate) fn render_relation(r: &Relation) -> String {
+    format!("@relates:{} {}", r.verb.as_str(), r.target)
 }
 
 /// The `<status …/>` point element, MD spelling (the attribute order

@@ -2,7 +2,10 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-078#RELATES-ELEMENT-XML");
 
 use crate::doc::{Relation, RelationVerb};
-use crate::{CONVERTER_RECIPE, SourceKind, from_xml, project_spec_text, to_markdown, to_xml};
+use crate::{
+    CONVERTER_RECIPE, SourceKind, from_markdown, from_xml, project_spec_text, to_markdown, to_xml,
+    unit_digest,
+};
 use std::path::Path;
 
 const WITH_MODEL: &str = concat!(
@@ -166,15 +169,114 @@ fn a_named_section_called_relates_still_reads() {
 }
 
 #[test]
-fn the_projection_carries_heading_attributes_but_not_relations() {
+fn the_projection_preserves_the_unit_model() {
     let (md, kind) = project_spec_text(Path::new("D.xml"), WITH_MODEL).unwrap();
     assert_eq!(kind, SourceKind::XmlProjected);
     assert_eq!(md, to_markdown(&from_xml(WITH_MODEL).unwrap()));
     assert!(md.lines().any(|line| line
         == r#"## FR-003 {#FR-003 kind=req key="FR-003" label="speckit:functional-requirement"}"#));
     assert!(md.contains("RETENTION"));
-    assert!(!md.contains("refines"));
-    assert!(!md.contains("references"));
+    assert_eq!(from_markdown(&md).unwrap(), from_xml(WITH_MODEL).unwrap());
+}
+
+#[test]
+fn specdoc5_ordered_relation_lines() {
+    let md = concat!(
+        "## Rule {#R kind=req}\n@status:spec/done\n",
+        "@relates:serves spec://org.demo/p/D#A\n",
+        "@relates:refines spec://org.demo/p/D#B\n",
+        "@relates:serves spec://org.demo/p/D#A\n\nBody.\n\n"
+    );
+    let xml = r#"<spec xmlns="https://vibevm.org/spec/1"><R title="Rule" kind="req">
+        <status stage="spec" state="done"/>
+        <relates verb="serves" ref="spec://org.demo/p/D#A"/>
+        <relates verb="refines" ref="spec://org.demo/p/D#B"/>
+        <relates verb="serves" ref="spec://org.demo/p/D#A"/>
+        <p>Body.</p></R></spec>"#;
+    let doc = from_markdown(md).unwrap();
+    let other = from_xml(xml).unwrap();
+    let unit = &doc.sections[0];
+    assert_eq!(doc, other);
+    assert_eq!(unit_digest(unit), unit_digest(&other.sections[0]));
+    assert_eq!(to_markdown(&doc), md);
+    assert_eq!(unit.blocks.len(), 1);
+    assert_eq!(
+        unit.relations
+            .iter()
+            .map(|r| (r.verb.as_str(), r.target.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("serves", "spec://org.demo/p/D#A"),
+            ("refines", "spec://org.demo/p/D#B"),
+            ("serves", "spec://org.demo/p/D#A")
+        ]
+    );
+}
+
+#[test]
+fn specdoc5_ordered_relation_lines_ownership() {
+    let md = concat!(
+        "## Parent {#P}\n\n```\n@relates:bogus\n```\n\n",
+        "### Child {#C}\n@relates:references spec://a/b#c\n@relates:supersedes spec://a/b#d\n\n"
+    );
+    let doc = from_markdown(md).unwrap();
+    let parent = &doc.sections[0];
+    assert!(parent.relations.is_empty());
+    assert_eq!(parent.sections[0].relations.len(), 2);
+    assert!(parent.sections[0].blocks.is_empty());
+    assert_eq!(to_markdown(&doc), md);
+    let rel = "@relates:serves spec://a/b#c";
+    for (heading, n) in [("", 1), ("# Title {#T}\n", 2), ("## Anonymous\n", 2)] {
+        let err = from_markdown(&format!("{heading}{rel}")).unwrap_err();
+        assert_eq!(
+            (err.line, err.message.as_str()),
+            (n, "a relation requires a section with an id")
+        );
+    }
+}
+
+#[test]
+fn specdoc5_ordered_relation_lines_errors() {
+    for (body, n, msg) in [
+        (
+            "@relates:links spec://a/b#c",
+            2,
+            "unknown relation verb `links`",
+        ),
+        (
+            "@relates:refines spec://org.demo/p/D#",
+            2,
+            "a relation target must be a spec:// address with an anchor, got `spec://org.demo/p/D#`",
+        ),
+        (
+            "@relates:serves",
+            2,
+            "a relation line requires a verb and one target",
+        ),
+        (
+            "@relates:serves spec://a/b#c extra",
+            2,
+            "a relation line requires a verb and one target",
+        ),
+        (
+            "@relates:refines spec://a/b#c\n@status:spec/done",
+            3,
+            "the status line of `R` must come before its relations",
+        ),
+        (
+            "@status:spec/work\n@relates:serves spec://a/b#c\n@status:spec/done",
+            4,
+            "the unit `R` has more than one status line",
+        ),
+        (
+            "Body.\n@relates:serves spec://a/b#c",
+            3,
+            "a `@relates:` line of `R` must come before the blocks and child sections of its section",
+        ),
+    ] {
+        let err = from_markdown(&format!("## Rule {{#R}}\n{body}")).unwrap_err();
+        assert_eq!((err.line, err.message.as_str()), (n, msg));
+    }
 }
 
 #[test]
