@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use specmark::spec;
-use vibe_specdoc::UnitKind;
 use vibe_specdoc::doc::{Block, BlockNode, Section};
+use vibe_specdoc::{Relation, UnitKind};
 
 use super::lex::Lexed;
 use crate::blocks::lower_blocks;
@@ -31,12 +31,29 @@ pub struct UnitHead {
     pub attrs: BTreeMap<String, String>,
 }
 
+/// A unit that an item line opens (a scenario, a functional requirement or a
+/// success criterion), with its continuation lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemUnit {
+    pub head: UnitHead,
+    /// Index in `Lexed::lines` of the item line.
+    pub first: usize,
+    /// Index in `Lexed::lines` of its last line: the item line or its last
+    /// continuation line.
+    pub last: usize,
+    /// Its body text, one text line per source line from `first` to `last`.
+    pub text: String,
+    pub relations: Vec<Relation>,
+}
+
 /// What a body holds besides its text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BodyPlan {
     /// Lines of the body that are structure and reach block lowering as
     /// empty lines (#STRUCTURE-IS-CONSUMED).
     pub consumed: Vec<usize>,
+    /// The item units of the body in source order; they become the first child sections of the body's section.
+    pub items: Vec<ItemUnit>,
 }
 
 /// The parts of a document that its outline gives.
@@ -119,6 +136,11 @@ fn build(
     let (blocks, found) = body_blocks(file, lexed, lexed.body(Some(index)), plans.get(index + 1));
     section.blocks = blocks;
     out.diagnostics.extend(found);
+    if let Some(plan) = plans.get(index + 1) {
+        for item in &plan.items {
+            section.sections.push(item_section(file, lexed, item, out));
+        }
+    }
     for (child, candidate) in lexed.headings.iter().enumerate() {
         if candidate.parent == Some(index) {
             let child_section = build(file, lexed, heads, plans, child, out);
@@ -166,6 +188,11 @@ fn consumed(lexed: &Lexed, plan: Option<&BodyPlan>, index: usize) -> bool {
             .as_ref()
             .is_some_and(|front| index <= front.end)
         || plan.is_some_and(|plan| plan.consumed.contains(&index))
+        || plan.is_some_and(|plan| {
+            plan.items
+                .iter()
+                .any(|item| (item.first..=item.last).contains(&index))
+        })
 }
 
 /// The number of line `index`.
@@ -181,4 +208,27 @@ fn last_text_line(lexed: &Lexed, range: Range<usize>) -> u32 {
         .filter_map(|index| lexed.lines.get(index))
         .find(|line| !line.is_blank() && !line.separator)
         .map_or(0, |line| line.number)
+}
+
+/// The section of an item unit, lowered from its own body text; pushes its origin.
+fn item_section(file: &str, lexed: &Lexed, item: &ItemUnit, out: &mut Assembled) -> Section {
+    let first = line_number(lexed, item.first);
+    out.units.push(UnitOrigin {
+        id: item.head.id.clone(),
+        start_line: first,
+        end_line: line_number(lexed, item.last),
+        attrs: item.head.attrs.clone(),
+    });
+    let (blocks, found) = lower_blocks(&item.text, file, first);
+    out.diagnostics.extend(found);
+    Section {
+        id: Some(item.head.id.clone()),
+        title: item.head.title.clone(),
+        kind: item.head.kind,
+        key: Some(item.head.key.clone()),
+        label: item.head.label.clone(),
+        relations: item.relations.clone(),
+        blocks,
+        ..Section::default()
+    }
 }

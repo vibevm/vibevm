@@ -9,7 +9,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-083#LEXING-NORMALISA
 
 use std::ops::Range;
 
-use regex::Regex;
+use regex::{Captures, Regex};
 use specmark::spec;
 
 use super::rules;
@@ -336,4 +336,14 @@ pub fn is_match(pattern: &Option<Regex>, text: &str) -> bool {
     pattern
         .as_ref()
         .is_some_and(|compiled| compiled.is_match(text))
+}
+
+/// The captures of `pattern` in `text`.
+pub fn captures<'t>(pattern: &Option<Regex>, text: &'t str) -> Option<Captures<'t>> {
+    pattern.as_ref()?.captures(text)
+}
+
+/// Group `index` of `found`, or `""` when the group took no part in the match.
+pub fn group<'t>(found: &Captures<'t>, index: usize) -> &'t str {
+    found.get(index).map_or("", |matched| matched.as_str())
 }

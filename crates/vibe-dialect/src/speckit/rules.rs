@@ -159,3 +159,40 @@ pub fn duplicate_key(file: &str, key: &str, line: u32, first: u32) -> Diagnostic
         format!("`{key}` at line {line} repeats `{key}` of line {first}; only line {first} counts"),
     )
 }
+
+/// #RULE-MALFORMED-ID: `id` at `line` is not a valid `what`; `form` names the form.
+pub fn invalid_key(file: &str, id: &str, line: u32, what: &str, form: &str) -> Diagnostic {
+    make(
+        Severity::Error,
+        codes::INVALID_KEY,
+        file,
+        Some((line, line)),
+        format!("`{id}` at line {line} is not a valid {what}: {form}"),
+    )
+}
+
+/// #RULE-AMBIGUOUS-STORY-NUMBER: the story number at `line` was used at line `first`.
+pub fn ambiguous_story(file: &str, number: &str, line: u32, first: u32) -> Diagnostic {
+    make(
+        Severity::Error,
+        codes::AMBIGUOUS_KEY,
+        file,
+        Some((line, line)),
+        format!(
+            "user story number {number} at line {line} is already used at line {first}; only line {first} gives the unit `US{number}`"
+        ),
+    )
+}
+
+/// #RULE-STORY-HEADER-NEAR-MISS: a level-3 heading that starts like a story.
+pub fn story_header_near_miss(file: &str, line: u32) -> Diagnostic {
+    make(
+        Severity::Warning,
+        codes::UNSUPPORTED_CONSTRUCT,
+        file,
+        Some((line, line)),
+        format!(
+            "heading at line {line} starts like a user story but does not match `### User Story <N> - <title> (Priority: P<k>)`; it is not a unit"
+        ),
+    )
+}
