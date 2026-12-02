@@ -117,6 +117,20 @@ pub enum WorkspaceError {
     )]
     Io { path: PathBuf, reason: String },
 
+    /// A fresh dependency slot would need a path longer than this host can
+    /// publish. Raised before any slot is written.
+    #[error(
+        "path too long: `{}` ({length} characters; this host's limit is {limit}) \
+         (violates spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-009#TREE-VIBEDEPS; \
+         fix: move the project to a shorter root)",
+        .path.display()
+    )]
+    PathTooLong {
+        path: PathBuf,
+        length: usize,
+        limit: usize,
+    },
+
     /// Discovery succeeded, but the exact selected path is not the root of a
     /// workspace node. Node ownership is never inferred from containment.
     #[error(

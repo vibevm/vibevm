@@ -46,6 +46,7 @@ pub use checked_removal::{
 };
 mod placement;
 use placement::{copy_mode_for, is_in_place, required_source_hash};
+mod path_budget;
 
 mod lifecycle_apply;
 pub mod model;
@@ -148,6 +149,7 @@ fn materialise_resolution_with_prepared(
 ) -> Result<Materialised, WorkspaceError> {
     source_admission::validate_source_resolution(workspace_root, resolution, options.spec_format)?;
     placement::validate_prepared(workspace_root, resolution, prepared)?;
+    path_budget::check_fresh_slots(workspace_root, resolution, path_budget::host_limit())?;
     let MaterialiseOptions {
         slot_integrity,
         spec_format,
@@ -463,3 +465,7 @@ mod tests_trace;
 #[cfg(test)]
 #[path = "install/tests_rollback.rs"]
 mod tests_rollback;
+
+#[cfg(test)]
+#[path = "install/tests_path_budget.rs"]
+mod tests_path_budget;
