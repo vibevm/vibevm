@@ -47,29 +47,41 @@ pub fn operation_states(model: &ChangeModel, docs: &DocumentSet) -> Vec<Operatio
     model
         .operations
         .iter()
-        .map(|op| {
-            let section = docs.section(&op.target);
-            let current = section.map(unit_digest).unwrap_or_else(|| "absent".into());
-            let freshness = match &op.base {
-                BasePin::Unpinned => Freshness::Unknown,
-                BasePin::Absent if section.is_none() => Freshness::Fresh,
-                BasePin::Digest(pin)
-                    if section.is_some_and(|s| !is_tombstone(s)) && *pin == current =>
-                {
-                    Freshness::Fresh
-                }
-                _ => Freshness::Stale,
-            };
-            OperationState {
-                id: op.id.clone(),
-                class: op.class.as_str(),
-                target: op.target.clone(),
-                freshness,
-                already_applied: already_applied(op, model, docs),
-                current,
-            }
-        })
+        .map(|op| state_with_mark(op, docs, already_applied(op, model, docs)))
         .collect()
+}
+
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FRESHNESS-OF-AN-OPERATION"
+)]
+pub(crate) fn state_of(
+    op: &Operation,
+    payload: Option<&Section>,
+    docs: &DocumentSet,
+    new_id: Option<&str>,
+) -> OperationState {
+    state_with_mark(op, docs, already_applied_to(op, payload, docs, new_id))
+}
+
+fn state_with_mark(op: &Operation, docs: &DocumentSet, already_applied: bool) -> OperationState {
+    let section = docs.section(&op.target);
+    let current = section.map(unit_digest).unwrap_or_else(|| "absent".into());
+    let freshness = match &op.base {
+        BasePin::Unpinned => Freshness::Unknown,
+        BasePin::Absent if section.is_none() => Freshness::Fresh,
+        BasePin::Digest(pin) if section.is_some_and(|s| !is_tombstone(s)) && *pin == current => {
+            Freshness::Fresh
+        }
+        _ => Freshness::Stale,
+    };
+    OperationState {
+        id: op.id.clone(),
+        class: op.class.as_str(),
+        target: op.target.clone(),
+        freshness,
+        already_applied,
+        current,
+    }
 }
 
 #[specmark::spec(
@@ -116,6 +128,21 @@ pub(crate) fn retexted(current: &Section, payload: &Section) -> Section {
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#ALREADY-APPLIED")]
 pub(crate) fn already_applied(op: &Operation, model: &ChangeModel, docs: &DocumentSet) -> bool {
+    already_applied_to(
+        op,
+        model.payload_of(&op.id).map(|unit| &unit.section),
+        docs,
+        op.to_key.as_deref(),
+    )
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#ALREADY-APPLIED")]
+pub(crate) fn already_applied_to(
+    op: &Operation,
+    payload: Option<&Section>,
+    docs: &DocumentSet,
+    new_id: Option<&str>,
+) -> bool {
     let parent_matches = || {
         op.parent
             .as_deref()
@@ -124,12 +151,9 @@ pub(crate) fn already_applied(op: &Operation, model: &ChangeModel, docs: &Docume
     };
     match op.class {
         OperationClass::Add | OperationClass::Replace | OperationClass::Retext => {
-            let (Some(target), Some(payload)) =
-                (docs.live_unit(&op.target), model.payload_of(&op.id))
-            else {
+            let (Some(target), Some(section)) = (docs.live_unit(&op.target), payload) else {
                 return false;
             };
-            let section = &payload.section;
             let planned = match op.class {
                 OperationClass::Add => {
                     return parent_matches() && unit_digest(section) == unit_digest(target);
@@ -145,7 +169,7 @@ pub(crate) fn already_applied(op: &Operation, model: &ChangeModel, docs: &Docume
                 && op
                     .target
                     .split_once('#')
-                    .zip(op.to_key.as_deref())
+                    .zip(new_id)
                     .is_some_and(|((base, _), key)| {
                         docs.live_unit(&format!("{base}#{key}")).is_some()
                     })

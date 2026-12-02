@@ -35,9 +35,12 @@ mod freshness_cases;
 
 mod model;
 pub use model::{
-    ChangeModel, CurrentDocument, DocumentForm, DocumentSet, ModelError, PayloadUnit,
-    read_change_model, read_documents,
+    ChangeModel, CurrentDocument, DialectChange, DialectChanges, DocumentForm, DocumentSet,
+    ModelError, PayloadUnit, dialect_operation_states, read_change_model, read_dialect_changes,
+    read_documents,
 };
+#[cfg(test)]
+mod dialect_change_cases;
 #[cfg(test)]
 mod documents_cases;
 pub use vibe_core::manifest::change::{BasePin, Operation, OperationClass};

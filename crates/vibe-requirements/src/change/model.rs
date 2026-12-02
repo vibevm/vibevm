@@ -1,7 +1,9 @@
 //! One change model over the native storage form (PROP-080); reading writes nothing.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL");
 
+mod dialect;
 mod documents;
+pub use dialect::{DialectChange, DialectChanges, dialect_operation_states, read_dialect_changes};
 pub use documents::{CurrentDocument, DocumentForm, DocumentSet, read_documents};
 pub(crate) use documents::{find_section, is_tombstone, split_address, taken_ids};
 
@@ -90,6 +92,18 @@ pub enum ModelError {
         "violates REQ spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS: document {path} cannot be read: {reason} ; fix: keep exactly one readable form of the document"
     )]
     Document { path: String, reason: &'static str },
+    #[error(
+        "violates REQ spec://org.vibevm.core/vibevm/common/PROP-081#UNSUPPORTED-EDITION-REFUSES: unsupported-edition: the source row for `{directory}` names the dialect edition `{dialect}/{edition}`, which this vibe does not read; `vibe dialect list` shows the editions it reads ; fix: declare a dialect edition that `vibe dialect list` shows"
+    )]
+    UnsupportedEdition {
+        directory: String,
+        dialect: String,
+        edition: String,
+    },
+    #[error(
+        "violates REQ spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-SOURCE-TREE: the files of dialect source `{directory}` changed while they were observed ; fix: run the command again once the files no longer change"
+    )]
+    SourceChanged { directory: String },
 }
 
 /// Read the optional delta and its payload files without reading the targeted documents.
