@@ -4,6 +4,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-SOURCE-TREE");
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -12,7 +13,127 @@ use vibe_core::manifest::SourceDescriptor;
 use vibe_dialect::{AreaPath, SourceFile, SourceTree};
 use vibe_safefs::{Pinned, Project};
 
-use crate::RegistryError;
+use vibe_spec::source_policy::{
+    PackagePolicyObservation, SourcePolicyError, SourcePolicyErrorKind,
+};
+
+use super::{AuthoredSourceObservation, SourceFileWitness, SourceIssue, address_prefix};
+use crate::{RegistryError, UnitSpace, authored_facts, collect_units};
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#SOURCE-SCAN-DIALECT-BRANCH")]
+pub(super) fn with_dialect_sources(
+    root: &Path,
+    coordinate: &str,
+    policy: &PackagePolicyObservation,
+    observation: AuthoredSourceObservation,
+) -> Result<AuthoredSourceObservation, RegistryError> {
+    let Some(manifest) = policy.manifest() else {
+        return Ok(observation);
+    };
+    let rows = vibe_core::manifest::dialect_rows(manifest);
+    if rows.is_empty() {
+        return Ok(observation);
+    }
+    let AuthoredSourceObservation::Available {
+        mut facts,
+        mut units,
+        mut documents,
+    } = observation
+    else {
+        return Ok(observation);
+    };
+    let project = hold(root)?;
+    let node_rows = policy.source_rows().unwrap_or_default();
+    let mut addresses: BTreeSet<_> = facts.iter().map(|fact| fact.address.clone()).collect();
+    let mut captures = Vec::new();
+    let mut duplicate = None;
+    for (row, source) in rows {
+        let directory = row.selector().path();
+        let (Some(recipe), Some(area)) = (
+            vibe_dialect::recipe(&source.dialect, &source.edition),
+            vibe_dialect::area(&source.dialect, &source.edition),
+        ) else {
+            return Err(SourcePolicyError {
+                kind: SourcePolicyErrorKind::Unsupported,
+                root: root.to_owned(),
+                reason: format!(
+                    "unsupported-edition: the source row for `{directory}` names the dialect \
+                     edition `{}/{}`, which this vibe does not read; `vibe dialect list` shows \
+                     the editions it reads",
+                    source.dialect, source.edition
+                ),
+            }
+            .into());
+        };
+        let tree = capture_in(&project, directory, area, node_rows)?;
+        captures.push((directory, area, witnesses(directory, &tree)));
+        let mount = vibe_core::manifest::mount_directory(&source.mount);
+        for document in recipe.lower(&tree).documents {
+            let path = format!("{mount}/{}.xml", document.path);
+            let prefix = address_prefix(coordinate, &path)?;
+            for fact in authored_facts(&document.doc, &prefix) {
+                if !addresses.insert(fact.address.clone()) && duplicate.is_none() {
+                    duplicate = Some(SourceIssue {
+                        path: root.join(node_path(directory, &document.source)),
+                        line: 1,
+                        message: format!("duplicate full fact address `{}`", fact.address),
+                    });
+                }
+                facts.push(fact);
+            }
+            let space = match document.space {
+                vibe_dialect::Space::Baseline => UnitSpace::Baseline,
+                vibe_dialect::Space::Change => UnitSpace::Change,
+                vibe_dialect::Space::Closed => UnitSpace::Closed,
+            };
+            for mut unit in collect_units(&document.doc, &prefix, &path) {
+                unit.space = space;
+                units.push(unit);
+            }
+        }
+    }
+    for (directory, area, captured) in captures {
+        let current = capture_in(&project, directory, area, node_rows)?;
+        if witnesses(directory, &current) != captured {
+            return Err(SourcePolicyError {
+                kind: SourcePolicyErrorKind::Changed,
+                root: root.to_owned(),
+                reason: format!(
+                    "the files of dialect source `{directory}` changed while they were observed"
+                ),
+            }
+            .into());
+        }
+        documents.extend(captured);
+    }
+    policy.recheck_unchanged()?;
+    documents.sort_by(|a, b| a.path.cmp(&b.path));
+    if let Some(issue) = duplicate {
+        return Ok(AuthoredSourceObservation::Invalid { documents, issue });
+    }
+    facts.sort_by(|a, b| a.address.cmp(&b.address));
+    units.sort_by(|a, b| a.address.cmp(&b.address));
+    Ok(AuthoredSourceObservation::Available {
+        facts,
+        units,
+        documents,
+    })
+}
+
+fn witnesses(directory: &str, tree: &SourceTree) -> Vec<SourceFileWitness> {
+    tree.files
+        .iter()
+        .map(|file| SourceFileWitness::of(node_path(directory, &file.path), &file.bytes))
+        .collect()
+}
+
+fn node_path(directory: &str, relative: &str) -> String {
+    if directory == "." {
+        relative.to_owned()
+    } else {
+        format!("{directory}/{relative}")
+    }
+}
 
 /// A refusal of the held source read, as the scan's I/O error.
 fn held(path: &Path, error: impl std::fmt::Display) -> RegistryError {
@@ -97,15 +218,6 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    /// The node path of a path relative to the declared directory.
-    fn node_path(&self, relative: &str) -> String {
-        if self.directory == "." {
-            relative.to_string()
-        } else {
-            format!("{}/{relative}", self.directory)
-        }
-    }
-
     fn visit(
         &self,
         holder: &Pinned,
@@ -125,7 +237,7 @@ impl Walk<'_> {
             let enter = vibe_dialect::may_enter(self.area, &child)
                 && !vibe_core::manifest::in_mount_directory(
                     self.node_rows,
-                    &self.node_path(&child),
+                    &node_path(self.directory, &child),
                 );
             let read = vibe_dialect::in_area(self.area, &child);
             if !enter && !read {
@@ -151,7 +263,7 @@ impl Walk<'_> {
                     .map_err(|error| held(&path, error))?;
                 if let Some(bytes) = bytes {
                     files.push(SourceFile {
-                        path: self.node_path(&child),
+                        path: node_path(self.directory, &child),
                         bytes,
                     });
                 }

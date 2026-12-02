@@ -248,16 +248,35 @@ pub fn observe_authored_source(
 ) -> Result<AuthoredSourceObservation, RegistryError> {
     split_coordinate(package_coordinate)?;
     let policy = vibe_spec::source_policy::observe_package_policy(source_root)?;
+    let observation = observe_with_policy(source_root, package_coordinate, source_kind, &policy)?;
+    match source_kind {
+        SourceKind::Host => {
+            dialect::with_dialect_sources(source_root, package_coordinate, &policy, observation)
+        }
+        SourceKind::Package => Ok(observation),
+    }
+}
+
+fn observe_with_policy(
+    source_root: &Path,
+    package_coordinate: &str,
+    source_kind: SourceKind,
+    policy: &vibe_spec::source_policy::PackagePolicyObservation,
+) -> Result<AuthoredSourceObservation, RegistryError> {
     if matches!(
         policy.mode(),
         vibe_spec::source_policy::PackageSourceMode::Explicit
             | vibe_spec::source_policy::PackageSourceMode::ExplicitEmpty
     ) {
-        return declared_capture::observe(source_root, package_coordinate, source_kind, &policy);
+        return declared_capture::observe(source_root, package_coordinate, source_kind, policy);
     }
     let mut documents: Vec<String> = Vec::new();
     let specs_root = source_root.join(layout::current_specs_root());
     collect_spec_documents(source_root, &specs_root, &mut documents)?;
+    if source_kind == SourceKind::Host {
+        let rows = policy.source_rows().unwrap_or_default();
+        documents.retain(|path| !vibe_core::manifest::in_mount_directory(rows, path));
+    }
     if matches!(source_kind, SourceKind::Package) {
         for readme in ["README.md", "README.xml"] {
             if is_plain_file(&source_root.join(readme)) {
