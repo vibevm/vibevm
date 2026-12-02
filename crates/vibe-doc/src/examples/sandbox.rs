@@ -11,7 +11,7 @@
 //!    sets the settings directory and `NO_COLOR` and REMOVES every
 //!    behavioural variable it inherited (`VIBE_OFFLINE`, `VIBE_UNATTENDED`,
 //!    `VIBE_INVOKED_BY`, `VIBE_NO_DEFAULT_REGISTRY`, `VIBETERM`,
-//!    `VIBEFRAME`). `--offline` and `--assume-yes` stand in the example
+//!    `VIBEFRAME`, `VIBEVM_HOME`, `VIBE_LOG`). `--offline` and `--assume-yes` stand in the example
 //!    itself or they stand nowhere: otherwise a page turns green for a
 //!    reason its reader cannot see in the command line.
 //! 3. **The registry is local and lives inside the fixture.** A root
@@ -54,6 +54,8 @@ pub const CLEARED: &[&str] = &[
     "VIBE_REGISTRY_CACHE",
     "VIBEVM_SEARCH_CACHE_DIR",
     "VIBEVM_INSTALL_ROOT",
+    "VIBEVM_HOME",
+    "VIBE_LOG",
 ];
 
 /// A publish token the operator holds: never handed to a documented command, so a
