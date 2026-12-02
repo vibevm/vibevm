@@ -66,8 +66,8 @@ pub use checks::{
     FeaturesGraphCheck, I18nCoverageCheck, LocalSourceFreshnessCheck, LockSlotHashCheck,
     LockfileFilesCheck, ManifestEpochCheck, ManifestValidityCheck, RedirectBlockCheck,
     ReviewAgingCheck, SnippetPresuppositionCheck, SubskillStructureCheck, SystemPromptCheck,
-    TemplateRenderCheck, VibeDirectoryCheck, VisibilityHygieneCheck, WalFreshnessCheck,
-    WalWellformedCheck,
+    TemplateRenderCheck, UnitModelCheck, VibeDirectoryCheck, VisibilityHygieneCheck,
+    WalFreshnessCheck, WalWellformedCheck,
 };
 
 /// Stable identifier for a single check. Used in [`Finding::check`]
@@ -180,6 +180,11 @@ pub enum CheckId {
     /// and the root `.gitignore` or `.vibe/.gitignore` of an older project
     /// still hides it from git. Warning; reads files only, never runs git.
     VibeDirectory,
+    /// PROP-078 §10 — the unit model of the project's own XML specs: a
+    /// `scenario` sits directly in a `req` and holds no kinded unit, a
+    /// `principle` is not inside a `req`, sibling keys differ, and every
+    /// relation ref is a `spec://` address with an anchor.
+    UnitModel,
 }
 
 impl CheckId {
@@ -212,6 +217,7 @@ impl CheckId {
             CheckId::TemplateRender => "template_render",
             CheckId::SystemPrompt => "system_prompt",
             CheckId::VibeDirectory => "vibe_directory",
+            CheckId::UnitModel => "unit_model",
         }
     }
 
@@ -247,6 +253,7 @@ impl CheckId {
             CheckId::TemplateRender,
             CheckId::SystemPrompt,
             CheckId::VibeDirectory,
+            CheckId::UnitModel,
         ]
     }
 }
@@ -438,7 +445,7 @@ pub trait Check {
 /// use vibe_check::{CheckId, all_checks};
 ///
 /// let checks = all_checks();
-/// assert_eq!(checks.len(), 25);
+/// assert_eq!(checks.len(), 26);
 /// assert_eq!(checks[0].id(), CheckId::ManifestValidity);
 /// ```
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter")]
@@ -469,6 +476,7 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
         Box::new(TemplateRenderCheck),
         Box::new(SystemPromptCheck),
         Box::new(VibeDirectoryCheck),
+        Box::new(UnitModelCheck),
     ]
 }
 

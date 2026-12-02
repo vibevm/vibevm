@@ -23,8 +23,8 @@ use vibe_check::{
     LocalSourceFreshnessCheck, LockSlotHashCheck, LockfileFilesCheck, ManifestEpochCheck,
     ManifestValidityCheck, RedirectBlockCheck, ReviewAgingCheck, Severity,
     SnippetPresuppositionCheck, SubskillStructureCheck, SystemPromptCheck, TemplateRenderCheck,
-    VibeDirectoryCheck, VisibilityHygieneCheck, WalFreshnessCheck, WalWellformedCheck, all_checks,
-    check_project,
+    UnitModelCheck, VibeDirectoryCheck, VisibilityHygieneCheck, WalFreshnessCheck,
+    WalWellformedCheck, all_checks, check_project,
 };
 
 /// 2026-05-04T12:00:00Z — a frozen clock, so freshness / aging math
@@ -117,6 +117,7 @@ fn each_cell_reports_its_own_check_id() {
         (Box::new(TemplateRenderCheck), CheckId::TemplateRender),
         (Box::new(SystemPromptCheck), CheckId::SystemPrompt),
         (Box::new(VibeDirectoryCheck), CheckId::VibeDirectory),
+        (Box::new(UnitModelCheck), CheckId::UnitModel),
     ];
     assert_eq!(cells.len(), CheckId::all().len(), "one cell per CheckId");
     for (cell, expected) in &cells {
@@ -158,6 +159,7 @@ fn all_checks_registers_every_cell_in_dispatch_order() {
             CheckId::TemplateRender,
             CheckId::SystemPrompt,
             CheckId::VibeDirectory,
+            CheckId::UnitModel,
         ]
     );
 }
