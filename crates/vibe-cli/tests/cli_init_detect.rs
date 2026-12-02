@@ -229,6 +229,43 @@ fn detect_apply_refuses_existing_manifest() {
 }
 
 #[test]
+fn detect_refusal_json_carries_code_and_candidates() {
+    let user = UserScratch::new();
+    let refusal = |root: &Path| {
+        let output = user
+            .vibe()
+            .args(["init", "--detect-stack", "--json", "--path"])
+            .arg(root)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success(),
+            "expected stack choice refusal: {stderr}"
+        );
+        stderr
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .find(|value| value["ok"] == false)
+            .unwrap_or_else(|| panic!("no error envelope on stderr:\n{stderr}"))
+    };
+    let ambiguous = fixture(&[("Cargo.toml", "[package]\n"), ("package.json", "{}\n")]);
+    let envelope = refusal(ambiguous.path());
+    assert_eq!(envelope["code"], "ambiguous_stack");
+    assert_eq!(
+        envelope["candidates"],
+        json!([
+            "org.vibevm.ai-native/rust-ai-native",
+            "org.vibevm.ai-native/typescript-ai-native"
+        ])
+    );
+    let empty = fixture(&[]);
+    let envelope = refusal(empty.path());
+    assert_eq!(envelope["code"], "no_stack_detected");
+    assert_eq!(envelope["candidates"], json!([]));
+}
+
+#[test]
 fn detect_apply_refuses_ambiguous_stack_unattended() {
     let user = UserScratch::new();
     let root = fixture(&[("Cargo.toml", "[package]\n"), ("package.json", "{}\n")]);

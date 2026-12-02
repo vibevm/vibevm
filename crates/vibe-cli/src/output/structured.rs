@@ -63,6 +63,27 @@ fn stamp_app_error(payload: &mut Value, err: &anyhow::Error) {
     }
 }
 
+fn stamp_stack_choice(payload: &mut Value, err: &anyhow::Error) {
+    let found = err
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<crate::commands::init::StackChoiceRefusal>());
+    let (Some(refusal), Value::Object(map)) = (found, payload) else {
+        return;
+    };
+    map.insert("code".into(), Value::String(refusal.code.into()));
+    map.insert(
+        "candidates".into(),
+        Value::Array(
+            refusal
+                .candidates
+                .iter()
+                .cloned()
+                .map(Value::String)
+                .collect(),
+        ),
+    );
+}
+
 /// A forced reinstall refused because a source no longer serves the bytes
 /// the lock pins: the code, the package and both hashes, so a script can
 /// tell this refusal from a failed fetch without reading the prose.
@@ -183,6 +204,7 @@ pub(super) fn stamp_structured_error(payload: &mut Value, err: &anyhow::Error) {
     }
     stamp_app_error(payload, err);
     stamp_lock_hash_mismatch(payload, err);
+    stamp_stack_choice(payload, err);
     stamp_source_policy(payload, err);
     stamp_user_project(payload, err);
     stamp_project_busy(payload, err);

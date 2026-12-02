@@ -37,6 +37,7 @@ use crate::output::language::short_path;
 
 // Re-export items accessed from other modules (resolver.rs, install/ etc.).
 pub(crate) use helpers::{current_timestamp_utc, strip_unc_public};
+pub(crate) use stack_choice::StackChoiceRefusal;
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initialization")]
 pub fn run(ctx: &output::Context, args: InitArgs) -> Result<()> {
