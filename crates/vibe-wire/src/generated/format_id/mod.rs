@@ -53,6 +53,7 @@ pub enum FormatId {
     ChangeClosure,
     ChangeDelta,
     ChangeManifest,
+    ChangePins,
     ChangeWork,
     CliAgentActivation,
     CliAgentList,

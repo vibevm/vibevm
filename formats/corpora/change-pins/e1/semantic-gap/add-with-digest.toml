@@ -1,0 +1,8 @@
+schema = 1
+recipe = "openspec/2.2#1"
+
+[[pin]]
+capability = "session"
+class = "add"
+key = "Remember me"
+base = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

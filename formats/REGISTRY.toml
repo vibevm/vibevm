@@ -1465,6 +1465,17 @@ unknown_fields = "deny"
 corpus = "formats/corpora/change-work/e1"
 sunset = "none"
 
+# The pins of an OpenSpec change (PROP-082 `#PINS-FILE-FORMAT-REGISTRATION`):
+# `changes/<name>/vibe-change.toml`, read by `ChangePins::parse_str`.
+[format.change-pins]
+epoch = 1
+schema = "none"
+recoverable = false
+foreign_parsers = "ours"
+unknown_fields = "deny"
+corpus = "formats/corpora/change-pins/e1"
+sunset = "none"
+
 [format.change-manifest]
 epoch = 1
 schema = "none"

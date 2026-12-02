@@ -1,0 +1,14 @@
+schema = 1
+recipe = "openspec/2.2#1"
+
+[[pin]]
+capability = "session"
+class = "remove"
+key = "Legacy grace"
+base = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+[[pin]]
+capability = "session"
+class = "remove"
+key = "Legacy grace"
+base = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"

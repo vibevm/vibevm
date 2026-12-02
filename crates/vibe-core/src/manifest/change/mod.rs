@@ -402,8 +402,12 @@ pub use delta::{
 };
 #[cfg(test)]
 mod delta_cases;
+mod pins;
+pub use pins::{ChangePins, PINS_FILE, Pin, PinsError, PinsErrorKind};
 #[cfg(test)]
 mod m_02_b_2_cases;
+#[cfg(test)]
+mod pins_cases;
 #[cfg(test)]
 mod rebase_cases;
 #[cfg(test)]

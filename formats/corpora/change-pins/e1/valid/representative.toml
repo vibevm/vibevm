@@ -1,0 +1,14 @@
+schema = 1
+recipe = "openspec/2.2#1"
+
+[[pin]]
+capability = "notifications"
+class = "add"
+key = "Daily digest"
+base = "absent"
+
+[[pin]]
+capability = "session"
+class = "replace"
+key = "Idle timeout"
+base = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
