@@ -368,6 +368,9 @@ pub enum Command {
     /// the machine-readable form. Read-only.
     Select(SelectArgs),
 
+    /// Author native specification documents.
+    Spec(SpecArgs),
+
     /// Generate the package's carried traceability map (V5-PACKAGE-MAP §2.2).
     /// Reads the package's `vibe.toml` (for its `(group, name)` coordinate) and
     /// `specmap.toml` (its scan policy; presence is the opt-in), and writes the

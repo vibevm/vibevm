@@ -1,6 +1,16 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-COMMAND");
 
-// Shared admission, staged ahead of the new and fmt command handlers.
+mod new;
+use crate::cli::{SpecArgs, SpecSubcommand};
+use crate::output::Context;
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-COMMAND")]
+pub(crate) fn run(ctx: &Context, args: SpecArgs) -> anyhow::Result<Option<u8>> {
+    match &args.command {
+        SpecSubcommand::New(args) => new::run(ctx, args),
+    }
+}
+
 #[allow(dead_code)]
 #[allow(
     clippy::result_large_err,
@@ -18,7 +28,7 @@ mod tests {
     const MANIFEST: &str = "[project]\ngroup='local.demo'\nname='demo'\nversion='1.0.0'\n";
     const SPECS: &str = "vibevm/vibespecs";
     const PROPOSED: &str = "common/PROP-017-newer.xml";
-    fn root() -> tempfile::TempDir {
+    pub(super) fn root() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join("vibe.toml"), MANIFEST).unwrap();
         root

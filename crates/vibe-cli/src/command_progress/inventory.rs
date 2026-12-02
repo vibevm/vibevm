@@ -62,6 +62,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "shell",
     "show",
     "skill",
+    "spec",
     "specmap",
     "storage",
     "term",

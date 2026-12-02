@@ -400,10 +400,10 @@ pub(crate) fn admit_no_recommends(passed: bool, cmd: &crate::cli::Command) -> an
 }
 
 pub(crate) fn needs_global_registry(cmd: &crate::cli::Command) -> bool {
-    if project_preview(cmd) {
+    use crate::cli::Command;
+    if matches!(cmd, Command::Spec(_)) || project_preview(cmd) {
         return false;
     }
-    use crate::cli::Command;
     matches!(
         cmd,
         Command::Init(_)

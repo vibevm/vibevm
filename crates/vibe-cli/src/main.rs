@@ -396,6 +396,11 @@ fn run() -> ExitCode {
             Command::Explain(args) => commands::explain::run(&ctx, args),
             Command::Query(args) => commands::query::run(&ctx, args),
             Command::Select(args) => commands::select::run(&ctx, args),
+            Command::Spec(args) => match commands::spec::run(&ctx, args) {
+                Ok(Some(code)) => return ExitCode::from(code),
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            },
             Command::Specmap(args) => commands::specmap::run(&ctx, args),
             Command::Show(args) => commands::show::run(&ctx, args, cli.offline),
             Command::Ai(args) => commands::ai::run(&ctx, args, &cancellation),
