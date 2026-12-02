@@ -131,10 +131,10 @@ pub use package::{
     LinkType, MCP_ARG_VARS, Materialization, McpServerDecl, MediaDecl, NativeHarness,
     NavigationChapterDecl, NavigationDecl, NavigationSectionDecl, Obsoletes, OpenCodeHarness,
     OverrideEntry, OverrideTable, OverrideTarget, PackageFormat, PackageMeta, PathPackageDep,
-    PrereleasePolicy, Provides, PublishPosture, QwenHarness, Recommends, Requires, RequiresAny,
-    Scalar, SkillDecl, SkillResourceDecl, SourceExport, Suggests, SystemPromptSection, TargetOs,
-    TargetSelection, TemplateSection, TranslatesDecl, Ttl, VarRegistryDep, VersionItem,
-    VersionSource, VisibilityMeta, WhenCondition, channel_name_is_valid,
+    PrereleasePolicy, ProcessDecl, Provides, PublishPosture, QwenHarness, Recommends, Requires,
+    RequiresAny, Scalar, SkillDecl, SkillResourceDecl, SourceExport, Suggests, SystemPromptSection,
+    TargetOs, TargetSelection, TemplateSection, TranslatesDecl, Ttl, VarRegistryDep, VersionItem,
+    VersionSource, VisibilityMeta, WhenCondition, channel_name_is_valid, process_name_is_valid,
 };
 pub use project::{
     ActiveSection, AuthKind, DEFAULT_REGISTRY_GITVERSE_NAME, DEFAULT_REGISTRY_GITVERSE_URL,

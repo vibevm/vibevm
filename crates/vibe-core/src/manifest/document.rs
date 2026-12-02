@@ -28,6 +28,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-007#unified-manifest");
 
+mod constructors;
 mod validation;
 
 use std::collections::BTreeMap;
@@ -52,7 +53,7 @@ use super::package::{
     ApplicationDecl, BinaryDecl, BootSnippet, Compatibility, ConditionalTarget, ConflictsList,
     DocumentationDecl, DocumentsDecl, EmbeddedSourceDecl, FeaturesTable, GlossaryDecl, LinkType,
     ManifestWire, McpServerDecl, MediaDecl, NavigationDecl, Obsoletes, OverrideTable, PackageMeta,
-    Provides, Recommends, Requires, RequiresAny, SkillDecl, Suggests, TranslatesDecl,
+    ProcessDecl, Provides, Recommends, Requires, RequiresAny, SkillDecl, Suggests, TranslatesDecl,
     VisibilityMeta,
 };
 use super::project::{
@@ -160,6 +161,10 @@ pub struct Manifest {
     /// kind can carry skills (package-role).
     #[serde(default, rename = "skill", skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<SkillDecl>,
+
+    /// `[[process]]` — named process files offered by a flow package.
+    #[serde(default, rename = "process", skip_serializing_if = "Vec::is_empty")]
+    pub processes: Vec<ProcessDecl>,
 
     /// `[[binary]]` — runnable tools this code-bearing package ships,
     /// built in the slot and dispatched by `vibe bin` (PROP-025).
@@ -476,39 +481,6 @@ impl Manifest {
     /// existing file carries any.
     pub fn write(&self, path: impl AsRef<Path>) -> Result<()> {
         write_toml(path, self)
-    }
-
-    /// A bare consumer-project manifest — `[project]` only.
-    pub fn new_project(name: impl Into<String>, version: impl Into<String>) -> Self {
-        Manifest {
-            project: Some(ProjectSection {
-                name: name.into(),
-                group: None,
-                version: version.into(),
-                spec_format: None,
-                sources: None,
-                authors: Vec::new(),
-            }),
-            ..Manifest::default()
-        }
-    }
-
-    /// A bare publishable-package manifest — `[package]` only.
-    pub fn new_package(meta: PackageMeta) -> Self {
-        Manifest {
-            package: Some(meta),
-            ..Manifest::default()
-        }
-    }
-
-    /// `true` iff this node is a publishable package.
-    pub fn is_package(&self) -> bool {
-        self.package.is_some()
-    }
-
-    /// `true` iff this node coordinates a workspace.
-    pub fn is_workspace_root(&self) -> bool {
-        self.workspace.is_some()
     }
 
     /// The `[package]` table, or a descriptive error if this manifest is not

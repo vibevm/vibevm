@@ -41,6 +41,7 @@ mod embedded_source;
 mod features;
 mod mcp_server;
 mod meta;
+mod process;
 mod skill;
 mod source_export;
 mod system_prompt;
@@ -64,6 +65,7 @@ pub use embedded_source::{EmbeddedSourceAuth, EmbeddedSourceDecl, EmbeddedSource
 pub use features::FeaturesTable;
 pub use mcp_server::{MCP_ARG_VARS, McpServerDecl};
 pub use meta::PackageMeta;
+pub use process::{ProcessDecl, process_name_is_valid};
 pub use skill::{SkillDecl, SkillResourceDecl};
 pub use source_export::SourceExport;
 pub use system_prompt::{
