@@ -1,10 +1,12 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-ORIGIN-CAPTURE");
 
-use super::model::{Named, resolve};
+use super::drift::origin_rows;
+use super::model::{Named, read_declared_model, resolve, split_address};
+use super::read::{Declaration, read_declaration};
 use super::report::list_rows;
 use super::{
-    CaptureStatus, DialectChange, DocumentSet, Freshness, ModelError, OperationState,
-    change_freshness, change_report, dialect_operation_states, operation_states, read_change_model,
+    CaptureStatus, DialectChange, DocumentSet, Freshness, ModelError, OperationClass,
+    OperationState, change_freshness, dialect_operation_states, operation_states,
     read_dialect_changes, read_documents,
 };
 use vibe_dialect::Severity;
@@ -24,6 +26,9 @@ pub struct ChangeCheckRow {
     pub id: String,
     pub passed: bool,
     pub problems: Vec<String>,
+    /// A valid local declaration has no origin captures to check.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin_freshness: Option<&'static str>,
     pub freshness: Option<Freshness>,
     pub operations: Vec<OperationState>,
     /// The mount of the dialect source of a dialect change; absent for a native change.
@@ -40,11 +45,59 @@ pub struct ChangeCheckRow {
 )]
 fn checked_operations(
     selected: &SelectedWorkspace,
-    id: &str,
+    declaration: Declaration,
+    problems: &mut Vec<String>,
 ) -> Result<Vec<OperationState>, ModelError> {
-    let model = read_change_model(selected, id)?;
+    let saved = declaration.read_inputs()?;
+    saved.identity_analysis()?;
+    for origin in origin_rows(selected, &saved.manifest)? {
+        let package = &origin.package;
+        if let Some(reason) = problem(origin.manifest.status) {
+            problems.push(format!("origin {package} manifest is {reason}"));
+        }
+        for doc in origin.documents {
+            if let Some(reason) = problem(doc.status) {
+                problems.push(format!(
+                    "origin {package} document {} is {reason}",
+                    doc.address
+                ));
+            }
+        }
+    }
+    let model = read_declared_model(selected, saved.manifest)?;
     let docs = read_documents(selected, &model)?;
-    Ok(operation_states(&model, &docs))
+    let states = operation_states(&model, &docs);
+    if model.manifest.origins().is_empty() {
+        for (op, state) in model.operations.iter().zip(&states) {
+            if state.already_applied {
+                continue;
+            }
+            if matches!(
+                op.class,
+                OperationClass::Replace
+                    | OperationClass::Retext
+                    | OperationClass::Rename
+                    | OperationClass::Move
+            ) && docs.live_unit(&op.target).is_none()
+            {
+                problems.push(format!(
+                    "operation {} target {} is missing",
+                    op.id, op.target
+                ));
+            }
+            // Only add and move declare a destination parent.
+            if let Some(parent) = &op.parent {
+                let present = split_address(parent).is_some_and(|(document, id)| match id {
+                    None => docs.get(&document).is_some(),
+                    Some(_) => docs.live_unit(parent).is_some(),
+                });
+                if !present {
+                    problems.push(format!("operation {} parent {parent} is missing", op.id));
+                }
+            }
+        }
+    }
+    Ok(states)
 }
 
 fn problem(status: CaptureStatus) -> Option<&'static str> {
@@ -89,6 +142,7 @@ pub fn check_changes(
                     id: id.clone(),
                     passed: false,
                     problems: vec![error.to_string()],
+                    origin_freshness: None,
                     freshness: None,
                     operations: Vec::new(),
                     mount: None,
@@ -107,24 +161,17 @@ pub fn check_changes(
 fn native_row(selected: &SelectedWorkspace, id: &str) -> ChangeCheckRow {
     let mut problems = Vec::new();
     let mut operations = Vec::new();
-    match change_report(selected, id) {
+    let mut origin_freshness = None;
+    match read_declaration(
+        &selected.selected_root,
+        selected.selected.as_str(),
+        None,
+        id,
+    ) {
         Err(err) => problems.push(err.to_string()),
-        Ok(report) => {
-            for origin in report.origins {
-                let package = &origin.package;
-                if let Some(reason) = problem(origin.manifest.status) {
-                    problems.push(format!("origin {package} manifest is {reason}"));
-                }
-                for doc in origin.documents {
-                    if let Some(reason) = problem(doc.status) {
-                        problems.push(format!(
-                            "origin {package} document {} is {reason}",
-                            doc.address
-                        ));
-                    }
-                }
-            }
-            match checked_operations(selected, id) {
+        Ok(declaration) => {
+            origin_freshness = declaration.manifest.origins().is_empty().then_some("none");
+            match checked_operations(selected, declaration, &mut problems) {
                 Ok(states) => operations = states,
                 Err(err) => problems.push(err.to_string()),
             }
@@ -137,6 +184,7 @@ fn native_row(selected: &SelectedWorkspace, id: &str) -> ChangeCheckRow {
     ChangeCheckRow {
         id: id.to_owned(),
         passed: problems.is_empty(),
+        origin_freshness,
         problems,
         freshness,
         operations,
@@ -160,6 +208,7 @@ fn dialect_row(change: &DialectChange, docs: &DocumentSet) -> ChangeCheckRow {
     ChangeCheckRow {
         id: change.id.clone(),
         passed,
+        origin_freshness: None,
         problems,
         freshness,
         operations,

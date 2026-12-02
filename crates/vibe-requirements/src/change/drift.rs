@@ -67,6 +67,9 @@ pub(crate) fn origin_rows(
     selected: &SelectedWorkspace,
     manifest: &ChangeManifest,
 ) -> Result<Vec<ChangeOriginRow>, SavedChangeError> {
+    if manifest.origins().is_empty() {
+        return Ok(Vec::new());
+    }
     let root = &selected.workspace.root;
     let lock_error = || SavedChangeError::Unavailable("project lock");
     let project = Project::open(root).map_err(|_| lock_error())?;

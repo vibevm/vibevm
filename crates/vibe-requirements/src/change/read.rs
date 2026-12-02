@@ -115,6 +115,36 @@ pub fn read_saved_change(
     spec_root: Option<&Path>,
     id: &str,
 ) -> Result<SavedChange, SavedChangeError> {
+    read_declaration(node_root, selected_node, spec_root, id)?.read_inputs()
+}
+
+pub(super) struct Declaration {
+    project: Project,
+    pub(super) manifest: ChangeManifest,
+    bytes: Vec<u8>,
+}
+
+impl Declaration {
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SAVED-READ"
+    )]
+    pub(super) fn read_inputs(self) -> Result<SavedChange, SavedChangeError> {
+        let input_observations = inputs(&self.project, &self.manifest)?;
+        Ok(SavedChange {
+            manifest: self.manifest,
+            manifest_bytes: self.bytes,
+            input_observations,
+        })
+    }
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SAVED-READ")]
+pub(super) fn read_declaration(
+    node_root: &Path,
+    selected_node: &str,
+    spec_root: Option<&Path>,
+    id: &str,
+) -> Result<Declaration, SavedChangeError> {
     let project = Project::open(node_root)
         .map_err(|_| SavedChangeError::Unavailable("held selected node"))?;
     let context = context(&project, selected_node, spec_root)?;
@@ -128,11 +158,10 @@ pub fn read_saved_change(
     let text =
         std::str::from_utf8(&bytes).map_err(|_| SavedChangeError::Unavailable("change UTF8"))?;
     let manifest = ChangeManifest::parse_str(text, &context, &directory)?;
-    let input_observations = inputs(&project, &manifest)?;
-    Ok(SavedChange {
+    Ok(Declaration {
+        project,
         manifest,
-        manifest_bytes: bytes,
-        input_observations,
+        bytes,
     })
 }
 

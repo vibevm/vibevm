@@ -130,9 +130,16 @@ pub fn read_change_model(
         None,
         id,
     )?;
+    read_declared_model(selected, saved.manifest)
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-PAYLOAD")]
+pub(super) fn read_declared_model(
+    selected: &SelectedWorkspace,
+    manifest: ChangeManifest,
+) -> Result<ChangeModel, ModelError> {
     let project = Project::open(&selected.selected_root)
         .map_err(|_| ModelError::Unavailable("selected node".into()))?;
-    let manifest = saved.manifest;
     let directory = manifest.directory().to_path_buf();
     let delta_path = vibe_core::machine_json_path(&directory.join(DELTA_FILE));
     let (delta, delta_text) = match project
