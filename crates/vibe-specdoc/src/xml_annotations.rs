@@ -7,7 +7,9 @@ use crate::doc::SpecDoc;
 use crate::xml_in::{Ev, Parser};
 use crate::{Error, Result};
 mod comments;
+mod format_loss;
 pub use comments::{XmlCommentScanError, XmlCommentSpan, xml_comment_spans};
+pub use format_loss::xml_format_observation;
 
 /// A position in the parsed semantic document, independent of XML spelling.
 /// Node ordinals follow semantic preorder (containers and text leaves); offsets

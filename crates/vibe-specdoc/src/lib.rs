@@ -110,7 +110,7 @@ mod xml_out_emit;
 mod xml_positions;
 pub use xml_annotations::{
     GeneratedXmlComment, SemanticComment, SemanticPosition, generated_xml_comments,
-    observe_annotated_xml,
+    observe_annotated_xml, xml_format_observation,
 };
 pub use xml_annotations::{XmlCommentScanError, XmlCommentSpan, xml_comment_spans};
 mod xml_support;
