@@ -2,6 +2,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#CHANGE-DISCOVERY");
 
 pub mod delta;
+pub mod document;
 pub mod tasks;
 
 /// Discover delta files in capability order (which can differ from full source path order).
@@ -208,9 +209,10 @@ fn check_metadata(
 )]
 pub fn lower_open_change(
     change: &OpenChange<'_>,
+    files: &[&SourceFile],
     config_schema: Option<&(String, u32)>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> LoweredChange {
+) -> (LoweredChange, Vec<crate::LoweredDocument>) {
     let roles = [
         ("proposal.md", ChangeDocumentRole::Intent),
         ("design.md", ChangeDocumentRole::Refinement),
@@ -229,16 +231,37 @@ pub fn lower_open_change(
         .direct_file("tasks.md")
         .map(|f| tasks::work_items(&f.path, &f.bytes, diagnostics))
         .unwrap_or_default();
-    LoweredChange {
-        name: change.name.clone(),
-        space: Space::Change,
-        directory: change.directory.clone(),
-        operations: delta_specs(change, diagnostics)
-            .into_iter()
-            .flat_map(|spec| spec.operations)
-            .collect(),
-        questions: Vec::new(),
-        work_items,
-        roles,
+    let mut documents = Vec::new();
+    let mut operations = Vec::new();
+    for spec in delta_specs(change, diagnostics) {
+        let baseline = format!("specs/{}/spec.md", spec.capability);
+        document::delta_text_rules(&spec, files.iter().any(|f| f.path == baseline), diagnostics);
+        if spec.operations.is_empty() {
+            diagnostics.push(diagnostic(Severity::Error, UNSUPPORTED_CONSTRUCT, "this delta spec holds no ADDED, MODIFIED, REMOVED or RENAMED entry, so nothing of it would be applied".into(), &spec.source, None));
+        }
+        documents.push(document::delta_document(
+            &spec,
+            &change.name,
+            Space::Change,
+            &change.directory,
+        ));
+        operations.extend(spec.operations);
     }
+    document::misplaced_deltas(
+        &change.files,
+        &format!("{}/specs", change.directory),
+        diagnostics,
+    );
+    (
+        LoweredChange {
+            name: change.name.clone(),
+            space: Space::Change,
+            directory: change.directory.clone(),
+            operations,
+            questions: Vec::new(),
+            work_items,
+            roles,
+        },
+        documents,
+    )
 }

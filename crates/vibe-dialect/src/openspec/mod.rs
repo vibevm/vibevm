@@ -50,11 +50,14 @@ pub fn lower(input: &SourceTree) -> Lowered {
     }
     let config_schema = change::read_config(&files, &mut lowered.diagnostics);
     for open in change::open_changes(&files, &mut lowered.diagnostics) {
-        lowered.changes.push(change::lower_open_change(
+        let (change, documents) = change::lower_open_change(
             &open,
+            &files,
             config_schema.as_ref(),
             &mut lowered.diagnostics,
-        ));
+        );
+        lowered.changes.push(change);
+        lowered.documents.extend(documents);
     }
     lowered
         .documents
