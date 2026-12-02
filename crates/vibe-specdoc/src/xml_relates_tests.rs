@@ -166,15 +166,15 @@ fn a_named_section_called_relates_still_reads() {
 }
 
 #[test]
-fn the_projection_leaves_the_model_out() {
-    let path = Path::new("D.xml");
-    let projected = project_spec_text(path, WITH_MODEL).unwrap();
-    assert_eq!(projected, project_spec_text(path, WITHOUT_MODEL).unwrap());
-    assert_eq!(projected.1, SourceKind::XmlProjected);
-    let md = to_markdown(&from_xml(WITH_MODEL).unwrap());
+fn the_projection_carries_heading_attributes_but_not_relations() {
+    let (md, kind) = project_spec_text(Path::new("D.xml"), WITH_MODEL).unwrap();
+    assert_eq!(kind, SourceKind::XmlProjected);
+    assert_eq!(md, to_markdown(&from_xml(WITH_MODEL).unwrap()));
+    assert!(md.lines().any(|line| line
+        == r#"## FR-003 {#FR-003 kind=req key="FR-003" label="speckit:functional-requirement"}"#));
     assert!(md.contains("RETENTION"));
-    assert!(!md.contains("relates"));
-    assert!(!md.contains("speckit:functional-requirement"));
+    assert!(!md.contains("refines"));
+    assert!(!md.contains("references"));
 }
 
 #[test]

@@ -37,6 +37,7 @@ use progress_core::parse::{
 
 pub(crate) mod map;
 mod markers;
+mod metadata;
 use markers::{strip_marker, strip_requirements};
 
 /// Parse one Markdown document into the pivot IR.
@@ -53,7 +54,7 @@ pub(crate) fn from_markdown_mapped(text: &str) -> Result<(SpecDoc, map::SourceMa
 }
 
 fn parse(text: &str, capture: bool) -> Result<(SpecDoc, map::SourceMap)> {
-    let parsed = progress_core::parse::parse_document("<specdoc>", text);
+    let (parsed, headings) = metadata::parse(text)?;
     if parsed.error_count() > 0 {
         let errs: Vec<String> = parsed
             .issues
@@ -71,7 +72,7 @@ fn parse(text: &str, capture: bool) -> Result<(SpecDoc, map::SourceMap)> {
         ));
     }
     let adapter = Adapter::new(text, &parsed, capture);
-    let document = adapter.run()?;
+    let document = adapter.run(headings)?;
     Ok((document, adapter.capture.unwrap_or_default().finish()))
 }
 
@@ -90,7 +91,7 @@ impl<'a> Adapter<'a> {
         }
     }
 
-    fn run(&self) -> Result<SpecDoc> {
+    fn run(&self, mut headings: metadata::Headings) -> Result<SpecDoc> {
         let mut out = SpecDoc::default();
         // (heading level, section) in document order; nested at the end.
         let mut flat: Vec<(usize, Section)> = Vec::new();
@@ -112,22 +113,29 @@ impl<'a> Adapter<'a> {
                     }
                     let u = &self.doc.units[unit_idx];
                     unit_idx += 1;
+                    let attrs = headings.remove(&b.line_start);
                     if first_heading && u.level == 1 {
+                        if attrs.is_some() {
+                            return Err(Error::at(
+                                b.line_start,
+                                "a document title cannot carry unit attributes",
+                            ));
+                        }
                         out.title = Some(Title {
                             text: u.heading.clone(),
                             id: u.anchor.clone(),
                         });
                         open = None;
                     } else {
+                        let attrs = attrs.unwrap_or_default();
                         flat.push((
                             u.level,
                             Section {
                                 id: u.anchor.clone(),
                                 title: u.heading.clone(),
-                                status: None,
-                                when: None,
-                                blocks: Vec::new(),
-                                sections: Vec::new(),
+                                kind: attrs.kind,
+                                key: attrs.key,
+                                label: attrs.label,
                                 ..Default::default()
                             },
                         ));
