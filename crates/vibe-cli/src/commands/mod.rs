@@ -89,6 +89,7 @@ pub mod shell;
 pub mod short_name;
 pub mod show;
 pub mod skill;
+pub(crate) mod spec;
 pub mod specmap;
 pub mod storage;
 pub mod term;
