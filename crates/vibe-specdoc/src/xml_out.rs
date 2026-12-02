@@ -171,6 +171,19 @@ fn section(w: &mut W, depth: usize, s: &Section) {
     end(w, depth, tag);
 }
 
+/// The bytes the writer emits for `s` alone at depth 0, without the line
+/// break the writer puts before every element: the input of the unit
+/// digest (PROP-078 ##UNIT-DIGEST).
+pub(crate) fn section_bytes(s: &Section) -> Vec<u8> {
+    let mut w = W::new(false);
+    section(&mut w, 0, s);
+    let (mut bytes, _, _) = w.finish();
+    if bytes.first() == Some(&b'\n') {
+        bytes.remove(0);
+    }
+    bytes
+}
+
 /// The `<status>` attribute set, one fixed order: stage, state, action,
 /// actionstage, audience, comment, ref — the progress-core vocabulary.
 fn status_attrs(s: &StatusEl) -> Attrs<'static> {

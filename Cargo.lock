@@ -7376,6 +7376,7 @@ dependencies = [
  "progress-core",
  "pulldown-cmark",
  "quick-xml",
+ "sha2 0.10.9",
  "tempfile",
 ]
 
