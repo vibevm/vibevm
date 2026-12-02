@@ -117,14 +117,19 @@ impl ReleaseHost for GithubReleaseClient {
     }
 }
 
-pub(crate) fn prepare(repo_root: &Path, raw_version: &str) -> Result<()> {
+pub(crate) fn prepare(repo_root: &Path, raw_version: &str, replace_published: bool) -> Result<()> {
     let identity = committed_identity(repo_root, true)?;
     let version = checked_version(repo_root, raw_version, &identity)?;
     let changelog = notes::read_changelog(repo_root, &identity.commit)?;
     let client = write_client()?;
-    let release = prepare_with(&client, &version, &identity, &changelog)?;
+    let release = prepare_with(&client, &version, &identity, &changelog, replace_published)?;
+    let opt_in = if replace_published {
+        "; --replace-published given"
+    } else {
+        ""
+    };
     println!(
-        "dist prepare: fresh draft `{}` at {} (release id {}, prior release replaced)",
+        "dist prepare: fresh draft `{}` at {} (release id {}, prior release replaced{opt_in})",
         release.tag_name, identity.commit, release.id
     );
     Ok(())

@@ -1,12 +1,12 @@
-//! `dist prepare`: place the release tag at the current commit and replace any
-//! prior release for it with a fresh draft (PROP-019 `#RELEASE-MUTABLE`).
+//! `dist prepare`: replace a same-version draft with a fresh one; a published
+//! release is replaced only when the caller passes `--replace-published`.
 //!
 //! A failed release run leaves its tag and draft at the commit it was
 //! dispatched from. The next dispatch of the same version moves such a
 //! leftover tag, but only while its release is still a draft: a tag of a
 //! published release, or a tag with no release at all, is never moved.
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use semver::Version;
 use specmark::spec;
 use vibe_publish::{CreateGithubRelease, GithubRelease};
@@ -20,6 +20,7 @@ pub(super) fn prepare_with(
     version: &Version,
     identity: &GitIdentity,
     changelog: &str,
+    replace_published: bool,
 ) -> Result<GithubRelease> {
     let mut request = CreateGithubRelease::for_version(version, identity.commit.clone());
     request.draft = true;
@@ -53,6 +54,13 @@ pub(super) fn prepare_with(
         None => host.find_release(tag)?,
     };
     if let Some(existing) = existing {
+        if !existing.draft && !replace_published {
+            bail!(
+                "dist prepare: release `{tag}` is already published; replacing it deletes the live \
+                 release and installers fail until `dist finalize --publish` runs. Pass \
+                 --replace-published to replace it deliberately."
+            );
+        }
         host.delete_release(existing.id)?;
     }
     host.create_release(&request)

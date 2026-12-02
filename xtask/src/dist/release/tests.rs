@@ -509,6 +509,9 @@ mod companions;
 #[path = "tests/concurrency.rs"]
 mod concurrency;
 
+#[path = "tests/replace_guard.rs"]
+mod replace_guard;
+
 #[path = "tests/prepare.rs"]
 mod prepare;
 

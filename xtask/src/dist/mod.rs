@@ -39,10 +39,15 @@ pub(crate) enum DistCommand {
         self_check: bool,
     },
 
-    /// Delete any same-version release and prepare a fresh mutable GitHub draft.
+    /// Replace a same-version draft with a fresh mutable GitHub draft. A published
+    /// same-version release is replaced only with --replace-published.
     Prepare {
         #[arg(long)]
         version: String,
+
+        /// Delete and replace a same-version release that is already published.
+        #[arg(long)]
+        replace_published: bool,
     },
 
     /// Upload one previously built platform bundle, bootstrap and fragment.
@@ -184,7 +189,10 @@ pub(crate) fn run_dist(repo_root: &Path, command: DistCommand) -> Result<()> {
             )?;
             Ok(())
         }
-        DistCommand::Prepare { version } => release::prepare(repo_root, &version),
+        DistCommand::Prepare {
+            version,
+            replace_published,
+        } => release::prepare(repo_root, &version, replace_published),
         DistCommand::Upload { asset, fragment } => release::upload(repo_root, &asset, &fragment),
         DistCommand::UploadBuilt { target, out_dir } => {
             release::upload_built(repo_root, &target, &out_dir)
