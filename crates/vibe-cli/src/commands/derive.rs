@@ -3,6 +3,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#cli-surface");
 mod diff;
 mod rebase;
 pub(crate) mod record;
+mod remove;
 mod show;
 mod source;
 
@@ -15,6 +16,14 @@ use std::{io::ErrorKind, path::PathBuf};
 
 #[derive(Debug, Subcommand)]
 pub enum DeriveCommand {
+    /// Drop a copy's record and delete the files you did not edit.
+    Remove {
+        name: String,
+        #[arg(long)]
+        force: bool,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
     /// Take upstream changes into the files you did not edit. Without --accept, only shows the plan.
     Rebase {
         name: String,
@@ -105,6 +114,9 @@ fn copy_name(
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#cli-surface")]
 pub fn run(ctx: &output::Context, args: DeriveArgs) -> Result<()> {
     match args.command {
+        Some(DeriveCommand::Remove { name, force, path }) => {
+            return remove::run_remove(ctx, &super::resolve_project_root(&path)?, &name, force);
+        }
         Some(DeriveCommand::List { path }) => {
             return show::list(ctx, &super::resolve_project_root(&path)?);
         }
