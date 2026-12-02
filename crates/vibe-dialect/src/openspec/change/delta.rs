@@ -176,11 +176,65 @@ pub fn operation_id(class: OperationClass, capability: &str, key: &str) -> Strin
     format!("op-{}-{}", class.as_str(), &hex[..12])
 }
 
-fn target_id(
-    key: &str,
-    title: &str,
-    seen: &mut BTreeSet<String>,
-) -> Result<String, (&'static str, String)> {
+pub fn captured_name(rest: &str) -> Option<String> {
+    if rest.is_empty() {
+        return None;
+    }
+    let name = rest.trim();
+    let name = name
+        .strip_suffix('`')
+        .filter(|s| !s.is_empty())
+        .unwrap_or(name);
+    Some(crate::openspec::lex::heading_title(name))
+}
+
+fn named_requirement(text: &str) -> Option<String> {
+    let text = text.trim_start();
+    let tail = text
+        .strip_prefix('`')
+        .unwrap_or(text)
+        .strip_prefix("###")?
+        .trim_start()
+        .strip_prefix("Requirement:")?;
+    captured_name(tail)
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#DELTA-REMOVED")]
+pub fn removed_bullet_key(line: &str) -> Option<String> {
+    named_requirement(line.trim_start().strip_prefix(['-', '*', '+'])?)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RenameLine {
+    From(String),
+    To(String),
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#DELTA-RENAMED")]
+pub fn renamed_line(line: &str) -> Option<RenameLine> {
+    let line = line.trim_start();
+    let text = line
+        .strip_prefix(['-', '*', '+'])
+        .unwrap_or(line)
+        .trim_start();
+    if let Some(tail) = text.strip_prefix("FROM:") {
+        named_requirement(tail).map(RenameLine::From)
+    } else {
+        named_requirement(text.strip_prefix("TO:")?).map(RenameLine::To)
+    }
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#DELTA-REMOVED")]
+pub fn reason_of(line: &str) -> Option<String> {
+    let reason = line
+        .strip_prefix("**Reason**:")?
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!reason.is_empty()).then_some(reason)
+}
+
+fn validated_id(key: &str) -> Result<String, (&'static str, String)> {
     if matches!(key, "Purpose" | "Requirements") {
         return Err((
             INVALID_KEY,
@@ -189,7 +243,15 @@ fn target_id(
             ),
         ));
     }
-    let id = encode_title(key).map_err(|_| (INVALID_KEY,format!("requirement name `{key}` gives no id under the title policy, so this entry gives no operation")))?;
+    encode_title(key).map_err(|_| (INVALID_KEY,format!("requirement name `{key}` gives no id under the title policy, so this entry gives no operation")))
+}
+
+fn target_id(
+    key: &str,
+    title: &str,
+    seen: &mut BTreeSet<String>,
+) -> Result<String, (&'static str, String)> {
+    let id = validated_id(key)?;
     if !seen.insert(key.into()) {
         return Err((
             DUPLICATE_KEY,
@@ -197,6 +259,135 @@ fn target_id(
         ));
     }
     Ok(id)
+}
+
+fn bare_operation(
+    class: OperationClass,
+    capability: &str,
+    key: &str,
+    target: String,
+    source: &str,
+    (start_line, end_line): (u32, u32),
+) -> LoweredOperation {
+    LoweredOperation {
+        id: operation_id(class, capability, key),
+        class,
+        document: capability.into(),
+        target,
+        parent: None,
+        base: None,
+        to_key: None,
+        reason: None,
+        heir: None,
+        payload: None,
+        source: source.into(),
+        start_line,
+        end_line,
+    }
+}
+
+#[derive(Default)]
+struct RenameNames {
+    from: BTreeSet<String>,
+    to: BTreeSet<String>,
+}
+
+fn unpaired(source: &str, n: u32) -> Diagnostic {
+    diagnostic(
+        Severity::Error,
+        crate::diagnostic::UNSUPPORTED_CONSTRUCT,
+        "this RENAMED line has no partner; a `FROM:` line must be followed by a `TO:` line".into(),
+        source,
+        Some((n, n)),
+    )
+}
+
+impl RenameNames {
+    fn read_section(
+        &mut self,
+        spec: &mut DeltaSpec,
+        section_index: usize,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        let section = &spec.layout.sections[section_index];
+        let mut pending = None;
+        for i in section.heading + 1..section.end {
+            if spec.lexed.masked.get(i) != Some(&false) {
+                continue;
+            }
+            let end_line = line_number(i);
+            let to = match renamed_line(&spec.lexed.lines[i]) {
+                Some(RenameLine::From(key)) => {
+                    if let Some((n, _)) = pending.replace((end_line, key)) {
+                        diagnostics.push(unpaired(&spec.source, n));
+                    }
+                    continue;
+                }
+                Some(RenameLine::To(key)) => key,
+                None => continue,
+            };
+            let Some((start_line, from)) = pending.take() else {
+                diagnostics.push(unpaired(&spec.source, end_line));
+                continue;
+            };
+            let span = (start_line, end_line);
+            let target = match validated_id(&from).and_then(|id| validated_id(&to).map(|_| id)) {
+                Ok(id) => id,
+                Err((code, message)) => {
+                    diagnostics.push(diagnostic(
+                        Severity::Error,
+                        code,
+                        message,
+                        &spec.source,
+                        Some(span),
+                    ));
+                    continue;
+                }
+            };
+            let mut duplicate = false;
+            for (key, names, side) in [(&from, &self.from, "FROM"), (&to, &self.to, "TO")] {
+                if names.contains(key) {
+                    duplicate = true;
+                    diagnostics.push(diagnostic(
+                        Severity::Error,
+                        DUPLICATE_KEY,
+                        format!(
+                            "requirement `{key}` is named twice in `{} {side}`",
+                            section.title
+                        ),
+                        &spec.source,
+                        Some(span),
+                    ));
+                }
+            }
+            if duplicate {
+                continue;
+            }
+            let mut op = bare_operation(
+                OperationClass::Rename,
+                &spec.capability,
+                &from,
+                target,
+                &spec.source,
+                span,
+            );
+            op.to_key = Some(to.clone());
+            spec.operations.push(op);
+            self.from.insert(from.clone());
+            self.to.insert(to.clone());
+            for (kind, key) in [(EntryKind::RenamedFrom, from), (EntryKind::RenamedTo, to)] {
+                spec.entries.push(DeltaEntry {
+                    kind,
+                    key,
+                    start_line,
+                    end_line,
+                });
+            }
+        }
+        if let Some((n, _)) = pending {
+            diagnostics.push(unpaired(&spec.source, n));
+        }
+    }
 }
 
 #[specmark::spec(
@@ -209,56 +400,75 @@ pub fn read_delta_spec(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> DeltaSpec {
     let layout = delta_layout(&lexed, capability);
-    let mut operations = Vec::new();
-    let mut entries = Vec::new();
+    let mut spec = DeltaSpec {
+        capability: capability.into(),
+        source: source.into(),
+        lexed,
+        layout,
+        operations: Vec::new(),
+        entries: Vec::new(),
+    };
     let mut added = BTreeSet::new();
     let mut modified = BTreeSet::new();
-    for section in &layout.sections {
+    let mut removed = BTreeSet::new();
+    let mut rename = RenameNames::default();
+    for index in 0..spec.layout.sections.len() {
+        let section = &spec.layout.sections[index];
         let (class, kind, seen) = match section.kind {
             DeltaKind::Added => (OperationClass::Add, EntryKind::Added, &mut added),
             DeltaKind::Modified => (OperationClass::Replace, EntryKind::Modified, &mut modified),
+            DeltaKind::Removed => (OperationClass::Remove, EntryKind::Removed, &mut removed),
+            DeltaKind::Renamed => {
+                rename.read_section(&mut spec, index, diagnostics);
+                continue;
+            }
             _ => continue,
         };
+        let lexed = &spec.lexed;
         let mut headers = (section.heading + 1..section.end)
-            .filter_map(|i| lexed.requirement_header(i).map(|k| (i, k)))
+            .filter_map(|i| {
+                let key = lexed.requirement_header(i).or_else(|| {
+                    if kind == EntryKind::Removed && lexed.masked.get(i) == Some(&false) {
+                        removed_bullet_key(&lexed.lines[i])
+                    } else {
+                        None
+                    }
+                })?;
+                Some((i, key))
+            })
             .peekable();
         while let Some((i, key)) = headers.next() {
             let block = i..headers.peek().map_or(section.end, |(j, _)| *j);
+            let start_line = line_number(i);
+            let end_line = line_number(last_text_line(lexed, block.clone()).unwrap_or(i));
+            let span = (start_line, end_line);
             let target = match target_id(&key, &section.title, seen) {
                 Ok(id) => id,
                 Err((code, message)) => {
-                    let last = last_text_line(&lexed, block).unwrap_or(i);
                     diagnostics.push(diagnostic(
                         Severity::Error,
                         code,
                         message,
                         source,
-                        Some((line_number(i), line_number(last))),
+                        Some(span),
                     ));
                     continue;
                 }
             };
-            let (unit, notes) = read_requirement(&lexed, source, block, &key, &target);
-            diagnostics.extend(notes);
-            diagnostics.extend(requirement_rules(source, &unit.facts));
-            let start_line = unit.facts.start_line;
-            let end_line = unit.facts.end_line;
-            operations.push(LoweredOperation {
-                id: operation_id(class, capability, &key),
-                class,
-                document: capability.into(),
-                target,
-                parent: (class == OperationClass::Add).then(|| "Requirements".into()),
-                base: None,
-                to_key: None,
-                reason: None,
-                heir: None,
-                payload: Some(unit.section),
-                source: source.into(),
-                start_line,
-                end_line,
-            });
-            entries.push(DeltaEntry {
+            let mut op = bare_operation(class, capability, &key, target, source, span);
+            if kind == EntryKind::Removed {
+                op.reason = (i + 1..block.end)
+                    .filter(|&j| lexed.masked.get(j) == Some(&false))
+                    .find_map(|j| reason_of(&lexed.lines[j]));
+            } else {
+                let (unit, notes) = read_requirement(lexed, source, block, &key, &op.target);
+                diagnostics.extend(notes);
+                diagnostics.extend(requirement_rules(source, &unit.facts));
+                op.parent = (class == OperationClass::Add).then(|| "Requirements".into());
+                op.payload = Some(unit.section);
+            }
+            spec.operations.push(op);
+            spec.entries.push(DeltaEntry {
                 kind,
                 key,
                 start_line,
@@ -266,12 +476,5 @@ pub fn read_delta_spec(
             });
         }
     }
-    DeltaSpec {
-        capability: capability.into(),
-        source: source.into(),
-        lexed,
-        layout,
-        operations,
-        entries,
-    }
+    spec
 }
