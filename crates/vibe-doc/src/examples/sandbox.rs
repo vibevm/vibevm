@@ -29,6 +29,8 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-057#PIPE-EXAMPLE-RUNNER");
 
+mod registry_packages;
+
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -114,6 +116,8 @@ pub struct Materialised {
     pub cwd: PathBuf,
     /// `true` for the one fixture whose subject is the checkout itself.
     pub in_source_tree: bool,
+    /// Registry release roots, relative to this sandbox, copied without rewriting.
+    protected: BTreeMap<PathBuf, String>,
 }
 
 /// Build every fixture in `name`'s ancestry, reusing what an earlier
@@ -154,18 +158,27 @@ fn materialise(
 ) -> Result<Materialised> {
     let root = env.sandbox_root.join(FIXTURES).join(name);
     remove_dir(&root)?;
+    let mut protected = parent.map(|p| p.protected.clone()).unwrap_or_default();
     match parent {
-        Some(p) => copy_state(&p.root, &root)?,
+        Some(p) => copy_state(p, &root)?,
         None => create_dir(&root)?,
     }
     create_dir(&root.join(HOME_DIR))?;
     create_dir(&root.join("work"))?;
 
+    let selections = &decl.fixture.registry_packages;
+    protected.extend(
+        selections
+            .iter()
+            .filter_map(|s| Some((registry_packages::destination(s)?, s.clone()))),
+    );
     let overlay = fixture_dir(package_dir, name).join(OVERLAY_DIR);
     if overlay.is_dir() {
+        registry_packages::check_overlay(name, &overlay, &protected)?;
         copy_tree(&overlay, &root)?;
-        substitute_tree(&root)?;
+        substitute_tree(&root, &protected)?;
     }
+    registry_packages::stage(name, selections, env.repo_root.as_deref(), &root)?;
 
     let cwd = if decl.fixture.in_source_tree {
         env.repo_root.clone().ok_or_else(|| DocError::Fixture {
@@ -204,7 +217,7 @@ fn materialise(
                 let from = root.join(&copy.from);
                 let to = root.join(&copy.to);
                 copy_tree(&from, &to)?;
-                retarget_tree(&to, &display_path(&from), &display_path(&to))?;
+                retarget_tree(&from, &to, &root, &protected)?;
             }
             (None, None, Some(append), None) => {
                 let path = root.join(&append.path);
@@ -241,6 +254,7 @@ fn materialise(
         root,
         cwd,
         in_source_tree: decl.fixture.in_source_tree,
+        protected,
     })
 }
 
@@ -254,7 +268,7 @@ pub fn clone_for_example(base: &Materialised, into: PathBuf) -> Result<Materiali
         return Ok(base.clone());
     }
     remove_dir(&into)?;
-    copy_state(&base.root, &into)?;
+    copy_state(base, &into)?;
     let rel = base
         .cwd
         .strip_prefix(&base.root)
@@ -264,13 +278,14 @@ pub fn clone_for_example(base: &Materialised, into: PathBuf) -> Result<Materiali
         cwd: into.join(rel),
         root: into,
         in_source_tree: false,
+        protected: base.protected.clone(),
     })
 }
 
 /// Copy a sandbox and rewrite every reference to its old location.
-fn copy_state(from: &Path, to: &Path) -> Result<()> {
-    copy_tree(from, to)?;
-    retarget_tree(to, &display_path(from), &display_path(to))
+fn copy_state(base: &Materialised, to: &Path) -> Result<()> {
+    copy_tree(&base.root, to)?;
+    retarget_tree(&base.root, to, to, &base.protected)
 }
 
 /// Run one command line, captured, isolated and bounded.
@@ -391,8 +406,8 @@ pub fn substitute(text: &str, sandbox: &Path) -> String {
 /// Substitute the placeholders in every text file of a freshly laid
 /// overlay. A fixture's own files are the only place they appear: the
 /// command a page shows never carries one.
-fn substitute_tree(root: &Path) -> Result<()> {
-    rewrite_text_files(root, &|text| {
+fn substitute_tree(root: &Path, protected: &BTreeMap<PathBuf, String>) -> Result<()> {
+    rewrite_text_files(root, root, protected, &|text| {
         if text.contains("${") {
             Some(substitute(text, root))
         } else {
@@ -403,15 +418,31 @@ fn substitute_tree(root: &Path) -> Result<()> {
 
 /// Rewrite every absolute reference to `old` into `new` — in the native,
 /// forward-slash and JSON-escaped spellings alike.
-fn retarget_tree(root: &Path, old: &str, new: &str) -> Result<()> {
-    rewrite_text_files(root, &|text| {
-        let replaced = replace_path_spellings(text, old, new);
+fn retarget_tree(
+    from: &Path,
+    to: &Path,
+    sandbox: &Path,
+    protected: &BTreeMap<PathBuf, String>,
+) -> Result<()> {
+    let (old, new) = (display_path(from), display_path(to));
+    rewrite_text_files(to, sandbox, protected, &|text| {
+        let replaced = replace_path_spellings(text, &old, &new);
         (replaced != text).then_some(replaced)
     })
 }
 
-fn rewrite_text_files(root: &Path, edit: &dyn Fn(&str) -> Option<String>) -> Result<()> {
-    for entry in walkdir::WalkDir::new(root).sort_by_file_name() {
+fn rewrite_text_files(
+    root: &Path,
+    sandbox: &Path,
+    protected: &BTreeMap<PathBuf, String>,
+    edit: &dyn Fn(&str) -> Option<String>,
+) -> Result<()> {
+    let entries = walkdir::WalkDir::new(root).sort_by_file_name().into_iter();
+    for entry in entries.filter_entry(|e| {
+        !protected
+            .keys()
+            .any(|p| e.path().starts_with(sandbox.join(p)))
+    }) {
         let entry = entry.map_err(|e| walk_error(root, e))?;
         if !entry.file_type().is_file() {
             continue;

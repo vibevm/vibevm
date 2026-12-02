@@ -82,6 +82,9 @@ pub struct FixtureDecl {
     /// vibe. Read-only commands only; the tripwire guards the rest.
     #[serde(default)]
     pub in_source_tree: bool,
+    /// Checkout releases copied verbatim into this fixture's offline registry.
+    #[serde(default)]
+    pub registry_packages: Vec<String>,
     /// The commands that turn the parent's state into this one, in order.
     #[serde(default)]
     pub step: Vec<StepDecl>,
