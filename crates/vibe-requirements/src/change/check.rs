@@ -1,6 +1,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-ORIGIN-CAPTURE");
 
-use super::{CaptureStatus, SavedChangeError, change_report, list_changes};
+use super::{
+    CaptureStatus, Freshness, ModelError, OperationState, SavedChangeError, change_freshness,
+    change_report, list_changes, operation_states, read_change_model, read_documents,
+};
 use vibe_workspace::SelectedWorkspace;
 
 pub const CHANGE_CHECK_PROTOCOL: &str = "vibe-change-check/1";
@@ -17,6 +20,20 @@ pub struct ChangeCheckRow {
     pub id: String,
     pub passed: bool,
     pub problems: Vec<String>,
+    pub freshness: Option<Freshness>,
+    pub operations: Vec<OperationState>,
+}
+
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-CHECK-SHOWS-FRESHNESS"
+)]
+fn checked_operations(
+    selected: &SelectedWorkspace,
+    id: &str,
+) -> Result<Vec<OperationState>, ModelError> {
+    let model = read_change_model(selected, id)?;
+    let docs = read_documents(selected, &model)?;
+    Ok(operation_states(&model, &docs))
 }
 
 fn problem(status: CaptureStatus) -> Option<&'static str> {
@@ -49,6 +66,7 @@ pub fn check_changes(
     let mut changes = Vec::with_capacity(ids.len());
     for id in ids {
         let mut problems = Vec::new();
+        let mut operations = Vec::new();
         match change_report(selected, id) {
             Err(err) => problems.push(err.to_string()),
             Ok(report) => {
@@ -66,12 +84,22 @@ pub fn check_changes(
                         }
                     }
                 }
+                match checked_operations(selected, id) {
+                    Ok(states) => operations = states,
+                    Err(err) => problems.push(err.to_string()),
+                }
             }
+        }
+        let freshness = (!operations.is_empty()).then(|| change_freshness(&operations));
+        if freshness == Some(Freshness::Stale) {
+            problems.push("freshness is stale".into());
         }
         changes.push(ChangeCheckRow {
             id: id.clone(),
             passed: problems.is_empty(),
             problems,
+            freshness,
+            operations,
         });
     }
     Ok(ChangeCheck {

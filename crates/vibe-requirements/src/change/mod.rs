@@ -46,6 +46,8 @@ mod m_02_b_2_cases;
 mod drift;
 pub use drift::{CaptureStatus, ChangeCaptureRow, ChangeCitationRow, ChangeOriginRow};
 mod check;
+#[cfg(test)]
+mod check_freshness_cases;
 pub use check::{CHANGE_CHECK_PROTOCOL, ChangeCheck, ChangeCheckRow, check_changes};
 #[cfg(test)]
 mod drift_cases;
