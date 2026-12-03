@@ -89,3 +89,12 @@ pub mod prompt;
 /// # Ok::<(), vibe_workflow::error::WorkflowRefusal>(())
 /// ```
 pub mod state;
+
+/// Count raw observations without running a provider or changing the consumer.
+/// ```
+/// let root = tempfile::tempdir()?;
+/// let scan = vibe_workflow::slop::snapshot(root.path(), ".", "HEAD").map_err(|code| std::io::Error::other(code.to_string()))?;
+/// assert_eq!(scan.schema, 1);
+/// # Ok::<(), std::io::Error>(())
+/// ```
+pub mod slop;
