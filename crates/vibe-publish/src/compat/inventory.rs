@@ -176,6 +176,11 @@ pub fn inventory(root: &Path) -> Result<Release> {
             policy.recheck_host_inventory(&captured)?;
         }
     }
+    super::lowered::insert_baselines(&mut release, &manifest, |path| {
+        policy
+            .read_source_bytes(path)?
+            .context("published file missing")
+    })?;
     policy.recheck_unchanged()?;
     Ok(release)
 }
@@ -194,10 +199,8 @@ pub fn inventory_installed(resolver: &FileResolver, locked: &LockedPackage) -> R
             && expected.kind == locked.kind,
         "installed binding differs from locked package"
     );
-    let package = binding
-        .manifest()
-        .context("missing bound manifest")?
-        .require_package()?;
+    let manifest = binding.manifest().context("missing bound manifest")?;
+    let package = manifest.require_package()?;
     let mut release = release(package);
     for row in binding.outputs() {
         if row.interpretation != Some(SourceInterpretation::VibeSpec)
@@ -212,6 +215,9 @@ pub fn inventory_installed(resolver: &FileResolver, locked: &LockedPackage) -> R
         let bytes = resolver.read_installed_source(group, name, &row.source_path, None)?;
         insert_bytes(&mut release, &row.source_path, &row.media, &bytes)?;
     }
+    super::lowered::insert_baselines(&mut release, manifest, |path| {
+        Ok(resolver.read_installed_source(group, name, path, None)?)
+    })?;
     resolver.recheck_installed_package(group, name)?;
     Ok(release)
 }

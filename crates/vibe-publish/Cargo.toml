@@ -26,6 +26,7 @@ chrono.workspace = true
 vibe-core.workspace = true
 vibe-spec.workspace = true
 vibe-specdoc.workspace = true
+vibe-dialect.workspace = true
 vibe-facts.workspace = true
 vibe-safefs.workspace = true
 vibe-workspace.workspace = true

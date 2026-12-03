@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use vibe_specdoc::UnitKind;
 
 mod inventory;
+mod lowered;
 pub use inventory::{inventory, inventory_installed, inventory_legacy_slot};
 
 /// The package manifest identity and its versionless public section addresses.

@@ -7191,6 +7191,7 @@ dependencies = [
  "tokio",
  "tracing",
  "vibe-core",
+ "vibe-dialect",
  "vibe-facts",
  "vibe-index",
  "vibe-net",
