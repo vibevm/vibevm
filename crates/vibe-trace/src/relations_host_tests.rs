@@ -196,6 +196,111 @@ fn specdoc5_host_heading_edge() {
 }
 
 #[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-090#READER-PARITY")]
+fn specdoc5_host_twin_contract() {
+    use serde_json::json;
+    use specmap_core::generated::specmap::EdgeVerb;
+
+    const OLD: &str = "spec://org.example/demo/D#req-r";
+    const NEW: &str = "spec://org.example/demo/D#New";
+    let md = tempfile::tempdir().unwrap();
+    let xml = tempfile::tempdir().unwrap();
+    for root in [&md, &xml] {
+        host_tree(root.path(), "org.example/demo");
+    }
+    let specs = vibe_core::layout::current_specs_root();
+    fs::write(
+        md.path().join(&specs).join("D.md"),
+        r##"## Old {#req-r kind=req key="Old \"rule\" {#trap}" label="a:b" label="a:b"}
+@status:spec/void ref="#New"
+@relates:references spec://org.example/demo/D#New
+
+## Gone {#Gone key="gone"}
+@status:impl/void
+
+## Away {#Away}
+@status:impl/void ref="spec://org.example/elsewhere/D#Far"
+
+## New {#New kind=req}
+
+```md
+## Fake {#Fake}
+@status:spec/void
+```
+"##,
+    )
+    .unwrap();
+    let xml_dir = xml.path().join(specs);
+    fs::remove_file(xml_dir.join("D.md")).unwrap();
+    fs::write(
+        xml_dir.join("D.xml"),
+        r##"<spec xmlns="https://vibevm.org/spec/1">
+  <req-r title="Old" kind="req" key="Old &quot;rule&quot; {#trap}" label="a:b a:b">
+    <status stage="spec" state="void" ref="#New"/>
+    <relates verb="references" ref="spec://org.example/demo/D#New"/>
+  </req-r>
+  <Gone title="Gone" key="gone"><status stage="impl" state="void"/></Gone>
+  <Away title="Away"><status stage="impl" state="void" ref="spec://org.example/elsewhere/D#Far"/></Away>
+  <New title="New" kind="req"><fence lang="md">## Fake {#Fake}
+@status:spec/void</fence></New>
+</spec>
+"##,
+    )
+    .unwrap();
+
+    for (form, root) in [("Markdown", md.path()), ("XML", xml.path())] {
+        let cfg = specmap_core::config::Config::load(root).unwrap().unwrap();
+        let map = crate::docscan::host_map(root, &cfg);
+        for w in &map.warnings {
+            assert!(
+                !matches!(w.code.as_str(), "xml-dialect" | "invalid-anchor"),
+                "{form}: {}",
+                w.message
+            );
+        }
+        let mut units: Vec<_> = map
+            .specUnits
+            .iter()
+            .map(|u| (u.uri.as_str(), json!(u).get("tombstone").cloned()))
+            .collect();
+        units.sort_by_key(|(uri, _)| *uri);
+        assert_eq!(
+            units,
+            [
+                (
+                    "spec://org.example/demo/D#Away",
+                    Some(json!({"heir":"spec://org.example/elsewhere/D#Far"}))
+                ),
+                ("spec://org.example/demo/D#Gone", Some(json!({}))),
+                (NEW, None),
+                (OLD, Some(json!({"heir": NEW}))),
+            ],
+            "{form}"
+        );
+        let edges: Vec<_> = map
+            .edges
+            .iter()
+            .filter(|e| matches!(e.verb, EdgeVerb::Verifies))
+            .map(|e| (e.fromSymbol.as_str(), e.uri.as_str()))
+            .collect();
+        assert_eq!(edges, [("x::t", OLD)], "{form}");
+        let warnings: Vec<_> = map
+            .warnings
+            .iter()
+            .filter(|w| w.code == "code-edge-to-tombstone")
+            .map(|w| {
+                let edge = w
+                    .edgeContext
+                    .as_ref()
+                    .expect("warning must identify the edge");
+                (edge.uri.as_str(), edge.heir.as_deref().map(String::as_str))
+            })
+            .collect();
+        assert_eq!(warnings, [(OLD, Some(NEW))], "{form}");
+    }
+}
+
+#[test]
 fn host_config_absent_malformed_and_namespace_mismatch_are_typed_losses() {
     let root = tempfile::TempDir::new().unwrap();
     let source = provider_source(
