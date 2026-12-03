@@ -121,7 +121,7 @@ fn portable_parts(relative: &str) -> Result<Vec<&str>> {
     require(!parts.iter().any(|p| identity_key(p) == ".git"))?;
     Ok(parts)
 }
-fn check_alias(project: &Project, parent: &Pinned, name: &str) -> Result<()> {
+pub(crate) fn check_alias(project: &Project, parent: &Pinned, name: &str) -> Result<()> {
     let key = identity_key(name);
     require(
         !safe(project.child_names(parent))?
@@ -177,7 +177,7 @@ fn guard_roots(destination: &Path, enclosing: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn git(dir: &Path) -> Command {
+pub(crate) fn git(dir: &Path) -> Command {
     let mut c = Command::new("git");
     for (k, _) in std::env::vars_os() {
         if k.to_string_lossy().starts_with("GIT_") {
@@ -416,7 +416,10 @@ fn inspect(
     for (path, bytes) in bundle {
         let relative = portable_parts(path)?;
         let text = std::str::from_utf8(bytes).map_err(|_| secret())?;
-        if !declared(path, &evidence) || text.contains('\0') || (public && sensitive(text)) {
+        if !(declared(path, &evidence) || crate::decision::effect_member(bundle, path))
+            || text.contains('\0')
+            || (public && sensitive(text))
+        {
             return Err(secret());
         }
         let (name, parents) = relative.split_last().ok_or_else(unsafe_path)?;

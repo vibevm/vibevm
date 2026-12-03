@@ -7471,6 +7471,7 @@ dependencies = [
  "vibe-dialect",
  "vibe-requirements",
  "vibe-safefs",
+ "vibe-specdoc",
  "vibe-trace",
  "vibe-workspace",
 ]

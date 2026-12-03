@@ -28,6 +28,14 @@ pub mod error;
 /// ```
 pub mod control;
 
+/// Canonical effect documents and detached receipts.
+/// ```
+/// use vibe_workflow::decision::EffectAction;
+/// assert_eq!(serde_json::to_value(EffectAction::Retire)?, "retire");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+pub mod decision;
+
 /// Read-only observations for the selected workflow change and revision.
 /// ```
 /// use vibe_workflow::frontier::observe;
@@ -35,6 +43,13 @@ pub mod control;
 /// # Ok::<(), vibe_workflow::frontier::Blocked>(())
 /// ```
 pub mod frontier;
+
+/// Observe a recipe and resolve its owner gate.
+/// ```
+/// use vibe_workflow::gates::GatePlan;
+/// assert_ne!(GatePlan::AwaitingOwner, GatePlan::Automatic(vibe_workflow::model::ApprovalProvenance::AutoRoutine));
+/// ```
+pub mod gates;
 
 /// The closed workflow vocabularies.
 /// ```

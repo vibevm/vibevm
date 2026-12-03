@@ -22,6 +22,7 @@ vibe-core.workspace = true
 vibe-dialect.workspace = true
 vibe-requirements.workspace = true
 vibe-safefs.workspace = true
+vibe-specdoc.workspace = true
 vibe-trace.workspace = true
 vibe-workspace.workspace = true
 

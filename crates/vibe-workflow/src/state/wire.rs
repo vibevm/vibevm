@@ -297,6 +297,9 @@ pub(crate) fn workflow(b: &Bundle, id: &str) -> Result<Workflow> {
             allowed.insert(&e.path);
         }
     }
-    check(b.keys().all(|p| allowed.contains(p.as_str())))?;
+    check(
+        b.keys()
+            .all(|p| allowed.contains(p.as_str()) || crate::decision::effect_member(b, p)),
+    )?;
     Ok(w)
 }
