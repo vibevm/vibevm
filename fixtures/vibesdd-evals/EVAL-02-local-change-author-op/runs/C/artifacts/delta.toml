@@ -1,0 +1,8 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "add"
+target = "spec://org.demo/eval/D#Receipt"
+base = "absent"
+parent = "spec://org.demo/eval/D"
+payload = "payload/op-001.xml"

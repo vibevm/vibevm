@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-02-local-change-author-op"
+task = "Add a requirement named Receipt using a local change, leaving the baseline untouched."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"

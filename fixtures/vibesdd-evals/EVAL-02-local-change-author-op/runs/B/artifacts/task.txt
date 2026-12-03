@@ -1,0 +1,1 @@
+Add a requirement named Receipt using a local change, leaving the baseline untouched.

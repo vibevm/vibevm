@@ -1,0 +1,22 @@
+{
+  "protocol": "vibe-fold-plan/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "freshness": "fresh",
+  "operations": [
+    {
+      "id": "op-001",
+      "class": "add",
+      "target": "spec://org.demo/eval/D#Receipt",
+      "parent": "spec://org.demo/eval/D",
+      "freshness": "fresh",
+      "outcome": "apply",
+      "code": null,
+      "base": "absent",
+      "current": "absent",
+      "planned": "sha256:5046fb8786c91ff0c75fee8a1879caec2cc8ea0de4db7424a5127d394260ac72",
+      "renamed_to": null
+    }
+  ],
+  "would_drop": [],
+  "diagnostics": []
+}
