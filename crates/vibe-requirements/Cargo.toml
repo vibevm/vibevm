@@ -13,6 +13,7 @@ description = "The R7.5 read-only requirements metadata query library"
 [dependencies]
 progress-core.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 specmark.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
@@ -32,7 +33,6 @@ vibe-workspace.workspace = true
 vibe-wire.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile.workspace = true
 # Q1's lease oracle ONLY: a real outermost lifecycle lease must not block
 # the read-only query. Never a production dependency (architecture §2).

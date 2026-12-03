@@ -1,10 +1,14 @@
 //! Coverage of expected addresses, with or without a matching trace edge.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-REPORT");
 
+mod evidence;
+#[cfg(test)]
+mod evidence_tests;
 pub mod provider;
 #[cfg(test)]
 mod row_tests;
 
+pub use evidence::{observed_rows, parse_evidence};
 pub use provider::CoverageEdge;
 use provider::{CoverageError, MapObservation, TraceCoverageProvider};
 use std::{
@@ -12,7 +16,8 @@ use std::{
     path::Path,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EvidenceRecord {
     pub commit: String,
     pub run_id: String,
