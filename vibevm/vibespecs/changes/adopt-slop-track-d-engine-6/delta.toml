@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-deslop-trinity-6"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#distill"
+base = "sha256:ad2c53203bb52e4a753c8f1ee352d4e87d67d8678f7bcfcc3d7282dbc625c451"
+payload = "payload/op-deslop-trinity-6.xml"

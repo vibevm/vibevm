@@ -1,0 +1,9 @@
+schema = 1
+change = "adopt-slop-track-d-engine-6"
+delta_identity = "sha256:c01c6fe8195c28be942de390835bad1fd9a89011262a4003cc95811dc4a7631b"
+
+[[operation]]
+id = "op-deslop-trinity-6"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#distill"
+base = "sha256:ad2c53203bb52e4a753c8f1ee352d4e87d67d8678f7bcfcc3d7282dbc625c451"
+result = "sha256:d9eb46ccbcc6a29b6d6d8fd4313cc30de90d67514b522b5e59baae1de2333c92"
