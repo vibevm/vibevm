@@ -3,6 +3,11 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#LIVE-UNIT");
 
 use super::{ChangeModel, ModelError};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use vibe_safefs::{Pinned, Project};
+use vibe_spec::source_policy::{
+    PackagePolicyObservation, PackageSourceMode, SourcePolicyErrorKind, observe_package_policy,
+};
 use vibe_specdoc::doc::{Block, BlockNode, Section, SpecDoc, Unit};
 use vibe_workspace::SelectedWorkspace;
 
@@ -112,22 +117,189 @@ pub(crate) fn taken_ids(doc: &SpecDoc) -> BTreeSet<String> {
     ids
 }
 
-fn read_mounts(project: &vibe_safefs::Project) -> Result<Vec<(String, String)>, ModelError> {
-    let unreadable = || ModelError::Document {
-        path: "vibe.toml".into(),
-        reason: "the selected node manifest cannot be read",
+struct NativeSource {
+    path: String,
+    form: DocumentForm,
+    bytes: Vec<u8>,
+}
+
+fn refusal(path: &str, reason: &'static str) -> ModelError {
+    ModelError::Document {
+        path: path.into(),
+        reason,
+    }
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-REPLACE")]
+fn declared_source(
+    policy: &PackagePolicyObservation,
+    coordinate: &str,
+    document: &str,
+) -> Result<Option<NativeSource>, ModelError> {
+    let capture = || policy.capture_cited_native(coordinate, document);
+    let missing = |e: &vibe_spec::source_policy::SourcePolicyError| {
+        e.kind == SourcePolicyErrorKind::MissingNativeAddress
     };
-    let bytes = project
-        .read_source_bytes("vibe.toml")
-        .map_err(|_| unreadable())?
-        .ok_or_else(unreadable)?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| unreadable())?;
-    let manifest = vibe_core::manifest::Manifest::parse_str(text).map_err(|_| unreadable())?;
-    let rows = match &manifest.project {
-        Some(project) => project.sources.as_deref(),
-        None => manifest.package.as_ref().and_then(|p| p.sources.as_deref()),
+    let source = match capture() {
+        Ok(source) => source,
+        Err(e) if missing(&e) && capture().is_err_and(|e| missing(&e)) => return Ok(None),
+        Err(_) => {
+            return Err(refusal(
+                document,
+                "declared native source is ambiguous, changed or unavailable",
+            ));
+        }
     };
-    Ok(rows
+    let form = match source.media.as_str() {
+        "application/xml" => DocumentForm::Xml,
+        "text/markdown" => DocumentForm::Markdown,
+        _ => return Err(refusal(&source.relative, "unsupported native media")),
+    };
+    policy.recheck_cited_native(&source).map_err(|_| {
+        refusal(
+            document,
+            "declared native source changed during observation",
+        )
+    })?;
+    Ok(Some(NativeSource {
+        path: source.relative,
+        form,
+        bytes: source.observation.into_bytes(),
+    }))
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#PIN-COMMAND")]
+fn legacy_source(project: &Project, document: &str) -> Result<Option<NativeSource>, ModelError> {
+    let specs = vibe_core::machine_json_path(&vibe_core::layout::current_specs_root());
+    let parent = document
+        .rsplit_once('/')
+        .map_or(specs.clone(), |(dir, _)| format!("{specs}/{dir}"));
+    let components: Vec<_> = parent.split('/').collect();
+    let changed = || {
+        refusal(
+            document,
+            "native document membership changed during observation",
+        )
+    };
+    let open = || {
+        project
+            .dir_if_present(&components)
+            .map_err(|_| refusal(&parent, "unreadable document directory"))
+    };
+    let candidates = |dir: &Pinned| -> Result<Vec<(String, DocumentForm)>, ModelError> {
+        let mut matches = Vec::new();
+        for name in project
+            .child_names(dir)
+            .map_err(|_| refusal(&parent, "cannot enumerate document directory"))?
+        {
+            let form = if name.ends_with(".xml") {
+                DocumentForm::Xml
+            } else if name.ends_with(".md") {
+                DocumentForm::Markdown
+            } else {
+                continue;
+            };
+            if vibe_spec::canonical_doc_path(&format!("{parent}/{name}")) == document {
+                matches.push((name, form));
+            }
+        }
+        Ok(matches)
+    };
+    let Some(dir) = open()? else {
+        return if open()?.is_some() {
+            Err(changed())
+        } else {
+            Ok(None)
+        };
+    };
+    let matches = candidates(&dir)?;
+    let source = match matches.as_slice() {
+        [] => None,
+        [(name, form)] => {
+            let path = format!("{parent}/{name}");
+            vibe_safefs::ensure_safe_component(name)
+                .map_err(|_| refusal(&path, "invalid document filename"))?;
+            let bytes = project
+                .read_source_bytes_in(&dir, name)
+                .map_err(|_| refusal(&path, "document is unreadable"))?
+                .ok_or_else(changed)?;
+            Some(NativeSource {
+                path,
+                form: *form,
+                bytes,
+            })
+        }
+        [(.., a), (.., b)] if a != b => {
+            return Err(refusal(
+                document,
+                "one document has both an XML and a Markdown file",
+            ));
+        }
+        _ => {
+            return Err(refusal(
+                document,
+                "multiple native files share this document address",
+            ));
+        }
+    };
+    let current = open()?.ok_or_else(changed)?;
+    if current.identity().map_err(|_| changed())? != dir.identity().map_err(|_| changed())?
+        || candidates(&current)? != matches
+    {
+        return Err(changed());
+    }
+    Ok(source)
+}
+
+/// Observe each target or parent document in the selected node, without following links.
+///
+/// ```
+/// use vibe_requirements::change::{ChangeModel, ModelError, read_documents};
+/// use vibe_workspace::SelectedWorkspace;
+///
+/// fn source(selected: &SelectedWorkspace, model: &ChangeModel) -> Result<Option<String>, ModelError> {
+///     let docs = read_documents(selected, model)?;
+///     Ok(docs.get("common/PROP-021").map(|doc| doc.path.clone()))
+/// }
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS")]
+pub fn read_documents(
+    selected: &SelectedWorkspace,
+    model: &ChangeModel,
+) -> Result<DocumentSet, ModelError> {
+    let project = Project::open(&selected.selected_root)
+        .map_err(|_| ModelError::Unavailable("selected node".into()))?;
+    let root = project
+        .root_dir()
+        .map_err(|_| ModelError::Unavailable("selected node".into()))?;
+    let policy = observe_package_policy(&selected.selected_root)
+        .map_err(|_| refusal("vibe.toml", "the selected node manifest cannot be read"))?;
+    let check_root = || {
+        policy
+            .recheck_in(&project, &root)
+            .map_err(|_| refusal("vibe.toml", "selected node or manifest changed"))?;
+        if selected
+            .selected_root
+            .ancestors()
+            .any(|p| p.ends_with(vibe_core::layout::VIBEDEPS_DIR))
+            || policy
+                .materialized_record_present()
+                .map_err(|_| refusal("vibe.toml", "cannot verify original source"))?
+        {
+            return Err(refusal(
+                "vibe.toml",
+                "materialized sources are not editable",
+            ));
+        }
+        Ok(())
+    };
+    check_root()?;
+    let mode = policy.mode();
+    if mode == PackageSourceMode::MissingManifest {
+        return Err(refusal("vibe.toml", "missing selected node manifest"));
+    }
+    let mounts = policy
+        .source_rows()
         .unwrap_or_default()
         .iter()
         .filter_map(|row| {
@@ -136,48 +308,38 @@ fn read_mounts(project: &vibe_safefs::Project) -> Result<Vec<(String, String)>, 
                 row.selector().path().to_owned(),
             ))
         })
-        .collect())
-}
-
-/// Observe each target or parent document in the selected node, without following links.
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-STEPS")]
-pub fn read_documents(
-    selected: &SelectedWorkspace,
-    model: &ChangeModel,
-) -> Result<DocumentSet, ModelError> {
-    let project = vibe_safefs::Project::open(&selected.selected_root)
-        .map_err(|_| ModelError::Unavailable("selected node".into()))?;
-    let mounts = read_mounts(&project)?;
+        .collect();
     let paths: BTreeSet<_> = model
         .operations
         .iter()
         .flat_map(|op| std::iter::once(&op.target).chain(op.parent.iter()))
         .filter_map(|addr| split_address(addr).map(|(doc, _)| doc))
         .collect();
-    let specs = vibe_core::layout::current_specs_root();
-    let read = |path: &str| {
-        project
-            .read_source_bytes(path)
-            .map_err(|_| ModelError::Document {
-                path: path.into(),
-                reason: "document is unreadable",
-            })
-    };
     let mut documents = BTreeMap::new();
     for document in paths {
-        let xml = vibe_core::machine_json_path(&specs.join(format!("{document}.xml")));
-        let md = vibe_core::machine_json_path(&specs.join(format!("{document}.md")));
-        let (path, form, bytes) = match (read(&xml)?, read(&md)?) {
-            (None, None) => continue,
-            (Some(_), Some(_)) => {
-                return Err(ModelError::Document {
-                    path: xml,
-                    reason: "one document has both an XML and a Markdown file",
-                });
+        let source = match mode {
+            PackageSourceMode::Legacy => legacy_source(&project, &document)?,
+            PackageSourceMode::Explicit => {
+                declared_source(&policy, model.manifest.coordinate(), &document)?
             }
-            (Some(bytes), None) => (xml, DocumentForm::Xml, bytes),
-            (None, Some(bytes)) => (md, DocumentForm::Markdown, bytes),
+            PackageSourceMode::ExplicitEmpty | PackageSourceMode::MissingManifest => {
+                return Err(refusal(&document, "no native sources declared"));
+            }
         };
+        let Some(NativeSource { path, form, bytes }) = source else {
+            continue;
+        };
+        let protected = vibe_safefs::path_identity_key(&document);
+        if protected.starts_with("changes/")
+            || protected.starts_with("derived/")
+            || protected
+                .split('/')
+                .any(|p| matches!(p, ".git" | "vibedeps"))
+            || (vibe_core::layout::is_reserved_boot_source(Path::new(&path))
+                && !vibe_core::layout::is_reserved_boot_authored_input(Path::new(&path)))
+        {
+            return Err(refusal(&path, "not an editable native source"));
+        }
         let refuse = |reason| ModelError::Document {
             path: path.clone(),
             reason,
@@ -199,5 +361,6 @@ pub fn read_documents(
             },
         );
     }
+    check_root()?;
     Ok(DocumentSet { documents, mounts })
 }
