@@ -63,17 +63,25 @@ pub(crate) fn state_of(
     state_with_mark(op, docs, already_applied_to(op, payload, docs, new_id))
 }
 
-fn state_with_mark(op: &Operation, docs: &DocumentSet, already_applied: bool) -> OperationState {
-    let section = docs.section(&op.target);
-    let current = section.map(unit_digest).unwrap_or_else(|| "absent".into());
-    let freshness = match &op.base {
+/// Compare a single pin to the current section, including a retained tombstone.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-088#GATE-KINDS")]
+pub(crate) fn pin_freshness(base: &BasePin, section: Option<&Section>) -> Freshness {
+    match base {
         BasePin::Unpinned => Freshness::Unknown,
         BasePin::Absent if section.is_none() => Freshness::Fresh,
-        BasePin::Digest(pin) if section.is_some_and(|s| !is_tombstone(s)) && *pin == current => {
+        BasePin::Digest(pin)
+            if section.is_some_and(|s| !is_tombstone(s) && unit_digest(s) == *pin) =>
+        {
             Freshness::Fresh
         }
         _ => Freshness::Stale,
-    };
+    }
+}
+
+fn state_with_mark(op: &Operation, docs: &DocumentSet, already_applied: bool) -> OperationState {
+    let section = docs.section(&op.target);
+    let current = section.map(unit_digest).unwrap_or_else(|| "absent".into());
+    let freshness = pin_freshness(&op.base, section);
     OperationState {
         id: op.id.clone(),
         class: op.class.as_str(),

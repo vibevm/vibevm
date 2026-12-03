@@ -1,7 +1,7 @@
 //! The current documents a change names, each read once before any check (PROP-080 step 1).
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#LIVE-UNIT");
 
-use super::{ChangeModel, ModelError};
+use super::{ChangeModel, ModelError, Operation};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use vibe_safefs::{Pinned, Project};
@@ -37,13 +37,17 @@ pub struct DocumentSet {
 }
 
 pub(crate) fn split_address(address: &str) -> Option<(String, Option<String>)> {
+    let (_, document, id) = address_parts(address)?;
+    Some((document.to_owned(), id.map(str::to_owned)))
+}
+
+fn address_parts(address: &str) -> Option<(&str, &str, Option<&str>)> {
     let address = address.strip_prefix("spec://")?;
     let (path, id) = address
         .split_once('#')
-        .map_or((address, None), |(path, id)| (path, Some(id.to_owned())));
-    let (_, rest) = path.split_once('/')?;
-    let (_, document) = rest.split_once('/')?;
-    Some((document.to_owned(), id))
+        .map_or((address, None), |(p, id)| (p, Some(id)));
+    let (end, _) = path.match_indices('/').nth(1)?;
+    Some((&path[..end], &path[end + 1..], id))
 }
 
 pub(crate) fn is_tombstone(section: &Section) -> bool {
@@ -269,17 +273,27 @@ pub fn read_documents(
 ) -> Result<DocumentSet, ModelError> {
     let project = Project::open(&selected.selected_root)
         .map_err(|_| ModelError::Unavailable("selected node".into()))?;
+    read_operation_documents(&project, &model.operations, true)
+}
+
+/// Read the distinct target documents, also admitting parent documents for a fold.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-088#GATE-KINDS")]
+pub(crate) fn read_operation_documents(
+    project: &Project,
+    ops: &[Operation],
+    include_parents: bool,
+) -> Result<DocumentSet, ModelError> {
     let root = project
         .root_dir()
         .map_err(|_| ModelError::Unavailable("selected node".into()))?;
-    let policy = observe_package_policy(&selected.selected_root)
+    let policy = observe_package_policy(project.root_path())
         .map_err(|_| refusal("vibe.toml", "the selected node manifest cannot be read"))?;
     let check_root = || {
         policy
-            .recheck_in(&project, &root)
+            .recheck_in(project, &root)
             .map_err(|_| refusal("vibe.toml", "selected node or manifest changed"))?;
-        if selected
-            .selected_root
+        if project
+            .root_path()
             .ancestors()
             .any(|p| p.ends_with(vibe_core::layout::VIBEDEPS_DIR))
             || policy
@@ -309,27 +323,26 @@ pub fn read_documents(
             ))
         })
         .collect();
-    let paths: BTreeSet<_> = model
-        .operations
+    let paths: BTreeSet<_> = ops
         .iter()
-        .flat_map(|op| std::iter::once(&op.target).chain(op.parent.iter()))
-        .filter_map(|addr| split_address(addr).map(|(doc, _)| doc))
+        .flat_map(|op| {
+            std::iter::once(&op.target).chain(op.parent.iter().filter(|_| include_parents))
+        })
+        .filter_map(|addr| address_parts(addr).map(|(owner, doc, _)| (owner, doc)))
         .collect();
     let mut documents = BTreeMap::new();
-    for document in paths {
+    for (coordinate, document) in paths {
         let source = match mode {
-            PackageSourceMode::Legacy => legacy_source(&project, &document)?,
-            PackageSourceMode::Explicit => {
-                declared_source(&policy, model.manifest.coordinate(), &document)?
-            }
+            PackageSourceMode::Legacy => legacy_source(project, document)?,
+            PackageSourceMode::Explicit => declared_source(&policy, coordinate, document)?,
             PackageSourceMode::ExplicitEmpty | PackageSourceMode::MissingManifest => {
-                return Err(refusal(&document, "no native sources declared"));
+                return Err(refusal(document, "no native sources declared"));
             }
         };
         let Some(NativeSource { path, form, bytes }) = source else {
             continue;
         };
-        let protected = vibe_safefs::path_identity_key(&document);
+        let protected = vibe_safefs::path_identity_key(document);
         if protected.starts_with("changes/")
             || protected.starts_with("derived/")
             || protected
@@ -351,9 +364,9 @@ pub fn read_documents(
         }
         .map_err(|_| refuse("document does not parse"))?;
         documents.insert(
-            document.clone(),
+            document.to_owned(),
             CurrentDocument {
-                document,
+                document: document.to_owned(),
                 path,
                 form,
                 bytes,

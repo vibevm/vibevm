@@ -4,13 +4,13 @@ use super::*;
 use std::{fs, path::Path};
 const OPENSPEC_ROW: &str = "[[project.sources]]\ndirectory = \"openspec\"\nmedia = \"text/markdown\"\ninterpretation = \"dialect\"\nrole = \"spec\"\nloading = \"scan\"\ndialect = \"openspec\"\nedition = \"2.2\"\nmount = \"openspec\"\n";
 const SPECKIT_ROW: &str = "[[project.sources]]\ndirectory = \".\"\nmedia = \"text/markdown\"\ninterpretation = \"dialect\"\nrole = \"spec\"\nloading = \"scan\"\ndialect = \"speckit\"\nedition = \"1.4\"\nmount = \"speckit\"\n";
-const CHANGE: &str = include_str!(concat!(
+pub(super) const CHANGE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../formats/corpora/change-manifest/e1/valid/representative.toml"
 ));
-const NATIVE_ID: &str = "chg-0123456789abcdef0123456789abcdef";
+pub(super) const NATIVE_ID: &str = "chg-0123456789abcdef0123456789abcdef";
 
-fn project(rows: &str) -> tempfile::TempDir {
+pub(super) fn project(rows: &str) -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     write(
         root.path(),
@@ -28,7 +28,7 @@ fn write(root: &Path, rel: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-fn native(rel: &str) -> String {
+pub(super) fn native(rel: &str) -> String {
     vibe_core::machine_json_path(&vibe_core::layout::current_specs_root().join(rel))
 }
 

@@ -43,6 +43,7 @@ pub use pin_dialect::{DialectPins, plan_dialect_pins};
 mod dialect_pin_cases;
 
 mod freshness;
+pub(crate) use freshness::pin_freshness;
 pub use freshness::{
     Freshness, OperationState, PIN_PROTOCOL, PinReport, PinRow, change_freshness, operation_states,
     plan_pins,
@@ -51,6 +52,7 @@ pub use freshness::{
 mod freshness_cases;
 
 mod model;
+pub(crate) use model::read_operation_documents;
 pub use model::{
     ChangeModel, CurrentDocument, DialectChange, DialectChanges, DialectSourceRead, DocumentForm,
     DocumentSet, HeldChange, HeldChangeRead, ModelError, Named, PayloadUnit,

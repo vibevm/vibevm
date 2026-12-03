@@ -17,6 +17,8 @@ use vibe_safefs::{ChildKind, Pinned, Project};
 
 #[allow(dead_code, reason = "staged collector until GATES-4")]
 mod gate_files;
+#[allow(dead_code, reason = "staged collector until GATES-4")]
+mod native_gates;
 mod selection;
 use selection::{resolve, select};
 
@@ -90,6 +92,10 @@ pub enum ProcessError {
     Project { reason: String },
     #[error(transparent)]
     Definition(#[from] vibe_dialect::process::authored::ProcessFileError),
+    #[error(transparent)]
+    Delta(#[from] vibe_core::manifest::change::DeltaError),
+    #[error(transparent)]
+    Document(#[from] crate::change::ModelError),
     #[error(transparent)]
     Change(#[from] vibe_core::manifest::change::ChangeError),
 }

@@ -14,7 +14,9 @@ pub use dialect::{
     read_dialect_changes,
 };
 pub use documents::{CurrentDocument, DocumentForm, DocumentSet, read_documents};
-pub(crate) use documents::{find_section, is_tombstone, split_address, taken_ids};
+pub(crate) use documents::{
+    find_section, is_tombstone, read_operation_documents, split_address, taken_ids,
+};
 
 use std::path::PathBuf;
 
