@@ -264,7 +264,11 @@ fn prerequisite(o: &Observation, subject: &str) -> Option<Failure> {
                     .filter(|op| {
                         op.freshness != Freshness::Fresh || op.outcome == OperationOutcome::Refused
                     })
-                    .map(|op| op.id.clone()),
+                    .map(|op| {
+                        op.code
+                            .as_ref()
+                            .map_or_else(|| op.id.clone(), |code| format!("{}: {code}", op.id))
+                    }),
             )
             .collect();
         if ids.is_empty() {
@@ -344,7 +348,56 @@ pub(super) fn evaluate(
 ) -> Transition<()> {
     let id = c.change.as_deref().ok_or(InvalidState)?;
     let p = store.consumer();
-    let o = observe_held(p, &format!("native:{id}"), "HEAD", today).map_err(|_| {
+    let native = format!("native:{id}");
+    if w.step_id == "verify-completion"
+        && w.prompt.as_ref().is_some_and(|p| !p.write_area.is_empty())
+    {
+        if !p.original_ancestry_matches() {
+            return Err(UnsafePath.into());
+        }
+        let digest = c.approval.as_ref().ok_or(InvalidState)?;
+        let effect: crate::decision::EffectManifest = decode(
+            b.get(&format!("effects/{digest}/effect_manifest.json"))
+                .ok_or(InvalidState)?,
+        )?;
+        if effect.digest()? != *digest
+            || effect.base_revision != w.base_revision
+            || !b.contains_key(&format!("effects/{digest}/receipt.json"))
+        {
+            return Err(StaleApproval.into());
+        }
+        let (_, store_path) = store.frontier_placement(req)?;
+        bridge::fold::compare(
+            p,
+            &effect.base_revision,
+            &effect.fold,
+            store_path.as_deref(),
+            &req.session_id,
+        )?;
+        let selected =
+            Workspace::discover_selected(p.root_path()).map_err(|_| PrerequisiteMissing)?;
+        let review = review_change(
+            &selected,
+            &native,
+            Some(&effect.base_revision),
+            false,
+            today,
+            &HostTraceCoverage,
+        )
+        .map_err(|_| StaleApproval)?;
+        let model = read_change_model(&selected, id).map_err(|_| StaleApproval)?;
+        let fresh = bridge::fold::preview(&selected, &model, &effect.base_revision, &review)?;
+        if fresh.rows != effect.fold || c.runs.is_empty() || input != &json!({"observe":true}) {
+            return Err(StaleApproval.into());
+        }
+        w.predecessor_step_id = Some(w.step_id.clone());
+        w.step_id = "complete".into();
+        w.outcome = StepOutcome::Completed;
+        w.prompt = None;
+        w.repair_history.clear();
+        return Ok(());
+    }
+    let o = observe_held(p, &native, &w.base_revision, today).map_err(|_| {
         if p.original_ancestry_matches() {
             PrerequisiteMissing
         } else {
@@ -380,6 +433,13 @@ pub(super) fn evaluate(
     if let Some(f) = prerequisite(&o, &w.base_revision) {
         return repair(f, w);
     }
+    let staged = if o.process.process == "vibesdd" {
+        let preview = bridge::fold::preview(&o.selected, &model, &w.base_revision, &o.review)?;
+        files.retain(|p| !preview.rows.iter().any(|f| f.path == *p));
+        Some(preview.stage()?)
+    } else {
+        None
+    };
     let run = input.get("observe") == Some(&Value::Bool(true)) || proof.is_some();
     let records = match trials(&o, w, run, &mut files) {
         Ok(v) => v,
@@ -403,7 +463,11 @@ pub(super) fn evaluate(
     let (dest, _) = store.frontier_placement(req)?;
     let mut r = gate(p, req, dest, "owner");
     r.tests = files;
-    // The bridge attests the reviewed change; it never tells the agent to apply a fold.
+    if let Some((_, staging, hunks)) = &staged {
+        r.staging = staging;
+        r.fold = hunks.clone();
+    }
+    // Observe the material effect and the operation classification before offering approval.
     // Reject operations requiring selection or independent destructive evidence, even in yolo.
     for op in &model.operations {
         r.operation = RecipeStep::Native {
@@ -450,9 +514,19 @@ pub(super) fn evaluate(
         issue(
             w,
             "verify-completion",
-            "Recheck the observed tests and approved bytes; completion does not accept a product."
-                .into(),
-            vec![],
+            if staged.is_some() {
+                format!(
+                    "Apply the approved pinned fold with `vibe change apply {id}`; ACK after the actual source bytes match the reviewed diff."
+                )
+            } else {
+                "Recheck the observed tests and approved bytes; completion does not accept a product.".into()
+            },
+            actual
+                .manifest()
+                .fold
+                .iter()
+                .map(|f| f.path.clone())
+                .collect(),
             r#"{"observe":true}"#,
         );
     }

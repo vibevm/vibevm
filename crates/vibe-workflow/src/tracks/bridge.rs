@@ -1,5 +1,6 @@
 //! Legacy enrollment observes the selected consumer, never the publication catalogue.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED");
+pub(crate) mod fold;
 use crate::{
     decision::EffectManifest,
     error::WorkflowErrorCode::{self, *},
