@@ -1,4 +1,6 @@
 //! The locator selects a store; only its commit selects a generation.
+#[path = "../import.rs"]
+mod import;
 mod io;
 mod publish;
 #[path = "../relocation.rs"]
@@ -73,6 +75,8 @@ impl VerifiedPublication<'_> {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Locator {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    import: Option<import::Adoption>,
     schema: u32,
     storage: StorageKind,
     destination_id: String,
@@ -283,29 +287,6 @@ impl<'a> Store<'a> {
         token.inventory = checked.digests().clone();
         Ok(token)
     }
-    /// Observe publication boundaries (also permits deterministic interruption tests).
-    pub fn with_checkpoint(mut self, f: fn(&str)) -> Self {
-        self.checkpoint = f;
-        self
-    }
-    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER")]
-    pub fn status(&self, session_id: &str) -> Result<Value> {
-        ProjectPolicy::load(self.project)?;
-        let local = self.local(session_id)?;
-        let s = self.selected(session_id, &local)?;
-        let n = s.as_ref().map_or(0, |s| s.commit.generation);
-        let mut v = s
-            .as_ref()
-            .map(|s| parse(serde_json::to_value(&s.workflow)))
-            .transpose()?
-            .unwrap_or_default();
-        if let Some(p) = self.pending(&local, n)? {
-            return p.view(self, v);
-        }
-        s.ok_or(SessionNotFound)?;
-        v["generation"] = n.into();
-        Ok(v)
-    }
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER")]
     pub fn transact(
         &self,
@@ -329,12 +310,21 @@ impl<'a> Store<'a> {
         let hash = sha256(&req.canonical_bytes()?);
         let id = &req.session_id;
         let local = self.local(id)?;
+        if matches!(req.op, Operation::Adopt { .. }) {
+            return self.adopt_import(req, observed, None, None);
+        }
         let before = self
             .selected(id, &local)?
             .map_or(0, |s| s.commit.generation);
         let guard = safe(self.project.try_lock(&format!("workflow-{id}.lock")))?;
         let s = self.selected(id, &local)?;
+        if guard.is_some()
+            && let Some(v) = self.move_replay(&local, s.as_ref(), &hash)?
+        {
+            return Ok(v);
+        }
         if let Some(old) = &s
+            && !old.imported_generation()
             && old.commit.last_request_sha256 == hash
         {
             return Ok(old.commit.last_response.clone());
@@ -348,9 +338,10 @@ impl<'a> Store<'a> {
         .map(|b| decode::<Intent>(&b))
         .transpose()?;
         let journal = journal.filter(|i| i.commit.generation >= n);
-        if let Some(result) = self.move_replay(&local, s.as_ref(), &hash)? {
-            return Ok(result);
+        if s.is_none() && journal.is_none() && self.import_root(id)?.is_some() {
+            return Err(InvalidState.into());
         }
+        let imported = s.as_ref().is_some_and(Selected::imported_generation);
         if let (Some(i), Some(s)) = (&journal, &s)
             && i.publication.as_ref().is_some_and(|p| p.replay(&hash))
             && canonical(&s.commit)? == canonical(&i.commit)?
@@ -439,6 +430,9 @@ impl<'a> Store<'a> {
         }
         let policy = ProjectPolicy::load(self.project)?;
         if let Operation::Move { .. } = req.op {
+            if imported {
+                return Err(ApprovalRequired.into());
+            }
             check(!journal.is_some_and(|i| i.commit.generation > n))?;
             return self.relocate(req, s.ok_or(SessionNotFound)?, &local, approved, staged);
         }
@@ -480,6 +474,7 @@ impl<'a> Store<'a> {
                 v.recheck()?;
             } else if approved.is_none()
                 && recovery.is_none()
+                && !imported
                 && (selected.workflow.outcome == StepOutcome::AwaitingOwner
                     || (kind == StorageKind::Shared && matches!(req.op, Operation::Decide { .. })))
             {
@@ -546,9 +541,12 @@ impl<'a> Store<'a> {
             self.grant.map(|(_, g)| g),
             bundle,
         )?;
+        if imported && !checked.is_publishable() && clearance.is_none() {
+            return Err(ApprovalRequired.into());
+        }
         if checked.is_publishable() && clearance.is_none() && approved.is_none() {
             let p = self.stage_preview(req, kind, dest, checked.bundle(), s.as_ref(), &local)?;
-            if w.control_level != crate::model::ControlLevel::Yolo {
+            if imported || w.control_level != crate::model::ControlLevel::Yolo {
                 return p.view(
                     self,
                     s.as_ref()

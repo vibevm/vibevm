@@ -23,6 +23,8 @@ pub(super) struct Pending {
 #[serde(deny_unknown_fields)]
 pub(super) struct Approval {
     original: MutationRequest,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    require_owner: bool,
     previous: String,
     token: String,
     decision: Option<String>,
@@ -38,7 +40,7 @@ fn destination(dest: &str, base: &Pinned, parent: &Pinned, missing: &[&str]) -> 
         missing.join("/")
     ))
 }
-fn source_digest(s: Option<&Selected>) -> Result<String> {
+pub(super) fn source_digest(s: Option<&Selected>) -> Result<String> {
     Ok(s.map(|s| {
         canonical(&(
             sha256(&canonical(&s.commit)?),
@@ -111,7 +113,15 @@ impl Approval {
         {
             return Err(StaleApproval.into());
         }
-        let verified = store.receipt(manifest, w.control_level, self.receipt.proof.clone())?;
+        let verified = store.receipt(
+            manifest,
+            if self.require_owner {
+                ControlLevel::Strict
+            } else {
+                w.control_level
+            },
+            self.receipt.proof.clone(),
+        )?;
         check(verified == self.receipt)
     }
 }
@@ -140,11 +150,13 @@ impl Pending {
         let mode = match self.original.op {
             Operation::Start { control_level, .. } => control_level,
             _ => {
-                local
+                let s = local
                     .selected(&self.original.session_id, dir)?
-                    .ok_or(InvalidState)?
-                    .workflow
-                    .control_level
+                    .ok_or(InvalidState)?;
+                if s.imported_generation() {
+                    return Ok(false);
+                }
+                s.workflow.control_level
             }
         };
         Ok(mode == ControlLevel::Yolo)
@@ -342,9 +354,19 @@ impl Store<'_> {
             commit.generation == p.generation && commit.last_request_sha256 == p.original_hash()?,
         )?;
         let mode = wire::workflow_payload(&b, &p.original.session_id)?.control_level;
-        let receipt = self.receipt(m, mode, proof)?;
+        let require_owner = s.is_some_and(Selected::imported_generation);
+        let receipt = self.receipt(
+            m,
+            if require_owner {
+                ControlLevel::Strict
+            } else {
+                mode
+            },
+            proof,
+        )?;
         publication::seal(&mut b, m, &receipt)?;
         let a = Approval {
+            require_owner,
             original: p.original.clone(),
             previous: source_digest(s)?,
             manifest: m.clone(),

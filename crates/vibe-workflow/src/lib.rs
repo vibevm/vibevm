@@ -77,6 +77,10 @@ pub mod portable;
 
 mod publication;
 #[cfg(all(test, unix))]
+mod import {
+    mod tests;
+}
+#[cfg(all(test, unix))]
 mod relocation {
     mod tests;
 }

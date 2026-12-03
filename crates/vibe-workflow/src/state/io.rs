@@ -14,6 +14,57 @@ pub(super) fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
 }
 
 impl Store<'_> {
+    /// Observe publication boundaries (also permits deterministic interruption tests).
+    pub fn with_checkpoint(mut self, f: fn(&str)) -> Self {
+        self.checkpoint = f;
+        self
+    }
+    pub(super) fn read_snapshot(
+        &self,
+        project: &Project,
+        root: &Pinned,
+        id: &str,
+        locator: Locator,
+    ) -> Result<Selected> {
+        let bytes = read(project, root, COMMIT, CAP)?;
+        let commit: Commit = decode(&bytes)?;
+        check(canonical(&commit)? == bytes)?;
+        check(commit.schema == 1 && commit.generation > 0 && digest(&commit.last_request_sha256))?;
+        let gen_dir =
+            safe(safe(root.open_child("generations"))?.open_child(&commit.generation.to_string()))?;
+        let bundle = load_tree(project, &gen_dir)?;
+        let w = workflow(&bundle, id)?;
+        Ok(Selected {
+            locator,
+            commit,
+            bundle,
+            workflow: w,
+        })
+    }
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER")]
+    pub fn status(&self, session_id: &str) -> Result<Value> {
+        ProjectPolicy::load(self.project)?;
+        let local = self.local(session_id)?;
+        let s = self.selected(session_id, &local)?;
+        let n = s.as_ref().map_or(0, |s| s.commit.generation);
+        let mut v = s
+            .as_ref()
+            .map(|s| parse(serde_json::to_value(&s.workflow)))
+            .transpose()?
+            .unwrap_or_default();
+        if let Some(p) = self.pending(&local, n)? {
+            return p.view(self, v);
+        }
+        if s.is_none() {
+            return self.import_status(session_id, &local);
+        }
+        if let Some(s) = &s {
+            self.import_view(s, &mut v)?;
+        }
+        v["generation"] = n.into();
+        Ok(v)
+    }
+
     pub(super) fn placement(
         &self,
         kind: StorageKind,
@@ -97,20 +148,13 @@ impl Store<'_> {
                     self.placement(locator.storage, &locator.destination_id, id)?;
                 let root = safe(project.dir(&path.split('/').collect::<Vec<_>>(), false))?;
                 check(identity(&root)? == locator.root_identity)?;
-                let bytes = read(project, &root, COMMIT, CAP)?;
-                let commit: Commit = decode(&bytes)?;
-                check(canonical(&commit)? == bytes)?;
-                check(
-                    commit.schema == 1
-                        && commit.generation > 0
-                        && digest(&commit.last_request_sha256),
-                )?;
-                let gen_dir = safe(
-                    safe(root.open_child("generations"))?
-                        .open_child(&commit.generation.to_string()),
-                )?;
-                let bundle = load_tree(project, &gen_dir)?;
-                let w = workflow(&bundle, id)?;
+                let mut selected = self.read_snapshot(project, &root, id, locator)?;
+                let Selected {
+                    locator,
+                    commit,
+                    bundle,
+                    ..
+                } = &selected;
                 if let Some(bytes) = safe(
                     self.project
                         .read_file_bounded(&format!("{local}/{INTENT}"), 4 * CAP),
@@ -118,8 +162,8 @@ impl Store<'_> {
                     let i: Intent = decode(&bytes)?;
                     if i.commit.generation == commit.generation && i.publication.is_some() {
                         check(
-                            i.locator == locator
-                                && canonical(&i.commit)? == canonical(&commit)?
+                            &i.locator == locator
+                                && canonical(&i.commit)? == canonical(commit)?
                                 && child_id(
                                     &safe(root.open_child("generations"))?,
                                     &commit.generation.to_string(),
@@ -131,12 +175,8 @@ impl Store<'_> {
                         )?;
                     }
                 }
-                Ok(Some(Selected {
-                    locator,
-                    commit,
-                    bundle,
-                    workflow: w,
-                }))
+                self.apply_adoption(&mut selected)?;
+                Ok(Some(selected))
             })();
             if safe(self.project.read_file_bounded(&path, CAP))?.as_ref() == Some(&bytes) {
                 return loaded;
@@ -445,6 +485,7 @@ impl Store<'_> {
                 root = child;
             }
             let locator = Locator {
+                import: s.and_then(|s| s.locator.import.clone()),
                 schema: 1,
                 storage: kind,
                 destination_id: dest.into(),

@@ -12,6 +12,9 @@ struct MoveIntent {
     source: Locator,
     source_generation: u64,
     source_commit: String,
+    source_snapshot: String,
+    #[cfg(windows)]
+    owned_identity: String,
     target: Locator,
     parent: String,
     stage: String,
@@ -49,10 +52,38 @@ impl Store<'_> {
             return Ok(None);
         };
         let j: MoveIntent = decode(&bytes)?;
-        let Some(s) = s else { return Ok(None) };
-        let matches = s.locator == j.target && canonical(&s.commit)? == canonical(&j.commit)?;
-        Ok((matches && j.approval.is_some_and(|a| a.replay(hash)))
-            .then(|| s.commit.last_response.clone()))
+        let s = s.ok_or(InvalidState)?;
+        if s.commit.generation > j.commit.generation {
+            return Ok(None);
+        }
+        let replay = j.commit.last_request_sha256 == hash
+            || j.approval.as_ref().is_some_and(|a| a.replay(hash));
+        if s.locator == j.source {
+            if !replay {
+                return Err(ConcurrentAdvance.into());
+            }
+            self.finish_move(local, s, &j, &bytes)?;
+        } else {
+            check(s.locator == j.target && canonical(&s.commit)? == canonical(&j.commit)?)?;
+            check(
+                j.files.len() == s.bundle.len() + 1
+                    && s.bundle
+                        .iter()
+                        .all(|(k, v)| j.files.get(k) == Some(&sha256(v))),
+            )?;
+            let ctl = safe(
+                self.project
+                    .dir(&local.split('/').collect::<Vec<_>>(), false),
+            )?;
+            self.retire_source(
+                &s.workflow.session_id,
+                local,
+                &j,
+                &ctl,
+                Some((self.project, &ctl, MOVE, &bytes)),
+            )?;
+        }
+        Ok(replay.then_some(j.commit.last_response))
     }
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-PORTABLE-STATE")]
     pub(super) fn relocate(
@@ -147,12 +178,6 @@ impl Store<'_> {
             self.project
                 .dir(&local.split('/').collect::<Vec<_>>(), false),
         )?;
-        let old_parts: Vec<_> = old.split('/').collect();
-        let (old_name, parts) = old_parts.split_last().ok_or(UnsafePath)?;
-        let old_parent = safe(src.dir(parts, false))?;
-        let source_root = safe(old_parent.open_child(old_name))?;
-        require_path(identity(&source_root)? == s.locator.root_identity)?;
-        let old_state = safe(old_parent.inspect_child_state(old_name))?.ok_or(UnsafePath)?;
         let stage = stage_name()?;
         // Already durable in the selected source commit before exclusive creation.
         let token = s.commit.last_request_sha256.clone();
@@ -190,10 +215,14 @@ impl Store<'_> {
         }
         let j = MoveIntent {
             source: s.locator.clone(),
+            source_snapshot: publish::source_digest(Some(&s))?,
+            #[cfg(windows)]
+            owned_identity: owned.identity().as_str().into(),
             source_generation: n,
             source_commit: sha256(&canonical(&s.commit)?),
             target: Locator {
                 schema: 1,
+                import: None,
                 storage: *storage,
                 destination_id: destination_id.clone(),
                 root_identity: identity(&root)?,
@@ -213,78 +242,158 @@ impl Store<'_> {
         let bytes = canonical(&j)?;
         check(bytes.len() <= 4 * CAP)?;
         write(self.project, &ctl, MOVE, &bytes, None)?;
-        let journal = Some((self.project, &ctl, MOVE, bytes.as_slice()));
-        let source_current = || -> Result<()> {
+        drop(root);
+        #[cfg(windows)]
+        drop(owned);
+        (self.checkpoint)("move-before-install");
+        self.finish_move(local, &s, &j, &bytes)?;
+        Ok(j.commit.last_response)
+    }
+    fn finish_move(&self, local: &str, s: &Selected, j: &MoveIntent, bytes: &[u8]) -> Result<()> {
+        let id = &s.workflow.session_id;
+        let ctl = safe(
+            self.project
+                .dir(&local.split('/').collect::<Vec<_>>(), false),
+        )?;
+        let journal = Some((self.project, &ctl, MOVE, bytes));
+        let (p, path) = self.placement(j.target.storage, &j.target.destination_id, id)?;
+        let (name, dirs) = path
+            .split('/')
+            .collect::<Vec<_>>()
+            .split_last()
+            .map(|(n, d)| (*n, d.to_vec()))
+            .ok_or(UnsafePath)?;
+        let parent = safe(p.dir(&dirs, false))?;
+        require_path(identity(&parent)? == j.parent)?;
+        let stage_parent = if identity(&ctl)? == j.stage_parent {
+            &ctl
+        } else {
+            &parent
+        };
+        require_path(identity(stage_parent)? == j.stage_parent)?;
+        let current = || -> Result<()> {
             let now = self.selected(id, local)?.ok_or(SessionNotFound)?;
             check(
-                now.locator == s.locator
-                    && now.bundle == s.bundle
-                    && canonical(&now.commit)? == canonical(&s.commit)?,
+                now.locator == j.source
+                    && now.commit.generation == j.source_generation
+                    && sha256(&canonical(&now.commit)?) == j.source_commit
+                    && publish::source_digest(Some(&now))? == j.source_snapshot,
             )
         };
-        (self.checkpoint)("move-before-install");
-        checked.install(|target, missing, bundle| {
-            require_path(identity(&target)? == j.parent && missing == [name.as_str()])?;
-            source_current()?;
-            authorize(j.approval.as_ref(), bundle, &j.commit)?;
-            verify_tree(p, &root, &j, bundle)?;
+        current()?;
+        let installed = safe(parent.open_child_checked(name))?;
+        let stage = safe(stage_parent.open_child_checked(&j.stage))?;
+        require_path(stage.is_some() != installed.is_some())?;
+        let root = installed.as_ref().or(stage.as_ref()).ok_or(UnsafePath)?;
+        let mut b = load_tree(
+            p,
+            &safe(
+                safe(root.open_child("generations"))?.open_child(&j.commit.generation.to_string()),
+            )?,
+        )?;
+        b.insert(COMMIT.into(), canonical(&j.commit)?);
+        check(
+            b.len() == j.files.len() && b.iter().all(|(k, v)| j.files.get(k) == Some(&sha256(v))),
+        )?;
+        let base = safe(p.root_dir())?;
+        let gate = || {
+            preflight(
+                self.project,
+                &base,
+                &path,
+                j.target.storage,
+                self.grant.map(|(_, g)| g),
+                b.clone(),
+            )
+        };
+        let validate = || -> Result<()> {
+            let checked = gate()?;
+            check(checked.is_publishable() == j.approval.is_some())?;
+            if let Some(a) = &j.approval {
+                a.check_source(Some(s))?;
+                a.check_target(&j.target.destination_id, p, &parent, &[name])?;
+                a.verify(self, &b, &j.commit)?;
+            }
+            Ok(())
+        };
+        validate()?;
+        verify_tree(p, root, j, &b)?;
+        #[cfg(windows)]
+        let owned_id = safe(vibe_safefs::OwnedDirectoryIdentity::from_token(
+            &j.owned_identity,
+        ))?;
+        #[cfg(windows)]
+        let reopen = |d: &Pinned, n: &str| {
+            safe(d.reopen_owned_child_by_identity(n, &j.ownership, &owned_id))
+        };
+        if stage.is_some() {
             #[cfg(windows)]
-            let published = {
-                let manifest = safe(owned.manifest())?;
-                let identity = owned.identity().clone();
-                let lease = safe(owned.lease_existing_entries())?;
-                drop(root);
+            {
+                let (owned, lease) = reopen(stage_parent, &j.stage)?.into_parts();
+                let manifest = lease.manifest().clone();
                 let published = safe(owned.publish_noreplace_to(
-                    &target,
-                    &name,
+                    &parent,
+                    name,
                     &j.ownership,
                     &manifest,
                     lease,
                 ))?;
                 durable(published.source_parent, journal)?;
                 durable(published.destination_parent, journal)?;
-                (published, identity, manifest)
-            };
+                require_path(matches!(
+                    safe(published.reobserve_published(&owned_id, &manifest))?,
+                    vibe_safefs::OwnedTreeObservation::MatchesAtObservation(_)
+                ))?;
+            }
             #[cfg(not(windows))]
             {
                 let state = safe(stage_parent.inspect_child_state(&j.stage))?.ok_or(UnsafePath)?;
-                require_path(
-                    identity(&safe(stage_parent.open_child(&j.stage))?)? == j.target.root_identity,
-                )?;
-                retire(stage_parent, &target, &j.stage, &name, &state, journal)?;
+                require_path(identity(root)? == j.target.root_identity)?;
+                retire(stage_parent, &parent, &j.stage, name, &state, journal)?;
             }
             (self.checkpoint)("move-installed");
-            let installed = safe(target.open_child(&name))?;
-            let final_gate = gate(bundle.clone())?;
-            require_path(final_gate.is_publishable() == public)?;
-            final_gate.install(|observed, missing, bundle| {
-                require_path(missing.is_empty() && identity(&observed)? == j.target.root_identity)?;
-                source_current()?;
-                authorize(j.approval.as_ref(), bundle, &j.commit)?;
-                verify_tree(p, &installed, &j, bundle)?;
-                #[cfg(windows)]
-                require_path(matches!(
-                    safe(published.0.reobserve_published(&published.1, &published.2))?,
-                    vibe_safefs::OwnedTreeObservation::MatchesAtObservation(_)
-                ))?;
-                switch(self.project, &ctl, LOC, &canonical(&j.target)?, journal)
-            })
+        }
+        #[cfg(windows)]
+        let _lease = reopen(&parent, name)?;
+        validate()?;
+        gate()?.install(|root, missing, b| {
+            require_path(missing.is_empty())?;
+            verify_tree(p, &root, j, b)?;
+            current()?;
+            switch(self.project, &ctl, LOC, &canonical(&j.target)?, journal)
         })?;
         (self.checkpoint)("move-selected");
-        // Quarantine rather than recursively unlink: previous generations and any unrelated
-        // descendants are never erased. Never quarantine a rebound root or expose private bytes.
-        let retired = format!("retired-{}", j.ownership);
-        if old_parent.same_filesystem(&ctl).unwrap_or(false)
-            && self
-                .private_paths(&[&format!("{local}/{retired}/")])
-                .is_ok()
-            && identity(&source_root).ok().as_ref() == Some(&j.source.root_identity)
-        {
-            drop(source_root);
-            // Cutover is committed; incomplete retirement remains journaled for recovery.
-            let _retirement = retire(&old_parent, &ctl, old_name, &retired, &old_state, journal);
+        self.retire_source(id, local, j, &ctl, journal)
+    }
+    fn retire_source(
+        &self,
+        id: &str,
+        local: &str,
+        j: &MoveIntent,
+        ctl: &Pinned,
+        journal: io::Journal,
+    ) -> Result<()> {
+        let (p, path) = self.placement(j.source.storage, &j.source.destination_id, id)?;
+        let parts: Vec<_> = path.split('/').collect();
+        let (name, dirs) = parts.split_last().ok_or(UnsafePath)?;
+        let parent = safe(p.dir(dirs, false))?;
+        if let Some(state) = safe(parent.inspect_child_state(name))? {
+            let old = safe(parent.open_child(name))?;
+            require_path(
+                identity(&old)? == j.source.root_identity
+                    && sha256(&read(p, &old, COMMIT, CAP)?) == j.source_commit,
+            )?;
+            let retired = format!("retired-{}", j.ownership);
+            if safe(parent.same_filesystem(ctl))?
+                && self
+                    .private_paths(&[&format!("{local}/{retired}/")])
+                    .is_ok()
+            {
+                drop(old);
+                retire(&parent, ctl, name, &retired, &state, journal)?;
+            }
         }
-        Ok(j.commit.last_response)
+        Ok(())
     }
     fn private_stage(&self, local: &str, name: &str, generation: u64, b: &Bundle) -> Result<()> {
         let prefix = format!("{local}/{name}");
