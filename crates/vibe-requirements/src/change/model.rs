@@ -211,14 +211,30 @@ fn parse_payload(
     path: &str,
     bytes: Option<Vec<u8>>,
 ) -> Result<PayloadUnit, DeltaError> {
+    let bytes = bytes.ok_or_else(|| DeltaError {
+        kind: DeltaErrorKind::Payload,
+        operation: op.id.clone(),
+        key: "payload".into(),
+        reason: "payload file is missing or unreadable",
+    })?;
+    let section = validate_payload(op, &bytes)?;
+    Ok(PayloadUnit {
+        operation: op.id.clone(),
+        path: path.into(),
+        bytes,
+        section,
+    })
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-PAYLOAD")]
+pub(super) fn validate_payload(op: &Operation, bytes: &[u8]) -> Result<Section, DeltaError> {
     let refuse = |reason| DeltaError {
         kind: DeltaErrorKind::Payload,
         operation: op.id.clone(),
         key: "payload".into(),
         reason,
     };
-    let bytes = bytes.ok_or_else(|| refuse("payload file is missing or unreadable"))?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| refuse("payload file is not UTF-8"))?;
+    let text = std::str::from_utf8(bytes).map_err(|_| refuse("payload file is not UTF-8"))?;
     let mut doc = vibe_specdoc::from_xml(text)
         .map_err(|_| refuse("payload file is not a native XML spec document"))?;
     let shape = || {
@@ -238,10 +254,5 @@ fn parse_payload(
     if op.class == OperationClass::Retext && !section.sections.is_empty() {
         return Err(refuse("a retext payload has no child section"));
     }
-    Ok(PayloadUnit {
-        operation: op.id.clone(),
-        path: path.into(),
-        bytes,
-        section,
-    })
+    Ok(section)
 }

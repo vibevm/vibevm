@@ -62,6 +62,13 @@ use crate::project::{Pinned, Project};
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-054#REPLY-SHAPE")]
 pub struct EntryProof(FileIdentity);
 
+impl EntryProof {
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-CAS")]
+    pub(crate) fn from_held(file: &std::fs::File, path: &Path) -> Result<Self> {
+        Ok(Self(file_identity(file, path)?))
+    }
+}
+
 impl std::fmt::Debug for EntryProof {
     /// Reports that a proof exists, never what it is. A volume serial and a
     /// file index in a log line are exactly the two numbers this type exists

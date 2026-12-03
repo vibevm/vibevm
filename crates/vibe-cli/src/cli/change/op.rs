@@ -20,8 +20,61 @@ pub struct ChangeOpCommon {
     pub target: String,
 }
 
+#[derive(Debug, clap::Args)]
+pub struct BodyArgs {
+    #[arg(long, conflicts_with = "body_file")]
+    pub body: Option<String>,
+    #[arg(long)]
+    pub body_file: Option<PathBuf>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct UnitArgs {
+    #[arg(long)]
+    pub kind: Option<String>,
+    #[arg(long)]
+    pub key: Option<String>,
+    #[arg(long)]
+    pub label: Vec<String>,
+    #[command(flatten)]
+    pub body: BodyArgs,
+}
+
 #[derive(Debug, clap::Subcommand)]
 pub enum ChangeOpVerb {
+    /// Add a new unit to a document or parent unit.
+    Add {
+        #[command(flatten)]
+        common: ChangeOpCommon,
+        #[arg(long)]
+        parent: String,
+        #[arg(long)]
+        title: String,
+        #[command(flatten)]
+        fields: UnitArgs,
+        #[arg(long)]
+        relates: Vec<String>,
+    },
+    /// Replace only the wording of a unit.
+    Retext {
+        #[command(flatten)]
+        common: ChangeOpCommon,
+        #[command(flatten)]
+        body: BodyArgs,
+    },
+    /// Replace a complete unit, optionally starting with its live subtree.
+    Replace {
+        #[command(flatten)]
+        common: ChangeOpCommon,
+        #[arg(long)]
+        from_current: bool,
+        #[arg(long)]
+        title: Option<String>,
+        #[command(flatten)]
+        fields: UnitArgs,
+        #[arg(long, conflicts_with_all = ["from_current", "title", "kind", "key", "label", "body", "body_file"])]
+        payload_file: Option<PathBuf>,
+    },
     /// Remove a unit, optionally naming its successor.
     Remove {
         #[command(flatten)]

@@ -1,21 +1,71 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-PAYLOAD-AND-OPID");
 
 use crate::{
-    cli::{ChangeOpArgs, ChangeOpVerb},
+    cli::{BodyArgs, ChangeOpArgs, ChangeOpVerb, UnitArgs},
     output::Context,
 };
 use vibe_requirements::change::{
     BasePin, Operation, OperationClass,
-    op::{ChangeOpReport, append},
+    op::{BodyInput, ChangeOpReport, PayloadInput, UnitFields, append},
 };
+
+fn body(b: BodyArgs) -> Option<BodyInput> {
+    b.body
+        .map(BodyInput::Text)
+        .or_else(|| b.body_file.map(BodyInput::File))
+}
+fn fields(f: UnitArgs) -> UnitFields {
+    UnitFields {
+        kind: f.kind,
+        key: f.key,
+        labels: f.label,
+        body: body(f.body),
+    }
+}
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-REPORT")]
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-REMOVE")]
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-RENAME")]
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-MOVE")]
 pub(super) fn run(ctx: &Context, args: ChangeOpArgs) -> anyhow::Result<Option<u8>> {
-    use OperationClass::{Move, Remove, Rename};
+    use OperationClass::*;
+    let mut payload = None;
     let (common, class, reason, heir, to_key, parent) = match args.verb {
+        ChangeOpVerb::Add {
+            common,
+            parent,
+            title,
+            fields: f,
+            relates,
+        } => {
+            payload = Some(PayloadInput::Add {
+                title,
+                fields: fields(f),
+                relates,
+            });
+            (common, Add, None, None, None, Some(parent))
+        }
+        ChangeOpVerb::Retext { common, body: b } => {
+            payload = Some(PayloadInput::Retext(body(b)));
+            (common, Retext, None, None, None, None)
+        }
+        ChangeOpVerb::Replace {
+            common,
+            title,
+            fields: f,
+            from_current,
+            payload_file,
+        } => {
+            payload = Some(match payload_file {
+                Some(p) => PayloadInput::ReplaceFile(p),
+                None => PayloadInput::Replace {
+                    title,
+                    fields: fields(f),
+                    from_current,
+                },
+            });
+            (common, Replace, None, None, None, None)
+        }
         ChangeOpVerb::Remove {
             common,
             reason,
@@ -36,7 +86,13 @@ pub(super) fn run(ctx: &Context, args: ChangeOpArgs) -> anyhow::Result<Option<u8
         payload: None,
     };
     let report = match super::selected(&common.path) {
-        Ok(selected) => append(&selected, &common.change, common.op_id.as_deref(), op),
+        Ok(selected) => append(
+            &selected,
+            &common.change,
+            common.op_id.as_deref(),
+            op,
+            payload,
+        ),
         Err(error) => ChangeOpReport::unavailable(&common.change, format!("{error:#}")),
     };
     if ctx.is_json() {

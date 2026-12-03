@@ -317,6 +317,21 @@ impl CommittedFile {
         self.matches(&self.name, 1 + u64::from(stage_link))
     }
 
+    /// Undo an unpublished transaction's payload under its exclusive writer lock.
+    /// A final proof recheck through the held parent is cooperative, not a namespace CAS.
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-CAS")]
+    pub fn undo_under_guard(&mut self, project: &Project) -> Result<()> {
+        let path = self.path();
+        let proof = crate::EntryProof::from_held(&self.held, &path)?;
+        self.clean_stage()?;
+        ensure!(
+            self.matches_current()?,
+            "{} absent or changed; left untouched",
+            path.display()
+        );
+        Ok(project.remove_file_proved_in(&self.parent, &self.name, &proof)?)
+    }
+
     /// Remove an unchanged final name only by native guarded deletion. On unsupported
     /// hosts leave both names available for inspection, including any surviving stage.
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-CAS")]
