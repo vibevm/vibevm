@@ -422,7 +422,9 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
                 FastMetadata
             }
         },
-        Command::Ai(_) | Command::Secrets(_) | Command::Process(_) => FastMetadata,
+        Command::Ai(_) | Command::Secrets(_) | Command::Process(_) | Command::Flow(_) => {
+            FastMetadata
+        }
         Command::Capabilities | Command::Version => SilentMetadata,
     }
 }

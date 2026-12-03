@@ -28,6 +28,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "explain",
     "extensions",
     "facts",
+    "flow",
     "frame",
     "friends",
     "generate",

@@ -233,6 +233,9 @@ pub enum Command {
     /// prints the `vibe-process-status/1` document exactly.
     Process(ProcessArgs),
 
+    /// Use the declarations of an installed flow package.
+    Flow(FlowArgs),
+
     /// Inspect computed project state (effective spec, configuration).
     Show(ShowArgs),
 

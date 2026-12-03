@@ -53,6 +53,7 @@ pub mod extensions;
 pub mod extensions_analyze;
 pub mod facts;
 pub(crate) mod facts_check;
+pub mod flow;
 pub mod friends;
 pub(crate) mod global_mcp_agents;
 pub(crate) mod global_mcp_choices;

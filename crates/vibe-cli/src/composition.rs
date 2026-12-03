@@ -356,7 +356,9 @@ mod tests;
 /// file-existence check regardless.
 /// The no-publication project route, selected before startup side effects.
 pub(crate) fn project_preview(cmd: &crate::cli::Command) -> bool {
-    matches!(cmd, crate::cli::Command::Install(args) if args.plan_only)
+    use crate::cli::{Command, FlowArgs, FlowCommand};
+    matches!(cmd, Command::Install(args) if args.plan_only)
+        || matches!(cmd, Command::Flow(FlowArgs { command: FlowCommand::Bootstrap(args) }) if args.plan_only)
 }
 
 /// `--no-recommends` answers one question — may vibe install things I did
