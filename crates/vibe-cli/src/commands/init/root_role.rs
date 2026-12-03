@@ -39,6 +39,7 @@ pub(super) fn plan(
     user_config: &UserConfig,
     interactive: bool,
 ) -> Result<RootPlan> {
+    require_project(args, args.init_type.unwrap_or(InitType::Project))?;
     if args.translates.is_some() {
         bail!("`--translates` requires the nested `vibe init package <group>/<name>` form");
     }
@@ -115,6 +116,14 @@ pub(super) fn plan(
     })
 }
 
+fn require_project(args: &InitArgs, role: InitType) -> Result<()> {
+    anyhow::ensure!(
+        args.from_flow.is_none() || role == InitType::Project,
+        "--from-flow requires a project"
+    );
+    Ok(())
+}
+
 /// The identity dialogue finishes before metadata and before any writes.
 trait IdentityDialogue {
     fn introduction(&mut self);
@@ -175,6 +184,7 @@ fn collect_identity(
         Some(role) => role,
         None => dialogue.role()?,
     };
+    require_project(args, role)?;
     if role == InitType::Package && args.version.is_none() {
         fields.version = "0.1.0".to_string();
     }
@@ -509,6 +519,24 @@ mod tests {
         }
     }
 
+    fn fixture_manifest(role: InitType, kind: PackageKind) -> Manifest {
+        new_manifest(&args(), role, Some("org.example"), kind, &fields(), None).unwrap()
+    }
+
+    #[test]
+    #[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#INIT-FROM-FLOW")]
+    fn from_flow_refuses_interactive_package() {
+        let root = tempfile::tempdir().unwrap();
+        let mut args = args();
+        args.path = Some(root.path().into());
+        args.from_flow = Some("org.demo/starter".into());
+        let error = collect_identity(&args, fields(), "local.sample", &mut dialogue())
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "--from-flow requires a project");
+        assert_eq!(root.path().read_dir().unwrap().count(), 0);
+    }
+
     #[test]
     fn declaration_only_package_kinds_roundtrip_as_root_consumers() {
         for kind in [
@@ -522,15 +550,7 @@ mod tests {
             PackageKind::Mcp,
             PackageKind::Remap,
         ] {
-            let manifest = new_manifest(
-                &args(),
-                InitType::Package,
-                Some("org.example"),
-                kind,
-                &fields(),
-                None,
-            )
-            .unwrap();
+            let manifest = fixture_manifest(InitType::Package, kind);
             let roundtrip =
                 Manifest::parse_str(&toml::to_string_pretty(&manifest).unwrap()).unwrap();
             roundtrip.validate().unwrap();
@@ -548,27 +568,11 @@ mod tests {
 
     #[test]
     fn row_requiring_kinds_get_the_placeholder_rows_their_validators_ask_for() {
-        let mcp = new_manifest(
-            &args(),
-            InitType::Package,
-            Some("org.example"),
-            PackageKind::Mcp,
-            &fields(),
-            None,
-        )
-        .unwrap();
+        let mcp = fixture_manifest(InitType::Package, PackageKind::Mcp);
         assert_eq!(mcp.mcp_servers.len(), 1);
         assert_eq!(mcp.mcp_servers[0].binary.as_deref(), Some("sample"));
         assert_eq!(mcp.binaries[0].name, "sample");
-        let remap = new_manifest(
-            &args(),
-            InitType::Package,
-            Some("org.example"),
-            PackageKind::Remap,
-            &fields(),
-            None,
-        )
-        .unwrap();
+        let remap = fixture_manifest(InitType::Package, PackageKind::Remap);
         let [row] = remap.remap.rows.as_slice() else {
             panic!("one remap row, got {:?}", remap.remap.rows);
         };
@@ -578,15 +582,7 @@ mod tests {
 
     #[test]
     fn project_group_and_version_are_preserved_by_typed_factory() {
-        let manifest = new_manifest(
-            &args(),
-            InitType::Project,
-            Some("org.example"),
-            PackageKind::Tool,
-            &fields(),
-            None,
-        )
-        .unwrap();
+        let manifest = fixture_manifest(InitType::Project, PackageKind::Tool);
         let roundtrip = Manifest::parse_str(&toml::to_string_pretty(&manifest).unwrap()).unwrap();
         assert!(roundtrip.package.is_none());
         let project = roundtrip.project.unwrap();

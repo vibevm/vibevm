@@ -37,6 +37,14 @@ pub struct InitArgs {
     #[arg(long = "type", value_enum)]
     pub init_type: Option<InitType>,
 
+    /// Install this flow and copy its starter files into a new project.
+    #[arg(long)]
+    pub from_flow: Option<String>,
+
+    /// Local package registry for --from-flow.
+    #[arg(long, requires = "from_flow")]
+    pub registry: Option<PathBuf>,
+
     /// Reverse-DNS identity group; required for a package, optional for a project.
     #[arg(long)]
     pub group: Option<String>,

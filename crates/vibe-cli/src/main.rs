@@ -259,7 +259,13 @@ fn run() -> ExitCode {
         Err(error.into())
     } else {
         match cli.command {
-            Command::Init(args) => commands::init::run(&ctx, args),
+            Command::Init(args) => {
+                let embedded = args
+                    .from_flow
+                    .as_ref()
+                    .and_then(|_| discover_embedded_root());
+                commands::init::run(&ctx, args, embedded, cli.offline)
+            }
             Command::List(args) => commands::list::run(&ctx, args),
             Command::Extensions(args) => match args.command {
                 // Bare `vibe extensions` keeps its exhaustive-registry report;

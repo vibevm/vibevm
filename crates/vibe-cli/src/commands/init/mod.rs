@@ -13,6 +13,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initializati
 mod app;
 mod detect;
 mod doc;
+mod from_flow;
 mod helpers;
 mod kinds;
 mod package;
@@ -43,7 +44,12 @@ pub(crate) use helpers::{current_timestamp_utc, strip_unc_public};
 pub(crate) use stack_choice::StackChoiceRefusal;
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initialization")]
-pub fn run(ctx: &output::Context, args: InitArgs) -> Result<()> {
+pub fn run(
+    ctx: &output::Context,
+    args: InitArgs,
+    embedded_root: Option<PathBuf>,
+    root_offline: bool,
+) -> Result<()> {
     let positional = &args.positional;
 
     // Determine the mode from the first positional arg.
@@ -110,6 +116,20 @@ pub fn run(ctx: &output::Context, args: InitArgs) -> Result<()> {
         path
     };
 
+    if args.from_flow.is_some() {
+        if !matches!(mode, InitMode::Project) {
+            bail!("--from-flow requires a project");
+        }
+        if args.detect_stack {
+            bail!("--from-flow cannot be combined with --detect-stack");
+        }
+        match project_path.join(Manifest::FILENAME).symlink_metadata() {
+            Ok(_) => bail!("--from-flow requires a new project: vibe.toml already exists"),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+
     if args.detect_stack {
         if !matches!(mode, InitMode::Project)
             || args.init_type == Some(crate::cli::InitType::Package)
@@ -138,6 +158,21 @@ pub fn run(ctx: &output::Context, args: InitArgs) -> Result<()> {
     match mode {
         InitMode::Project if args.detect_stack => {
             stack_choice::run(ctx, &args, &project_path, &mut user_config, interactive)?;
+        }
+        InitMode::Project if args.from_flow.is_some() => {
+            let root = std::path::absolute(&project_path)?;
+            let mut plan = root_role::plan(ctx, &args, &root, &user_config, interactive)?;
+            let flow = from_flow::prepare(
+                &args,
+                &root,
+                &mut plan.manifest,
+                embedded_root.as_deref(),
+                root_offline,
+            )?;
+            // Install generates boot artifacts against the installed package world.
+            let created = write_project(ctx, &project_path, &mut user_config, plan, false)?;
+            flow.install_and_apply(ctx, &root, embedded_root, root_offline)?;
+            created.report(ctx)?;
         }
         InitMode::Project => {
             create_project(ctx, &args, &project_path, &mut user_config, interactive)?
@@ -250,8 +285,6 @@ fn create_project(
     user_config: &mut UserConfig,
     interactive: bool,
 ) -> Result<helpers::ProjectCreation> {
-    use helpers::*;
-
     // Plan identity and validate every field before directory or user-settings writes.
     let requested_root = if project_path.is_absolute() {
         project_path.to_path_buf()
@@ -259,6 +292,18 @@ fn create_project(
         std::env::current_dir()?.join(project_path)
     };
     let plan = root_role::plan(ctx, args, &requested_root, user_config, interactive)?;
+    write_project(ctx, project_path, user_config, plan, true)
+}
+
+fn write_project(
+    ctx: &output::Context,
+    project_path: &Path,
+    user_config: &mut UserConfig,
+    plan: root_role::RootPlan,
+    generate_boot: bool,
+) -> Result<helpers::ProjectCreation> {
+    use helpers::*;
+
     fs::create_dir_all(project_path)
         .with_context(|| format!("creating project directory `{}`", project_path.display()))?;
     let path = canonical_no_unc(project_path)?;
@@ -375,8 +420,9 @@ fn create_project(
         outcomes.push(o);
     }
 
-    // 6. Generate boot artifacts.
-    outcomes.extend(generate_boot_artifacts(ctx, &path)?);
+    if generate_boot {
+        outcomes.extend(generate_boot_artifacts(ctx, &path)?);
+    }
 
     Ok(helpers::ProjectCreation {
         role,
