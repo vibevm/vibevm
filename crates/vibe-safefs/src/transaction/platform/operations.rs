@@ -222,6 +222,10 @@ pub(super) fn remove_expected(
 }
 
 #[cfg(windows)]
+#[specmark::spec(
+    deviates = "spec://org.vibevm.core/vibevm/common/PROP-056#SEC-NATIVE-NOFOLLOW-BOUNDARY",
+    reason = "Windows file disposition deletes through the held handle without reopening a potentially replaced path"
+)]
 #[allow(unsafe_code)]
 pub(super) fn dispose_handle(held: std::fs::File) -> std::io::Result<()> {
     use std::os::windows::io::AsRawHandle;

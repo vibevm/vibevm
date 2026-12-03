@@ -6,13 +6,20 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     let mut entries = BTreeMap::new();
     let mut dirs = vec![root.to_owned()];
     while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
+        let children = fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("cannot list snapshot directory {}: {e}", dir.display()));
+        for entry in children {
+            let path = entry
+                .unwrap_or_else(|e| panic!("cannot read entry in {}: {e}", dir.display()))
+                .path();
             let bytes = if path.is_dir() {
                 dirs.push(path.clone());
                 None
             } else {
-                Some(fs::read(&path).unwrap())
+                Some(
+                    fs::read(&path)
+                        .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display())),
+                )
             };
             entries.insert(path, bytes);
         }
@@ -100,9 +107,11 @@ pub(super) fn check_builtin() {
         "## ADDED Requirements\n",
     );
     let before = snapshot(root.path());
-    let status = process_status(root.path(), "remember-me", false).unwrap();
+    let status = process_status(root.path(), "remember-me", false)
+        .unwrap_or_else(|e| panic!("cannot read built-in status: {e}"));
     assert_builtin_bytes(&status);
-    let v2 = process_status(root.path(), "remember-me", true).unwrap();
+    let v2 = process_status(root.path(), "remember-me", true)
+        .unwrap_or_else(|e| panic!("cannot read built-in gate status: {e}"));
     assert_eq!(v2.protocol, PROCESS_STATUS_PROTOCOL_V2);
     assert_eq!(v2.gates, Some(vec![]));
     assert_eq!(v2.artifacts, status.artifacts);

@@ -27,7 +27,10 @@ pub enum ReplayError {
         "unsupported-construct: replay requires a native change: {0} (violates REQ spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-COMMAND ; fix: name a native change)"
     )]
     UnsupportedDialect(String),
-    #[error("{}: {}", .0.code, .0.message)]
+    #[error(
+        "{}: {} (violates REQ spec://org.vibevm.core/vibevm/common/PROP-087#REVIEW-POWERED-BY-FOLD ; fix: {})",
+        .0.code, .0.message, .0.fix.as_deref().unwrap_or("use a supported dialect and edition for the change")
+    )]
     Stopped(Box<vibe_dialect::Diagnostic>),
     #[error(transparent)]
     Model(#[from] ModelError),

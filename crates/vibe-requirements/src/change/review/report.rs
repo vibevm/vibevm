@@ -69,6 +69,7 @@ pub struct ReviewOperation {
 
 /// A refusal to evaluate the change or to read a requested review input.
 #[derive(Debug, thiserror::Error)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REVIEW-COMMAND")]
 pub enum ReviewError {
     #[error(transparent)]
     Replay(#[from] ReplayError),

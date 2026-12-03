@@ -149,7 +149,7 @@ fn foundation_native_pin_transaction_unreadable_candidate() {
         resolve(&read, id),
         Err(ModelError::AmbiguousChange { .. })
     ));
-    fs::set_permissions(&manifest, fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&manifest, fs::Permissions::from_mode(0o000)).unwrap();
     // Privileged processes can bypass mode bits: never assert a simulated denial.
     if let Err(error) = fs::File::open(&manifest) {
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
