@@ -1,0 +1,264 @@
+[
+  {
+    "id": "VIBESDD-1015-PACK-1",
+    "group": "VIBESDD-1015-PACK",
+    "group_title": "Seal the six-skill flow without changing legacy consumers.",
+    "title": "The legacy trial and first-hour lesson resolve the five-skill flow at exactly 1.0.14.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test trial_vibesdd first::legacy_flow_lock_1014_trial -- --exact && TERM=xterm-256color bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_lesson legacy_flow_lock_1014_lesson -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/trial_vibesdd/support.rs",
+      "crates/vibe-cli/tests/trial_vibesdd/first.rs",
+      "crates/vibe-cli/tests/vibesdd_lesson.rs",
+      "crates/vibe-cli/tests/vibesdd_support/lesson.rs",
+      "crates/vibe-cli/tests/vibesdd_package/support.rs",
+      "crates/vibe-cli/tests/vibesdd_bootstrap_collision.rs"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-094#VIBESDD-1015-SURFACE"
+    ]
+  },
+  {
+    "id": "NEON-WORKING-RULES-1",
+    "group": "NEON-WORKING-RULES",
+    "group_title": "Route Process Neon to the open lead on demand.",
+    "title": "Both installed working-rules routers resolve to the 1.0.14 role pages without growing the ordinary boot lane.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test wave1_neon installed_role_paths -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/working-rules/v1.0.14/**",
+      "crates/vibe-cli/tests/wave1_neon.rs"
+    ],
+    "depends_on": [],
+    "order": 20,
+    "facts": [
+      "PROP-094#NEON-WORKING-RULES-1014"
+    ]
+  },
+  {
+    "id": "NEON-WORKING-RULES-2",
+    "group": "NEON-WORKING-RULES",
+    "group_title": "Route Process Neon to the open lead on demand.",
+    "title": "An open lead can audit, freeze owner selections and decompose from on-demand Neon cards without giving workers a second plan.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test wave1_neon on_demand_freeze_and_decomposition -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/working-rules/v1.0.14/rules/decomposing.md",
+      "vibevm/vibepacks/org.vibevm.world/working-rules/v1.0.14/rules/neon-audit.md",
+      "vibevm/vibepacks/org.vibevm.world/working-rules/v1.0.14/rules/neon-decompose.md",
+      "crates/vibe-cli/tests/wave1_neon.rs",
+      "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml"
+    ],
+    "depends_on": [
+      "NEON-WORKING-RULES-1"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-094#NEON-WORKING-RULES-1014"
+    ]
+  },
+  {
+    "id": "VIBESDD-1015-PACK-2",
+    "group": "VIBESDD-1015-PACK",
+    "group_title": "Seal the six-skill flow without changing legacy consumers.",
+    "title": "A second consumer can install six self-contained skills, including recipes for all five tracks, alongside the unchanged five-skill release.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test wave1_flow two_release_skill_closures -- --exact && TERM=xterm-256color bash tools/cargo-test-ran.sh -p vibe-cli --test trial_vibesdd --test vibesdd_authoring_guide --test vibesdd_bootstrap_collision --test vibesdd_core_install --test vibesdd_custom_roles --test vibesdd_example_isolation --test vibesdd_package_surface --test vibesdd_project_adopt --test vibesdd_project_build --test vibesdd_project_change --test vibesdd_project_inspect --test vibesdd_project_review_fold --test vibesdd_protocol --test vibesdd_weak_dependency && TERM=xterm-256color bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_lesson && bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_eval_corpus all_twelve_recordings_pass_the_offline_grader -- --exact && python3 -I -B fixtures/vibesdd-evals/check.py",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.15/**",
+      "crates/vibe-cli/tests/wave1_flow.rs"
+    ],
+    "depends_on": [
+      "VIBESDD-1015-PACK-1"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-094#VIBESDD-1015-SURFACE"
+    ]
+  },
+  {
+    "id": "VIBESDD-1015-PACK-3",
+    "group": "VIBESDD-1015-PACK",
+    "group_title": "Seal the six-skill flow without changing legacy consumers.",
+    "title": "The sealed flow lets loaderless clients dispatch supported recipes and refuses missing verbs or tracks before creating state.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test wave1_bootstrap capability_checked_bootstrap -- --exact",
+    "write": [
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.15/README.md",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.15/bootstrap/workflow-driver.sh",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.15/bootstrap/workflow-driver.md",
+      "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.15/skills/vibe-workflow-driver/SKILL.md",
+      "crates/vibe-cli/tests/wave1_bootstrap.rs",
+      "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml"
+    ],
+    "depends_on": [
+      "VIBESDD-1015-PACK-2",
+      "WF-DIAGNOSE-CLI",
+      "NEON-WORKING-RULES-2"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-094#VIBESDD-1015-SURFACE"
+    ]
+  },
+  {
+    "id": "AI-NATIVE-ACCEL-1",
+    "group": "AI-NATIVE-ACCEL",
+    "group_title": "Expose stack observations only for resolved consumer capabilities.",
+    "title": "The selected consumer advertises stack facilities only for its own resolved package closures.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test ai_native_accel resolved_family_closures -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/accelerator/mod.rs",
+      "crates/vibe-workflow/src/accelerator/ai_native.rs",
+      "crates/vibe-workflow/tests/ai_native_accel.rs"
+    ],
+    "depends_on": [
+      "WF-CORE-MODEL"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-094#STACK-ACCELERATOR-SEAM"
+    ]
+  },
+  {
+    "id": "AI-NATIVE-ACCEL-2",
+    "group": "AI-NATIVE-ACCEL",
+    "group_title": "Expose stack observations only for resolved consumer capabilities.",
+    "title": "Stack observations carry the producer, contained source digest and only the subject revision supported by the captured evidence.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test ai_native_intake evidence_stays_bound_to_root_and_revision -- --exact && bash tools/cargo-test-ran.sh -p vibe-workflow --test ai_native_accel resolved_family_closures -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/accelerator/mod.rs",
+      "crates/vibe-workflow/src/accelerator/intake.rs",
+      "crates/vibe-workflow/src/accelerator/findings.rs",
+      "crates/vibe-workflow/tests/ai_native_intake.rs",
+      "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml"
+    ],
+    "depends_on": [
+      "AI-NATIVE-ACCEL-1",
+      "VIBESDD-1015-PACK-3"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-094#STACK-ACCELERATOR-SEAM"
+    ]
+  },
+  {
+    "id": "HOST-WAVE1-BRIDGE-1",
+    "group": "HOST-WAVE1-BRIDGE",
+    "group_title": "Bridge a selected legacy consumer and witness enrollment on the real host.",
+    "title": "An unselected consumer with no open change reaches architectural enrollment before the ordinary change-creation frontier.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test bridge_frontier legacy_enrollment_precedes_change_creation -- --exact && bash tools/cargo-test-ran.sh -p vibe-workflow --lib frontier::tests::frontier_uses_observations_and_halts -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/frontier/recipe.rs",
+      "crates/vibe-workflow/src/tracks/mod.rs",
+      "crates/vibe-workflow/src/tracks/bridge.rs",
+      "crates/vibe-cli/tests/bridge_frontier.rs"
+    ],
+    "depends_on": [
+      "WF-FRONTIER-ENGINE",
+      "WF-DIAGNOSE-CLI",
+      "AI-NATIVE-ACCEL-1"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-094#HOST-BRIDGE-MIXED"
+    ]
+  },
+  {
+    "id": "HOST-WAVE1-BRIDGE-4",
+    "group": "HOST-WAVE1-BRIDGE",
+    "group_title": "Bridge a selected legacy consumer and witness enrollment on the real host.",
+    "title": "Track V completes only a fresh pinned fold that preserves unaffected addresses and matches the actual typed baseline diff.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test bridge_protected_fold legacy_bridge_protects_pinned_diff -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/bridge.rs",
+      "crates/vibe-workflow/src/tracks/bridge/fold.rs",
+      "crates/vibe-workflow/src/frontier/recipe.rs",
+      "crates/vibe-cli/tests/bridge_protected_fold.rs"
+    ],
+    "depends_on": [
+      "HOST-WAVE1-BRIDGE-1"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-094#HOST-BRIDGE-MIXED"
+    ]
+  },
+  {
+    "id": "HOST-WAVE1-BRIDGE-2",
+    "group": "HOST-WAVE1-BRIDGE",
+    "group_title": "Bridge a selected legacy consumer and witness enrollment on the real host.",
+    "title": "The reproducible enrollment diff selects VibeSDD and locks the two sealed flows without moving an unrelated host dependency.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test wave1_host_enrollment host_resolves_sealed_flow_pair -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/wave1_host_enrollment.rs",
+      "campaigns/vibesdd-adoption-2026-12/evidence/wave1-lock.json"
+    ],
+    "depends_on": [
+      "HOST-WAVE1-BRIDGE-4",
+      "NEON-WORKING-RULES-2",
+      "VIBESDD-1015-PACK-3",
+      "AI-NATIVE-ACCEL-2"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-094#HOST-BRIDGE-MIXED"
+    ]
+  },
+  {
+    "id": "HOST-WAVE1-BRIDGE-3",
+    "group": "HOST-WAVE1-BRIDGE",
+    "group_title": "Bridge a selected legacy consumer and witness enrollment on the real host.",
+    "title": "A prebuilt witness exercises real control and relocation transitions and replays a pinned fold against an explicit disposable target.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test wave1_host_pilot host_zero_bypass_witness -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test wave1_host_pilot replay_uses_explicit_subject -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/wave1_host_pilot.rs",
+      "crates/vibe-cli/tests/wave1_host_pilot/replay.rs"
+    ],
+    "depends_on": [
+      "HOST-WAVE1-BRIDGE-2",
+      "WF-PORTABLE-STORE",
+      "WF-FRONTIER-ENGINE"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-094#HOST-BRIDGE-MIXED"
+    ]
+  },
+  {
+    "id": "HOST-WAVE1-BRIDGE-5",
+    "group": "HOST-WAVE1-BRIDGE",
+    "group_title": "Bridge a selected legacy consumer and witness enrollment on the real host.",
+    "title": "A read-only release verifier rejects changed Wave 1 lock bytes or source payloads even when package versions still match.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test wave1_release_identity wave1_lock_and_source_identity -- --exact",
+    "write": [
+      "crates/vibe-cli/tests/wave1_release_identity.rs"
+    ],
+    "depends_on": [
+      "HOST-WAVE1-BRIDGE-2"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-094#HOST-BRIDGE-MIXED"
+    ]
+  },
+  {
+    "id": "HOST-WAVE1-BRIDGE-6",
+    "group": "HOST-WAVE1-BRIDGE",
+    "group_title": "Bridge a selected legacy consumer and witness enrollment on the real host.",
+    "title": "A real pinned host change closes against its merge target with an observed test and no unreviewed baseline edits or new conform findings.",
+    "check": "WAVE1_REQUIRE_REAL_RECEIPT=1 bash tools/cargo-test-ran.sh -p vibe-cli --test wave1_host_pilot host_pilot_receipt_replays -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test wave1_release_identity wave1_lock_and_source_identity -- --exact",
+    "write": [
+      "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml",
+      "vibevm/vibespecs/changes/chg-09400000000000000000000000000001/**",
+      "campaigns/vibesdd-adoption-2026-12/evidence/wave1-pilot.json"
+    ],
+    "depends_on": [
+      "HOST-WAVE1-BRIDGE-3",
+      "HOST-WAVE1-BRIDGE-5"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-094#HOST-BRIDGE-MIXED"
+    ]
+  }
+]

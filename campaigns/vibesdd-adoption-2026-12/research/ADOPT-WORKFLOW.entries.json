@@ -1,0 +1,332 @@
+[
+  {
+    "id": "WF-CORE-MODEL-1",
+    "group": "WF-CORE-MODEL",
+    "group_title": "Define the shared workflow vocabulary and project policy.",
+    "title": "Adapters can serialize a transport-neutral step and reject every undeclared workflow token.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test model closed_workflow_tokens_and_prompt -- --exact && cargo xtask conform check",
+    "write": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "conform.toml",
+      "crates/vibe-workflow/Cargo.toml",
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/model.rs",
+      "crates/vibe-workflow/src/error.rs",
+      "crates/vibe-workflow/src/prompt.rs",
+      "crates/vibe-workflow/tests/model.rs"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-093#WF-CRATE-LAYERING"
+    ]
+  },
+  {
+    "id": "WF-CORE-MODEL-2",
+    "group": "WF-CORE-MODEL",
+    "group_title": "Define the shared workflow vocabulary and project policy.",
+    "title": "A consumer resolves its control level and scan policy from a strict versioned project file without modifying it.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test control policy_precedence_is_closed -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/control.rs",
+      "crates/vibe-workflow/tests/control.rs"
+    ],
+    "depends_on": [
+      "WF-CORE-MODEL-1"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-093#WF-CONTROL-LEVELS"
+    ]
+  },
+  {
+    "id": "WF-PORTABLE-STORE-1",
+    "group": "WF-PORTABLE-STORE",
+    "group_title": "Keep one crash-safe portable session without publishing private state.",
+    "title": "Every outgoing bundle is checked against its actual destination and bytes before any publishable write.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test publishability_checks_every_write publishability_checks_every_write -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/portable.rs",
+      "crates/vibe-workflow/tests/publishability_checks_every_write.rs"
+    ],
+    "depends_on": [
+      "WF-CORE-MODEL-2"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-093#WF-PORTABLE-STATE"
+    ]
+  },
+  {
+    "id": "WF-PORTABLE-STORE-2",
+    "group": "WF-PORTABLE-STORE",
+    "group_title": "Keep one crash-safe portable session without publishing private state.",
+    "title": "A repeated mutation replays the last committed response without publishing a second generation.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test generation_replay_and_race generation_replay_and_race -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/state.rs",
+      "crates/vibe-workflow/tests/generation_replay_and_race.rs"
+    ],
+    "depends_on": [
+      "WF-PORTABLE-STORE-1",
+      "WF-CORE-MODEL-2"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-093#WF-IDEMPOTENT-FRONTIER"
+    ]
+  },
+  {
+    "id": "WF-FRONTIER-ENGINE-1",
+    "group": "WF-FRONTIER-ENGINE",
+    "group_title": "Issue and verify one evidence-bound step at a time.",
+    "title": "Every owner gate binds the actual effect to an immutable digest and records only the provenance its control level permits.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test effect_digest_and_gate_matrix effect_digest_and_gate_matrix -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/gates.rs",
+      "crates/vibe-workflow/src/decision.rs",
+      "crates/vibe-workflow/tests/effect_digest_and_gate_matrix.rs"
+    ],
+    "depends_on": [
+      "WF-CORE-MODEL-2",
+      "WF-PORTABLE-STORE-2"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-093#WF-DIGEST-APPROVAL"
+    ]
+  },
+  {
+    "id": "WF-DIAGNOSE-CLI-2",
+    "group": "WF-DIAGNOSE-CLI",
+    "group_title": "Diagnose the selected consumer and expose the workflow through one CLI command.",
+    "title": "Pinned local Ed25519 keys verify an independently signed workflow decision offline.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --lib trust::tests::pinned_signer_known_answer -- --exact",
+    "write": [
+      "crates/vibe-workflow/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/trust.rs",
+      "crates/vibe-workflow/src/trust/tests.rs"
+    ],
+    "depends_on": [
+      "WF-FRONTIER-ENGINE-1"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-093#WF-DIGEST-APPROVAL"
+    ]
+  },
+  {
+    "id": "WF-FRONTIER-ENGINE-2",
+    "group": "WF-FRONTIER-ENGINE",
+    "group_title": "Issue and verify one evidence-bound step at a time.",
+    "title": "Only a fresh effect with independently verified owner authorization can consume a paused human gate.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --lib decision::tests::human_confirmation_is_out_of_band -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/decision.rs",
+      "crates/vibe-workflow/src/gates.rs",
+      "crates/vibe-workflow/src/state.rs",
+      "crates/vibe-workflow/src/decision/tests.rs"
+    ],
+    "depends_on": [
+      "WF-FRONTIER-ENGINE-1",
+      "WF-DIAGNOSE-CLI-2"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-093#WF-DIGEST-APPROVAL"
+    ]
+  },
+  {
+    "id": "WF-PORTABLE-STORE-3",
+    "group": "WF-PORTABLE-STORE",
+    "group_title": "Keep one crash-safe portable session without publishing private state.",
+    "title": "A shared start or mutation publishes only the exact snapshot authorized by its pending decision.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --lib publication::tests::shared_start_consumes_exact_preview -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/portable.rs",
+      "crates/vibe-workflow/src/state.rs",
+      "crates/vibe-workflow/src/publication.rs",
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/publication/tests.rs"
+    ],
+    "depends_on": [
+      "WF-FRONTIER-ENGINE-2",
+      "WF-PORTABLE-STORE-2"
+    ],
+    "order": 80,
+    "facts": [
+      "PROP-093#WF-PORTABLE-STATE"
+    ]
+  },
+  {
+    "id": "WF-PORTABLE-STORE-4",
+    "group": "WF-PORTABLE-STORE",
+    "group_title": "Keep one crash-safe portable session without publishing private state.",
+    "title": "A relocation switches one authoritative locator without changing the outstanding step.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --lib relocation::tests::move_has_one_authority -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/state.rs",
+      "crates/vibe-workflow/src/relocation.rs",
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/relocation/tests.rs"
+    ],
+    "depends_on": [
+      "WF-PORTABLE-STORE-3"
+    ],
+    "order": 90,
+    "facts": [
+      "PROP-093#WF-PORTABLE-STATE"
+    ]
+  },
+  {
+    "id": "WF-PORTABLE-STORE-5",
+    "group": "WF-PORTABLE-STORE",
+    "group_title": "Keep one crash-safe portable session without publishing private state.",
+    "title": "An interrupted move or a freshly cloned bundle recovers one writable session without trusting imported receipts.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --lib import::tests::recover_move_and_adopt_clone -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/relocation.rs",
+      "crates/vibe-workflow/src/state.rs",
+      "crates/vibe-workflow/src/import.rs",
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/import/tests.rs",
+      "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml"
+    ],
+    "depends_on": [
+      "WF-PORTABLE-STORE-4"
+    ],
+    "order": 100,
+    "facts": [
+      "PROP-093#WF-PORTABLE-STATE"
+    ]
+  },
+  {
+    "id": "WF-FRONTIER-ENGINE-3",
+    "group": "WF-FRONTIER-ENGINE",
+    "group_title": "Issue and verify one evidence-bound step at a time.",
+    "title": "The frontier observes typed process and review gates and test runs for the selected revision.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test frontier_observes_selected_revision frontier_observes_selected_revision -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/frontier.rs",
+      "crates/vibe-workflow/src/frontier/observe.rs",
+      "crates/vibe-workflow/tests/frontier_observes_selected_revision.rs"
+    ],
+    "depends_on": [
+      "WF-PORTABLE-STORE-5",
+      "WF-FRONTIER-ENGINE-2"
+    ],
+    "order": 110,
+    "facts": [
+      "PROP-093#WF-IDEMPOTENT-FRONTIER"
+    ]
+  },
+  {
+    "id": "WF-FRONTIER-ENGINE-4",
+    "group": "WF-FRONTIER-ENGINE",
+    "group_title": "Issue and verify one evidence-bound step at a time.",
+    "title": "A write-area check identifies external edits without undoing them.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test worktree_changes_respect_components worktree_changes_respect_components -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/frontier.rs",
+      "crates/vibe-workflow/src/frontier/area.rs",
+      "crates/vibe-workflow/tests/worktree_changes_respect_components.rs"
+    ],
+    "depends_on": [
+      "WF-FRONTIER-ENGINE-3"
+    ],
+    "order": 120,
+    "facts": [
+      "PROP-093#WF-IDEMPOTENT-FRONTIER"
+    ]
+  },
+  {
+    "id": "WF-FRONTIER-ENGINE-5",
+    "group": "WF-FRONTIER-ENGINE",
+    "group_title": "Issue and verify one evidence-bound step at a time.",
+    "title": "A session advances or replays one issued step and halts repeat repairs on observed evidence.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --lib frontier::tests::frontier_uses_observations_and_halts -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/frontier.rs",
+      "crates/vibe-workflow/src/frontier/recipe.rs",
+      "crates/vibe-workflow/src/frontier/tests.rs",
+      "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml"
+    ],
+    "depends_on": [
+      "WF-FRONTIER-ENGINE-4",
+      "WF-PORTABLE-STORE-5",
+      "WF-FRONTIER-ENGINE-2"
+    ],
+    "order": 130,
+    "facts": [
+      "PROP-093#WF-IDEMPOTENT-FRONTIER"
+    ]
+  },
+  {
+    "id": "WF-DIAGNOSE-CLI-1",
+    "group": "WF-DIAGNOSE-CLI",
+    "group_title": "Diagnose the selected consumer and expose the workflow through one CLI command.",
+    "title": "Diagnosis reports each consumer domain with its own adoption level, witnesses and unknowns without initializing a session.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test diagnose_distinguishes_consumer_domains diagnose_distinguishes_consumer_domains -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/diagnose.rs",
+      "crates/vibe-workflow/src/diagnose/evidence.rs",
+      "crates/vibe-workflow/tests/diagnose_distinguishes_consumer_domains.rs",
+      "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml"
+    ],
+    "depends_on": [
+      "WF-CORE-MODEL-1",
+      "WF-FRONTIER-ENGINE-5"
+    ],
+    "order": 140,
+    "facts": [
+      "PROP-093#WF-CONSUMER-DIAGNOSE"
+    ]
+  },
+  {
+    "id": "WF-DIAGNOSE-CLI-3",
+    "group": "WF-DIAGNOSE-CLI",
+    "group_title": "Diagnose the selected consumer and expose the workflow through one CLI command.",
+    "title": "The workflow CLI renders committed results for six core verbs and refuses the reserved slop verb until telemetry ships.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_cli workflow_cli_contract -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe command_progress::tests::top_level_policy_inventory_matches_clap -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe command_progress::tests::workflow_finite_task_observed -- --exact",
+    "write": [
+      "crates/vibe-cli/Cargo.toml",
+      "crates/vibe-cli/src/cli.rs",
+      "crates/vibe-cli/src/cli/workflow.rs",
+      "crates/vibe-cli/src/cli/command.rs",
+      "crates/vibe-cli/src/main.rs",
+      "crates/vibe-cli/src/command_progress.rs",
+      "crates/vibe-cli/src/commands/mod.rs",
+      "crates/vibe-cli/src/commands/workflow/mod.rs",
+      "crates/vibe-cli/src/commands/workflow/render.rs",
+      "crates/vibe-cli/src/commands/workflow/decide.rs",
+      "crates/vibe-cli/src/commands/workflow/slop.rs",
+      "crates/vibe-cli/tests/workflow_cli.rs",
+      "Cargo.lock",
+      "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml",
+      "crates/vibe-cli/src/command_progress/inventory.rs",
+      "crates/vibe-cli/src/command_progress/tests.rs"
+    ],
+    "depends_on": [
+      "WF-DIAGNOSE-CLI-1",
+      "WF-DIAGNOSE-CLI-2",
+      "WF-PORTABLE-STORE-5",
+      "WF-FRONTIER-ENGINE-5"
+    ],
+    "order": 150,
+    "facts": [
+      "PROP-093#WF-CONTROL-LEVELS",
+      "PROP-093#WF-DIGEST-APPROVAL",
+      "PROP-093#WF-CLI-SURFACE",
+      "PROP-093#WF-CRATE-LAYERING"
+    ]
+  }
+]

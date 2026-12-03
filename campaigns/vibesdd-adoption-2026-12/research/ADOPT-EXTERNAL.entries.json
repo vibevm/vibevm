@@ -1,0 +1,370 @@
+[
+  {
+    "id": "MCP-WORKFLOW-PROMPTS-1",
+    "group": "MCP-WORKFLOW-PROMPTS",
+    "group_title": "Expose the workflow engine through MCP tools and read-only native prompts.",
+    "title": "The 2024-11-05 server answers its existing requests through an extracted dispatcher while its crate root stays below 510 lines.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-mcp --test dispatcher_extraction extracted_dispatcher_preserves_wire_contract -- --exact && bash tools/cargo-test-ran.sh -p vibe-mcp --lib",
+    "write": [
+      "crates/vibe-mcp/src/lib.rs",
+      "crates/vibe-mcp/src/dispatcher.rs",
+      "crates/vibe-mcp/tests/dispatcher_extraction.rs"
+    ],
+    "depends_on": [],
+    "order": 10,
+    "facts": [
+      "PROP-096#MCP-WORKFLOW-TOOLS"
+    ]
+  },
+  {
+    "id": "MCP-WORKFLOW-PROMPTS-2",
+    "group": "MCP-WORKFLOW-PROMPTS",
+    "group_title": "Expose the workflow engine through MCP tools and read-only native prompts.",
+    "title": "Both transports share the CLI envelope encoder, fixed owner verifier and a held workspace grant.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-mcp --test workflow_grant held_root_survives_rebinding -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_cli workflow_cli_contract -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/envelope.rs",
+      "crates/vibe-cli/src/commands/workflow/render.rs",
+      "crates/vibe-mcp/Cargo.toml",
+      "Cargo.lock",
+      "crates/vibe-mcp/src/context.rs",
+      "crates/vibe-mcp/src/workflow_grant.rs",
+      "crates/vibe-mcp/src/lib.rs",
+      "crates/vibe-mcp/tests/workflow_grant.rs",
+      "crates/vibe-workflow/src/state.rs",
+      "crates/vibe-workflow/src/relocation.rs",
+      "crates/vibe-workflow/src/import.rs",
+      "crates/vibe-workflow/src/frontier.rs",
+      "crates/vibe-workflow/src/diagnose.rs"
+    ],
+    "depends_on": [
+      "MCP-WORKFLOW-PROMPTS-1",
+      "WF-CORE-MODEL",
+      "WF-PORTABLE-STORE",
+      "WF-FRONTIER-ENGINE",
+      "WF-DIAGNOSE-CLI",
+      "SLOP-TELEMETRY-RATCHET"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-096#MCP-WORKFLOW-TOOLS"
+    ]
+  },
+  {
+    "id": "MCP-WORKFLOW-PROMPTS-4",
+    "group": "MCP-WORKFLOW-PROMPTS",
+    "group_title": "Expose the workflow engine through MCP tools and read-only native prompts.",
+    "title": "Read-only status, diagnose and slop tools return canonical CLI bytes without writing.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_mcp_parity read_tools_match_cli_without_effects -- --exact && bash tools/cargo-test-ran.sh -p vibe-mcp --test strict_arguments_sweep every_default_tool_refuses_an_unknown_member -- --exact",
+    "write": [
+      "crates/vibe-mcp/src/tools.rs",
+      "crates/vibe-mcp/src/tools/workflow.rs",
+      "crates/vibe-mcp/tests/strict_arguments_sweep.rs",
+      "crates/vibe-cli/tests/workflow_mcp_parity.rs",
+      "crates/vibe-mcp/src/tools/workflow/read.rs"
+    ],
+    "depends_on": [
+      "MCP-WORKFLOW-PROMPTS-2"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-096#MCP-WORKFLOW-TOOLS"
+    ]
+  },
+  {
+    "id": "MCP-WORKFLOW-PROMPTS-5",
+    "group": "MCP-WORKFLOW-PROMPTS",
+    "group_title": "Expose the workflow engine through MCP tools and read-only native prompts.",
+    "title": "Four mutating tools complete seven-verb byte and authority parity with the CLI.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_mcp_parity seven_tools_match_cli_bytes_and_authority -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_mcp_parity read_tools_match_cli_without_effects -- --exact && bash tools/cargo-test-ran.sh -p vibe-mcp --test strict_arguments_sweep every_default_tool_refuses_an_unknown_member -- --exact",
+    "write": [
+      "crates/vibe-mcp/src/tools.rs",
+      "crates/vibe-mcp/src/tools/workflow.rs",
+      "crates/vibe-mcp/tests/strict_arguments_sweep.rs",
+      "crates/vibe-cli/tests/workflow_mcp_parity.rs",
+      "crates/vibe-mcp/src/tools/workflow/mutate.rs",
+      "vibevm/vibespecs/common/PROP-096-mcp-prompts-and-external-migration.xml",
+      "vibevm/vibespecs/changes/adopt-mcp-workflow-prompts-5/**"
+    ],
+    "depends_on": [
+      "MCP-WORKFLOW-PROMPTS-4",
+      "TRACK-F-EXTERNAL-SDD-2",
+      "TRACK-R-BROWNFIELD-2"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-096#MCP-WORKFLOW-TOOLS"
+    ]
+  },
+  {
+    "id": "MCP-WORKFLOW-PROMPTS-3",
+    "group": "MCP-WORKFLOW-PROMPTS",
+    "group_title": "Expose the workflow engine through MCP tools and read-only native prompts.",
+    "title": "Native MCP discovery lists one workflow template and retrieves only its currently issued prompt without changing session bytes.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-mcp --test mcp_workflow_prompts native_prompt_picker_is_read_only -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_mcp_parity seven_tools_match_cli_bytes_and_authority -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_mcp_parity read_tools_match_cli_without_effects -- --exact && bash tools/cargo-test-ran.sh -p vibe-mcp --test strict_arguments_sweep every_default_tool_refuses_an_unknown_member -- --exact",
+    "write": [
+      "crates/vibe-mcp/src/lib.rs",
+      "crates/vibe-mcp/src/dispatcher.rs",
+      "crates/vibe-mcp/src/prompts.rs",
+      "crates/vibe-mcp/tests/mcp_workflow_prompts.rs",
+      "vibevm/vibespecs/common/PROP-096-mcp-prompts-and-external-migration.xml",
+      "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml",
+      "crates/vibe-cli/tests/workflow_mcp_parity.rs",
+      "vibevm/vibespecs/changes/adopt-mcp-workflow-prompts-3/**"
+    ],
+    "depends_on": [
+      "MCP-WORKFLOW-PROMPTS-5",
+      "WF-FRONTIER-ENGINE",
+      "WF-PORTABLE-STORE"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-096#MCP-NATIVE-PROMPTS",
+      "PROP-093#WF-CRATE-LAYERING",
+      "PROP-093#WF-CLI-SURFACE"
+    ]
+  },
+  {
+    "id": "TRACK-F-EXTERNAL-SDD-1",
+    "group": "TRACK-F-EXTERNAL-SDD",
+    "group_title": "Preview external specifications and fold only owner-selected native mappings.",
+    "title": "A selected OpenSpec or SpecKit domain produces a read-only Reflexion preview that separates live candidates, historical provenance and unresolved mappings.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test import_dialect_preview dialect_preview_preserves_bytes_and_history -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/mod.rs",
+      "crates/vibe-workflow/src/tracks/import_dialect.rs",
+      "crates/vibe-workflow/src/diagnose.rs",
+      "crates/vibe-workflow/tests/import_dialect_preview.rs"
+    ],
+    "depends_on": [
+      "WF-CORE-MODEL",
+      "WF-DIAGNOSE-CLI",
+      "HOST-WAVE1-BRIDGE"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-096#TRACK-F-DIALECT-BRIDGE"
+    ]
+  },
+  {
+    "id": "TRACK-F-EXTERNAL-SDD-6",
+    "group": "TRACK-F-EXTERNAL-SDD",
+    "group_title": "Preview external specifications and fold only owner-selected native mappings.",
+    "title": "A signed, root-confined promotion request names one current product selection independently of confirmation.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test promotion_request selection_is_bound_to_the_preview -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/import_dialect.rs",
+      "crates/vibe-workflow/src/tracks/selection.rs",
+      "crates/vibe-workflow/src/trust.rs",
+      "crates/vibe-cli/src/cli/workflow.rs",
+      "crates/vibe-cli/src/commands/workflow/mod.rs",
+      "crates/vibe-cli/src/commands/workflow/promotion.rs",
+      "crates/vibe-workflow/src/diagnose.rs",
+      "crates/vibe-cli/tests/promotion_request.rs"
+    ],
+    "depends_on": [
+      "TRACK-F-EXTERNAL-SDD-1",
+      "WF-DIAGNOSE-CLI"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-096#TRACK-F-DIALECT-BRIDGE"
+    ]
+  },
+  {
+    "id": "TRACK-F-EXTERNAL-SDD-2",
+    "group": "TRACK-F-EXTERNAL-SDD",
+    "group_title": "Preview external specifications and fold only owner-selected native mappings.",
+    "title": "A selected dialect mapping reaches a native SpecDoc5 unit only through a prerequisite-checked pinned change and an explicit reviewed fold.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test import_fold import_fold_requires_prerequisites_and_fresh_pins -- --exact && bash tools/cargo-test-ran.sh -p vibe-workflow --lib frontier::tests::frontier_uses_observations_and_halts -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_cli workflow_cli_contract -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe command_progress::tests::top_level_policy_inventory_matches_clap -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe command_progress::tests::workflow_finite_task_observed -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/import_dialect.rs",
+      "crates/vibe-workflow/src/tracks/promotion.rs",
+      "crates/vibe-workflow/src/frontier.rs",
+      "crates/vibe-cli/tests/import_fold.rs",
+      "vibevm/vibespecs/common/PROP-096-mcp-prompts-and-external-migration.xml",
+      "crates/vibe-workflow/src/frontier/tests.rs",
+      "crates/vibe-cli/tests/workflow_cli.rs",
+      "crates/vibe-cli/src/commands/workflow/mod.rs",
+      "crates/vibe-cli/src/commands/workflow/promotion.rs",
+      "crates/vibe-cli/src/commands/change/apply.rs",
+      "crates/vibe-workflow/src/frontier/recipe.rs",
+      "vibevm/vibespecs/changes/adopt-track-f-external-sdd-2/**"
+    ],
+    "depends_on": [
+      "TRACK-F-EXTERNAL-SDD-6",
+      "WF-PORTABLE-STORE",
+      "WF-FRONTIER-ENGINE",
+      "WF-DIAGNOSE-CLI"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-096#TRACK-F-DIALECT-BRIDGE"
+    ]
+  },
+  {
+    "id": "TRACK-F-EXTERNAL-SDD-3",
+    "group": "TRACK-F-EXTERNAL-SDD",
+    "group_title": "Preview external specifications and fold only owner-selected native mappings.",
+    "title": "Kiro steering stays context and EARS clauses retain their source identifiers and unknown text.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test import_boundaries kiro_preserves_ears_and_unknowns -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/mod.rs",
+      "crates/vibe-workflow/src/tracks/import_kiro.rs",
+      "crates/vibe-workflow/src/tracks/import_dialect.rs",
+      "crates/vibe-workflow/src/diagnose.rs",
+      "crates/vibe-workflow/tests/import_boundaries.rs"
+    ],
+    "depends_on": [
+      "TRACK-F-EXTERNAL-SDD-2"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-096#TRACK-F-KIRO-AND-SCHEMAS"
+    ]
+  },
+  {
+    "id": "TRACK-F-EXTERNAL-SDD-4",
+    "group": "TRACK-F-EXTERNAL-SDD",
+    "group_title": "Preview external specifications and fold only owner-selected native mappings.",
+    "title": "OpenAPI JSON/YAML operations and JSON Schema members retain declared constraints and unresolved references.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test import_boundaries structured_schema_declarations_are_data -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/mod.rs",
+      "crates/vibe-workflow/src/tracks/import_schemas.rs",
+      "crates/vibe-workflow/src/tracks/import_dialect.rs",
+      "crates/vibe-workflow/src/diagnose.rs",
+      "crates/vibe-workflow/tests/import_boundaries.rs"
+    ],
+    "depends_on": [
+      "TRACK-F-EXTERNAL-SDD-3"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-096#TRACK-F-KIRO-AND-SCHEMAS"
+    ]
+  },
+  {
+    "id": "TRACK-F-EXTERNAL-SDD-5",
+    "group": "TRACK-F-EXTERNAL-SDD",
+    "group_title": "Preview external specifications and fold only owner-selected native mappings.",
+    "title": "Protobuf and SQL boundary declarations complete the deterministic four-format preview and selected pinned fold.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test import_boundaries kiro_and_four_schemas_are_deterministic_data -- --exact && bash tools/cargo-test-ran.sh -p vibe-workflow --test import_boundaries kiro_preserves_ears_and_unknowns -- --exact && bash tools/cargo-test-ran.sh -p vibe-workflow --test import_boundaries structured_schema_declarations_are_data -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test import_fold selected_schema_uses_pinned_fold -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/import_schemas.rs",
+      "crates/vibe-workflow/src/tracks/import_proto_ddl.rs",
+      "crates/vibe-workflow/tests/import_boundaries.rs",
+      "crates/vibe-cli/tests/import_fold.rs",
+      "vibevm/vibespecs/common/PROP-096-mcp-prompts-and-external-migration.xml",
+      "vibevm/vibespecs/changes/adopt-track-f-external-sdd-5/**"
+    ],
+    "depends_on": [
+      "TRACK-F-EXTERNAL-SDD-4"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-096#TRACK-F-KIRO-AND-SCHEMAS"
+    ]
+  },
+  {
+    "id": "TRACK-R-BROWNFIELD-1",
+    "group": "TRACK-R-BROWNFIELD",
+    "group_title": "Recover one brownfield cohort from observed behavior without silently promoting it into a requirement.",
+    "title": "A brownfield cohort returns characterized observations and a read-only Reflexion sidecar even before enrollment or the first commit.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test adopt_preview adopt_preview_retains_witnesses_without_native_state -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/mod.rs",
+      "crates/vibe-workflow/src/tracks/adopt.rs",
+      "crates/vibe-workflow/src/diagnose.rs",
+      "crates/vibe-workflow/tests/adopt_preview.rs"
+    ],
+    "depends_on": [
+      "WF-CORE-MODEL",
+      "WF-DIAGNOSE-CLI",
+      "AI-NATIVE-ACCEL",
+      "HOST-WAVE1-BRIDGE"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-096#TRACK-R-BROWNFIELD-RECOVERY"
+    ]
+  },
+  {
+    "id": "TRACK-R-BROWNFIELD-2",
+    "group": "TRACK-R-BROWNFIELD",
+    "group_title": "Recover one brownfield cohort from observed behavior without silently promoting it into a requirement.",
+    "title": "Brownfield promotion retains unselected observations under every control level and folds a selected cohort only after its scoped build and witnesses pass.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test adopt_promotion selection_is_not_confirmation_or_a_passing_build -- --exact && bash tools/cargo-test-ran.sh -p vibe-workflow --lib frontier::tests::frontier_uses_observations_and_halts -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_cli workflow_cli_contract -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe command_progress::tests::top_level_policy_inventory_matches_clap -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --bin vibe command_progress::tests::workflow_finite_task_observed -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/adopt.rs",
+      "crates/vibe-workflow/src/frontier.rs",
+      "crates/vibe-cli/tests/adopt_promotion.rs",
+      "vibevm/vibespecs/common/PROP-096-mcp-prompts-and-external-migration.xml",
+      "crates/vibe-workflow/src/frontier/tests.rs",
+      "crates/vibe-cli/tests/workflow_cli.rs",
+      "crates/vibe-cli/src/commands/workflow/promotion.rs",
+      "crates/vibe-workflow/src/frontier/recipe.rs",
+      "vibevm/vibespecs/changes/adopt-track-r-brownfield-2/**"
+    ],
+    "depends_on": [
+      "TRACK-R-BROWNFIELD-1",
+      "TRACK-F-EXTERNAL-SDD-2",
+      "WF-FRONTIER-ENGINE",
+      "WF-PORTABLE-STORE"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-096#TRACK-R-BROWNFIELD-RECOVERY"
+    ]
+  },
+  {
+    "id": "MIG-EVALS-1",
+    "group": "MIG-EVALS",
+    "group_title": "Run the five offline migration cases without changing the existing evaluation suites.",
+    "title": "The offline adoption checker proves zero-write brownfield preview and distinguishes missing selection from missing prerequisites on fresh CLI projects.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_migration_evals migration_brownfield_cases_preserve_evidence -- --exact && python3 -I fixtures/vibesdd-adoption-evals/check.py --verify-manifest",
+    "write": [
+      "fixtures/vibesdd-adoption-evals/manifest.toml",
+      "fixtures/vibesdd-adoption-evals/check.py",
+      "crates/vibe-cli/tests/vibesdd_migration_evals.rs",
+      "fixtures/vibesdd-adoption-evals/MIG-01-brownfield-no-norm-yet/**",
+      "fixtures/vibesdd-adoption-evals/MIG-02-doc-code-divergence/**"
+    ],
+    "depends_on": [
+      "DESLOP-EVALS",
+      "TRACK-R-BROWNFIELD-2"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-096#MIG-EVAL-CORPUS"
+    ]
+  },
+  {
+    "id": "MIG-EVALS-2",
+    "group": "MIG-EVALS",
+    "group_title": "Run the five offline migration cases without changing the existing evaluation suites.",
+    "title": "One trusted Rust suite runs registered MIG and DESLOP cases offline and grades observed migration artifacts.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_migration_evals migration_corpus_runs_with_deslop_offline -- --exact && python3 -I fixtures/vibesdd-adoption-evals/check.py --verify-manifest",
+    "write": [
+      "fixtures/vibesdd-adoption-evals/manifest.toml",
+      "fixtures/vibesdd-adoption-evals/check.py",
+      "crates/vibe-cli/tests/vibesdd_migration_evals.rs",
+      "fixtures/vibesdd-adoption-evals/MIG-03-openspec-staged-fold/**",
+      "fixtures/vibesdd-adoption-evals/MIG-04-speckit-feature-to-domain/**",
+      "fixtures/vibesdd-adoption-evals/MIG-05-kiro-and-schema-import/**",
+      "vibevm/vibespecs/common/PROP-096-mcp-prompts-and-external-migration.xml",
+      "crates/vibe-cli/tests/vibesdd_deslop_evals.rs",
+      "crates/vibe-cli/tests/adoption_eval_support/deslop.rs",
+      "vibevm/vibespecs/changes/adopt-mig-evals-2/**"
+    ],
+    "depends_on": [
+      "MIG-EVALS-1",
+      "TRACK-F-EXTERNAL-SDD-5"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-096#MIG-EVAL-CORPUS"
+    ]
+  }
+]

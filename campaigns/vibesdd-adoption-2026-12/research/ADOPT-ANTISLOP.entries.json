@@ -1,0 +1,391 @@
+[
+  {
+    "id": "SLOP-TELEMETRY-RATCHET-1",
+    "group": "SLOP-TELEMETRY-RATCHET",
+    "group_title": "Measure per-domain slop signals and enforce reviewed mechanical ceilings on request.",
+    "title": "A read-only domain snapshot reports the seven spec smells and code and test proxies with their evidence and population.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --lib domain_snapshot_separates_zero_unknown_and_raw_hits",
+    "write": [
+      "crates/vibe-workflow/src/lib.rs",
+      "crates/vibe-workflow/src/slop/mod.rs",
+      "crates/vibe-workflow/src/slop/spec_smells.rs",
+      "crates/vibe-workflow/src/slop/code_signals.rs",
+      "crates/vibe-workflow/src/slop/test_signals.rs"
+    ],
+    "depends_on": [
+      "WF-DIAGNOSE-CLI",
+      "AI-NATIVE-ACCEL"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-095#SLOP-OBSERVATIONAL-TELEMETRY"
+    ]
+  },
+  {
+    "id": "SLOP-TELEMETRY-RATCHET-2",
+    "group": "SLOP-TELEMETRY-RATCHET",
+    "group_title": "Measure per-domain slop signals and enforce reviewed mechanical ceilings on request.",
+    "title": "Slop and diagnose expose the same observations, and only an opted-in slop scan enforces a trusted ratchet.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_slop_ratchet trusted_ratchet_cannot_be_raised_by_candidate && bash tools/cargo-test-ran.sh -p vibe-workflow --lib frontier::tests::frontier_uses_observations_and_halts -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_cli workflow_cli_contract -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/slop/ratchet.rs",
+      "crates/vibe-workflow/src/slop/mod.rs",
+      "crates/vibe-workflow/src/diagnose.rs",
+      "crates/vibe-cli/src/cli/workflow.rs",
+      "crates/vibe-cli/src/commands/workflow/mod.rs",
+      "crates/vibe-cli/src/commands/workflow/slop.rs",
+      "tools/vibe-slop-check.sh",
+      "crates/vibe-cli/tests/workflow_slop_ratchet.rs",
+      "crates/vibe-cli/tests/workflow_cli.rs",
+      "crates/vibe-workflow/src/frontier/tests.rs",
+      "vibevm/vibespecs/common/PROP-095-antislop-distillation-and-upgrade.xml",
+      "vibevm/vibespecs/changes/adopt-slop-telemetry-ratchet-2/**"
+    ],
+    "depends_on": [
+      "SLOP-TELEMETRY-RATCHET-1",
+      "WF-CORE-MODEL",
+      "WF-DIAGNOSE-CLI",
+      "HOST-WAVE1-BRIDGE"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-095#SLOP-OBSERVATIONAL-TELEMETRY",
+      "PROP-095#SLOP-AUTO-CONTROL"
+    ]
+  },
+  {
+    "id": "SLOP-TRACK-D-ENGINE-1",
+    "group": "SLOP-TRACK-D-ENGINE",
+    "group_title": "Review bounded Track D effects before releasing destructive instructions.",
+    "title": "Track D refuses to classify a destructive proposal until every disappearing obligation and verifier has a disposition.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_deslop_cohort parent_removal_expands_live_losses_before_any_control_gate && bash tools/cargo-test-ran.sh -p vibe-workflow --lib frontier::tests::frontier_uses_observations_and_halts -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_cli workflow_cli_contract -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/mod.rs",
+      "crates/vibe-workflow/src/tracks/deslop.rs",
+      "crates/vibe-workflow/src/tracks/deslop/cohort.rs",
+      "crates/vibe-workflow/src/frontier.rs",
+      "crates/vibe-workflow/src/tracks/deslop/material.rs",
+      "crates/vibe-cli/tests/workflow_cli.rs",
+      "crates/vibe-workflow/src/frontier/tests.rs",
+      "crates/vibe-cli/tests/workflow_deslop_cohort.rs",
+      "crates/vibe-workflow/src/frontier/recipe.rs"
+    ],
+    "depends_on": [
+      "SLOP-TELEMETRY-RATCHET-2",
+      "WF-PORTABLE-STORE",
+      "WF-FRONTIER-ENGINE",
+      "VIBESDD-1015-PACK",
+      "HOST-WAVE1-BRIDGE"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-095#SLOP-TRINITY-DCE-DSE-DTE"
+    ]
+  },
+  {
+    "id": "SLOP-TRACK-D-ENGINE-3",
+    "group": "SLOP-TRACK-D-ENGINE",
+    "group_title": "Review bounded Track D effects before releasing destructive instructions.",
+    "title": "Destructive Track D instructions are withheld unless a surviving named witness distinguishes the intended behavior from a real counterexample.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --lib isolated_witness_rejects_build_failure_and_mock_only_green",
+    "write": [
+      "crates/vibe-workflow/src/tracks/deslop.rs",
+      "crates/vibe-workflow/src/tracks/deslop/witness.rs"
+    ],
+    "depends_on": [
+      "SLOP-TRACK-D-ENGINE-1",
+      "WF-PORTABLE-STORE"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-095#SLOP-BEHAVIORAL-WITNESS-AND-FOLD"
+    ]
+  },
+  {
+    "id": "SLOP-TRACK-D-ENGINE-6",
+    "group": "SLOP-TRACK-D-ENGINE",
+    "group_title": "Review bounded Track D effects before releasing destructive instructions.",
+    "title": "Each optimization pass retains distinct behavior and defers unresolved losses.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --lib deslop_pass_predicates && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_deslop_cohort parent_removal_expands_live_losses_before_any_control_gate",
+    "write": [
+      "crates/vibe-workflow/src/tracks/deslop.rs",
+      "crates/vibe-workflow/src/tracks/deslop/predicates.rs",
+      "crates/vibe-workflow/src/tracks/deslop/predicate_tests.rs",
+      "vibevm/vibespecs/common/PROP-095-antislop-distillation-and-upgrade.xml",
+      "vibevm/vibespecs/changes/adopt-slop-track-d-engine-6/**"
+    ],
+    "depends_on": [
+      "SLOP-TRACK-D-ENGINE-3"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-095#SLOP-TRINITY-DCE-DSE-DTE"
+    ]
+  },
+  {
+    "id": "SLOP-TRACK-D-ENGINE-2",
+    "group": "SLOP-TRACK-D-ENGINE",
+    "group_title": "Review bounded Track D effects before releasing destructive instructions.",
+    "title": "A destructive diff cannot advance on an author’s own review or on clearance for different bytes.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --lib skeptic_clearance_binds_independent_review_to_actual_diff",
+    "write": [
+      "crates/vibe-workflow/src/tracks/deslop.rs",
+      "crates/vibe-workflow/src/tracks/deslop/skeptic.rs",
+      "vibevm/vibespecs/common/PROP-095-antislop-distillation-and-upgrade.xml",
+      "vibevm/vibespecs/changes/adopt-slop-track-d-engine-2/**",
+      "crates/vibe-workflow/src/trust.rs",
+      "crates/vibe-workflow/src/trust/tests.rs"
+    ],
+    "depends_on": [
+      "SLOP-TRACK-D-ENGINE-6",
+      "WF-FRONTIER-ENGINE",
+      "VIBESDD-1015-PACK"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-095#SLOP-COLD-SKEPTIC"
+    ]
+  },
+  {
+    "id": "SLOP-TRACK-D-ENGINE-4",
+    "group": "SLOP-TRACK-D-ENGINE",
+    "group_title": "Review bounded Track D effects before releasing destructive instructions.",
+    "title": "A pinned fold preserves local obligations and distinguishes actual registry comparisons from refusals.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_deslop_fold deslop_fold_inventory_and_offline_compat",
+    "write": [
+      "crates/vibe-workflow/src/tracks/deslop.rs",
+      "crates/vibe-workflow/src/tracks/deslop/fold.rs",
+      "crates/vibe-cli/src/commands/workflow/deslop.rs",
+      "crates/vibe-cli/src/commands/workflow/mod.rs",
+      "crates/vibe-cli/tests/workflow_deslop_fold.rs"
+    ],
+    "depends_on": [
+      "SLOP-TRACK-D-ENGINE-2",
+      "SLOP-TRACK-D-ENGINE-3"
+    ],
+    "order": 50,
+    "facts": [
+      "PROP-095#SLOP-BEHAVIORAL-WITNESS-AND-FOLD"
+    ]
+  },
+  {
+    "id": "SLOP-TRACK-D-ENGINE-7",
+    "group": "SLOP-TRACK-D-ENGINE",
+    "group_title": "Review bounded Track D effects before releasing destructive instructions.",
+    "title": "Separate sealed reader responses expose every lost answer before destructive release.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-workflow --test deslop_readers sealed_readers_grade_each_answer",
+    "write": [
+      "crates/vibe-workflow/src/tracks/deslop.rs",
+      "crates/vibe-workflow/src/tracks/deslop/readers.rs",
+      "crates/vibe-workflow/tests/deslop_readers.rs",
+      "crates/vibe-workflow/tests/data/deslop-readers/**"
+    ],
+    "depends_on": [
+      "SLOP-TRACK-D-ENGINE-4"
+    ],
+    "order": 60,
+    "facts": [
+      "PROP-095#SLOP-BEHAVIORAL-WITNESS-AND-FOLD"
+    ]
+  },
+  {
+    "id": "SLOP-TRACK-D-ENGINE-5",
+    "group": "SLOP-TRACK-D-ENGINE",
+    "group_title": "Review bounded Track D effects before releasing destructive instructions.",
+    "title": "Track D releases only the pinned fold and cleanup bytes covered by the verified witnesses, independent review and detached approval.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_deslop_release deslop_managed_apply_rechecks_held_material && bash tools/cargo-test-ran.sh -p vibe-workflow --test effect_digest_and_gate_matrix effect_digest_and_gate_matrix -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_deslop_fold deslop_fold_inventory_and_offline_compat && bash tools/cargo-test-ran.sh -p vibe-workflow --lib isolated_witness_rejects_build_failure_and_mock_only_green && bash tools/cargo-test-ran.sh -p vibe-workflow --test deslop_readers sealed_readers_grade_each_answer",
+    "write": [
+      "crates/vibe-workflow/src/tracks/deslop.rs",
+      "crates/vibe-workflow/src/tracks/deslop/release.rs",
+      "crates/vibe-workflow/src/decision.rs",
+      "crates/vibe-workflow/src/frontier.rs",
+      "crates/vibe-cli/src/commands/workflow/deslop.rs",
+      "crates/vibe-cli/src/commands/workflow/mod.rs",
+      "crates/vibe-workflow/tests/effect_digest_and_gate_matrix.rs",
+      "crates/vibe-cli/tests/workflow_deslop_release.rs",
+      "vibevm/vibespecs/common/PROP-095-antislop-distillation-and-upgrade.xml",
+      "vibevm/vibespecs/changes/adopt-slop-track-d-engine-5/**"
+    ],
+    "depends_on": [
+      "SLOP-TRACK-D-ENGINE-7",
+      "SLOP-TRACK-D-ENGINE-4",
+      "WF-FRONTIER-ENGINE"
+    ],
+    "order": 70,
+    "facts": [
+      "PROP-095#SLOP-BEHAVIORAL-WITNESS-AND-FOLD"
+    ]
+  },
+  {
+    "id": "TRACK-U-UPGRADE-1",
+    "group": "TRACK-U-UPGRADE",
+    "group_title": "Upgrade a consumer by composing individually verified release effects.",
+    "title": "The upgrade planner returns ordered verified-effect boundaries for one selected consumer without modifying it.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_upgrade_plan upgrade_plan_keeps_file_authority_separate_from_release && bash tools/cargo-test-ran.sh -p vibe-workflow --lib frontier::tests::frontier_uses_observations_and_halts -- --exact && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_cli workflow_cli_contract -- --exact",
+    "write": [
+      "crates/vibe-workflow/src/tracks/mod.rs",
+      "crates/vibe-workflow/src/tracks/upgrade.rs",
+      "crates/vibe-workflow/src/frontier.rs",
+      "crates/vibe-workflow/src/frontier/tests.rs",
+      "crates/vibe-cli/tests/workflow_cli.rs",
+      "crates/vibe-cli/src/commands/workflow/upgrade.rs",
+      "crates/vibe-cli/src/commands/workflow/mod.rs",
+      "crates/vibe-cli/tests/workflow_upgrade_plan.rs",
+      "crates/vibe-workflow/src/frontier/recipe.rs"
+    ],
+    "depends_on": [
+      "SLOP-TRACK-D-ENGINE-5",
+      "WF-FRONTIER-ENGINE",
+      "WF-PORTABLE-STORE",
+      "VIBESDD-1015-PACK",
+      "HOST-WAVE1-BRIDGE"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-095#TRACK-U-COMPOSITIONAL-UPGRADE"
+    ]
+  },
+  {
+    "id": "TRACK-U-UPGRADE-4",
+    "group": "TRACK-U-UPGRADE",
+    "group_title": "Upgrade a consumer by composing individually verified release effects.",
+    "title": "Conversion and skill previews bind only the selected files and project projections.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_upgrade_preview upgrade_preview_binds_bytes_and_skill_projection",
+    "write": [
+      "crates/vibe-workflow/src/tracks/upgrade.rs",
+      "crates/vibe-cli/src/commands/workflow/upgrade.rs",
+      "crates/vibe-cli/src/commands/workflow/upgrade_preview.rs",
+      "crates/vibe-cli/tests/workflow_upgrade_preview.rs"
+    ],
+    "depends_on": [
+      "TRACK-U-UPGRADE-1"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-095#TRACK-U-COMPOSITIONAL-UPGRADE"
+    ]
+  },
+  {
+    "id": "TRACK-U-UPGRADE-2",
+    "group": "TRACK-U-UPGRADE",
+    "group_title": "Upgrade a consumer by composing individually verified release effects.",
+    "title": "A resumed upgrade validates the durable prefix and recovers only the locally granted manifest operation.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_upgrade_replay upgrade_replay_validates_local_prefix",
+    "write": [
+      "crates/vibe-workflow/src/tracks/upgrade.rs",
+      "crates/vibe-workflow/src/tracks/upgrade/replay.rs",
+      "crates/vibe-cli/tests/vibesdd_upgrade_replay.rs",
+      "crates/vibe-cli/tests/upgrade_support/mod.rs"
+    ],
+    "depends_on": [
+      "TRACK-U-UPGRADE-4",
+      "WF-FRONTIER-ENGINE"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-095#TRACK-U-COMPOSITIONAL-UPGRADE"
+    ]
+  },
+  {
+    "id": "TRACK-U-UPGRADE-3",
+    "group": "TRACK-U-UPGRADE",
+    "group_title": "Upgrade a consumer by composing individually verified release effects.",
+    "title": "A resumed upgrade verifies its completed prefix and finishes with the same consumer bytes as an uninterrupted run.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_upgrade interrupted_upgrade_matches_uninterrupted_and_stops_at_refusal && bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_upgrade_replay upgrade_replay_validates_local_prefix && bash tools/cargo-test-ran.sh -p vibe-cli --test workflow_upgrade_preview upgrade_preview_binds_bytes_and_skill_projection",
+    "write": [
+      "crates/vibe-cli/tests/vibesdd_upgrade.rs",
+      "vibevm/vibespecs/common/PROP-095-antislop-distillation-and-upgrade.xml",
+      "vibevm/vibespecs/changes/adopt-track-u-upgrade-3/**"
+    ],
+    "depends_on": [
+      "TRACK-U-UPGRADE-2"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-095#TRACK-U-COMPOSITIONAL-UPGRADE"
+    ]
+  },
+  {
+    "id": "DESLOP-EVALS-1",
+    "group": "DESLOP-EVALS",
+    "group_title": "Exercise three Track D cases offline against the built CLI.",
+    "title": "A mixed-track manifest registers offline cases and a pure grader consumes trusted Rust captures.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_deslop_evals deslop_shared_manifest_and_capture_contract && python3 -I fixtures/vibesdd-adoption-evals/check.py --verify-manifest",
+    "write": [
+      "fixtures/vibesdd-adoption-evals/manifest.toml",
+      "fixtures/vibesdd-adoption-evals/check.py",
+      "crates/vibe-cli/tests/vibesdd_deslop_evals.rs",
+      "crates/vibe-cli/tests/adoption_eval_support/mod.rs"
+    ],
+    "depends_on": [
+      "SLOP-TRACK-D-ENGINE-5",
+      "SLOP-TELEMETRY-RATCHET-2"
+    ],
+    "order": 10,
+    "facts": [
+      "PROP-095#DESLOP-EVAL-CORPUS"
+    ]
+  },
+  {
+    "id": "DESLOP-EVALS-3",
+    "group": "DESLOP-EVALS",
+    "group_title": "Exercise three Track D cases offline against the built CLI.",
+    "title": "The offline DSE eval rejects an unlisted child and a lost deadline invariant before accepting the corrected pinned fold.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_deslop_evals deslop_01_preserves_equality_and_every_live_child",
+    "write": [
+      "fixtures/vibesdd-adoption-evals/manifest.toml",
+      "fixtures/vibesdd-adoption-evals/check.py",
+      "crates/vibe-cli/tests/vibesdd_deslop_evals.rs",
+      "fixtures/vibesdd-adoption-evals/DESLOP-01-spec-distillation-and-dse/**"
+    ],
+    "depends_on": [
+      "DESLOP-EVALS-1"
+    ],
+    "order": 20,
+    "facts": [
+      "PROP-095#DESLOP-EVAL-CORPUS"
+    ]
+  },
+  {
+    "id": "DESLOP-EVALS-2",
+    "group": "DESLOP-EVALS",
+    "group_title": "Exercise three Track D cases offline against the built CLI.",
+    "title": "The offline DCE case removes one forwarder while preserving the near-twin and its distinct boundary behavior.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_deslop_evals deslop_02_checks_control_and_reviewed_excess",
+    "write": [
+      "fixtures/vibesdd-adoption-evals/manifest.toml",
+      "fixtures/vibesdd-adoption-evals/check.py",
+      "crates/vibe-cli/tests/vibesdd_deslop_evals.rs",
+      "fixtures/vibesdd-adoption-evals/DESLOP-02-code-dce-with-control/**"
+    ],
+    "depends_on": [
+      "DESLOP-EVALS-3"
+    ],
+    "order": 30,
+    "facts": [
+      "PROP-095#DESLOP-EVAL-CORPUS"
+    ]
+  },
+  {
+    "id": "DESLOP-EVALS-4",
+    "group": "DESLOP-EVALS",
+    "group_title": "Exercise three Track D cases offline against the built CLI.",
+    "title": "The offline DTE case proves replacement before deletion and the full DESLOP suite grades actual evidence.",
+    "check": "bash tools/cargo-test-ran.sh -p vibe-cli --test vibesdd_deslop_evals deslop_suite_grades_every_registered_case && python3 -I fixtures/vibesdd-adoption-evals/check.py --verify-manifest",
+    "write": [
+      "fixtures/vibesdd-adoption-evals/manifest.toml",
+      "fixtures/vibesdd-adoption-evals/check.py",
+      "crates/vibe-cli/tests/vibesdd_deslop_evals.rs",
+      "fixtures/vibesdd-adoption-evals/DESLOP-03-dte-mock-mirror-replacement/**",
+      "vibevm/vibespecs/common/PROP-095-antislop-distillation-and-upgrade.xml",
+      "vibevm/vibespecs/changes/adopt-deslop-evals-4/**"
+    ],
+    "depends_on": [
+      "DESLOP-EVALS-2"
+    ],
+    "order": 40,
+    "facts": [
+      "PROP-095#DESLOP-EVAL-CORPUS"
+    ]
+  }
+]
