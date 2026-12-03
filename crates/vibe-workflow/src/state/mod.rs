@@ -1,5 +1,6 @@
 //! The locator selects a store; only its commit selects a generation.
 mod io;
+mod publish;
 mod wire;
 use crate::{
     control::ProjectPolicy,
@@ -10,10 +11,8 @@ use crate::{
     portable::{Bundle, preflight},
     trust::TrustStore,
 };
-use io::{
-    authorize, child_id, decode, durable, identity, load_tree, resume_root, safe, stage_name,
-    switch, sync, write,
-};
+use io::Installation;
+use io::{authorize, decode, identity, load_tree, resume_root, safe, stage_name, sync, write};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specmark::spec;
@@ -95,6 +94,8 @@ struct Intent {
     stage: String,
     identity: String,
     files: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    publication: Option<publish::Approval>,
 }
 struct Selected {
     locator: Locator,
@@ -108,6 +109,8 @@ pub struct Store<'a> {
     project: &'a Project,
     grant: Option<(&'a str, &'a Project)>,
     checkpoint: fn(&str),
+    #[cfg(test)]
+    pub(crate) test_pins: Option<&'a TrustStore>,
 }
 impl<'a> Store<'a> {
     pub fn new(project: &'a Project) -> Self {
@@ -115,6 +118,8 @@ impl<'a> Store<'a> {
             project,
             grant: None,
             checkpoint: |_| {},
+            #[cfg(test)]
+            test_pins: None,
         }
     }
     pub fn with_grant(mut self, id: &'a str, grant: &'a Project) -> Self {
@@ -147,6 +152,12 @@ impl<'a> Store<'a> {
         let s = self
             .selected(id, &self.local(id)?)?
             .ok_or(SessionNotFound)?;
+        if s.bundle.values().any(|b| {
+            serde_json::from_slice::<crate::decision::EffectManifest>(b)
+                .is_ok_and(|m| m.gate_reason.starts_with("publication-v1 "))
+        }) {
+            return Err(ApprovalRequired.into());
+        }
         let (project, suffix) = self.placement(s.locator.storage, &s.locator.destination_id, id)?;
         let same_target = match (s.locator.storage, recipe.destination) {
             (StorageKind::Private, Destination::Private)
@@ -195,6 +206,7 @@ impl<'a> Store<'a> {
                     actor,
                     expected_manifest_sha256,
                     proof_sha256,
+                    pending_token: None,
                 },
             ) if w.outcome == StepOutcome::AwaitingOwner => {
                 if expected_manifest_sha256 != submitted {
@@ -277,11 +289,19 @@ impl<'a> Store<'a> {
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER")]
     pub fn status(&self, session_id: &str) -> Result<Value> {
         ProjectPolicy::load(self.project)?;
-        let s = self
-            .selected(session_id, &self.local(session_id)?)?
-            .ok_or(SessionNotFound)?;
-        let mut v = parse(serde_json::to_value(s.workflow))?;
-        v["generation"] = s.commit.generation.into();
+        let local = self.local(session_id)?;
+        let s = self.selected(session_id, &local)?;
+        let n = s.as_ref().map_or(0, |s| s.commit.generation);
+        let mut v = s
+            .as_ref()
+            .map(|s| parse(serde_json::to_value(&s.workflow)))
+            .transpose()?
+            .unwrap_or_default();
+        if let Some(p) = self.pending(&local, n)? {
+            return p.view(self, v);
+        }
+        s.ok_or(SessionNotFound)?;
+        v["generation"] = n.into();
         Ok(v)
     }
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER")]
@@ -292,6 +312,18 @@ impl<'a> Store<'a> {
         clearance: Option<&VerifiedPublication>,
         next: impl FnOnce(Option<&Bundle>) -> Result<(Bundle, Value)>,
     ) -> Result<Value> {
+        self.transition(req, observed, clearance, None, false, next)
+    }
+    fn transition(
+        &self,
+        delivery: &MutationRequest,
+        observed: u64,
+        clearance: Option<&VerifiedPublication>,
+        proof: Option<&[u8]>,
+        refresh: bool,
+        next: impl FnOnce(Option<&Bundle>) -> Result<(Bundle, Value)>,
+    ) -> Result<Value> {
+        let req = delivery;
         let hash = sha256(&req.canonical_bytes()?);
         let id = &req.session_id;
         let local = self.local(id)?;
@@ -307,10 +339,96 @@ impl<'a> Store<'a> {
         }
         let _guard = guard.ok_or(ConcurrentAdvance)?;
         let n = s.as_ref().map_or(0, |s| s.commit.generation);
+        let journal = safe(
+            self.project
+                .read_file_bounded(&format!("{local}/{INTENT}"), 4 * CAP),
+        )?
+        .map(|b| decode::<Intent>(&b))
+        .transpose()?;
+        if let (Some(i), Some(s)) = (&journal, &s)
+            && i.publication.as_ref().is_some_and(|p| p.replay(&hash))
+            && canonical(&s.commit)? == canonical(&i.commit)?
+            && s.locator == i.locator
+        {
+            return Ok(i.commit.last_response.clone());
+        }
+        let recovery = journal
+            .as_ref()
+            .filter(|i| i.commit.generation == n.saturating_add(1) && i.publication.is_some());
+        let pending = self.pending(&local, n)?;
+        let mut approved = None;
+        let mut staged = None;
+        let req = if let Some(p) = &pending {
+            let recovering = recovery.is_some_and(|i| {
+                i.commit.last_request_sha256 == hash
+                    || i.publication.as_ref().is_some_and(|a| a.replay(&hash))
+            });
+            if recovering {
+                &p.original
+            } else if matches!(
+                req.op,
+                Operation::Decide {
+                    pending_token: Some(_),
+                    ..
+                }
+            ) {
+                if observed != n && observed != p.generation {
+                    return Err(ConcurrentAdvance.into());
+                }
+                let (b, a) = self.consume(p, req, proof, &local, s.as_ref())?;
+                approved = Some(a);
+                staged = Some(b);
+                &p.original
+            } else if p.original_hash()? == hash && !refresh && p.automatic(self, &local)? {
+                let (b, a) = self.consume(p, req, None, &local, s.as_ref())?;
+                approved = Some(a);
+                staged = Some(b);
+                &p.original
+            } else if (p.original_hash()? == hash && !refresh)
+                || matches!(
+                    req.op,
+                    Operation::Next {
+                        action: NextAction::Issue,
+                        ..
+                    }
+                ) && !refresh
+            {
+                return p.view(
+                    self,
+                    s.as_ref()
+                        .map(|s| parse(serde_json::to_value(&s.workflow)))
+                        .transpose()?
+                        .unwrap_or_default(),
+                );
+            } else if refresh && p.original_hash()? == hash && recovery.is_none() {
+                req
+            } else {
+                return Err(StalePredecessor.into());
+            }
+        } else if matches!(
+            req.op,
+            Operation::Decide {
+                pending_token: Some(_),
+                ..
+            }
+        ) || refresh
+        {
+            return Err(StalePredecessor.into());
+        } else {
+            req
+        };
+        let hash = sha256(&req.canonical_bytes()?);
         if before == n && n > 0 && matches!(req.op, Operation::Start { .. }) {
             return Err(InvalidState.into());
         }
-        if observed != n || before != n {
+        let pending_delivery = matches!(
+            delivery.op,
+            Operation::Decide {
+                pending_token: Some(_),
+                ..
+            }
+        ) && pending.as_ref().is_some_and(|p| p.generation == observed);
+        if (observed != n && !pending_delivery) || before != n {
             return Err(ConcurrentAdvance.into());
         }
         let policy = ProjectPolicy::load(self.project)?;
@@ -354,8 +472,10 @@ impl<'a> Store<'a> {
                 }
                 v.recording(Some(&selected.bundle))?;
                 v.recheck()?;
-            } else if selected.workflow.outcome == StepOutcome::AwaitingOwner
-                || kind == StorageKind::Shared
+            } else if approved.is_none()
+                && recovery.is_none()
+                && (selected.workflow.outcome == StepOutcome::AwaitingOwner
+                    || (kind == StorageKind::Shared && matches!(req.op, Operation::Decide { .. })))
             {
                 return Err(ApprovalRequired.into());
             }
@@ -364,13 +484,7 @@ impl<'a> Store<'a> {
             .as_ref()
             .map(|s| canonical(&s.commit).map(|b| sha256(&b)))
             .transpose()?;
-        let pending = safe(
-            self.project
-                .read_file_bounded(&format!("{local}/{INTENT}"), 4 * CAP),
-        )?
-        .map(|b| decode::<Intent>(&b))
-        .transpose()?;
-        if let Some(i) = pending.as_ref().filter(|i| i.old == old) {
+        if let Some(i) = journal.as_ref().filter(|i| i.old == old) {
             check(
                 i.commit.last_request_sha256 == hash
                     && i.commit.generation == n.checked_add(1).ok_or(InvalidState)?
@@ -385,10 +499,15 @@ impl<'a> Store<'a> {
             self.finish(project, &root, &ctl, i, clearance, id)?;
             return Ok(i.commit.last_response.clone());
         }
-        if let Some(i) = pending {
+        if let Some(i) = journal {
             check(old == Some(sha256(&canonical(&i.commit)?)))?;
         }
-        let (mut bundle, mut response) = next(s.as_ref().map(|s| &s.bundle))?;
+        let (mut bundle, mut response) = if let Some(mut b) = staged {
+            let c: Commit = decode(&b.remove(COMMIT).ok_or(InvalidState)?)?;
+            (b, c.last_response)
+        } else {
+            next(s.as_ref().map(|s| &s.bundle))?
+        };
         let w = workflow(&bundle, id)?;
         if let Operation::Start {
             track,
@@ -413,7 +532,7 @@ impl<'a> Store<'a> {
         check(bytes.len() <= CAP && bundle.values().all(|v| v.len() <= FILE_CAP))?;
         bundle.insert(COMMIT.into(), bytes);
         let base = safe(project.root_dir())?;
-        let checked = preflight(
+        let mut checked = preflight(
             self.project,
             &base,
             &path,
@@ -421,148 +540,54 @@ impl<'a> Store<'a> {
             self.grant.map(|(_, g)| g),
             bundle,
         )?;
-        authorize(
-            &checked,
-            clearance,
-            &commit,
-            s.as_ref().map(|s| s.locator.root_identity.as_str()),
-        )?;
-        checked.install(|mut root, missing, bundle| {
-            if n == 0 && missing.is_empty() {
-                return Err(UnsafePath.into());
+        if checked.is_publishable() && clearance.is_none() && approved.is_none() {
+            let p = self.stage_preview(req, kind, dest, checked.bundle(), s.as_ref(), &local)?;
+            if w.control_level != crate::model::ControlLevel::Yolo {
+                return p.view(
+                    self,
+                    s.as_ref()
+                        .map(|s| parse(serde_json::to_value(&s.workflow)))
+                        .transpose()?
+                        .unwrap_or_default(),
+                );
             }
-            let bootstrap_stage = (n == 0).then(stage_name).transpose()?;
-            for (ix, p) in missing.iter().enumerate() {
-                let child = if let Some(name) = &bootstrap_stage
-                    && ix + 1 == missing.len()
-                {
-                    safe(root.create_child_exclusive(name))?
-                } else {
-                    safe(root.ensure_child(p))?
-                };
-                sync(&root)?;
-                root = child;
-            }
-            let locator = Locator {
-                schema: 1,
-                storage: kind,
-                destination_id: dest.into(),
-                root_identity: identity(&root)?,
-            };
-            check(s.as_ref().is_none_or(|s| s.locator == locator))?;
-            let gens = safe(root.ensure_child("generations"))?;
-            sync(&root)?;
-            let stage = stage_name()?;
-            let staged = safe(gens.create_child_exclusive(&stage))?;
-            sync(&gens)?;
-            let mut files = BTreeMap::new();
-            for (p, bytes) in bundle.iter().filter(|(p, _)| *p != COMMIT) {
-                write(project, &staged, p, bytes, None)?;
-                files.insert(p.clone(), sha256(bytes));
-            }
-            let i = Intent {
-                old,
-                bootstrap_stage,
-                locator,
-                commit,
-                identity: child_id(&gens, &stage)?,
-                stage,
-                files,
-            };
-            let journal = canonical(&i)?;
-            check(journal.len() <= 4 * CAP)?;
-            write(
+            let (b, a) = self.consume(&p, req, None, &local, s.as_ref())?;
+            approved = Some(a);
+            checked = preflight(
                 self.project,
-                &safe(self.project.root_dir())?,
-                &format!("{local}/{INTENT}"),
-                &journal,
-                None,
+                &base,
+                &path,
+                kind,
+                self.grant.map(|(_, g)| g),
+                b,
             )?;
-            let ctl = safe(
-                self.project
-                    .dir(&local.split('/').collect::<Vec<_>>(), false),
+        }
+        if let Some(a) = &approved {
+            check(checked.is_publishable())?;
+            a.verify(self, checked.bundle(), &commit)?;
+        } else {
+            authorize(
+                &checked,
+                clearance,
+                &commit,
+                s.as_ref().map(|s| s.locator.root_identity.as_str()),
             )?;
-            let root = resume_root(project, &path, &i)?;
-            self.finish(project, &root, &ctl, &i, clearance, id)?;
-            Ok(i.commit.last_response)
-        })
-    }
-    fn finish(
-        &self,
-        p: &Project,
-        root: &Pinned,
-        ctl: &Pinned,
-        i: &Intent,
-        clearance: Option<&VerifiedPublication>,
-        id: &str,
-    ) -> Result<()> {
-        check(identity(root)? == i.locator.root_identity)?;
-        let gens = safe(root.open_child("generations"))?;
-        let number = i.commit.generation.to_string();
-        let installed = safe(gens.open_child_checked(&number))?.is_some();
-        let source = if installed { &number } else { &i.stage };
-        let state = safe(gens.inspect_child_state(source))?.ok_or(InvalidState)?;
-        check(state.identity.as_str() == i.identity)?;
-        let mut b = load_tree(p, &safe(gens.open_child(source))?)?;
-        check(
-            b.len() == i.files.len() && b.iter().all(|(k, v)| i.files.get(k) == Some(&sha256(v))),
-        )?;
-        workflow(&b, id)?;
-        let bytes = canonical(&i.commit)?;
-        check(bytes.len() <= CAP)?;
-        b.insert(COMMIT.into(), bytes.clone());
-        let checked = preflight(
-            self.project,
-            root,
-            "",
-            i.locator.storage,
-            self.grant.map(|(_, g)| g),
-            b,
-        )?;
-        authorize(
-            &checked,
-            clearance,
-            &i.commit,
-            Some(&i.locator.root_identity),
-        )?;
-        checked.install(|root, _, bundle| {
-            let journal = canonical(i)?;
-            let j = Some((self.project, ctl, journal.as_slice()));
-            if !installed {
-                #[cfg(target_os = "linux")]
-                safe(gens.retire_directory_noreplace_to(&gens, source, &number, &state))?;
-                #[cfg(not(target_os = "linux"))]
-                durable(
-                    safe(gens.rename_child_noreplace_to_durable(&gens, source, &number, &state))?,
-                    j,
-                )?;
-            }
-            durable(gens.sync_directory(), j)?;
-            check(child_id(&gens, &number)? == i.identity)?;
-            let actual = load_tree(p, &safe(gens.open_child(&number))?)?;
-            check(
-                actual.len() + 1 == bundle.len()
-                    && actual.iter().all(|(k, v)| bundle.get(k) == Some(v)),
-            )?;
-            (self.checkpoint)("installed");
-            let current = safe(p.read_file_bounded_in(&root, COMMIT, CAP))?;
-            if current.as_deref() != Some(&bytes) {
-                check(current.as_ref().map(|v| sha256(v)) == i.old)?;
-                if let Some(v) = clearance {
-                    v.recheck()?;
-                }
-                switch(p, &root, COMMIT, &bytes, j)?;
-            }
-            (self.checkpoint)("committed");
-            let loc = canonical(&i.locator)?;
-            let selected = safe(self.project.read_file_bounded_in(ctl, LOC, CAP))?;
-            if selected.is_none() && i.old.is_none() {
-                switch(self.project, ctl, LOC, &loc, j)?;
-            } else {
-                check(selected.as_ref() == Some(&loc))?;
-            }
-            (self.checkpoint)("selected");
-            Ok(())
-        })
+        }
+        self.install(
+            checked,
+            Installation {
+                project,
+                path: &path,
+                local: &local,
+                old,
+                selected: s.as_ref(),
+                commit,
+                kind,
+                dest,
+                id,
+                approved,
+                clearance,
+            },
+        )
     }
 }

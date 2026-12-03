@@ -86,6 +86,8 @@ pub enum Operation {
         selections: BTreeMap<String, String>,
     },
     Decide {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pending_token: Option<String>,
         actor: String,
         expected_manifest_sha256: String,
         proof_sha256: String,
@@ -203,7 +205,13 @@ impl MutationRequest {
                 actor,
                 expected_manifest_sha256,
                 proof_sha256,
-            } => !actor.is_empty() && digest(expected_manifest_sha256) && digest(proof_sha256),
+                pending_token,
+            } => {
+                !actor.is_empty()
+                    && digest(expected_manifest_sha256)
+                    && digest(proof_sha256)
+                    && pending_token.as_deref().is_none_or(digest)
+            }
             Operation::Adopt {
                 imported_commit_sha256,
             } => digest(imported_commit_sha256),
@@ -264,6 +272,10 @@ pub(super) fn selected_candidates(b: &Bundle) -> Result<Vec<(String, String)>> {
 }
 
 pub(crate) fn workflow(b: &Bundle, id: &str) -> Result<Workflow> {
+    check(!b.contains_key("commit.json"))?;
+    workflow_payload(b, id)
+}
+pub(super) fn workflow_payload(b: &Bundle, id: &str) -> Result<Workflow> {
     let w: Workflow = document(b, "workflow.toml")?;
     let c: Candidates = document(b, "candidates.toml")?;
     check(
@@ -286,6 +298,7 @@ pub(crate) fn workflow(b: &Bundle, id: &str) -> Result<Workflow> {
         }
     }
     let mut allowed = BTreeSet::from([
+        "commit.json",
         "workflow.toml",
         "candidates.toml",
         "effect_manifest.json",

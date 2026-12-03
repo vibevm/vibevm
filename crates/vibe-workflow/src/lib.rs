@@ -75,6 +75,8 @@ pub mod model;
 /// ```
 pub mod portable;
 
+mod publication;
+
 /// A step as issued by the driver, before transport-specific rendering.
 /// ```
 /// use vibe_workflow::prompt::StepPrompt;

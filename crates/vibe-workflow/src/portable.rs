@@ -78,6 +78,9 @@ pub fn preflight<'a>(
     })
 }
 impl CheckedWrite<'_> {
+    pub(crate) fn bundle(&self) -> &Bundle {
+        &self.bundle
+    }
     /// Whether this actual destination requires the publication gate.
     pub fn is_publishable(&self) -> bool {
         self.snapshot.public
@@ -413,12 +416,21 @@ fn inspect(
         inventory(&toml::from_str(text).map_err(|_| secret())?, &mut evidence)?;
         require(evidence.iter().all(|p| bundle.contains_key(p)))?;
     }
+    let generation = bundle
+        .get("commit.json")
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok())
+        .and_then(|c| c["generation"].as_u64());
     for (path, bytes) in bundle {
         let relative = portable_parts(path)?;
         let text = std::str::from_utf8(bytes).map_err(|_| secret())?;
         if !(declared(path, &evidence) || crate::decision::effect_member(bundle, path))
             || text.contains('\0')
-            || (public && sensitive(text))
+            || (public
+                && (sensitive(text)
+                    || [project.root_path(), base.root_path()].iter().any(|root| {
+                        root.to_str()
+                            .is_some_and(|p| p.len() > 1 && text.contains(p))
+                    })))
         {
             return Err(secret());
         }
@@ -442,6 +454,18 @@ fn inspect(
                 !state.0 && state.1
             })?;
             states.insert(path.clone(), state);
+            if let Some(n) = generation
+                && path != "commit.json"
+            {
+                let physical = format!("generations/{n}/{path}");
+                let state = exposure(g, &dest.join(&physical), false)?;
+                require(if public {
+                    state.0 || !state.1
+                } else {
+                    !state.0 && state.1
+                })?;
+                states.insert(physical, state);
+            }
         }
         digests.insert(path.clone(), Sha256::digest(bytes).into());
     }

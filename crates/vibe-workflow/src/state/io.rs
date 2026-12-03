@@ -1,13 +1,10 @@
 //! Resolve local authority and publish snapshots through held directories.
-use super::{
-    CAP, COMMIT, Commit, FILE_CAP, INTENT, Intent, LOC, Locator, Selected, Store,
-    VerifiedPublication,
-    wire::{Result, check, digest, parse, valid_id, workflow},
-};
-use crate::{error::WorkflowErrorCode::*, model::StorageKind, portable::Bundle};
+use super::wire::{digest, valid_id};
+use super::*;
+
 use serde::de::DeserializeOwned;
 use std::process::Command;
-use vibe_safefs::{ChildKind, DirectoryDurability as Dur, Pinned, Project};
+use vibe_safefs::{ChildKind, DirectoryDurability as Dur};
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER");
 pub(super) fn safe<T, E>(v: std::result::Result<T, E>) -> Result<T> {
     v.map_err(|_| UnsafePath.into())
@@ -47,12 +44,13 @@ impl Store<'_> {
             &format!("{path}/"),
             &format!("{path}/{LOC}"),
             &format!("{path}/{INTENT}"),
+            &format!("{path}/pending.json"),
             &lock,
         ])?;
         safe(self.project.preflight(&format!("{path}/{LOC}")))?;
         Ok(path)
     }
-    fn private_paths(&self, paths: &[&str]) -> Result<()> {
+    pub(super) fn private_paths(&self, paths: &[&str]) -> Result<()> {
         let git = |args: &[&str]| {
             let mut cmd = Command::new("git");
             for (k, _) in std::env::vars_os() {
@@ -98,7 +96,9 @@ impl Store<'_> {
                     self.placement(locator.storage, &locator.destination_id, id)?;
                 let root = safe(project.dir(&path.split('/').collect::<Vec<_>>(), false))?;
                 check(identity(&root)? == locator.root_identity)?;
-                let commit: Commit = decode(&read(project, &root, COMMIT, CAP)?)?;
+                let bytes = read(project, &root, COMMIT, CAP)?;
+                let commit: Commit = decode(&bytes)?;
+                check(canonical(&commit)? == bytes)?;
                 check(
                     commit.schema == 1
                         && commit.generation > 0
@@ -110,6 +110,26 @@ impl Store<'_> {
                 )?;
                 let bundle = load_tree(project, &gen_dir)?;
                 let w = workflow(&bundle, id)?;
+                if let Some(bytes) = safe(
+                    self.project
+                        .read_file_bounded(&format!("{local}/{INTENT}"), 4 * CAP),
+                )? {
+                    let i: Intent = decode(&bytes)?;
+                    if i.commit.generation == commit.generation && i.publication.is_some() {
+                        check(
+                            i.locator == locator
+                                && canonical(&i.commit)? == canonical(&commit)?
+                                && child_id(
+                                    &safe(root.open_child("generations"))?,
+                                    &commit.generation.to_string(),
+                                )? == i.identity
+                                && bundle.len() == i.files.len()
+                                && bundle
+                                    .iter()
+                                    .all(|(k, v)| i.files.get(k) == Some(&sha256(v))),
+                        )?;
+                    }
+                }
                 Ok(Some(Selected {
                     locator,
                     commit,
@@ -263,5 +283,207 @@ pub(super) fn switch(
             Ok(None) => Err(e),
             _ => Err(ConcurrentAdvance.into()),
         },
+    }
+}
+
+impl Store<'_> {
+    pub(super) fn finish(
+        &self,
+        p: &Project,
+        root: &Pinned,
+        ctl: &Pinned,
+        i: &Intent,
+        clearance: Option<&VerifiedPublication>,
+        id: &str,
+    ) -> Result<()> {
+        check(identity(root)? == i.locator.root_identity)?;
+        let gens = safe(root.open_child("generations"))?;
+        let number = i.commit.generation.to_string();
+        let installed = safe(gens.open_child_checked(&number))?.is_some();
+        let source = if installed { &number } else { &i.stage };
+        let state = safe(gens.inspect_child_state(source))?.ok_or(InvalidState)?;
+        check(state.identity.as_str() == i.identity)?;
+        let mut b = load_tree(p, &safe(gens.open_child(source))?)?;
+        check(
+            b.len() == i.files.len() && b.iter().all(|(k, v)| i.files.get(k) == Some(&sha256(v))),
+        )?;
+        workflow(&b, id)?;
+        let bytes = canonical(&i.commit)?;
+        check(bytes.len() <= CAP)?;
+        b.insert(COMMIT.into(), bytes.clone());
+        let checked = preflight(
+            self.project,
+            root,
+            "",
+            i.locator.storage,
+            self.grant.map(|(_, g)| g),
+            b,
+        )?;
+        if let Some(a) = &i.publication {
+            check(checked.is_publishable())?;
+            a.verify(self, checked.bundle(), &i.commit)?;
+        } else {
+            authorize(
+                &checked,
+                clearance,
+                &i.commit,
+                Some(&i.locator.root_identity),
+            )?;
+        }
+        checked.install(|root, _, bundle| {
+            let journal = canonical(i)?;
+            let j = Some((self.project, ctl, journal.as_slice()));
+            if !installed {
+                #[cfg(target_os = "linux")]
+                safe(gens.retire_directory_noreplace_to(&gens, source, &number, &state))?;
+                #[cfg(not(target_os = "linux"))]
+                durable(
+                    safe(gens.rename_child_noreplace_to_durable(&gens, source, &number, &state))?,
+                    j,
+                )?;
+            }
+            durable(gens.sync_directory(), j)?;
+            check(child_id(&gens, &number)? == i.identity)?;
+            (self.checkpoint)("installed");
+            let actual = load_tree(p, &safe(gens.open_child(&number))?)?;
+            check(
+                actual.len() + 1 == bundle.len()
+                    && actual.iter().all(|(k, v)| bundle.get(k) == Some(v)),
+            )?;
+            let current = safe(p.read_file_bounded_in(&root, COMMIT, CAP))?;
+            if current.as_deref() != Some(&bytes) {
+                check(current.as_ref().map(|v| sha256(v)) == i.old)?;
+                if let Some(v) = clearance {
+                    v.recheck()?;
+                }
+                if let Some(a) = &i.publication {
+                    let local = self.local(id)?;
+                    a.check_source(self.selected(id, &local)?.as_ref())?;
+                    let final_write = preflight(
+                        self.project,
+                        &root,
+                        "",
+                        i.locator.storage,
+                        self.grant.map(|(_, g)| g),
+                        bundle.clone(),
+                    )?;
+                    check(final_write.is_publishable())?;
+                    a.verify(self, final_write.bundle(), &i.commit)?;
+                    final_write.install(|root, _, _| switch(p, &root, COMMIT, &bytes, j))?;
+                } else {
+                    switch(p, &root, COMMIT, &bytes, j)?;
+                }
+            }
+            (self.checkpoint)("committed");
+            let loc = canonical(&i.locator)?;
+            let selected = safe(self.project.read_file_bounded_in(ctl, LOC, CAP))?;
+            if selected.is_none() && i.old.is_none() {
+                switch(self.project, ctl, LOC, &loc, j)?;
+            } else {
+                check(selected.as_ref() == Some(&loc))?;
+            }
+            (self.checkpoint)("selected");
+            Ok(())
+        })
+    }
+}
+
+pub(super) struct Installation<'a> {
+    pub project: &'a Project,
+    pub path: &'a str,
+    pub local: &'a str,
+    pub old: Option<String>,
+    pub selected: Option<&'a Selected>,
+    pub commit: Commit,
+    pub kind: StorageKind,
+    pub dest: &'a str,
+    pub id: &'a str,
+    pub approved: Option<publish::Approval>,
+    pub clearance: Option<&'a VerifiedPublication<'a>>,
+}
+impl Store<'_> {
+    pub(super) fn install(
+        &self,
+        checked: crate::portable::CheckedWrite,
+        ctx: Installation,
+    ) -> Result<Value> {
+        let Installation {
+            project,
+            path,
+            local,
+            old,
+            selected: s,
+            commit,
+            kind,
+            dest,
+            id,
+            approved,
+            clearance,
+        } = ctx;
+        let n = commit.generation - 1;
+        checked.install(|mut root, missing, bundle| {
+            if let Some(a) = &approved {
+                a.check_source(s)?;
+                a.check_target(dest, project, &root, missing)?;
+            }
+            if n == 0 && missing.is_empty() {
+                return Err(UnsafePath.into());
+            }
+            let bootstrap_stage = (n == 0).then(stage_name).transpose()?;
+            for (ix, p) in missing.iter().enumerate() {
+                let child = if let Some(name) = &bootstrap_stage
+                    && ix + 1 == missing.len()
+                {
+                    safe(root.create_child_exclusive(name))?
+                } else {
+                    safe(root.ensure_child(p))?
+                };
+                sync(&root)?;
+                root = child;
+            }
+            let locator = Locator {
+                schema: 1,
+                storage: kind,
+                destination_id: dest.into(),
+                root_identity: identity(&root)?,
+            };
+            check(s.as_ref().is_none_or(|s| s.locator == locator))?;
+            let gens = safe(root.ensure_child("generations"))?;
+            sync(&root)?;
+            let stage = stage_name()?;
+            let staged = safe(gens.create_child_exclusive(&stage))?;
+            sync(&gens)?;
+            let mut files = BTreeMap::new();
+            for (p, bytes) in bundle.iter().filter(|(p, _)| *p != COMMIT) {
+                write(project, &staged, p, bytes, None)?;
+                files.insert(p.clone(), sha256(bytes));
+            }
+            let i = Intent {
+                old,
+                bootstrap_stage,
+                locator,
+                commit,
+                identity: child_id(&gens, &stage)?,
+                stage,
+                files,
+                publication: approved,
+            };
+            let journal = canonical(&i)?;
+            check(journal.len() <= 4 * CAP)?;
+            write(
+                self.project,
+                &safe(self.project.root_dir())?,
+                &format!("{local}/{INTENT}"),
+                &journal,
+                None,
+            )?;
+            let ctl = safe(
+                self.project
+                    .dir(&local.split('/').collect::<Vec<_>>(), false),
+            )?;
+            let root = resume_root(project, path, &i)?;
+            self.finish(project, &root, &ctl, &i, clearance, id)?;
+            Ok(i.commit.last_response)
+        })
     }
 }
