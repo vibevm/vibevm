@@ -4,6 +4,8 @@
 //! `<module>_tests` shape, so both stay inside the AI-Native file budget.
 //! Nothing moved but the file.
 
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-045#materialisation");
+
 use crate::xml_out::anchor_is_elementable;
 use crate::{from_markdown, to_xml};
 
@@ -28,6 +30,51 @@ fn canonical_form_is_pinned() {
          <p>plain paragraph</p>\n\
          </spec>\n"
     );
+}
+
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#REVIEW-OPERATION-MEMBERS"
+)]
+#[test]
+fn canonical_review_fragment_is_digest_input() {
+    use sha2::{Digest, Sha256};
+
+    let source = r#"<A title="A" kind="req" key="before" label="a:b c:d"><relates verb="references" ref="spec://org.fixture/alpha/common/SESSION#B"/><p>one</p><S title="Sub" kind="scenario"/></A>"#;
+    let status =
+        r#"<status stage="spec" state="void" ref="spec://org.fixture/alpha/common/SESSION#B"/>"#;
+    let parse = |fragment: &str| {
+        crate::from_xml(&format!(
+            r#"<spec xmlns="https://vibevm.org/spec/1">{fragment}</spec>"#
+        ))
+        .unwrap()
+    };
+    for (input, status_line) in [
+        (source.to_owned(), String::new()),
+        (
+            source.replace("<relates", &format!("{status}<relates")),
+            format!("  {status}\n"),
+        ),
+    ] {
+        let doc = parse(&input);
+        let section = &doc.sections[0];
+        let xml = crate::section_xml(section);
+        let expected = format!(
+            r#"<A title="A" kind="req" key="before" label="a:b c:d">
+{status_line}  <relates verb="references" ref="spec://org.fixture/alpha/common/SESSION#B"/>
+  <p>one</p>
+  <S title="Sub" kind="scenario">
+  </S>
+</A>"#
+        );
+        assert_eq!(xml, expected);
+        assert_eq!(xml.as_bytes(), crate::xml_out::section_bytes(section));
+        assert_eq!(parse(&xml), doc);
+        let hash = Sha256::new()
+            .chain_update(b"vibe-unit-digest-v1\0")
+            .chain_update(xml.as_bytes())
+            .finalize();
+        assert_eq!(crate::unit_digest(section), format!("sha256:{hash:x}"));
+    }
 }
 
 #[test]

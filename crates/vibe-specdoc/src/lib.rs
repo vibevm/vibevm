@@ -161,7 +161,7 @@ pub use xml_comment::{
     encode_generated_xml_comment, frame_generated_xml_comment,
 };
 pub use xml_in::{from_xml, from_xml_with};
-pub use xml_out::to_xml;
+pub use xml_out::{section_xml, to_xml};
 
 /// Versioned deterministic-converter identity recorded in every transformed
 /// dependency slot. Bump only when identical source may intentionally emit

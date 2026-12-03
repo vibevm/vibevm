@@ -116,11 +116,14 @@ pub(crate) fn render(
     end(&mut w, 0, "spec");
     let _ = w.write_event(Event::Text(BytesText::from_escaped("\n")));
     let (bytes, texts, headings) = w.finish();
-    (
-        String::from_utf8(bytes).expect("writer output is UTF-8"),
-        texts,
-        headings,
-    )
+    (writer_xml(bytes), texts, headings)
+}
+
+fn writer_xml(bytes: Vec<u8>) -> String {
+    match String::from_utf8(bytes) {
+        Ok(xml) => xml,
+        Err(_) => unreachable!("the XML writer emits only UTF-8"),
+    }
 }
 
 fn section(w: &mut W, depth: usize, s: &Section) {
@@ -169,6 +172,21 @@ fn section(w: &mut W, depth: usize, s: &Section) {
         section(w, depth + 1, sub);
     }
     end(w, depth, tag);
+}
+
+/// Render one section as the canonical XML fragment used by [`crate::unit_digest`],
+/// without an XML declaration, document wrapper or trailing newline.
+///
+/// ```
+/// use vibe_specdoc::{from_xml, section_xml};
+///
+/// let doc = from_xml(r#"<spec xmlns="https://vibevm.org/spec/1"><A title="Alpha"/></spec>"#)?;
+/// assert_eq!(section_xml(&doc.sections[0]), "<A title=\"Alpha\">\n</A>");
+/// # Ok::<(), vibe_specdoc::Error>(())
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REVIEW-OPERATION-MEMBERS")]
+pub fn section_xml(section: &Section) -> String {
+    writer_xml(section_bytes(section))
 }
 
 /// The bytes the writer emits for `s` alone at depth 0, without the line
