@@ -14,10 +14,58 @@ fn assert_exit(out: &Output, code: i32, args: &[&str]) {
     assert_eq!(out.status.code(), Some(code), "{args:?}: {out:?}");
 }
 
+/// Give direct Git and Git launched by vibe the same private configuration.
+pub(super) fn isolated(user: &UserScratch, mut cmd: assert_cmd::Command) -> assert_cmd::Command {
+    let home = &user.settings;
+    let hooks = home.join("empty-hooks");
+    let config = home.join("empty-gitconfig");
+    std::fs::create_dir_all(&hooks).unwrap();
+    std::fs::write(&config, []).unwrap();
+    cmd.env_clear();
+    for key in [
+        "PATH",
+        "SystemRoot",
+        "WINDIR",
+        "PATHEXT",
+        "TMP",
+        "TEMP",
+        "TMPDIR",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+    cmd.env("VIBE_SETTINGS", home)
+        .env("VIBE_REGISTRY_CACHE", &user.cache)
+        .env("VIBEVM_SEARCH_CACHE_DIR", &user.search_cache)
+        .env("VIBE_NO_DEFAULT_REGISTRY", "1")
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("XDG_CONFIG_HOME", home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", config)
+        .env("GIT_TEMPLATE_DIR", &hooks)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_CONFIG_COUNT", "3")
+        .env("GIT_CONFIG_KEY_0", "core.hooksPath")
+        .env("GIT_CONFIG_VALUE_0", hooks)
+        .env("GIT_CONFIG_KEY_1", "commit.gpgSign")
+        .env("GIT_CONFIG_VALUE_1", "false")
+        .env("GIT_CONFIG_KEY_2", "core.autocrlf")
+        .env("GIT_CONFIG_VALUE_2", "false");
+    for role in ["AUTHOR", "COMMITTER"] {
+        cmd.env(format!("GIT_{role}_NAME"), "Trial")
+            .env(format!("GIT_{role}_EMAIL"), "trial@example.invalid")
+            .env(format!("GIT_{role}_DATE"), "2001-01-01T00:00:00Z");
+    }
+    cmd
+}
+
 fn verify_binary(user: &UserScratch, cwd: &Path) {
     static VERIFIED: Once = Once::new();
     VERIFIED.call_once(|| {
-        let mut cmd = user.vibe();
+        let mut cmd = isolated(user, user.vibe());
         let out = cmd.current_dir(cwd).arg("--version").output().unwrap();
         assert_exit(&out, 0, &["--version"]);
         let version = std::str::from_utf8(&out.stdout).unwrap();
@@ -27,7 +75,11 @@ fn verify_binary(user: &UserScratch, cwd: &Path) {
 
 pub(super) fn run(user: &UserScratch, cwd: &Path, args: &[&str], code: i32) -> Vec<u8> {
     verify_binary(user, cwd);
-    let out = user.vibe().current_dir(cwd).args(args).output().unwrap();
+    let out = isolated(user, user.vibe())
+        .current_dir(cwd)
+        .args(args)
+        .output()
+        .unwrap();
     assert_exit(&out, code, args);
     out.stdout
 }
@@ -73,8 +125,7 @@ pub(super) fn mcp(user: &UserScratch, root: &Path, name: &str, args: Value) -> V
         frames.push(b'\n');
     }
     let cmd = ["mcp", "serve", "--path", root.to_str().unwrap()];
-    let out = user
-        .vibe()
+    let out = isolated(user, user.vibe())
         .current_dir(root)
         .args(cmd)
         .write_stdin(frames)
