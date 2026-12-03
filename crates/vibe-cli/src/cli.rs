@@ -28,6 +28,7 @@ mod doc;
 mod explain;
 mod extensions;
 mod flow;
+mod grouped_help;
 mod help_i18n;
 mod init;
 mod inspect;
@@ -358,7 +359,7 @@ impl Cli {
             }
             usage::exit(error, &args, terminal_vocabulary)
         };
-        let matches = cmd
+        let matches = grouped_help::grouped_root(cmd)
             .try_get_matches_from(&args)
             .unwrap_or_else(|error| exit_on_parse_error(error, protected));
         let explicit_path = matches.subcommand().is_some_and(|(_, sub)| {

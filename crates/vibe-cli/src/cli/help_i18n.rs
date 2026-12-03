@@ -5,10 +5,13 @@ pub(super) fn localize(cmd: Command, lang: UiLang) -> Command {
     if lang == UiLang::En {
         return cmd;
     }
-    cmd.about("Менеджер проектов и пакетов Vibe").long_about("Управление проектами, пакетами и приложениями Vibe.").help_template("{about}\n\nИспользование: {usage}\n\nКоманды:\n{subcommands}\nПараметры:\n{options}\n{after-help}").mut_args(|a| arg(a,"", ""))
+    cmd.about("Менеджер проектов и пакетов Vibe")
+        .long_about("Управление проектами, пакетами и приложениями Vibe.")
+        .subcommand_help_heading("Команды")
+        .mut_args(|a| arg(a, "", ""))
         .mut_subcommands(|sub| match sub.get_name() {
-            "tg" | "torrent" | "lang" | "repo" | "contrib" | "publish" | "search" | "tree" | "app" | "install" | "update"
-            | "uninstall" | "reinstall" | "list" => tree(sub, ""),
+            "tg" | "torrent" | "lang" | "repo" | "contrib" | "publish" | "search" | "tree"
+            | "app" | "install" | "update" | "uninstall" | "reinstall" | "list" => tree(sub, ""),
             "registry" => sub
                 .about("Управление реестрами и публикация пакетов")
                 .mut_subcommands(|c| {
