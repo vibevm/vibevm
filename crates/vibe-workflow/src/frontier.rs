@@ -108,7 +108,10 @@ pub fn start(store: &Store, req: &MutationRequest) -> Transition<Value> {
     else {
         return Err(InvalidState.into());
     };
-    if !matches!(track, WorkflowTrack::Bridge | WorkflowTrack::Deslop) {
+    if !matches!(
+        track,
+        WorkflowTrack::Bridge | WorkflowTrack::Deslop | WorkflowTrack::Upgrade
+    ) {
         return Err(UnsupportedTrack.into());
     }
     store.transact(req, 0, None, |_| {
@@ -131,15 +134,18 @@ pub fn start(store: &Store, req: &MutationRequest) -> Transition<Value> {
         };
         if track == WorkflowTrack::Deslop {
             issue(&mut w, "deslop-semantic", "Stage signed cohort material in this session's materials directory. Do not edit the consumer.".into(), vec![], crate::tracks::deslop::ACK);
+        } else if track == WorkflowTrack::Upgrade {
+            recipe::file_hash(p, "vibe.lock")?;
+            issue(&mut w, "upgrade-select", "Select an installed coordinate, exact target, project-local registry and optional authored manifest migrations. Planning is read-only.".into(), vec![], r#"{"coordinate":"group/name","target":"version","registry":"vibevm/vibepacks"}"#);
         } else {
-        issue(
-            &mut w,
-            "inspect",
-            "Inspect vibe.toml and select an existing open native change, or null if none exists."
-                .into(),
-            vec![],
-            r#"{"change_id":null} or {"change_id":"<native-id>"}"#,
-        );
+            issue(
+                &mut w,
+                "inspect",
+                "Inspect vibe.toml and select an existing open native change, or null if none exists."
+                    .into(),
+                vec![],
+                r#"{"change_id":null} or {"change_id":"<native-id>"}"#,
+            );
             recipe::offer_inventory(p, &mut w)?;
         }
         let c = Cursor {
@@ -169,6 +175,20 @@ pub fn next(
     evidence: Option<&[u8]>,
     today: &str,
 ) -> Transition<Value> {
+    next_with_upgrade(store, req, observed, evidence, today, None)
+}
+/// A local adapter is required for upgrade observations. Portable ACKs carry no grants.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-095#TRACK-U-COMPOSITIONAL-UPGRADE"
+)]
+pub fn next_with_upgrade(
+    store: &Store,
+    req: &MutationRequest,
+    observed: u64,
+    evidence: Option<&[u8]>,
+    today: &str,
+    local: Option<&dyn crate::tracks::upgrade::LocalUpgrade>,
+) -> Transition<Value> {
     let Operation::Next {
         action,
         evidence_sha256,
@@ -185,7 +205,31 @@ pub fn next(
         return Err(InvalidState.into());
     }
     let response = store.transact(req, observed, None, |b| {
-        advance(store, req, b.ok_or(SessionNotFound)?, evidence, today, None)
+        let b=b.ok_or(SessionNotFound)?;
+        let mut w: Workflow=toml::from_str(&text(b, "workflow.toml")?).map_err(|_|InvalidState)?;
+        if w.track != WorkflowTrack::Upgrade {return advance(store,req,b,evidence,today,None)}
+        let mut c:Cursor=decode(b.get(CURSOR).ok_or(InvalidState)?)?;
+        if c.change.is_some() {return advance(store,req,b,evidence,today,None)}
+        let p=store.consumer();
+        let (_,path)=store.frontier_placement(req)?;
+        let snapshot=area::SourceSnapshot::capture(p,&req.session_id,path.as_deref())?;
+        c.snapshot.check_write_area(&snapshot,&w.prompt.as_ref().ok_or(StalePredecessor)?.write_area)?;
+        let input=decode(evidence.ok_or(PrerequisiteMissing)?)?;
+        let mut next_bundle=b.clone();
+        match crate::tracks::upgrade::advance(local.ok_or(PrerequisiteMissing)?,p,&w.step_id,&mut c.evidence,&input)? {
+            Some((name,body,area)) => issue(&mut w,&name,body,area,"Review with {review: SHA256 of plan JSON}, or return the verified effect evidence."),
+            None if w.step_id=="semantic-review" => {
+                let selected=&c.evidence["input"]["semantic_fold"];
+                c.change=recipe::select(p,&req.session_id,"inspect",&json!({"change_id":selected}))?;
+                let (dest,_) = store.frontier_placement(req)?;
+                w.base_revision=recipe::gate(p,req,dest,"owner").observe()?.manifest().base_revision.clone();
+                recipe::evaluate(store,req,&mut next_bundle,&mut w,&mut c,&input,today,None)?;
+            }
+            None => {w.outcome=StepOutcome::Completed;w.prompt=None;}
+        }
+        c.snapshot=snapshot;
+        c.manifest=recipe::file_hash(p,"vibe.toml")?;
+        save(next_bundle,&w,&c)
     })?;
     Ok(recipe::render(response))
 }
@@ -274,13 +318,16 @@ pub(crate) fn advance(
         view["missing_input"] = json!(missing);
         return Ok((b, view));
     }
-    if w.track != WorkflowTrack::Bridge {
+    if !matches!(w.track, WorkflowTrack::Bridge | WorkflowTrack::Upgrade) {
         return Err(UnsupportedTrack.into());
     }
     if proof.is_some() && w.outcome != StepOutcome::AwaitingOwner {
         return Err(ApprovalRequired.into());
     }
     let mut c: Cursor = decode(b.get(CURSOR).ok_or(InvalidState)?)?;
+    if w.track == WorkflowTrack::Upgrade && c.change.is_none() {
+        return Err(ApprovalRequired.into());
+    }
     let p = store.consumer();
     let (dest, path) = store.frontier_placement(req)?;
     let snapshot = area::SourceSnapshot::capture(p, &req.session_id, path.as_deref())?;
@@ -293,7 +340,8 @@ pub(crate) fn advance(
     }
     let mut b = b.clone();
     let input: Value = evidence.map(decode).transpose()?.unwrap_or(Value::Null);
-    if !recipe::enrollment(store, req, &mut b, &mut w, &mut c, &input, proof)?
+    if w.track == WorkflowTrack::Bridge
+        && !recipe::enrollment(store, req, &mut b, &mut w, &mut c, &input, proof)?
         && matches!(w.step_id.as_str(), "inspect" | "create-change")
     {
         let id = recipe::select(p, &req.session_id, &w.step_id, &input)?;
@@ -315,7 +363,9 @@ pub(crate) fn advance(
     }
     checked?;
     c.snapshot = snapshot;
-    c.evidence = input;
+    if w.track != WorkflowTrack::Upgrade {
+        c.evidence = input;
+    }
     c.manifest = recipe::file_hash(p, "vibe.toml")?;
     save(b, &w, &c)
 }

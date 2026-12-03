@@ -4,6 +4,7 @@ mod decide;
 mod promotion;
 mod render;
 mod slop;
+mod upgrade;
 use crate::{
     cli::{WorkflowArgs, WorkflowVerb},
     output::Context,
@@ -24,10 +25,10 @@ type Result<T> = std::result::Result<T, WorkflowRefusal>;
 pub fn run(
     ctx: &Context,
     args: WorkflowArgs,
-    _env: fn(&str) -> Option<String>,
+    env: fn(&str) -> Option<String>,
 ) -> anyhow::Result<Option<u8>> {
     let relay = matches!(args.command, WorkflowVerb::Next { relay: true, .. });
-    let result = execute(&args.path, args.command);
+    let result = execute(&args.path, args.command, env);
     if relay && let Ok(v) = &result {
         render::relay(&args.path, v)?;
     }
@@ -63,7 +64,7 @@ fn destination_id(storage: StorageKind) -> String {
     .into()
 }
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONTROL-LEVELS")]
-fn execute(path: &Path, verb: WorkflowVerb) -> Result<Value> {
+fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> Result<Value> {
     use WorkflowVerb::*;
     if let Slop { .. } = verb {
         return slop::scan();
@@ -112,7 +113,10 @@ fn execute(path: &Path, verb: WorkflowVerb) -> Result<Value> {
             storage,
             ..
         } => {
-            if !matches!(track, WorkflowTrack::Bridge | WorkflowTrack::Deslop) {
+            if !matches!(
+                track,
+                WorkflowTrack::Bridge | WorkflowTrack::Deslop | WorkflowTrack::Upgrade
+            ) {
                 return Err(UnsupportedTrack.into());
             }
             let control_level = ProjectPolicy::load(&project)?.level(control_level, None)?;
@@ -224,7 +228,14 @@ fn execute(path: &Path, verb: WorkflowVerb) -> Result<Value> {
                     selections: Default::default(),
                 },
             );
-            frontier::next(&store, &req, n, Some(&bytes), &today)
+            frontier::next_with_upgrade(
+                &store,
+                &req,
+                n,
+                Some(&bytes),
+                &today,
+                Some(&upgrade::Local(env)),
+            )
         }
         Diagnose | Slop { .. } => Err(InvalidState.into()),
     }

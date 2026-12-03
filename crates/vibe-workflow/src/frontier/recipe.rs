@@ -433,7 +433,8 @@ pub(super) fn evaluate(
     if let Some(f) = prerequisite(&o, &w.base_revision) {
         return repair(f, w);
     }
-    let staged = if o.process.process == "vibesdd" {
+    let semantic = w.track == WorkflowTrack::Upgrade;
+    let staged = if semantic || o.process.process == "vibesdd" {
         let preview = bridge::fold::preview(&o.selected, &model, &w.base_revision, &o.review)?;
         files.retain(|p| !preview.rows.iter().any(|f| f.path == *p));
         Some(preview.stage()?)
@@ -463,6 +464,9 @@ pub(super) fn evaluate(
     let (dest, _) = store.frontier_placement(req)?;
     let mut r = gate(p, req, dest, "owner");
     r.tests = files;
+    if semantic {
+        r.candidates.push(format!("{}/change.toml", dir(id)));
+    }
     if let Some((_, staging, hunks)) = &staged {
         r.staging = staging;
         r.fold = hunks.clone();
@@ -484,11 +488,17 @@ pub(super) fn evaluate(
     } else {
         c.approval = Some(digest.clone());
     }
-    let (plan, members) = r.record(w.control_level, &digest)?;
+    // Semantic promotion requires a signed architectural decision even for a yolo session.
+    let level = if semantic {
+        ControlLevel::Strict
+    } else {
+        w.control_level
+    };
+    let (plan, members) = r.record(level, &digest)?;
     b.extend(members);
     let receipt = format!("effects/{digest}/receipt.json");
     if let Some(bytes) = proof {
-        let decision = store.signoff(&r.fresh(&digest)?, w.control_level, req, bytes)?;
+        let decision = store.signoff(&r.fresh(&digest)?, level, req, bytes)?;
         b.insert(receipt.clone(), canonical(&decision)?);
     }
     c.runs = records;
@@ -508,6 +518,7 @@ pub(super) fn evaluate(
             &digest,
         );
         w.outcome = StepOutcome::AwaitingOwner;
+
         w.prompt.as_mut().ok_or(InvalidState)?.gate_class = actual.class();
     } else {
         r.fresh(&digest)?;

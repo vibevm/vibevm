@@ -5,3 +5,4 @@ pub(crate) mod bridge;
 pub mod deslop;
 pub mod import_dialect;
 pub mod selection;
+pub mod upgrade;

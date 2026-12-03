@@ -350,7 +350,11 @@ fn workflow_cli_contract() {
     let id = session_id("pilot").unwrap();
     placement(&c, &id);
     gate_matrix(&c);
-    for t in ["adopt", "upgrade", "import"] {
+    c.refused(
+        &["start", "--track", "upgrade", "--creation-key", "u"],
+        "WF-PREREQUISITE-MISSING",
+    );
+    for t in ["adopt", "import"] {
         c.refused(
             &["start", "--track", t, "--creation-key", "pilot"],
             "WF-UNSUPPORTED-TRACK",
