@@ -405,7 +405,7 @@ pub(crate) fn admit_no_recommends(passed: bool, cmd: &crate::cli::Command) -> an
 
 pub(crate) fn needs_global_registry(cmd: &crate::cli::Command) -> bool {
     use crate::cli::Command;
-    if matches!(cmd, Command::Spec(_)) || project_preview(cmd) {
+    if matches!(cmd, Command::Spec(_) | Command::Where(_)) || project_preview(cmd) {
         return false;
     }
     if let Command::Registry(args) = cmd {

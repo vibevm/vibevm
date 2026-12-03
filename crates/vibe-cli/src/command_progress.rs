@@ -393,6 +393,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Explain(_) => FiniteFallback("Command explain"),
         Command::Query(_) => FiniteFallback("Command query"),
         Command::Select(_) => FiniteFallback("Command select"),
+        Command::Where(_) => FiniteFallback("Command where"),
         Command::Spec(_) => FiniteFallback("Command spec"),
         Command::Specmap(_) => FiniteFallback("Command specmap"),
         Command::Trace { .. } => TerminalPassthrough,

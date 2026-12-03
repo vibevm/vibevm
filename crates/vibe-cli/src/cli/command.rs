@@ -373,6 +373,9 @@ pub enum Command {
     /// the machine-readable form. Read-only.
     Select(SelectArgs),
 
+    /// Find the source of a phrase or a file:line position.
+    Where(crate::commands::where_cmd::WhereArgs),
+
     /// Author native specification documents.
     Spec(SpecArgs),
 

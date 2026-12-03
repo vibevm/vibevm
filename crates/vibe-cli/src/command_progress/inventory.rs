@@ -85,6 +85,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "vars",
     "verify",
     "version",
+    "where",
     "why",
     "workspace",
 ];

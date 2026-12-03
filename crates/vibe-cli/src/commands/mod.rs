@@ -120,6 +120,7 @@ pub mod user;
 pub(crate) mod user_override;
 pub mod vars;
 pub mod vvm;
+pub mod where_cmd;
 pub mod why;
 pub mod workspace;
 pub(crate) mod workspace_tui;
