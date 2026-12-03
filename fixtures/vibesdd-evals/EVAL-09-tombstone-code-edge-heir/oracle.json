@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"warning.json","pointer":"/code","equals":"code-edge-to-tombstone"},{"path":"edge.rs","contains":"spec://org.demo/eval/D#Retired"},{"path":"warning.json","contains":"spec://org.demo/eval/D#Live"}]}

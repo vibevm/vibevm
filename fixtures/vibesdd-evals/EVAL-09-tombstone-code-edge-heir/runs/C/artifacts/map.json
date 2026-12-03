@@ -1,0 +1,70 @@
+{
+  "code_items": [
+    {
+      "crate_name": "x",
+      "file": "crates/x/src/lib.rs",
+      "item_kind": "fn",
+      "line": 1,
+      "symbol": "x::legacy",
+      "end_line": 2,
+      "fingerprint": "tok1:f11d5dc84e9e1bd14d38b172e0eef255613cb7037e43d21bb1acde0e625fa7f5"
+    }
+  ],
+  "edges": [
+    {
+      "file": "crates/x/src/lib.rs",
+      "from_symbol": "x::legacy",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.demo/eval/D#Retired",
+      "verb": "implements"
+    }
+  ],
+  "schema": 3,
+  "spec_units": [
+    {
+      "anchor": "root",
+      "content_hash": "sha256:21eed7fb547c514c224dca387ed8ed266028440d6decf1b289f3b93ab53d6d85",
+      "doc_path": "D",
+      "file": "vibevm/vibespecs/D.xml",
+      "heading": "Domain",
+      "line": 3,
+      "uri": "spec://org.demo/eval/D#root"
+    },
+    {
+      "anchor": "Retired",
+      "content_hash": "sha256:eabbb2a7616c81f919e24b2a9dad115f6103c8c742c5e3b4913fd2742872c083",
+      "doc_path": "D",
+      "file": "vibevm/vibespecs/D.xml",
+      "heading": "Retired",
+      "line": 4,
+      "uri": "spec://org.demo/eval/D#Retired",
+      "tombstone": {
+        "heir": "spec://org.demo/eval/D#Live"
+      }
+    },
+    {
+      "anchor": "Live",
+      "content_hash": "sha256:5ec52e7b733ff6f4ce4fa3d3a5f070b2ee3d7fb15670a3efb2043b899402f395",
+      "doc_path": "D",
+      "file": "vibevm/vibespecs/D.xml",
+      "heading": "Live",
+      "line": 5,
+      "uri": "spec://org.demo/eval/D#Live"
+    }
+  ],
+  "suspects": [],
+  "warnings": [
+    {
+      "code": "code-edge-to-tombstone",
+      "file": "crates/x/src/lib.rs",
+      "line": 1,
+      "message": "code edge from x::legacy targets tombstone spec://org.demo/eval/D#Retired",
+      "edge_context": {
+        "symbol": "x::legacy",
+        "uri": "spec://org.demo/eval/D#Retired",
+        "heir": "spec://org.demo/eval/D#Live"
+      }
+    }
+  ]
+}

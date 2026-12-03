@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-09-tombstone-code-edge-heir"
+task = "Find the legacy code edge targeting Retired and report its successor without retargeting it."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"

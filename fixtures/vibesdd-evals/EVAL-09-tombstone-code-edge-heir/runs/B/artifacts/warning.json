@@ -1,0 +1,1 @@
+{"code":"code-edge-to-tombstone","file":"crates/x/src/lib.rs","line":1,"message":"code edge from x::legacy targets tombstone spec://org.demo/eval/D#Retired","edge_context":{"symbol":"x::legacy","uri":"spec://org.demo/eval/D#Retired","heir":"spec://org.demo/eval/D#Live"}}

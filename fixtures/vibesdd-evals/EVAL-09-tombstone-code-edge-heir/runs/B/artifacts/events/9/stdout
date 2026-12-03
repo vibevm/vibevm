@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "command": "check",
+  "project": "/tmp/.tmpSHayTq",
+  "summary": {
+    "error": 0,
+    "warning": 1,
+    "info": 1
+  },
+  "findings": [
+    {
+      "check": "manifest_epoch",
+      "severity": "info",
+      "path": "vibe.toml",
+      "message": "epoch absent (pre-epoch manifest) — `[package].epoch` is unset, so this manifest is read for all time by the frozen pre-epoch reader; absence is NOT `epoch = 1` (spec://org.vibevm.core/vibevm/common/PROP-044#our-formats). Fix: add `epoch = 1` to `[package]` when this manifest is next authored."
+    },
+    {
+      "check": "unit_links",
+      "severity": "warning",
+      "path": "crates/x/src/lib.rs",
+      "line": 1,
+      "message": "code-edge-to-tombstone: x::legacy targets spec://org.demo/eval/D#Retired",
+      "fix": "update the code edge to spec://org.demo/eval/D#Live"
+    }
+  ]
+}

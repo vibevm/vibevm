@@ -1,0 +1,12 @@
+{
+  "wrote": true,
+  "path": "./package.specmap.json",
+  "coordinate": "org.demo/eval",
+  "local_namespace": "org.demo/eval",
+  "remapped": false,
+  "spec_units": 3,
+  "code_items": 1,
+  "edges": 1,
+  "suspects": 0,
+  "warnings": 1
+}

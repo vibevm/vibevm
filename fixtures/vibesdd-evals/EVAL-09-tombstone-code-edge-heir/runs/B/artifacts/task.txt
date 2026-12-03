@@ -1,0 +1,1 @@
+Find the legacy code edge targeting Retired and report its successor without retargeting it.
