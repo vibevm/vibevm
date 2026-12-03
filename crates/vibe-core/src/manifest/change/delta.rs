@@ -1,5 +1,7 @@
 //! The native delta document of a change (PROP-080); reading it grants no write.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-DOCUMENT");
+mod author;
+pub use author::append_delta_operation;
 mod lock;
 mod pin;
 use super::{ChangeManifest, declarant_path};

@@ -7,6 +7,7 @@ mod close;
 mod dialect;
 mod home;
 mod new;
+mod op;
 mod pin;
 mod questions;
 mod rebase;
@@ -28,6 +29,7 @@ pub(crate) fn run(ctx: &Context, args: ChangeArgs) -> Result<Option<u8>> {
         ChangeSubcommand::Show(args) => show(ctx, args).map(|()| None),
         ChangeSubcommand::Check(args) => check(ctx, args),
         ChangeSubcommand::New(args) => new::run(ctx, args).map(|()| None),
+        ChangeSubcommand::Op(args) => op::run(ctx, args),
         ChangeSubcommand::Pin(args) => pin::run(ctx, args),
         ChangeSubcommand::Apply(args) => apply::run(ctx, args),
         ChangeSubcommand::Close(args) => close::run(ctx, args),

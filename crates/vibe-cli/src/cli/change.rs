@@ -1,5 +1,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-COMMANDS");
 
+mod op;
+pub use op::*;
 mod write;
 pub use write::*;
 
@@ -15,6 +17,8 @@ pub struct ChangeArgs {
 pub enum ChangeSubcommand {
     /// Create a local change or capture installed origin fact addresses.
     New(ChangeNewArgs),
+    /// Append an operation to a native change.
+    Op(ChangeOpArgs),
     /// Write the current unit digests into the pins of a change's delta.
     Pin(ChangePinArgs),
     /// Fold a change into its documents; --plan-only prints the plan and writes nothing.
