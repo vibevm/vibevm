@@ -9,6 +9,16 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CRATE-LAYERIN
 /// ```
 pub mod error;
 
+/// Resolve workflow policy for a project without modifying its files.
+///
+/// ```
+/// use vibe_workflow::{control::ProjectPolicy, model::ControlLevel};
+///
+/// let policy = ProjectPolicy::default();
+/// assert_eq!(policy.level(None, None), Ok(ControlLevel::YoloArchGuard));
+/// ```
+pub mod control;
+
 /// The closed workflow vocabularies.
 /// ```
 /// use vibe_workflow::model::ControlLevel;
