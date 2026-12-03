@@ -1,6 +1,7 @@
 //! Destructive-change evidence. A valid reader comparison is not release approval.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-TRINITY-DCE-DSE-DTE");
 mod cohort;
+pub mod fold;
 mod material;
 #[cfg(test)]
 mod predicate_tests;
@@ -21,8 +22,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use vibe_requirements::change::{
-    FoldOutcome, OperationOutcome, apply_fold, plan_fold, read_change_model, read_documents,
-    replay::GitTree,
+    FoldOutcome, apply_fold, plan_fold, read_change_model, read_documents, replay::GitTree,
 };
 use vibe_safefs::Project;
 pub(crate) const ACK: &str =
@@ -140,14 +140,7 @@ pub(crate) fn inspect(
     };
     let before = capture(&sources)?;
     let plan = plan_fold(&model, &docs, false);
-    require(
-        !files.is_empty()
-            && plan
-                .plan
-                .operations
-                .iter()
-                .all(|op| op.outcome == OperationOutcome::Apply),
-    )?;
+    require(!files.is_empty())?;
     for r in files {
         require(
             safe(image.read_source_bytes(&r.path))?
@@ -156,6 +149,12 @@ pub(crate) fn inspect(
                 == r.before,
         )?;
     }
+    let selections = e
+        .members
+        .iter()
+        .map(|m| (m.id.clone(), (m.disposition, m.successor.clone())))
+        .collect();
+    fold::check_pinned(&model, &docs, &plan, &selections, fold::FoldPhase::Intake)?;
     let applied = safe(apply_fold(&selected, &model, &docs, plan))?;
     require(
         applied.outcome == FoldOutcome::Applied
@@ -189,6 +188,23 @@ pub(crate) fn inspect(
     }
     let after = capture(&sources)?;
     let mut missing = cohort::missing(&e, &before, &folded, &after);
+    let retired = |id: &str| {
+        before.get(id).is_some_and(|v| v["live"] == true)
+            && after.get(id).is_none_or(|v| v["live"] != true)
+    };
+    for (symbol, row) in &after {
+        if let Some(edges) = row["edges"].as_array()
+            && edges.iter().filter_map(|e| e[1].as_str()).any(retired)
+        {
+            missing.push(symbol.clone());
+        }
+    }
+    missing.sort();
+    missing.dedup();
+    for (name, rows) in [("fold", files), ("cleanup", &e.cleanup)] {
+        let diff = fold::raw_diff(rows, &blobs)?;
+        bundle.insert(format!("evidence/deslop/{name}.diff"), diff);
+    }
     let indices = [&before, &folded, &after];
     let inventory = safe(serde_json::to_vec(&indices))?;
     let inventory_hash = sha256(&inventory);
