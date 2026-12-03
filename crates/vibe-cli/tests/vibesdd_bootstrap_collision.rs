@@ -60,7 +60,7 @@ fn starter_collision_preserves_bytes() -> anyhow::Result<()> {
             "--group",
             "org.fixture",
             "--from-flow",
-            "org.vibevm.world/vibesdd@1.0.14",
+            "org.vibevm.world/vibesdd@=1.0.14",
             "--registry",
         ])
         .arg(registry())

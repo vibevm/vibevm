@@ -42,6 +42,74 @@ fn toml_at(path: PathBuf) -> toml::Value {
     toml::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-094#VIBESDD-1015-SURFACE")]
+fn legacy_flow_lock_1014_trial() {
+    let tmp = tempfile::tempdir().unwrap();
+    let registry = tmp.path().join("registry");
+    let catalogue = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+    let fixture = toml_at(
+        catalogue.join("org.vibevm.core/vibevm-docs/v1.0.13/examples/hour-init/example.toml"),
+    );
+    for selection in fixture["fixture"]["registry_packages"].as_array().unwrap() {
+        let (package, version) = selection.as_str().unwrap().split_once('@').unwrap();
+        let slot = Path::new(package).join(format!("v{version}"));
+        copy_slot(&catalogue.join(&slot), &registry.join(slot));
+    }
+    let flow = registry.join("org.vibevm.world/vibesdd");
+    let newer = flow.join("v1.0.15");
+    copy_slot(&flow.join("v1.0.14"), &newer);
+    let path = newer.join("vibe.toml");
+    let original = fs::read_to_string(&path).unwrap();
+    let manifest = original.replacen("version = \"1.0.14\"", "version = \"1.0.15\"", 1);
+    assert_ne!(original, manifest);
+    fs::write(path, manifest).unwrap();
+
+    let root = super::support::init_flow_from(&UserScratch::new(), tmp.path(), &registry);
+    let lock = toml_at(root.join("vibe.lock"));
+    let versions: Vec<_> = lock["package"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| {
+            p["group"].as_str() == Some("org.vibevm.world") && p["name"].as_str() == Some("vibesdd")
+        })
+        .map(|p| p["version"].as_str().unwrap())
+        .collect();
+    assert_eq!(versions, ["1.0.14"]);
+    let installed = toml_at(root.join("vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.14/vibe.toml"));
+    assert_eq!(installed["package"]["version"].as_str(), Some("1.0.14"));
+    let skills: Vec<_> = installed["skill"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        skills,
+        [
+            "vibesdd-change",
+            "vibesdd-build",
+            "vibesdd-review-fold",
+            "vibesdd-inspect",
+            "vibesdd-adopt"
+        ]
+    );
+}
+
+fn copy_slot(source: &Path, dest: &Path) {
+    fs::create_dir_all(dest).unwrap();
+    for entry in fs::read_dir(source).unwrap() {
+        let entry = entry.unwrap();
+        let target = dest.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_slot(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
 fn new_change(user: &UserScratch, root: &Path) -> PathBuf {
     run(
         user,

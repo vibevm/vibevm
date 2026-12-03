@@ -43,7 +43,7 @@ pub(super) fn init_package(reg: &Path) -> (TempDir, UserScratch, PathBuf, Output
             "--group",
             "org.fixture",
             "--from-flow",
-            "org.vibevm.world/vibesdd@1.0.14",
+            "org.vibevm.world/vibesdd@=1.0.14",
             "--registry",
         ])
         .arg(reg)

@@ -95,6 +95,10 @@ pub(super) fn init_flow(user: &UserScratch, parent: &Path) -> PathBuf {
         .join("../../vibevm/vibepacks")
         .canonicalize()
         .unwrap();
+    init_flow_from(user, parent, &reg)
+}
+
+pub(super) fn init_flow_from(user: &UserScratch, parent: &Path, registry: &Path) -> PathBuf {
     run(
         user,
         parent,
@@ -103,9 +107,9 @@ pub(super) fn init_flow(user: &UserScratch, parent: &Path) -> PathBuf {
             "init",
             "myproj",
             "--from-flow",
-            "org.vibevm.world/vibesdd",
+            "org.vibevm.world/vibesdd@=1.0.14",
             "--registry",
-            reg.to_str().unwrap(),
+            registry.to_str().unwrap(),
         ],
         0,
     );

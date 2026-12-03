@@ -72,6 +72,7 @@ pub(super) fn check_first_hour() {
         .success();
     let checked = user
         .vibe()
+        .env("TERM", "xterm-256color")
         .current_dir(root)
         .args([
             "doc",
@@ -116,6 +117,45 @@ pub(super) fn check_first_hour() {
     }
     assert_eq!(ids.len(), matched, "{report}");
     assert_eq!(ids, BTreeSet::from(IDS));
+
+    let fixture = temp.path().join("examples/f/hour-domain");
+    let root = fixture.join("work/myproj");
+    let read =
+        |file| toml::from_str::<toml::Value>(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let lock = read(root.join("vibe.lock"));
+    let versions: Vec<_> = lock["package"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| {
+            p["group"].as_str() == Some("org.vibevm.world") && p["name"].as_str() == Some("vibesdd")
+        })
+        .map(|p| p["version"].as_str().unwrap())
+        .collect();
+    assert_eq!(versions, ["1.0.14"]);
+    let installed = read(root.join("vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.14/vibe.toml"));
+    assert_eq!(installed["package"]["version"].as_str(), Some("1.0.14"));
+    let skills: Vec<_> = installed["skill"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        skills,
+        [
+            "vibesdd-change",
+            "vibesdd-build",
+            "vibesdd-review-fold",
+            "vibesdd-inspect",
+            "vibesdd-adopt"
+        ]
+    );
+    let releases: Vec<_> = std::fs::read_dir(fixture.join("registry/org.vibevm.world/vibesdd"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(releases, ["v1.0.14"]);
 
     let doc = vibe_specdoc::from_xml_with(
         std::str::from_utf8(&before).unwrap(),
