@@ -2,6 +2,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-TRINITY-DCE-DSE-DTE");
 mod cohort;
 mod material;
+#[cfg(test)]
+mod predicate_tests;
+mod predicates;
 pub mod readers;
 pub mod skeptic;
 pub mod witness;
@@ -120,7 +123,20 @@ pub(crate) fn inspect(
     let model = safe(read_change_model(&selected, &e.fold.change))?;
     let docs = safe(read_documents(&selected, &model))?;
     let capture = |sources: &BTreeSet<String>| {
-        cohort::inventory(&image, &docs, model.manifest.coordinate(), sources)
+        let mut index = cohort::inventory(&image, &docs, model.manifest.coordinate(), sources)?;
+        // An unpublished, unaddressed document has no section row to account for its loss.
+        for file in sources {
+            let Some(doc) = cohort::document(file) else {
+                continue;
+            };
+            let prefix = format!("spec://{}/{doc}#", model.manifest.coordinate());
+            if !index.keys().any(|id| id.starts_with(&prefix)) {
+                let bytes = safe(image.read_source_bytes(file))?.ok_or(InvalidState)?;
+                let draft = json!({"kind":"unaddressed","live":true,"body":sha256(&bytes)});
+                index.insert(file.clone(), draft);
+            }
+        }
+        Ok::<_, WorkflowErrorCode>(index)
     };
     let before = capture(&sources)?;
     let plan = plan_fold(&model, &docs, false);
@@ -172,10 +188,31 @@ pub(crate) fn inspect(
         }
     }
     let after = capture(&sources)?;
-    let missing = cohort::missing(&e, &before, &folded, &after);
-    bundle.insert(
-        "evidence/deslop/inventory.json".into(),
-        safe(serde_json::to_vec(&[before, folded, after]))?,
-    );
+    let mut missing = cohort::missing(&e, &before, &folded, &after);
+    let indices = [&before, &folded, &after];
+    let inventory = safe(serde_json::to_vec(&indices))?;
+    let inventory_hash = sha256(&inventory);
+    let raw = bundle
+        .get("evidence/deslop/candidate.json")
+        .ok_or(InvalidState)?;
+    let signed: Value = safe(serde_json::from_slice(raw))?;
+    let binding = json!({"project":safe(p.identity_token())?,"base":w.base_revision,"step":w.step_id,"cohort":inventory_hash,"fold":signed["fold"],"cleanup":signed["cleanup"]});
+    let trust = crate::trust::TrustStore::load()?;
+    let mut decisions = BTreeMap::new();
+    for member in &e.members {
+        let decision = predicates::classify(member, indices, &blobs, &binding, &trust);
+        if decision["eligible"] == true {
+            missing.retain(|id| id != &member.id);
+        }
+        decisions.insert(&member.id, decision);
+    }
+    if !missing.is_empty() || decisions.values().any(|d| d["eligible"] != true) {
+        for d in decisions.values_mut() {
+            d["eligible"] = false.into();
+        }
+    }
+    let record = safe(serde_json::to_vec(&decisions))?;
+    bundle.insert("evidence/deslop/classification.json".into(), record);
+    bundle.insert("evidence/deslop/inventory.json".into(), inventory);
     Ok(missing)
 }
