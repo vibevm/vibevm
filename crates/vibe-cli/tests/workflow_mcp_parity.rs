@@ -180,19 +180,19 @@ fn read_tools_match_cli_without_effects() {
         json!({"session":missing}),
         Some("WF-SESSION-NOT-FOUND"),
     );
-    f.paired(&["slop"], json!({}), Some("WF-UNSUPPORTED-TRACK"));
+    f.paired(&["slop"], json!({}), None);
     f.paired(
         &[
             "slop",
             "--auto-control",
-            "advisory",
+            "enforce-ratchet",
             "--baseline",
             "absent.json",
             "--scope",
             ".",
         ],
-        json!({"auto_control":"advisory","baseline":"absent.json","scope":"."}),
-        Some("WF-UNSUPPORTED-TRACK"),
+        json!({"auto_control":"enforce-ratchet","baseline":"absent.json","scope":"."}),
+        Some("WF-PREREQUISITE-MISSING"),
     );
     let policy = f.root.join("vibevm/workflow.toml");
     fs::create_dir_all(policy.parent().unwrap()).unwrap();

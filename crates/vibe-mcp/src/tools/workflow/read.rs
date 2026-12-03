@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 use vibe_safefs::ChildKind;
 use vibe_workflow::{
     error::{
-        WorkflowErrorCode::{InvalidState, UnsafePath, UnsupportedTrack},
+        WorkflowErrorCode::{InvalidState, UnsafePath},
         WorkflowRefusal,
     },
     model::AutoControlMode,
+    slop::ratchet,
 };
 
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
@@ -89,11 +90,26 @@ pub(super) fn run(
 }
 
 fn slop(grant: &WorkflowGrant, args: Slop) -> Report {
-    grant.project()?;
-    for path in [args.baseline, args.scope].into_iter().flatten() {
-        check_path(grant, &path)?;
+    let root = grant.project()?;
+    for path in [&args.baseline, &args.scope].into_iter().flatten() {
+        check_path(grant, path)?;
     }
-    let _mode = args.auto_control.unwrap_or_default();
-    // Same reserved operation as `vibe workflow slop` until the ratchet lands.
-    Err(UnsupportedTrack.into())
+    let scope = args
+        .scope
+        .as_deref()
+        .map(|p| p.to_str().ok_or(UnsafePath))
+        .transpose()?
+        .unwrap_or(".");
+    let baseline = args
+        .baseline
+        .as_deref()
+        .map(|p| p.to_str().ok_or(UnsafePath))
+        .transpose()?;
+    Ok(ratchet::scan(
+        root,
+        scope,
+        args.auto_control,
+        baseline,
+        None,
+    )?)
 }
