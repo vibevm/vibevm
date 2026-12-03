@@ -2,7 +2,35 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-094#STACK-ACCELERATOR-SEAM");
 
 mod ai_native;
-pub use ai_native::inspect;
+pub(crate) mod findings;
+mod intake;
+pub use findings::{VerifiedCapture, intake_capture};
+use std::path::Path;
+use vibe_safefs::Project;
+
+/// Resolve capabilities and read historical observations below the selected node.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-094#STACK-ACCELERATOR-SEAM"
+)]
+pub fn inspect(root: &Path) -> Vec<StackObservation> {
+    let Ok(project) = Project::open(root) else {
+        return ["rust", "typescript", "go"]
+            .map(|stack| StackObservation {
+                stack: stack.into(),
+                coordinate: format!("org.vibevm.ai-native/{stack}-ai-native"),
+                available: false,
+                version: None,
+                facilities: vec![],
+                brownfield_protocol: None,
+            })
+            .into();
+    };
+    let mut rows = ai_native::inspect(project.root_path());
+    for row in &mut rows {
+        intake::files(&project, row);
+    }
+    rows
+}
 use serde::{Deserialize, Serialize};
 
 /// One family's resolution for the selected consumer, even when unavailable.
