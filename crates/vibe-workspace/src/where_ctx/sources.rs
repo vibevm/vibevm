@@ -33,6 +33,26 @@ pub struct Origin {
 /// ```
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-EDITABLE-SOURCE")]
 pub fn origin(root: &Path, layer: &str, coordinate: Option<&str>, source: &Path) -> Origin {
+    origin_with_policy(root, layer, coordinate, source, true)
+}
+
+/// Inspector queries do not enroll a new root merely by observing a lock URL.
+pub(super) fn contained(
+    root: &Path,
+    layer: &str,
+    coordinate: Option<&str>,
+    source: &Path,
+) -> Origin {
+    origin_with_policy(root, layer, coordinate, source, false)
+}
+
+fn origin_with_policy(
+    root: &Path,
+    layer: &str,
+    coordinate: Option<&str>,
+    source: &Path,
+    external: bool,
+) -> Origin {
     let mut hit = Origin::default();
     hit.layer = match layer {
         "project" | "dependency" | "personal" | "override" => Some(layer.into()),
@@ -51,7 +71,7 @@ pub fn origin(root: &Path, layer: &str, coordinate: Option<&str>, source: &Path)
     };
     let path = if layer == "dependency" || rel.starts_with(layout::current_vibedeps_root()) {
         hit.layer = Some("dependency".into());
-        dependency(&root, rel, coordinate, &mut hit)
+        dependency(&root, rel, coordinate, &mut hit, external)
     } else {
         manifest(&root).and_then(|m| {
             let owner = m.consumer_node()?.coordinate();
@@ -196,6 +216,7 @@ fn dependency(
     rel: &Path,
     coordinate: Option<&str>,
     hit: &mut Origin,
+    external: bool,
 ) -> Option<PathBuf> {
     let lock = Lockfile::read(file(root, Path::new(Lockfile::FILENAME))?).ok()?;
     let mut rows = lock.packages.iter().filter_map(|p| {
@@ -226,6 +247,9 @@ fn dependency(
     } else {
         locked_local(root, p)?
     };
+    if !external && !pkg.strip_prefix(root).ok().is_some_and(normal) {
+        return None;
+    }
     // The local directory in a lock is evidence, not permission to edit another slot or a cache.
     let anchor = pkg.ancestors().last()?;
     vibe_safefs::ensure_no_follow_walk(anchor, &pkg, false).ok()?;

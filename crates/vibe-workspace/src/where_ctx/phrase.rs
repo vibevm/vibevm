@@ -1,7 +1,7 @@
 //! Phrase occurrences in boot artifacts and authored units.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-PHRASE-MODE");
 
-use super::{Origin, WhereHit, origin};
+use super::{Origin, WhereHit, sources::contained as origin};
 use crate::{boot_artifacts, tree::artifacts};
 use anyhow::{Context, Result};
 use quick_xml::{Reader, XmlVersion, events::Event};

@@ -2,6 +2,11 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-HIT-REPORT");
 
+mod layers;
+mod position;
+#[cfg(test)]
+mod position_tests;
+pub use position::inspect;
 mod phrase;
 #[cfg(test)]
 mod phrase_tests;
