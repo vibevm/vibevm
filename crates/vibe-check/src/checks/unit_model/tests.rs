@@ -43,15 +43,18 @@ fn bad_units_are_errors_in_unit_then_condition_order() {
         .join(vibe_core::layout::current_boot_static_xml());
     fs::create_dir_all(lane.parent().unwrap()).unwrap();
     fs::write(lane, LOOSE).unwrap();
-    let report = run(project.path());
-    let expected_path = common.join("BAD.xml");
+    assert_bad_findings(project.path(), &common.join("BAD.xml"));
+}
+
+fn assert_bad_findings(root: &Path, expected_path: &Path) {
+    let report = run(root);
     let messages: Vec<_> = report
         .findings
         .iter()
         .map(|finding| {
             assert_eq!(finding.check, CheckId::UnitModel);
             assert_eq!(finding.severity, Severity::Error);
-            assert_eq!(finding.path.as_deref(), Some(expected_path.as_path()));
+            assert_eq!(finding.path.as_deref(), Some(expected_path));
             assert_eq!(finding.line, None);
             assert_eq!(finding.fix, None);
             finding.message.as_str()
@@ -67,6 +70,45 @@ fn bad_units_are_errors_in_unit_then_condition_order() {
             "units `Rule` and `Twin` are siblings and have the same key `Rule`",
         ]
     );
+}
+
+#[test]
+fn specdoc5_model_check_twins() {
+    use vibe_core::layout;
+    const LOOSE_MD: &str = "## Loose {#Loose kind=scenario}";
+    let md = vibe_specdoc::to_markdown(&vibe_specdoc::from_xml(BAD).unwrap());
+    let common = layout::current_specs_root().join("common");
+    for (name, body) in [("BAD.xml", BAD), ("BAD.md", md.as_str())] {
+        let project = project();
+        let root = project.path();
+        let bad = common.join(name);
+        for (path, text) in [
+            (bad.clone(), body),
+            (common.join("BROKEN.md"), "## Bad {#B kind=typo}"),
+            (layout::current_vibedeps_root().join(name), body),
+            (layout::current_boot_static_md(), LOOSE_MD),
+        ] {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        assert_bad_findings(root, &bad);
+    }
+    let project = project();
+    let root = project.path();
+    let bad = common.join("BAD.md");
+    fs::create_dir_all(root.join(&common)).unwrap();
+    fs::write(root.join(&bad), md).unwrap();
+    for sibling in ["ordinary.md", "unselected.md"] {
+        fs::write(root.join(&common).join(sibling), LOOSE_MD).unwrap();
+    }
+    let host = "[project]\ngroup='org.example'\nname='demo'\nversion='0.0.1'\n";
+    let prefix = vibe_core::machine_json_path(&common);
+    let manifest = root.join("vibe.toml");
+    fs::write(&manifest, format!("{host}\n[[project.sources]]\nfile='{prefix}/BAD.md'\nmedia='text/markdown'\ninterpretation='vibe-spec'\nrole='spec'\nloading='scan'\n\n[[project.sources]]\nfile='{prefix}/ordinary.md'\nmedia='text/markdown'\ninterpretation='commonmark'\nrole='documentation'\nloading='scan'\n")).unwrap();
+    assert_bad_findings(root, &bad);
+    fs::write(manifest, format!("{host}sources=[]\n")).unwrap();
+    assert!(run(root).findings.is_empty());
 }
 
 #[test]
