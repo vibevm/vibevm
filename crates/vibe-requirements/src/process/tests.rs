@@ -429,5 +429,123 @@ fn artifact_patterns_ignore_hidden_entries_and_symbolic_links() {
         &[],
     );
     let pattern = FilePattern::Literal("specs/linked/file.md".into());
-    assert!(matching_files(&dir, &[pattern]).unwrap().is_empty());
+    let project = Project::open(root.path()).unwrap();
+    let held = project
+        .dir(&["openspec", "changes", "test"], false)
+        .unwrap();
+    assert!(
+        matching_files(&project, &held, &[pattern])
+            .unwrap()
+            .is_empty()
+    );
+}
+
+const DESK: &str = r#"schema=1
+name="desk"
+[[artifact]]
+id="task"
+patterns=["tasks.md"]
+needs=["design","specs"]
+[[artifact]]
+id="specs"
+patterns=["specs/**/*.md"]
+[[artifact]]
+id="design"
+patterns=["design.md"]
+"#;
+const DESK_PATH: &str = "vibevm/vibespecs/processes/desk.toml";
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-STATES")]
+fn authored_forward_needs_use_complete_presence_snapshot() {
+    use ArtifactState::*;
+    let tmp = project(&format!("process='desk'\n{OPENSPEC_ROW}"));
+    let root = tmp.path();
+    let dir = root.join("openspec/changes/quick-fix");
+    write(root, DESK_PATH, DESK);
+    write(&dir, ".openspec.yaml", "skip_specs: true\n");
+    write(&dir, "specs/.draft/hidden.md", "");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let outside = root.join("elsewhere");
+        write(&outside, "body.md", "");
+        symlink(&outside, dir.join("specs/unrelated")).unwrap();
+        symlink(outside.join("body.md"), dir.join("specs/match.md")).unwrap();
+    }
+    let rows = || {
+        let status = process_status(root, "quick-fix").unwrap();
+        assert_eq!(status.process, "desk");
+        assert_eq!(status.artifacts.len(), 3);
+        assert!(status.artifacts.iter().all(|row| !row.skipped));
+        status.artifacts
+    };
+    let initial = rows();
+    assert_row(&initial[0], "task", Waiting, &[], &["specs", "design"]);
+    assert_row(&initial[1], "specs", Ready, &[], &[]);
+    assert_row(&initial[2], "design", Ready, &[], &[]);
+    write(&dir, "design.md", "");
+    assert_row(&rows()[0], "task", Waiting, &[], &["specs"]);
+    write(&dir, "specs/session/body.md", "");
+    let ready = rows();
+    assert_row(&ready[0], "task", Ready, &[], &[]);
+    assert_row(&ready[1], "specs", Done, &["specs/session/body.md"], &[]);
+    write(&dir, "tasks.md", "");
+    fs::remove_file(dir.join("design.md")).unwrap();
+    fs::remove_file(dir.join("specs/session/body.md")).unwrap();
+    assert_row(&rows()[0], "task", Done, &["tasks.md"], &[]);
+}
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-PATTERNS")]
+fn authored_forward_needs_use_complete_presence_snapshot_for_native_roles() {
+    let tmp = project("process='desk'\n");
+    let root = tmp.path();
+    let dir = root.join(native(&format!("changes/{NATIVE_ID}")));
+    write(
+        &dir,
+        "change.toml",
+        &CHANGE.replace("intent.md", "brief/custom.md"),
+    );
+    write(
+        root,
+        DESK_PATH,
+        &DESK.replace("patterns=[\"tasks.md\"]", "role='intent'"),
+    );
+    write(&dir, "intent.md", "");
+    let row = || process_status(root, NATIVE_ID).unwrap().artifacts.remove(0);
+    assert_row(
+        &row(),
+        "task",
+        ArtifactState::Waiting,
+        &[],
+        &["specs", "design"],
+    );
+    write(&dir, "brief/custom.md", "");
+    assert_row(
+        &row(),
+        "task",
+        ArtifactState::Done,
+        &["brief/custom.md"],
+        &[],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-PATTERNS")]
+fn authored_forward_needs_use_complete_presence_snapshot_refuses_classifier_errors() {
+    let tmp = project(&format!("process='desk'\n{OPENSPEC_ROW}"));
+    let root = tmp.path();
+    write(
+        root,
+        "openspec/changes/quick-fix/.openspec.yaml",
+        "skip_specs: true\n",
+    );
+    // A valid literal too long for a filesystem component makes metadata fail even as root.
+    let long = "a".repeat(8192);
+    write(root, DESK_PATH, &DESK.replace("tasks.md", &long));
+    assert!(
+        matches!(process_status(root, "quick-fix"), Err(ProcessError::Project {reason}) if reason.contains("inspecting child") && reason.contains(&long))
+    );
 }

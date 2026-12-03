@@ -13,6 +13,7 @@ use vibe_core::manifest::{
     dialect_rows,
 };
 use vibe_dialect::{FilePattern, Process};
+use vibe_safefs::{ChildKind, Pinned, Project};
 
 mod selection;
 use selection::{resolve, select};
@@ -294,6 +295,14 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
     let candidate = found
         .pop()
         .ok_or_else(|| ProcessError::NoChange { id: change.into() })?;
+    let project = Project::open(&root).map_err(project_error)?;
+    let mut change_dir = project.root_dir().map_err(project_error)?;
+    for component in candidate.path.iter() {
+        let name = component
+            .to_str()
+            .ok_or_else(|| project_error("non-UTF8 change directory"))?;
+        change_dir = change_dir.open_child(name).map_err(project_error)?;
+    }
     let dir = root.join(&candidate.path);
     let (dialect, edition, mount, process, skip_specs, native_change) = match candidate.source {
         Source::Native(context) => {
@@ -344,96 +353,129 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
         edition,
         mount,
         process: process.name.clone(),
-        artifacts: artifacts(&dir, &process, builtin && skip_specs)?,
+        artifacts: artifacts(&project, &change_dir, &process, builtin && skip_specs)?,
     })
 }
 
-fn matching_files(dir: &Path, patterns: &[FilePattern]) -> Result<Vec<String>, ProcessError> {
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-PATTERNS"
+)]
+fn matching_files(
+    project: &Project,
+    dir: &Pinned,
+    patterns: &[FilePattern],
+) -> Result<Vec<String>, ProcessError> {
     let mut files = BTreeSet::new();
-    for pattern in patterns {
-        match pattern {
-            FilePattern::Literal(path) => {
-                if !path.split('/').any(|part| part.starts_with('.'))
-                    && regular(dir, Path::new(path))
-                {
+    'pattern: for pattern in patterns {
+        let path = match pattern {
+            FilePattern::Literal(path) => path,
+            FilePattern::Tree { directory, .. } => directory,
+        };
+        let mut parts = path.split('/').peekable();
+        if parts.clone().any(|name| name.starts_with('.')) {
+            continue;
+        }
+        let mut parent = dir;
+        let mut child;
+        while let Some(part) = parts.next() {
+            if parts.peek().is_none() && matches!(pattern, FilePattern::Literal(_)) {
+                if parent.child_kind(part).map_err(project_error)? == Some(ChildKind::Regular) {
                     files.insert(path.clone());
                 }
+                break;
             }
-            FilePattern::Tree {
-                directory: base, ..
-            } => {
-                if base.split('/').any(|part| part.starts_with('.'))
-                    || !directory(dir, Path::new(base))
-                {
-                    continue;
-                }
-                let mut pending = vec![PathBuf::from(base)];
-                while let Some(sub) = pending.pop() {
-                    for entry in fs::read_dir(dir.join(&sub)).map_err(project_error)? {
-                        let entry = entry.map_err(project_error)?;
-                        let Ok(name) = entry.file_name().into_string() else {
-                            continue;
-                        };
-                        if name.starts_with('.') {
-                            continue;
-                        }
-                        let path = sub.join(name);
-                        let meta = fs::symlink_metadata(entry.path()).map_err(project_error)?;
-                        if meta.is_dir() {
-                            pending.push(path);
-                        } else if meta.is_file() {
-                            let path = vibe_core::machine_json_path(&path);
-                            if pattern.matches(&path) {
-                                files.insert(path);
-                            }
-                        }
-                    }
-                }
+            if parent.child_kind(part).map_err(project_error)? != Some(ChildKind::Directory) {
+                continue 'pattern;
             }
+            let Some(next) = parent.open_child_checked(part).map_err(project_error)? else {
+                continue 'pattern;
+            };
+            if parts.peek().is_none() {
+                collect_tree(project, next, path, pattern, &mut files)?;
+                break;
+            }
+            child = next;
+            parent = &child;
         }
     }
     Ok(files.into_iter().collect())
 }
 
+fn collect_tree(
+    project: &Project,
+    base: Pinned,
+    prefix: &str,
+    pattern: &FilePattern,
+    files: &mut BTreeSet<String>,
+) -> Result<(), ProcessError> {
+    let mut pending = vec![(base, prefix.to_owned())];
+    while let Some((dir, prefix)) = pending.pop() {
+        for name in project.child_names(&dir).map_err(project_error)? {
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = format!("{prefix}/{name}");
+            match dir.child_kind(&name).map_err(project_error)? {
+                Some(ChildKind::Regular) if pattern.matches(&path) => {
+                    files.insert(path);
+                }
+                Some(ChildKind::Directory) => {
+                    if let Some(next) = dir.open_child_checked(&name).map_err(project_error)? {
+                        pending.push((next, path));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-084#ARTIFACT-STATES")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-STATES"
+)]
 fn artifacts(
-    dir: &Path,
+    project: &Project,
+    dir: &Pinned,
     process: &Process,
     skip_specs: bool,
 ) -> Result<Vec<ArtifactStatus>, ProcessError> {
-    let mut statuses: Vec<ArtifactStatus> = Vec::new();
+    let mut statuses = Vec::with_capacity(process.artifacts.len());
+    let mut absent = Vec::new();
     for artifact in &process.artifacts {
         let skipped = skip_specs && artifact.id == "specs";
         let files = if skipped {
             vec![]
         } else {
-            matching_files(dir, &artifact.patterns)?
+            matching_files(project, dir, &artifact.patterns)?
         };
-        let mut missing = Vec::new();
         let state = if skipped || !files.is_empty() {
             ArtifactState::Done
         } else {
-            missing.extend(
-                statuses
-                    .iter()
-                    .filter(|row| {
-                        row.state != ArtifactState::Done && artifact.needs.contains(&row.id)
-                    })
-                    .map(|row| row.id.clone()),
-            );
-            if missing.is_empty() {
-                ArtifactState::Ready
-            } else {
-                ArtifactState::Waiting
-            }
+            absent.push(&artifact.id);
+            ArtifactState::Ready
         };
         statuses.push(ArtifactStatus {
             id: artifact.id.clone(),
             state,
             files,
-            missing,
+            missing: vec![],
             skipped,
         });
+    }
+    for (row, artifact) in statuses.iter_mut().zip(&process.artifacts) {
+        if row.state != ArtifactState::Done {
+            row.missing = absent
+                .iter()
+                .copied()
+                .filter(|id| artifact.needs.contains(id))
+                .cloned()
+                .collect();
+            if !row.missing.is_empty() {
+                row.state = ArtifactState::Waiting;
+            }
+        }
     }
     Ok(statuses)
 }
