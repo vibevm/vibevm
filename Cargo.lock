@@ -7461,6 +7461,7 @@ version = "1.0.14"
 dependencies = [
  "core-ai-native-specmark",
  "progress-core",
+ "ring",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -98,3 +98,11 @@ pub mod state;
 /// # Ok::<(), std::io::Error>(())
 /// ```
 pub mod slop;
+
+/// Offline verification of detached decisions against the local owner's pinned keys.
+/// ```
+/// use vibe_workflow::trust::TrustStore;
+/// // No argument can redirect trust lookup to the project or session.
+/// let _load = TrustStore::load;
+/// ```
+pub mod trust;

@@ -12,6 +12,7 @@ description = "Transport-neutral workflow driver"
 
 [dependencies]
 progress-core.workspace = true
+ring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

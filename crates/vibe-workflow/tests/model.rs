@@ -37,6 +37,7 @@ fn allowed_dependency(name: &str) -> bool {
             | "serde_json"
             | "toml"
             | "sha2"
+            | "ring"
             | "thiserror"
     )
 }
