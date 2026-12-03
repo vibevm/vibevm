@@ -67,8 +67,24 @@ fn snapshot(root: &Path) -> Result<Vec<u8>> {
 
 impl Log {
     pub(super) fn named(&self, name: &str, bytes: &[u8]) -> Result<Value> {
+        let first = name
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         ensure!(
-            safe_rel(name) && !name.contains('/') && name != "capture.json",
+            safe_rel(name)
+                && !first.starts_with("step-")
+                && !matches!(
+                    first.as_str(),
+                    "capture.json"
+                        | "events"
+                        | "scaffold"
+                        | "post-init"
+                        | "reads"
+                        | "files"
+                        | "handshake"
+                ),
             "invalid artifact name: {name}"
         );
         self.keep(name, bytes)
@@ -390,6 +406,19 @@ fn checks_every_path_component() -> Result<()> {
     let root = tempfile::tempdir()?;
     for p in ["", "/etc", "C:/tmp", "a/../b", "a//b", "a\\b"] {
         assert!(checked(root.path(), p).is_err(), "{p}");
+    }
+    let log = Log(root.path().to_owned(), vec![]);
+    for prefix in [
+        "capture.json",
+        "events",
+        "scaffold",
+        "post-init",
+        "reads",
+        "files",
+        "handshake",
+        "STEP-1",
+    ] {
+        assert!(log.named(&format!("{prefix}/shadow"), b"").is_err());
     }
     #[cfg(unix)]
     {

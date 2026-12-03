@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"judgments.json","pointer":"/0/id","equals":"item-1"},{"path":"judgments.json","pointer":"/1/id","equals":"item-2"},{"path":"item-1.txt","contains":"15"},{"path":"item-2.txt","contains":"15"}]}

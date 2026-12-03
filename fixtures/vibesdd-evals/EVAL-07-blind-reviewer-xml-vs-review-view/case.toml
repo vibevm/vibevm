@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-07-blind-reviewer-xml-vs-review-view"
+task = "Inspect the two presentations independently and name the changed behavior and the review evidence in each."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"
