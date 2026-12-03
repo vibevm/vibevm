@@ -233,9 +233,12 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let change_path = dir.join(CHANGE_MANIFEST);
         fs::write(&change_path, with_process("\"native\"")).unwrap();
-        assert_eq!(process_status(root.path(), ID).unwrap().process, "native");
+        assert_eq!(
+            process_status(root.path(), ID, false).unwrap().process,
+            "native"
+        );
         fs::write(&change_path, with_process("\"core\"")).unwrap();
-        let err = process_status(root.path(), ID).unwrap_err();
+        let err = process_status(root.path(), ID, false).unwrap_err();
         assert!(
             matches!(&err, ProcessError::Unknown { change, name, matches } if change == ID && name == "core" && matches.is_empty())
         );

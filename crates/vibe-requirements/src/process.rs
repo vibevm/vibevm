@@ -1,10 +1,9 @@
-//! The status of one change's standard process (PROP-084): existence of files only; nothing is written, run or lowered.
+//! Read-only artifact states (PROP-084) and gate observations (PROP-088) for one change.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-084#ARTIFACT-STATES");
 use std::{
     borrow::Cow,
     collections::BTreeSet,
-    fmt::{Display, Write},
-    fs,
+    fmt::Display,
     path::{Component, Path, PathBuf},
 };
 use vibe_core::manifest::{
@@ -15,15 +14,19 @@ use vibe_core::manifest::{
 use vibe_dialect::{FilePattern, Process};
 use vibe_safefs::{ChildKind, Pinned, Project};
 
-#[allow(dead_code, reason = "staged collector until GATES-4")]
+use vibe_dialect::process::gates::GateObservation;
 mod gate_files;
-#[allow(dead_code, reason = "staged collector until GATES-4")]
 mod native_gates;
+mod report;
+pub use report::render_text;
 mod selection;
 use selection::{resolve, select};
 
 /// The `protocol` member of the status document.
 pub const PROCESS_STATUS_PROTOCOL: &str = "vibe-process-status/1";
+
+/// The status protocol when gate observations are included.
+pub const PROCESS_STATUS_PROTOCOL_V2: &str = "vibe-process-status/2";
 
 /// The state of one artifact (PROP-084 ##ARTIFACT-STATES).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -46,8 +49,7 @@ pub struct ArtifactStatus {
     pub missing: Vec<Cow<'static, str>>,
 }
 
-/// The `vibe-process-status/1` document (PROP-084 ##STATUS-REPORT); a
-/// Rust-owned serde document, not a registered format.
+/// The process status document, with gate observations only in protocol two.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ProcessStatus {
     pub protocol: &'static str,
@@ -58,6 +60,8 @@ pub struct ProcessStatus {
     pub mount: Option<String>,
     pub process: Cow<'static, str>,
     pub artifacts: Vec<ArtifactStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gates: Option<Vec<GateObservation>>,
 }
 
 #[specmark::spec(
@@ -116,28 +120,25 @@ fn project_error(error: impl Display) -> ProcessError {
     }
 }
 
-/// Check each directory component, not just the leaf: a symlink in the middle
-/// must not let a change borrow another directory's artifacts.
-fn directory(root: &Path, relative: &Path) -> bool {
-    let mut at = root.to_path_buf();
+/// Hold each candidate from discovery through evidence collection.
+fn directory(root: &Project, relative: &Path) -> Result<Option<Pinned>, ProcessError> {
+    let mut at = root.root_dir().map_err(project_error)?;
     for component in relative.components() {
-        match component {
-            Component::CurDir => continue,
-            Component::Normal(name) => at.push(name),
-            _ => return false,
+        if component == Component::CurDir {
+            continue;
         }
-        if !fs::symlink_metadata(&at).is_ok_and(|m| m.is_dir()) {
-            return false;
+        let Component::Normal(name) = component else {
+            return Ok(None);
+        };
+        let name = name
+            .to_str()
+            .ok_or_else(|| project_error("non-UTF8 directory"))?;
+        if at.child_kind(name).map_err(project_error)? != Some(ChildKind::Directory) {
+            return Ok(None);
         }
+        at = at.open_child(name).map_err(project_error)?;
     }
-    true
-}
-
-fn regular(root: &Path, relative: &Path) -> bool {
-    relative
-        .parent()
-        .is_some_and(|parent| directory(root, parent))
-        && fs::symlink_metadata(root.join(relative)).is_ok_and(|m| m.is_file())
+    Ok(Some(at))
 }
 
 enum Source<'a> {
@@ -152,6 +153,7 @@ enum Source<'a> {
 }
 struct Candidate<'a> {
     path: PathBuf,
+    dir: Pinned,
     source: Source<'a>,
 }
 impl Candidate<'_> {
@@ -164,12 +166,12 @@ impl Candidate<'_> {
 }
 
 fn candidates<'a>(
-    root: &Path,
+    root: &Project,
     manifest: &'a Manifest,
     node: &str,
     qualifier: Option<&str>,
     name: &str,
-) -> Vec<Candidate<'a>> {
+) -> Result<Vec<Candidate<'a>>, ProcessError> {
     let mut found = Vec::new();
     if matches!(name, "" | "." | "..")
         || name.contains(['/', '\\'])
@@ -178,25 +180,29 @@ fn candidates<'a>(
             Some(Component::Normal(_))
         )
     {
-        return found;
+        return Ok(found);
     }
     if qualifier.is_none_or(|q| q == "native")
         && let Ok(id) = ChangeId::parse(name)
         && let Ok(context) = ChangeContext::for_node(manifest, node, None)
     {
         let path = context.directory(&id);
-        if regular(root, &path.join(CHANGE_MANIFEST))
-            && fs::symlink_metadata(root.join(&path).join(CLOSURE_FILE))
-                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        if let Some(dir) = directory(root, &path)?
+            && dir.child_kind(CHANGE_MANIFEST).map_err(project_error)? == Some(ChildKind::Regular)
+            && dir
+                .child_kind(CLOSURE_FILE)
+                .map_err(project_error)?
+                .is_none()
         {
             found.push(Candidate {
                 path,
+                dir,
                 source: Source::Native(context),
             });
         }
     }
     if qualifier == Some("native") {
-        return found;
+        return Ok(found);
     }
     for (row, source) in dialect_rows(manifest) {
         if qualifier.is_some_and(|q| q != source.mount) {
@@ -210,27 +216,28 @@ fn candidates<'a>(
             "speckit" => "specs",
             _ => continue,
         };
-        let dir = row.selector().path();
-        let path = if dir == "." {
+        let source_dir = row.selector().path();
+        let path = if source_dir == "." {
             PathBuf::from(area)
         } else {
-            Path::new(dir).join(area)
+            Path::new(source_dir).join(area)
         }
         .join(name);
-        if directory(root, &path) {
+        if let Some(dir) = directory(root, &path)? {
             found.push(Candidate {
                 path,
+                dir,
                 source: Source::Edition {
                     dialect: &source.dialect,
                     edition: &source.edition,
                     mount: &source.mount,
-                    source_dir: dir,
+                    source_dir,
                     process,
                 },
             });
         }
     }
-    found
+    Ok(found)
 }
 
 fn schema(text: &str) -> Option<&str> {
@@ -246,17 +253,23 @@ fn schema(text: &str) -> Option<&str> {
     Some(name)
 }
 
-fn optional_text(path: &Path) -> Option<String> {
-    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
-        return None;
-    }
-    fs::read_to_string(path).ok()
-}
-
-fn openspec_skip(change: &str, dir: &Path, source: &Path) -> Result<bool, ProcessError> {
-    let metadata = optional_text(&dir.join(".openspec.yaml")).unwrap_or_default();
+fn openspec_skip(
+    change: &str,
+    project: &Project,
+    dir: &Pinned,
+    source: &str,
+) -> Result<bool, ProcessError> {
+    let optional = |dir: &Pinned, path| {
+        project
+            .read_source_bytes_in(dir, path)
+            .ok()
+            .flatten()
+            .and_then(|b| String::from_utf8(b).ok())
+    };
+    let metadata = optional(dir, ".openspec.yaml").unwrap_or_default();
     let name = schema(&metadata).map(str::to_owned).or_else(|| {
-        optional_text(&source.join("config.yaml")).and_then(|text| schema(&text).map(str::to_owned))
+        let source = directory(project, Path::new(source)).ok()??;
+        optional(&source, "config.yaml").and_then(|text| schema(&text).map(str::to_owned))
     });
     if let Some(schema) = name
         && schema != "spec-driven"
@@ -271,25 +284,39 @@ fn openspec_skip(change: &str, dir: &Path, source: &Path) -> Result<bool, Proces
         .any(|line| line.trim_end_matches(' ') == "skip_specs: true"))
 }
 
-/// Observe a single open change in the selected project node. No artifact body is read.
+fn required_text(project: &Project, dir: &Pinned, name: &str) -> Result<String, ProcessError> {
+    let bytes = project
+        .read_source_bytes_in(dir, name)
+        .map_err(project_error)?
+        .ok_or_else(|| project_error(format!("{name} disappeared")))?;
+    String::from_utf8(bytes).map_err(project_error)
+}
+
+/// Observe an open change. Artifact bodies are read only when a declared gate needs them.
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-084#STATUS-CHANGE-SELECTION"
 )]
-pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, ProcessError> {
+pub fn process_status(
+    project: &Path,
+    change: &str,
+    with_gates: bool,
+) -> Result<ProcessStatus, ProcessError> {
     let selected = vibe_workspace::Workspace::discover_selected(project).map_err(project_error)?;
-    let root = selected.selected_root;
-    let text = fs::read_to_string(root.join("vibe.toml")).map_err(project_error)?;
+    let root = &selected.selected_root;
+    let project = Project::open(root).map_err(project_error)?;
+    let root_dir = project.root_dir().map_err(project_error)?;
+    let text = required_text(&project, &root_dir, "vibe.toml")?;
     let manifest = Manifest::parse_str(&text).map_err(project_error)?;
     let (qualifier, name) = change
         .split_once(':')
         .map_or((None, change), |(q, name)| (Some(q), name));
     let mut found = candidates(
-        &root,
+        &project,
         &manifest,
         selected.selected.as_str(),
         qualifier,
         name,
-    );
+    )?;
     if found.len() > 1 {
         return Err(ProcessError::Ambiguous {
             id: name.into(),
@@ -303,18 +330,10 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
     let candidate = found
         .pop()
         .ok_or_else(|| ProcessError::NoChange { id: change.into() })?;
-    let project = Project::open(&root).map_err(project_error)?;
-    let mut change_dir = project.root_dir().map_err(project_error)?;
-    for component in candidate.path.iter() {
-        let name = component
-            .to_str()
-            .ok_or_else(|| project_error("non-UTF8 change directory"))?;
-        change_dir = change_dir.open_child(name).map_err(project_error)?;
-    }
-    let dir = root.join(&candidate.path);
+    let change_dir = candidate.dir;
     let (dialect, edition, mount, process, skip_specs, native_change) = match candidate.source {
         Source::Native(context) => {
-            let text = fs::read_to_string(dir.join(CHANGE_MANIFEST)).map_err(project_error)?;
+            let text = required_text(&project, &change_dir, CHANGE_MANIFEST)?;
             let change = ChangeManifest::parse_str(&text, &context, &candidate.path)?;
             (
                 "native",
@@ -332,7 +351,8 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
             source_dir,
             process,
         } => {
-            let skip = dialect == "openspec" && openspec_skip(name, &dir, &root.join(source_dir))?;
+            let skip =
+                dialect == "openspec" && openspec_skip(name, &project, &change_dir, source_dir)?;
             (
                 dialect,
                 Some(edition.to_owned()),
@@ -350,18 +370,36 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
         process,
         name,
         native_change.as_ref().map(ChangeManifest::documents),
-        &root,
+        root,
         &selected.workspace.root,
     )?;
+    let artifacts = artifacts(&project, &change_dir, &process, builtin && skip_specs)?;
+    let gates = (with_gates || !process.gates.is_empty())
+        .then(|| {
+            report::observations(
+                &selected,
+                &project,
+                &change_dir,
+                native_change.as_ref(),
+                &process,
+                &artifacts,
+            )
+        })
+        .transpose()?;
     Ok(ProcessStatus {
-        protocol: PROCESS_STATUS_PROTOCOL,
+        protocol: if gates.is_some() {
+            PROCESS_STATUS_PROTOCOL_V2
+        } else {
+            PROCESS_STATUS_PROTOCOL
+        },
         change: name.to_owned(),
         directory: vibe_core::machine_json_path(&candidate.path),
         dialect: dialect.to_owned(),
         edition,
         mount,
         process: process.name.clone(),
-        artifacts: artifacts(&project, &change_dir, &process, builtin && skip_specs)?,
+        artifacts,
+        gates,
     })
 }
 
@@ -553,35 +591,6 @@ fn artifacts(
         }
     }
     Ok(statuses)
-}
-
-/// Render the process summary and artifact states in definition order.
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-084#STATUS-TEXT-FORM")]
-pub fn render_text(status: &ProcessStatus) -> String {
-    let mut text = format!(
-        "process-status: change={} process={} dialect={} artifacts={}\n",
-        status.change,
-        status.process,
-        status.dialect,
-        status.artifacts.len()
-    );
-    for a in &status.artifacts {
-        let _ = write!(
-            text,
-            "{} state={} files={}",
-            a.id,
-            a.state.as_str(),
-            a.files.len()
-        );
-        if a.skipped {
-            text.push_str(" skipped=true");
-        }
-        if a.state == ArtifactState::Waiting {
-            let _ = write!(text, " needs={}", a.missing.join(","));
-        }
-        text.push('\n');
-    }
-    text
 }
 
 #[cfg(test)]

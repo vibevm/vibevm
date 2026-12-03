@@ -32,26 +32,21 @@ pub(super) fn native(rel: &str) -> String {
     vibe_core::machine_json_path(&vibe_core::layout::current_specs_root().join(rel))
 }
 
+#[path = "protocol_tests.rs"]
+mod protocol_tests;
+
 #[test]
 fn an_openspec_change_follows_spec_driven() {
-    let root = project(OPENSPEC_ROW);
-    write(
-        root.path(),
-        "openspec/changes/remember-me/proposal.md",
-        "# Remember me\n",
-    );
-    write(
-        root.path(),
-        "openspec/changes/remember-me/specs/session/spec.md",
-        "## ADDED Requirements\n",
-    );
-    let status = process_status(root.path(), "remember-me").unwrap();
+    protocol_tests::check_builtin();
+}
+
+fn assert_builtin_bytes(status: &ProcessStatus) {
     assert_eq!(
-        serde_json::to_string(&status).unwrap(),
+        serde_json::to_string(status).unwrap(),
         r#"{"protocol":"vibe-process-status/1","change":"remember-me","directory":"openspec/changes/remember-me","dialect":"openspec","edition":"2.2","mount":"openspec","process":"spec-driven","artifacts":[{"id":"proposal","state":"done","skipped":false,"files":["proposal.md"],"missing":[]},{"id":"specs","state":"done","skipped":false,"files":["specs/session/spec.md"],"missing":[]},{"id":"design","state":"ready","skipped":false,"files":[],"missing":[]},{"id":"tasks","state":"waiting","skipped":false,"files":[],"missing":["design"]}]}"#
     );
     assert_eq!(
-        render_text(&status),
+        render_text(status),
         r#"process-status: change=remember-me process=spec-driven dialect=openspec artifacts=4
 proposal state=done files=1
 specs state=done files=1
@@ -81,7 +76,7 @@ fn a_native_change_reads_only_its_manifest() {
     let rel = native(&format!("changes/{NATIVE_ID}"));
     write(root.path(), &format!("{rel}/change.toml"), CHANGE);
     write(root.path(), &format!("{rel}/intent.md"), "# Intent\n");
-    let status = process_status(root.path(), NATIVE_ID).unwrap();
+    let status = process_status(root.path(), NATIVE_ID, false).unwrap();
     assert_eq!(
         (
             status.dialect.as_str(),
@@ -100,16 +95,16 @@ fn a_native_change_reads_only_its_manifest() {
     assert_row(delta, "delta", Waiting, &[], &["acceptance"]);
     assert_row(work, "work", Waiting, &[], &["acceptance"]);
     write(root.path(), &format!("{rel}/delta.toml"), "schema = 1\n");
-    let status = process_status(root.path(), NATIVE_ID).unwrap();
+    let status = process_status(root.path(), NATIVE_ID, false).unwrap();
     assert_row(&status.artifacts[2], "delta", Done, &["delta.toml"], &[]);
     write(root.path(), &format!("{rel}/change.toml"), "not toml\n");
     assert!(matches!(
-        process_status(root.path(), NATIVE_ID),
+        process_status(root.path(), NATIVE_ID, false),
         Err(ProcessError::Change(_))
     ));
     write(root.path(), &format!("{rel}/closure.toml"), "");
     assert!(matches!(
-        process_status(root.path(), NATIVE_ID),
+        process_status(root.path(), NATIVE_ID, false),
         Err(ProcessError::NoChange { .. })
     ));
 }
@@ -124,7 +119,7 @@ fn a_speckit_feature_and_openspec_metadata() {
         "# Feature Specification: Remember me\n",
     );
     write(kit.path(), "specs/007-remember-me/plan.md", "# Plan\n");
-    let kit = process_status(kit.path(), "007-remember-me").unwrap();
+    let kit = process_status(kit.path(), "007-remember-me", false).unwrap();
     assert_eq!(
         (
             kit.dialect.as_str(),
@@ -160,7 +155,7 @@ fn a_speckit_feature_and_openspec_metadata() {
         "x\n",
     );
     write(root.path(), "openspec/config.yaml", "schema: 'team-flow'\n");
-    let quick = process_status(root.path(), "quick-fix").unwrap();
+    let quick = process_status(root.path(), "quick-fix", false).unwrap();
     assert_eq!(quick.artifacts[1].state, Done);
     assert!(quick.artifacts[1].skipped && quick.artifacts[1].files.is_empty());
     assert_row(&quick.artifacts[3], "tasks", Waiting, &[], &["design"]);
@@ -170,11 +165,11 @@ fn a_speckit_feature_and_openspec_metadata() {
         "openspec/changes/custom/.openspec.yaml",
         "schema: \"my-flow\"\n",
     );
-    let custom = process_status(root.path(), "custom").unwrap_err();
+    let custom = process_status(root.path(), "custom", false).unwrap_err();
     assert!(matches!(custom, ProcessError::UnsupportedSchema { .. }));
     assert!(custom.to_string().starts_with("unsupported-construct: change `custom` uses the OpenSpec schema `my-flow`; only `spec-driven` has a standard process"));
     write(root.path(), "openspec/changes/team/proposal.md", "x\n");
-    let team = process_status(root.path(), "team").unwrap_err();
+    let team = process_status(root.path(), "team", false).unwrap_err();
     assert!(team.to_string().starts_with("unsupported-construct: change `team` uses the OpenSpec schema `team-flow`; only `spec-driven` has a standard process"));
 }
 
@@ -197,26 +192,26 @@ fn selection_refuses_unknown_and_ambiguous_ids() {
         "openspec/changes/archive/2026-01-01-old/proposal.md",
         "x\n",
     );
-    let ambiguous = process_status(root.path(), "remember-me").unwrap_err();
+    let ambiguous = process_status(root.path(), "remember-me", false).unwrap_err();
     assert!(ambiguous.to_string().starts_with("change `remember-me` is ambiguous: native, openspec, speckit; write `native:remember-me` or `<mount>:remember-me`"));
     assert_eq!(
-        process_status(root.path(), "openspec:remember-me")
+        process_status(root.path(), "openspec:remember-me", false)
             .unwrap()
             .process,
         "spec-driven"
     );
     assert_eq!(
-        process_status(root.path(), "speckit:remember-me")
+        process_status(root.path(), "speckit:remember-me", false)
             .unwrap()
             .process,
         "core"
     );
     assert!(matches!(
-        process_status(root.path(), "native:remember-me"),
+        process_status(root.path(), "native:remember-me", false),
         Err(ProcessError::Change(_))
     ));
     for id in ["nope", "archive", "../x"] {
-        let err = process_status(root.path(), id).unwrap_err();
+        let err = process_status(root.path(), id, false).unwrap_err();
         assert!(matches!(&err, ProcessError::NoChange {id:given} if given==id));
         assert!(
             err.to_string()
@@ -262,7 +257,7 @@ fn process_resolution_observes_tiers_and_never_falls_through() {
     let root = tmp.path();
     let manifest = native(&format!("changes/{NATIVE_ID}/change.toml"));
     let file = "vibevm/vibespecs/processes/native.toml";
-    let status = || process_status(root, NATIVE_ID);
+    let status = || process_status(root, NATIVE_ID, false);
     write(root, &manifest, CHANGE);
     write(root, file, "invalid toml!");
     write(root, "vibe.lock", "invalid lock!");
@@ -383,7 +378,7 @@ fn process_resolution_observes_tiers_and_never_falls_through_for_openspec() {
     );
     let metadata = "openspec/changes/quick/.openspec.yaml";
     write(root, metadata, "schema: spec-driven\nskip_specs: true\n");
-    let status = process_status(root, "quick").unwrap();
+    let status = process_status(root, "quick", false).unwrap();
     assert_row(
         &status.artifacts[0],
         "specs",
@@ -394,7 +389,7 @@ fn process_resolution_observes_tiers_and_never_falls_through_for_openspec() {
     assert!(!status.artifacts[0].skipped);
     write(root, metadata, "schema: other\n");
     assert!(matches!(
-        process_status(root, "quick"),
+        process_status(root, "quick", false),
         Err(ProcessError::UnsupportedSchema { .. })
     ));
 }
@@ -413,7 +408,7 @@ fn artifact_patterns_ignore_hidden_entries_and_symbolic_links() {
     symlink(outside.path().join("file.md"), dir.join("proposal.md")).unwrap();
     symlink(outside.path(), dir.join("specs/linked")).unwrap();
     symlink(outside.path().join("file.md"), dir.join("specs/linked.md")).unwrap();
-    let status = process_status(root.path(), "test").unwrap();
+    let status = process_status(root.path(), "test", false).unwrap();
     assert_row(
         &status.artifacts[0],
         "proposal",
@@ -521,7 +516,7 @@ fn authored_forward_needs_use_complete_presence_snapshot() {
         symlink(outside.join("body.md"), dir.join("specs/match.md")).unwrap();
     }
     let rows = || {
-        let status = process_status(root, "quick-fix").unwrap();
+        let status = process_status(root, "quick-fix", false).unwrap();
         assert_eq!(status.process, "desk");
         assert_eq!(status.artifacts.len(), 3);
         assert!(status.artifacts.iter().all(|row| !row.skipped));
@@ -560,7 +555,12 @@ fn authored_forward_needs_use_complete_presence_snapshot_for_native_roles() {
         &DESK.replace("patterns=[\"tasks.md\"]", "role='intent'"),
     );
     write(&dir, "intent.md", "");
-    let row = || process_status(root, NATIVE_ID).unwrap().artifacts.remove(0);
+    let row = || {
+        process_status(root, NATIVE_ID, false)
+            .unwrap()
+            .artifacts
+            .remove(0)
+    };
     assert_row(
         &row(),
         "task",
@@ -593,6 +593,6 @@ fn authored_forward_needs_use_complete_presence_snapshot_refuses_classifier_erro
     let long = "a".repeat(8192);
     write(root, DESK_PATH, &DESK.replace("tasks.md", &long));
     assert!(
-        matches!(process_status(root, "quick-fix"), Err(ProcessError::Project {reason}) if reason.contains("inspecting child") && reason.contains(&long))
+        matches!(process_status(root, "quick-fix", false), Err(ProcessError::Project {reason}) if reason.contains("inspecting child") && reason.contains(&long))
     );
 }

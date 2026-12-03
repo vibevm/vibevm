@@ -14,7 +14,8 @@ use crate::output::Context;
 pub fn run(ctx: &Context, args: ProcessArgs) -> Result<()> {
     match args.command {
         ProcessSubcommand::Status(status) => {
-            let report = vibe_requirements::process::process_status(&status.path, &status.change)?;
+            let report =
+                vibe_requirements::process::process_status(&status.path, &status.change, false)?;
             if ctx.is_json() {
                 println!("{}", serde_json::to_string_pretty(&report)?);
                 return Ok(());

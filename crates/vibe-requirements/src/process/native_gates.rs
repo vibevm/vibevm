@@ -6,7 +6,7 @@ use vibe_core::manifest::change::{ChangeDelta, ChangeDocumentRole, ChangeManifes
 use vibe_dialect::process::gates::{
     GateDef, GateEvidence, GateKind, GateObservation, PinEvidence, observe,
 };
-use vibe_safefs::Project;
+use vibe_safefs::{Pinned, Project};
 use vibe_workspace::SelectedWorkspace;
 
 #[derive(serde::Deserialize)]
@@ -51,6 +51,7 @@ fn questions(manifest: &ChangeManifest) -> Result<Vec<(String, bool)>, ProcessEr
 pub(super) fn native_gate(
     _selected: &SelectedWorkspace,
     root: &Project,
+    dir: &Pinned,
     manifest: Option<&ChangeManifest>,
     gate: &GateDef,
 ) -> Result<Option<GateObservation>, ProcessError> {
@@ -63,12 +64,14 @@ pub(super) fn native_gate(
         }
         (GateKind::PinsFresh, None) => GateEvidence::Pins(PinEvidence::NonNative),
         (GateKind::PinsFresh, Some(manifest)) => {
-            let path = vibe_core::machine_json_path(&manifest.directory().join(DELTA_FILE));
-            match root.read_source_bytes(&path).map_err(project_error)? {
+            match root
+                .read_source_bytes_in(dir, DELTA_FILE)
+                .map_err(project_error)?
+            {
                 None => GateEvidence::Pins(PinEvidence::Absent),
                 Some(bytes) => {
                     let text = std::str::from_utf8(&bytes)
-                        .map_err(|_| project_error(format!("{path} is not UTF-8")))?;
+                        .map_err(|_| project_error(format!("{DELTA_FILE} is not UTF-8")))?;
                     let delta = ChangeDelta::parse_str(text, manifest)?;
                     let ops = delta.operations();
                     if ops.is_empty() {
@@ -118,6 +121,9 @@ mod tests {
         let rel = native(&format!("changes/{NATIVE_ID}"));
         let delta = tmp.path().join(&rel).join(DELTA_FILE);
         fs::create_dir_all(delta.parent().unwrap()).unwrap();
+        let dir = root
+            .dir(&rel.split('/').collect::<Vec<_>>(), false)
+            .unwrap();
         let parse = |extra: &str| {
             ChangeManifest::parse_str(&format!("{CHANGE}\n{extra}"), &ctx, Path::new(&rel)).unwrap()
         };
@@ -125,6 +131,7 @@ mod tests {
             native_gate(
                 &selected,
                 &root,
+                &dir,
                 manifest,
                 &GateDef {
                     id: "check".into(),
