@@ -128,6 +128,7 @@ pub fn start(store: &Store, req: &MutationRequest) -> Transition<Value> {
             vec![],
             r#"{"change_id":null} or {"change_id":"<native-id>"}"#,
         );
+        recipe::offer_inventory(p, &mut w)?;
         let c = Cursor {
             runs: vec![],
             snapshot: area::SourceSnapshot::capture(p, &req.session_id, path.as_deref())?,
@@ -236,7 +237,9 @@ pub(crate) fn advance(
     }
     let mut b = b.clone();
     let input: Value = evidence.map(decode).transpose()?.unwrap_or(Value::Null);
-    if matches!(w.step_id.as_str(), "inspect" | "create-change") {
+    if !recipe::enrollment(store, req, &mut b, &mut w, &mut c, &input, proof)?
+        && matches!(w.step_id.as_str(), "inspect" | "create-change")
+    {
         let id = recipe::select(p, &req.session_id, &w.step_id, &input)?;
         if id.is_none() {
             let name = recipe::name(&req.session_id);

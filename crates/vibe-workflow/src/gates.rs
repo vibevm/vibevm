@@ -408,11 +408,40 @@ impl Recipe<'_> {
         manifest.canonical_bytes()?;
         Ok(ObservedEffect { manifest, class })
     }
+    /// Enrollment projects package files; those are not edits to consumer promises.
+    /// Observe only the closed bridge recipe, including each staged preimage.
+    pub(crate) fn enrollment(&self) -> Result<ObservedEffect> {
+        let mut actual = self.observe()?;
+        let (files, selected) = crate::tracks::bridge::proposal(self.consumer)?;
+        let fold = self.files(&files, &mut Impact::default())?;
+        if !selected.iter().all(|(path, digest)| {
+            fold.iter()
+                .any(|f| f.path == *path && f.after.as_ref() == Some(digest))
+        }) {
+            return Err(StaleApproval);
+        }
+        actual.manifest.fold = fold;
+        actual.manifest.action = Action::Enroll;
+        actual.manifest.gate_reason =
+            "Select vibesdd, install vibesdd@1.0.15 and working-rules@1.0.14".into();
+        actual.class = GateClass::Architectural;
+        actual.manifest.canonical_bytes()?;
+        Ok(actual)
+    }
     /// Rebuild at decision time; emit only automatic receipts. A pause can persist its manifest alone.
     pub fn record(&self, level: ControlLevel, expected: &str) -> Result<(GatePlan, Bundle)> {
         let actual = self.fresh(expected)?;
+        actual.record(level, expected)
+    }
+}
+impl ObservedEffect {
+    pub(crate) fn record(&self, level: ControlLevel, expected: &str) -> Result<(GatePlan, Bundle)> {
+        let actual = self;
         let plan = actual.plan(level);
         let manifest = actual.manifest.canonical_bytes()?;
+        if sha256(&manifest) != expected {
+            return Err(StaleApproval);
+        }
         let dir = format!("effects/{expected}");
         let mut members = Bundle::from([(format!("{dir}/effect_manifest.json"), manifest)]);
         if let GatePlan::Automatic(provenance) = plan {
@@ -432,6 +461,8 @@ impl Recipe<'_> {
         }
         Ok((plan, members))
     }
+}
+impl Recipe<'_> {
     /// Rebuild immediately before use. Freshness is necessary, never sufficient for human authorization.
     pub fn fresh(&self, expected: &str) -> Result<ObservedEffect> {
         let actual = self.observe()?;

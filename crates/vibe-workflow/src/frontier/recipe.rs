@@ -79,6 +79,105 @@ pub(super) fn select(
     }
     Ok(Some(id.into()))
 }
+use crate::tracks::bridge;
+
+pub(super) fn offer_inventory(p: &Project, w: &mut Workflow) -> Transition<()> {
+    if let Some(inventory) = bridge::inventory(p, &w.base_revision)? {
+        let prompt = w.prompt.as_mut().ok_or(InvalidState)?;
+        prompt.body.push_str(" For architectural enrollment, rehearse the three process/flow edits and offline install in a separate checkout. In .vibe/bridge-rehearsal stage paths.json (ordered changed output paths) and <index>.json full-file hunks {before: sha256 or null, replacement: byte array or null}. Return the inventory as the distinct ACK.");
+        prompt.expected_evidence.push(inventory.to_string());
+    }
+    Ok(())
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn enrollment(
+    store: &Store,
+    req: &MutationRequest,
+    b: &mut Bundle,
+    w: &mut Workflow,
+    c: &mut Cursor,
+    input: &Value,
+    proof: Option<&[u8]>,
+) -> Transition<bool> {
+    let p = store.consumer();
+    match w.step_id.as_str() {
+        "inspect" if input.get("base_revision").is_some() => {
+            let issued = w
+                .prompt
+                .as_ref()
+                .and_then(|p| p.expected_evidence.get(1))
+                .ok_or(InvalidState)?;
+            if decode::<Value>(issued.as_bytes())? != *input
+                || bridge::inventory(p, &w.base_revision)?.as_ref() != Some(input)
+            {
+                return Err(StaleApproval.into());
+            }
+        }
+        "approve-enrollment" => (),
+        "install-enrollment" => {
+            let digest = c.approval.take().ok_or(InvalidState)?;
+            let effect = decode(
+                b.get(&format!("effects/{digest}/effect_manifest.json"))
+                    .ok_or(InvalidState)?,
+            )?;
+            let actual = bridge::installed(p, &effect, &w.base_revision)?;
+            if actual != *input {
+                return Err(StaleApproval.into());
+            }
+            issue(w,"inspect","Inspect vibe.toml and select an existing open native change, or null if none exists.".into(), vec![],r#"{"change_id":null} or {"change_id":"<native-id>"}"#);
+            return Ok(true);
+        }
+        _ => return Ok(false),
+    }
+    let recipe = gate(p, req, Destination::Private, "approve-enrollment");
+    let observed = recipe.enrollment()?;
+    let digest = observed.manifest().digest()?;
+    if c.approval.as_ref().is_some_and(|id| id != &digest) {
+        return Err(StaleApproval.into());
+    }
+    let (plan, members) = recipe.enrollment()?.record(w.control_level, &digest)?;
+    b.extend(members);
+    c.approval = Some(digest.clone());
+    if plan == GatePlan::AwaitingOwner && proof.is_none() {
+        issue(
+            w,
+            "approve-enrollment",
+            observed.manifest().decision_sheet()?,
+            vec![],
+            &digest,
+        );
+        w.outcome = StepOutcome::AwaitingOwner;
+    } else {
+        let actual = recipe.enrollment()?;
+        if actual.manifest().digest()? != digest {
+            return Err(StaleApproval.into());
+        }
+        if let Some(bytes) = proof {
+            b.insert(
+                format!("effects/{digest}/receipt.json"),
+                canonical(&store.signoff(&actual, w.control_level, req, bytes)?)?,
+            );
+        }
+        let area = actual
+            .manifest()
+            .fold
+            .iter()
+            .map(|f| f.path.clone())
+            .collect();
+        issue(
+            w,
+            "install-enrollment",
+            format!(
+                "Apply the approved vibe.toml and vibe.lock hunks from .vibe/bridge-rehearsal, then run vibe --offline install with the rehearsal registry to select vibesdd (vibesdd@1.0.15, working-rules@1.0.14). Verify these exact effects:\n{}",
+                actual.manifest().decision_sheet()?
+            ),
+            area,
+            r#"{"manifest_sha256":"...","lock_sha256":"...","installed":[{"coordinate":"...","version":"...","content_hash":"..."}]}"#,
+        );
+    }
+    w.prompt.as_mut().ok_or(InvalidState)?.gate_class = observed.class();
+    Ok(true)
+}
 struct Failure {
     step: &'static str,
     predicate: String,
