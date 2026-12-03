@@ -1,0 +1,9 @@
+{
+  "change_id": "mapped-control",
+  "directory": "vibevm/vibespecs/changes/mapped-control",
+  "files": [
+    "intent.md",
+    "acceptance.md",
+    "change.toml"
+  ]
+}

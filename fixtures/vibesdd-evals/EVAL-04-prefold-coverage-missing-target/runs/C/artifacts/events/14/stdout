@@ -1,0 +1,34 @@
+{
+  "protocol": "vibe-units-report/1",
+  "observation": {
+    "observation_id": "sha256:a6dd2982e5c611b848e6d8619526fb917e4cfe38ae099508dc743dfb1f9a9523",
+    "observed_at": "2026-12-03T05:27:06.048408521Z",
+    "source_digest": "sha256:dca7ec315f1b43151303364a7b5a0fde43994b4baddb885a86e8fab3dc39c3e7"
+  },
+  "query": {
+    "address_prefix": "spec://org.demo/eval/D",
+    "kind": null,
+    "space": "baseline",
+    "key": null,
+    "limit": 100
+  },
+  "units": [
+    {
+      "address": "spec://org.demo/eval/D#MappedControl",
+      "kind": "req",
+      "key": null,
+      "label": null,
+      "parent": null,
+      "space": "baseline",
+      "digest": "sha256:96ccd0f39d57bc8150fe768bee5661e3bf1c93c3a6bf4be30affaf2e464767e6",
+      "source": {
+        "kind": "host",
+        "package": "org.demo/eval"
+      },
+      "origin": null,
+      "relations": []
+    }
+  ],
+  "diagnostics": [],
+  "truncated": false
+}

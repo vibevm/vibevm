@@ -1,0 +1,24 @@
+{
+  "protocol": "vibe-coverage-report/1",
+  "denominator": "prefix",
+  "change": null,
+  "prefix": "spec://org.demo/eval/D",
+  "head": null,
+  "snapshot": {
+    "evaluation_ref": "working-tree",
+    "evaluation_oid": null,
+    "map_source": "host_map",
+    "map_tree": "working-tree",
+    "map_head": null,
+    "map_state": "unknown",
+    "evidence_policy": "suppressed-unknown"
+  },
+  "rows": [
+    {
+      "address": "spec://org.demo/eval/D#MappedControl",
+      "coverage_state": "present-no-verifies-edge",
+      "edges": [],
+      "observations": []
+    }
+  ]
+}

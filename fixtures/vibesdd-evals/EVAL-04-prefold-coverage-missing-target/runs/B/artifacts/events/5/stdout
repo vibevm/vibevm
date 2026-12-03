@@ -1,0 +1,13 @@
+{
+  "protocol": "vibe-change-op/1",
+  "change": "mapped-control",
+  "operation": {
+    "id": "op-001",
+    "class": "add",
+    "target": "spec://org.demo/eval/D#MappedControl",
+    "parent": "spec://org.demo/eval/D",
+    "base": "absent",
+    "payload": "payload/op-001.xml"
+  },
+  "diagnostics": []
+}

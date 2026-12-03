@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"coverage.json","pointer":"/rows/0/address","equals":"spec://org.demo/eval/D#Receipt"},{"path":"coverage.json","pointer":"/rows/0/coverage_state","equals":"target-missing-from-map"},{"path":"coverage.json","pointer":"/denominator","equals":"change"}]}

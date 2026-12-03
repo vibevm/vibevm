@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-04-prefold-coverage-missing-target"
+task = "Measure coverage of a proposed requirement before it is folded."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"

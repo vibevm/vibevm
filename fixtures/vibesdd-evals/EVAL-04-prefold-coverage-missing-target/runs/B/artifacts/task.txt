@@ -1,0 +1,1 @@
+Measure coverage of a proposed requirement before it is folded.

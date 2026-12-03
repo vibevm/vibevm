@@ -1,0 +1,28 @@
+{
+  "dependencies": [],
+  "inputs": [
+    {
+      "path": "vibe.toml",
+      "root": "/tmp/.tmpNA5tEd",
+      "sha256": "42ebd55343577268c2ba340b68731be07c26fb34285203a76ba838b20a425c8a"
+    },
+    {
+      "path": "vibe.lock",
+      "root": "/tmp/.tmpNA5tEd",
+      "sha256": null
+    },
+    {
+      "path": "specmap.toml",
+      "root": "/tmp/.tmpNA5tEd",
+      "sha256": "99a62f3f04ba0206e537579bca226b19ea720834f95359b10b2f0e9d1204c865"
+    }
+  ],
+  "node_roots": {
+    ".": []
+  },
+  "schema": 1,
+  "selected_node": ".",
+  "self_coordinate": "org.demo/eval",
+  "self_namespace": "org.demo/eval",
+  "workspace_root": "/tmp/.tmpNA5tEd"
+}

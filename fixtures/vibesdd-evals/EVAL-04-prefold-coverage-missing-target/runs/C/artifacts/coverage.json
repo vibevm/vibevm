@@ -1,0 +1,24 @@
+{
+  "protocol": "vibe-coverage-report/1",
+  "denominator": "change",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "prefix": null,
+  "head": null,
+  "snapshot": {
+    "evaluation_ref": "working-tree",
+    "evaluation_oid": null,
+    "map_source": "host_map",
+    "map_tree": "working-tree",
+    "map_head": null,
+    "map_state": "unknown",
+    "evidence_policy": "suppressed-unknown"
+  },
+  "rows": [
+    {
+      "address": "spec://org.demo/eval/D#Receipt",
+      "coverage_state": "target-missing-from-map",
+      "edges": [],
+      "observations": []
+    }
+  ]
+}
