@@ -148,6 +148,11 @@ Tools:
   `check` reports whether each change still matches the installed origin
   bytes. It returns the same document `vibe change ... --json` prints. The
   tool is read-only: no sync, install, project write or network.
+- **`process_status(change, with_gates?)`** — read artifact states for one open
+  change without writing any files. The text is the JSON printed by `vibe
+  --json process status`. A process with declared gates, or `with_gates=true`,
+  returns `vibe-process-status/2` with a `gates` array; otherwise the report
+  is `vibe-process-status/1`.
 - **`query_package(name)`** — returns the lockfile entry for an
   installed package: kind, name, version, content_hash, registry,
   source_url, source_ref, resolved_commit, files_written, features,

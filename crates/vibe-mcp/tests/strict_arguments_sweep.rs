@@ -133,6 +133,7 @@ fn every_default_tool_refuses_an_unknown_member() {
             true,
         ),
         ("change_query", json!({"mode":"list"}), true),
+        ("process_status", json!({"change":"001-desk"}), true),
     ];
     cases.sort_by_key(|row| row.0);
     let mut tools: Vec<_> = default_tools()

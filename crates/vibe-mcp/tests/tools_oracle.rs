@@ -589,6 +589,121 @@ fn units_query_is_served_by_default_tools() {
     );
 }
 
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-STATUS-MCP")]
+fn process_status_matches_cli_report_bytes() {
+    use std::{fs, path::Path, process::Command};
+    use vibe_mcp::tools::ProcessStatusMcpTool;
+
+    let descriptor = ProcessStatusMcpTool.descriptor();
+    assert!(
+        default_tools()
+            .iter()
+            .any(|t| t.descriptor().name == descriptor.name)
+    );
+    assert_eq!(descriptor.input_schema["additionalProperties"], false);
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let call = |arguments: Value| {
+        let req = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
+            "params":{"name":"process_status", "arguments":arguments}});
+        let response = dispatch_one(ServerContext::new(root), &req.to_string()).unwrap();
+        serde_json::from_str::<Value>(&response).unwrap()["result"].clone()
+    };
+    for (args, field) in [
+        (json!({"change":"001-desk", "extra":1}), "extra"),
+        (json!({}), "change"),
+        (
+            json!({"change":"001-desk", "with_gates":null}),
+            "with_gates",
+        ),
+        (
+            json!({"change":"001-desk", "with_gates":"false"}),
+            "with_gates",
+        ),
+    ] {
+        let refused = call(args);
+        assert_eq!(refused["isError"], true);
+        let text = refused["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("invalid arguments") && text.contains(field),
+            "{text}"
+        );
+    }
+
+    let cli = |change: &str, with_gates: bool| {
+        let mut cmd = Command::new(env!("CARGO"));
+        cmd.current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .args([
+                "run", "--quiet", "-p", "vibe-cli", "--bin", "vibe", "--", "--json", "process",
+                "status", "--change", change, "--path",
+            ])
+            .arg(root);
+        if with_gates {
+            cmd.arg("--with-gates");
+        }
+        cmd.output().unwrap()
+    };
+    fs::create_dir_all(root.join("specs/001-desk")).unwrap();
+    let source = "[[project.sources]]\ndirectory='.'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='speckit'\nedition='1.4'\nmount='specs'\n";
+    for authored in [false, true] {
+        let selection = if authored {
+            let processes = root.join("vibevm/vibespecs/processes");
+            fs::create_dir_all(&processes).unwrap();
+            fs::write(processes.join("desk.toml"), "schema=1\nname='desk'\n[[artifact]]\nid='spec'\npatterns=['spec.md']\n[[gate]]\nid='review'\nkind='review-recorded'\npattern='review.md'\n").unwrap();
+            "process='desk'\n"
+        } else {
+            ""
+        };
+        fs::write(
+            root.join("vibe.toml"),
+            format!("[project]\nname='desk'\nversion='1.0.0'\n{selection}{source}"),
+        )
+        .unwrap();
+        for gates in [None, Some(false), Some(true)] {
+            let mut args = json!({"change":"001-desk"});
+            if let Some(flag) = gates {
+                args["with_gates"] = json!(flag);
+            }
+            let result = call(args);
+            let out = cli("001-desk", gates.unwrap_or(false));
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert_eq!(result["isError"], false, "{result}");
+            assert!(out.stdout.ends_with(b"\n"));
+            assert_eq!(
+                result["content"][0]["text"].as_str().unwrap().as_bytes(),
+                out.stdout
+            );
+            let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(result["structuredContent"], report);
+            let protocol = if authored || gates == Some(true) {
+                "vibe-process-status/2"
+            } else {
+                "vibe-process-status/1"
+            };
+            assert_eq!(report["protocol"], protocol);
+            if authored {
+                assert_eq!(report["gates"][0]["id"], "review");
+            }
+        }
+    }
+    let refused = call(json!({"change":"unknown"}));
+    assert_eq!(refused["isError"], true);
+    assert!(
+        refused["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("unknown")
+    );
+    let refused = cli("unknown", false);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("unknown"));
+}
+
 const UNITS_SESSION: &str = r#"<spec xmlns="https://vibevm.org/spec/1">
   <Idle title="Idle" kind="req" key="Idle timeout">
     <p>The system SHALL end an idle session.</p>
