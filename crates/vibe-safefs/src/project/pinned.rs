@@ -80,6 +80,28 @@ impl Pinned {
         Ok((Self { path: child, dir }, created))
     }
 
+    /// Ensure a bootstrap parent, recording a successful mkdir before the fallible
+    /// no-follow reopen. The returned capability does not prove mkdir ownership.
+    #[cfg(not(windows))]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-088#FLOW-BOOTSTRAP-COMMAND"
+    )]
+    pub fn bootstrap_ensure_child(&self, name: &str, on_created: impl FnOnce()) -> Result<Self> {
+        ensure_safe_component(name)?;
+        crate::race_hook::before_create_dir(self, name);
+        match self.dir.create_dir(name) {
+            Ok(()) => {
+                on_created();
+                if let Some(error) = crate::race_hook::after_create_dir(self, name) {
+                    return Err(error.into());
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+        self.open_child(name)
+    }
+
     /// Open one direct child directory, creating it when absent; an existing
     /// link/reparse child refuses.
     pub fn ensure_child(&self, name: &str) -> Result<Self> {

@@ -8,20 +8,8 @@ use vibe_safefs::{ChildKind, FileIdentity, Pinned, Project, identity_key, split_
 /// The longest existing prefix stays pinned, even when some parents do not yet exist.
 #[derive(Debug)]
 pub(super) struct Target {
-    #[expect(
-        dead_code,
-        reason = "retained for exclusive publication after preflight"
-    )]
     pub parent: Pinned,
-    #[expect(
-        dead_code,
-        reason = "retained for exclusive publication after preflight"
-    )]
     pub absent_parents: Vec<String>,
-    #[expect(
-        dead_code,
-        reason = "retained for exclusive publication after preflight"
-    )]
     pub leaf: String,
     pub exists: bool,
 }
@@ -104,7 +92,11 @@ impl Identities {
     }
 }
 
-fn exact_child(project: &Project, parent: &Pinned, component: &str) -> Result<Option<ChildKind>> {
+pub(super) fn exact_child(
+    project: &Project,
+    parent: &Pinned,
+    component: &str,
+) -> Result<Option<ChildKind>> {
     let key = identity_key(component);
     let mut listed = false;
     for child in project.child_names(parent)? {

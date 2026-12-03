@@ -221,6 +221,31 @@ pub(super) fn remove_expected(
     }
 }
 
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub(super) fn dispose_handle(held: std::fs::File) -> std::io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+    };
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // SAFETY: the disposition buffer and original DELETE-capable file handle
+    // outlive this synchronous call; close-on-drop completes deletion.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            held.as_raw_handle(),
+            FileDispositionInfo,
+            std::ptr::from_ref(&disposition).cast(),
+            std::mem::size_of_val(&disposition) as u32,
+        )
+    };
+    if ok == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(not(windows))]
 pub(super) fn remove_expected(
     _parent: &Pinned,

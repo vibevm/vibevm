@@ -6,6 +6,10 @@ use vibe_safefs::Project;
 
 use crate::{SelectedWorkspace, installed_flows::installed_flows};
 
+mod apply;
+#[cfg(test)]
+mod apply_cases;
+pub use apply::{BootstrapCollisionResidual, apply};
 mod preflight;
 use preflight::{Identities, Target};
 
@@ -97,7 +101,7 @@ mod tests {
     use vibe_core::{Group, manifest::Lockfile};
 
     const PACKAGE: &str = "org.demo/starter";
-    const STARTER: &str = r#"[package]
+    pub(super) const STARTER: &str = r#"[package]
 group="org.demo"
 name="starter"
 version="1.0.0"
@@ -110,7 +114,7 @@ path="desk.toml"
 files=[{source="s",target="new/a"},{source="s",target="keep"},{source="t",target="other"}]
 "#;
 
-    fn fixture(root: &std::path::Path) -> Result<(SelectedWorkspace, PathBuf)> {
+    pub(super) fn fixture(root: &std::path::Path) -> Result<(SelectedWorkspace, PathBuf)> {
         let member = root.join("member");
         fs::create_dir(&member)?;
         fs::write(root.join("vibe.toml"), "[workspace]\nmembers=['member']\n")?;

@@ -88,7 +88,32 @@ impl std::error::Error for BootstrapCreateError {
     }
 }
 
+#[cfg(feature = "inject-failures")]
+thread_local! { static FAIL_ID: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+impl BootstrapCreateError {
+    /// Dispose the original handle of an unsealed creation; all other errors refuse.
+    #[cfg(windows)]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-088#FLOW-BOOTSTRAP-COMMAND"
+    )]
+    pub fn dispose_unsealed(self) -> io::Result<()> {
+        let Self::CreatedButUnsealed { handle, .. } = self else {
+            return Err(io::Error::other(self));
+        };
+        crate::transaction::dispose_bootstrap_handle(handle)
+    }
+}
+
 impl Pinned {
+    /// Fail identity acquisition for the next bootstrap creation on this test thread.
+    #[cfg(feature = "inject-failures")]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-088#FLOW-BOOTSTRAP-COMMAND"
+    )]
+    pub fn bootstrap_fail_next_identity() {
+        FAIL_ID.set(true);
+    }
     /// Claim one portable component exclusively. The empty file is immediately visible;
     /// no staging name or replacement rename is involved.
     #[specmark::spec(
@@ -98,7 +123,11 @@ impl Pinned {
         &self,
         name: &str,
     ) -> Result<BootstrapCreatedFile, BootstrapCreateError> {
-        self.bootstrap_create_with_identity(name, file_identity)
+        self.bootstrap_create_with_identity(name, |file, path| {
+            #[cfg(feature = "inject-failures")]
+            anyhow::ensure!(!FAIL_ID.replace(false), "injected identity failure");
+            file_identity(file, path)
+        })
     }
 
     fn bootstrap_create_with_identity(
@@ -154,6 +183,26 @@ impl Pinned {
 }
 
 impl BootstrapCreatedFile {
+    /// Compare a no-follow child with the held bootstrap creation handle.
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-088#FLOW-BOOTSTRAP-COMMAND"
+    )]
+    pub fn matches_child(&self, parent: &Pinned, name: &str) -> anyhow::Result<bool> {
+        ensure_safe_component(name)?;
+        let named = parent
+            .dir
+            .open_with(name, regular_read_options().read(true))?;
+        Ok(self.identity == file_identity(&named.into_std(), &parent.join(name))?)
+    }
+
+    /// Mark this bootstrap file for deletion through its original creation handle.
+    #[cfg(windows)]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-088#FLOW-BOOTSTRAP-COMMAND"
+    )]
+    pub fn dispose(self) -> io::Result<()> {
+        crate::transaction::dispose_bootstrap_handle(self.handle)
+    }
     /// Identity captured from the exclusive creation handle before any writes.
     #[must_use]
     #[specmark::spec(

@@ -1,3 +1,8 @@
+#[cfg(windows)]
+pub(crate) fn dispose_bootstrap_handle(handle: std::fs::File) -> std::io::Result<()> {
+    platform::dispose_handle(handle)
+}
+
 impl Project {
     /// Stable opaque project identity suitable as input to project-key
     /// hashing.  Only a domain-separated SHA-256 leaves this crate.
@@ -26,6 +31,21 @@ impl Project {
 }
 
 impl Pinned {
+    /// Directory cleanup state derived from the held bootstrap creation capability.
+    #[cfg(windows)]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-088#FLOW-BOOTSTRAP-COMMAND"
+    )]
+    pub fn bootstrap_directory_state(&self) -> Result<EntryState> {
+        Ok(EntryState {
+            kind: EntryStateKind::Directory,
+            identity: tree::entry_identity(self.identity()?),
+            sha256: None,
+            bytes: None,
+            unix_mode: None,
+        })
+    }
+
     /// Compare only filesystem/volume identity.  Object identity remains
     /// opaque and is not exposed as a platform number.
     pub fn same_filesystem(&self, other: &Pinned) -> Result<bool> {
