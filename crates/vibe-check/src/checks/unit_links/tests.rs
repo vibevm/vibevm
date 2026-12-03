@@ -56,6 +56,10 @@ fn missing_and_void_relations_are_findings() {
     write(root.path(), GROUPED, Some(SESSION));
     let mut report = CheckReport::default();
     UnitLinksCheck.run(root.path(), &opts(), &mut report);
+    assert_link_findings(&report, "common/SESSION.xml");
+}
+
+fn assert_link_findings(report: &CheckReport, source: &str) {
     let expected = [
         (
             Severity::Warning,
@@ -77,7 +81,7 @@ fn missing_and_void_relations_are_findings() {
         ),
     ];
     assert_eq!(report.findings.len(), expected.len());
-    let document = vibe_core::layout::current_specs_root().join("common/SESSION.xml");
+    let document = vibe_core::layout::current_specs_root().join(source);
     for (finding, (severity, message)) in report.findings.iter().zip(expected) {
         assert_eq!(finding.check, CheckId::UnitLinks);
         assert_eq!(finding.path.as_ref(), Some(&document));
@@ -86,6 +90,39 @@ fn missing_and_void_relations_are_findings() {
         assert_eq!(finding.severity, severity);
         assert_eq!(finding.message, message);
     }
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-090#UNIT-LINKS-PARITY")]
+fn specdoc5_link_check_twins() {
+    let xml_root = tempfile::tempdir().unwrap();
+    write(xml_root.path(), GROUPED, Some(SESSION));
+    let mut xml_report = CheckReport::default();
+    UnitLinksCheck.run(xml_root.path(), &opts(), &mut xml_report);
+    assert_link_findings(&xml_report, "common/SESSION.xml");
+
+    let md_root = tempfile::tempdir().unwrap();
+    write(md_root.path(), GROUPED, None);
+    let markdown = vibe_specdoc::to_markdown(&vibe_specdoc::from_xml(SESSION).unwrap());
+    for expected in [
+        "@status:spec/void ref=\"#Live\"",
+        "@status:spec/void",
+        "@relates:references spec://org.example/demo/common/SESSION#Absent",
+    ] {
+        assert!(
+            markdown.lines().any(|line| line == expected),
+            "missing line: {expected}"
+        );
+    }
+    let path = md_root
+        .path()
+        .join(vibe_core::layout::current_specs_root())
+        .join("common/SESSION.md");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, markdown).unwrap();
+    let mut md_report = CheckReport::default();
+    UnitLinksCheck.run(md_root.path(), &opts(), &mut md_report);
+    assert_link_findings(&md_report, "common/SESSION.md");
 }
 
 #[test]
