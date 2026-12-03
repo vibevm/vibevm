@@ -189,6 +189,9 @@ impl Condition {
 /// `boot` — the two committed boot lanes and their sizes.
 #[derive(Debug, Serialize)]
 pub struct Boot {
+    /// Successors are populated only by v2 enrichment, never serialized in v1.
+    #[serde(skip)]
+    pub renamed_anchors: Vec<RenamedAnchor>,
     /// The generated static lane's own file name for THIS project:
     /// `STATIC.xml` under an XML spec target, `STATIC.md` otherwise
     /// (PROP-045 ##STATIC-FOLLOWS-THE-TARGET). It lives on `boot` rather
@@ -202,6 +205,15 @@ pub struct Boot {
     pub static_lane_name: String,
     pub static_md: Option<StaticLane>,
     pub index_md: IndexLane,
+}
+
+/// A tombstone and its declared successor, without resolving the successor.
+#[derive(Serialize, Debug, Eq, PartialEq)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#TREE-RENAMED-ANCHORS")]
+pub struct RenamedAnchor {
+    pub old_uri: String,
+    pub heir_uri: String,
+    pub document: String,
 }
 
 /// Outcome of reading a committed boot lane.

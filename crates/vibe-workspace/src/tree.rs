@@ -11,6 +11,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#effect
 pub(crate) mod artifacts;
 mod diagnostics;
 pub mod model;
+pub mod v2;
 pub use model::PackageTree;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -200,6 +201,7 @@ fn build_tree_impl(
     let boot_files: Vec<String> = boot_file_set.into_iter().collect();
 
     let boot = Boot {
+        renamed_anchors: vec![],
         static_lane_name,
         static_md: match (static_read, static_wire) {
             (LaneRead::Present(t), Some(path)) => Some(StaticLane {

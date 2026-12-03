@@ -319,6 +319,7 @@ mod tests {
             roots: roots.iter().map(|s| s.to_string()).collect(),
             packages,
             boot: Boot {
+                renamed_anchors: vec![],
                 static_lane_name: vibe_core::layout::STATIC_MD.to_string(),
                 static_md: None,
                 index_md: IndexLane {
@@ -532,6 +533,7 @@ mod tests {
             roots: vec!["org.x/api".to_string()],
             packages: vec![chained, plain_root_edge],
             boot: Boot {
+                renamed_anchors: vec![],
                 static_lane_name: vibe_core::layout::STATIC_MD.to_string(),
                 static_md: None,
                 index_md: IndexLane {

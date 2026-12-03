@@ -376,6 +376,7 @@ mod tests {
             roots: vec![],
             packages: vec![],
             boot: Boot {
+                renamed_anchors: vec![],
                 static_lane_name: "STATIC.md".into(),
                 static_md: None,
                 index_md: IndexLane {
