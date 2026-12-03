@@ -17,8 +17,8 @@ specmark::scope!("spec://org.vibevm.ai-native/core-ai-native/mechanisms/PROP-014
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::observed;
 use serde_json::Value;
-use walkdir::WalkDir;
 
 use crate::config::Config;
 use crate::fwd;
@@ -180,9 +180,11 @@ fn load_shared_vocabulary(root: &Path, cfg: &Config) -> (Option<SharedVocabulary
     let Some(declared) = cfg.schema_vocabulary.as_deref() else {
         return (None, Vec::new());
     };
+    observed::incomplete();
     let resolved = match resolve_project_file(root, declared) {
         Ok(resolved) => resolved,
         Err(error) => {
+            observed::vocabulary_error(root, declared, &error.to_string());
             return (
                 None,
                 vec![warning(
@@ -198,7 +200,7 @@ fn load_shared_vocabulary(root: &Path, cfg: &Config) -> (Option<SharedVocabulary
         }
     };
     let file = resolved.provenance;
-    let text = match std::fs::read_to_string(&resolved.path) {
+    let text = match observed::read_to_string(&resolved.path) {
         Ok(text) => text,
         Err(err) => {
             return (
@@ -560,11 +562,7 @@ fn scan_schemas(root: &Path, cfg: &Config) -> (Vec<CodeItem>, Vec<Edge>, Vec<War
     let (vocabulary, mut warnings) = load_shared_vocabulary(root, cfg);
     for schema_root_rel in &cfg.schema_roots {
         let schema_root = root.join(schema_root_rel);
-        for entry in WalkDir::new(&schema_root)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_map(Result::ok)
-        {
+        for entry in observed::walk(&schema_root, |_| true) {
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -575,7 +573,7 @@ fn scan_schemas(root: &Path, cfg: &Config) -> (Vec<CodeItem>, Vec<Edge>, Vec<War
             let rel = path.strip_prefix(root).unwrap_or(path);
             let file = fwd(rel);
             let stem = schema_stem(path);
-            match std::fs::read_to_string(path) {
+            match observed::read_to_string(path) {
                 Ok(text) => {
                     let (mut i, mut e, mut w) =
                         scan_schema_text_with_vocabulary(&file, &stem, &text, vocabulary.as_ref());

@@ -53,7 +53,7 @@ fn safe_path(path: &Path) -> Result<PathBuf> {
     }
     Ok(current)
 }
-fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+pub(crate) fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
     if a.len() != b.len()
         || a.modified().ok() != b.modified().ok()
         || a.created().ok() != b.created().ok()
@@ -84,11 +84,17 @@ fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
     true
 }
 fn read(path: &Path) -> Result<Option<Vec<u8>>> {
+    read_inner(path).inspect_err(|e| crate::observed::failure(path, std::io::ErrorKind::Other, e))
+}
+fn read_inner(path: &Path) -> Result<Option<Vec<u8>>> {
     use std::io::{Read, Seek, SeekFrom};
     let path = safe_path(path)?;
     let meta = match std::fs::symlink_metadata(&path) {
         Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            crate::observed::member(&path, crate::observed::Kind::Absent);
+            return Ok(None);
+        }
         Err(e) => return Err(e.into()),
     };
     if !meta.is_file() || meta.len() > CAP {
@@ -113,14 +119,21 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>> {
     if !same_file(&std::fs::symlink_metadata(&path)?, &meta) {
         bail!("authority input name was replaced during admission");
     }
+    crate::observed::record_blob(&path, &meta, &bytes);
     Ok(Some(bytes))
 }
 fn vibe_project(root: &Path) -> Result<bool> {
     let root = safe_path(root)?;
     for ancestor in root.ancestors() {
-        match std::fs::symlink_metadata(ancestor.join("vibe.toml")) {
-            Ok(_) => return Ok(true),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        let manifest = ancestor.join("vibe.toml");
+        match std::fs::symlink_metadata(&manifest) {
+            Ok(m) => {
+                crate::observed::member(&manifest, m.file_type().into());
+                return Ok(true);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                crate::observed::member(&manifest, crate::observed::Kind::Absent)
+            }
             Err(e) => return Err(e.into()),
         }
     }
@@ -234,6 +247,11 @@ pub fn context(root: &Path) -> Result<Option<SpecmapAuthority>> {
 }
 /// Validate configured roots before any specification or external scan.
 pub(crate) fn validate(root: &Path, cfg: &Config) -> Result<()> {
+    validate_inner(root, cfg).inspect_err(|e| {
+        crate::observed::failure(&root.join(FILE), std::io::ErrorKind::InvalidData, e)
+    })
+}
+fn validate_inner(root: &Path, cfg: &Config) -> Result<()> {
     crate::local_layers::LocalLayers::current(root).validate(root, cfg)?;
     let project = safe_path(root)?;
     for path in cfg.spec_roots.iter().chain(&cfg.root_spec_docs) {
@@ -296,6 +314,11 @@ pub(crate) fn validate(root: &Path, cfg: &Config) -> Result<()> {
 }
 /// Every Rust/TS/JTD scope or direct annotation reaches this normalized edge gate.
 pub(crate) fn validate_edges(root: &Path, cfg: &Config, edges: &[Edge]) -> Result<()> {
+    validate_edges_inner(root, cfg, edges).inspect_err(|e| {
+        crate::observed::failure(&root.join(FILE), std::io::ErrorKind::InvalidData, e)
+    })
+}
+fn validate_edges_inner(root: &Path, cfg: &Config, edges: &[Edge]) -> Result<()> {
     validate(root, cfg)?;
     let authorities: BTreeMap<_, _> = std::iter::once((cfg.namespace.as_str(), "own"))
         .chain(

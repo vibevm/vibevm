@@ -280,10 +280,10 @@ impl Config {
     }
     pub fn load(root: &Path) -> Result<Option<Config>> {
         let path = root.join(Self::REL_PATH);
-        if !path.exists() {
+        if crate::observed::optional_metadata(&path).is_none() {
             return Ok(None);
         }
-        let text = std::fs::read_to_string(&path)
+        let text = crate::observed::read_to_string(&path)
             .with_context(|| format!("reading specmap config {}", path.display()))?;
         let cfg: Config = toml::from_str(&text)
             .with_context(|| format!("parsing specmap config {}", path.display()))?;
@@ -331,13 +331,7 @@ impl Config {
         let mut dirs = Vec::new();
         for entry in &self.scan_roots {
             if let Some(parent) = entry.strip_suffix("/*") {
-                if let Ok(rd) = std::fs::read_dir(root.join(parent)) {
-                    for e in rd.filter_map(std::result::Result::ok) {
-                        if e.path().is_dir() {
-                            dirs.push(e.path());
-                        }
-                    }
-                }
+                dirs.extend(crate::observed::child_dirs(&root.join(parent)));
             } else {
                 dirs.push(root.join(entry));
             }
@@ -361,7 +355,7 @@ impl Config {
             .iter()
             .filter_map(|ext| {
                 let resolved = root.join(&ext.root);
-                if resolved.is_dir() {
+                if crate::observed::optional_metadata(&resolved).is_some_and(|m| m.is_dir()) {
                     None
                 } else {
                     Some(MissingExternalSpecRoot {

@@ -43,6 +43,10 @@ impl LocalLayers {
         }
     }
     pub(crate) fn layer(&self, path: &Path) -> Result<Option<&'static str>> {
+        self.layer_inner(path)
+            .inspect_err(|e| crate::observed::failure(path, std::io::ErrorKind::Other, e))
+    }
+    fn layer_inner(&self, path: &Path) -> Result<Option<&'static str>> {
         let resolved = resolve(path)?;
         let project = resolve(&self.project)?;
         // An ordinary local layer may analyze its own specs, never siblings.
@@ -59,6 +63,10 @@ impl LocalLayers {
             }
         }
         for (layer, root) in &self.roots {
+            // External settings and resolved aliases are not repository inputs.
+            if !root.starts_with(&self.project) {
+                crate::observed::incomplete();
+            }
             let private = resolve(root)?;
             if path.starts_with(root) || resolved.starts_with(&private) {
                 if *layer != "project boot/local"
@@ -111,6 +119,7 @@ fn resolve(path: &Path) -> Result<PathBuf> {
                 normalized.push(part.as_os_str());
                 match std::fs::symlink_metadata(&normalized) {
                     Ok(metadata) if metadata.file_type().is_symlink() => {
+                        crate::observed::incomplete();
                         normalized = normalized
                             .canonicalize()
                             .context("cannot resolve spec-root alias")?;

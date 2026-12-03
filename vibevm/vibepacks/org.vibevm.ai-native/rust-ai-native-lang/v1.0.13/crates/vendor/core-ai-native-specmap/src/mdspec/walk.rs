@@ -9,7 +9,7 @@ specmark::scope!("spec://org.vibevm.ai-native/core-ai-native/mechanisms/PROP-014
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use walkdir::WalkDir;
+use crate::observed;
 
 use super::excludes;
 use super::{parse_units, parse_units_with};
@@ -107,12 +107,9 @@ pub fn scan_spec_tree(root: &Path, cfg: &Config) -> (Vec<SpecUnit>, Vec<Warning>
         if !matches!(private.layer(&spec_root), Ok(None)) {
             continue;
         }
-        for entry in WalkDir::new(&spec_root)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_entry(|entry| matches!(private.layer(entry.path()), Ok(None)))
-            .filter_map(Result::ok)
-        {
+        for entry in observed::walk(&spec_root, |entry| {
+            matches!(private.layer(entry.path()), Ok(None))
+        }) {
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -137,7 +134,7 @@ pub fn scan_spec_tree(root: &Path, cfg: &Config) -> (Vec<SpecUnit>, Vec<Warning>
         if !matches!(private.layer(&path), Ok(None)) {
             continue;
         }
-        if !path.exists() {
+        if observed::optional_metadata(&path).is_none() {
             continue;
         }
         // The exclude applies to this half too: `name` is the exact string a
@@ -169,7 +166,7 @@ pub fn scan_spec_tree(root: &Path, cfg: &Config) -> (Vec<SpecUnit>, Vec<Warning>
         // Root docs keep the bare seam (no long-section policy), exactly as
         // they did in the markdown-only walk.
         let root_doc = root_sources.iter().any(|(n, _)| n == file_rel);
-        let parsed = match std::fs::read_to_string(path) {
+        let parsed = match observed::read_to_string(path) {
             Ok(text) => {
                 if is_xml_form(file_rel) {
                     if root_doc {
@@ -238,7 +235,7 @@ pub fn scan_external_units(root: &Path, cfg: &Config) -> Vec<SpecUnit> {
         if !matches!(private.layer(&base), Ok(None)) {
             continue;
         }
-        if !base.is_dir() {
+        if !observed::optional_metadata(&base).is_some_and(|m| m.is_dir()) {
             eprintln!(
                 "specmap: external spec root `{}` (namespace `{}`) not found — \
                  skipped; install the package to resolve its units",
@@ -247,12 +244,9 @@ pub fn scan_external_units(root: &Path, cfg: &Config) -> Vec<SpecUnit> {
             continue;
         }
         let mut sources: Vec<(String, PathBuf)> = Vec::new();
-        for entry in WalkDir::new(&base)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_entry(|entry| matches!(private.layer(entry.path()), Ok(None)))
-            .filter_map(Result::ok)
-        {
+        for entry in observed::walk(&base, |entry| {
+            matches!(private.layer(entry.path()), Ok(None))
+        }) {
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -280,7 +274,7 @@ pub fn scan_external_units(root: &Path, cfg: &Config) -> Vec<SpecUnit> {
             {
                 continue;
             }
-            if let Ok(text) = std::fs::read_to_string(path) {
+            if let Ok(text) = observed::read_to_string(path) {
                 let parse = if is_xml_form(file_rel) {
                     crate::xmlspec::parse_units
                 } else {
