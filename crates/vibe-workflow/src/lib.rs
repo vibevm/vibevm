@@ -28,6 +28,14 @@ pub mod error;
 /// ```
 pub mod control;
 
+/// Read-only observations for the selected workflow change and revision.
+/// ```
+/// use vibe_workflow::frontier::observe;
+/// assert!(observe(std::path::Path::new("."), None, "HEAD", "2026-12-03")?.is_none());
+/// # Ok::<(), vibe_workflow::frontier::Blocked>(())
+/// ```
+pub mod frontier;
+
 /// The closed workflow vocabularies.
 /// ```
 /// use vibe_workflow::model::ControlLevel;
