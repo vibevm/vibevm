@@ -255,6 +255,14 @@ fn document<T: DeserializeOwned>(b: &Bundle, name: &str) -> Result<T> {
         b.get(name).ok_or(InvalidState)?,
     ))?))
 }
+pub(super) fn selected_candidates(b: &Bundle) -> Result<Vec<(String, String)>> {
+    let c: Candidates = document(b, "candidates.toml")?;
+    Ok(c.candidates
+        .into_iter()
+        .map(|row| (row.source_path, row.candidate_sha256))
+        .collect())
+}
+
 pub(crate) fn workflow(b: &Bundle, id: &str) -> Result<Workflow> {
     let w: Workflow = document(b, "workflow.toml")?;
     let c: Candidates = document(b, "candidates.toml")?;

@@ -166,18 +166,22 @@ pub(super) fn authorize(
     c: &crate::portable::CheckedWrite<'_>,
     clearance: Option<&VerifiedPublication>,
     commit: &Commit,
-    dest: &str,
+    root: Option<&str>,
 ) -> Result<()> {
-    if c.is_publishable()
-        && !clearance.is_some_and(|v| {
-            v.request == commit.last_request_sha256
-                && v.destination == dest
-                && &v.inventory == c.digests()
-        })
-    {
+    let Some(v) = clearance else {
+        return if c.is_publishable() {
+            Err(ApprovalRequired.into())
+        } else {
+            Ok(())
+        };
+    };
+    if v.request != commit.last_request_sha256 {
         return Err(ApprovalRequired.into());
     }
-    Ok(())
+    if Some(v.root.as_str()) != root || &v.inventory != c.digests() {
+        return Err(StaleApproval.into());
+    }
+    v.recheck()
 }
 pub(super) fn identity(dir: &Pinned) -> Result<String> {
     let at = safe(Project::open(dir.path()))?;
@@ -201,7 +205,12 @@ pub(super) fn load_tree(p: &Project, dir: &Pinned) -> Result<Bundle> {
             let key = format!("{prefix}{name}");
             match safe(dir.child_kind(&name))? {
                 Some(ChildKind::Directory) => {
-                    check(key == "evidence" || key.starts_with("evidence/"))?;
+                    check(
+                        key == "evidence"
+                            || key.starts_with("evidence/")
+                            || key == "effects"
+                            || (prefix == "effects/" && digest(&name)),
+                    )?;
                     walk(p, &safe(dir.open_child(&name))?, &format!("{key}/"), b)?;
                 }
                 Some(ChildKind::Regular) => {

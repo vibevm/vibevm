@@ -76,6 +76,142 @@ pub struct Receipt {
     pub actor: String,
     pub proof: Option<DetachedProof>,
 }
+/// A portable claim cannot grant a write capability, even when authentic.
+#[derive(Debug, Eq, PartialEq)]
+pub enum ImportStatus {
+    AwaitingOwner,
+    Verified(ApprovalProvenance),
+}
+
+/// Confirm the rebuilt effect, using only keys loaded by the local trust store.
+/// The actor names the delivery channel, not the authenticated signer.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-DIGEST-APPROVAL")]
+pub fn confirm(
+    actual: &crate::gates::ObservedEffect,
+    level: ControlLevel,
+    submitted: &str,
+    actor: &str,
+    proof: &[u8],
+) -> Result<Receipt, Error> {
+    confirm_pinned(
+        actual,
+        level,
+        submitted,
+        actor,
+        proof,
+        &crate::trust::TrustStore::load()?,
+    )
+}
+
+pub(crate) fn confirm_pinned(
+    actual: &crate::gates::ObservedEffect,
+    level: ControlLevel,
+    submitted: &str,
+    actor: &str,
+    proof: &[u8],
+    pins: &crate::trust::TrustStore,
+) -> Result<Receipt, Error> {
+    let m = actual.manifest();
+    if m.digest()? != submitted {
+        return Err(Error::StaleApproval);
+    }
+    if actor.trim().is_empty() || actual.plan(level) != crate::gates::GatePlan::AwaitingOwner {
+        return Err(Error::ApprovalRequired);
+    }
+    let proof: DetachedProof =
+        serde_json::from_slice(proof).map_err(|_| Error::ApprovalRequired)?;
+    let provenance = ApprovalProvenance::HumanConfirmed;
+    pins.verify(
+        m,
+        &m.base_revision,
+        level,
+        actual.class(),
+        provenance,
+        &proof,
+    )?;
+    Ok(Receipt {
+        schema: 1,
+        effect_manifest_sha256: submitted.into(),
+        approval_mode: level,
+        gate_class: actual.class(),
+        provenance,
+        actor: "human".into(),
+        proof: Some(proof),
+    })
+}
+
+/// Rebuild from the local recipe and effective level. Human receipts carry their own proof;
+/// for automatic receipts an independent import attestation travels separately.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-DIGEST-APPROVAL")]
+pub fn validate_import(
+    recipe: &crate::gates::Recipe<'_>,
+    level: ControlLevel,
+    manifest: &[u8],
+    receipt: &[u8],
+    attestation: Option<&DetachedProof>,
+) -> ImportStatus {
+    validate_pinned(
+        recipe,
+        level,
+        manifest,
+        receipt,
+        attestation,
+        crate::trust::TrustStore::load().ok().as_ref(),
+    )
+}
+
+fn validate_pinned(
+    recipe: &crate::gates::Recipe<'_>,
+    level: ControlLevel,
+    manifest: &[u8],
+    receipt: &[u8],
+    attestation: Option<&DetachedProof>,
+    pins: Option<&crate::trust::TrustStore>,
+) -> ImportStatus {
+    use crate::gates::GatePlan;
+    let verify = || {
+        let actual = recipe.observe().ok()?;
+        let m = actual.manifest();
+        let r: Receipt = serde_json::from_slice(receipt).ok()?;
+        if m.canonical_bytes().ok()? != manifest
+            || r.schema != 1
+            || r.effect_manifest_sha256 != sha256(manifest)
+            || r.approval_mode != level
+            || r.gate_class != actual.class()
+        {
+            return None;
+        }
+        let proof = match actual.plan(level) {
+            GatePlan::AwaitingOwner
+                if r.provenance == ApprovalProvenance::HumanConfirmed && r.actor == "human" =>
+            {
+                r.proof.as_ref()?
+            }
+            GatePlan::Automatic(p)
+                if p == r.provenance && r.actor == "system" && r.proof.is_none() =>
+            {
+                attestation?
+            }
+            _ => return None,
+        };
+        pins?
+            .verify(
+                m,
+                &m.base_revision,
+                level,
+                actual.class(),
+                r.provenance,
+                proof,
+            )
+            .ok()?;
+        Some(r.provenance)
+    };
+    verify().map_or(ImportStatus::AwaitingOwner, ImportStatus::Verified)
+}
+
+#[cfg(all(test, unix))]
+mod tests;
+
 pub(crate) fn is_hash(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
