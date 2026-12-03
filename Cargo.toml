@@ -30,6 +30,7 @@ members = [
     "crates/vibe-native-loader",
     "crates/vibe-registry",
     "crates/vibe-requirements",
+    "crates/vibe-workflow",
     "crates/vibe-resolver",
     "crates/vibe-safefs",
     "crates/vibe-scrape",
@@ -74,6 +75,7 @@ default-members = [
     "crates/vibe-native-loader",
     "crates/vibe-registry",
     "crates/vibe-requirements",
+    "crates/vibe-workflow",
     "crates/vibe-resolver",
     "crates/vibe-safefs",
     "crates/vibe-scrape",
@@ -140,6 +142,7 @@ vibe-lifecycle = { path = "crates/vibe-lifecycle", version = "1.0.13" }
 vibe-native-loader = { path = "crates/vibe-native-loader", version = "1.0.13" }
 vibe-registry = { path = "crates/vibe-registry", version = "1.0.13" }
 vibe-requirements = { path = "crates/vibe-requirements", version = "1.0.13" }
+vibe-workflow = { path = "crates/vibe-workflow", version = "1.0.14" }
 vibe-resolver = { path = "crates/vibe-resolver", version = "1.0.13" }
 vibe-llm = { path = "crates/vibe-llm", version = "1.0.13" }
 vibe-safefs = { path = "crates/vibe-safefs", version = "1.0.13" }

@@ -1,0 +1,24 @@
+//! Transport-neutral workflow types shared by delivery adapters.
+
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CRATE-LAYERING");
+
+/// Portable refusals and their stable reason codes.
+/// ```
+/// use vibe_workflow::error::WorkflowErrorCode;
+/// assert_eq!(WorkflowErrorCode::StaleApproval.as_str(), "WF-STALE-APPROVAL");
+/// ```
+pub mod error;
+
+/// The closed workflow vocabularies.
+/// ```
+/// use vibe_workflow::model::ControlLevel;
+/// assert_eq!(ControlLevel::default(), ControlLevel::YoloArchGuard);
+/// ```
+pub mod model;
+
+/// A step as issued by the driver, before transport-specific rendering.
+/// ```
+/// use vibe_workflow::prompt::StepPrompt;
+/// fn title(step: &StepPrompt) -> &str { &step.title }
+/// ```
+pub mod prompt;

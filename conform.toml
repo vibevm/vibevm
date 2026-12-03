@@ -78,6 +78,7 @@ gated = [
     "vibe-safefs",
     "vibe-registry",
     "vibe-requirements",
+    "vibe-workflow",
     "vibe-template",
     "vibe-workspace",
     "vibe-check",
