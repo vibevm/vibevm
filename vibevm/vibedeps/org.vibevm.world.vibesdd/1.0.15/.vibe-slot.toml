@@ -1,0 +1,167 @@
+schema = 1
+source_hash = "sha256:aef450c0c7ccd0c1daa6a4c099bcf644849c469b9b41b81dbd2324eb1e545330"
+spec_format = "xml"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:0cdbeb933a0f96b989f6fa2cc314c10c0b1bb4a5349a4460bc4e5162c25dc72f"
+
+[[file]]
+path = "README.xml"
+sha256 = "fc1462e6d351fb937e3edc34a912f13fc35deab4795eb9d8fe2845e20831c677"
+disposition = "converted"
+source = "README.md"
+
+[[file]]
+path = "bootstrap/principles.xml"
+sha256 = "0a28ad39d91a214e68c56168c06e365e2d3914311ec1f279cc25d2f104902776"
+disposition = "copied"
+source = "bootstrap/principles.xml"
+
+[[file]]
+path = "bootstrap/workflow-driver.md"
+sha256 = "0b62be8c7cce53bcfda51895a948071c5f8143cc622e934aa29a14954578b280"
+disposition = "copied"
+source = "bootstrap/workflow-driver.md"
+
+[[file]]
+path = "bootstrap/workflow-driver.sh"
+sha256 = "222544fc846fe5d56ebb9a8811237f58155e95ad53cfb9ba84844ad4218b1282"
+disposition = "copied"
+source = "bootstrap/workflow-driver.sh"
+
+[[file]]
+path = "examples/sample.xml"
+sha256 = "413a18a36e8c6f0894d7b677ec8885b12f2be811bd607d32a64159af81ceb8c5"
+disposition = "copied"
+source = "examples/sample.xml"
+
+[[file]]
+path = "skills/vibe-workflow-driver/SKILL.md"
+sha256 = "6b6fb947f945d885a6aca134bfafe1c196b386a37a66f052a283350c5d952fcf"
+disposition = "copied"
+source = "skills/vibe-workflow-driver/SKILL.md"
+
+[[file]]
+path = "skills/vibe-workflow-driver/references/adopt.md"
+sha256 = "d89a2dd44612dffcf54f208f5be896de56d1e7b3a4a9a9602e1675bffd0fa9df"
+disposition = "copied"
+source = "skills/vibe-workflow-driver/references/adopt.md"
+
+[[file]]
+path = "skills/vibe-workflow-driver/references/antigravity-claude-antislop.md"
+sha256 = "ac8d1379f10d1d32a24c76e183fffc9e1b4e2e9114625a5357b89e8ce0aee688"
+disposition = "copied"
+source = "skills/vibe-workflow-driver/references/antigravity-claude-antislop.md"
+
+[[file]]
+path = "skills/vibe-workflow-driver/references/bridge.md"
+sha256 = "2df4730f0658eff38a9abc91b15021ae33be2844d598756348be588e4ffd332a"
+disposition = "copied"
+source = "skills/vibe-workflow-driver/references/bridge.md"
+
+[[file]]
+path = "skills/vibe-workflow-driver/references/deslop.md"
+sha256 = "2e4afcfe6adfa3c3aac870ddbc9fe0b1277e37f60aedc7d35874b3ade6c84604"
+disposition = "copied"
+source = "skills/vibe-workflow-driver/references/deslop.md"
+
+[[file]]
+path = "skills/vibe-workflow-driver/references/import.md"
+sha256 = "439075a2e0ce73556da712366ce0c1daaf934621b427191e3c54eb669de0f3de"
+disposition = "copied"
+source = "skills/vibe-workflow-driver/references/import.md"
+
+[[file]]
+path = "skills/vibe-workflow-driver/references/upgrade.md"
+sha256 = "956eb40efe5cab71f97ec4de7ab975d859eda21b7c2a0f0e470a865e02dfff0e"
+disposition = "copied"
+source = "skills/vibe-workflow-driver/references/upgrade.md"
+
+[[file]]
+path = "skills/vibesdd-adopt/SKILL.md"
+sha256 = "b064da29948e9b4cc3408cc72e1066b70d45c2e3147c02cf948e96301ee8716c"
+disposition = "copied"
+source = "skills/vibesdd-adopt/SKILL.md"
+
+[[file]]
+path = "skills/vibesdd-adopt/references/track-l.md"
+sha256 = "4ddabe24424970fbd2270ccc5168941f4e54bb29dee53ec6c3a4a8de098acfc2"
+disposition = "copied"
+source = "skills/vibesdd-adopt/references/track-l.md"
+
+[[file]]
+path = "skills/vibesdd-build/SKILL.md"
+sha256 = "dee830548b61834a36ffb27da2cb7de6246ce5776e6308369e4f09097f30cf8e"
+disposition = "copied"
+source = "skills/vibesdd-build/SKILL.md"
+
+[[file]]
+path = "skills/vibesdd-build/references/evidence.md"
+sha256 = "39e9428cf9c018c0d9670c354d4abd7e785d580c8a13b1583a05a98afc1f665d"
+disposition = "copied"
+source = "skills/vibesdd-build/references/evidence.md"
+
+[[file]]
+path = "skills/vibesdd-change/SKILL.md"
+sha256 = "ea8c87cd7f6d7dc79e2be1e01fdeacbd7f99c1298dfb0059224f53082d886c2a"
+disposition = "copied"
+source = "skills/vibesdd-change/SKILL.md"
+
+[[file]]
+path = "skills/vibesdd-change/references/start.md"
+sha256 = "150013d3a29ca86d80813598b7639acd36c151b3a0ef94f9889d2d596574b868"
+disposition = "copied"
+source = "skills/vibesdd-change/references/start.md"
+
+[[file]]
+path = "skills/vibesdd-inspect/SKILL.md"
+sha256 = "2dd5ee25e32b804163d0e1c9888edf1c7d0eb5fc441ec0c1170d74064730f749"
+disposition = "copied"
+source = "skills/vibesdd-inspect/SKILL.md"
+
+[[file]]
+path = "skills/vibesdd-inspect/references/report.md"
+sha256 = "ec61b0195644f068d528c1757879a6dac0e8fee97e44f21ef673b7d7a2ea4e7e"
+disposition = "copied"
+source = "skills/vibesdd-inspect/references/report.md"
+
+[[file]]
+path = "skills/vibesdd-review-fold/SKILL.md"
+sha256 = "3929e8ef4ff2c1516f000d0e1250b3671b0b771a88ba8bd4c95760977c0cc6b0"
+disposition = "copied"
+source = "skills/vibesdd-review-fold/SKILL.md"
+
+[[file]]
+path = "skills/vibesdd-review-fold/references/reconcile.md"
+sha256 = "b98c8f14fd78e509a6c70f7482751941fd401e006e2bc9e4a4996c292706e245"
+disposition = "copied"
+source = "skills/vibesdd-review-fold/references/reconcile.md"
+
+[[file]]
+path = "vibe.toml"
+sha256 = "ae44c49cc61b41d8d5d056fc1ea22ed76b6124051f223549b8ff928737154e22"
+disposition = "copied"
+source = "vibe.toml"
+
+[[file]]
+path = "vibevm/vibespecs/boot/00-flow-vibesdd.xml"
+sha256 = "f6044bee8f42c137e91beb12a6b12644e8e0d6553f2bd73aac9e12ba714ce9fa"
+disposition = "copied"
+source = "vibevm/vibespecs/boot/00-flow-vibesdd.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/vibesdd/AUTHORING-GUIDE.xml"
+sha256 = "fbfc4dbf9985f277014add412f25c6dda16c26fd5452aea44c8e9790c65064aa"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/vibesdd/AUTHORING-GUIDE.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/vibesdd/PROTOCOL.xml"
+sha256 = "21666f13dde27efee84f2d99a6e7297f7f36b644a78e6f5f31acfa7534f2d8f5"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/vibesdd/PROTOCOL.xml"
+
+[[file]]
+path = "vibevm/vibespecs/processes/vibesdd.toml"
+sha256 = "883dc27e1c3382af387249a26260f08e99845bd5344650e3cd1762207b22e4eb"
+disposition = "copied"
+source = "vibevm/vibespecs/processes/vibesdd.toml"

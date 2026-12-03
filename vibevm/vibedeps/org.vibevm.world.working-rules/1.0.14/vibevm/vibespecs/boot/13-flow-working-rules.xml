@@ -7,7 +7,7 @@
 table below does not apply. If it exists, find your line in its "Tiers" block and
 read only your row; if it has no line for you, a central session is a bounded
 lead and a worker is an executor. The pages
-are in `vibevm/vibedeps/org.vibevm.world.working-rules/1.0.12/rules/`.</WHICH-PAGE-IS-YOURS></p>
+are in `vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/`.</WHICH-PAGE-IS-YOURS></p>
   <table>
     <tr><td>you are</td><td>read</td></tr>
     <tr><td><ROW-OPEN-LEAD fact="true" status="impl/done">lead, profile `open`</ROW-OPEN-LEAD></td><td><ROW-OPEN-LEAD-READS fact="true" status="impl/done">`protocol.md`, `WORKING-RULES.project.md`, `WORKING-RULES.local.md`; also `decomposing.md` when preparing a completion list for a bounded lead</ROW-OPEN-LEAD-READS></td></tr>

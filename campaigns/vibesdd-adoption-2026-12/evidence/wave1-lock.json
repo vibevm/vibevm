@@ -1,0 +1,1156 @@
+{
+  "schema": 1,
+  "base_revision": "eb7d1fe52e5185c75012d315130b74055beec98c",
+  "state": "integrated",
+  "lock_sha256": "32c0110a61b2f548697743f166211e41b6d36902372de3e5ac90ec561bb78928",
+  "selected": [
+    {
+      "coordinate": "org.vibevm.world/vibesdd",
+      "version": "1.0.15",
+      "content_hash": "sha256:aef450c0c7ccd0c1daa6a4c099bcf644849c469b9b41b81dbd2324eb1e545330"
+    },
+    {
+      "coordinate": "org.vibevm.world/working-rules",
+      "version": "1.0.14",
+      "content_hash": "sha256:fa532c404f8874935cd9213b1e9c2fa509d5f7b1718ef1441c72a0659499cd91"
+    }
+  ],
+  "integration": {
+    "provenance": "lead-integration-gate",
+    "session_id": "wf-d7568c8f6a1e1b8e7e6b5bb59671caf9b7a183eff1d3d5a7f930b5a3cf751a02",
+    "step_id": "inspect",
+    "issued_generation": 1,
+    "base_revision": "eb7d1fe52e5185c75012d315130b74055beec98c",
+    "effect_manifest_sha256": "2e14b923919128ddd8f07c66a9d540f1b01c6b0f1d286f773cc86a858e718209",
+    "candidate_digest": "b0311117fcd7443fc298e6f359edbf35646eab369f2124ba2be176b284e3a8a0",
+    "specmap_check": "clean",
+    "mirrors_identical": true
+  },
+  "patch": "diff --git a/vibe.toml b/vibe.toml\nindex 2a7373058c48af69634d5aa04d2c46488fe41e7e..a3be80b4c8b4ea503eb8b1dc5573fda41d4639cd 100644\n--- a/vibe.toml\n+++ b/vibe.toml\n@@ -1,4 +1,5 @@\n [project]\n+process = \"vibesdd\"\n name = \"vibevm\"\n group = \"org.vibevm.core\"\n version = \"1.0.13\"\n@@ -9,7 +10,8 @@ authors = [\"Oleg Chirukhin\"]\n \n [requires.packages]\n \"flow:org.vibevm.world/omnichannel\" = \"^1.0.13\"\n-\"flow:org.vibevm.world/working-rules\" = \"^1.0.13\"\n+\"flow:org.vibevm.world/working-rules\" = \"=1.0.14\"\n+\"flow:org.vibevm.world/vibesdd\" = \"=1.0.15\"\n \"org.vibevm.doc/web\" = \"^1.0.13\"\n \"stack:org.vibevm.ai-native/rust-ai-native\" = \"^1.0.13\"\n \"stack:org.vibevm.ai-native/typescript-ai-native\" = \"^1.0.13\"\n",
+  "generated_paths": {
+    "vibe.lock": {
+      "change": "modify",
+      "before_sha256": "6d46e3f8a0f1f8aa3537bfe4b8371b26f7583e2ddd987f2760400dedc60519ee",
+      "after_sha256": "32c0110a61b2f548697743f166211e41b6d36902372de3e5ac90ec561bb78928"
+    },
+    "vibe.toml": {
+      "change": "modify",
+      "before_sha256": "04c3c66d489e38fac18eed57762fac68d575b37bfd08e9127cd18935361a70b0",
+      "after_sha256": "c113534a714983211333bd864c6bdd28f16eb8c71d2916b170772d56efec15ec"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/.vibe-slot.toml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "f1e06f428017e445be06045865f402d08981011ad905c74038247c9511a46988"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/README.xml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "fc1462e6d351fb937e3edc34a912f13fc35deab4795eb9d8fe2845e20831c677"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/bootstrap/principles.xml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "0a28ad39d91a214e68c56168c06e365e2d3914311ec1f279cc25d2f104902776"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/bootstrap/workflow-driver.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "0b62be8c7cce53bcfda51895a948071c5f8143cc622e934aa29a14954578b280"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/bootstrap/workflow-driver.sh": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "222544fc846fe5d56ebb9a8811237f58155e95ad53cfb9ba84844ad4218b1282"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/examples/sample.xml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "413a18a36e8c6f0894d7b677ec8885b12f2be811bd607d32a64159af81ceb8c5"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibe-workflow-driver/SKILL.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "6b6fb947f945d885a6aca134bfafe1c196b386a37a66f052a283350c5d952fcf"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibe-workflow-driver/references/adopt.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "d89a2dd44612dffcf54f208f5be896de56d1e7b3a4a9a9602e1675bffd0fa9df"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibe-workflow-driver/references/antigravity-claude-antislop.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "ac8d1379f10d1d32a24c76e183fffc9e1b4e2e9114625a5357b89e8ce0aee688"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibe-workflow-driver/references/bridge.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "2df4730f0658eff38a9abc91b15021ae33be2844d598756348be588e4ffd332a"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibe-workflow-driver/references/deslop.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "2e4afcfe6adfa3c3aac870ddbc9fe0b1277e37f60aedc7d35874b3ade6c84604"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibe-workflow-driver/references/import.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "439075a2e0ce73556da712366ce0c1daaf934621b427191e3c54eb669de0f3de"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibe-workflow-driver/references/upgrade.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "956eb40efe5cab71f97ec4de7ab975d859eda21b7c2a0f0e470a865e02dfff0e"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibesdd-adopt/SKILL.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "b064da29948e9b4cc3408cc72e1066b70d45c2e3147c02cf948e96301ee8716c"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibesdd-adopt/references/track-l.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "4ddabe24424970fbd2270ccc5168941f4e54bb29dee53ec6c3a4a8de098acfc2"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibesdd-build/SKILL.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "dee830548b61834a36ffb27da2cb7de6246ce5776e6308369e4f09097f30cf8e"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibesdd-build/references/evidence.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "39e9428cf9c018c0d9670c354d4abd7e785d580c8a13b1583a05a98afc1f665d"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibesdd-change/SKILL.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "ea8c87cd7f6d7dc79e2be1e01fdeacbd7f99c1298dfb0059224f53082d886c2a"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibesdd-change/references/start.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "150013d3a29ca86d80813598b7639acd36c151b3a0ef94f9889d2d596574b868"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibesdd-inspect/SKILL.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "2dd5ee25e32b804163d0e1c9888edf1c7d0eb5fc441ec0c1170d74064730f749"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibesdd-inspect/references/report.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "ec61b0195644f068d528c1757879a6dac0e8fee97e44f21ef673b7d7a2ea4e7e"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibesdd-review-fold/SKILL.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "3929e8ef4ff2c1516f000d0e1250b3671b0b771a88ba8bd4c95760977c0cc6b0"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/skills/vibesdd-review-fold/references/reconcile.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "b98c8f14fd78e509a6c70f7482751941fd401e006e2bc9e4a4996c292706e245"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/vibe.toml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "ae44c49cc61b41d8d5d056fc1ea22ed76b6124051f223549b8ff928737154e22"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/vibevm/vibespecs/boot/00-flow-vibesdd.xml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "f6044bee8f42c137e91beb12a6b12644e8e0d6553f2bd73aac9e12ba714ce9fa"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/vibevm/vibespecs/flows/vibesdd/AUTHORING-GUIDE.xml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "fbfc4dbf9985f277014add412f25c6dda16c26fd5452aea44c8e9790c65064aa"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/vibevm/vibespecs/flows/vibesdd/PROTOCOL.xml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "21666f13dde27efee84f2d99a6e7297f7f36b644a78e6f5f31acfa7534f2d8f5"
+    },
+    "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/vibevm/vibespecs/processes/vibesdd.toml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "883dc27e1c3382af387249a26260f08e99845bd5344650e3cd1762207b22e4eb"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/.vibe-slot.toml": {
+      "change": "remove",
+      "before_sha256": "62e70e43a12ca3bfa75fddacd0c0d1c5ce00a23a5243bdfc65b599b721396c56",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/LICENSE.md": {
+      "change": "remove",
+      "before_sha256": "c0e2a0382616f6ad368f3d15845916310a4a3113802df74a759d41b9d914e1be",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/README.xml": {
+      "change": "remove",
+      "before_sha256": "16905d36bfd0fd41babd004a0e919455470df54e29d02f7efeecb2da34a313cb",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/rules/decomposing.md": {
+      "change": "remove",
+      "before_sha256": "6db1f65e4dea0bcaf8e190f5e7063bd69232dd1ea62281e68eda83bc99bae6dc",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/rules/lead-bounded.md": {
+      "change": "remove",
+      "before_sha256": "70f745683b40d25cfc28aa4b733339b965122d53d5677e9eae1aaec3d7e23387",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/rules/local.template.md": {
+      "change": "remove",
+      "before_sha256": "682bd3446a60474ff3ad131378dc9a2fe6be2645482069bc83cc7fb0fc52e7bf",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/rules/packet.template.md": {
+      "change": "remove",
+      "before_sha256": "81c7b5a385b7cb7285c3da98110b7861866ebcea8a2a49d2645f0699f2ebd745",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/rules/project.template.md": {
+      "change": "remove",
+      "before_sha256": "5aa2b9f6c72988d6a353278f8ec791ec30a6a97fd0d3382e6b25b81802534c44",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/rules/protocol.md": {
+      "change": "remove",
+      "before_sha256": "b8cb490d5182eb12f6e25173ed0f89cb0d5a37397b96352329d44e00dbf7d89f",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/rules/runs.md": {
+      "change": "remove",
+      "before_sha256": "6302d961912b249760df9bca6ea6aaf6e659a21e55a2c6173bd74b337cf95aa5",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/rules/with-multi-user-planning.md": {
+      "change": "remove",
+      "before_sha256": "5e8815ef163c1cc4e711b150cf024b63b358d8da0da0f0bb9559b78c5e29aa72",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/rules/worker.md": {
+      "change": "remove",
+      "before_sha256": "9cd0aad00d8d455230a7844c3dfacf25dd141a9dce175015a2b7c071a407a92e",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/vibe.toml": {
+      "change": "remove",
+      "before_sha256": "668cb39170b68087d8b0cf39c0fc16c405c8c496b8374e4fdfeccb48bfd71fa9",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/vibevm/vibespecs/boot/13-flow-working-rules.xml": {
+      "change": "remove",
+      "before_sha256": "8a21d040565d050461467d605a23fb353ddac849f041ba42183720b243c6e565",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/vibevm/vibespecs/boot/13a-planning-extension.xml": {
+      "change": "remove",
+      "before_sha256": "8c779d6f62668937130bfefe5eafb4257145a5bbc33a591f9daf8c8825b3a214",
+      "after_sha256": null
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/.vibe-slot.toml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "72c5d2b1eed249c086ead66188d89171c531ae71562d6c264e0828f1c7e3e14c"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/LICENSE.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "c0e2a0382616f6ad368f3d15845916310a4a3113802df74a759d41b9d914e1be"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/README.xml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "16905d36bfd0fd41babd004a0e919455470df54e29d02f7efeecb2da34a313cb"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/decomposing.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "a1e7d98f6a1cdad55fa3154cba48f3366591b39c8b3c85b5686fd72fdb566a80"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/lead-bounded.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "70f745683b40d25cfc28aa4b733339b965122d53d5677e9eae1aaec3d7e23387"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/local.template.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "682bd3446a60474ff3ad131378dc9a2fe6be2645482069bc83cc7fb0fc52e7bf"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/neon-audit.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "9df341aa5bb08c8081f5799e213257cef9d30b95e591976cdec730bdcd885685"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/neon-decompose.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "4368d672794aed1ad2598aaab393fd399a10ad9bd2aade4693a55c1f49fc1831"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/packet.template.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "81c7b5a385b7cb7285c3da98110b7861866ebcea8a2a49d2645f0699f2ebd745"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/project.template.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "5aa2b9f6c72988d6a353278f8ec791ec30a6a97fd0d3382e6b25b81802534c44"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/protocol.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "b8cb490d5182eb12f6e25173ed0f89cb0d5a37397b96352329d44e00dbf7d89f"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/runs.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "6302d961912b249760df9bca6ea6aaf6e659a21e55a2c6173bd74b337cf95aa5"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/with-multi-user-planning.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "5e8815ef163c1cc4e711b150cf024b63b358d8da0da0f0bb9559b78c5e29aa72"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/worker.md": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "9cd0aad00d8d455230a7844c3dfacf25dd141a9dce175015a2b7c071a407a92e"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/vibe.toml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "3287085025f6a51fa38077a1f170a41d47f023081102a0db27f9514264fb574d"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/vibevm/vibespecs/boot/13-flow-working-rules.xml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "921f093c770a3cdbd06a76b4768bf984a82c99e625e351864ed8321b355af1c7"
+    },
+    "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/vibevm/vibespecs/boot/13a-planning-extension.xml": {
+      "change": "add",
+      "before_sha256": null,
+      "after_sha256": "604bb45c19f0cd47371ce35aa7942edf8f88b6b064972cc856b5c0b000128a4d"
+    },
+    "vibevm/vibespecs/boot/INDEX.md": {
+      "change": "modify",
+      "before_sha256": "736e729b8903c564ca8c46664f62103d1f7ff9c23fd4404acf9bec80f6e51a9b",
+      "after_sha256": "9367d87027a5ecd698d2ddfc227b6915467dc2c1ebf21074537c96335fb8406a"
+    }
+  },
+  "unrelated_lock": {
+    "org.vibevm.ai-native/core-ai-native": {
+      "kind": "flow",
+      "name": "core-ai-native",
+      "group": "org.vibevm.ai-native",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/core-ai-native/v1.0.13",
+      "content_hash": "sha256:9166878a4551365e63858876c5fe31df728981b1ab10d44c4a666d78b2901fa3",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "local"
+    },
+    "org.vibevm.ai-native/rust-ai-native": {
+      "kind": "stack",
+      "name": "rust-ai-native",
+      "group": "org.vibevm.ai-native",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native/v1.0.13",
+      "content_hash": "sha256:93a4d22c6fe2ff80ca2ac6374bd577f2307c009db12e698eb8f6d1d62916ca81",
+      "files_written": [],
+      "dependencies": [
+        "lang:org.vibevm.ai-native/rust-ai-native-lang@=1.0.13",
+        "mcp:org.vibevm.ai-native/rust-ai-native-mcp@=1.0.13"
+      ],
+      "admitted_by": "root-edge",
+      "source_kind": "registry"
+    },
+    "org.vibevm.ai-native/rust-ai-native-lang": {
+      "kind": "lang",
+      "name": "rust-ai-native-lang",
+      "group": "org.vibevm.ai-native",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-lang/v1.0.13",
+      "content_hash": "sha256:ea0bcacea6a951658f74df6191829ea3fbaedf679a73c875b74d796ce4635aa1",
+      "files_written": [],
+      "dependencies": [
+        "flow:org.vibevm.ai-native/core-ai-native@=1.0.13"
+      ],
+      "admitted_by": "public-chain",
+      "source_kind": "local"
+    },
+    "org.vibevm.ai-native/rust-ai-native-mcp": {
+      "kind": "mcp",
+      "name": "rust-ai-native-mcp",
+      "group": "org.vibevm.ai-native",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/rust-ai-native-mcp/v1.0.13",
+      "content_hash": "sha256:25908904e1b35e55406888c5c7800d2b461b505231abcc376a3f69a78b06880f",
+      "files_written": [],
+      "dependencies": [
+        "lang:org.vibevm.ai-native/rust-ai-native-lang@=1.0.13"
+      ],
+      "admitted_by": "public-chain",
+      "source_kind": "local"
+    },
+    "org.vibevm.ai-native/typescript-ai-native": {
+      "kind": "stack",
+      "name": "typescript-ai-native",
+      "group": "org.vibevm.ai-native",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/typescript-ai-native/v1.0.13",
+      "content_hash": "sha256:4f18b26274f33e0f02fd53f82b5f9a75ce5537188a5602444725a6492b744763",
+      "files_written": [],
+      "dependencies": [
+        "lang:org.vibevm.ai-native/typescript-ai-native-lang@=1.0.13",
+        "mcp:org.vibevm.ai-native/typescript-ai-native-mcp@=1.0.13"
+      ],
+      "admitted_by": "root-edge",
+      "source_kind": "registry"
+    },
+    "org.vibevm.ai-native/typescript-ai-native-lang": {
+      "kind": "lang",
+      "name": "typescript-ai-native-lang",
+      "group": "org.vibevm.ai-native",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/typescript-ai-native-lang/v1.0.13",
+      "content_hash": "sha256:2378247815b3f319030f2ce639e5ca3cc60944f969cbe8f34acaf5da5546d2c9",
+      "files_written": [],
+      "dependencies": [
+        "flow:org.vibevm.ai-native/core-ai-native@=1.0.13"
+      ],
+      "admitted_by": "public-chain",
+      "source_kind": "local"
+    },
+    "org.vibevm.ai-native/typescript-ai-native-mcp": {
+      "kind": "mcp",
+      "name": "typescript-ai-native-mcp",
+      "group": "org.vibevm.ai-native",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.ai-native/typescript-ai-native-mcp/v1.0.13",
+      "content_hash": "sha256:190ed21164334174c241ce1361e135fae9e16b0b12b08ad8eb2f0e6e1300a594",
+      "files_written": [],
+      "dependencies": [
+        "lang:org.vibevm.ai-native/typescript-ai-native-lang@=1.0.13"
+      ],
+      "admitted_by": "public-chain",
+      "source_kind": "local"
+    },
+    "org.vibevm.doc/web": {
+      "kind": "app",
+      "name": "web",
+      "group": "org.vibevm.doc",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.doc/web/v1.0.13",
+      "content_hash": "sha256:bf8c7f9a3e7fa9cb3b772c6ba159f502677a3285b1baaa97fd07aa88240b5e8d",
+      "files_written": [],
+      "dependencies": [
+        "stack:org.vibevm.ai-native/typescript-ai-native@=1.0.13"
+      ],
+      "admitted_by": "root-edge",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/addressable-specs": {
+      "kind": "flow",
+      "name": "addressable-specs",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/addressable-specs/v1.0.13",
+      "content_hash": "sha256:8c8276ee6f7fe67ee18221726d69c1f5b7c634bd687641cee2559c15dd31f3f2",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/campaign-plans": {
+      "kind": "flow",
+      "name": "campaign-plans",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/campaign-plans/v1.0.13",
+      "content_hash": "sha256:5c7fe6702a108fe73f1f8ce03ed524b952e10328eb67a0ac2c867e4d236461ff",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/comparative-research": {
+      "kind": "flow",
+      "name": "comparative-research",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/comparative-research/v1.0.13",
+      "content_hash": "sha256:13eda5d85bbd862f7bc3886cb7a7a6f5fe93ecd27bd1fbb92949251fbc865fe1",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/conflict-protocol": {
+      "kind": "flow",
+      "name": "conflict-protocol",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/conflict-protocol/v1.0.13",
+      "content_hash": "sha256:9f32ac965ff496c2704f42dfe5accb66a4c72b9bc8964d9bebe4e755f7d3786e",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/decision-records": {
+      "kind": "flow",
+      "name": "decision-records",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/decision-records/v1.0.13",
+      "content_hash": "sha256:5f3cc75f881eb2b7ab10165891eca68e3b9d0d722f9c92ed8a6e21b7160eba6c",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/dev-runtime-docs": {
+      "kind": "flow",
+      "name": "dev-runtime-docs",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/dev-runtime-docs/v1.0.13",
+      "content_hash": "sha256:46af2830278bed1e819ad605b461c05e28eb1b347112fcc2e271d955b19c12d5",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/discovery-prompt": {
+      "kind": "flow",
+      "name": "discovery-prompt",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/discovery-prompt/v1.0.13",
+      "content_hash": "sha256:c48bc56789a56a6b1897c318a30562c4e4d05cf19bcb988db5ab6f710ccc5a11",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/git-atomic-commits": {
+      "kind": "flow",
+      "name": "git-atomic-commits",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/git-atomic-commits/v1.0.13",
+      "content_hash": "sha256:d244dc8491443220003db6c7b457a018638f56830c762e2521c944646b380754",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/git-attribution-policy": {
+      "kind": "flow",
+      "name": "git-attribution-policy",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/git-attribution-policy/v1.0.13",
+      "content_hash": "sha256:ba0315d78fe4d4032dfc1107dd2e20f70e8515c4e6842b9ab12f938ae8be8a61",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/git-autonomy": {
+      "kind": "flow",
+      "name": "git-autonomy",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/git-autonomy/v1.0.13",
+      "content_hash": "sha256:b8f0dc4ce15e0d00dc249d53f491d7e0ac28664c4e21e78adc20c9a0046212bc",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/git-conventional-commits": {
+      "kind": "flow",
+      "name": "git-conventional-commits",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/git-conventional-commits/v1.0.13",
+      "content_hash": "sha256:5aeb11831f77b74f671257c1453a785fe8339706036b5a9cd6dd97a1a23717a7",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/git-practices": {
+      "kind": "flow",
+      "name": "git-practices",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/git-practices/v1.0.13",
+      "content_hash": "sha256:0e3858c4400a605a94d9ac7a71e44f6311762050073cdc1f8bbc0c9552dde5cd",
+      "files_written": [],
+      "dependencies": [
+        "flow:org.vibevm.world/git-atomic-commits@=1.0.13",
+        "flow:org.vibevm.world/git-attribution-policy@=1.0.13",
+        "flow:org.vibevm.world/git-autonomy@=1.0.13",
+        "flow:org.vibevm.world/git-conventional-commits@=1.0.13"
+      ],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/health-audit": {
+      "kind": "flow",
+      "name": "health-audit",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/health-audit/v1.0.13",
+      "content_hash": "sha256:9cb37fe171c05e6dc2b4d2e4560a812f3a90f684629263b91b9a18d12d816ad2",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/licensing": {
+      "kind": "flow",
+      "name": "licensing",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/licensing/v1.0.13",
+      "content_hash": "sha256:be0a26f77b76c8db8df3fe2e7e60757efb68e3766f4dbd145a025e69003d6000",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/managed-blocks": {
+      "kind": "flow",
+      "name": "managed-blocks",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/managed-blocks/v1.0.13",
+      "content_hash": "sha256:bce2ebca01e42c7584b5ba4c517e785d899cd80541387a563286d54366d8ebbb",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/manual-tests": {
+      "kind": "flow",
+      "name": "manual-tests",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/manual-tests/v1.0.13",
+      "content_hash": "sha256:182b747c78894a7719bcd8d3bb4cec0ca44172b534f84f7b239cf32ca1560e39",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/multi-user-planning": {
+      "kind": "flow",
+      "name": "multi-user-planning",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/multi-user-planning/v1.0.13",
+      "content_hash": "sha256:ae0f0bd021cf16d573cbd7ff09195fd2d25faa69129bb5f5684b2f49b15cd0a5",
+      "files_written": [],
+      "admitted_by": "root-edge",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/omnichannel": {
+      "kind": "flow",
+      "name": "omnichannel",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/omnichannel/v1.0.13",
+      "content_hash": "sha256:53745609f2ee7545a7b0c5912290c4a0ff224317feb71a055b54114d6dacec67",
+      "files_written": [],
+      "admitted_by": "root-edge",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/operating-modes": {
+      "kind": "flow",
+      "name": "operating-modes",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/operating-modes/v1.0.13",
+      "content_hash": "sha256:edc3057ccc39737ceedfd56b448baf066c65201de10008a9e6d26c876f162e40",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/qualified-naming": {
+      "kind": "flow",
+      "name": "qualified-naming",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/qualified-naming/v1.0.13",
+      "content_hash": "sha256:9de5ccf6ddf9794d5fea0ddc11eaedebf6289ce253861ce450ebbdaa62f09221",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/redbook": {
+      "kind": "flow",
+      "name": "redbook",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/redbook/v1.0.13",
+      "content_hash": "sha256:8404246941256b865923fbf62237c7a66775603e071401f2c6ae8fcf8497863e",
+      "files_written": [],
+      "dependencies": [
+        "flow:org.vibevm.world/addressable-specs@=1.0.13",
+        "flow:org.vibevm.world/campaign-plans@=1.0.13",
+        "flow:org.vibevm.world/comparative-research@=1.0.13",
+        "flow:org.vibevm.world/conflict-protocol@=1.0.13",
+        "flow:org.vibevm.world/decision-records@=1.0.13",
+        "flow:org.vibevm.world/dev-runtime-docs@=1.0.13",
+        "flow:org.vibevm.world/discovery-prompt@=1.0.13",
+        "flow:org.vibevm.world/git-practices@=1.0.13",
+        "flow:org.vibevm.world/health-audit@=1.0.13",
+        "flow:org.vibevm.world/licensing@=1.0.13",
+        "flow:org.vibevm.world/managed-blocks@=1.0.13",
+        "flow:org.vibevm.world/manual-tests@=1.0.13",
+        "flow:org.vibevm.world/operating-modes@=1.0.13",
+        "flow:org.vibevm.world/qualified-naming@=1.0.13",
+        "flow:org.vibevm.world/secrets-hygiene@=1.0.13",
+        "flow:org.vibevm.world/source-mirrors@=1.0.13",
+        "flow:org.vibevm.world/spec-genres@=1.0.13",
+        "flow:org.vibevm.world/sync-from-code@=1.0.13",
+        "flow:org.vibevm.world/tool-design-lessons@=1.0.13",
+        "flow:org.vibevm.world/two-process-model@=1.0.13"
+      ],
+      "admitted_by": "root-edge",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/secrets-hygiene": {
+      "kind": "flow",
+      "name": "secrets-hygiene",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/secrets-hygiene/v1.0.13",
+      "content_hash": "sha256:f5b0536dcec003898c0c79dd4b00d213a7a2a75f5f2f6a6356a9d0366e1a7cd9",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/source-mirrors": {
+      "kind": "flow",
+      "name": "source-mirrors",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/source-mirrors/v1.0.13",
+      "content_hash": "sha256:e85f55384d0c6bd1dfb849293c80e4a049c9a27186575b4167a5e1a95fd4582a",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/spec-genres": {
+      "kind": "flow",
+      "name": "spec-genres",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/spec-genres/v1.0.13",
+      "content_hash": "sha256:285cd7bb924f9104ca7a8062fec574f38d99198ac31a6d5a8fa52e9d2d274fdd",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/sync-from-code": {
+      "kind": "flow",
+      "name": "sync-from-code",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/sync-from-code/v1.0.13",
+      "content_hash": "sha256:a0793069144558ce28d387eb438b7ad9d685f7279376c7dd07ff4d7757c05c1d",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/tool-design-lessons": {
+      "kind": "flow",
+      "name": "tool-design-lessons",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/tool-design-lessons/v1.0.13",
+      "content_hash": "sha256:167011c6d8b1044dfd45b2105814c6c9eaf5d5e28ef4c497dd1693ef14ef0e5a",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    },
+    "org.vibevm.world/two-process-model": {
+      "kind": "flow",
+      "name": "two-process-model",
+      "group": "org.vibevm.world",
+      "version": "1.0.13",
+      "authors": [
+        "Oleg Chirukhin"
+      ],
+      "source_url": "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/two-process-model/v1.0.13",
+      "content_hash": "sha256:0de91d53a9c35656495dac4ca15088f3f87dda65cd04d7ad25d2452959cf8f3d",
+      "files_written": [],
+      "admitted_by": "public-chain",
+      "source_kind": "registry"
+    }
+  },
+  "historical_hashes": {
+    "vibevm/vibespecs/common/PROP-000.xml": "e574778171cadb2c9a7ff8c98cb010bdcfd54ed8e9f823e6b5a0bc4162f447f6",
+    "vibevm/vibespecs/common/PROP-006-operating-modes.xml": "ae1564927a741118a6c979d8ef9de5cd9c796dd9937d0acee58e54693fff6ecc",
+    "vibevm/vibespecs/common/PROP-013-periodic-health-audit.xml": "4fc56de2a0a7a989f7ed10d32477311d57c2e12df7caba49f330bd147ab3589b",
+    "vibevm/vibespecs/common/PROP-016-source-mirrors.xml": "801094995a26fa32d06df7781a1ae220d24368367242985a6c5d6d88eebbd416",
+    "vibevm/vibespecs/common/PROP-018-agentic-standalone-modes.xml": "a80f9a466946263f9c8de5026ada9ce83ceeb5459677092e8bc507b0829146de",
+    "vibevm/vibespecs/common/PROP-019-version-manager.xml": "47e4ad30e1d651b53665152c8133dab2b32ee2cb244ea59887f67c4467bc107d",
+    "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml": "c5c1ba06846245910a46754f824510d45d91f728241ffd2b0fce6ab5d446bfc0",
+    "vibevm/vibespecs/common/PROP-028-package-families.xml": "74d465fed99defc39335fa42fb67a430f954f6993676d3664f9bb3f9352b9233",
+    "vibevm/vibespecs/common/PROP-029-fully-qualified-addresses.xml": "6bb1a1bb93543fa42c646832b9ab015df8fafdf966748ef9f64e5a4c4e59e9c3",
+    "vibevm/vibespecs/common/PROP-031-algorithmic-refactoring.xml": "ce185e63b6cb015101dd926e02853758bcca80b824dd28f4fd761c7f1ef5da5f",
+    "vibevm/vibespecs/common/PROP-032-project-model-ide-substrate.xml": "11c90bb3f8a181b7383ca265a03c69ed7b280a7a454924360633f8c142a673e2",
+    "vibevm/vibespecs/common/PROP-033-refactoring-registry.xml": "ca09f5dd5e5cfed3ceb04bf83fe9949a744bb5b61467c3ec8d05bd8620a4e859",
+    "vibevm/vibespecs/common/PROP-044-change-native-formats.xml": "3f1f2b52661d5346813db49b43b1c71f5eb4f7ba1ee959270f7e2a0df7771fa9",
+    "vibevm/vibespecs/common/PROP-045-xml-spec-sources.xml": "9fb4bd20af08d75e8156a9764380fe693d7f8f2bc50b69643fc35c89a7c6a1b3",
+    "vibevm/vibespecs/common/PROP-046-adoption-facts-registry.xml": "d9a2491ee318d1f12f7bb04d9f9d459575f499a3b7d98772776e23a1708ac6d0",
+    "vibevm/vibespecs/common/PROP-048-tokenomics.xml": "0a27c6b55ede754a28d42f342787c991f22690a648cb0087f2d1c9d7c6970647",
+    "vibevm/vibespecs/common/PROP-049-snippet-genre.xml": "5077e15886023b7d3df2ca7ba62a29cd64702e82d085a35ac7219c1d80fb18d8",
+    "vibevm/vibespecs/common/PROP-050-dependency-visibility.xml": "98e3af487e8b4931bf88041d71f9eee1708e347dabb2c4697a6ba145e18ca075",
+    "vibevm/vibespecs/common/PROP-051-refactor-umbrella.xml": "9e8dead4e5623a0bdeb84c65ca669fd5def3a8f13b472290fad7d8c828be9533",
+    "vibevm/vibespecs/common/PROP-052-directory-layout.xml": "0f4a99f403767f3f945812b6d59b34d43346de29eee8e93445eb6d67d617258e",
+    "vibevm/vibespecs/common/PROP-054-lifecycle-and-extensions.xml": "f2d8ac24d3799a74d7557c40155a3290f817fbac57c6000beb0e9fb8096e2a9e",
+    "vibevm/vibespecs/common/PROP-055-chatgpt-campaign-execution.xml": "12f7aca44289de782d78edc45aa1fb41608bddebe1b01189003033496aa72e93",
+    "vibevm/vibespecs/common/PROP-056-scraped-project-export.xml": "8ae356338ed137736cbef22b948478b918c71e326e51688dce9560ac31e5db26",
+    "vibevm/vibespecs/common/PROP-057-documentation-packages-and-site.xml": "446713d4c7dbb3458489c3aaf2a310a9d092febdc3db50e4d98a45dacde14e8c",
+    "vibevm/vibespecs/common/PROP-058-documentation-maintenance.xml": "86bdcf07de2c125c7b876230357222a4de4e93cd2a71141d6e07be95f8d51708",
+    "vibevm/vibespecs/common/PROP-059-user-applications.xml": "1664cdd5e1642a0cc7c7d459f1d2cd7e9c8a53ea4217a92fc9b6bd63b864bc66",
+    "vibevm/vibespecs/common/PROP-060-command-progress.xml": "9f50a7e3a53d949740c19d43214647904da20d78db69280cf3257f6fdd68ba87",
+    "vibevm/vibespecs/common/PROP-064-agent-hooks.xml": "49d3222124eabf4e5e81f859f359443b376d3d46e94b71daee639402cfa6c8ba",
+    "vibevm/vibespecs/common/PROP-065-structured-installation.xml": "e3278ca071087d52259e189399d396793d8ac968de918ec815d1ec86dc92e5ee",
+    "vibevm/vibespecs/common/PROP-066-remap.xml": "2674eed450003456e86c21e1f3ab44076a7160d7833fbe4af7a23eef753bc5b3",
+    "vibevm/vibespecs/common/PROP-067-terminal-display-language.xml": "84478ab3b17977f3c0350cbbcc2c2afac5e580394445c5d68c0272b7630b532c",
+    "vibevm/vibespecs/common/PROP-068-transfers.xml": "0cb75bc7e3df723d6378bff1790fc5eda463e3286afdc9832f8ca344c0e34816",
+    "vibevm/vibespecs/common/PROP-069-common-configuration.xml": "b3965daa444d3e8ffe1bb47f35f3395d2cad5e93fe2c41368c6d212efe63d08b",
+    "vibevm/vibespecs/common/PROP-071-change-bindings-and-closure.xml": "e1c78549d98f880dd8e5f5fe6f30d7b81361db53cdb6d6ec53915b8e8dc229af",
+    "vibevm/vibespecs/common/PROP-072-boot-observability.xml": "8a46c6a4955110a1929dcb6a2e2d83360bd4184f5b12b782672a808bf294474d",
+    "vibevm/vibespecs/common/PROP-073-source-decisions-and-operation-effects.xml": "0e290c49f68f57d07da87a787f4feed9bfc689233fadde4b28a938e023686ca3",
+    "vibevm/vibespecs/common/PROP-074-user-project.xml": "39780dd33c9aa980d45e1eb62f974659085df66755969842180f6433bb1f3197",
+    "vibevm/vibespecs/common/PROP-075-template-packages-and-versions.xml": "15ce79a6aade4737dd88767d1d65b1b7f102e8e6ec088859001d4a244dd9a478",
+    "vibevm/vibespecs/common/PROP-076-system-prompt-prefix.xml": "0b6c8279362fbe08e10488d46e5c6339c3cadb31552f57a0022b5afdc17aa831",
+    "vibevm/vibespecs/common/PROP-077-weak-dependencies-across-kinds.xml": "c399b97539025a20be3b3adeed052e39991da34ef94e32205fd1e1c4ea130043",
+    "vibevm/vibespecs/common/PROP-078-universal-spec-model.xml": "56a64fcbc723708258192d9ec84c455eb44ba15c09113b8c7e327c6a7a472e93",
+    "vibevm/vibespecs/common/PROP-079-dialect-names-and-addresses.xml": "634b9b0dbea9b6ed424841afb931089174130d66dcfdc06edf88a9c9fbc20829",
+    "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml": "f8c2c7d9af444fab81b08b4b61079abcbdd1e1b27605648909035fb9f692026a",
+    "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml": "19147ffb5e23388909a8369d5f677dda4962aa6d3b39ae075116f14132107a32",
+    "vibevm/vibespecs/common/PROP-082-openspec-dialect.xml": "14ae31705c2fee3ddacab4018e0018ea1cc2b7a6caaddcd43126af444e6a4e6a",
+    "vibevm/vibespecs/common/PROP-083-speckit-dialect.xml": "575e99514694de77af74f58b3005417c9e7f64150a5896dfe537c688782a2d77",
+    "vibevm/vibespecs/common/PROP-084-process-status.xml": "5df15988f68633254c9525d059527e55dfb6ae0831dc3db8e019188de203c8cd",
+    "vibevm/vibespecs/common/PROP-085-guest-coexistence.xml": "b02b715d934ae6ee42a0ba198e410188af732c8ba3591d69a2f0c335111dc20f",
+    "vibevm/vibespecs/common/PROP-086-native-sdd-foundation.xml": "0cf179875fdbac20ba1846a9d8b8f407eed7afadcd89914012389499f83c7349",
+    "vibevm/vibespecs/common/PROP-087-change-review-replay-and-coverage.xml": "0198d6a4d4e20d68d00a8aa6acddafac35d28da5c5a409fa126d8abf702c5b57",
+    "vibevm/vibespecs/common/PROP-088-authored-processes-gates-and-bootstrap.xml": "ee08314c3b7edcba210f36855a53ab26f2a51f302c5476bf8bc933e6ae3fa6bc",
+    "vibevm/vibespecs/common/PROP-089-system-inspectors-and-facade.xml": "e50ee42cfb49bef83ca277a41c5f8efcfc1a517b7f5039c600e7dbc9cb6a503d",
+    "vibevm/vibespecs/common/PROP-090-specdoc5-reversible-markdown.xml": "730b8ca9d5086efaac8dee7365bfaeeb338d1a32d9c203cd1b4b71514097e2a7",
+    "vibevm/vibespecs/common/PROP-091-vibesdd-flow-package.xml": "cdc1cd6b5f9fed23ec69f146437ac9d4438cf1abdbaa44f6e2174218b0b146be",
+    "vibevm/vibespecs/common/PROP-092-vibesdd-lessons-evals-and-trials.xml": "940d616d8e18dc8d60a2505c0b63197afb378cf3eb85a5c8f9851a2c2ef40a31",
+    "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml": "3efb40c23048195b12372d0cd42470cfd8951c1a23ce50a73492e45cdabe7c5f",
+    "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml": "aac4429f70a70294cba531d5454538a2b47392cafaae53f7c99a618f7c2d835f",
+    "vibevm/vibespecs/common/PROP-095-antislop-distillation-and-upgrade.xml": "e3f69b15953799c8f6505cc1f97fe357d0759836a3bcb10df689a43e585658b9",
+    "vibevm/vibespecs/common/PROP-096-mcp-prompts-and-external-migration.xml": "b47d896df3086677193d34f8fae49bdbd27477b39ec2d5f7fadde0169d3ef831",
+    "vibevm/vibespecs/modules/vibe-actions/PROP-039-action-system.xml": "f8e13499333ca3619f7807a6c725345eb030c60d0a9b9819734fb5b9180e5588",
+    "vibevm/vibespecs/modules/vibe-cli/PROP-036-package-tree.xml": "f561a874ba4821da4c99982246fb3c9b33447a3d537e1828c3681aab928fe90f",
+    "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml": "132bb3d2577567e6a331f809c7e113ec2c27c336b249183009766fada7a99129",
+    "vibevm/vibespecs/modules/vibe-cli/PROP-042-aiui-observation.xml": "45d843acacb71f185ee6279dadbefcff817f0b26fe69e2688ca7c54ebc2ad2cb",
+    "vibevm/vibespecs/modules/vibe-cli/PROP-088-spot-managers.xml": "96ad2f5fb52c129dd1e32e645b35cd4afb4bf09092c2d3e3b1d0b0bb6468ddf6",
+    "vibevm/vibespecs/modules/vibe-facts/PROP-043-facts-markup.xml": "5eb64e91ad2f00b0eee40826748c2a70ca6b7f5c3d3bf49213ad8e0dcf8f91d4",
+    "vibevm/vibespecs/modules/vibe-index/PROP-005-package-index.xml": "07c9c6226bba4d7ae9551cbeb93f8d73e5b08335cc720bcd21519ed7417cce56",
+    "vibevm/vibespecs/modules/vibe-mcp/PROP-015-mcp-integration.xml": "299b71b03fa9b5f3eb5cd5566bb8b3629a505855341b5e17afbfdb216981de44",
+    "vibevm/vibespecs/modules/vibe-mcp/PROP-026-tcg-tool-family.xml": "7040b7ccca960daa58ba304ce9845eab7b4af61ec750387dd54093b1c820daa8",
+    "vibevm/vibespecs/modules/vibe-mcp/PROP-027-mcp-packages.xml": "49484e73edaca74a6be75423a1261bf7472baeb1284c04cdd45c8a08ebbd19a5",
+    "vibevm/vibespecs/modules/vibe-progress/PROP-043-progress-markup.xml": "a4031b31399e265bfc110f1ae0e2afda5dc483c0bfb1cf272fd7f024454357c7",
+    "vibevm/vibespecs/modules/vibe-progress/PROP-047-progress-campaigns.xml": "88c724b916f4b8dbcaf0f369a2c8c5fa97514db9ad159c1a7410eeaf601c2fd5",
+    "vibevm/vibespecs/modules/vibe-registry/PROP-001-git-backend.xml": "8e9f067730d741dd61638b04f89f2fea5c270f839e4a85064fc9b4b9c1ccacc5",
+    "vibevm/vibespecs/modules/vibe-registry/PROP-002-decentralized-registry.xml": "f465a7e3e63e1136b1f965dade922b2463b7dbb61717e1cdf3fbedd57d8f647d",
+    "vibevm/vibespecs/modules/vibe-registry/PROP-008-qualified-naming.xml": "f63d77452dd0a00eca5e3069dc6263e0c252f0a1db2a798323efebc0b34a4950",
+    "vibevm/vibespecs/modules/vibe-registry/PROP-010-local-package-cache.xml": "ae2debd45d8d98da9216181622f3b5ce640d8474312237c6285e127672667dda",
+    "vibevm/vibespecs/modules/vibe-registry/PROP-021-submodule-sources.xml": "287634ac5c37d35890007d5620cbc421cf965c02d8aac87bf6cf847ad166f110",
+    "vibevm/vibespecs/modules/vibe-registry/PROP-023-bridge-packages.xml": "160e6a8a679f95ddd163198e38d4b1e83a627ece92dee9395740c65741b1d7c9",
+    "vibevm/vibespecs/modules/vibe-registry/PROP-030-embedded-registry.xml": "e44189a743d7d7e6000f613522662d46f0433c8129a70fac34825ad969a3f9e7",
+    "vibevm/vibespecs/modules/vibe-registry/PROP-086-spot-repositories.xml": "e117cde94c20b1e064818e050b77cdc08b9a18bb9f19180ecd9e3fb73e51ce0f",
+    "vibevm/vibespecs/modules/vibe-registry/PROP-087-spot-wire.xml": "a49bdf7739b0a8db3023141695925fe705d4596b42714d46961e425da33d5475",
+    "vibevm/vibespecs/modules/vibe-resolver/PROP-003-dep-evolution.xml": "77bd9b34548830047a33f65bfdb770ef9b776430c213238c3563ff6a74c8725c",
+    "vibevm/vibespecs/modules/vibe-resolver/PROP-017-resolvo-resolver.xml": "189b0b895f053e3335d71521b484a827035a15d92ba555434d92518357a87546",
+    "vibevm/vibespecs/modules/vibe-settings/PROP-040-settings.xml": "7704f85bf2e9e0c1a2fb3a14a26fd3e891f219681b0384c281c27f062a9cd054",
+    "vibevm/vibespecs/modules/vibe-settings/PROP-041-settings-ui.xml": "9013d83d9dc833233facfecb39f52ec4429b947aed043ad23c62a284dbff9633",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-007-workspace.xml": "8e86afce943939c87a14e7aaf22b6e3a58c4ea60b13a7563788dd9725e27b6f4",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-009-loading-model.xml": "5c17dbb1508962dcad69188173f95485835f62910f18d8a1044698839631be3c",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-011-incremental-install.xml": "485c92e87d1104d60c85b01aea302b7a69e92ac3ad96ef9eb1038a37db20408c",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-012-managed-redirect-block.xml": "1bbbdcea613858d0513fafb724bb015179f02bfe0e2ab4a2a87702b2dbb3e398",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-020-install-hooks.xml": "b4fcb58a4f9e76bee64c91e6cb7f18e5b962e6fc8f38d915b67043cb880af37a",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-022-materialization-modes.xml": "1c23ef2fa2f047e2985378e548ef1cc628945e3ed364a15207b3377526dcce79",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-025-binary-delivery.xml": "8dfc0c11f514156ceb105c412f85c5d6526e8dee0cfc2c875c461a426dd6c7dd",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-034-transitive-links-boot-graph.xml": "500766c74d409f33d41c918aca3d2f7e5fba4d77115956bcb388f8cfe4cd085f",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-035-spec-compiler.xml": "9400601a924f10d1b0017308cc818b337125e022419116ece6e69db77c31cd85",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-038-hybrid-boot-linking.xml": "a2d9a746f62626ee25925d0385fe7ad8eb97cc7d72887ab0b6f04f5ec2e9fb28",
+    "vibevm/vibespecs/modules/vibe-workspace/PROP-053-clean-verb.xml": "deb681e5538fc050eb971de2dab47922ff4680ba4668556d14e3bf50ad77edd4"
+  },
+  "original_boot": {
+    "vibevm/vibespecs/boot/00-core.xml": "c395014ff47cf229f218ac53df16f8470ef686c076bc8c1efbeda99ad2f9f538",
+    "vibevm/vibespecs/boot/90-user.xml": "aed268136df3c0f22eea34c864529397915e520af7bbd64c00a03f7b79ae54ec",
+    "vibevm/vibespecs/boot/INDEX.md": "736e729b8903c564ca8c46664f62103d1f7ff9c23fd4404acf9bec80f6e51a9b",
+    "vibevm/vibespecs/boot/STATIC.xml": "68391a21dcfc2887bab56cfda5d9dcec86e1e61865a79b3a5c51b24ba7a34806",
+    "vibevm/vibespecs/boot/SYSTEM-TEMPLATE.md": "3e4ba962ec67e8522e5c50f045273b268eb4aefc803b4be5c6a1f46cf9ba8c3f"
+  },
+  "baseline": {
+    "run_id": "lead-wave1-conform-eb7d1fe52e51",
+    "observation": {
+      "subject_oid": "eb7d1fe52e5185c75012d315130b74055beec98c",
+      "scope": "workspace",
+      "config_sha256": "6844a8b622240969aabd29f754fd3d219bfa87afcce91f98e8c0ebd4aac86871",
+      "frozen_baseline_sha256": "06fb1aa0bc2abd5e8a6f870413205254fed957ed3c8ec8297bf3f22525d7fc09",
+      "tool": "vibevm-conform",
+      "tool_version": "0.1.0",
+      "command": "cargo xtask conform check",
+      "exit": 0,
+      "sarif_sha256": "ccc32fe40560ea74aa5f1948ab50607eb63e4eb8a52b3b978649b499a0275e06",
+      "identities": {
+        "ambient-env|crates/vibe-app/src/installer/programs.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-app/src/launch/command.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-app/src/launch/command.rs|var_os#1": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/bin/vibe-app-proxy.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/bin/vibe-app-proxy/command.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/bin/vibe-app-proxy/command.rs|var_os#1": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/bin/vibe-app-proxy/command.rs|var_os#2": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/agent/launch.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/agent/program.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/agent/program.rs|var_os#1": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/agent/program.rs|var_os#2": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/app/env.rs|var#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/app/env.rs|var#1": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/app/env.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/app/exec.rs|var#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/app/exec.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/prompt/qwen_identity.rs|var#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/prompt/supplied_base.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/registry/mirror/org_api.rs|var#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/registry/mirror/org_api.rs|var#1": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/shell/mod.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/shell/mod.rs|var_os#1": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/tg.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-cli/src/commands/vvm/env_registry_windows.rs|var#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-lifecycle/src/process/mod.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-lifecycle/src/process/mod.rs|var_os#1": "deviation-acknowledged",
+        "ambient-env|crates/vibe-publish/src/redirect_sync.rs|var#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-registry/src/spot/transport/grammers_session.rs|var#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-registry/src/spot/transport/grammers_session.rs|var#1": "deviation-acknowledged",
+        "ambient-env|crates/vibe-resolver/src/activation.rs|var_os#0": "deviation-acknowledged",
+        "ambient-env|crates/vibe-resolver/src/activation.rs|var_os#1": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-cli/src/commands/workspace/publish.rs|expect#0": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-index/src/hash_recipe.rs|expect#0": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|expect#0": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|expect#1": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|expect#2": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|expect#3": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|expect#4": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|expect#5": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|expect#6": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#0": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#1": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#10": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#11": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#12": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#2": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#3": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#4": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#5": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#6": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#7": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#8": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-orchestrator/src/phase/native_gate_tests.rs|unwrap#9": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/git_backend/shell/native_admission/materialisation_tests/fixtures.rs|unwrap#0": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/git_backend/shell/native_admission/materialisation_tests/fixtures.rs|unwrap#1": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/git_backend/shell/native_admission/materialisation_tests/fixtures.rs|unwrap#2": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/git_backend/shell/native_admission/materialisation_tests/fixtures.rs|unwrap#3": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/git_backend/shell/native_admission/materialisation_tests/fixtures.rs|unwrap#4": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/git_backend/shell/native_admission/materialisation_tests/fixtures.rs|unwrap#5": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/git_backend/shell/native_admission/materialisation_tests/fixtures.rs|unwrap#6": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/git_backend/shell/native_admission/materialisation_tests/fixtures.rs|unwrap#7": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/git_backend/shell/native_admission/materialisation_tests/fixtures.rs|unwrap#8": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/hash_recipe.rs|expect#0": "deviation-acknowledged",
+        "no-unwrap-in-domain|crates/vibe-registry/src/lib.rs|expect#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-app/src/paths/link.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/display.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/interrupt.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/interrupt.rs|block#1": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/interrupt.rs|block#2": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/interrupt.rs|block#3": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/interrupt.rs|fn console_control#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#1": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#10": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#11": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#12": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#13": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#14": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#15": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#2": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#3": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#4": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#5": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#6": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#7": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#8": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|block#9": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/app/processes.rs|fn swallow#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/parent/macos.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/parent/windows.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/parent/windows.rs|block#1": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/parent/windows.rs|block#2": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/parent/windows.rs|block#3": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/parent/windows.rs|block#4": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/parent/windows.rs|block#5": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/parent/windows.rs|block#6": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/parent/windows.rs|block#7": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/windows.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/windows.rs|block#1": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/shell/windows.rs|fn console_control#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/tg_daemon_confirm.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/tg_daemon_proc.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/tg_daemon_proc.rs|block#1": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/tg_daemon_proc.rs|block#2": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/tg_daemon_proc.rs|block#3": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/tg_daemon_proc.rs|block#4": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/tg_daemon_proc.rs|block#5": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/tg_daemon_proc.rs|block#6": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/vvm/env_registry_windows.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/vvm/env_registry_windows.rs|block#1": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/vvm/env_registry_windows.rs|block#2": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/vvm/env_registry_windows.rs|block#3": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/vvm/env_registry_windows.rs|block#4": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/vvm/env_registry_windows.rs|block#5": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/commands/vvm/env_registry_windows.rs|block#6": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/composition.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/process_supervision.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/process_supervision.rs|block#1": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/process_supervision.rs|block#2": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-cli/src/process_supervision.rs|fn console_control_handler#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-net/src/system_proxy/windows.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-net/src/system_proxy/windows.rs|block#1": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-net/src/system_proxy/windows.rs|block#2": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-net/src/system_proxy/windows.rs|block#3": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-net/src/system_proxy/windows.rs|block#4": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/private.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/linux_retirement.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#1": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#10": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#2": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#3": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#4": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#5": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#6": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#7": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#8": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/operations.rs|block#9": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/transaction/platform/windows_abi.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/windows_private_file.rs|block#0": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/windows_private_file.rs|block#1": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/windows_private_file.rs|block#2": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/windows_private_file.rs|block#3": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/windows_private_file.rs|block#4": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/windows_private_file.rs|block#5": "deviation-acknowledged",
+        "unsafe-gate|crates/vibe-safefs/src/windows_private_file.rs|block#6": "deviation-acknowledged"
+      }
+    }
+  }
+}

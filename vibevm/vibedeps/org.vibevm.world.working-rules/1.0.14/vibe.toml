@@ -2,7 +2,7 @@
 name = "working-rules"
 group = "org.vibevm.world"
 kind = "flow"
-version = "1.0.13"
+version = "1.0.14"
 epoch = 1
 format = "normal"
 authors = ["Oleg Chirukhin"]

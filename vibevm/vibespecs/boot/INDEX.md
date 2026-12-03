@@ -37,9 +37,13 @@ path = "vibevm/vibedeps/org.vibevm.world.omnichannel/1.0.13/vibevm/vibespecs/boo
 kind = "static"
 
 [[entry]]
-path = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/vibevm/vibespecs/boot/13-flow-working-rules.xml"
+path = "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/vibevm/vibespecs/boot/00-flow-vibesdd.xml"
 kind = "static"
 
 [[entry]]
-path = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.13/vibevm/vibespecs/boot/13a-planning-extension.xml"
+path = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/vibevm/vibespecs/boot/13-flow-working-rules.xml"
+kind = "static"
+
+[[entry]]
+path = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/vibevm/vibespecs/boot/13a-planning-extension.xml"
 kind = "static"

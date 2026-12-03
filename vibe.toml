@@ -1,4 +1,5 @@
 [project]
+process = "vibesdd"
 name = "vibevm"
 group = "org.vibevm.core"
 version = "1.0.13"
@@ -9,7 +10,8 @@ authors = ["Oleg Chirukhin"]
 
 [requires.packages]
 "flow:org.vibevm.world/omnichannel" = "^1.0.13"
-"flow:org.vibevm.world/working-rules" = "^1.0.13"
+"flow:org.vibevm.world/working-rules" = "=1.0.14"
+"flow:org.vibevm.world/vibesdd" = "=1.0.15"
 "org.vibevm.doc/web" = "^1.0.13"
 "stack:org.vibevm.ai-native/rust-ai-native" = "^1.0.13"
 "stack:org.vibevm.ai-native/typescript-ai-native" = "^1.0.13"

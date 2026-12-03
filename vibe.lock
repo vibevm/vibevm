@@ -1,6 +1,6 @@
 [meta]
 generated_by = "vibe 1.0.13"
-generated_at = "2026-12-03T21:46:26Z"
+generated_at = "2026-12-03T21:50:39Z"
 schema_version = 7
 root_dependencies = [
     "stack:org.vibevm.ai-native/rust-ai-native@^1.0.13",
@@ -9,7 +9,8 @@ root_dependencies = [
     "flow:org.vibevm.world/multi-user-planning@^1.0.13",
     "flow:org.vibevm.world/omnichannel@^1.0.13",
     "org.vibevm.world/redbook@^1.0.13",
-    "flow:org.vibevm.world/working-rules@^1.0.13",
+    "flow:org.vibevm.world/vibesdd@=1.0.15",
+    "flow:org.vibevm.world/working-rules@=1.0.14",
 ]
 
 [[package]]
@@ -38,15 +39,28 @@ source_kind = "registry"
 
 [[package]]
 kind = "flow"
-name = "working-rules"
+name = "vibesdd"
 group = "org.vibevm.world"
-version = "1.0.13"
+version = "1.0.15"
 authors = ["Oleg Chirukhin"]
-source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/working-rules/v1.0.13"
-content_hash = "sha256:ed8964841b66c437322bd1bef33d11f590503559232333813bb67f7aa0d55ae6"
+source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.15"
+content_hash = "sha256:aef450c0c7ccd0c1daa6a4c099bcf644849c469b9b41b81dbd2324eb1e545330"
 files_written = []
+dependencies = ["flow:org.vibevm.world/git-practices@=1.0.13"]
 admitted_by = "root-edge"
 source_kind = "registry"
+
+[[package]]
+kind = "flow"
+name = "working-rules"
+group = "org.vibevm.world"
+version = "1.0.14"
+authors = ["Oleg Chirukhin"]
+source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.world/working-rules/v1.0.14"
+content_hash = "sha256:fa532c404f8874935cd9213b1e9c2fa509d5f7b1718ef1441c72a0659499cd91"
+files_written = []
+admitted_by = "root-edge"
+source_kind = "local"
 
 [[package]]
 kind = "app"

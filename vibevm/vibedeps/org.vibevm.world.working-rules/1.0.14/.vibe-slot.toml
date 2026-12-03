@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:ed8964841b66c437322bd1bef33d11f590503559232333813bb67f7aa0d55ae6"
+source_hash = "sha256:fa532c404f8874935cd9213b1e9c2fa509d5f7b1718ef1441c72a0659499cd91"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:36fec3b0ff721a402e3e0c703092b4e18d908ec2309734c5ba1104c30bd048c6"
+derived_hash = "sha256:5c7b01631f36eb157b35941f573bf368a5c7531b345648861e17ce57fe81152b"
 
 [[file]]
 path = "LICENSE.md"
@@ -18,7 +18,7 @@ source = "README.md"
 
 [[file]]
 path = "rules/decomposing.md"
-sha256 = "6db1f65e4dea0bcaf8e190f5e7063bd69232dd1ea62281e68eda83bc99bae6dc"
+sha256 = "a1e7d98f6a1cdad55fa3154cba48f3366591b39c8b3c85b5686fd72fdb566a80"
 disposition = "copied"
 source = "rules/decomposing.md"
 
@@ -33,6 +33,18 @@ path = "rules/local.template.md"
 sha256 = "682bd3446a60474ff3ad131378dc9a2fe6be2645482069bc83cc7fb0fc52e7bf"
 disposition = "copied"
 source = "rules/local.template.md"
+
+[[file]]
+path = "rules/neon-audit.md"
+sha256 = "9df341aa5bb08c8081f5799e213257cef9d30b95e591976cdec730bdcd885685"
+disposition = "copied"
+source = "rules/neon-audit.md"
+
+[[file]]
+path = "rules/neon-decompose.md"
+sha256 = "4368d672794aed1ad2598aaab393fd399a10ad9bd2aade4693a55c1f49fc1831"
+disposition = "copied"
+source = "rules/neon-decompose.md"
 
 [[file]]
 path = "rules/packet.template.md"
@@ -72,18 +84,18 @@ source = "rules/worker.md"
 
 [[file]]
 path = "vibe.toml"
-sha256 = "668cb39170b68087d8b0cf39c0fc16c405c8c496b8374e4fdfeccb48bfd71fa9"
+sha256 = "3287085025f6a51fa38077a1f170a41d47f023081102a0db27f9514264fb574d"
 disposition = "copied"
 source = "vibe.toml"
 
 [[file]]
 path = "vibevm/vibespecs/boot/13-flow-working-rules.xml"
-sha256 = "8a21d040565d050461467d605a23fb353ddac849f041ba42183720b243c6e565"
+sha256 = "921f093c770a3cdbd06a76b4768bf984a82c99e625e351864ed8321b355af1c7"
 disposition = "copied"
 source = "vibevm/vibespecs/boot/13-flow-working-rules.xml"
 
 [[file]]
 path = "vibevm/vibespecs/boot/13a-planning-extension.xml"
-sha256 = "8c779d6f62668937130bfefe5eafb4257145a5bbc33a591f9daf8c8825b3a214"
+sha256 = "604bb45c19f0cd47371ce35aa7942edf8f88b6b064972cc856b5c0b000128a4d"
 disposition = "copied"
 source = "vibevm/vibespecs/boot/13a-planning-extension.xml"
