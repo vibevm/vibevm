@@ -1,0 +1,17 @@
+{
+  "protocol": "vibe-change-pin/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "operations": [
+    {
+      "id": "op-limit",
+      "before": "sha256:60b46ba7cd88ddf9425de993f509a1898fb901e2aaa162c297ca29bcb59193e9",
+      "after": "sha256:da61ac1080a1804dca2ff32cab56b946ff8f08a13708ded7a0ac548e516b5053"
+    },
+    {
+      "id": "op-retry",
+      "before": "sha256:0ae80aecefb14a9654dc1c86f050090d056fcce6ff2a58e088b551a93d6cb6ad",
+      "after": "sha256:51a1af88da37299e81575f95b4bfee8a80988cb767548fab8753c36dc90e854c"
+    }
+  ],
+  "diagnostics": []
+}

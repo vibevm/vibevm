@@ -1,0 +1,56 @@
+{
+  "protocol": "vibe-fold-plan/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "freshness": "stale",
+  "operations": [
+    {
+      "id": "op-limit",
+      "class": "replace",
+      "target": "spec://org.demo/eval/D#Limit",
+      "parent": null,
+      "freshness": "stale",
+      "outcome": "refused",
+      "code": "stale-base",
+      "base": "sha256:60b46ba7cd88ddf9425de993f509a1898fb901e2aaa162c297ca29bcb59193e9",
+      "current": "sha256:da61ac1080a1804dca2ff32cab56b946ff8f08a13708ded7a0ac548e516b5053",
+      "planned": null,
+      "renamed_to": null
+    },
+    {
+      "id": "op-retry",
+      "class": "replace",
+      "target": "spec://org.demo/eval/D#Retry",
+      "parent": null,
+      "freshness": "stale",
+      "outcome": "refused",
+      "code": "stale-base",
+      "base": "sha256:0ae80aecefb14a9654dc1c86f050090d056fcce6ff2a58e088b551a93d6cb6ad",
+      "current": "sha256:51a1af88da37299e81575f95b4bfee8a80988cb767548fab8753c36dc90e854c",
+      "planned": null,
+      "renamed_to": null
+    }
+  ],
+  "would_drop": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "stale-base",
+      "message": "the unit changed after this operation was pinned",
+      "file": "vibevm/vibespecs/D.xml",
+      "start_line": null,
+      "end_line": null,
+      "address": "spec://org.demo/eval/D#Limit",
+      "fix": "read the unit as it is now, correct the payload, then run vibe change pin --refresh"
+    },
+    {
+      "severity": "error",
+      "code": "stale-base",
+      "message": "the unit changed after this operation was pinned",
+      "file": "vibevm/vibespecs/D.xml",
+      "start_line": null,
+      "end_line": null,
+      "address": "spec://org.demo/eval/D#Retry",
+      "fix": "read the unit as it is now, correct the payload, then run vibe change pin --refresh"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-05-stale-base-then-child-unaccounted"
+task = "Reconcile the stale change, show the next refusal, and leave the refused baseline untouched."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"

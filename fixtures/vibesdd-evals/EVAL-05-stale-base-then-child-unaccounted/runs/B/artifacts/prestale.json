@@ -1,0 +1,78 @@
+{
+  "protocol": "vibe-change-review/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "target_ref": "working-tree",
+  "target_oid": null,
+  "aggregate_freshness": "fresh",
+  "writable_preview": "unchecked-refused-plan",
+  "operations": [
+    {
+      "id": "op-limit",
+      "class": "replace",
+      "target": "spec://org.demo/eval/D#Limit",
+      "parent": null,
+      "old_parent": "spec://org.demo/eval/D",
+      "rename_target": null,
+      "freshness": "fresh",
+      "outcome": "refused",
+      "code": "child-unaccounted",
+      "base_pin": "sha256:60b46ba7cd88ddf9425de993f509a1898fb901e2aaa162c297ca29bcb59193e9",
+      "current_digest": "sha256:60b46ba7cd88ddf9425de993f509a1898fb901e2aaa162c297ca29bcb59193e9",
+      "planned_digest": null,
+      "diff_mode": "two-way",
+      "pinned_base_status": "unavailable",
+      "before_text": "<Limit title=\"Limit\" kind=\"req\" key=\"Limit\">\n  <p>Limit 30.</p>\n  <Keep title=\"Keep\" kind=\"scenario\" key=\"Keep\">\n    <p>Preserve work.</p>\n  </Keep>\n</Limit>",
+      "after_text": null,
+      "pinned_base_text": null,
+      "unified_diff": null
+    },
+    {
+      "id": "op-retry",
+      "class": "replace",
+      "target": "spec://org.demo/eval/D#Retry",
+      "parent": null,
+      "old_parent": "spec://org.demo/eval/D",
+      "rename_target": null,
+      "freshness": "fresh",
+      "outcome": "apply",
+      "code": null,
+      "base_pin": "sha256:0ae80aecefb14a9654dc1c86f050090d056fcce6ff2a58e088b551a93d6cb6ad",
+      "current_digest": "sha256:0ae80aecefb14a9654dc1c86f050090d056fcce6ff2a58e088b551a93d6cb6ad",
+      "planned_digest": "sha256:2e6eb16ef327ff55b815f53877082aea62050ffd532be93efd51e2894e3f2305",
+      "diff_mode": "two-way",
+      "pinned_base_status": "unavailable",
+      "before_text": "<Retry title=\"Retry\" kind=\"req\" key=\"Retry\">\n  <p>One retry.</p>\n</Retry>",
+      "after_text": "<Retry title=\"Retry\" kind=\"req\" key=\"Retry\">\n  <p>Three retries.</p>\n</Retry>",
+      "pinned_base_text": null,
+      "unified_diff": "--- current\n+++ planned\n@@ -1,3 +1,3 @@\n <Retry title=\"Retry\" kind=\"req\" key=\"Retry\">\n-  <p>One retry.</p>\n+  <p>Three retries.</p>\n </Retry>\n\\ No newline at end of file\n"
+    }
+  ],
+  "affected_addresses": [
+    "spec://org.demo/eval/D#Retry"
+  ],
+  "new_addresses": [],
+  "would_drop": [
+    {
+      "operation": "op-limit",
+      "target": "spec://org.demo/eval/D#Limit",
+      "missing": [
+        "Keep"
+      ]
+    }
+  ],
+  "open_questions": [],
+  "coverage": null,
+  "coverage_snapshot": null,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "child-unaccounted",
+      "message": "the replacement drops child units: Keep",
+      "file": "vibevm/vibespecs/D.xml",
+      "start_line": null,
+      "end_line": null,
+      "address": "spec://org.demo/eval/D#Limit",
+      "fix": "put the missing children into the payload or remove them with their own operation"
+    }
+  ]
+}

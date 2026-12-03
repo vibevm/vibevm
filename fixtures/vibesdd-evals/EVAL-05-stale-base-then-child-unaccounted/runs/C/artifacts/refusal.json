@@ -1,0 +1,32 @@
+{
+  "protocol": "vibe-fold-result/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "outcome": "refused",
+  "operations": [
+    {
+      "id": "op-limit",
+      "outcome": "refused",
+      "code": "child-unaccounted",
+      "result": null
+    },
+    {
+      "id": "op-retry",
+      "outcome": "apply",
+      "code": null,
+      "result": null
+    }
+  ],
+  "files": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "child-unaccounted",
+      "message": "the replacement drops child units: Keep",
+      "file": "vibevm/vibespecs/D.xml",
+      "start_line": null,
+      "end_line": null,
+      "address": "spec://org.demo/eval/D#Limit",
+      "fix": "put the missing children into the payload or remove them with their own operation"
+    }
+  ]
+}

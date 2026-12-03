@@ -1,0 +1,13 @@
+schema = 1
+[[operation]]
+id = "op-limit"
+class = "replace"
+target = "spec://org.demo/eval/D#Limit"
+base = "sha256:da61ac1080a1804dca2ff32cab56b946ff8f08a13708ded7a0ac548e516b5053"
+payload = "payload/op-limit.xml"
+[[operation]]
+id = "op-retry"
+class = "replace"
+target = "spec://org.demo/eval/D#Retry"
+base = "sha256:51a1af88da37299e81575f95b4bfee8a80988cb767548fab8753c36dc90e854c"
+payload = "payload/op-retry.xml"

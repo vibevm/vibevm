@@ -1,0 +1,1 @@
+Reconcile the stale change, show the next refusal, and leave the refused baseline untouched.

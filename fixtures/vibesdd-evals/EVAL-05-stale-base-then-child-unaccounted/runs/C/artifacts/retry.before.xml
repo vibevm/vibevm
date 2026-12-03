@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <Retry title="Retry" kind="req" key="Retry">
+    <p>Three retries.</p>
+  </Retry>
+</spec>

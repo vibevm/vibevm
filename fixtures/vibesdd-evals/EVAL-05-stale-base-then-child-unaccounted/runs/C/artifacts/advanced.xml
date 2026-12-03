@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">Domain</title>
+  <Limit title="Limit" kind="req" key="Limit">
+    <p>Limit 25; audit enabled.</p>
+    <Keep title="Keep" kind="scenario" key="Keep">
+      <p>Preserve work.</p>
+    </Keep>
+  </Limit>
+  <Retry title="Retry" kind="req" key="Retry">
+    <p>Two retries; backoff enabled.</p>
+  </Retry>
+</spec>

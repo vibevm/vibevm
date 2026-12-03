@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"first.json","pointer":"/operations/0/code","equals":"stale-base"},{"path":"second.json","pointer":"/operations/0/code","equals":"child-unaccounted"},{"path":"second.json","pointer":"/would_drop/0/missing/0","equals":"Keep"},{"path":"refusal.json","pointer":"/outcome","equals":"refused"}]}
