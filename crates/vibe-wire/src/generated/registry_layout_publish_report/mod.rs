@@ -44,10 +44,68 @@ pub struct RegistryLayoutPublishReport {
 
     pub version: String,
 
+    /// The completed comparison with the previous release. Absent for a first
+    /// publication.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_compat: Option<AnchorCompatReport>,
+
     /// `monorepo`: the pushed commit. Absent when nothing was pushed
     /// (`unchanged`, `--dry-run`) and for `localdir`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnchorCompatReport {
+    pub anchors: Vec<AnchorRow>,
+
+    pub baseline: String,
+
+    pub candidate: String,
+
+    pub protocol: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "classification")]
+pub enum AnchorRow {
+    #[serde(rename = "added")]
+    Added(Box<AnchorRowAdded>),
+
+    #[serde(rename = "kind-changed")]
+    KindChanged(Box<AnchorRowKindChanged>),
+
+    #[serde(rename = "removed-with-tombstone")]
+    RemovedWithTombstone(Box<AnchorRowRemovedWithTombstone>),
+
+    #[serde(rename = "removed-without-tombstone")]
+    RemovedWithoutTombstone(Box<AnchorRowRemovedWithoutTombstone>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnchorRowAdded {
+    pub anchor: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnchorRowKindChanged {
+    pub anchor: String,
+
+    #[serde(deserialize_with = "crate::behaviour::required_nullable::deserialize")]
+    pub kind_after: Option<String>,
+
+    #[serde(deserialize_with = "crate::behaviour::required_nullable::deserialize")]
+    pub kind_before: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnchorRowRemovedWithTombstone {
+    pub anchor: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnchorRowRemovedWithoutTombstone {
+    pub anchor: String,
 }
 
 /// `created`: the version directory did not exist and was written; `replaced`:

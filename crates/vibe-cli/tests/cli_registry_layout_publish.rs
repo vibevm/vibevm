@@ -167,6 +167,100 @@ fn localdir_publish_reads_the_user_registry_file_and_keeps_versions_immutable() 
     );
 }
 
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-089#COMPAT-PUBLISH-GATE")]
+fn typed_layout_anchor_comparison() -> anyhow::Result<()> {
+    use vibe_wire::generated::registry_layout_publish_report::{
+        AnchorRow, RegistryLayoutPublishReport,
+    };
+
+    let user = UserScratch::new();
+    let tmp = tempfile::tempdir()?;
+    let registry = tmp.path().join("share");
+    fs::create_dir(&registry)?;
+    let project = project(
+        tmp.path(),
+        &format!(
+            "[[registry]]\nname='share'\ntype='localdir'\nurl='file://{}'\n",
+            registry.display()
+        ),
+    );
+    let release = |version: &str, section: &str| -> anyhow::Result<PathBuf> {
+        let source = tmp.path().join(version);
+        fs::create_dir_all(source.join("spec"))?;
+        fs::write(
+            source.join("vibe.toml"),
+            format!("[package]\ngroup='org.acme'\nname='auth'\nkind='flow'\nversion='{version}'\n"),
+        )?;
+        fs::write(
+            source.join("spec/D.xml"),
+            format!(
+                r#"<spec xmlns="https://vibevm.org/spec/1"><title id="root">D</title>{section}</spec>"#
+            ),
+        )?;
+        Ok(source)
+    };
+    let baseline = release("1.0.0", r#"<A title="A"/>"#)?;
+    let candidate = release("1.1.0", r#"<A title="A" kind="req"/>"#)?;
+    let first = publish(&user, &project, &baseline, &[]);
+    assert!(report(&first).get("anchor_compat").is_none());
+    let typed: RegistryLayoutPublishReport = serde_json::from_slice(&first.stdout)?;
+    assert!(typed.anchor_compat.is_none());
+
+    let snapshot = || -> anyhow::Result<Vec<_>> {
+        walkdir::WalkDir::new(&registry)
+            .sort_by_file_name()
+            .into_iter()
+            .map(|entry| {
+                let entry = entry?;
+                let bytes = entry
+                    .file_type()
+                    .is_file()
+                    .then(|| fs::read(entry.path()))
+                    .transpose()?;
+                Ok((entry.into_path(), bytes))
+            })
+            .collect()
+    };
+    let before = snapshot()?;
+    let preview = publish(
+        &user,
+        &project,
+        &candidate,
+        &["--dry-run", "--allow-breaking-anchors"],
+    );
+    let raw = report(&preview);
+    assert_eq!(snapshot()?, before);
+    let typed: RegistryLayoutPublishReport = serde_json::from_slice(&preview.stdout)?;
+    let comparison = typed.anchor_compat.as_ref().unwrap();
+    assert_eq!(comparison.protocol, "vibe-anchor-compat/1");
+    let [AnchorRow::KindChanged(row)] = comparison.anchors.as_slice() else {
+        panic!("expected one kind-changed row: {:?}", comparison.anchors)
+    };
+    assert_eq!(row.anchor, "spec://org.acme/auth/D#A");
+    assert_eq!(row.kind_before, None);
+    assert_eq!(row.kind_after.as_deref(), Some("req"));
+    let raw_row = &raw["anchor_compat"]["anchors"][0];
+    assert_eq!(raw_row.get("kind_before"), Some(&serde_json::Value::Null));
+    assert_eq!(raw_row["kind_after"], "req");
+
+    let standalone = user
+        .vibe()
+        .args(["--json", "registry", "check-compat", "--path"])
+        .arg(&candidate)
+        .arg("--against")
+        .arg(registry.join("org.acme/auth/v1.0.0"))
+        .output()?;
+    assert_eq!(standalone.status.code(), Some(1)); // A completed comparison with a breaking change.
+    let round_trip = serde_json::to_value(&typed)?;
+    assert_eq!(round_trip, raw);
+    assert_eq!(
+        round_trip["anchor_compat"],
+        serde_json::from_slice::<serde_json::Value>(&standalone.stdout)?
+    );
+    Ok(())
+}
+
 /// An identical re-publish that still rewrites a stale `_index/` says so: the
 /// version is unchanged, but the report does not claim nothing was written
 /// (PROP-002 `#registry-index`).

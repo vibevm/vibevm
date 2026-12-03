@@ -71,6 +71,13 @@
     }
   },
   "optionalProperties": {
+    "anchor_compat": {
+      "ref": "anchor_compat_report",
+      "metadata": {
+        "x-default": null,
+        "description": "The completed comparison with the previous release. Absent for a first publication."
+      }
+    },
     "commit": {
       "type": "string",
       "metadata": {
@@ -80,6 +87,29 @@
     }
   },
   "definitions": {
+    "anchor_compat_report": {
+      "properties": {
+        "protocol": { "type": "string" },
+        "candidate": { "type": "string" },
+        "baseline": { "type": "string" },
+        "anchors": { "elements": { "ref": "anchor_row" }, "metadata": { "x-empty": "emit" } }
+      }
+    },
+    "anchor_row": {
+      "discriminator": "classification",
+      "mapping": {
+        "added": { "properties": { "anchor": { "type": "string" } } },
+        "removed-with-tombstone": { "properties": { "anchor": { "type": "string" } } },
+        "removed-without-tombstone": { "properties": { "anchor": { "type": "string" } } },
+        "kind-changed": {
+          "properties": {
+            "anchor": { "type": "string" },
+            "kind_before": { "type": "string", "nullable": true },
+            "kind_after": { "type": "string", "nullable": true }
+          }
+        }
+      }
+    },
     "layout_mode": {
       "enum": ["monorepo", "localdir"],
       "metadata": {

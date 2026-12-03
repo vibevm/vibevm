@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, anyhow, bail};
 use vibe_core::manifest::{Manifest, RegistrySection};
 use vibe_publish::layout_publish::{
-    LayoutAction, LayoutPublishConfig, LayoutRegistry, LayoutTarget, publish,
+    LayoutAction, LayoutPublishConfig, LayoutRegistry, LayoutTarget, publish_with_anchor_policy,
 };
 use vibe_wire::generated::registry_layout_publish_report::{
     LayoutAction as WireAction, LayoutMode, RegistryLayoutPublishReport,
@@ -70,8 +70,13 @@ pub(super) fn run(
         replace: args.replace,
         dry_run: args.dry_run,
     };
-    let outcome = observed_stage(ctx, "Publishing into the registry layout", || {
-        publish(&config, ctx.progress().cancellation()).map_err(anyhow::Error::from)
+    let (outcome, comparison) = observed_stage(ctx, "Publishing into the registry layout", || {
+        publish_with_anchor_policy(
+            &config,
+            ctx.progress().cancellation(),
+            args.allow_breaking_anchors,
+        )
+        .map_err(anyhow::Error::from)
     })?;
 
     if ctx.is_json() {
@@ -84,6 +89,10 @@ pub(super) fn run(
             package: format!("{}/{}", outcome.group, outcome.name),
             version: outcome.version.to_string(),
             package_path: outcome.package_path.clone(),
+            anchor_compat: comparison
+                .map(|report| serde_json::from_slice(&serde_json::to_vec(&report)?))
+                .transpose()
+                .context("converting the anchor comparison to its publish wire type")?,
             action: match outcome.action {
                 LayoutAction::Created => WireAction::Created,
                 LayoutAction::Replaced => WireAction::Replaced,
