@@ -7,10 +7,20 @@ use vibe_requirements::coverage::provider::{
     CoverageEdge, CoverageError, MapItem, MapObservation, MapState, MappedEdge,
 };
 
+#[path = "provenance.rs"]
+mod provenance;
+#[cfg(test)]
+#[path = "provenance_tests.rs"]
+mod provenance_tests;
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-REPORT")]
 pub(super) fn snapshot(root: &Path) -> Result<MapObservation, CoverageError> {
-    let (map, _) =
+    let before = provenance::Boundary::capture(root);
+    let (map, witness) =
         crate::docscan::observed_host_map(root).map_err(|e| CoverageError::new(e.to_string()))?;
-    Ok(project(map))
+    let mut observation = project(map);
+    (observation.head, observation.state) = before.finish(root, &witness);
+    Ok(observation)
 }
 
 // Normalize separators and harmless `.` components without resolving filesystem
