@@ -7467,6 +7467,7 @@ dependencies = [
  "glob",
  "libc",
  "proptest",
+ "quick-xml",
  "semver",
  "serde",
  "serde_json",

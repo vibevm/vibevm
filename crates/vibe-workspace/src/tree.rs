@@ -8,7 +8,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#effective-load");
 
-mod artifacts;
+pub(crate) mod artifacts;
 mod diagnostics;
 pub mod model;
 pub use model::PackageTree;

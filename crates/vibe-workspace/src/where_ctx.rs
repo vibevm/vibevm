@@ -2,7 +2,11 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-HIT-REPORT");
 
+mod phrase;
+#[cfg(test)]
+mod phrase_tests;
 mod report;
+pub use phrase::phrase_hits;
 mod sources;
 #[cfg(test)]
 mod sources_tests;
