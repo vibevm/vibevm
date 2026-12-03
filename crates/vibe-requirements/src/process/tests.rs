@@ -225,6 +225,180 @@ fn selection_refuses_unknown_and_ambiguous_ids() {
     }
 }
 
+const NATIVE_FLOW: &str =
+    "schema=1\nname=\"native\"\n[[artifact]]\nid=\"log\"\npatterns=[\"log.md\"]\n";
+
+fn install_flows(root: &Path, names: &[&str]) {
+    let mut lock = String::from(
+        "[meta]\nschema_version=7\ngenerated_by='fixture'\ngenerated_at='1970-01-01T00:00:00Z'\n",
+    );
+    for name in names {
+        let identity = format!("kind='flow'\ngroup='org.demo'\nname='{name}'\nversion='1.0.0'\n");
+        lock.push_str(&format!(
+            "[[package]]\n{identity}source_url='file:///fixture'\ncontent_hash='sha256:aa'\n"
+        ));
+        write(
+            root,
+            &format!("vibevm/vibedeps/org.demo.{name}/1.0.0/vibe.toml"),
+            &format!("[package]\n{identity}[[process]]\nname='native'\npath='flows/guide.toml'\n"),
+        );
+    }
+    write(root, "vibe.lock", &lock);
+}
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-RESOLUTION")]
+fn process_resolution_observes_tiers_and_never_falls_through() {
+    use vibe_dialect::diagnostic::{PROCESS_CYCLE, PROCESS_UNKNOWN};
+    for (wanted, names) in [
+        ("desk.toml", vec!["Desk.toml"]),
+        ("café", vec!["cafe\u{301}"]),
+        ("desk.toml", vec!["desk.toml", "Desk.toml"]),
+    ] {
+        let names = names.into_iter().map(String::from).collect::<Vec<_>>();
+        assert!(selection::exact_child(&names, wanted).is_err());
+    }
+    let tmp = project("");
+    let root = tmp.path();
+    let manifest = native(&format!("changes/{NATIVE_ID}/change.toml"));
+    let file = "vibevm/vibespecs/processes/native.toml";
+    let status = || process_status(root, NATIVE_ID);
+    write(root, &manifest, CHANGE);
+    write(root, file, "invalid toml!");
+    write(root, "vibe.lock", "invalid lock!");
+    assert_eq!(status().unwrap().artifacts.len(), 4);
+    let explicit = |name| write(root, &manifest, &format!("{CHANGE}\nprocess='{name}'\n"));
+    explicit("native");
+    assert!(matches!(status(), Err(ProcessError::Definition(_))));
+    write(root, file, NATIVE_FLOW);
+    let log_path = root.join(&manifest).with_file_name("log.md");
+    fs::write(&log_path, [0xff]).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&log_path, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let artifacts = status().unwrap().artifacts;
+    assert_eq!(artifacts.len(), 1);
+    assert_row(&artifacts[0], "log", ArtifactState::Done, &["log.md"], &[]);
+
+    write(root, file, &format!("{NATIVE_FLOW}needs=['log']\n"));
+    let cycle = status().unwrap_err();
+    assert!(
+        matches!(&cycle, ProcessError::Definition(error) if error.code == PROCESS_CYCLE && error.field == "log")
+    );
+    let diagnostic = cycle.to_string();
+    assert_eq!(diagnostic.split_once(':').unwrap().0, PROCESS_CYCLE);
+    assert_eq!(diagnostic.matches("log").count(), 1);
+    assert_eq!(diagnostic.matches("violates REQ").count(), 1);
+    explicit("../native");
+    assert!(
+        matches!(status(), Err(ProcessError::Definition(error)) if error.code == "syntax" && error.field == "name")
+    );
+    explicit("native");
+
+    let file = root.join(file);
+    fs::remove_file(&file).unwrap();
+    assert!(matches!(status(), Err(ProcessError::Project { .. }))); // invalid lock
+    let package_file = "vibevm/vibedeps/org.demo.starter/1.0.0/flows/guide.toml";
+    install_flows(root, &["starter"]);
+    assert!(
+        matches!(status(), Err(ProcessError::Project { reason }) if reason.contains("flows/guide.toml"))
+    );
+    write(
+        root,
+        package_file,
+        &NATIVE_FLOW.replace("id=\"log\"", "id=\"guide\""),
+    );
+    assert_eq!(status().unwrap().artifacts[0].id, "guide");
+    fs::create_dir(&file).unwrap();
+    assert!(matches!(status(), Err(ProcessError::Project { .. })));
+    fs::remove_dir(&file).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join(package_file), &file).unwrap();
+        assert!(matches!(status(), Err(ProcessError::Project { .. })));
+        fs::remove_file(&file).unwrap();
+    }
+
+    // Create only the alias spelling, so the oracle also works on folding filesystems.
+    let parent = file.parent().unwrap();
+    fs::remove_dir(parent).unwrap();
+    let alias = parent.with_file_name("Processes");
+    fs::create_dir(&alias).unwrap();
+    assert!(
+        matches!(status(), Err(ProcessError::Project { reason }) if reason.contains("aliases"))
+    );
+    fs::remove_dir(alias).unwrap();
+    write(root, "vibevm/vibespecs/processes/Native.toml", NATIVE_FLOW);
+    assert!(
+        matches!(status(), Err(ProcessError::Project { reason }) if reason.contains("aliases"))
+    );
+    fs::remove_file(file.with_file_name("Native.toml")).unwrap();
+    let guide = root.join(package_file);
+    fs::remove_file(&guide).unwrap();
+    let flows = guide.parent().unwrap();
+    fs::remove_dir(flows).unwrap();
+    let alias = flows.with_file_name("Flows");
+    fs::create_dir(&alias).unwrap();
+    assert!(
+        matches!(status(), Err(ProcessError::Project { reason }) if reason.contains("aliases"))
+    );
+    fs::remove_dir(alias).unwrap();
+    fs::create_dir(flows).unwrap();
+    fs::write(guide.with_file_name("Guide.toml"), NATIVE_FLOW).unwrap();
+    assert!(
+        matches!(status(), Err(ProcessError::Project { reason }) if reason.contains("aliases"))
+    );
+
+    install_flows(root, &["starter", "another"]);
+    let duplicate = status().unwrap_err();
+    assert!(
+        matches!(&duplicate, ProcessError::Unknown { change, name, matches } if change == NATIVE_ID && name == "native" && matches == &["org.demo/another", "org.demo/starter"])
+    );
+    let diagnostic = duplicate.to_string();
+    assert_eq!(diagnostic.split_once(':').unwrap().0, PROCESS_UNKNOWN);
+    assert_eq!(diagnostic.matches("violates REQ").count(), 1);
+    assert!(diagnostic.contains("[\"org.demo/another\", \"org.demo/starter\"]"));
+    fs::remove_file(root.join("vibe.lock")).unwrap();
+    assert_eq!(status().unwrap().artifacts.len(), 4);
+    explicit("core");
+    assert!(
+        matches!(status(), Err(ProcessError::Unknown { name, matches, .. }) if name == "core" && matches.is_empty())
+    );
+}
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-RESOLUTION")]
+fn process_resolution_observes_tiers_and_never_falls_through_for_openspec() {
+    let tmp = project(&format!("process='spec-driven'\n{OPENSPEC_ROW}"));
+    let root = tmp.path();
+    let file = "vibevm/vibespecs/processes/spec-driven.toml";
+    write(
+        root,
+        file,
+        &NATIVE_FLOW
+            .replace("native", "spec-driven")
+            .replace("log", "specs"),
+    );
+    let metadata = "openspec/changes/quick/.openspec.yaml";
+    write(root, metadata, "schema: spec-driven\nskip_specs: true\n");
+    let status = process_status(root, "quick").unwrap();
+    assert_row(
+        &status.artifacts[0],
+        "specs",
+        ArtifactState::Ready,
+        &[],
+        &[],
+    );
+    assert!(!status.artifacts[0].skipped);
+    write(root, metadata, "schema: other\n");
+    assert!(matches!(
+        process_status(root, "quick"),
+        Err(ProcessError::UnsupportedSchema { .. })
+    ));
+}
+
 #[cfg(unix)]
 #[test]
 fn artifact_patterns_ignore_hidden_entries_and_symbolic_links() {

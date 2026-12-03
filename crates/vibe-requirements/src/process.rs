@@ -15,7 +15,7 @@ use vibe_core::manifest::{
 use vibe_dialect::{FilePattern, Process};
 
 mod selection;
-use selection::{ProcessSelection, select};
+use selection::{resolve, select};
 
 /// The `protocol` member of the status document.
 pub const PROCESS_STATUS_PROTOCOL: &str = "vibe-process-status/1";
@@ -69,7 +69,8 @@ pub enum ProcessError {
     )]
     Ambiguous { id: String, candidates: String },
     #[error(
-        "process-unknown: change {change}, process {name}, matching flows {matches:?} (violates REQ spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-RESOLUTION ; fix: select a unique process for this change)"
+        "{code}: change {change}, process {name}, matching flows {matches:?} (violates REQ spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-RESOLUTION ; fix: select a unique process for this change)",
+        code = vibe_dialect::diagnostic::PROCESS_UNKNOWN
     )]
     Unknown {
         change: String,
@@ -84,6 +85,8 @@ pub enum ProcessError {
         "the project cannot be read: {reason} (violates REQ spec://org.vibevm.core/vibevm/common/PROP-084#STATUS-COMMAND ; fix: pass --path to a project with a readable vibe.toml)"
     )]
     Project { reason: String },
+    #[error(transparent)]
+    Definition(#[from] vibe_dialect::process::authored::ProcessFileError),
     #[error(transparent)]
     Change(#[from] vibe_core::manifest::change::ChangeError),
 }
@@ -325,15 +328,14 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
     };
     let project_process = manifest.project.as_ref().and_then(|p| p.process.as_deref());
     let selection = select(native_change.as_ref(), project_process, &process.name)?;
-    if let ProcessSelection::Change(explicit) | ProcessSelection::Project(explicit) = selection
-        && explicit != process.name
-    {
-        return Err(ProcessError::Unknown {
-            change: name.to_owned(),
-            name: explicit,
-            matches: Vec::new(),
-        });
-    }
+    let (process, builtin) = resolve(
+        selection,
+        process,
+        name,
+        native_change.as_ref().map(ChangeManifest::documents),
+        &root,
+        &selected.workspace.root,
+    )?;
     Ok(ProcessStatus {
         protocol: PROCESS_STATUS_PROTOCOL,
         change: name.to_owned(),
@@ -342,7 +344,7 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
         edition,
         mount,
         process: process.name.clone(),
-        artifacts: artifacts(&dir, &process, skip_specs)?,
+        artifacts: artifacts(&dir, &process, builtin && skip_specs)?,
     })
 }
 

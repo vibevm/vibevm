@@ -1,5 +1,12 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-SELECTION");
 use super::{ChangeManifest, ProcessError, project_error};
+use std::path::Path;
+use vibe_core::manifest::{change::ChangeDocument, process_name_is_valid};
+use vibe_dialect::{
+    Process,
+    process::authored::{self, ProcessFileError},
+};
+use vibe_safefs::{Pinned, Project, identity_key};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum ProcessSelection {
@@ -26,6 +33,121 @@ pub(super) fn select(
     Ok(match project.filter(|name| !name.is_empty()) {
         Some(name) => ProcessSelection::Project(name.to_owned()),
         None => ProcessSelection::BuiltIn(builtin.to_owned()),
+    })
+}
+
+/// Check the whole listing: an exact entry does not excuse a folded sibling.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-FILE"
+)]
+pub(super) fn exact_child(names: &[String], wanted: &str) -> Result<bool, ProcessError> {
+    let key = identity_key(wanted);
+    let mut found = false;
+    for name in names {
+        if name == wanted {
+            found = true;
+        } else if identity_key(name) == key {
+            return Err(project_error(format!(
+                "process path component `{wanted}` aliases `{name}`"
+            )));
+        }
+    }
+    Ok(found)
+}
+
+/// Absence is established by enumeration alone. Once observed, a component
+/// must open through that same held parent, even if it has since disappeared.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-FILE"
+)]
+fn definition_bytes(
+    project: &Project,
+    mut parent: Pinned,
+    path: &str,
+) -> Result<Option<Vec<u8>>, ProcessError> {
+    let mut parts = path.split('/').peekable();
+    while let Some(part) = parts.next() {
+        if !exact_child(&project.child_names(&parent).map_err(project_error)?, part)? {
+            return Ok(None);
+        }
+        if parts.peek().is_none() {
+            let bytes = project
+                .read_source_bytes_in(&parent, part)
+                .map_err(project_error)?
+                .ok_or_else(|| project_error(format!("process file `{path}` disappeared")))?;
+            return Ok(Some(bytes));
+        }
+        parent = parent.open_child(part).map_err(project_error)?;
+    }
+    Err(project_error("empty process path"))
+}
+
+/// Resolve an explicit definition in tier order. The flag records built-in
+/// provenance, not a comparison of the resolved definition's name.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-RESOLUTION")]
+pub(super) fn resolve(
+    selection: ProcessSelection,
+    builtin: Process,
+    change: &str,
+    documents: Option<&[ChangeDocument]>,
+    project_root: &Path,
+    workspace_root: &Path,
+) -> Result<(Process, bool), ProcessError> {
+    let name = match selection {
+        ProcessSelection::BuiltIn(_) => return Ok((builtin, true)),
+        ProcessSelection::Project(name) | ProcessSelection::Change(name) => name,
+    };
+    if !process_name_is_valid(&name) {
+        return Err(ProcessFileError {
+            code: "syntax",
+            field: "name".into(),
+        }
+        .into());
+    }
+    let parse = |bytes: Vec<u8>| {
+        let text = std::str::from_utf8(&bytes).map_err(project_error)?;
+        Ok((authored::parse(&name, text, documents)?, false))
+    };
+    let project = Project::open(project_root).map_err(project_error)?;
+    let path = format!("vibevm/vibespecs/processes/{name}.toml");
+    if let Some(bytes) =
+        definition_bytes(&project, project.root_dir().map_err(project_error)?, &path)?
+    {
+        return parse(bytes);
+    }
+    let workspace = Project::open(workspace_root).map_err(project_error)?;
+    let mut owners: Vec<_> = vibe_workspace::installed_flows::installed_flows(&workspace)
+        .map_err(project_error)?
+        .into_iter()
+        .filter_map(|flow| {
+            let declaration = flow
+                .manifest
+                .processes
+                .into_iter()
+                .find(|row| row.name == name)?;
+            Some((flow.coordinate, flow.root, declaration.path))
+        })
+        .collect();
+    if owners.len() == 1
+        && let Some((coordinate, slot, path)) = owners.pop()
+    {
+        let bytes = definition_bytes(&workspace, slot, &path)?.ok_or_else(|| {
+            project_error(format!("missing process file `{path}` in {coordinate}"))
+        })?;
+        return parse(bytes);
+    }
+    if owners.is_empty() && name == builtin.name {
+        return Ok((builtin, true));
+    }
+    let mut matches: Vec<_> = owners
+        .into_iter()
+        .map(|(coordinate, _, _)| coordinate)
+        .collect();
+    matches.sort();
+    Err(ProcessError::Unknown {
+        change: change.into(),
+        name,
+        matches,
     })
 }
 
