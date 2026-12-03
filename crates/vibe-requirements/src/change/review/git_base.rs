@@ -1,5 +1,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#THREE-WAY-BASE");
 
+mod historical_dialect;
+#[cfg(test)]
+mod historical_dialect_cases;
+
 use crate::change::{
     DocumentForm, evaluation::HeldEvaluation, model::find_section, replay::GitTree,
 };
@@ -16,6 +20,15 @@ pub struct GitBases {
     repo: PathBuf,
     head: Option<String>,
     merge_base: Option<String>,
+}
+
+fn is_digest(pin: &str) -> bool {
+    pin.strip_prefix("sha256:").is_some_and(|hex| {
+        hex.len() == 64
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
 }
 
 impl GitBases {
@@ -90,12 +103,7 @@ impl GitBases {
         id: &str,
         pin: &str,
     ) -> Option<String> {
-        let hex = pin.strip_prefix("sha256:")?;
-        if hex.len() != 64
-            || !hex
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
+        if !is_digest(pin) {
             return None;
         }
         let paths = input.native_candidates.get(document)?;
