@@ -130,12 +130,18 @@ impl TrustStore {
         proof: &DetachedProof,
     ) -> Result<(), Error> {
         let bytes = decision_bytes(manifest, current_head, mode, class, provenance)?;
-        let key = self
-            .0
-            .get(&proof.signer_id)
-            .ok_or(Error::ApprovalRequired)?;
+        self.verify_frame(&bytes, &proof.signer_id, &proof.signature_hex)
+    }
+
+    pub(crate) fn verify_frame(
+        &self,
+        bytes: &[u8],
+        signer: &str,
+        signature: &str,
+    ) -> Result<(), Error> {
+        let key = self.0.get(signer).ok_or(Error::ApprovalRequired)?;
         UnparsedPublicKey::new(&ED25519, key)
-            .verify(&bytes, &decode::<64>(&proof.signature_hex)?)
+            .verify(bytes, &decode::<64>(signature)?)
             .map_err(|_| Error::ApprovalRequired)
     }
 

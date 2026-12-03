@@ -3,3 +3,4 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-
 pub mod adopt;
 pub mod deslop;
 pub mod import_dialect;
+pub mod selection;

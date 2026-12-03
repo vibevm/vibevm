@@ -19,6 +19,8 @@ fn invalid<E>(_: E) -> Error {
 
 #[derive(Debug, Default, Serialize)]
 pub struct ImportPreview {
+    /// Relative recipe root to name in a promotion request.
+    pub domain: String,
     pub candidates: Vec<Candidate>,
     pub diagnostics: Vec<Value>,
     pub changes: Vec<Value>,
@@ -60,7 +62,40 @@ fn walk(g: (&Project, &Pinned), base: &str, area: &[AreaPath], t: &mut SourceTre
     }
     Ok(())
 }
-fn head(project: &Project) -> Option<String> {
+fn head(project: &Project) -> Result<Option<String>> {
+    let dir = project.root_dir().map_err(unsafe_path)?;
+    match dir.child_kind(".git").map_err(unsafe_path)? {
+        None => return Ok(None),
+        Some(ChildKind::Directory | ChildKind::Regular) => {}
+        _ => return Err(Error::UnsafePath),
+    }
+    if let Some(oid) = commit(project) {
+        return Ok(Some(oid));
+    }
+    let git = |args: &[&str]| {
+        crate::portable::git(project.root_path())
+            .arg("--git-dir=.git")
+            .args(args)
+            .output()
+            .map_err(invalid)
+    };
+    let branch = git(&["symbolic-ref", "-q", "HEAD"])?;
+    let name = std::str::from_utf8(&branch.stdout)
+        .map_err(invalid)?
+        .trim_end();
+    if branch.status.success()
+        && name.starts_with("refs/heads/")
+        && git(&["show-ref", "--verify", "--quiet", name])?
+            .status
+            .code()
+            == Some(1)
+    {
+        Ok(None)
+    } else {
+        Err(Error::InvalidState)
+    }
+}
+fn commit(project: &Project) -> Option<String> {
     let root = project.root_path();
     let bound = || Project::open(root).ok()?.root_identity().ok();
     let identity = project.root_identity().ok()?;
@@ -263,7 +298,8 @@ pub(crate) fn held_preview(
     tree.files.sort_by(|a, b| a.path.cmp(&b.path));
     let lowered = recipe.lower(&tree);
     let mut preview = ImportPreview {
-        subject_revision: head(project),
+        domain: if domain.is_empty() { "." } else { domain }.into(),
+        subject_revision: head(project)?,
         ..Default::default()
     };
     let files: BTreeMap<_, _> = tree.files.iter().map(|f| (&f.path, &f.bytes)).collect();
@@ -309,10 +345,7 @@ pub(crate) fn held_preview(
             .apply(project, &mut preview)?;
     }
     sort_rows(&mut preview.candidates, "target");
-    let inputs: Vec<_> = files.iter().map(|(p, b)| (p, sha256(b))).collect();
-    let witness_hash = observations.as_deref().map(sha256);
-    let id = recipe.id().to_string();
-    let binding = (id, domain, &preview, inputs, witness_hash);
-    preview.preview_sha256 = sha256(&serde_json::to_vec(&binding).map_err(invalid)?);
+    preview.preview_sha256 =
+        sha256(&crate::state::canonical(&preview.candidates).map_err(invalid)?);
     Ok(preview)
 }

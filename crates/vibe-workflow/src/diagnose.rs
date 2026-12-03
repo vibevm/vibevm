@@ -18,6 +18,7 @@ use vibe_safefs::{ChildKind, Pinned, Project};
 #[derive(Debug, Serialize)]
 pub struct Diagnosis {
     pub schema: u32,
+    pub project_binding: String,
     pub mixed: bool,
     pub domains: Vec<DomainRow>,
 }
@@ -281,11 +282,14 @@ impl DomainRow {
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE")]
 pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
     let project = Project::open(root).map_err(|_| WorkflowErrorCode::UnsafePath)?;
+    diagnose_held(&project)
+}
+pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> {
     let dir = project
         .root_dir()
         .map_err(|_| WorkflowErrorCode::UnsafePath)?;
     let mut tree = Tree::default();
-    tree.walk(&project, &dir, "");
+    tree.walk(project, &dir, "");
     let mut roots = BTreeSet::from([String::new()]);
     let mut native = BTreeMap::new();
     for path in &tree.files {
@@ -368,7 +372,7 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
     let mut domains = Vec::new();
     for base in &roots {
         let d = Domain {
-            project: &project,
+            project,
             root: base,
             tree: &tree,
             boundaries: &boundaries,
@@ -394,17 +398,25 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
                     row.missing.push("invalid consumer manifest".into());
                 }
             } else if !markers.is_empty() {
-                row.external(markers);
-                match row.level.as_str() {
-                    "L4a" => row.preview(&project, &join(base, "openspec"), "openspec", "2.2"),
-                    "L4b" => row.preview(&project, base, "speckit", "1.4"),
-                    _ => {}
-                }
+                row.external(markers.clone());
             } else {
                 row.level = d.source_level(&mut row).into();
             }
+            // Enrollment may coexist with a physical dialect without a declared mount.
+            if let [(level, _)] = markers.as_slice() {
+                let recipe = match *level {
+                    "L4a" => Some((join(base, "openspec"), "openspec", "2.2")),
+                    "L4b" => Some((base.clone(), "speckit", "1.4")),
+                    _ => None,
+                };
+                if let Some((source, dialect, edition)) = recipe
+                    && !bindings.values().flatten().any(|(s, _)| s == &source)
+                {
+                    row.preview(project, &source, dialect, edition);
+                }
+            }
         }
-        crate::tracks::adopt::attach(&project, base, &tree.files, &mut row);
+        crate::tracks::adopt::attach(project, base, &tree.files, &mut row);
         catalog(&d, &mut row);
         row.finish();
         domains.push(row);
@@ -417,7 +429,7 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
         if matches!(row.level.as_str(), "L4a" | "L4b")
             && let Some([(source, d)]) = bindings.get(&id).map(Vec::as_slice)
         {
-            row.preview(&project, source, &d.dialect, &d.edition);
+            row.preview(project, source, &d.dialect, &d.edition);
         }
         if row.level == "unknown" && row.missing.is_empty() {
             row.missing.push("unconfirmed dialect declaration".into());
@@ -431,6 +443,7 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
         || domains.windows(2).any(|s| s[0].level != s[1].level);
     Ok(Diagnosis {
         schema: 1,
+        project_binding: crate::tracks::selection::project_binding(project)?,
         mixed,
         domains,
     })

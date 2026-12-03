@@ -1,6 +1,7 @@
 //! Translate local delivery arguments into portable kernel requests.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CLI-SURFACE");
 mod decide;
+mod promotion;
 mod render;
 mod slop;
 use crate::{
@@ -68,6 +69,14 @@ fn execute(path: &Path, verb: WorkflowVerb) -> Result<Value> {
         return slop::scan();
     }
     let project = open(path)?;
+    if let Start {
+        track,
+        request: Some(file),
+        ..
+    } = &verb
+    {
+        return promotion::start(&project, *track, file);
+    }
     let dest = match &verb {
         Start {
             destination,
@@ -84,7 +93,7 @@ fn execute(path: &Path, verb: WorkflowVerb) -> Result<Value> {
         | Decide { destination, .. }
         | Next { destination, .. } => destination,
         Diagnose => {
-            return serde_json::to_value(vibe_workflow::diagnose::diagnose(project.root_path())?)
+            return serde_json::to_value(vibe_workflow::diagnose::diagnose_held(&project)?)
                 .map_err(|_| InvalidState.into());
         }
         Slop { .. } => return slop::scan(),

@@ -28,6 +28,9 @@ pub enum WorkflowVerb {
         track: WorkflowTrack,
         #[arg(long)]
         creation_key: String,
+        /// Project-relative signed product selection for an import or adoption.
+        #[arg(long)]
+        request: Option<String>,
         #[arg(long, visible_alias="control", value_parser = choices::<ControlLevel>(&["strict", "yolo-arch-guard", "yolo"]))]
         control_level: Option<ControlLevel>,
         #[arg(long, default_value="private", value_parser = choices::<StorageKind>(STORAGE))]
