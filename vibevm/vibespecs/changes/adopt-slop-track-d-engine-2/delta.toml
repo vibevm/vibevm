@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-deslop-skeptic-2"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#review"
+base = "sha256:19e37c3ee2ba188e1da459cd3a3d9a600c9831eb205a1297aa57a7788c103b46"
+payload = "payload/op-deslop-skeptic-2.xml"
