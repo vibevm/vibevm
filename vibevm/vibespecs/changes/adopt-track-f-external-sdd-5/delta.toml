@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-track-f-5"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-096#import"
+base = "sha256:64bd49d18733fca7a28d281d663b245007d363039ed95f87fde013813287bcb3"
+payload = "payload/op-track-f-5.xml"
