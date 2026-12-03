@@ -24,6 +24,10 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-057#PIPE-EDGES-HOST-SIDE");
 
+mod observed;
+pub use observed::observed_host_map;
+
+use specmap_core::observed as reads;
 use std::path::Path;
 
 use specmap_core::config::Config;
@@ -68,6 +72,8 @@ impl CodeScanner for DocScanner {
         // Refusing the whole map because one page is malformed would take
         // the traceability of every OTHER page down with it, and the
         // page's own defect is already reported by `vibe doc check`.
+        // The page reader consumes policy and page bytes outside the engine witness.
+        reads::incomplete();
         let found = match vibe_doc::citations::edges(root, &self.coordinate) {
             Ok(found) => found,
             Err(e) => {
@@ -216,18 +222,12 @@ pub fn host_map(root: &Path, cfg: &Config) -> specmap_core::generated::specmap::
 fn doc_packages(root: &Path) -> Vec<(String, String)> {
     let packages_root = root.join(vibe_core::layout::current_packages_root());
     let mut found = Vec::new();
-    let Ok(groups) = std::fs::read_dir(&packages_root) else {
+    if !observed::present(&packages_root) {
         return found;
-    };
-    for group in groups.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
-        let Ok(names) = std::fs::read_dir(&group) else {
-            continue;
-        };
-        for name in names.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
-            let Ok(versions) = std::fs::read_dir(&name) else {
-                continue;
-            };
-            for slot in versions.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+    }
+    for group in observed::directories(&packages_root) {
+        for name in observed::directories(&group) {
+            for slot in observed::directories(&name) {
                 if let Some(coordinate) = doc_coordinate(&slot)
                     && let Ok(rel) = slot.strip_prefix(root)
                 {
@@ -242,8 +242,14 @@ fn doc_packages(root: &Path) -> Vec<(String, String)> {
 
 /// `<group>/<name>` when the slot's manifest declares kind `doc`.
 fn doc_coordinate(slot: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(slot.join("vibe.toml")).ok()?;
-    let value: toml::Value = toml::from_str(&text).ok()?;
+    let path = slot.join("vibe.toml");
+    if !observed::present(&path) {
+        return None;
+    }
+    let text = reads::read_to_string(&path).ok()?;
+    let value: toml::Value = toml::from_str(&text)
+        .inspect_err(|e| reads::failure(&path, std::io::ErrorKind::InvalidData, e))
+        .ok()?;
     let package = value.get("package")?;
     if package.get("kind")?.as_str()? != "doc" {
         return None;

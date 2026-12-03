@@ -207,8 +207,17 @@ pub fn document_of(rel: &str) -> &str {
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-057#PIPE-LIBRARY")]
 pub(crate) fn walk_package(package_dir: &Path) -> Result<Vec<(String, PathBuf)>> {
     let root = package_dir.join(SPEC_ROOT);
-    if !root.is_dir() {
-        return Ok(Vec::new());
+    match std::fs::metadata(&root) {
+        Ok(m) if m.is_dir() => {}
+        Ok(_) => {
+            return Err(DocError::io(
+                "walking",
+                root,
+                std::io::ErrorKind::NotADirectory.into(),
+            ));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(DocError::io("walking", root, e)),
     }
     let mut found: Vec<(String, PathBuf)> = Vec::new();
     for entry in walkdir::WalkDir::new(&root).sort_by_file_name() {

@@ -32,6 +32,9 @@ pub mod docscan;
 mod foreign;
 mod fragment;
 
+/// Host adapters for requirement queries over a freshly built map.
+pub mod providers;
+
 /// The R7.5 relation-provider adapter (A3): `vibe-trace`'s
 /// implementation of the landed `vibe_requirements::RelationProvider`
 /// seam over fresh host maps and record-proven carried maps.
