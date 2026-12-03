@@ -50,7 +50,7 @@ pub fn decision_bytes(
     .map_err(|e| e.code)
 }
 
-fn decode<const N: usize>(text: &str) -> Result<[u8; N], Error> {
+pub(crate) fn decode<const N: usize>(text: &str) -> Result<[u8; N], Error> {
     if text.len() != 2 * N || !text.is_ascii() {
         return Err(Error::ApprovalRequired);
     }
@@ -133,6 +133,15 @@ impl TrustStore {
         self.verify_frame(&bytes, &proof.signer_id, &proof.signature_hex)
     }
 
+    pub(crate) fn matches_key(&self, id: &str, key: &[u8; 32]) -> bool {
+        self.0.get(id) == Some(key)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_anchor(id: &str, key: [u8; 32]) -> Self {
+        Self([(id.into(), key)].into())
+    }
+
     pub(crate) fn verify_frame(
         &self,
         bytes: &[u8],
@@ -172,4 +181,4 @@ impl TrustStore {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

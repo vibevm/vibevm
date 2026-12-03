@@ -12,7 +12,7 @@ const SIGNATURE: &str = concat!(
     "42725503effc7145f712870e6ef48cc9deac01a614e5ff40dd02ef496d020706"
 );
 const HEAD: &str = "8888888888888888888888888888888888888888";
-const MESSAGE: &str = concat!(
+pub(crate) const MESSAGE: &str = concat!(
     r#"{"approval_mode":"strict","base_revision":"8888888888888888888888888888888888888888","#,
     r#""effect_manifest_sha256":"1a9554bf81f8f6f95702026c9db99b492721c33d51f909aba134eaad9afa2e73","#,
     r#""gate_class":"architectural","project":"org.example/fixture","protocol":"vibe-workflow-decision-v1","#,

@@ -3,6 +3,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-TRINITY-DCE
 mod cohort;
 mod material;
 pub mod readers;
+pub mod skeptic;
 pub mod witness;
 use crate::{
     error::WorkflowErrorCode::{self, InvalidState},
