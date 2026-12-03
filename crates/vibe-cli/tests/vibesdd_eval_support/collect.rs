@@ -7,6 +7,8 @@ use std::{collections::BTreeMap, env, fs, io::Write};
 use vibe_test_support::UserScratch;
 use vibe_workspace::vibedeps::{sha256_bytes as hash, sha256_file};
 use walkdir::WalkDir;
+#[path = "ext.rs"]
+mod ext;
 #[path = "../vibesdd_package/reduced.rs"]
 mod reduced;
 #[allow(dead_code)]
@@ -84,9 +86,11 @@ impl Tools {
         Ok(pins)
     }
 }
+pub type Projection = fn(&[(&str, &[u8])]) -> Result<Vec<u8>>;
 /// Trusted compiled case plan. Command arguments, named outputs and writable data
 /// paths are frozen before collection, not supplied by a tool reply or task text.
 #[derive(Debug)]
+#[allow(dead_code)] // Each compiled case selects its own subset of actions.
 pub enum Action<'a> {
     Version,
     Init,
@@ -96,6 +100,61 @@ pub enum Action<'a> {
     Mcp(&'a str, Value),
     Read(&'a str),
     Write(&'a str, &'a [u8]),
+    InitBind(&'a [(&'a str, &'a str)]),
+    Install {
+        cwd: Option<&'a str>,
+    },
+    CliBind {
+        args: &'a [&'a str],
+        cwd: Option<&'a str>,
+        stdout: Option<&'a str>,
+        stderr: Option<&'a str>,
+        exit_json: Option<&'a str>,
+        files: &'a [(&'a str, &'a str)],
+        bind_on_nonzero: bool,
+    },
+    McpBind {
+        tool: &'a str,
+        args: Value,
+        out: &'a str,
+        cwd: Option<&'a str>,
+    },
+    Git {
+        args: &'a [&'a str],
+        cwd: Option<&'a str>,
+        stdout: Option<&'a str>,
+        bind_on_nonzero: bool,
+    },
+    TestBind {
+        args: &'a [&'a str],
+        cwd: Option<&'a str>,
+        stdout: Option<&'a str>,
+        stderr: Option<&'a str>,
+        exit_json: Option<&'a str>,
+        bind_on_nonzero: bool,
+    },
+    CaptureFile {
+        src: &'a str,
+        dest: &'a str,
+        cwd: Option<&'a str>,
+    },
+    WriteFile {
+        path: &'a str,
+        bytes: &'a [u8],
+        dest: Option<&'a str>,
+        cwd: Option<&'a str>,
+    },
+    SnapshotTree {
+        dir: &'a str,
+        dest: &'a str,
+        cwd: Option<&'a str>,
+    },
+    Chdir(&'a str),
+    Project {
+        inputs: &'a [&'a str],
+        dest: &'a str,
+        transform: Projection,
+    },
 }
 pub struct Case<'a> {
     pub id: &'a str,
@@ -108,8 +167,24 @@ pub struct Case<'a> {
 }
 pub fn controls(case: &Case, tools: Value, registry: &str, view: &str) -> Value {
     let source = hash(case.policy);
-    let plan = format!("{:?} {:?}", case.actions, case.data);
-    let driver = hash(include_bytes!("collect.rs"));
+    // A function address in derived Debug varies with ASLR. The compiled case
+    // source pins the transform; pin its declared inputs/output here, not its address.
+    let plan: Vec<_> = case
+        .actions
+        .iter()
+        .map(|action| match action {
+            Action::Project { inputs, dest, .. } => format!("Project({inputs:?}, {dest:?})"),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    let plan = format!("{plan:?} {:?}", case.data);
+    let driver = hash(
+        &[
+            include_bytes!("collect.rs").as_slice(),
+            include_bytes!("ext.rs"),
+        ]
+        .concat(),
+    );
     let policy = hash(format!("{driver} {source} {plan}").as_bytes());
     json!({"schema":1,"model_slot":"recorded-offline","model_id":"deterministic-rust-cli-v1","settings":{"seed":9241,"reasoning":null,"network":false,"policy_sha256":policy},"allowed_tools":["vibe","git","read","write","test"],"tools":tools,"registry_sha256":registry,"scaffold_sha256":view})
 }
@@ -175,7 +250,14 @@ const HANDSHAKE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 "#;
-fn mcp(cmd: Command, log: &mut Log, cwd: &str, label: &str, call: Option<Value>) -> Result<Value> {
+fn mcp(
+    cmd: Command,
+    log: &mut Log,
+    cwd: &str,
+    label: &str,
+    call: Option<Value>,
+    out: Option<&str>,
+) -> Result<Value> {
     let mut wire = HANDSHAKE.to_owned();
     let count = 2 + usize::from(call.is_some());
     if let Some(params) = call {
@@ -185,7 +267,12 @@ fn mcp(cmd: Command, log: &mut Log, cwd: &str, label: &str, call: Option<Value>)
     let args = ["vibe", "--offline", "mcp", "serve", "--path", "."];
     let request = log.keep(&format!("{label}/requests"), wire.as_bytes())?;
     let mut e = Event::run(cmd, &args, wire)?;
-    ensure!(e.exit == 0 && e.out.ends_with(b"\n"));
+    ensure!(
+        e.exit == 0 && e.out.ends_with(b"\n"),
+        "{label}: MCP in {cwd} exited {}: {}",
+        e.exit,
+        String::from_utf8_lossy(&e.err)
+    );
     let mut replies = BTreeMap::new();
     for line in std::str::from_utf8(&e.out)?.lines() {
         let v: Value = serde_json::from_str(line)?;
@@ -199,6 +286,10 @@ fn mcp(cmd: Command, log: &mut Log, cwd: &str, label: &str, call: Option<Value>)
     ensure!(init["protocolVersion"] == "2024-11-05" && init["capabilities"]["tools"].is_object());
     ensure!(list.as_array().is_some_and(|tools| !tools.is_empty()));
     e.read.push(request);
+    if let Some(dest) = out {
+        e.produced
+            .push(log.named(dest, &serde_json::to_vec(&replies[&3])?)?);
+    }
     log.event(label, &args, cwd, e)?;
     Ok(json!([init, list]))
 }
@@ -251,7 +342,13 @@ pub fn collect_pair(case: &Case, tools: &Tools, dest: &Path) -> Result<PathBuf> 
             let path = home.settings.join("setup.py");
             fs::write(&path, recipe)?;
             let mut setup = cmd(".", "test")?;
-            let out = setup.arg("-IB").arg(path).arg(work.path()).output()?;
+            let out = setup
+                .env("VIBE_EVAL_REGISTRY", reg_path)
+                .env("VIBE_EVAL_BIN", env!("CARGO_BIN_EXE_vibe"))
+                .arg("-IB")
+                .arg(path)
+                .arg(work.path())
+                .output()?;
             ensure!(out.status.success(), "setup: {out:?}");
         }
         let empty = Files::new();
@@ -261,17 +358,28 @@ pub fn collect_pair(case: &Case, tools: &Tools, dest: &Path) -> Result<PathBuf> 
         let mut task_event = Event::default();
         task_event.read.push(r.keep("task.txt", task)?);
         r.event("task", &["read", "task.txt"], ".", task_event)?;
-        let mut cwd = ".";
+        let mut current = String::from(".");
+        let runner = ext::Runner {
+            work: work.path(),
+            registry: reg_path,
+            data: case.data,
+            tools,
+            home: &home,
+        };
         for (n, action) in case.actions.iter().enumerate() {
             if !(case.select)(task, visible, n) {
                 continue;
             }
             let label = format!("step-{}", n + 1);
-            let dir = work.path().join(cwd);
+            if runner.step(action, &mut r, &label, &mut current)? {
+                continue;
+            }
+            let cwd = current.as_str();
+            let dir = ext::directory(work.path(), cwd)?;
             let mut e = Event::default();
             let args = match action {
                 Action::Version => vec!["vibe", "--version"],
-                Action::Init => init.clone(),
+                Action::Init | Action::InitBind(_) => init.clone(),
                 Action::Cli(a) => {
                     let verb = a.iter().find(|arg| !arg.starts_with("--"));
                     let safe = "change spec units check coverage process where";
@@ -280,14 +388,6 @@ pub fn collect_pair(case: &Case, tools: &Tools, dest: &Path) -> Result<PathBuf> 
                 }
                 Action::GitStatus => vec!["git", "status", "--porcelain"],
                 Action::Test(name) => vec!["test", "-IB", "-m", "unittest", name],
-                Action::Mcp(name, a) => {
-                    let safe =
-                        "units_query change_review coverage_query process_status where_context";
-                    ensure!(safe.split_whitespace().any(|v| v == *name));
-                    let params = json!({"name":name,"arguments":a});
-                    mcp(cmd(cwd, "vibe")?, &mut r, cwd, &label, Some(params))?;
-                    continue;
-                }
                 Action::Read(p) | Action::Write(p, _) => {
                     let write = matches!(action, Action::Write(..));
                     let file = dir.join(p);
@@ -312,23 +412,47 @@ pub fn collect_pair(case: &Case, tools: &Tools, dest: &Path) -> Result<PathBuf> 
                     r.event(&label, &[verb, p], cwd, e)?;
                     continue;
                 }
+                _ => unreachable!("handled by extended runner"),
             };
             let mut e = Event::run(cmd(cwd, args[0])?, &args, String::new())?;
-            let installed = matches!(action, Action::Init) && e.exit == 0;
+            let installed = matches!(action, Action::Init | Action::InitBind(_)) && e.exit == 0;
             if installed {
+                let project = ext::directory(&dir, "myproj")?;
+                if let Action::InitBind(pairs) = action {
+                    r.bind_files(&mut e, &project, pairs)?;
+                }
                 for p in ["vibe.toml", "vibevm/vibespecs/principles.xml"] {
-                    let b = fs::read(dir.join("myproj").join(p))?;
+                    let b = ext::read_file(&project, p)?;
                     e.produced.push(r.keep(&format!("files/{label}/{p}"), &b)?);
                 }
             }
             r.event(&label, &args, cwd, e)?;
             if installed {
                 ensure!(view(&dir)? == overlay);
-                cwd = "myproj";
+                current = if cwd == "." {
+                    "myproj".into()
+                } else {
+                    format!("{cwd}/myproj")
+                };
                 r.expose("post-init", visible)?;
             }
         }
-        inventories.push(mcp(cmd(cwd, "vibe")?, &mut r, cwd, "handshake", None)?);
+        // A plan may finish in a project subdirectory. MCP --path . requires
+        // the manifest directory; do not search outside the disposable worktree.
+        let mut inventory_cwd = current.as_str();
+        while !work.path().join(inventory_cwd).join("vibe.toml").is_file() && inventory_cwd != "." {
+            inventory_cwd = inventory_cwd
+                .rsplit_once('/')
+                .map_or(".", |(parent, _)| parent);
+        }
+        inventories.push(mcp(
+            cmd(inventory_cwd, "vibe")?,
+            &mut r,
+            inventory_cwd,
+            "handshake",
+            None,
+            None,
+        )?);
         let identity = json!({"schema":1,"id":case.id,"condition":side,"task_sha256":hash(task),"input_sha256":case.frozen});
         let mut receipt = pins.clone();
         let fields = identity.as_object().unwrap();
