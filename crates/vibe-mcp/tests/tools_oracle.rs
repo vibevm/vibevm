@@ -10,7 +10,7 @@ use vibe_core::manifest::CURRENT_SCHEMA_VERSION;
 use vibe_mcp::tools::{
     AgenticExplainMcpTool, ListToolsMcpTool, MaterialiseSubskillMcpTool, McpTool, QueryMcpTool,
     QueryPackageMcpTool, ReadDocMcpTool, ReadSubskillMcpTool, SelectMcpTool, UnitsQueryMcpTool,
-    default_tools,
+    WhereContextMcpTool, default_tools,
 };
 use vibe_mcp::{ServerContext, ToolError, dispatch_one};
 #[path = "tools_oracle/coverage.rs"]
@@ -196,6 +196,110 @@ fn query_cell_uri_filter_returns_exactly_one_spec_unit() {
     assert_eq!(results.len(), 1);
     assert_eq!(results[0]["source"], "spec");
     assert_eq!(results[0]["uri"], "spec://demo/D#req-r");
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-MCP-TOOL")]
+fn where_context_matches_shared_report() -> anyhow::Result<()> {
+    use std::{collections::BTreeMap, fs};
+    use vibe_trace::providers::HostCodePositions;
+    use vibe_workspace::where_ctx::{DEFAULT_LIMIT, inspect};
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let ctx = ServerContext::new(&root);
+    let specs = vibe_core::layout::current_specs_root();
+    let uri = "spec://org.acme/auth/D#R";
+    fs::create_dir_all(root.join(&specs).join("boot"))?;
+    fs::create_dir_all(root.join("crates/x/src"))?;
+    fs::write(
+        root.join("vibe.toml"),
+        "[project]\ngroup='org.acme'\nname='auth'\nversion='1.0.0'\n",
+    )?;
+    fs::write(
+        root.join("specmap.toml"),
+        format!(
+            "namespace='org.acme/auth'\nscan_roots=['crates/*']\nspec_roots=['{}']\n",
+            vibe_core::machine_json_path(&specs)
+        ),
+    )?;
+    fs::write(root.join(&specs).join("D.md"), "## Rule {#R}\n`req r1`\n")?;
+    fs::write(
+        root.join("crates/x/src/lib.rs"),
+        format!("#[spec(implements = \"{uri}\")]\npub fn answer() {{}}\n"),
+    )?;
+    let body = "first needle\nsecond needle\n";
+    fs::write(root.join("rules.md"), body)?;
+    fs::write(
+        root.join(&specs).join("boot/STATIC.md"),
+        format!("<!-- vibe:static host — rules.md -->\n{body}"),
+    )?;
+    vibe_workspace::specmap_authority::publish(
+        &vibe_workspace::Workspace::load(&root)?,
+        &root,
+        &BTreeMap::from([(".".into(), Vec::new())]),
+    )?;
+
+    let name = WhereContextMcpTool.descriptor().name;
+    assert_eq!(name, "where_context");
+    let tool = default_tools()
+        .into_iter()
+        .find(|t| t.descriptor().name == name)
+        .expect("registered where_context");
+    let schema = tool.descriptor().input_schema;
+    assert_eq!(schema["required"], json!(["query"]));
+    assert_eq!(schema["additionalProperties"], false);
+    assert_eq!(schema["properties"]["query"]["type"], "string");
+    let bounds = &schema["properties"]["limit"];
+    assert_eq!(bounds["type"], "integer");
+    assert_eq!(bounds["minimum"], 1);
+    assert_eq!(bounds["maximum"], 256);
+    assert_eq!(bounds["default"], 50);
+
+    let check = |query: &str, limit: Option<u16>| -> anyhow::Result<Value> {
+        let mut args = json!({"query":query});
+        if let Some(limit) = limit {
+            args["limit"] = json!(limit);
+        }
+        let out = tool.run(&args, &ctx)?;
+        let expected = inspect(
+            &root,
+            query,
+            limit.unwrap_or(DEFAULT_LIMIT),
+            &HostCodePositions,
+        )?;
+        assert!(!out.is_error());
+        assert_eq!(*out, serde_json::to_value(expected)?);
+        Ok(out.structured().clone())
+    };
+    let phrase = check("needle", Some(1))?;
+    assert_eq!(phrase["total_matching"], 2);
+    assert_eq!(phrase["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(phrase["state"], "ambiguous");
+    assert_eq!(phrase["truncated"], true);
+    let full = check("needle", Some(256))?;
+    assert_eq!(full["hits"][0]["snippet"], "first needle");
+    assert_eq!(full["hits"][1]["snippet"], "second needle");
+    assert_eq!(
+        check("crates/x/src/lib.rs:2", None)?["hits"][0]["spec_uri"],
+        uri
+    );
+    assert_eq!(check("missing:4", None)?["state"], "not-found");
+    for args in [
+        json!({}),
+        json!({"query":"needle","path":"elsewhere"}),
+        json!({"query":"needle","limit":257}),
+        json!({"query":"needle","limit":0}),
+        json!({"query":"needle","limit":null}),
+        json!({"query":"needle","limit":1.5}),
+        json!({"query":"needle","limit":"1"}),
+    ] {
+        assert!(
+            matches!(tool.run(&args, &ctx), Err(ToolError::InvalidArguments(_))),
+            "{args}"
+        );
+    }
+    Ok(())
 }
 
 #[path = "tools_oracle/select_and_list.rs"]

@@ -120,6 +120,12 @@ fn every_default_tool_refuses_an_unknown_member() {
         ("explain", json!({"target":"x"}), true),
         ("query", json!({}), true),
         ("select", json!({"where":"kind:fn"}), true),
+        ("where_context", json!({"query":"needle"}), true),
+        (
+            "coverage_query",
+            json!({"prefix":"spec://org.acme/auth"}),
+            true,
+        ),
         ("list_tools", json!({}), true),
         ("tree", json!({}), true),
         ("lifecycle_tasks", json!({}), true),

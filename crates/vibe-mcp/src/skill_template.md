@@ -185,6 +185,8 @@ Tools:
   promotes a `lazy-pull` subskill into the project tree on demand.
   Refuses to overwrite existing files unless `force=true`.
 
+- **`where_context`** — locate the editable source of a phrase or file:line.
+
 Traceability over the code↔spec map (the map is built fresh on every
 call; the three are read-only):
 

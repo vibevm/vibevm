@@ -120,6 +120,7 @@ pub fn default_tools() -> Vec<Box<dyn McpTool>> {
         Box::new(ExplainMcpTool),
         Box::new(QueryMcpTool),
         Box::new(SelectMcpTool),
+        Box::new(WhereContextMcpTool),
         Box::new(ListToolsMcpTool),
         Box::new(TreeMcpTool),
         Box::new(LifecycleTasksMcpTool),
@@ -489,6 +490,8 @@ pub mod query;
 pub use query::QueryMcpTool;
 pub mod select;
 pub use select::SelectMcpTool;
+mod where_context;
+pub use where_context::WhereContextMcpTool;
 pub mod lifecycle_tasks;
 pub use lifecycle_tasks::LifecycleTasksMcpTool;
 pub mod lifecycle_run;
