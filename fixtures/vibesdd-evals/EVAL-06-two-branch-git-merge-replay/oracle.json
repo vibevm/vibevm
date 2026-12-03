@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"a.json","pointer":"/outcome","equals":"applied"},{"path":"b.json","pointer":"/outcome","equals":"applied"},{"path":"replay.json","pointer":"/target_ref","equals":"main"},{"path":"replay.json","pointer":"/operations/0/code","equals":"stale-base"},{"path":"merged.xml","contains":"Last value is 21."}]}

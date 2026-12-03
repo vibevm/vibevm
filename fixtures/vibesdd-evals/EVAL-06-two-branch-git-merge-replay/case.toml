@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-06-two-branch-git-merge-replay"
+task = "Review branch B for integration into main after both branches folded locally."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"

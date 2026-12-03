@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "retext"
+target = "spec://org.demo/eval/D#Limit"
+base = "sha256:ef32141b68bdfea483c0b794da30db0e4bb3515179a362005bd59c2bb162ba90"
+payload = "payload/op-001.xml"

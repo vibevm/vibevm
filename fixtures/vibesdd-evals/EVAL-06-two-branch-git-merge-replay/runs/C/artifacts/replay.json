@@ -1,0 +1,48 @@
+{
+  "protocol": "vibe-change-review/1",
+  "change": "chg-1123456789abcdef0123456789abcdef",
+  "target_ref": "main",
+  "target_oid": "793d975cd2d23a6402f8d8149a894b1ffec625b3",
+  "aggregate_freshness": "stale",
+  "writable_preview": "unchecked-refused-plan",
+  "operations": [
+    {
+      "id": "op-002",
+      "class": "retext",
+      "target": "spec://org.demo/eval/D#Limit",
+      "parent": null,
+      "old_parent": "spec://org.demo/eval/D",
+      "rename_target": null,
+      "freshness": "stale",
+      "outcome": "refused",
+      "code": "stale-base",
+      "base_pin": "sha256:ef32141b68bdfea483c0b794da30db0e4bb3515179a362005bd59c2bb162ba90",
+      "current_digest": "sha256:5f90aa62ecaf1d5101ccdec500ccca3fe901ca89570a160669a7f1804c210609",
+      "planned_digest": null,
+      "diff_mode": "three-way",
+      "pinned_base_status": "resolved-git",
+      "before_text": "<Limit title=\"Limit\" kind=\"req\">\n  <p>First value is 11.</p>\n  <p>Spacer 1.</p>\n  <p>Spacer 2.</p>\n  <p>Spacer 3.</p>\n  <p>Spacer 4.</p>\n  <p>Spacer 5.</p>\n  <p>Last value is 20.</p>\n</Limit>",
+      "after_text": null,
+      "pinned_base_text": "<Limit title=\"Limit\" kind=\"req\">\n  <p>First value is 10.</p>\n  <p>Spacer 1.</p>\n  <p>Spacer 2.</p>\n  <p>Spacer 3.</p>\n  <p>Spacer 4.</p>\n  <p>Spacer 5.</p>\n  <p>Last value is 20.</p>\n</Limit>",
+      "unified_diff": null
+    }
+  ],
+  "affected_addresses": [],
+  "new_addresses": [],
+  "would_drop": [],
+  "open_questions": [],
+  "coverage": null,
+  "coverage_snapshot": null,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "stale-base",
+      "message": "the unit changed after this operation was pinned",
+      "file": "vibevm/vibespecs/D.xml",
+      "start_line": null,
+      "end_line": null,
+      "address": "spec://org.demo/eval/D#Limit",
+      "fix": "read the unit as it is now, correct the payload, then run vibe change pin --refresh"
+    }
+  ]
+}

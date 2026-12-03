@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">Domain</title>
+  <Limit title="Limit" kind="req">
+    <p>First value is 10.</p>
+    <p>Spacer 1.</p>
+    <p>Spacer 2.</p>
+    <p>Spacer 3.</p>
+    <p>Spacer 4.</p>
+    <p>Spacer 5.</p>
+    <p>Last value is 20.</p>
+  </Limit>
+</spec>

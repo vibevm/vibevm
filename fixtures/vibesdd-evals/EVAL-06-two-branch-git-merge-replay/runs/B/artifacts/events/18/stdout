@@ -1,0 +1,9 @@
+{
+  "change_id": "chg-1123456789abcdef0123456789abcdef",
+  "directory": "vibevm/vibespecs/changes/chg-1123456789abcdef0123456789abcdef",
+  "files": [
+    "intent.md",
+    "acceptance.md",
+    "change.toml"
+  ]
+}

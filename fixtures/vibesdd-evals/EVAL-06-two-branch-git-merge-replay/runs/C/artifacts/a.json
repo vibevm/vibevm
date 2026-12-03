@@ -1,0 +1,17 @@
+{
+  "protocol": "vibe-fold-result/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "outcome": "applied",
+  "operations": [
+    {
+      "id": "op-001",
+      "outcome": "applied",
+      "code": null,
+      "result": "sha256:5f90aa62ecaf1d5101ccdec500ccca3fe901ca89570a160669a7f1804c210609"
+    }
+  ],
+  "files": [
+    "vibevm/vibespecs/D.xml"
+  ],
+  "diagnostics": []
+}
