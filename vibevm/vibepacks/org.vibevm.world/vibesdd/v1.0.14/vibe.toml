@@ -56,3 +56,9 @@ name = "vibesdd-inspect"
 path = "vibevm/vibespecs/skills/vibesdd-inspect"
 description = "Report five read-only health axes without a verdict."
 include = ["SKILL.md", "references/**"]
+
+[[skill]]
+name = "vibesdd-adopt"
+path = "vibevm/vibespecs/skills/vibesdd-adopt"
+description = "Observe brownfield behavior and promote only owner-selected norms."
+include = ["SKILL.md", "references/**"]
