@@ -1,6 +1,7 @@
 //! Read-only measurements of the selected authored population.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-OBSERVATIONAL-TELEMETRY");
 mod code_signals;
+pub mod ratchet;
 mod spec_smells;
 mod test_signals;
 use crate::{
@@ -195,6 +196,14 @@ pub fn snapshot(
 ) -> Result<SlopSnapshot, WorkflowErrorCode> {
     let unsafe_path = |_| WorkflowErrorCode::UnsafePath;
     let consumer = Project::open(root).map_err(unsafe_path)?;
+    snapshot_held(&consumer, domain, revision)
+}
+pub(crate) fn snapshot_held(
+    consumer: &Project,
+    domain: &str,
+    revision: &str,
+) -> Result<SlopSnapshot, WorkflowErrorCode> {
+    let unsafe_path = |_| WorkflowErrorCode::UnsafePath;
     let parts: Vec<_> = domain.split('/').collect();
     if parts.iter().any(|p| excluded(p)) {
         return Err(WorkflowErrorCode::UnsafePath);
@@ -234,10 +243,20 @@ pub fn snapshot(
         selected.as_ref().map(|s| s.selected.as_str()),
         revision,
     );
+    if !consumer.original_ancestry_matches() || !project.original_ancestry_matches() {
+        return Err(WorkflowErrorCode::UnsafePath);
+    }
     Ok(SlopSnapshot {
         schema: 1,
         domain: domain.into(),
         aggregates: out.rows,
         stacks,
     })
+}
+
+pub(crate) fn attach(project: &Project, row: &mut crate::diagnose::DomainRow) {
+    match snapshot_held(project, &row.domain, "") {
+        Ok(s) => row.snapshot = Some(s),
+        Err(code) => row.missing.push(format!("slop snapshot: {code}")),
+    }
 }

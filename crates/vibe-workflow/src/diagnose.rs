@@ -33,6 +33,7 @@ pub struct DomainRow {
     pub project_process: Option<String>,
     pub change_overrides: BTreeMap<String, String>,
     pub health: Vec<Measurement>,
+    pub snapshot: Option<crate::slop::SlopSnapshot>,
     pub routes: Vec<WorkflowTrack>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub import_preview: Option<ImportPreview>,
@@ -235,6 +236,7 @@ impl DomainRow {
             project_process: None,
             change_overrides: BTreeMap::new(),
             health: vec![Measurement::new("unresolved-host-edges", None)],
+            snapshot: None,
             routes: vec![],
             import_preview: None,
             adopt_preview: None,
@@ -442,6 +444,9 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
         row.finish();
         domains.push(row);
     }
+    for row in &mut domains {
+        crate::slop::attach(project, row);
+    }
     domains.sort_by(|a, b| a.domain.cmp(&b.domain));
     let mixed = scoped > 1
         || mounted && domains.len() > 1
@@ -456,7 +461,6 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
         domains,
     })
 }
-
 const SKILLS: [&str; 6] = [
     "vibesdd-change",
     "vibesdd-build",

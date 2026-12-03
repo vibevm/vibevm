@@ -362,18 +362,12 @@ fn workflow_cli_contract() {
         &["start", "--track", "adopt", "--creation-key", "pilot"],
         "WF-UNSUPPORTED-TRACK",
     );
-    let slop = "slop --auto-control enforce-ratchet --baseline absent --scope .";
-    c.refused(
-        &slop.split_whitespace().collect::<Vec<_>>(),
-        "WF-UNSUPPORTED-TRACK",
+    let before = snapshot(&c.root);
+    assert_eq!(
+        c.json(&["slop", "--scope", "."], 0)["auto_control"],
+        "advisory"
     );
-    let o = c.cmd(&["workflow", "slop"]);
-    assert_eq!(o.status.code(), Some(1));
-    assert!(
-        String::from_utf8(o.stdout)
-            .unwrap()
-            .contains("WF-UNSUPPORTED-TRACK")
-    );
+    assert_eq!(snapshot(&c.root), before);
     for flag in ["--control", "--control-level"] {
         c.refused(
             &[

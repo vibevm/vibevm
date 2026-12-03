@@ -96,13 +96,13 @@ pub enum WorkflowVerb {
     },
     /// Inspect domain evidence without creating a session.
     Diagnose,
-    /// Reserved for workflow telemetry.
+    /// Observe the selected domain; enforce reviewed ceilings only when opted in.
     Slop {
         #[arg(long, value_parser = choices::<AutoControlMode>(&["advisory", "enforce-ratchet"]))]
         auto_control: Option<AutoControlMode>,
         #[arg(long)]
-        baseline: Option<PathBuf>,
+        baseline: Option<String>,
         #[arg(long)]
-        scope: Option<PathBuf>,
+        scope: Option<String>,
     },
 }

@@ -32,7 +32,10 @@ pub fn run(
     if relay && let Ok(v) = &result {
         render::relay(&args.path, v)?;
     }
-    render::report(ctx, result)
+    let regression = result
+        .as_ref()
+        .is_ok_and(|v| v["code"] == RatchetRegression.as_str());
+    Ok(render::report(ctx, result)?.or(regression.then_some(1)))
 }
 fn open(path: &Path) -> Result<Project> {
     Project::open(&std::path::absolute(path).map_err(|_| UnsafePath)?)
@@ -66,9 +69,6 @@ fn destination_id(storage: StorageKind) -> String {
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONTROL-LEVELS")]
 fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> Result<Value> {
     use WorkflowVerb::*;
-    if let Slop { .. } = verb {
-        return slop::scan();
-    }
     let project = open(path)?;
     let dest = match &verb {
         Start {
@@ -89,7 +89,7 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
             return serde_json::to_value(vibe_workflow::diagnose::diagnose_held(&project)?)
                 .map_err(|_| InvalidState.into());
         }
-        Slop { .. } => return slop::scan(),
+        Slop { .. } => return slop::scan(&project, &verb, env),
     };
     let grant = dest.as_deref().map(open).transpose()?;
     let mut store = Store::new(&project);

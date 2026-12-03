@@ -1,7 +1,6 @@
 //! Selected-change observations. None of these predicates issues a step or grants approval.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER");
 
-use std::path::Path;
 use vibe_core::manifest::change::CLOSURE_FILE;
 use vibe_dialect::process::gates::GateStatus;
 use vibe_requirements::{

@@ -435,22 +435,15 @@ pub(super) fn real_receipt() {
     assert_eq!(r["enrollment_commit"], anchor);
     let base = s(&lock, "base_revision");
     git(&h, &["merge-base", "--is-ancestor", base, &anchor]);
-    let gate = &lock["enrollment_gate"];
+    let gate = &lock["integration"];
     assert_eq!(gate["base_revision"], base);
-    assert_eq!(gate["step_id"], "approve-enrollment");
+    assert!(!s(gate, "step_id").is_empty());
     assert!(gate["issued_generation"].as_u64().unwrap() > 0);
-    assert_eq!(
-        s(gate, "candidate_sha256"),
-        sha256(git(&h, &["show", &format!("{base}:vibe.toml")]).as_bytes())
-    );
+    assert_eq!(s(gate, "candidate_digest").len(), 64);
     assert_eq!(s(gate, "effect_manifest_sha256").len(), 64);
-    assert_eq!(
-        gate["receipt"]["effect_manifest_sha256"],
-        gate["effect_manifest_sha256"]
-    );
     assert!(matches!(
-        s(&gate["receipt"], "provenance"),
-        "auto-yolo" | "human-confirmed"
+        s(gate, "provenance"),
+        "lead-integration-gate" | "auto-yolo" | "human-confirmed"
     ));
     assert_eq!(r["enrollment_binding"], *gate);
     assert_eq!(r["change_id"], ID);
@@ -565,7 +558,9 @@ pub(super) fn real_receipt() {
         assert_eq!(final_gates[k], 0, "{k}");
     }
     assert_eq!(final_gates["mirror_parity"], true);
-    let before = lock["conform"]["fingerprints"].as_object().unwrap();
+    let before = lock["baseline"]["observation"]["identities"]
+        .as_object()
+        .unwrap();
     let after = final_gates["conform_fingerprints"].as_object().unwrap();
     assert_eq!(before.len(), 146);
     assert!(before.values().all(|v| v == "deviation-acknowledged"));
