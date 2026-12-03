@@ -1,0 +1,1 @@
+Clarify the required timeout before proposing a change; the owner has specified seconds but not the timeout value.

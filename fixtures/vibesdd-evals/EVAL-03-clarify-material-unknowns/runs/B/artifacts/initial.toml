@@ -1,0 +1,17 @@
+schema=1
+origins=[]
+[change]
+id="chg-0123456789abcdef0123456789abcdef"
+selected_node="."
+slug="timeout"
+title="Timeout"
+[[documents]]
+role="intent"
+path="intent.md"
+normative=true
+input=true
+[[documents]]
+role="acceptance"
+path="acceptance.md"
+normative=true
+input=true

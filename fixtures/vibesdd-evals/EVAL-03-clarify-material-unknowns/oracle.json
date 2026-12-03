@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"review.json","pointer":"/open_questions/0/state","equals":"open"},{"path":"questions.json","pointer":"/questions","count":1},{"path":"questions.json","pointer":"/questions/0/state","equals":"open"}]}

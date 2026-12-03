@@ -1,0 +1,23 @@
+{
+  "protocol": "vibe-change-review/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "target_ref": "working-tree",
+  "target_oid": null,
+  "aggregate_freshness": "fresh",
+  "writable_preview": "checked-ok",
+  "operations": [],
+  "affected_addresses": [],
+  "new_addresses": [],
+  "would_drop": [],
+  "open_questions": [
+    {
+      "id": "q-1",
+      "text": "Timeout: how many seconds?",
+      "about": null,
+      "state": "open"
+    }
+  ],
+  "coverage": null,
+  "coverage_snapshot": null,
+  "diagnostics": []
+}
