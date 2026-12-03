@@ -20,6 +20,7 @@ const COORDINATES: [(&str, &str, &str); 2] = [
 
 const HOST_MANIFEST: &str = r#"[project]
 name = "owner-scenario"
+group = "local.owner-scenario"
 version = "0.0.1"
 
 [requires.packages]
@@ -81,13 +82,15 @@ pub fn create_epoch_a(user: &UserScratch, scenario: &Path, registry: &Path) -> E
         .arg(&project)
         .assert()
         .success();
-    assert!(
+    assert_eq!(
         Manifest::read(project.join("vibe.toml"))
             .unwrap()
             .project
             .unwrap()
             .group
-            .is_none()
+            .unwrap()
+            .as_str(),
+        "local.owner-scenario"
     );
     write_cargo_files(&project);
 
@@ -323,7 +326,10 @@ fn assert_no_authority_genre(project: &Path) {
         }
     }
     let manifest = Manifest::read(project.join("vibe.toml")).unwrap();
-    assert!(manifest.project.unwrap().group.is_none());
+    assert_eq!(
+        manifest.project.unwrap().group.unwrap().as_str(),
+        "local.owner-scenario"
+    );
     assert!(manifest.extension_controls.uses.is_empty());
     assert!(manifest.extension_controls.disable.is_empty());
     assert!(manifest.extensions.is_empty());

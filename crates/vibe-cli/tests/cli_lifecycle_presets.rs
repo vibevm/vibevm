@@ -81,7 +81,20 @@ fn project(user: &UserScratch, registry: &Path) -> tempfile::TempDir {
         .success();
 
     let manifest = Manifest::read(project.path().join("vibe.toml")).unwrap();
-    assert!(manifest.project.unwrap().group.is_none());
+    let slug = project
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .replace('%', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
+    assert_eq!(
+        manifest.project.unwrap().group.unwrap().as_str(),
+        format!("local.{slug}")
+    );
 
     fs::write(
         project.path().join("Cargo.toml"),

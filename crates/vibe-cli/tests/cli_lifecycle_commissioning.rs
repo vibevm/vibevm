@@ -143,7 +143,10 @@ fn phase_announcer_owner_scenario_is_green_end_to_end() {
     assert_eq!(after, before);
     assert_eq!(extensions.command, "extensions");
     assert!(extensions.ok);
-    assert_eq!(extensions.project.identity, "__host__/owner-scenario");
+    assert_eq!(
+        extensions.project.identity,
+        "local.owner-scenario/owner-scenario"
+    );
     assert_eq!(extensions.project.manifest_kind, ManifestKind::Project);
     assert_eq!(extensions.project.version, "0.0.1");
     assert_eq!(

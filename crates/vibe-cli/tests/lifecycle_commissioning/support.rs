@@ -304,7 +304,7 @@ pub fn binary_candidate(project: &Path) -> PathBuf {
     let candidates = walkdir::WalkDir::new(project.join("target"))
         .into_iter()
         .filter_map(Result::ok)
-        .filter(|entry| entry.file_name() == expected)
+        .filter(|entry| entry.file_type().is_file() && entry.file_name() == expected)
         .map(|entry| entry.into_path())
         .collect::<Vec<_>>();
     assert_eq!(candidates.len(), 1, "binary candidates: {candidates:?}");

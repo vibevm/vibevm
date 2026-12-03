@@ -22,8 +22,11 @@ mod root_role;
 mod stack_choice;
 
 use specmark::spec;
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    io::{self, IsTerminal},
+};
 
 use anyhow::{Context, Result, bail};
 use vibe_core::manifest::{
@@ -127,7 +130,10 @@ pub fn run(ctx: &output::Context, args: InitArgs) -> Result<()> {
     let mut user_config = UserConfig::load_own().unwrap_or_default();
 
     // Determine if interactive prompts should run.
-    let interactive = console::user_attended() && !ctx.is_json() && !ctx.is_unattended();
+    let interactive = io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+        && !ctx.is_json()
+        && !ctx.is_unattended();
 
     match mode {
         InitMode::Project if args.detect_stack => {

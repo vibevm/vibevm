@@ -2,6 +2,8 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-024#INIT-ROOT-ROLE");
 
+mod group;
+
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -27,6 +29,9 @@ pub(super) struct RootPlan {
     pub app: Option<super::app::Scaffold>,
 }
 
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-086#INIT-GROUP-PRECEDENCE"
+)]
 pub(super) fn plan(
     ctx: &output::Context,
     args: &InitArgs,
@@ -50,12 +55,22 @@ pub(super) fn plan(
     if manifest_path.exists() {
         return existing(args, Manifest::read(&manifest_path)?);
     }
-    let default_name = super::helpers::resolve_name(args, root)?;
+    let default_name = if args.init_type == Some(InitType::Package) {
+        super::helpers::resolve_name(args, root)?
+    } else {
+        group::project_name(root)
+    };
+    let initial_group = group::initial_group(args, root)?;
     let fields = prompts::project_fields_from_args(args, &default_name, user_config);
     let (role, fields, group, kind) = if interactive {
         ctx.suspend_progress(|| {
             let mut dialogue = TerminalIdentity { ctx };
-            let (role, fields, group) = collect_identity(args, fields, &mut dialogue)?;
+            let (role, fields, group) = collect_identity(
+                args,
+                fields,
+                initial_group.as_deref().unwrap_or_default(),
+                &mut dialogue,
+            )?;
             let fixed_identity = InitArgs {
                 name: Some(fields.name.clone()),
                 ..args.clone()
@@ -78,11 +93,11 @@ pub(super) fn plan(
         (
             role,
             fields,
-            args.group.clone(),
+            initial_group,
             super::package::requested_kind(args)?,
         )
     };
-    validate_fields(&fields, role == InitType::Package)?;
+    validate_fields(&fields, true)?;
     if let Some(group) = &group {
         validate_group(group)?;
     }
@@ -103,7 +118,7 @@ pub(super) fn plan(
 /// The identity dialogue finishes before metadata and before any writes.
 trait IdentityDialogue {
     fn introduction(&mut self);
-    fn group(&mut self) -> Result<String>;
+    fn group(&mut self, default: &str) -> Result<String>;
     fn name(&mut self, default: &str) -> Result<String>;
     fn role(&mut self) -> Result<InitType>;
 }
@@ -117,8 +132,8 @@ impl IdentityDialogue for TerminalIdentity<'_> {
         prompts::identity_introduction(self.ctx);
     }
 
-    fn group(&mut self) -> Result<String> {
-        prompts::text("Group (reverse-DNS)", "", false)
+    fn group(&mut self, default: &str) -> Result<String> {
+        prompts::text("Group (reverse-DNS)", default, false)
     }
 
     fn name(&mut self, default: &str) -> Result<String> {
@@ -143,35 +158,31 @@ impl IdentityDialogue for TerminalIdentity<'_> {
 fn collect_identity(
     args: &InitArgs,
     mut fields: ProjectFields,
+    default_group: &str,
     dialogue: &mut impl IdentityDialogue,
 ) -> Result<(InitType, ProjectFields, String)> {
     dialogue.introduction();
     let group = match &args.group {
         Some(group) => group.clone(),
-        None => dialogue.group()?.trim().to_string(),
+        None => dialogue.group(default_group)?.trim().to_string(),
     };
     validate_group(&group)?;
     if args.name.is_none() {
         fields.name = dialogue.name(&fields.name)?;
     }
-    if fields.name.trim().is_empty() {
-        bail!("initialization name must not be empty");
-    }
+    vibe_core::PackageName::parse(&fields.name).context("invalid initialization name")?;
     let role = match args.init_type {
         Some(role) => role,
         None => dialogue.role()?,
     };
-    if role == InitType::Package {
-        vibe_core::PackageName::parse(&fields.name).context("invalid initialization name")?;
-        if args.version.is_none() {
-            fields.version = "0.1.0".to_string();
-        }
+    if role == InitType::Package && args.version.is_none() {
+        fields.version = "0.1.0".to_string();
     }
     Ok((role, fields, group))
 }
 
-pub(super) fn validate_fields(fields: &ProjectFields, package: bool) -> Result<()> {
-    if package {
+pub(super) fn validate_fields(fields: &ProjectFields, qualified_name: bool) -> Result<()> {
+    if qualified_name {
         vibe_core::PackageName::parse(&fields.name).context("invalid initialization name")?;
     } else if fields.name.trim().is_empty() {
         bail!("project name must not be empty");
@@ -363,6 +374,7 @@ mod tests {
     }
 
     struct FakeIdentity {
+        group_default: Option<String>,
         events: Vec<&'static str>,
         group: &'static str,
         name: &'static str,
@@ -384,13 +396,19 @@ mod tests {
         fn introduction(&mut self) {
             self.events.push("introduction");
         }
-        fn group(&mut self) -> Result<String> {
+        fn group(&mut self, default: &str) -> Result<String> {
             self.visit("group")?;
+            self.group_default = Some(default.to_owned());
             Ok(self.group.into())
         }
-        fn name(&mut self, _default: &str) -> Result<String> {
+        fn name(&mut self, default: &str) -> Result<String> {
             self.visit("name")?;
-            Ok(self.name.into())
+            Ok(if self.name.is_empty() {
+                default
+            } else {
+                self.name
+            }
+            .into())
         }
         fn role(&mut self) -> Result<InitType> {
             self.visit("role")?;
@@ -400,6 +418,7 @@ mod tests {
 
     fn dialogue() -> FakeIdentity {
         FakeIdentity {
+            group_default: None,
             events: vec![],
             group: "org.example",
             name: "package-name",
@@ -409,10 +428,13 @@ mod tests {
     }
 
     #[test]
-    fn identity_introduction_and_namespace_precede_role_and_metadata() {
+    #[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-086#INIT-GROUP-PRECEDENCE")]
+    fn foundation_init_dialogue_prefill_and_override() {
         let mut dialogue = dialogue();
-        let (role, selected, group) = collect_identity(&args(), fields(), &mut dialogue).unwrap();
+        let (role, selected, group) =
+            collect_identity(&args(), fields(), "local.sample", &mut dialogue).unwrap();
         assert_eq!(dialogue.events, ["introduction", "group", "name", "role"]);
+        assert_eq!(dialogue.group_default.as_deref(), Some("local.sample"));
         assert_eq!(role, InitType::Package);
         assert_eq!(group, "org.example");
         assert_eq!(selected.name, "package-name");
@@ -430,7 +452,8 @@ mod tests {
     }
 
     #[test]
-    fn supplied_identity_skips_questions_and_preserves_values() {
+    #[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-086#INIT-GROUP-PRECEDENCE")]
+    fn foundation_init_dialogue_supplied_identity_skips_questions() {
         let mut args = args();
         args.group = Some("org.supplied".into());
         args.name = Some("supplied-name".into());
@@ -438,8 +461,9 @@ mod tests {
         args.version = Some("2.3.4".into());
         let fields = prompts::project_fields_from_args(&args, "directory", &UserConfig::default());
         let mut dialogue = dialogue();
-        let (_, selected, group) = collect_identity(&args, fields, &mut dialogue).unwrap();
+        let (_, selected, group) = collect_identity(&args, fields, "", &mut dialogue).unwrap();
         assert_eq!(dialogue.events, ["introduction"]);
+        assert!(dialogue.group_default.is_none());
         assert_eq!(group, "org.supplied");
         assert_eq!(selected.name, "supplied-name");
         assert_eq!(selected.version, "2.3.4");
@@ -449,7 +473,7 @@ mod tests {
     fn invalid_group_and_cancel_stop_later_identity_questions() {
         let mut invalid = dialogue();
         invalid.group = "invalid";
-        assert!(collect_identity(&args(), fields(), &mut invalid).is_err());
+        assert!(collect_identity(&args(), fields(), "local.sample", &mut invalid).is_err());
         assert_eq!(invalid.events, ["introduction", "group"]);
         for (cancel, expected) in [
             ("group", vec!["introduction", "group"]),
@@ -458,21 +482,29 @@ mod tests {
         ] {
             let mut cancelled = dialogue();
             cancelled.cancel_at = Some(cancel);
-            assert!(collect_identity(&args(), fields(), &mut cancelled).is_err());
+            assert!(collect_identity(&args(), fields(), "local.sample", &mut cancelled).is_err());
             assert_eq!(cancelled.events, expected);
         }
     }
 
     #[test]
-    fn selected_role_keeps_human_project_names_and_enforces_package_grammar() {
+    #[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-086#INIT-MINUTE-ZERO")]
+    fn foundation_init_dialogue_fresh_names_and_legacy_manifest() {
         let mut project = dialogue();
         project.role = InitType::Project;
         project.name = "My project";
-        assert!(collect_identity(&args(), fields(), &mut project).is_ok());
+        assert!(collect_identity(&args(), fields(), "local.sample", &mut project).is_err());
+        project.name = "";
+        let (_, selected, _) =
+            collect_identity(&args(), fields(), "local.sample", &mut project).unwrap();
+        assert_eq!(selected.name, "sample");
+        let legacy =
+            Manifest::parse_str("[project]\nname = \"My project\"\nversion = \"0.0.1\"").unwrap();
+        assert_eq!(existing(&args(), legacy).unwrap().fields.name, "My project");
         for name in ["My project", "-package", "package-", "package--name"] {
             let mut package = dialogue();
             package.name = name;
-            assert!(collect_identity(&args(), fields(), &mut package).is_err());
+            assert!(collect_identity(&args(), fields(), "local.sample", &mut package).is_err());
         }
     }
 
