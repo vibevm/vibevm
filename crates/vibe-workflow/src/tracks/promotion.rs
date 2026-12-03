@@ -23,7 +23,7 @@ pub(crate) fn read(p: &Project, path: &str) -> Result<Vec<u8>> {
         .map_err(|_| UnsafePath)?
         .ok_or(PrerequisiteMissing)
 }
-pub(super) fn blob(p: &Project, oid: &str, path: &str) -> Result<Vec<u8>> {
+pub(crate) fn blob(p: &Project, oid: &str, path: &str) -> Result<Vec<u8>> {
     let out = crate::portable::git(p.root_path())
         .env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("GIT_NO_LAZY_FETCH", "1")
@@ -93,6 +93,7 @@ pub(crate) fn promotion_prerequisites(root: &Path, target: &str) -> Result<Strin
 #[serde(deny_unknown_fields)]
 pub(crate) struct Import {
     pub file: String,
+    pub track: WorkflowTrack,
     pub row: Value,
     pub base: String,
     pub path: String,
@@ -100,46 +101,52 @@ pub(crate) struct Import {
     pub request_hash: String,
 }
 impl Import {
-    pub fn select(p: &Project, file: &str) -> Result<Self> {
+    pub fn select(p: &Project, track: WorkflowTrack, file: &str) -> Result<Self> {
         let request_hash = sha256(&read(p, file).map_err(|_| MissingSelection)?);
-        let (choice, report) = selection::verify(p, WorkflowTrack::Import, file)?;
+        let (choice, report) = selection::verify(p, track, file)?;
         let base = promotion_prerequisites(p.root_path(), &choice.target)?;
         if choice.selection.subject_revision.as_ref() != Some(&base) {
             return Err(PrerequisiteMissing);
         }
-        let row = report
-            .domains
-            .into_iter()
-            .filter_map(|d| d.import_preview)
-            .filter(|v| v.domain == choice.domain)
-            .flat_map(|v| v.candidates)
-            .find(|r| {
-                r["locator"] == choice.selection.locator
-                    && r["origin_space"] == choice.selection.origin_space
-                    && r["target"] == choice.target
-                    && r["mapping"] == "proposed"
-            })
-            .ok_or(MissingSelection)?;
-        for path in [
-            Self::field(&row, "source_path")?.to_owned(),
-            crate::diagnose::join(
-                if choice.domain == "." {
-                    ""
-                } else {
-                    &choice.domain
-                },
-                "observations/import.json",
-            ),
-        ] {
-            if blob(p, &base, &path)? != read(p, &path)? {
-                return Err(PrerequisiteMissing);
+        let row = if track == WorkflowTrack::Adopt {
+            crate::tracks::adopt::selected_row(&choice, &report)?
+        } else {
+            let row = report
+                .domains
+                .into_iter()
+                .filter_map(|d| d.import_preview)
+                .filter(|v| v.domain == choice.domain)
+                .flat_map(|v| v.candidates)
+                .find(|r| {
+                    r["locator"] == choice.selection.locator
+                        && r["origin_space"] == choice.selection.origin_space
+                        && r["target"] == choice.target
+                        && r["mapping"] == "proposed"
+                })
+                .ok_or(MissingSelection)?;
+            for path in [
+                Self::field(&row, "source_path")?.to_owned(),
+                crate::diagnose::join(
+                    if choice.domain == "." {
+                        ""
+                    } else {
+                        &choice.domain
+                    },
+                    "observations/import.json",
+                ),
+            ] {
+                if blob(p, &base, &path)? != read(p, &path)? {
+                    return Err(PrerequisiteMissing);
+                }
             }
-        }
+            row
+        };
         if sha256(&read(p, file)?) != request_hash {
             return Err(MissingSelection);
         }
         let title = format!(
-            "Import {} from {}; accept {}: {}",
+            "{:?} {} from {}; accept {}: {}",
+            track,
             choice.target,
             choice.selection.locator,
             choice.selection.answer,
@@ -147,6 +154,7 @@ impl Import {
         );
         let selected = Self {
             file: file.into(),
+            track,
             row,
             base,
             path: destination(p, &choice.target)?,
@@ -155,6 +163,17 @@ impl Import {
         };
         selected.projection(p)?;
         Ok(selected)
+    }
+    fn id(&self, w: &Workflow) -> String {
+        format!(
+            "{}-{}",
+            if self.track == WorkflowTrack::Adopt {
+                "adopt"
+            } else {
+                "import"
+            },
+            w.session_id
+        )
     }
     fn field<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
         v[k].as_str().ok_or(InvalidState)
@@ -221,7 +240,7 @@ impl Import {
         ))
     }
     pub fn verify(&self, p: &Project) -> Result<()> {
-        let current = Self::select(p, &self.file).map_err(|_| StaleApproval)?;
+        let current = Self::select(p, self.track, &self.file).map_err(|_| StaleApproval)?;
         if current.row != self.row
             || current.base != self.base
             || current.request_hash != self.request_hash
@@ -248,7 +267,7 @@ impl Import {
             return Err(InvalidState);
         };
         let projection = self.projection(p)?;
-        if model.id != format!("import-{}", w.session_id)
+        if model.id != self.id(w)
             || model.manifest.title() != self.title
             || !model.diagnostics.is_empty()
             || op.class != projection.class
@@ -299,6 +318,9 @@ impl Import {
                 sha256: sha256(&bytes),
             })
         }
+        if self.track == WorkflowTrack::Adopt {
+            tests.extend(crate::tracks::adopt::work(self, p, model, false)?);
+        }
         Ok(EffectManifest {
             schema: 1,
             action: EffectAction::Promote,
@@ -329,7 +351,7 @@ use crate::{
 };
 impl Import {
     pub fn begin(&self, p: &Project, w: &mut Workflow) -> Result<()> {
-        let id = format!("import-{}", w.session_id);
+        let id = self.id(w);
         let dir = format!("vibevm/vibespecs/changes/{id}");
         if w.base_revision != self.base
             || p.dir_if_present(&["vibevm", "vibespecs", "changes", &id])
@@ -373,7 +395,7 @@ impl Import {
         use vibe_requirements::change::{
             plan_fold, read_change_model, read_documents, review::review_change,
         };
-        let id = format!("import-{}", w.session_id);
+        let id = self.id(w);
         let dir = format!("vibevm/vibespecs/changes/{id}");
         let ack = evidence
             .map(serde_json::from_slice::<Value>)
@@ -394,15 +416,19 @@ impl Import {
                 {
                     return Err(InvalidState);
                 }
+                let stage = self.stage(p, &model.id)?;
+                if self.track == WorkflowTrack::Adopt {
+                    crate::tracks::adopt::work(self, p, &model, true)?;
+                }
                 issue(
                     w,
                     "stage-import",
-                    self.stage(p, &model.id)?,
+                    stage,
                     vec![dir],
                     "Pinned op-import with the issued base and exact selected typed payload; ACK {\"observe\":true}",
                 );
             }
-            "stage-import" | OWNER | "plan-import" => {
+            "stage-import" | OWNER | "plan-import" | "build-adopt" => {
                 let model = read_change_model(&selected, &id).map_err(|_| StaleApproval)?;
                 let docs = read_documents(&selected, &model).map_err(|_| StaleApproval)?;
                 let eval = plan_fold(&model, &docs, false);
@@ -442,6 +468,9 @@ impl Import {
                     "vibe change review {id} --against {}\nvibe change check {id} --against {}",
                     self.base, self.base
                 );
+                if w.step_id == "build-adopt" && !crate::tracks::adopt::build(self, p, w, b)? {
+                    return Ok(());
+                }
                 if w.step_id == "plan-import" {
                     issue(
                         w,
@@ -450,7 +479,10 @@ impl Import {
                         vec![self.path.clone()],
                         "Document equals the approved postimage; ACK {\"observe\":true}",
                     );
-                } else if w.control_level != ControlLevel::Yolo && proof.is_none() {
+                } else if w.step_id != "build-adopt"
+                    && w.control_level != ControlLevel::Yolo
+                    && proof.is_none()
+                {
                     issue(
                         w,
                         OWNER,
@@ -469,11 +501,17 @@ impl Import {
                     {
                         return Err(StaleApproval);
                     }
-                    let r = crate::frontier::recipe::receipt(w, &effect, proof)?;
-                    b.insert(
-                        format!("{effect_dir}/receipt.json"),
-                        crate::state::canonical(&r).map_err(|e| e.code)?,
-                    );
+                    if w.step_id != "build-adopt" {
+                        let r = crate::frontier::recipe::receipt(w, &effect, proof)?;
+                        b.insert(
+                            format!("{effect_dir}/receipt.json"),
+                            crate::state::canonical(&r).map_err(|e| e.code)?,
+                        );
+                        if self.track == WorkflowTrack::Adopt {
+                            issue(w, "build-adopt", "Run original characterization and selected acceptance against the scoped implementation; ACK {\"observe\":true}.".into(), self.build_area()?, "A locally observed matching run");
+                            return Ok(());
+                        }
+                    }
                     issue(
                         w,
                         "plan-import",
@@ -524,7 +562,12 @@ impl Import {
                         return Err(StaleApproval);
                     }
                     w.predecessor_step_id = Some(w.step_id.clone());
-                    w.step_id = "complete".into();
+                    w.step_id = if self.track == WorkflowTrack::Adopt {
+                        "next-cohort"
+                    } else {
+                        "complete"
+                    }
+                    .into();
                     w.outcome = StepOutcome::Completed;
                     w.prompt = None;
                 }

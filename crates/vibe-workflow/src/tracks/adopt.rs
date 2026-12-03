@@ -65,7 +65,17 @@ pub(crate) fn attach(p: &Project, base: &str, files: &BTreeSet<String>, row: &mu
     let present = |s| files.contains(&join(base, s));
     if present(INDEX) || present(SIDECAR) {
         match held(p, base) {
-            Ok(v) => row.adopt_preview = Some(v),
+            Ok(v) => {
+                let setup = match p.read_source_bytes("vibe.toml") {
+                    Ok(None) => "Separately authorize enrollment from the VibeSDD flow.",
+                    Ok(Some(_)) => {
+                        "Review any needed in-place VibeSDD enrollment and process selection; never reinitialize."
+                    }
+                    Err(_) => "Inspect the unreadable manifest; do not replace it.",
+                };
+                row.missing.push(format!("Promotion prerequisites: {setup} If the canonical target is absent, separately authorize create-only `vibe spec new` and commit the target."));
+                row.adopt_preview = Some(v);
+            }
             Err(e) => row.missing.push(format!("adopt preview: {e}")),
         }
     }
@@ -187,6 +197,13 @@ impl Cohort<'_> {
             let actual = raw.strip_suffix('\n').unwrap_or(raw);
             if !actual.contains(['\n', '\r']) && row.observed_output.as_deref() == Some(actual) {
                 witness = json!({"input":row.input,"stdout":raw,"actual_output":actual,"stdout_path":stdout,"stdout_sha256":hash,"subject_revision":self.revision,"run_record":join(self.base,RUN)});
+                if let Some(script) = run["implementation_path"].as_str() {
+                    let local = self.local(script)?;
+                    if !local.ends_with(".py") {
+                        return Err(Error::InvalidState);
+                    }
+                    witness["implementation_path"] = json!(script);
+                }
                 label = match &row.documented_output {
                     Some(o) if documented && o == actual => "CONVERGENCE",
                     Some(_) if documented => "DIVERGENCE",
@@ -323,3 +340,103 @@ fn held(p: &Project, base: &str) -> Result<ObservationSidecar> {
     result.preview_sha256 = digest(&result)?;
     Ok(result)
 }
+
+use super::{
+    import_dialect::promotion::Import,
+    selection::{OwnerSelection, Selected},
+};
+use crate::{
+    diagnose::Diagnosis,
+    error::WorkflowErrorCode::{InvalidState, MissingSelection},
+};
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-R-BROWNFIELD-RECOVERY")]
+pub(crate) fn selected_behavior(
+    sidecar: &ObservationSidecar,
+    owner_selection: Option<&OwnerSelection>,
+) -> Result<String> {
+    let s = owner_selection.ok_or(MissingSelection)?;
+    if s.preview_sha256 != sidecar.preview_sha256
+        || s.subject_revision != sidecar.subject_revision
+        || s.answer.trim().is_empty()
+        || s.rationale.trim().is_empty()
+    {
+        return Err(MissingSelection);
+    }
+    let mut claims = sidecar
+        .claims
+        .iter()
+        .filter(|row| row["source_locator"] == s.locator && row["origin_space"] == s.origin_space);
+    let row = claims.next().ok_or(MissingSelection)?;
+    if claims.next().is_some()
+        || !matches!(
+            row["reflexion"].as_str(),
+            Some("DIVERGENCE" | "CONVERGENCE" | "GHOST_DOC" | "UNDOCUMENTED_CODE")
+        )
+        || !(row["observed_behavior"] == s.answer
+            || row["observation"]["documented_output"] == s.answer
+            || (row["proposed"]["status"] == "spec/void" && s.answer == "retire"))
+    {
+        return Err(MissingSelection);
+    }
+    Ok(s.answer.clone())
+}
+pub(super) fn selected_row(choice: &Selected, report: &Diagnosis) -> Result<Value> {
+    let preview = report
+        .domains
+        .iter()
+        .filter_map(|r| r.adopt_preview.as_ref())
+        .find(|r| r.cohort == choice.domain)
+        .ok_or(MissingSelection)?;
+    let answer = selected_behavior(preview, Some(&choice.selection))?;
+    let claim = preview
+        .claims
+        .iter()
+        .find(|r| r["source_locator"] == choice.selection.locator)
+        .ok_or(MissingSelection)?;
+    let mut row = claim["proposed"].clone();
+    if row.is_null()
+        && claim["reflexion"] == "DIVERGENCE"
+        && claim["observation"]["proposed"].is_null()
+    {
+        row = json!({"status":"spec/done","requires":"implementation,verification"});
+    }
+    if !row.is_object() || (row["status"] == "spec/void") != (answer == "retire") {
+        return Err(InvalidState);
+    }
+    let (_, key) = choice.target.split_once('#').ok_or(MissingSelection)?;
+    if key.is_empty()
+        || !key.starts_with(|c: char| c.is_ascii_alphabetic())
+        || !key
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    {
+        return Err(MissingSelection);
+    }
+    let (source, _) = choice
+        .selection
+        .locator
+        .rsplit_once(":L")
+        .ok_or(MissingSelection)?;
+    row["source_path"] = json!(source);
+    row["source_sha256"] = claim["evidence_sha256"].clone();
+    row["title"] = claim["claim"].clone();
+    row["target"] = json!(choice.target);
+    row["paragraphs"] = json!([format!(
+        "{}: {}. {}",
+        claim["observation"]["input"].as_str().ok_or(InvalidState)?,
+        answer,
+        choice.selection.rationale
+    )]);
+    row["answer"] = json!(answer);
+    row["cohort"] = json!(choice.domain);
+    row["sidecar"] = json!({"schema":1,"cohort":choice.domain,"subject_revision":preview.subject_revision,"claims":[claim],"outcome":preview.outcome});
+    Ok(row)
+}
+
+#[path = "adopt_work.rs"]
+mod work_record;
+pub(crate) use work_record::work;
+#[path = "adopt_build.rs"]
+mod build_record;
+pub(crate) use build_record::{build, verify_build};

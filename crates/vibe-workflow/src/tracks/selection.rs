@@ -68,34 +68,42 @@ pub fn verify(
         return Err(MissingSelection);
     }
     let report = crate::diagnose::diagnose_held(project).map_err(|_| MissingSelection)?;
-    // Adoption supplies its own selectable behavior projection in R-2.
-    if track != WorkflowTrack::Import {
-        return Err(MissingSelection);
-    }
-    let mut previews = report
-        .domains
-        .iter()
-        .filter_map(|row| row.import_preview.as_ref())
-        .filter(|p| p.domain == r.domain);
-    let preview = previews.next().ok_or(MissingSelection)?;
-    if previews.next().is_some()
-        || preview.subject_revision != s.subject_revision
-        || preview.preview_sha256 != s.preview_sha256
-        || s.answer != r.target
-    {
-        return Err(MissingSelection);
-    }
-    let count = preview
-        .candidates
-        .iter()
-        .filter(|row| {
-            row["mapping"] == "proposed"
-                && row["target"] == r.target
-                && row["locator"] == s.locator
-                && row["origin_space"] == s.origin_space
-        })
-        .count();
-    if count != 1 {
+    if track == WorkflowTrack::Adopt {
+        let preview = report
+            .domains
+            .iter()
+            .filter_map(|row| row.adopt_preview.as_ref())
+            .find(|p| p.cohort == r.domain)
+            .ok_or(MissingSelection)?;
+        super::adopt::selected_behavior(preview, Some(s))?;
+    } else if track == WorkflowTrack::Import {
+        let mut previews = report
+            .domains
+            .iter()
+            .filter_map(|row| row.import_preview.as_ref())
+            .filter(|p| p.domain == r.domain);
+        let preview = previews.next().ok_or(MissingSelection)?;
+        if previews.next().is_some()
+            || preview.subject_revision != s.subject_revision
+            || preview.preview_sha256 != s.preview_sha256
+            || s.answer != r.target
+        {
+            return Err(MissingSelection);
+        }
+        let count = preview
+            .candidates
+            .iter()
+            .filter(|row| {
+                row["mapping"] == "proposed"
+                    && row["target"] == r.target
+                    && row["locator"] == s.locator
+                    && row["origin_space"] == s.origin_space
+            })
+            .count();
+        if count != 1 {
+            return Err(MissingSelection);
+        }
+    } else {
         return Err(MissingSelection);
     }
     let frame = (

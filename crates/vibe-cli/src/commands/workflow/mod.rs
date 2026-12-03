@@ -106,7 +106,7 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
             request: file,
             ..
         } => {
-            if track == WorkflowTrack::Import || file.is_some() {
+            if matches!(track, WorkflowTrack::Import | WorkflowTrack::Adopt) || file.is_some() {
                 return promotion::start(
                     &project,
                     &store,

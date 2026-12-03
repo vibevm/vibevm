@@ -108,22 +108,35 @@ impl promotion::Import {
         let (stage, state) = self.attr("status")?.split_once('/').ok_or(InvalidState)?;
         let stage = Stage::parse(stage).ok_or(InvalidState)?;
         let state = State::parse(state).ok_or(InvalidState)?;
-        if (stage, state) != (Stage::Spec, State::Done) {
-            return Err(InvalidState);
-        }
-        let csv = self.attr("requires")?;
-        let req = ArtifactRequirements::parse_csv(csv).map_err(|_| InvalidState)?;
-        let valid = if self.row["origin_space"] == "boundary" {
-            super::super::import_schemas::valid_choice(csv, self.row["ref"].as_str())
+        let adopt = self.track == crate::model::WorkflowTrack::Adopt;
+        let void = adopt && (stage, state) == (Stage::Spec, State::Void);
+        let req = if void {
+            if self.row.get("requires").is_some() {
+                return Err(InvalidState);
+            }
+            None
         } else {
-            matches!(
-                csv,
-                "implementation,verification" | "decision" | "specification"
-            )
+            let csv = self.attr("requires")?;
+            let requirements = ArtifactRequirements::parse_csv(csv).map_err(|_| InvalidState)?;
+            let valid = if self.row["origin_space"] == "boundary" {
+                super::super::import_schemas::valid_choice(csv, self.row["ref"].as_str())
+            } else {
+                matches!(
+                    csv,
+                    "implementation,verification" | "decision" | "specification"
+                ) || adopt && matches!(csv, "documentation" | "plan" | "research" | "disposition")
+            };
+            if requirements.to_csv() != csv
+                || !valid
+                || !((stage, state) == (Stage::Spec, State::Done)
+                    || adopt
+                        && (stage, state) == (Stage::Doc, State::Done)
+                        && csv == "documentation")
+            {
+                return Err(InvalidState);
+            }
+            Some(requirements)
         };
-        if req.to_csv() != csv || !valid {
-            return Err(InvalidState);
-        }
         let marker = Marker {
             stage,
             state,
@@ -147,8 +160,9 @@ impl promotion::Import {
             granularity: Granularity::Paragraph,
             line: 0,
         };
-        if resolve_terminal(self.attr("target")?, &marker, Some(&req), &NoEvidence).outcome
-            == TerminalOutcome::Unclassified
+        if !void
+            && resolve_terminal(self.attr("target")?, &marker, req.as_ref(), &NoEvidence).outcome
+                == TerminalOutcome::Unclassified
         {
             return Err(InvalidState);
         }
@@ -164,7 +178,7 @@ impl promotion::Import {
                     fact: Some(Fact {
                         id: Some(format!("{key}-claim-{}", i + 1)),
                         status: Some(StatusEl::from(&marker)),
-                        requirements: Some(req.clone()),
+                        requirements: req.clone(),
                     }),
                 })
                 .into(),

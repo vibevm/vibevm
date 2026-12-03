@@ -360,7 +360,7 @@ fn workflow_cli_contract() {
     );
     c.refused(
         &["start", "--track", "adopt", "--creation-key", "pilot"],
-        "WF-UNSUPPORTED-TRACK",
+        "WF-MISSING-SELECTION",
     );
     let before = snapshot(&c.root);
     assert_eq!(

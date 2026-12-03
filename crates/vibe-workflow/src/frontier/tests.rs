@@ -194,6 +194,16 @@ fn frontier_uses_observations_and_halts() {
         *track = WorkflowTrack::Import;
     }
     assert_eq!(start(&store, &import).unwrap_err().code, MissingSelection);
+    if let Operation::Start { track, .. } = &mut import.op {
+        *track = WorkflowTrack::Adopt;
+    }
+    assert_eq!(start(&store, &import).unwrap_err().code, MissingSelection);
+    assert_eq!(
+        start_selected(&store, &req, Some("unavailable"))
+            .unwrap_err()
+            .code,
+        UnsupportedTrack
+    );
     let v = start(&store, &req).unwrap();
     assert_eq!(v, start(&Store::new(&project), &req).unwrap());
     let none = json!({"change_id":null});

@@ -49,7 +49,7 @@ fn save(mut b: Bundle, w: &Workflow, c: &Cursor) -> Transition<(Bundle, Value)> 
         "workflow.toml".into(),
         toml::to_string(w).map_err(|_| InvalidState)?.into_bytes(),
     );
-    let (id, source, digest) = if w.track == WorkflowTrack::Import {
+    let (id, source, digest) = if matches!(w.track, WorkflowTrack::Import | WorkflowTrack::Adopt) {
         let row = &c.evidence["row"];
         (
             "selected-mapping",
@@ -60,7 +60,7 @@ fn save(mut b: Bundle, w: &Workflow, c: &Cursor) -> Transition<(Bundle, Value)> 
         ("consumer-manifest", "vibe.toml", c.manifest.as_str())
     };
     let mut candidate = json!({"schema":1,"candidates":[{"id":id,"source_path":source,"candidate_sha256": digest,"evidence_refs":[{"path":CURSOR,"subject_revision":w.base_revision}]}]});
-    if w.track == WorkflowTrack::Deslop {
+    if matches!(w.track, WorkflowTrack::Adopt | WorkflowTrack::Deslop) {
         candidate["candidates"][0]["evidence_refs"] = json!(
             b.keys()
                 .filter(|k| k.starts_with("evidence/"))
@@ -123,8 +123,9 @@ pub fn start_selected(
         return Err(InvalidState.into());
     };
     let import = match track {
-        WorkflowTrack::Import => Some(promotion::Import::select(
+        WorkflowTrack::Import | WorkflowTrack::Adopt => Some(promotion::Import::select(
             store.consumer(),
+            track,
             file.ok_or(MissingSelection)?,
         )?),
         WorkflowTrack::Bridge | WorkflowTrack::Deslop | WorkflowTrack::Upgrade
@@ -132,7 +133,6 @@ pub fn start_selected(
         {
             None
         }
-        WorkflowTrack::Adopt if file.is_some() => return Err(MissingSelection.into()),
         _ => return Err(UnsupportedTrack.into()),
     };
     if import.is_some()
@@ -356,7 +356,10 @@ pub(crate) fn advance(
     }
     if !matches!(
         w.track,
-        WorkflowTrack::Bridge | WorkflowTrack::Upgrade | WorkflowTrack::Import
+        WorkflowTrack::Bridge
+            | WorkflowTrack::Upgrade
+            | WorkflowTrack::Import
+            | WorkflowTrack::Adopt
     ) {
         return Err(UnsupportedTrack.into());
     }
@@ -371,11 +374,15 @@ pub(crate) fn advance(
     let (dest, path) = store.frontier_placement(req)?;
     let snapshot = area::SourceSnapshot::capture(p, &req.session_id, path.as_deref())?;
     let prompt = w.prompt.as_ref().ok_or(StalePredecessor)?;
-    if w.track == WorkflowTrack::Import {
+    if matches!(w.track, WorkflowTrack::Import | WorkflowTrack::Adopt) {
         let choice: promotion::Import =
             serde_json::from_value(c.evidence.clone()).map_err(|_| InvalidState)?;
         let mut b = b.clone();
         let allowed = prompt.write_area.clone();
+        let stage = w.track == WorkflowTrack::Adopt && w.step_id == "create-import";
+        if stage {
+            c.snapshot.check_write_area(&snapshot, &allowed)?;
+        }
         choice.advance(
             p,
             req,
@@ -387,7 +394,13 @@ pub(crate) fn advance(
             today,
         )?;
         c.snapshot.check_write_area(&snapshot, &allowed)?;
-        c.snapshot = snapshot;
+        c.snapshot = if stage {
+            let after = area::SourceSnapshot::capture(p, &req.session_id, path.as_deref())?;
+            snapshot.check_write_area(&after, &allowed)?;
+            after
+        } else {
+            snapshot
+        };
         return save(b, &w, &c);
     }
     let material = recipe::gate(p, req, dest, "inspect").observe()?;
@@ -430,6 +443,7 @@ pub(crate) fn advance(
 /// Reserved native IDs encode the exact local session; missing local state cannot make one unmanaged.
 pub fn is_managed_import(id: &str) -> bool {
     id.strip_prefix(promotion::PREFIX)
+        .or_else(|| id.strip_prefix("adopt-wf-"))
         .is_some_and(crate::decision::is_hash)
 }
 /// Rebuild the managed import effect on precisely the model about to be folded.
@@ -448,13 +462,13 @@ pub fn verify_managed_apply(
     if !is_managed_import(id) {
         return Ok(());
     }
-    let session = id.strip_prefix("import-").ok_or(InvalidState)?;
+    let (track, session) = id.split_once('-').ok_or(InvalidState)?;
     let store = Store::new(project);
     let view = store.status(session)?;
     let expected = if plan { "plan-import" } else { "apply-import" };
     if unpinned
         || !view["imported_commit_sha256"].is_null()
-        || view["track"] != "import"
+        || view["track"] != track
         || view["step_id"] != expected
         || !view["pending_token"].is_null()
     {
@@ -492,10 +506,22 @@ pub fn verify_managed_apply(
             .map_err(|_| InvalidState)?;
     if w.step_id != expected
         || w.session_id != session
-        || w.track != WorkflowTrack::Import
+        || json!(w.track) != track
         || w.base_revision != choice.base
     {
         return Err(StaleApproval.into());
+    }
+    if w.track == WorkflowTrack::Adopt {
+        c.snapshot.check_write_area(
+            &area::SourceSnapshot::capture(
+                project,
+                session,
+                Some(&format!(".vibe/workflows/{session}")),
+            )?,
+            &[],
+        )?;
+        let runs = member("evidence/adopt-build.json")?;
+        crate::tracks::adopt::verify_build(&choice, project, &decode(&runs)?)?;
     }
     let effect = choice
         .effect(project, &w, model, docs, evaluation)
