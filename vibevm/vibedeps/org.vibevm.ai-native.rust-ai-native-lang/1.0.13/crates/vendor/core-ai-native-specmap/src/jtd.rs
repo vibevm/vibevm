@@ -17,8 +17,8 @@ specmark::scope!("spec://org.vibevm.ai-native/core-ai-native/mechanisms/PROP-014
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::observed;
 use serde_json::Value;
-use walkdir::WalkDir;
 
 use crate::config::Config;
 use crate::fwd;
@@ -119,6 +119,7 @@ fn record_edges(
                 reason: None,
             }),
             None => warnings.push(Warning {
+                edgeContext: None,
                 code: "unknown-schema-verb".to_string(),
                 message: format!(
                     "`metadata.spec` verb `{verb}` is not in the closed set \
@@ -166,6 +167,7 @@ struct SharedVocabulary {
 
 fn warning(code: &str, message: String, file: &str, line: u32) -> Warning {
     Warning {
+        edgeContext: None,
         code: code.to_string(),
         message,
         file: file.to_string(),
@@ -178,9 +180,11 @@ fn load_shared_vocabulary(root: &Path, cfg: &Config) -> (Option<SharedVocabulary
     let Some(declared) = cfg.schema_vocabulary.as_deref() else {
         return (None, Vec::new());
     };
+    observed::incomplete();
     let resolved = match resolve_project_file(root, declared) {
         Ok(resolved) => resolved,
         Err(error) => {
+            observed::vocabulary_error(root, declared, &error.to_string());
             return (
                 None,
                 vec![warning(
@@ -196,7 +200,7 @@ fn load_shared_vocabulary(root: &Path, cfg: &Config) -> (Option<SharedVocabulary
         }
     };
     let file = resolved.provenance;
-    let text = match std::fs::read_to_string(&resolved.path) {
+    let text = match observed::read_to_string(&resolved.path) {
         Ok(text) => text,
         Err(err) => {
             return (
@@ -447,6 +451,7 @@ fn scan_schema_text_with_vocabulary(
                 Vec::new(),
                 Vec::new(),
                 vec![Warning {
+                    edgeContext: None,
                     code: "invalid-schema-json".to_string(),
                     message: format!("JTD schema does not parse as JSON: {e}"),
                     file: file.to_string(),
@@ -460,6 +465,7 @@ fn scan_schema_text_with_vocabulary(
             Vec::new(),
             Vec::new(),
             vec![Warning {
+                edgeContext: None,
                 code: "schema-not-object".to_string(),
                 message: "a JTD schema's root must be a JSON object".to_string(),
                 file: file.to_string(),
@@ -556,11 +562,7 @@ fn scan_schemas(root: &Path, cfg: &Config) -> (Vec<CodeItem>, Vec<Edge>, Vec<War
     let (vocabulary, mut warnings) = load_shared_vocabulary(root, cfg);
     for schema_root_rel in &cfg.schema_roots {
         let schema_root = root.join(schema_root_rel);
-        for entry in WalkDir::new(&schema_root)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_map(Result::ok)
-        {
+        for entry in observed::walk(&schema_root, |_| true) {
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -571,7 +573,7 @@ fn scan_schemas(root: &Path, cfg: &Config) -> (Vec<CodeItem>, Vec<Edge>, Vec<War
             let rel = path.strip_prefix(root).unwrap_or(path);
             let file = fwd(rel);
             let stem = schema_stem(path);
-            match std::fs::read_to_string(path) {
+            match observed::read_to_string(path) {
                 Ok(text) => {
                     let (mut i, mut e, mut w) =
                         scan_schema_text_with_vocabulary(&file, &stem, &text, vocabulary.as_ref());
@@ -580,6 +582,7 @@ fn scan_schemas(root: &Path, cfg: &Config) -> (Vec<CodeItem>, Vec<Edge>, Vec<War
                     warnings.append(&mut w);
                 }
                 Err(err) => warnings.push(Warning {
+                    edgeContext: None,
                     code: "unreadable-file".to_string(),
                     message: format!("could not read: {err}"),
                     file,

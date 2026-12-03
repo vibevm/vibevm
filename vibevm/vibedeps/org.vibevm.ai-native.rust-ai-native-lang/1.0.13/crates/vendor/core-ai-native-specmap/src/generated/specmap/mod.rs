@@ -133,6 +133,19 @@ pub struct Edge {
     pub reason: Option<Box<String>>,
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct EdgeContext {
+    #[serde(rename = "symbol")]
+    pub symbol: String,
+
+    #[serde(rename = "uri")]
+    pub uri: String,
+
+    #[serde(rename = "heir")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heir: Option<Box<String>>,
+}
+
 /// From the unit's kind line (GUIDE-SPEC-AUTHORING §3); absent on legacy-
 /// unmarked units.
 #[derive(Serialize, Deserialize)]
@@ -218,6 +231,10 @@ pub struct SpecUnit {
     #[serde(rename = "status")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<Box<SpecUnitStatus>>,
+
+    #[serde(rename = "tombstone")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tombstone: Option<Box<Tombstone>>,
 }
 
 /// An edge pinned to an older revision than its target unit currently carries
@@ -244,6 +261,13 @@ pub struct Suspect {
     pub uri: String,
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct Tombstone {
+    #[serde(rename = "heir")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heir: Option<Box<String>>,
+}
+
 /// Non-fatal indexer findings (duplicate anchors, malformed kind lines,
 /// unparseable sources). B5: the indexer degrades, never errors, outside the
 /// migrated frontier.
@@ -260,4 +284,8 @@ pub struct Warning {
 
     #[serde(rename = "message")]
     pub message: String,
+
+    #[serde(rename = "edge_context")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edgeContext: Option<Box<EdgeContext>>,
 }

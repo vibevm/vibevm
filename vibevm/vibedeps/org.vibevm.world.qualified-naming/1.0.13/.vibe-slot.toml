@@ -1,7 +1,7 @@
 schema = 1
 source_hash = "sha256:9de5ccf6ddf9794d5fea0ddc11eaedebf6289ce253861ce450ebbdaa62f09221"
 spec_format = "xml"
-converter_recipe = "specdoc/4"
+converter_recipe = "specdoc/5"
 derived_hash = "sha256:93b571aebe20beadb78c9e229ecc48d0598f8c24da5be366656a29472cae0a09"
 
 [[file]]

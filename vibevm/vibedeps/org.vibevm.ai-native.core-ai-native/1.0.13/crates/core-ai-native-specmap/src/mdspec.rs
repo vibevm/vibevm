@@ -10,7 +10,8 @@
 
 specmark::scope!("spec://org.vibevm.ai-native/core-ai-native/mechanisms/PROP-014#spec-units");
 
-use crate::generated::specmap::{SpecUnit, SpecUnitKind, SpecUnitStatus, Warning};
+use crate::generated::specmap::{SpecUnit, SpecUnitKind, SpecUnitStatus, Tombstone, Warning};
+use quick_xml::{Reader, XmlVersion, events::Event};
 use specmark_grammar::is_valid_anchor;
 
 use crate::config::SectionGrain;
@@ -118,6 +119,7 @@ pub(crate) fn parse_kind_line(line: &str) -> Result<Option<KindLine>, String> {
 /// reader mints into the SAME namespace and must warn with the same words.
 pub(crate) fn duplicate_anchor_warning(anchor: &str, file: &str, line: u32) -> Warning {
     Warning {
+        edgeContext: None,
         code: "duplicate-anchor".to_string(),
         message: format!(
             "anchor `{{#{anchor}}}` already used earlier in this file — \
@@ -191,6 +193,7 @@ fn segment_block_facts(
         }
         let span_text = lines[span_lo..span_hi].join("\n");
         units.push(SpecUnit {
+            tombstone: None,
             uri: format!("spec://{namespace}/{doc_path}#{id}"),
             docPath: doc_path.to_string(),
             file: file.to_string(),
@@ -264,6 +267,65 @@ pub fn parse_units(file: &str, text: &str, namespace: &str) -> (Vec<SpecUnit>, V
     parse_units_with(file, text, namespace, 0, SectionGrain::Leaf)
 }
 
+/// Read a section's standalone metadata line, never status-like text in its body.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-089#CODE-EDGE-TOMBSTONE-FIELD"
+)]
+fn section_tombstone(line: &str, namespace: &str, doc_path: &str) -> Option<Box<Tombstone>> {
+    let line = line.trim();
+    let target = if let Some(short) = line.strip_prefix("@status:") {
+        let (status, tail) = short.split_at(short.find(char::is_whitespace).unwrap_or(short.len()));
+        if !matches!(status, "spec/void" | "impl/void") {
+            return None;
+        }
+        if tail.is_empty() {
+            None
+        } else {
+            let target = tail.strip_prefix(" ref=\"")?.strip_suffix('"')?;
+            if target.contains('"') {
+                return None;
+            }
+            Some(target.to_owned())
+        }
+    } else {
+        if !line.starts_with("<status") {
+            return None;
+        }
+        let mut reader = Reader::from_str(line);
+        let Event::Empty(tag) = reader.read_event().ok()? else {
+            return None;
+        };
+        if tag.name().as_ref() != b"status" || reader.buffer_position() != line.len() as u64 {
+            return None;
+        }
+        let (mut stage, mut state, mut target) = (false, false, None);
+        for attr in tag.attributes() {
+            let attr = attr.ok()?;
+            let value = attr
+                .decoded_and_normalized_value(XmlVersion::Implicit1_0, reader.decoder())
+                .ok()?;
+            match attr.key.as_ref() {
+                b"stage" => stage = matches!(value.as_ref(), "spec" | "impl"),
+                b"state" => state = value == "void",
+                b"ref" => target = Some(value.into_owned()),
+                _ => {}
+            }
+        }
+        if !(stage && state) {
+            return None;
+        }
+        target
+    };
+    let heir = target.map(|target| {
+        Box::new(if target.starts_with('#') {
+            format!("spec://{namespace}/{doc_path}{target}")
+        } else {
+            target
+        })
+    });
+    Some(Box::new(Tombstone { heir }))
+}
+
 /// [`parse_units`] carrying the `long-section` quality policy.
 /// `max_section_lines` is inclusive (a section reaching it fires) and `0`
 /// disables it; `grain` selects whether only leaf sections or every section
@@ -324,6 +386,7 @@ fn parse_units_with(
 
         if !is_valid_anchor(&anchor) {
             warnings.push(Warning {
+                edgeContext: None,
                 code: "invalid-anchor".to_string(),
                 message: format!(
                     "anchor `{{#{anchor}}}` is not an id `[A-Za-z][A-Za-z0-9_-]*`; unit skipped"
@@ -360,11 +423,17 @@ fn parse_units_with(
         let mut revision: Option<u32> = None;
         let mut status: Option<SpecUnitStatus> = None;
         let mut disputes: Option<String> = None;
+        let mut tombstone = None;
         if let Some((off, first)) = lines[i + 1..end]
             .iter()
             .enumerate()
             .find(|(_, l)| !l.trim().is_empty())
         {
+            // A title describes the document, not a tombstone section. A child
+            // heading or fence opener in this position is not a status line.
+            if level > 1 && !fenced[i + 1 + off] {
+                tombstone = section_tombstone(first, namespace, &doc_path);
+            }
             match parse_kind_line(first) {
                 Ok(Some(kl)) => {
                     kind = Some(kl.kind);
@@ -374,6 +443,7 @@ fn parse_units_with(
                 }
                 Ok(None) => {}
                 Err(msg) => warnings.push(Warning {
+                    edgeContext: None,
                     code: "malformed-kind-line".to_string(),
                     message: msg,
                     file: file.to_string(),
@@ -396,6 +466,7 @@ fn parse_units_with(
                 let section_lines = end - i;
                 if section_lines >= max_section_lines {
                     warnings.push(Warning {
+                        edgeContext: None,
                         code: "long-section".to_string(),
                         message: format!(
                             "section `{heading}` spans {section_lines} lines \
@@ -410,6 +481,7 @@ fn parse_units_with(
         }
 
         units.push(SpecUnit {
+            tombstone,
             uri: format!("spec://{namespace}/{doc_path}#{anchor}"),
             docPath: doc_path.clone(),
             file: file.to_string(),

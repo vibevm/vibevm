@@ -1,8 +1,8 @@
 schema = 1
 source_hash = "sha256:ae0f0bd021cf16d573cbd7ff09195fd2d25faa69129bb5f5684b2f49b15cd0a5"
 spec_format = "xml"
-converter_recipe = "specdoc/4"
-derived_hash = "sha256:2e7bb929d0110266a88e490c13fa9d10ee0463e5fccc7d7dc018d7474d148641"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:ae0f0bd021cf16d573cbd7ff09195fd2d25faa69129bb5f5684b2f49b15cd0a5"
 
 [[file]]
 path = "LICENSE.md"
@@ -11,9 +11,9 @@ disposition = "copied"
 source = "LICENSE.md"
 
 [[file]]
-path = "README.xml"
-sha256 = "073624b26247cead1c8babd158b18bce8872ea9e79277fe36074b0ef6a378430"
-disposition = "converted"
+path = "README.md"
+sha256 = "9c426b5a91007a96bf3062083b8202eff953c661c45bd839aa02e00af624fb5d"
+disposition = "copied"
 source = "README.md"
 
 [[file]]
@@ -149,9 +149,9 @@ disposition = "copied"
 source = "vibevm/vibespecs/manual-tests/MT-03-casual-continuation.xml"
 
 [[file]]
-path = "vibevm/vibespecs/skills/steward-common/SKILL.xml"
-sha256 = "edd9399db9de8c5b3fb2b48fd68cba9031c2d76ca3f93b93e4dbab76c08d70b2"
-disposition = "converted"
+path = "vibevm/vibespecs/skills/steward-common/SKILL.md"
+sha256 = "67cb4a1e495c661743627842e26fc2f946a7bce08812755a593740c9956b6ef6"
+disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-common/SKILL.md"
 
 [[file]]
@@ -185,9 +185,9 @@ disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-common/scripts/test_steward_home.py"
 
 [[file]]
-path = "vibevm/vibespecs/skills/steward-goal/SKILL.xml"
-sha256 = "3e2e2d43e0e0c3519e88e3316cde411628a3dac69a4fd8277399ab2d13371607"
-disposition = "converted"
+path = "vibevm/vibespecs/skills/steward-goal/SKILL.md"
+sha256 = "cf17e7d86bd71e0bf15c1df06f207b341cb02121ca6d39330a0d615b1c4a8c9b"
+disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-goal/SKILL.md"
 
 [[file]]
@@ -209,15 +209,15 @@ disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-goal/scripts/test_render_goal.py"
 
 [[file]]
-path = "vibevm/vibespecs/skills/steward-handoff/SKILL.xml"
-sha256 = "ff8aaf97e60dc0f40b00046c4fa587a5068d51d5b9832e9ab73501078a5cabef"
-disposition = "converted"
+path = "vibevm/vibespecs/skills/steward-handoff/SKILL.md"
+sha256 = "572ba23c6dc0ca2d8344cbb68ef8c31b9fdd164ba21f329e67d0f0ee8fa6f346"
+disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-handoff/SKILL.md"
 
 [[file]]
-path = "vibevm/vibespecs/skills/steward-parallel/SKILL.xml"
-sha256 = "f863650f7345c04f92d624099d6598c9681657f1402583b87a443d66abefc493"
-disposition = "converted"
+path = "vibevm/vibespecs/skills/steward-parallel/SKILL.md"
+sha256 = "393a636851cbcda77f178ab030127c962c2de0c54acf824357b84d45971151d5"
+disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-parallel/SKILL.md"
 
 [[file]]
@@ -233,15 +233,15 @@ disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-parallel/scripts/test_parallel_frontier.py"
 
 [[file]]
-path = "vibevm/vibespecs/skills/steward-status/SKILL.xml"
-sha256 = "b81131307122325b992f549f1bc2ecc6e9ac238187319362aa8184552c9221ed"
-disposition = "converted"
+path = "vibevm/vibespecs/skills/steward-status/SKILL.md"
+sha256 = "294e0c49db5e352695cd80a39994680f8e64dad597cc5b1aa386459d5a5ecaae"
+disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-status/SKILL.md"
 
 [[file]]
-path = "vibevm/vibespecs/skills/steward-tree/SKILL.xml"
-sha256 = "8e1779ec7653f8c56290ba28403a64c5a0c8b7bde6ac062cb7b4a908db6bcd2c"
-disposition = "converted"
+path = "vibevm/vibespecs/skills/steward-tree/SKILL.md"
+sha256 = "62e59fceb71a3fef1859ca56639e9207b600bfe58d4a9654e6cb4487b044eb29"
+disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-tree/SKILL.md"
 
 [[file]]

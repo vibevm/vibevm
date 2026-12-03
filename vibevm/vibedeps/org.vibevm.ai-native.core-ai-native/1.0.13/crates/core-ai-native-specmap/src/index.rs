@@ -15,7 +15,7 @@ specmark::scope!("spec://org.vibevm.ai-native/core-ai-native/mechanisms/PROP-014
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::generated::specmap::{Specmap, Suspect, Warning};
+use crate::generated::specmap::{EdgeContext, Specmap, Suspect, Warning};
 use anyhow::{Context, Result};
 
 use crate::config::Config;
@@ -64,6 +64,12 @@ pub fn build(root: &Path, cfg: &Config) -> Specmap {
 /// composes several through [`crate::scanner::CompositeScanner`]. The
 /// markdown side, external-spec resolution, suspects, and ordering are
 /// identical whichever scanner feeds the code half.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-089#CODE-EDGE-TO-TOMBSTONE-REPORT"
+)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-089#CODE-EDGE-NEVER-REDIRECTED"
+)]
 pub fn build_with_scanner(
     root: &Path,
     cfg: &Config,
@@ -77,6 +83,7 @@ pub fn build_with_scanner(
             edges: Vec::new(),
             suspects: Vec::new(),
             warnings: vec![Warning {
+                edgeContext: None,
                 code: "reference-authority".into(),
                 message: error.to_string(),
                 file: Config::REL_PATH.into(),
@@ -87,7 +94,7 @@ pub fn build_with_scanner(
     let (mut spec_units, mut md_warnings) = mdspec::scan_spec_tree(root, cfg);
     let (mut code_items, mut edges, mut rs_warnings) = scanner.scan(root, cfg);
     // Installed packages' spec trees participate in RESOLUTION only
-    // (PROP-014 §7.1): their units feed the revision map below — so an
+    // (PROP-014 §7.1): their units feed the URI lookup below — so an
     // edge into `spec://<pkg>/…` resolves instead of dangling, and its
     // pin can go suspect — but are never serialised into this project's
     // index (`spec_units` stays the project's own content, byte-stable).
@@ -101,6 +108,7 @@ pub fn build_with_scanner(
     let mut warnings = Vec::new();
     if let Err(error) = edge_authority {
         warnings.push(Warning {
+            edgeContext: None,
             code: "reference-authority".into(),
             message: error.to_string(),
             file: Config::REL_PATH.into(),
@@ -109,6 +117,7 @@ pub fn build_with_scanner(
     }
     if let Err(error) = crate::local_layers::LocalLayers::current(root).validate(root, cfg) {
         warnings.push(Warning {
+            edgeContext: None,
             code: "local-layer-reference".into(),
             message: error.to_string(),
             file: Config::REL_PATH.into(),
@@ -122,16 +131,32 @@ pub fn build_with_scanner(
     // anchor the first occurrence wins here; the duplicate itself is
     // already a warning from mdspec. Project units enter first, so a
     // namespace collision resolves in the project's favour.
-    let mut unit_revisions: BTreeMap<&str, Option<u32>> = BTreeMap::new();
-    for u in spec_units.iter().chain(external_units.iter()) {
-        unit_revisions
-            .entry(u.uri.as_str())
-            .or_insert(u.revision.as_deref().copied());
+    let mut units_by_uri = BTreeMap::new();
+    for u in spec_units.iter().chain(&external_units) {
+        units_by_uri.entry(u.uri.as_str()).or_insert(u);
     }
     let mut suspects: Vec<Suspect> = Vec::new();
     for e in &edges {
-        match unit_revisions.get(e.uri.as_str()) {
+        let unit = units_by_uri.get(e.uri.as_str());
+        if let Some(tombstone) = unit.and_then(|u| u.tombstone.as_deref()) {
+            warnings.push(Warning {
+                code: "code-edge-to-tombstone".into(),
+                message: format!(
+                    "code edge from {} targets tombstone {}",
+                    e.fromSymbol, e.uri
+                ),
+                file: e.file.clone(),
+                line: e.line,
+                edgeContext: Some(Box::new(EdgeContext {
+                    symbol: e.fromSymbol.clone(),
+                    uri: e.uri.clone(),
+                    heir: tombstone.heir.clone(),
+                })),
+            });
+        }
+        match unit.map(|u| u.revision.as_deref()) {
             None => warnings.push(Warning {
+                edgeContext: None,
                 code: "dangling-edge".to_string(),
                 message: format!(
                     "edge `{}` --{}--> `{}`: no spec unit carries this anchor",
@@ -145,6 +170,7 @@ pub fn build_with_scanner(
             Some(None) => {
                 if let Some(p) = e.pinnedR.as_deref() {
                     warnings.push(Warning {
+                        edgeContext: None,
                         code: "pin-into-unmarked-unit".to_string(),
                         message: format!(
                             "edge `{}` pins r{p} but `{}` carries no kind/revision line yet",
@@ -168,6 +194,7 @@ pub fn build_with_scanner(
                         });
                     } else if p > rev {
                         warnings.push(Warning {
+                            edgeContext: None,
                             code: "pin-ahead-of-unit".to_string(),
                             message: format!(
                                 "edge `{}` pins r{p} but `{}` is only at r{rev} — \
@@ -211,6 +238,7 @@ pub fn build_with_scanner(
             let n = uris.len();
             if n >= threshold {
                 warnings.push(Warning {
+                    edgeContext: None,
                     code: "overloaded-item".to_string(),
                     message: format!(
                         "`{symbol}` realises {n} distinct spec points (threshold \

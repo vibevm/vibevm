@@ -41,6 +41,7 @@ pub mod jtd;
 pub mod ledger;
 mod local_layers;
 pub mod mdspec;
+pub mod observed;
 pub mod ratchet;
 pub mod rscan;
 pub mod scanner;

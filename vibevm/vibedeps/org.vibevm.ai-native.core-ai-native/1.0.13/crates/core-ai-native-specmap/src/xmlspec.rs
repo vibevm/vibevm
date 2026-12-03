@@ -25,7 +25,7 @@
 specmark::scope!("spec://org.vibevm.ai-native/core-ai-native/mechanisms/PROP-014#spec-units");
 
 use crate::config::SectionGrain;
-use crate::generated::specmap::{SpecUnit, Warning};
+use crate::generated::specmap::{SpecUnit, Tombstone, Warning};
 use specmark_grammar::{is_valid_anchor, is_valid_fact_id};
 
 mod blocks;
@@ -230,8 +230,21 @@ impl Minter<'_> {
                     grain,
                     s.sections.is_empty(),
                 );
-                self.units
-                    .push(self.unit(id.clone(), &s.title, &span, s.line, kind));
+                let mut unit = self.unit(id.clone(), &s.title, &span, s.line, kind);
+                if let Some(status) = &s.status
+                    && matches!(status.stage.as_str(), "spec" | "impl")
+                    && status.state == "void"
+                {
+                    let heir = status.r#ref.as_ref().map(|target| {
+                        Box::new(if target.starts_with('#') {
+                            format!("spec://{}/{}{target}", self.namespace, self.doc_path)
+                        } else {
+                            target.clone()
+                        })
+                    });
+                    unit.tombstone = Some(Box::new(Tombstone { heir }));
+                }
+                self.units.push(unit);
             }
         }
         self.block_facts(&s.blocks);
@@ -400,6 +413,7 @@ impl Minter<'_> {
             None => (None, None, None, None),
         };
         SpecUnit {
+            tombstone: None,
             uri: format!("spec://{}/{}#{anchor}", self.namespace, self.doc_path),
             docPath: self.doc_path.clone(),
             file: self.file.to_string(),
@@ -416,6 +430,7 @@ impl Minter<'_> {
 
     fn warn(&mut self, code: &str, message: String, line: u32) {
         self.warnings.push(Warning {
+            edgeContext: None,
             code: code.to_string(),
             message,
             file: self.file.to_string(),

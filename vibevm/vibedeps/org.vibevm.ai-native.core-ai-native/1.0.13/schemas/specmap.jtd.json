@@ -6,6 +6,20 @@
         }
     },
     "definitions": {
+        "tombstone": {
+            "optionalProperties": {
+                "heir": { "type": "string" }
+            }
+        },
+        "edge_context": {
+            "properties": {
+                "symbol": { "type": "string" },
+                "uri": { "type": "string" }
+            },
+            "optionalProperties": {
+                "heir": { "type": "string" }
+            }
+        },
         "spec_unit": {
             "metadata": {
                 "description": "One spec unit: the span from an anchored heading to the next same-or-higher heading (PROP-014 §2.1-2.2). Units without a kind/revision line are legacy-unmarked and carry only the inventory fields."
@@ -52,6 +66,7 @@
                 }
             },
             "optionalProperties": {
+                "tombstone": { "ref": "tombstone" },
                 "kind": {
                     "enum": ["prop", "req", "design", "guide"],
                     "metadata": {
@@ -201,6 +216,9 @@
                 "line": {
                     "type": "uint32"
                 }
+            },
+            "optionalProperties": {
+                "edge_context": { "ref": "edge_context" }
             }
         }
     },

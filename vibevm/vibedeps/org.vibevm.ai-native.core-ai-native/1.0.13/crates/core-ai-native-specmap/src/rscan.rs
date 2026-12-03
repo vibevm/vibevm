@@ -11,10 +11,10 @@ specmark::scope!("spec://org.vibevm.ai-native/core-ai-native/mechanisms/PROP-014
 
 use crate::fingerprint::fingerprint_of;
 use crate::generated::specmap::{CodeItem, Edge, EdgeProvenance, EdgeVerb, Warning};
+use crate::observed;
 use quote::ToTokens;
 use specmark_grammar::{EdgeSpec, SpecArgs, UriArgs};
 use syn::spanned::Spanned;
-use walkdir::WalkDir;
 
 use crate::config::Config;
 use crate::cscan;
@@ -83,6 +83,7 @@ impl FileScan<'_> {
 
     fn warn(&mut self, code: &str, message: String, line: u32) {
         self.warnings.push(Warning {
+            edgeContext: None,
             code: code.to_string(),
             message,
             file: self.file.to_string(),
@@ -372,11 +373,7 @@ pub fn scan_workspace(root: &Path, cfg: &Config) -> (Vec<CodeItem>, Vec<Edge>, V
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
         let crate_ident = crate_name.replace('-', "_");
-        for entry in WalkDir::new(&crate_dir)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_map(Result::ok)
-        {
+        for entry in observed::walk(&crate_dir, |_| true) {
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -394,7 +391,7 @@ pub fn scan_workspace(root: &Path, cfg: &Config) -> (Vec<CodeItem>, Vec<Edge>, V
             };
             let rel = path.strip_prefix(root).unwrap_or(path);
             let file = fwd(rel);
-            match std::fs::read_to_string(path) {
+            match observed::read_to_string(path) {
                 Ok(text) => {
                     let mut o = scan_file(&file, &crate_name, &module, &text);
                     items.append(&mut o.items);
@@ -404,6 +401,7 @@ pub fn scan_workspace(root: &Path, cfg: &Config) -> (Vec<CodeItem>, Vec<Edge>, V
                     cmd_enums.append(&mut o.cmd_enums);
                 }
                 Err(err) => warnings.push(Warning {
+                    edgeContext: None,
                     code: "unreadable-file".to_string(),
                     message: format!("could not read: {err}"),
                     file,

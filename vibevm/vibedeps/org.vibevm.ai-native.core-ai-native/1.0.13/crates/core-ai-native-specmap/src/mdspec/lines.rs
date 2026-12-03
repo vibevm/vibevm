@@ -9,25 +9,38 @@ specmark::scope!("spec://org.vibevm.ai-native/core-ai-native/mechanisms/PROP-014
 
 use specmark_grammar::is_valid_fact_id;
 
-/// A heading line: 1–6 `#`, a space, text, trailing `{#anchor}`.
+/// A heading line: 1–6 `#`, a space, text and a trailing `{#id ...}`.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#MD-ATTRS-ONE-MODULE")]
 pub(crate) fn parse_heading(line: &str) -> Option<(usize, String, String)> {
-    let trimmed = line.trim_end();
-    let hashes = trimmed.chars().take_while(|&c| c == '#').count();
-    if hashes == 0 || hashes > 6 {
-        return None;
+    let level = heading_level(line)?;
+    let rest = line[level..].trim();
+    let body = rest.strip_suffix('}')?;
+    for (open, _) in body.match_indices("{#") {
+        let candidate = &body[open + 2..];
+        if complete_suffix(candidate) {
+            let id = candidate.split(' ').next()?;
+            return Some((level, body[..open].trim_end().to_owned(), id.to_owned()));
+        }
     }
-    let rest = &trimmed[hashes..];
-    if !rest.starts_with(' ') {
-        return None;
+    None
+}
+
+/// The final brace (already stripped) must be this opener's closing brace.
+/// Braces inside a quoted key belong to the key, even when they spell `{#id}`.
+fn complete_suffix(candidate: &str) -> bool {
+    let mut quoted = false;
+    let mut bytes = candidate.bytes();
+    while let Some(b) = bytes.next() {
+        match b {
+            b'"' => quoted = !quoted,
+            b'\\' if quoted => {
+                bytes.next();
+            }
+            b'{' | b'}' if !quoted => return false,
+            _ => {}
+        }
     }
-    let rest = rest.trim_start();
-    let open = rest.rfind("{#")?;
-    if !rest.ends_with('}') {
-        return None;
-    }
-    let anchor = &rest[open + 2..rest.len() - 1];
-    let heading = rest[..open].trim_end().to_string();
-    Some((hashes, heading, anchor.to_string()))
+    !quoted
 }
 
 /// Any heading line (anchored or not) — unit spans end at these.
@@ -40,22 +53,24 @@ pub(crate) fn heading_level(line: &str) -> Option<usize> {
     trimmed[hashes..].starts_with(' ').then_some(hashes)
 }
 
-/// Per-line "inside a fenced code block" mask. A line whose trimmed
-/// start is ``` or ~~~ toggles the fence; heading detection is
-/// suppressed inside fences so worked examples in guides do not leak
-/// into the unit inventory.
+/// Mask fenced examples, including both delimiters. A closer may be wider
+/// than its opener, but must use the same character with no trailing text.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#READER-PARITY")]
 pub(crate) fn fence_mask(lines: &[&str]) -> Vec<bool> {
     let mut mask = Vec::with_capacity(lines.len());
-    let mut in_fence = false;
+    let mut opener = None;
     for line in lines {
-        let t = line.trim_start();
-        let is_boundary = t.starts_with("```") || t.starts_with("~~~");
-        if is_boundary {
-            // The boundary line itself counts as fenced content.
-            mask.push(true);
-            in_fence = !in_fence;
-        } else {
-            mask.push(in_fence);
+        let text = line.trim();
+        let Some(ch @ (b'`' | b'~')) = text.bytes().next() else {
+            mask.push(opener.is_some());
+            continue;
+        };
+        let width = text.bytes().take_while(|&b| b == ch).count();
+        mask.push(opener.is_some() || width >= 3);
+        match opener {
+            None if width >= 3 => opener = Some((ch, width)),
+            Some((mark, min)) if ch == mark && width >= min && width == text.len() => opener = None,
+            _ => {}
         }
     }
     mask

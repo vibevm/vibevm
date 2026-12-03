@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:011721c1a0c6ad81b5ddac6eebf27d8aa54ddca4915cac84c75a06c0ab92a0b5"
+source_hash = "sha256:9166878a4551365e63858876c5fe31df728981b1ab10d44c4a666d78b2901fa3"
 spec_format = "xml"
-converter_recipe = "specdoc/4"
-derived_hash = "sha256:043cea36314c2069ba2145f9b2e9df5577c2226d6753561572ae242b191e4fd1"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:0ac8fa393e5fe0b470d23b8fed8ecfe6216d41f637dbb7566d4ac97a75844bfc"
 
 [[file]]
 path = "Cargo.lock"
@@ -252,25 +252,25 @@ source = "crates/core-ai-native-specmap/Cargo.toml"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/authority.rs"
-sha256 = "644cd5938156d560858f19c8a11a49605068a6870bb68b25936d1fcbd9e2e13c"
+sha256 = "58e961811deaa0003acb062914cf0ca4ddc522975f816888773a72d750656002"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/authority.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/config.rs"
-sha256 = "9cebd366a5dfb8cd46c4abccdbadcabfb6b94b5301f7d92879557e397198c717"
+sha256 = "dc965b4c63aa812f356072f4468d9700f6db9b6f83c985dd9bf1071fde5a3272"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/config.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/cscan.rs"
-sha256 = "f7e721d5254249b4d550b78e156394f74b3e8ca0c5d93d207373f9cb9ccde192"
+sha256 = "a6043c76081310a2dc94c15e6bfd5431b9b07f14a684c63c62e85ba5356fa856"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/cscan.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/explain.rs"
-sha256 = "e26298c83fa8f35e19ebd6bc4bb6ecccc5fc09b6cd05ab51980cca5325fb213a"
+sha256 = "3fe91c9a86a9954184ab068bba441e4ebad19d9761f1b038b907f7b80d7e5e7d"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/explain.rs"
 
@@ -288,7 +288,7 @@ source = "crates/core-ai-native-specmap/src/generated/mod.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/generated/specmap/mod.rs"
-sha256 = "f32d3ece661f5acd708d486828dbaca6a2a1679e2d9aa95d94c13dbfa575ccad"
+sha256 = "f75506d4de1b94d233bd57707e9ed96d1037a6b9a3a6e52efb2052d819fa30ad"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/generated/specmap/mod.rs"
 
@@ -300,7 +300,7 @@ source = "crates/core-ai-native-specmap/src/generated/specmap_authority/mod.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/index.rs"
-sha256 = "766b6758404fc224bd0febeab170abaa9d801336779eff6e80d3e956fe9a1ae7"
+sha256 = "ea77bf0fe20d605a98edd3a666b6718987d6a5710034f5a64418a76c31cacc49"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/index.rs"
 
@@ -312,7 +312,7 @@ source = "crates/core-ai-native-specmap/src/index/tests.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/jtd.rs"
-sha256 = "0e15f8d5ca16ba993044aeebce3d57a1313799e0249d43e6749257488d54fd3e"
+sha256 = "ba25b01a62f1b772ddac062aae89abd493e1910ce0ded6ff9e7c1e449048ef34"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/jtd.rs"
 
@@ -348,31 +348,31 @@ source = "crates/core-ai-native-specmap/src/ledger.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/lib.rs"
-sha256 = "7a5e752518e0bbff22fc885a9bd9b7c1b86618869799f94693c0558b7dcc9efc"
+sha256 = "361427a01e601b268f7936b920da821d8716445192de28fe71bb3a366c49263a"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/lib.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/local_layers.rs"
-sha256 = "4fa5fc80914146dd3d63616feb372c3fe9aab0b040e23f2ab2e8713574e4fef1"
+sha256 = "fa66ec2101230bb6fe3df309b86f7c4613fe3ec4f7d92134c077aee7885c8f18"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/local_layers.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/mdspec.rs"
-sha256 = "2cc203d7cbd31aa934e2c6a2ce074cfefefdf06ba94c40b5cc34db36775b711f"
+sha256 = "a62525c3e6fb815db9d71b78ec6aadbf1e15f7d06ec1bdba629c113d1088d762"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/mdspec.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/mdspec/excludes.rs"
-sha256 = "a7b9cb850d334ddf3d5168439e9b38f0766244aea89f0564c98ccb3ad1061dc4"
+sha256 = "afe73715683f78d3bd119eec0bd1731d7a3002da87c61b42f7c79cc752dda399"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/mdspec/excludes.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/mdspec/lines.rs"
-sha256 = "96a443f49a552a26e1b98d035c27233e99b3e583ebff0c1ea0f6e6a72f4fec30"
+sha256 = "a5ec72eb0b7669f38e66f90732f827a16226cd04080c03a59af8b4c5fa92c54c"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/mdspec/lines.rs"
 
@@ -384,9 +384,15 @@ source = "crates/core-ai-native-specmap/src/mdspec/tests.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/mdspec/walk.rs"
-sha256 = "ed05a41df845d574fe7847f30bb0fa6e9c3c6c464cd9d4776d05a9c9ae30795e"
+sha256 = "a596c842c85ae293fb4e6ee28d47ee1951236fe36d7f11d776e546b54bc15296"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/mdspec/walk.rs"
+
+[[file]]
+path = "crates/core-ai-native-specmap/src/observed.rs"
+sha256 = "09626958d51390e388e8d0f54ff5584bb58e75b62c3736435729c3bc6e86affc"
+disposition = "copied"
+source = "crates/core-ai-native-specmap/src/observed.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/ratchet.rs"
@@ -396,7 +402,7 @@ source = "crates/core-ai-native-specmap/src/ratchet.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/rscan.rs"
-sha256 = "8ce233570ce4eb53f10ec1ad68d29c6f5cabebb8362618fff0d55e2c0021bf18"
+sha256 = "c02c88b1fd903a18134a94c9849955bb08e838435217c415b04299c6a6900e6a"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/rscan.rs"
 
@@ -420,7 +426,7 @@ source = "crates/core-ai-native-specmap/src/tripwire.rs"
 
 [[file]]
 path = "crates/core-ai-native-specmap/src/xmlspec.rs"
-sha256 = "106f7e849583b3fac5eb3e891c86274ff6b8f04998d6a18d03c63f75555f88a3"
+sha256 = "55ba8c8e99527975fedfb847d8ac20f551027ff0401808d9173e7946c59faeca"
 disposition = "copied"
 source = "crates/core-ai-native-specmap/src/xmlspec.rs"
 
@@ -528,7 +534,7 @@ source = "schemas/specmap.example.json"
 
 [[file]]
 path = "schemas/specmap.jtd.json"
-sha256 = "3a47f08375ed86c095e1dc2116c24f331e59055449cf85c23791445e08eebbcc"
+sha256 = "76864485805db110728081db8227af6ec031855802eab6417d79484f99b5caf0"
 disposition = "copied"
 source = "schemas/specmap.jtd.json"
 

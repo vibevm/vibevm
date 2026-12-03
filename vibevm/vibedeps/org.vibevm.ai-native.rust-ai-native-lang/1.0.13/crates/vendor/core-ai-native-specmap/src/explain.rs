@@ -306,6 +306,7 @@ mod tests {
             schema: crate::index::SCHEMA,
             specUnits: vec![
                 SpecUnit {
+                    tombstone: None,
                     uri: GRAMMAR.to_string(),
                     docPath: "modules/vibe-resolver/PROP-003".to_string(),
                     file: "spec/modules/vibe-resolver/PROP-003-dep-evolution.md".to_string(),
@@ -319,6 +320,7 @@ mod tests {
                     disputes: None,
                 },
                 SpecUnit {
+                    tombstone: None,
                     uri: COMPOSITION.to_string(),
                     docPath: "modules/vibe-resolver/PROP-003".to_string(),
                     file: "spec/modules/vibe-resolver/PROP-003-dep-evolution.md".to_string(),
