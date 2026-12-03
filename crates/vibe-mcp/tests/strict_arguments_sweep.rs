@@ -139,6 +139,14 @@ fn every_default_tool_refuses_an_unknown_member() {
             true,
         ),
         ("change_query", json!({"mode":"list"}), true),
+        ("change_review", json!({"id":"001-desk"}), true),
+        (
+            "workflow_status",
+            json!({"session":vibe_workflow::state::session_id("sweep").unwrap()}),
+            true,
+        ),
+        ("workflow_diagnose", json!({}), true),
+        ("workflow_slop", json!({"auto_control":"advisory"}), true),
         ("process_status", json!({"change":"001-desk"}), true),
     ];
     cases.sort_by_key(|row| row.0);

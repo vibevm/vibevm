@@ -108,7 +108,7 @@ pub trait McpTool {
 /// A new tool is a new cell added here, not an edit to the dispatcher.
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools")]
 pub fn default_tools() -> Vec<Box<dyn McpTool>> {
-    vec![
+    let mut tools: Vec<Box<dyn McpTool>> = vec![
         Box::new(PlanManifestMigrationMcpTool),
         Box::new(ManifestMigrationOperationMcpTool),
         Box::new(QueryPackageMcpTool),
@@ -133,8 +133,12 @@ pub fn default_tools() -> Vec<Box<dyn McpTool>> {
         Box::new(ProcessStatusMcpTool),
         Box::new(ReadDocMcpTool),
         Box::new(ReadSpecMcpTool),
-    ]
+    ];
+    workflow::register(&mut tools);
+    tools
 }
+
+mod workflow;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
