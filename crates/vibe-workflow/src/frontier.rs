@@ -17,6 +17,249 @@ use vibe_workspace::{SelectedWorkspace, Workspace};
 
 pub mod area;
 mod observe;
+mod recipe;
+#[cfg(test)]
+mod tests;
+use crate::{
+    error::{WorkflowErrorCode::*, WorkflowRefusal},
+    model::*,
+    portable::Bundle,
+    prompt::StepPrompt,
+    state::{MutationRequest, NextAction, Operation, Store, Workflow, canonical, sha256},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+type Transition<T> = Result<T, WorkflowRefusal>;
+const CURSOR: &str = "evidence/frontier.json";
+#[derive(Serialize, Deserialize)]
+struct Cursor {
+    runs: Vec<Value>,
+    manifest: String,
+    snapshot: area::SourceSnapshot,
+    change: Option<String>,
+    approval: Option<String>,
+    evidence: Value,
+}
+fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Transition<T> {
+    serde_json::from_slice(bytes).map_err(|_| InvalidState.into())
+}
+fn text(b: &Bundle, key: &str) -> Transition<String> {
+    String::from_utf8(b.get(key).ok_or(InvalidState)?.clone()).map_err(|_| InvalidState.into())
+}
+fn save(mut b: Bundle, w: &Workflow, c: &Cursor) -> Transition<(Bundle, Value)> {
+    b.insert(CURSOR.into(), canonical(c)?);
+    b.insert(
+        "workflow.toml".into(),
+        toml::to_string(w).map_err(|_| InvalidState)?.into_bytes(),
+    );
+    let candidate = json!({"schema":1,"candidates":[{"id":"consumer-manifest","source_path":"vibe.toml","candidate_sha256": c.manifest,"evidence_refs":[{"path":CURSOR,"subject_revision":w.base_revision}]}]});
+    b.insert(
+        "candidates.toml".into(),
+        toml::to_string(&candidate)
+            .map_err(|_| InvalidState)?
+            .into_bytes(),
+    );
+    Ok((
+        b,
+        json!({"session_id":w.session_id,"step_id":w.step_id,"outcome":w.outcome,"prompt":w.prompt}),
+    ))
+}
+fn issue(w: &mut Workflow, step: &str, body: String, area: Vec<String>, expected: &str) {
+    if w.step_id != step {
+        w.predecessor_step_id = (!w.step_id.is_empty()).then(|| w.step_id.clone());
+        w.step_id = step.into();
+        w.repair_history.clear();
+    }
+    w.outcome = StepOutcome::IssuePrompt;
+    w.prompt = Some(StepPrompt {
+        session_id: w.session_id.clone(),
+        step_id: w.step_id.clone(),
+        predecessor_step_id: w.predecessor_step_id.clone(),
+        title: step.into(),
+        body,
+        read_files: vec!["vibe.toml".into()],
+        write_area: area,
+        expected_evidence: vec![expected.into()],
+        gate_class: GateClass::Routine,
+    });
+}
+/// Create or replay the generic bridge's first read-only instruction.
+/// ```
+/// let _ = vibe_workflow::frontier::start;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER"
+)]
+pub fn start(store: &Store, req: &MutationRequest) -> Transition<Value> {
+    let Operation::Start {
+        track,
+        control_level,
+        ..
+    } = req.op
+    else {
+        return Err(InvalidState.into());
+    };
+    if track != WorkflowTrack::Bridge {
+        return Err(UnsupportedTrack.into());
+    }
+    store.transact(req, 0, None, |_| {
+        let p = store.consumer();
+        let (destination, path) = store.frontier_placement(req)?;
+        let initial = recipe::gate(p, req, destination, "inspect").observe()?;
+        let base_revision = initial.manifest().base_revision.clone();
+        let mut w = Workflow {
+            schema: 1,
+            session_id: req.session_id.clone(),
+            track,
+            control_level,
+            step_id: String::new(),
+            predecessor_step_id: None,
+            base_revision,
+            outcome: StepOutcome::IssuePrompt,
+            prompt: None,
+            repair_history: vec![],
+            max_retries: 3,
+        };
+        issue(
+            &mut w,
+            "inspect",
+            "Inspect vibe.toml and select an existing open native change, or null if none exists."
+                .into(),
+            vec![],
+            r#"{"change_id":null} or {"change_id":"<native-id>"}"#,
+        );
+        let c = Cursor {
+            runs: vec![],
+            snapshot: area::SourceSnapshot::capture(p, &req.session_id, path.as_deref())?,
+            change: None,
+            approval: None,
+            evidence: Value::Null,
+            manifest: recipe::file_hash(p, "vibe.toml")?,
+        };
+        save(Bundle::new(), &w, &c)
+    })
+}
+/// Read the outstanding frontier without mutation, or acknowledge exactly one issuance.
+/// `observed` is the adapter's last store generation, distinct from the issued token;
+/// `today` is the local review date. Evidence is hashed before decoding.
+/// ```
+/// let _ = vibe_workflow::frontier::next;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER"
+)]
+pub fn next(
+    store: &Store,
+    req: &MutationRequest,
+    observed: u64,
+    evidence: Option<&[u8]>,
+    today: &str,
+) -> Transition<Value> {
+    let Operation::Next {
+        action,
+        evidence_sha256,
+        selections,
+    } = &req.op
+    else {
+        return Err(InvalidState.into());
+    };
+    req.canonical_bytes()?;
+    if matches!(action, NextAction::Issue) {
+        return store.status(&req.session_id);
+    }
+    if evidence.map(sha256) != *evidence_sha256 || !selections.is_empty() {
+        return Err(InvalidState.into());
+    }
+    let response = store.transact(req, observed, None, |b| {
+        advance(store, req, b.ok_or(SessionNotFound)?, evidence, today, None)
+    })?;
+    Ok(recipe::render(response))
+}
+/// Verify a detached owner proof and commit the resulting frontier, or consume a publication preview.
+/// ```
+/// let _ = vibe_workflow::frontier::submit_decision;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER"
+)]
+pub fn submit_decision(
+    store: &Store,
+    req: &MutationRequest,
+    observed: u64,
+    proof: &[u8],
+    today: &str,
+) -> Transition<Value> {
+    let Operation::Decide {
+        pending_token,
+        proof_sha256,
+        ..
+    } = &req.op
+    else {
+        return Err(InvalidState.into());
+    };
+    if *proof_sha256 != sha256(proof) {
+        return Err(ApprovalRequired.into());
+    }
+    if pending_token.is_some() {
+        store.decide_pending(req, observed, proof)
+    } else {
+        store
+            .owner_transition(req, observed, proof, today)
+            .map(recipe::render)
+    }
+}
+pub(crate) fn advance(
+    store: &Store,
+    req: &MutationRequest,
+    b: &Bundle,
+    evidence: Option<&[u8]>,
+    today: &str,
+    proof: Option<&[u8]>,
+) -> Transition<(Bundle, Value)> {
+    let mut w: Workflow = toml::from_str(&text(b, "workflow.toml")?).map_err(|_| InvalidState)?;
+    if w.track != WorkflowTrack::Bridge {
+        return Err(UnsupportedTrack.into());
+    }
+    if proof.is_some() && w.outcome != StepOutcome::AwaitingOwner {
+        return Err(ApprovalRequired.into());
+    }
+    let mut c: Cursor = decode(b.get(CURSOR).ok_or(InvalidState)?)?;
+    let p = store.consumer();
+    let (dest, path) = store.frontier_placement(req)?;
+    let snapshot = area::SourceSnapshot::capture(p, &req.session_id, path.as_deref())?;
+    let prompt = w.prompt.as_ref().ok_or(StalePredecessor)?;
+    let material = recipe::gate(p, req, dest, "inspect").observe()?;
+    w.base_revision = material.manifest().base_revision.clone();
+    let checked = c.snapshot.check_write_area(&snapshot, &prompt.write_area);
+    if c.approval.is_none() {
+        checked.clone()?
+    }
+    let mut b = b.clone();
+    let input: Value = evidence.map(decode).transpose()?.unwrap_or(Value::Null);
+    if matches!(w.step_id.as_str(), "inspect" | "create-change") {
+        let id = recipe::select(p, &req.session_id, &w.step_id, &input)?;
+        if id.is_none() {
+            let name = recipe::name(&req.session_id);
+            let dir = recipe::dir(&name);
+            issue(
+                &mut w,
+                "create-change",
+                format!("Create the native change {name} in {dir}/ only."),
+                vec![dir],
+                &json!({"change_id":name}).to_string(),
+            );
+        }
+        c.change = id;
+    }
+    if c.change.is_some() {
+        recipe::evaluate(store, req, &mut b, &mut w, &mut c, &input, today, proof)?
+    }
+    checked?;
+    c.snapshot = snapshot;
+    c.evidence = input;
+    c.manifest = recipe::file_hash(p, "vibe.toml")?;
+    save(b, &w, &c)
+}
 pub use observe::{RunWitness, TestSelection};
 
 /// Absence of a prerequisite is different from evidence that fails its predicate.

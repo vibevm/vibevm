@@ -2,6 +2,7 @@
 #[path = "../import.rs"]
 mod import;
 mod io;
+mod owner;
 mod publish;
 #[path = "../relocation.rs"]
 mod relocation;
@@ -475,6 +476,7 @@ impl<'a> Store<'a> {
             } else if approved.is_none()
                 && recovery.is_none()
                 && !imported
+                && !owner::decision_delivery(delivery, proof)
                 && (selected.workflow.outcome == StepOutcome::AwaitingOwner
                     || (kind == StorageKind::Shared && matches!(req.op, Operation::Decide { .. })))
             {

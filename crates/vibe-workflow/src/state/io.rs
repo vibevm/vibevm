@@ -60,6 +60,7 @@ impl Store<'_> {
         }
         if let Some(s) = &s {
             self.import_view(s, &mut v)?;
+            owner::sheet(s, &mut v)?;
         }
         v["generation"] = n.into();
         Ok(v)
