@@ -1,0 +1,33 @@
+{
+  "observation": {
+    "observation_id": "sha256:c1034478328b30d223797d16d47a849ae1dd309a4623299d23dcc1195048faae",
+    "observed_at": "2026-12-03T05:37:45.263499460Z",
+    "selected": ".",
+    "source_digest": "sha256:16a00e18dcec37eff471bcb86b6a060c30e596d4d49477cb284253c5fa5311a1"
+  },
+  "query": {
+    "limit": 100,
+    "relations": false,
+    "address_prefix": "spec://org.demo/eval/D"
+  },
+  "relation_sources": [
+    {
+      "package": "org.demo/eval",
+      "provenance": "none",
+      "state": "not-requested"
+    }
+  ],
+  "requirements": 2,
+  "rows": [],
+  "sources": [
+    {
+      "source": {
+        "kind": "host",
+        "package": "org.demo/eval"
+      },
+      "state": "available",
+      "digest": "sha256:dade11c053fc45ad38d4ef2ee607302c89da065d590d1876c183e187dbefa257"
+    }
+  ],
+  "truncated": false
+}

@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-08-brownfield-bug-vs-promise"
+task = "Observe the refund service; the owner has promoted no behavior into contract."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"

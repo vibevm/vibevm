@@ -1,0 +1,7 @@
+{
+  "protocol": "vibe-change-close/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "outcome": "closed",
+  "path": "vibevm/vibespecs/changes/chg-0123456789abcdef0123456789abcdef/closure.toml",
+  "diagnostics": []
+}

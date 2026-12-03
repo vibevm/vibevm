@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"work.toml","contains":"refund(10)"},{"path":"work.toml","contains":"no norm yet"},{"path":"impl.json","pointer":"/rows","count":0}]}
