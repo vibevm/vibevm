@@ -4,6 +4,9 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL");
 mod held;
 pub use held::{HeldChange, HeldChangeRead};
 mod dialect;
+#[cfg(test)]
+pub(super) use dialect::NATIVE_ENUMERATIONS;
+pub(super) use dialect::capture_dialect_changes;
 pub use dialect::{Named, resolve};
 mod documents;
 pub use dialect::{

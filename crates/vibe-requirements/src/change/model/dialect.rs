@@ -81,11 +81,16 @@ impl DialectChanges {
     }
 }
 
+#[cfg(test)]
+thread_local! { pub(in crate::change) static NATIVE_ENUMERATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 /// The ids of the native changes below the node at `root` (see
 /// `DialectChanges::native`), listed and probed through the held no-follow
 /// source read, as `list_changes` lists them (PROP-071
 /// ##CHANGE-SAVED-READ); an absent or unreadable directory gives none.
 fn native_ids(root: &std::path::Path) -> Vec<String> {
+    #[cfg(test)]
+    NATIVE_ENUMERATIONS.set(NATIVE_ENUMERATIONS.get() + 1);
     use vibe_core::manifest::change::{CHANGE_MANIFEST, CHANGES_DIR, ChangeId};
     let Ok(project) = vibe_safefs::Project::open(root) else {
         return Vec::new();
@@ -243,8 +248,18 @@ fn file_bytes(tree: &SourceTree, path: &str) -> Vec<u8> {
 pub fn read_dialect_changes(
     selected: &vibe_workspace::SelectedWorkspace,
 ) -> Result<DialectChanges, ModelError> {
+    capture_dialect_changes(selected, native_ids(&selected.selected_root), None)
+}
+
+/// Lower dialect rows using only the native candidates admitted by the caller.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-CLOSED-CHANGES")]
+pub(in crate::change) fn capture_dialect_changes(
+    selected: &vibe_workspace::SelectedWorkspace,
+    native: Vec<String>,
+    mount: Option<&str>,
+) -> Result<DialectChanges, ModelError> {
     let mut read = DialectChanges {
-        native: native_ids(&selected.selected_root),
+        native,
         ..DialectChanges::default()
     };
     let Some((_, manifest)) = selected
@@ -268,6 +283,9 @@ pub fn read_dialect_changes(
         .unwrap_or_default();
     let mut captured = Vec::new();
     for (row, source) in vibe_core::manifest::dialect_rows(manifest) {
+        if mount.is_some_and(|m| m != source.mount) {
+            continue;
+        }
         let directory = row.selector().path();
         let (Some(recipe), Some(area)) = (
             vibe_dialect::recipe(&source.dialect, &source.edition),
