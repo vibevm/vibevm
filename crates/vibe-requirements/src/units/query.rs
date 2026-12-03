@@ -148,10 +148,18 @@ pub fn units_query(
 ) -> Result<UnitsReport, UnitsQueryError> {
     let selected = vibe_workspace::Workspace::discover_selected(&context.selected_root)
         .map_err(|source| QueryError::Workspace { source })?;
+    let (outcomes, source_digest) = observe_units(&selected, context)?;
+    project_page(query, context, outcomes, source_digest)
+}
+
+fn observe_units(
+    selected: &vibe_workspace::SelectedWorkspace,
+    context: &UnitsContext,
+) -> Result<(Vec<sources::SourceOutcome>, String), UnitsQueryError> {
     let snapshot = vibe_facts::Registry::load_with_witnesses(&selected.selected_root)
         .map_err(|source| QueryError::Registry { source })?;
     let root = &selected.workspace.root;
-    let coords = sources::enumerate(root, &selected, &snapshot.registry)?;
+    let coords = sources::enumerate(root, selected, &snapshot.registry)?;
     let mut outcomes = Vec::with_capacity(coords.len());
     let mut digests = Vec::new();
     for c in &coords {
@@ -165,6 +173,81 @@ pub fn units_query(
         }
         outcomes.push(outcome);
     }
+    Ok((
+        outcomes,
+        digest::scope_digest(selected.selected.as_str(), &digests, &snapshot.witnesses),
+    ))
+}
+
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-DENOMINATOR")]
+pub(crate) fn expected_prefix(
+    selected: &vibe_workspace::SelectedWorkspace,
+    prefix: &str,
+    context: &UnitsContext,
+) -> Result<
+    (
+        std::collections::BTreeSet<String>,
+        crate::change::evaluation::EvaluationWitness,
+    ),
+    UnitsQueryError,
+> {
+    let bracket = crate::change::evaluation::ReadBracket::begin(&selected.workspace.root, selected);
+    let (outcomes, _) = observe_units(selected, context)?;
+    let witness = bracket.finish(|tree| {
+        // Recipe 1 commits to the complete sorted list of paths and raw byte digests.
+        // Only the standalone legacy host inventory can be reconstructed here.
+        let [host] = outcomes.as_slice() else {
+            return None;
+        };
+        let manifest = &selected.workspace.root_manifest;
+        if manifest
+            .project
+            .as_ref()
+            .is_none_or(|p| p.sources.is_some())
+            || tree.entry("vibe.lock").ok()?.is_some()
+            || host.result.state != SourceResultState::Available
+        {
+            return None;
+        }
+        let specs = vibe_core::machine_json_path(&vibe_core::layout::current_specs_root());
+        let mut files = Vec::new();
+        for (path, _) in tree.entries_under(&specs).ok()? {
+            if vibe_specdoc::is_spec_source(std::path::Path::new(path)) {
+                files.push(vibe_facts::SourceFileWitness::of(
+                    path,
+                    &tree.bytes(path).ok()??,
+                ));
+            }
+        }
+        Some(
+            host.result.digest.as_deref()
+                == Some(&digest::source_result_digest(
+                    &host.result.source.kind,
+                    &host.result.source.package,
+                    &files,
+                )),
+        )
+    });
+    let expected = outcomes
+        .into_iter()
+        .flat_map(|o| o.units)
+        .filter(|u| {
+            u.space == UnitSpace::Baseline
+                && u.kind == Some(UnitKind::Req)
+                && u.tombstone.is_none()
+                && u.address.starts_with(prefix)
+        })
+        .map(|u| u.address)
+        .collect();
+    Ok((expected, witness))
+}
+
+fn project_page(
+    query: &UnitsQuery,
+    context: &UnitsContext,
+    outcomes: Vec<sources::SourceOutcome>,
+    source_digest: String,
+) -> Result<UnitsReport, UnitsQueryError> {
     let index = super::links::LinkIndex::from_outcomes(&outcomes);
     let mut units = Vec::new();
     let mut diagnostics = Vec::new();
@@ -243,11 +326,7 @@ pub fn units_query(
         observation: UnitsObservation {
             observation_id: String::new(),
             observed_at: context.observed_at,
-            source_digest: digest::scope_digest(
-                selected.selected.as_str(),
-                &digests,
-                &snapshot.witnesses,
-            ),
+            source_digest,
         },
         query: query.echo(),
         units,

@@ -3,7 +3,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-CLOSED-CH
 use super::{
     ChangeModel, DialectChange, DialectSourceRead, DocumentSet, FoldEvaluation, ModelError, Named,
     model::{capture_dialect_changes, split_address},
-    plan_dialect_fold, plan_fold, read_change_model, read_documents,
+    plan_dialect_fold, plan_fold, read_documents, read_saved_change,
     replay::{self, FrozenBaseline, GitTree, ReplayError},
     resolve,
 };
@@ -32,18 +32,99 @@ pub enum EvaluationSource {
     },
 }
 
+#[derive(Debug, Default, Clone)]
+pub enum EvaluationTarget {
+    #[default]
+    WorkingTree,
+    Replay {
+        reference: String,
+        oid: String,
+    },
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct EvaluationWitness {
+    pub evaluation_oid: Option<String>,
+}
+
+// Status alone cannot witness parser inputs. Only attest observations that can
+// also be reconstructed from the frozen tree, including their selection.
+pub(crate) struct ReadBracket<'a> {
+    root: &'a Path,
+    tree: Option<GitTree>,
+}
+
+impl<'a> ReadBracket<'a> {
+    fn clean(root: &Path) -> bool {
+        Command::new("git")
+            .current_dir(root)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .args([
+                "-c",
+                "core.fsmonitor=false",
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--ignore-submodules=none",
+            ])
+            .output()
+            .is_ok_and(|o| o.status.success() && o.stdout.is_empty())
+    }
+    pub(crate) fn begin(root: &'a Path, selected: &SelectedWorkspace) -> Self {
+        let capture = || {
+            // Multi-node discovery, mounted sources and installed packages require
+            // additional selection witnesses; never infer those from host HEAD.
+            let manifest = &selected.workspace.root_manifest;
+            if repository_root(root) != root
+                || selected.selected_root != root
+                || selected.workspace.root != root
+                || !selected.workspace.is_standalone()
+                || !manifest::dialect_rows(manifest).is_empty()
+                || !Self::clean(root)
+            {
+                return None;
+            }
+            let tree = GitTree::freeze(root, "HEAD").ok()?;
+            let bytes = tree.bytes("vibe.toml").ok()??;
+            (manifest::Manifest::parse_str(std::str::from_utf8(&bytes).ok()?)
+                .ok()?
+                .eq(manifest))
+            .then_some(tree)
+        };
+        Self {
+            root,
+            tree: capture(),
+        }
+    }
+    pub(crate) fn finish(self, verify: impl FnOnce(&GitTree) -> Option<bool>) -> EvaluationWitness {
+        let evaluation_oid = self.tree.and_then(|tree| {
+            (verify(&tree)?
+                && Self::clean(self.root)
+                && GitTree::resolve_commit(self.root, "HEAD").ok()? == tree.oid())
+            .then(|| tree.oid().to_owned())
+        });
+        EvaluationWitness { evaluation_oid }
+    }
+}
+
 /// A read-only evaluation with its inputs retained for review and coverage.
 #[derive(Debug)]
 pub struct HeldEvaluation {
     pub evaluation: FoldEvaluation,
     pub baseline: DocumentSet,
     pub source: EvaluationSource,
+    pub target: EvaluationTarget,
+    pub witness: EvaluationWitness,
     pub target_ref: String,
     pub target_oid: Option<String>,
     pub repository_root: PathBuf,
     /// Logical documents mapped to candidate paths relative to `repository_root`.
     pub native_candidates: BTreeMap<String, Vec<String>>,
 }
+
+#[cfg(test)]
+#[path = "../coverage/query_tests.rs"]
+mod query_tests;
 
 fn unavailable(path: &Path) -> ModelError {
     ModelError::Unavailable(vibe_core::machine_json_path(path))
@@ -196,6 +277,11 @@ pub fn evaluate(
     against: Option<&str>,
     today: &str,
 ) -> Result<HeldEvaluation, ReplayError> {
+    let repository_root = repository_root(&selected.workspace.root);
+    let bracket = against
+        .is_none()
+        .then(|| ReadBracket::begin(&repository_root, selected));
+    let mut declaration = None;
     let (mount, name) = id.split_once(':').map_or((None, id), |(m, n)| (Some(m), n));
     let native =
         mount.is_none_or(|m| m == "native") && native_present(selected, name, against.is_some())?;
@@ -208,12 +294,19 @@ pub fn evaluate(
             mount,
         )?
     };
-    let repository_root = repository_root(&selected.workspace.root);
     let no_change = || ModelError::NoChange { id: id.into() };
     let (evaluation, baseline, source, native_candidates, target_oid) = match resolve(&read, id)? {
         Named::Native(_) if !native => return Err(no_change().into()),
         Named::Native(id) => {
-            let model = read_change_model(selected, id)?;
+            let saved = read_saved_change(
+                &selected.selected_root,
+                selected.selected.as_str(),
+                None,
+                id,
+            )
+            .map_err(ModelError::from)?;
+            declaration = Some((saved.manifest_bytes, saved.input_observations));
+            let model = super::model::read_declared_model(selected, saved.manifest)?;
             let (docs, candidates, oid) = if let Some(reference) = against {
                 let tree = GitTree::freeze(&repository_root, reference)?;
                 let prefix = relative(&repository_root, &selected.workspace.root)?;
@@ -261,7 +354,55 @@ pub fn evaluate(
             )
         }
     };
+    let witness = bracket
+        .map(|b| {
+            b.finish(|tree| {
+                let EvaluationSource::Native(model) = &source else {
+                    return None;
+                };
+                let (manifest, roles) = declaration?;
+                let dir = &model.directory;
+                let matches = |p: &Path, bytes: Option<&[u8]>| {
+                    Some(
+                        tree.bytes(&vibe_core::machine_json_path(p))
+                            .ok()?
+                            .as_deref()
+                            == bytes,
+                    )
+                };
+                if !matches(&dir.join(CHANGE_MANIFEST), Some(&manifest))?
+                    || !matches(&dir.join(CLOSURE_FILE), None)?
+                    || !matches(
+                        &dir.join("delta.toml"),
+                        model.delta_text.as_ref().map(|s| s.as_bytes()),
+                    )?
+                {
+                    return None;
+                }
+                for (path, bytes) in roles {
+                    if !matches(&path, Some(&bytes))? {
+                        return None;
+                    }
+                }
+                for p in &model.payload {
+                    if !matches(&dir.join(&p.path), Some(&p.bytes))? {
+                        return None;
+                    }
+                }
+                Some(replay::baseline(tree, "", ".", model).ok()?.docs == baseline)
+            })
+        })
+        .unwrap_or_default();
+    let target = match (against, &target_oid) {
+        (Some(reference), Some(oid)) => EvaluationTarget::Replay {
+            reference: reference.into(),
+            oid: oid.clone(),
+        },
+        _ => EvaluationTarget::WorkingTree,
+    };
     Ok(HeldEvaluation {
+        target,
+        witness,
         evaluation,
         baseline,
         source,

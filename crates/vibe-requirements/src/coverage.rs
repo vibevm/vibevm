@@ -5,6 +5,11 @@ mod evidence;
 #[cfg(test)]
 mod evidence_tests;
 pub mod provider;
+mod query;
+pub use query::{
+    CoverageQuery, CoverageReport, CoverageSnapshot, coverage_for_evaluation, coverage_query,
+    render_text, snapshot_line, validate_query,
+};
 #[cfg(test)]
 mod row_tests;
 

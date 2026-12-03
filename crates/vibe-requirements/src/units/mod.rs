@@ -11,6 +11,7 @@ mod report;
 pub mod text;
 #[cfg(test)]
 mod unit_links_tests;
+pub(crate) use query::expected_prefix;
 pub use query::{
     UNITS_LIMIT_MAX, UNITS_LIMIT_MIN, UnitsContext, UnitsQuery, UnitsQueryError, units_query,
 };
