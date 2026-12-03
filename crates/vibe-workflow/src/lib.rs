@@ -76,6 +76,10 @@ pub mod model;
 pub mod portable;
 
 mod publication;
+#[cfg(all(test, unix))]
+mod relocation {
+    mod tests;
+}
 
 /// A step as issued by the driver, before transport-specific rendering.
 /// ```

@@ -11,7 +11,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-PORTABLE-STAT
 fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
 }
-fn git(root: &Path, args: &[&str]) -> String {
+pub(crate) fn git(root: &Path, args: &[&str]) -> String {
     let o = crate::portable::git(root)
         .args(args)
         .env("GIT_AUTHOR_NAME", "Test")
@@ -23,7 +23,7 @@ fn git(root: &Path, args: &[&str]) -> String {
     assert!(o.status.success(), "{:?}", o.stderr);
     String::from_utf8(o.stdout).unwrap().trim().into()
 }
-fn signer() -> (TrustStore, Ed25519KeyPair) {
+pub(crate) fn signer() -> (TrustStore, Ed25519KeyPair) {
     let dir = tempfile::tempdir().unwrap();
     let p = Project::open(dir.path()).unwrap();
     let key = Ed25519KeyPair::from_seed_unchecked(&[18; 32]).unwrap();
@@ -50,7 +50,10 @@ fn signer() -> (TrustStore, Ed25519KeyPair) {
         key,
     )
 }
-fn signature(v: &Value, key: &Ed25519KeyPair) -> (MutationRequest, Vec<u8>, EffectManifest) {
+pub(crate) fn signature(
+    v: &Value,
+    key: &Ed25519KeyPair,
+) -> (MutationRequest, Vec<u8>, EffectManifest) {
     let sheet = v["decision_sheet"].as_str().unwrap();
     let m: EffectManifest = serde_json::from_str(sheet.lines().last().unwrap()).unwrap();
     let bytes = decision_bytes(

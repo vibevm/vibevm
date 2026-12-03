@@ -200,6 +200,12 @@ impl Store<'_> {
             return Err(StaleApproval.into());
         }
         let destination = checked.install(|parent, missing, _| {
+            if matches!(req.op, Operation::Move { .. }) {
+                if missing.is_empty() {
+                    return Err(UnsafePath.into());
+                }
+                return destination(dest, &base, &parent, missing);
+            }
             if s.is_none() && missing.is_empty() {
                 return Err(StaleApproval.into());
             }
@@ -229,6 +235,9 @@ impl Store<'_> {
         let view = parse(serde_json::to_value(&w))?;
         check(result.iter().all(|(k, v)| {
             k == "generation"
+                || (k == "history_erased"
+                    && *v == false
+                    && matches!(req.op, Operation::Move { .. }))
                 || (matches!(k.as_str(), "session_id" | "step_id" | "prompt" | "outcome")
                     && view.get(k) == Some(v))
         }))?;

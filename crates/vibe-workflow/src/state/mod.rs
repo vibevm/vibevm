@@ -1,6 +1,8 @@
 //! The locator selects a store; only its commit selects a generation.
 mod io;
 mod publish;
+#[path = "../relocation.rs"]
+mod relocation;
 mod wire;
 use crate::{
     control::ProjectPolicy,
@@ -345,6 +347,10 @@ impl<'a> Store<'a> {
         )?
         .map(|b| decode::<Intent>(&b))
         .transpose()?;
+        let journal = journal.filter(|i| i.commit.generation >= n);
+        if let Some(result) = self.move_replay(&local, s.as_ref(), &hash)? {
+            return Ok(result);
+        }
         if let (Some(i), Some(s)) = (&journal, &s)
             && i.publication.as_ref().is_some_and(|p| p.replay(&hash))
             && canonical(&s.commit)? == canonical(&i.commit)?
@@ -432,6 +438,10 @@ impl<'a> Store<'a> {
             return Err(ConcurrentAdvance.into());
         }
         let policy = ProjectPolicy::load(self.project)?;
+        if let Operation::Move { .. } = req.op {
+            check(!journal.is_some_and(|i| i.commit.generation > n))?;
+            return self.relocate(req, s.ok_or(SessionNotFound)?, &local, approved, staged);
+        }
         let (kind, dest) = match (&req.op, &s) {
             (
                 Operation::Start {
@@ -456,11 +466,7 @@ impl<'a> Store<'a> {
                 (s.locator.storage, s.locator.destination_id.as_str())
             }
         };
-        // Move and explicit adoption need their own locator-switch protocols.
-        check(!matches!(
-            req.op,
-            Operation::Move { .. } | Operation::Adopt { .. }
-        ))?;
+        check(!matches!(req.op, Operation::Adopt { .. }))?;
         let (project, path) = self.placement(kind, dest, id)?;
         if let Some(selected) = &s {
             if let Some(v) = clearance {

@@ -28,6 +28,7 @@ pub(crate) fn manifest(
         Operation::Start { .. } => "start",
         Operation::Next { .. } => "next",
         Operation::Decide { .. } => "decide",
+        Operation::Move { .. } => "move",
         _ => return Err(InvalidState.into()),
     };
     let observed = Recipe {
@@ -113,4 +114,4 @@ pub(crate) fn seal(b: &mut Bundle, m: &EffectManifest, r: &Receipt) -> Result<()
 }
 
 #[cfg(all(test, unix))]
-mod tests;
+pub(crate) mod tests;

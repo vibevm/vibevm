@@ -45,6 +45,7 @@ impl Store<'_> {
             &format!("{path}/{LOC}"),
             &format!("{path}/{INTENT}"),
             &format!("{path}/pending.json"),
+            &format!("{path}/move.json"),
             &lock,
         ])?;
         safe(self.project.preflight(&format!("{path}/{LOC}")))?;
@@ -246,11 +247,13 @@ pub(super) fn load_tree(p: &Project, dir: &Pinned) -> Result<Bundle> {
     walk(p, dir, "", &mut b)?;
     Ok(b)
 }
-type Journal<'a> = Option<(&'a Project, &'a Pinned, &'a [u8])>;
+pub(super) type Journal<'a> = Option<(&'a Project, &'a Pinned, &'a str, &'a [u8])>;
 pub(super) fn durable(d: Dur, j: Journal<'_>) -> Result<()> {
     match (d, j) {
         (Dur::Synced, _) => Ok(()),
-        (Dur::JournalRecoverable, Some((p, ctl, b))) => check(read(p, ctl, INTENT, 4 * CAP)? == b),
+        (Dur::JournalRecoverable, Some((p, ctl, name, b))) => {
+            check(read(p, ctl, name, 4 * CAP)? == b)
+        }
         _ => Err(InvalidState.into()),
     }
 }
@@ -332,7 +335,7 @@ impl Store<'_> {
         }
         checked.install(|root, _, bundle| {
             let journal = canonical(i)?;
-            let j = Some((self.project, ctl, journal.as_slice()));
+            let j = Some((self.project, ctl, INTENT, journal.as_slice()));
             if !installed {
                 #[cfg(target_os = "linux")]
                 safe(gens.retire_directory_noreplace_to(&gens, source, &number, &state))?;
