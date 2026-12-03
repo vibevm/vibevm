@@ -1,5 +1,7 @@
 //! A source-backed preview, not a fold or an execution receipt.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE");
+#[path = "import_projection.rs"]
+mod projection;
 #[path = "promotion.rs"]
 pub(crate) mod promotion;
 use crate::{diagnose::join, error::WorkflowErrorCode as Error, state::sha256};
@@ -24,6 +26,8 @@ pub struct ImportPreview {
     /// Relative recipe root to name in a promotion request.
     pub domain: String,
     pub candidates: Vec<Candidate>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<Candidate>,
     pub setup_actions: Vec<String>,
     pub diagnostics: Vec<Value>,
     pub changes: Vec<Value>,
@@ -41,7 +45,28 @@ macro_rules! record {
     };
 }
 record!(Observations [document] schema:u32, mappings:Vec<Mapping>, witnesses:Vec<Witness>);
-record!(Mapping [source_path,locator,source_id,origin_space,target,input,expected_output]);
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Mapping {
+    source_path: String,
+    locator: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    source_id: Option<String>,
+    origin_space: String,
+    target: String,
+    input: String,
+    expected_output: String,
+    requires: Option<String>,
+    r#ref: Option<String>,
+}
+impl Mapping {
+    fn identifies(&self, row: &Candidate) -> bool {
+        row["source_path"] == self.source_path
+            && row["locator"] == self.locator
+            && row["source_id"].as_str() == self.source_id.as_deref()
+            && row["origin_space"] == self.origin_space
+    }
+}
 record!(Witness [target,input,subject_revision,stdout_path,stdout_sha256] exit_code:i32);
 fn walk(g: (&Project, &Pinned), base: &str, area: &[AreaPath], t: &mut SourceTree) -> Result<()> {
     let (p, dir) = g;
@@ -149,13 +174,20 @@ impl Observations {
         preview.document = Some(self.document.clone());
         let mut sources = BTreeMap::<usize, Vec<&Mapping>>::new();
         let mut targets = BTreeMap::new();
+        // A mapping proposes a located context line; only signed selection authorizes staging.
+        for note in &preview.context {
+            if self.mappings.iter().any(|m| m.identifies(note)) {
+                let mut row = note.clone();
+                super::import_kiro::proposal(&mut row, true);
+                preview.candidates.push(row);
+            }
+        }
         for m in &self.mappings {
-            let mut rows = preview.candidates.iter().enumerate().filter(|(_, r)| {
-                r["source_path"] == m.source_path
-                    && r["locator"] == m.locator
-                    && r["origin_space"] == m.origin_space
-                    && r["source_id"] == m.source_id
-            });
+            let mut rows = preview
+                .candidates
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| m.identifies(r));
             let (i, r) = rows.next().ok_or(Error::InvalidState)?;
             if rows.next().is_some() || !target(&self.document, &m.target) {
                 return Err(Error::InvalidState);
@@ -177,6 +209,27 @@ impl Observations {
             row["target"] = json!(m.target);
             if row["mapping"] == "historical" || targets.get(&m.target) != Some(&1) {
                 continue;
+            }
+            if row["origin_space"] == "boundary" {
+                let Some(csv) = m.requires.as_deref() else {
+                    continue;
+                };
+                let kinds = ArtifactRequirements::parse_csv(csv).map_err(invalid)?;
+                if !super::import_schemas::valid_choice(csv, m.r#ref.as_deref())
+                    || kinds.to_csv() != csv
+                {
+                    return Err(Error::InvalidState);
+                }
+                row["requires"] = json!(csv);
+                row["ref"] = json!(m.r#ref);
+            } else if row["origin_space"] == "steering" && m.r#ref.is_none() {
+                let choice = m.requires.as_deref().unwrap_or("specification");
+                if !matches!(choice, "decision" | "specification") {
+                    return Err(Error::InvalidState);
+                }
+                row["requires"] = json!(choice);
+            } else if m.requires.is_some() || m.r#ref.is_some() {
+                return Err(Error::InvalidState);
             }
             row["mapping"] = json!("proposed");
             row["input"] = json!(m.input);
@@ -216,7 +269,7 @@ impl Observations {
         Ok(())
     }
 }
-fn sort_rows(rows: &mut [Value], last: &str) {
+pub(super) fn sort_rows(rows: &mut [Value], last: &str) {
     let k = ["source_path", "locator", last];
     rows.sort_by(|a, b| k.map(|f| a[f].as_str()).cmp(&k.map(|f| b[f].as_str())));
 }
@@ -290,21 +343,115 @@ pub(crate) fn held_preview(
     domain: &str,
     recipe_id: (&str, &str),
 ) -> Result<ImportPreview> {
+    held_with_schemas(project, domain, Some(recipe_id), std::iter::empty())?
+        .ok_or(Error::UnsupportedTrack)
+}
+pub(crate) fn held_with_schemas<'a>(
+    project: &Project,
+    domain: &str,
+    recipe_id: Option<(&str, &str)>,
+    paths: impl Iterator<Item = &'a str>,
+) -> Result<Option<ImportPreview>> {
     let domain = if domain == "." { "" } else { domain };
-    let (dialect, edition) = recipe_id;
-    let recipe = vibe_dialect::recipe(dialect, edition).ok_or(Error::UnsupportedTrack)?;
-    let area = vibe_dialect::area(dialect, edition).ok_or(Error::UnsupportedTrack)?;
-    let parts = domain.split_terminator('/').collect::<Vec<_>>();
-    let dir = project.dir(&parts, false).map_err(unsafe_path)?;
-    let mut tree = SourceTree::default();
-    walk((project, &dir), "", area, &mut tree)?;
-    tree.files.sort_by(|a, b| a.path.cmp(&b.path));
-    let lowered = recipe.lower(&tree);
-    let mut preview = ImportPreview {
-        domain: if domain.is_empty() { "." } else { domain }.into(),
-        subject_revision: head(project)?,
-        ..Default::default()
+    let mut files = Vec::new();
+    for path in paths.filter(|p| super::import_schemas::supports(p)) {
+        let bytes = project
+            .read_source_bytes(path)
+            .map_err(unsafe_path)?
+            .ok_or(Error::InvalidState)?;
+        files.push((path.to_owned(), bytes));
+    }
+    if files.is_empty() && recipe_id.is_none() {
+        return Ok(None);
+    }
+    let dir = project
+        .dir(&domain.split_terminator('/').collect::<Vec<_>>(), false)
+        .map_err(unsafe_path)?;
+    let mut preview = match recipe_id {
+        None => ImportPreview::default(),
+        Some(("kiro", "1.0")) => super::import_kiro::held(project, &dir, domain)?,
+        Some((dialect, edition)) => {
+            let recipe = vibe_dialect::recipe(dialect, edition).ok_or(Error::UnsupportedTrack)?;
+            let area = vibe_dialect::area(dialect, edition).ok_or(Error::UnsupportedTrack)?;
+            let mut tree = SourceTree::default();
+            walk((project, &dir), "", area, &mut tree)?;
+            tree.files.sort_by(|a, b| a.path.cmp(&b.path));
+            lower(domain, &tree, recipe.lower(&tree))?
+        }
     };
+    preview.add_schemas(&files);
+    preview.domain = if domain.is_empty() { "." } else { domain }.into();
+    finish_preview(project, &dir, preview).map(Some)
+}
+fn finish_preview(
+    project: &Project,
+    dir: &Pinned,
+    mut preview: ImportPreview,
+) -> Result<ImportPreview> {
+    preview.subject_revision = head(project)?;
+    let observations = project
+        .read_source_bytes_in(dir, "observations/import.json")
+        .map_err(unsafe_path)?;
+    if let Some(bytes) = &observations {
+        serde_json::from_slice::<Observations>(bytes)
+            .map_err(invalid)?
+            .apply(project, &mut preview)?;
+    }
+    let manifest = project
+        .read_source_bytes("vibe.toml")
+        .map_err(unsafe_path)?;
+    if let Some(raw) = manifest {
+        let enrolled = std::str::from_utf8(&raw)
+            .ok()
+            .and_then(|s| vibe_core::manifest::Manifest::parse_str(s).ok())
+            .is_some_and(|m| {
+                m.project.as_ref().and_then(|p| p.process.as_deref()) == Some("vibesdd")
+                    && m.requires.packages.iter().any(|r| {
+                        r.name == "vibesdd"
+                            && r.group
+                                .as_ref()
+                                .is_some_and(|g| g.as_str() == "org.vibevm.world")
+                    })
+            });
+        if !enrolled {
+            preview.setup_actions.push("Review adding org.vibevm.world/vibesdd and selecting project.process=vibesdd in place, then install. Preserve the existing manifest; do not reinitialize.".into());
+        }
+    } else {
+        preview.setup_actions.push("Separately authorize enrollment: vibe init . --from-flow org.vibevm.world/vibesdd@=1.0.15".into());
+    }
+    preview.setup_actions.push("If domain.xml is absent, separately authorize create-only: vibe spec new domain.xml --title Domain. Commit the destination and inputs before selecting.".into());
+    preview.finish()?;
+    Ok(preview)
+}
+/// Preview Kiro lines and schema declarations together without consulting project state.
+/// ```
+/// let rows = vibe_workflow::tracks::import_dialect::preview_boundaries(&[])?;
+/// assert!(rows.candidates.is_empty());
+/// # Ok::<(), vibe_workflow::error::WorkflowErrorCode>(())
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-KIRO-AND-SCHEMAS")]
+pub fn preview_boundaries(files: &[(String, Vec<u8>)]) -> Result<ImportPreview> {
+    let mut preview = super::import_kiro::extract("", files)?;
+    preview.add_schemas(files);
+    preview.finish()?;
+    Ok(preview)
+}
+impl ImportPreview {
+    fn add_schemas(&mut self, files: &[(String, Vec<u8>)]) {
+        let schemas = super::import_schemas::preview(files);
+        self.candidates.extend(schemas.candidates);
+        self.diagnostics.extend(schemas.diagnostics);
+        sort_rows(&mut self.diagnostics, "code");
+    }
+
+    pub(super) fn finish(&mut self) -> Result<()> {
+        sort_rows(&mut self.candidates, "target");
+        self.preview_sha256 = sha256(&crate::state::canonical(&self.candidates).map_err(invalid)?);
+        Ok(())
+    }
+}
+fn lower(domain: &str, tree: &SourceTree, lowered: vibe_dialect::Lowered) -> Result<ImportPreview> {
+    let mut preview = ImportPreview::default();
     let files: BTreeMap<_, _> = tree.files.iter().map(|f| (&f.path, &f.bytes)).collect();
     for d in lowered.documents {
         let bytes = files.get(&d.source).ok_or(Error::InvalidState)?;
@@ -339,214 +486,5 @@ pub(crate) fn held_preview(
     for c in &lowered.changes {
         preview.changes.push(inventory(domain, c));
     }
-    let observations = project
-        .read_source_bytes_in(&dir, "observations/import.json")
-        .map_err(unsafe_path)?;
-    if let Some(bytes) = &observations {
-        serde_json::from_slice::<Observations>(bytes)
-            .map_err(invalid)?
-            .apply(project, &mut preview)?;
-    }
-    let manifest = project
-        .read_source_bytes("vibe.toml")
-        .map_err(unsafe_path)?;
-    if let Some(raw) = manifest {
-        let enrolled = std::str::from_utf8(&raw)
-            .ok()
-            .and_then(|s| vibe_core::manifest::Manifest::parse_str(s).ok())
-            .is_some_and(|m| {
-                m.project.as_ref().and_then(|p| p.process.as_deref()) == Some("vibesdd")
-                    && m.requires.packages.iter().any(|r| {
-                        r.name == "vibesdd"
-                            && r.group
-                                .as_ref()
-                                .is_some_and(|g| g.as_str() == "org.vibevm.world")
-                    })
-            });
-        if !enrolled {
-            preview.setup_actions.push("Review adding org.vibevm.world/vibesdd and selecting project.process=vibesdd in place, then install. Preserve the existing manifest; do not reinitialize.".into());
-        }
-    } else {
-        preview.setup_actions.push("Separately authorize enrollment: vibe init . --from-flow org.vibevm.world/vibesdd@=1.0.15".into());
-    }
-    preview.setup_actions.push("If domain.xml is absent, separately authorize create-only: vibe spec new domain.xml --title Domain. Commit the destination and inputs before selecting.".into());
-    sort_rows(&mut preview.candidates, "target");
-    preview.preview_sha256 =
-        sha256(&crate::state::canonical(&preview.candidates).map_err(invalid)?);
     Ok(preview)
-}
-
-use crate::error::WorkflowErrorCode::InvalidState;
-use progress_core::{
-    evidence::NoEvidence,
-    model::{Granularity, Marker, MarkerForm},
-    terminal::{TerminalOutcome, resolve_terminal},
-};
-use vibe_requirements::change::{BasePin, OperationClass};
-use vibe_specdoc::doc::{Block, Fact, SpecDoc, StatusEl, Unit};
-pub(super) struct Projection {
-    pub target: String,
-    pub parent: Option<String>,
-    pub class: OperationClass,
-    pub base: BasePin,
-    pub section: Section,
-}
-impl Projection {
-    pub fn payload(&self) -> String {
-        vibe_specdoc::to_xml(&SpecDoc {
-            sections: vec![self.section.clone()],
-            ..Default::default()
-        })
-    }
-}
-fn enclosing(
-    sections: &[Section],
-    key: &str,
-    replacement: &Unit,
-) -> Result<Option<(Section, String)>> {
-    let mut found = None;
-    for s in sections {
-        let mut edited = s.clone();
-        let mut count = 0;
-        let mut visit = |u: &mut Unit| {
-            if u.fact.as_ref().and_then(|f| f.id.as_deref()) == Some(key) {
-                *u = replacement.clone();
-                count += 1;
-            }
-        };
-        for b in &mut edited.blocks {
-            match &mut b.block {
-                Block::Paragraph(u)
-                | Block::Quote(u)
-                | Block::Note { body: u, .. }
-                | Block::Figure { caption: u, .. } => visit(u),
-                Block::List { items, .. } => items.iter_mut().for_each(&mut visit),
-                Block::Table { rows } => rows.iter_mut().flatten().for_each(&mut visit),
-                _ => (),
-            }
-        }
-        if s.id.as_deref() == Some(key) || count > 1 {
-            return Err(InvalidState);
-        }
-        let child = enclosing(&s.sections, key, replacement)?;
-        for hit in [
-            (count == 1).then(|| (edited, vibe_specdoc::unit_digest(s))),
-            child,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if found.replace(hit).is_some() {
-                return Err(InvalidState);
-            }
-        }
-    }
-    Ok(found)
-}
-impl promotion::Import {
-    pub(super) fn projection(&self, p: &Project) -> Result<Projection> {
-        let bytes = promotion::blob(p, &self.base, &self.path)?;
-        let native = vibe_specdoc::from_xml(std::str::from_utf8(&bytes).map_err(invalid)?)
-            .map_err(invalid)?;
-        let (doc, key) = self.split()?;
-        let section = self.section()?;
-        let Block::Paragraph(mut unit) = section.blocks.first().ok_or(InvalidState)?.block.clone()
-        else {
-            return Err(InvalidState);
-        };
-        unit.fact.as_mut().ok_or(InvalidState)?.id = Some(key.into());
-        if let Some((edited, pin)) = enclosing(&native.sections, key, &unit)? {
-            if section.blocks.len() != 1 {
-                return Err(InvalidState);
-            }
-            let id = edited.id.as_ref().ok_or(InvalidState)?;
-            return Ok(Projection {
-                target: format!("{doc}#{id}"),
-                parent: None,
-                class: OperationClass::Replace,
-                base: BasePin::Digest(pin),
-                section: edited,
-            });
-        }
-        Ok(Projection {
-            target: self.attr("target")?.into(),
-            parent: Some(doc.into()),
-            class: OperationClass::Add,
-            base: BasePin::Absent,
-            section,
-        })
-    }
-    fn section(&self) -> Result<Section> {
-        let (_, key) = self.split()?;
-        let (stage, state) = self.attr("status")?.split_once('/').ok_or(InvalidState)?;
-        let stage = Stage::parse(stage).ok_or(InvalidState)?;
-        let state = State::parse(state).ok_or(InvalidState)?;
-        if (stage, state) != (Stage::Spec, State::Done) {
-            return Err(InvalidState);
-        }
-        let csv = self.attr("requires")?;
-        let req = ArtifactRequirements::parse_csv(csv).map_err(|_| InvalidState)?;
-        if req.to_csv() != csv
-            || !matches!(
-                csv,
-                "implementation,verification" | "decision" | "specification"
-            )
-        {
-            return Err(InvalidState);
-        }
-        let marker = Marker {
-            stage,
-            state,
-            action: self.row["action"]
-                .as_str()
-                .map(|s| progress_core::model::Action::parse(s).ok_or(InvalidState))
-                .transpose()?,
-            actionstage: self.row["actionstage"]
-                .as_str()
-                .map(|s| Stage::parse(s).ok_or(InvalidState))
-                .transpose()?,
-            audience: self.row["audience"]
-                .as_str()
-                .map(|s| progress_core::model::Audience::parse(s).ok_or(InvalidState))
-                .transpose()?
-                .into_iter()
-                .collect(),
-            r#ref: self.row["ref"].as_str().map(str::to_owned),
-            comment: None,
-            form: MarkerForm::Point,
-            granularity: Granularity::Paragraph,
-            line: 0,
-        };
-        if resolve_terminal(self.attr("target")?, &marker, Some(&req), &NoEvidence).outcome
-            == TerminalOutcome::Unclassified
-        {
-            return Err(InvalidState);
-        }
-        let paras = self.row["paragraphs"].as_array().ok_or(InvalidState)?;
-        if paras.is_empty() {
-            return Err(InvalidState);
-        }
-        let mut blocks = Vec::new();
-        for (i, v) in paras.iter().enumerate() {
-            blocks.push(
-                Block::Paragraph(Unit {
-                    text: v.as_str().ok_or(InvalidState)?.into(),
-                    fact: Some(Fact {
-                        id: Some(format!("{key}-claim-{}", i + 1)),
-                        status: Some(StatusEl::from(&marker)),
-                        requirements: Some(req.clone()),
-                    }),
-                })
-                .into(),
-            )
-        }
-        Ok(Section {
-            id: Some(key.into()),
-            key: Some(key.into()),
-            title: self.attr("title")?.into(),
-            kind: Some(UnitKind::Req),
-            blocks,
-            ..Default::default()
-        })
-    }
 }

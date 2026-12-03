@@ -1,7 +1,8 @@
 //! Read-only, domain-local consumer adoption diagnosis.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE");
 mod evidence;
-use crate::tracks::import_dialect::{ImportPreview, held_preview};
+mod import;
+use crate::tracks::import_dialect::ImportPreview;
 use crate::{error::WorkflowErrorCode, model::WorkflowTrack};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -252,12 +253,6 @@ impl DomainRow {
         };
         self.witnesses.extend(markers.into_iter().flat_map(|m| m.1));
     }
-    fn preview(&mut self, project: &Project, source: &str, dialect: &str, edition: &str) {
-        match held_preview(project, source, (dialect, edition)) {
-            Ok(preview) => self.import_preview = Some(preview),
-            Err(code) => self.missing.push(format!("import preview: {code}")),
-        }
-    }
     fn finish(&mut self) {
         use WorkflowTrack::*;
         let route = match self.level.as_str() {
@@ -409,19 +404,9 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
             } else {
                 row.level = d.source_level(&mut row).into();
             }
-            // Enrollment may coexist with a physical dialect without a declared mount.
-            if let [(level, _)] = markers.as_slice() {
-                let recipe = match *level {
-                    "L4a" => Some((join(base, "openspec"), "openspec", "2.2")),
-                    "L4b" => Some((base.clone(), "speckit", "1.4")),
-                    _ => None,
-                };
-                if let Some((source, dialect, edition)) = recipe
-                    && !bindings.values().flatten().any(|(s, _)| s == &source)
-                {
-                    row.preview(project, &source, dialect, edition);
-                }
-            }
+            import::attach(&d, &mut row, &markers, |source| {
+                bindings.values().flatten().any(|(s, _)| s == source)
+            });
         }
         crate::tracks::adopt::attach(project, base, &tree.files, &mut row);
         catalog(&d, &mut row);
@@ -433,10 +418,16 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
     for (id, m) in mounts {
         let mut row = DomainRow::new(&id);
         row.external(m);
-        if matches!(row.level.as_str(), "L4a" | "L4b")
+        if matches!(row.level.as_str(), "L4a" | "L4b" | "L4c")
             && let Some([(source, d)]) = bindings.get(&id).map(Vec::as_slice)
         {
-            row.preview(project, source, &d.dialect, &d.edition);
+            let domain = Domain {
+                project,
+                root: source,
+                tree: &tree,
+                boundaries: &boundaries,
+            };
+            import::preview(&domain, &mut row, source, Some((&d.dialect, &d.edition)));
         }
         if row.level == "unknown" && row.missing.is_empty() {
             row.missing.push("unconfirmed dialect declaration".into());

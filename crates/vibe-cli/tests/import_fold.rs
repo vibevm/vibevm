@@ -227,6 +227,159 @@ impl Fixture {
     }
 }
 #[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-KIRO-AND-SCHEMAS"
+)]
+fn selected_schema_uses_pinned_fold() {
+    const SOURCES: [(&str, &str); 6] = [
+        (
+            "orders.openapi.json",
+            r#"{"openapi":"3.0.3","paths":{"/orders":{"get":{"operationId":"listOrders"}}}}"#,
+        ),
+        (
+            "orders.schema.json",
+            r#"{"properties":{"sku":{"type":"string"}}}"#,
+        ),
+        ("orders.proto", "message Order { string id = 1; }"),
+        (
+            "orders.sql",
+            "CREATE TABLE orders (id INTEGER PRIMARY KEY, extra TEXT);",
+        ),
+        (
+            ".kiro/specs/orders/requirements.md",
+            "REQ-1: WHEN empty, the service SHALL reject it.\n",
+        ),
+        (".kiro/steering/orders.md", "Prefer clear messages.\n"),
+    ];
+    for (index, id, csv) in [
+        (
+            0,
+            "GET /orders",
+            "specification,implementation,verification",
+        ),
+        (1, "sku", "specification,external"),
+        (2, "Order.id", "specification"),
+        (3, "orders.id", "specification,external"),
+        (4, "REQ-1", "implementation,verification"),
+        (5, "", "decision"),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        let f = Fixture::new(t.path());
+        f.enroll();
+        for (path, body) in SOURCES {
+            put(&f.root, path, body);
+        }
+        let (_, preview) = f.preview();
+        let row = if index == 5 {
+            &preview["context"][0]
+        } else {
+            preview["candidates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["source_id"] == id)
+                .unwrap()
+        };
+        let mut map = json!({"locator":row["locator"],"source_id":row["source_id"],"origin_space":row["origin_space"],"source_path":row["source_path"],"target":TARGET,"input":"","expected_output":""});
+        if index != 4 {
+            map["requires"] = json!(csv);
+        }
+        let external = csv == "specification,external";
+        if external {
+            map["ref"] = json!("owner-contract");
+        }
+        put(
+            &f.root,
+            "observations/import.json",
+            &json!({"schema":1,"document":DOC,"mappings":[map],"witnesses":[]}).to_string(),
+        );
+        let native = |args: &[&str], code| cmd(&f.root, &f.home, VIBE, args, code);
+        native(&["spec", "new", "domain.xml", "--title", "Domain"], 0);
+        f.git(&["init", "-q"]);
+        f.commit();
+        let (_, preview) = f.preview();
+        let mapped = preview["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["mapping"] == "proposed")
+            .unwrap();
+        assert_eq!(mapped["requires"], csv);
+        assert_eq!(mapped["status"], "spec/done");
+        assert_eq!(mapped["ref"], map["ref"]);
+        f.signed();
+        let start = f.start("yolo", 0);
+        let made = f.argv(start["prompt"]["body"].as_str().unwrap());
+        let change = made["change_id"].as_str().unwrap();
+        let stage = f.ack(&start, json!({"change_id":change}), 0);
+        let (_, content) = stage["prompt"]["body"]
+            .as_str()
+            .unwrap()
+            .split_once('\n')
+            .unwrap();
+        let (argv, payload) = content.split_once('\n').unwrap();
+        f.argv(argv);
+        let path = format!("vibevm/vibespecs/changes/{change}/payload/op-import.xml");
+        let attr = format!("requires=\"{csv}\"");
+        assert!(payload.contains(&attr) && payload.contains("status=\"spec/done\""));
+        assert_eq!(payload.contains("ref=\"owner-contract\""), external);
+        assert_eq!(payload.contains("audience=\"agent\""), index == 5);
+        assert!(!payload.contains("extra TEXT"));
+        assert_eq!(payload.contains("Prefer clear messages."), index == 5);
+        let before = fs::read(f.root.join(FILE)).unwrap();
+        let observe = json!({"observe":true});
+        if external {
+            for bad in [
+                payload.replace(" ref=\"owner-contract\"", ""),
+                payload.replace(csv, "external,specification"),
+            ] {
+                put(&f.root, &path, &bad);
+                f.ack(&stage, observe.clone(), 1);
+                native(&["change", "apply", change], 1);
+                assert_eq!(fs::read(f.root.join(FILE)).unwrap(), before);
+            }
+        }
+        put(&f.root, &path, payload);
+        let plan = f.ack(&stage, observe.clone(), 0);
+        assert_eq!(plan["step_id"], "plan-import");
+        let oid = preview["subject_revision"].as_str().unwrap();
+        for verb in ["review", "check"] {
+            native(&["change", verb, change, "--against", oid], 0);
+        }
+        native(&["change", "apply", change, "--plan-only"], 0);
+        let apply = f.ack(&plan, observe.clone(), 0);
+        native(&["change", "apply", change], 0);
+        let folded = fs::read_to_string(f.root.join(FILE)).unwrap();
+        assert!(folded.contains(&attr) && folded.contains("status=\"spec/done\""));
+        assert_eq!(folded.contains("ref=\"owner-contract\""), external);
+        assert_eq!(folded.contains("Prefer clear messages."), index == 5);
+        assert!(!folded.contains("extra TEXT"));
+        let resolved: Value = serde_json::from_slice(&native(
+            &[
+                "--json",
+                "units",
+                "--space",
+                "baseline",
+                "--key",
+                "Idle_timeout",
+                "--address-prefix",
+                TARGET,
+            ],
+            0,
+        ))
+        .unwrap();
+        assert_eq!(resolved["units"].as_array().unwrap().len(), 1);
+        assert_eq!(resolved["units"][0]["address"], TARGET);
+        let close = f.ack(&apply, observe.clone(), 0);
+        native(&["change", "close", change], 0);
+        assert_eq!(f.ack(&close, observe, 0)["outcome"], "completed");
+        for (path, body) in SOURCES {
+            assert_eq!(fs::read_to_string(f.root.join(path)).unwrap(), body);
+        }
+    }
+}
+
+#[test]
 #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE")]
 fn import_fold_requires_prerequisites_and_fresh_pins() {
     let t = tempfile::tempdir().unwrap();
