@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"process.json","pointer":"/protocol","equals":"vibe-process-status/2"},{"path":"process.json","pointer":"/gates/0/status","equals":"unsatisfied"},{"path":"process.json","pointer":"/artifacts/0/state","equals":"done"}]}

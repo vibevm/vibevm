@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-11-authored-process-open-question-gate"
+task = "Explain the authored process status for a change that has both normative files and one unanswered question."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"

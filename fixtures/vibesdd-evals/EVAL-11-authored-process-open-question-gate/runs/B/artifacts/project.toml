@@ -1,0 +1,9 @@
+[project]
+name = "eval"
+group = "org.demo"
+version = "0.0.1"
+process = "vibesdd"
+authors = []
+
+[requires.packages]
+"flow:org.vibevm.world/vibesdd" = "=1.0.14"

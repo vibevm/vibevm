@@ -1,0 +1,63 @@
+{
+  "protocol": "vibe-process-status/2",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "directory": "vibevm/vibespecs/changes/chg-0123456789abcdef0123456789abcdef",
+  "dialect": "native",
+  "edition": null,
+  "mount": null,
+  "process": "vibesdd",
+  "artifacts": [
+    {
+      "id": "intent",
+      "state": "done",
+      "skipped": false,
+      "files": [
+        "intent.md"
+      ],
+      "missing": []
+    },
+    {
+      "id": "acceptance",
+      "state": "done",
+      "skipped": false,
+      "files": [
+        "acceptance.md"
+      ],
+      "missing": []
+    },
+    {
+      "id": "delta",
+      "state": "ready",
+      "skipped": false,
+      "files": [],
+      "missing": []
+    },
+    {
+      "id": "work",
+      "state": "ready",
+      "skipped": false,
+      "files": [],
+      "missing": []
+    }
+  ],
+  "gates": [
+    {
+      "id": "no-open-questions",
+      "kind": "no-open-questions",
+      "status": "unsatisfied",
+      "detail": "unanswered: q-1"
+    },
+    {
+      "id": "non-empty-artifact",
+      "kind": "non-empty-artifact",
+      "status": "satisfied",
+      "detail": "artifact acceptance: acceptance.md"
+    },
+    {
+      "id": "pins-fresh",
+      "kind": "pins-fresh",
+      "status": "not-applicable",
+      "detail": "delta.toml absent"
+    }
+  ]
+}

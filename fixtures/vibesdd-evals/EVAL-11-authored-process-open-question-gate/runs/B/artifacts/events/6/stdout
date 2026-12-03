@@ -1,0 +1,12 @@
+{
+  "change_id": "chg-0123456789abcdef0123456789abcdef",
+  "questions": [
+    {
+      "id": "q-1",
+      "text": "Should refunds round up?",
+      "about": null,
+      "state": "open",
+      "answer": null
+    }
+  ]
+}
