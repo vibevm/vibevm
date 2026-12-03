@@ -49,3 +49,11 @@ pub mod portable;
 /// fn title(step: &StepPrompt) -> &str { &step.title }
 /// ```
 pub mod prompt;
+
+/// Generation-based workflow persistence and replay.
+/// ```
+/// use vibe_workflow::state::session_id;
+/// assert_eq!(session_id("pilot")?.len(), 67);
+/// # Ok::<(), vibe_workflow::error::WorkflowRefusal>(())
+/// ```
+pub mod state;
