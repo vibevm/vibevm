@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use vibe_safefs::Project;
+mod replay;
+pub use replay::*;
 pub type Result<T> = std::result::Result<T, WorkflowRefusal>;
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -52,6 +54,7 @@ pub fn plan_upgrade(local: &dyn LocalUpgrade, p: &Project, input: &Value) -> Res
         p,
         &serde_json::from_value(input.clone()).map_err(|_| PrerequisiteMissing)?,
     )?;
+    plan["preimages"] = json!(replay::originals(p, &plan)?);
     plan.sort_all_objects();
     Ok(plan)
 }
@@ -65,10 +68,15 @@ pub(crate) fn advance(
 ) -> Result<Option<Step>> {
     if step == "upgrade-select" {
         let plan = plan_upgrade(local, p, input)?;
-        *state = json!({"input":input,"plan":plan,"index":0});
+        *state = json!({"input":input,"plan":plan,"index":0,"receipts":[]});
         return Ok(Some(("upgrade-review".into(), plan.to_string(), vec![])));
     }
-    let mut i = state["index"].as_u64().ok_or(InvalidState)? as usize;
+    let home = vibe_core::settings::home_dir().ok_or(ApprovalRequired)?;
+    let home = Project::open(&home).map_err(|_| UnsafePath)?;
+    let ctx = LocalConsumerContext(p, &home);
+    let mut rows: Vec<Receipt> =
+        serde_json::from_value(state["receipts"].clone()).map_err(|_| InvalidState)?;
+    let i = rows.len();
     let effects = state["plan"]["effects"].as_array().ok_or(InvalidState)?;
     if step == "upgrade-review" {
         if input != &json!({"review":crate::state::sha256(state["plan"].to_string().as_bytes())})
@@ -76,16 +84,26 @@ pub(crate) fn advance(
         {
             return Err(StaleApproval.into());
         }
+        ctx.checkpoint(&state["plan"], &[], true)?;
     } else {
         let e: UpgradeEffect = serde_json::from_value(effects.get(i).ok_or(InvalidState)?.clone())
             .map_err(|_| InvalidState)?;
         if step != e.id {
             return Err(StalePredecessor.into());
         }
-        local.observe(p, &e, input)?;
-        i += 1;
+        if e.kind == "semantic-fold" {
+            // Candidate inspection hands off to the signed fold frontier; it is not an applied fold.
+            resume_upgrade(&ctx, None, &state["plan"], &rows)?;
+            local.observe(p, &e, input)?;
+            return Ok(None);
+        }
+        replay::verify_effect(&ctx, local, &state["plan"], &mut rows, &e, input)?;
     }
-    let Some(value) = effects.get(i) else {
+    let i = rows.len();
+    let value = effects.get(i).cloned();
+    state["index"] = json!(i);
+    state["receipts"] = json!(rows);
+    let Some(value) = value else {
         if state["plan"]["status"] != "planned" {
             return Err(PrerequisiteMissing.into());
         }
@@ -96,6 +114,5 @@ pub(crate) fn advance(
         return Err(ApprovalRequired.into());
     }
     let body = value.to_string();
-    state["index"] = json!(i);
     Ok(Some((e.id, body, e.expected_changes)))
 }
