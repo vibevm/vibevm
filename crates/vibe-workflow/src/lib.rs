@@ -11,6 +11,15 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CRATE-LAYERIN
 /// ```
 pub mod accelerator;
 
+/// Observe adoption without initializing a workflow.
+/// ```
+/// let root = tempfile::tempdir()?;
+/// let report = vibe_workflow::diagnose::diagnose(root.path()).map_err(|code| std::io::Error::other(code.to_string()))?;
+/// assert_eq!(report.domains[0].level, "unknown");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub mod diagnose;
+
 /// Portable refusals and their stable reason codes.
 /// ```
 /// use vibe_workflow::error::WorkflowErrorCode;
