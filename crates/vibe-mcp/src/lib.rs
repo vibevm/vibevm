@@ -53,6 +53,7 @@ pub mod jsonrpc;
 pub mod pkg_servers;
 pub mod pkgskill;
 mod progress_notify;
+mod prompts;
 pub mod tools;
 pub mod transport;
 /// The workspace capability shared by workflow calls.

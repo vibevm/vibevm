@@ -114,6 +114,24 @@ impl ServerContext {
         &self.workflow
     }
 
+    /// Bind an existing child directory for custom workflow storage. The server
+    /// keeps the directory handle, not a path to reopen on a later prompt read.
+    /// ```
+    /// let root = tempfile::tempdir()?;
+    /// std::fs::create_dir(root.path().join("sessions"))?;
+    /// let ctx = vibe_mcp::ServerContext::new(root.path())
+    ///     .with_workflow_destination("sessions")?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-NATIVE-PROMPTS")]
+    pub fn with_workflow_destination(
+        mut self,
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<Self, vibe_workflow::error::WorkflowRefusal> {
+        self.workflow.bind_destination(path.as_ref())?;
+        Ok(self)
+    }
+
     /// Grant this server lifecycle execution authority — the one builder
     /// that can, and only what a hosted run needs: the already-decided
     /// install `policy`, the surface's `embedded_registry_root` (if it

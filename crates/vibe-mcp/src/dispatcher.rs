@@ -25,6 +25,8 @@ impl Dispatcher {
     fn dispatch_request(&self, req: JsonRpcRequest) -> JsonRpcResponse {
         match req.method.as_str() {
             "initialize" => self.handle_initialize(req),
+            "prompts/list" => crate::prompts::list(req),
+            "prompts/get" => crate::prompts::get(req, &self.context),
             "tools/list" => self.handle_tools_list(req),
             "tools/call" => self.handle_tools_call(req),
             "ping" => JsonRpcResponse::ok(req.id, Value::Object(serde_json::Map::new())),
@@ -40,7 +42,8 @@ impl Dispatcher {
                 "version": SERVER_VERSION,
             },
             "capabilities": {
-                "tools": { "listChanged": false }
+                "tools": { "listChanged": false },
+                "prompts": { "listChanged": false }
             },
         });
         JsonRpcResponse::ok(req.id, result)

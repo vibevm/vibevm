@@ -23,7 +23,10 @@ type Result<T> = std::result::Result<T, WorkflowRefusal>;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone)]
-pub struct WorkflowGrant(Arc<Result<Project>>);
+pub struct WorkflowGrant {
+    root: Arc<Result<Project>>,
+    destination: Option<Arc<Project>>,
+}
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
 impl WorkflowGrant {
@@ -31,10 +34,13 @@ impl WorkflowGrant {
         let root = std::path::absolute(path)
             .map_err(|_| UnsafePath.into())
             .and_then(|path| Project::open(&path).map_err(|_| UnsafePath.into()));
-        Self(Arc::new(root))
+        Self {
+            root: Arc::new(root),
+            destination: None,
+        }
     }
     pub fn project(&self) -> Result<&Project> {
-        let root = self.0.as_ref().as_ref().map_err(Clone::clone)?;
+        let root = self.root.as_ref().as_ref().map_err(Clone::clone)?;
         if !root.original_ancestry_matches() {
             return Err(UnsafePath.into());
         }
@@ -58,6 +64,18 @@ impl WorkflowGrant {
         self.project()?;
         result.ok_or(missing.into())
     }
+    fn child(&self, path: &Path) -> Result<Project> {
+        let (mut parts, name) =
+            vibe_safefs::split_relative(self.relative(path)?).map_err(|_| UnsafePath)?;
+        parts.push(name);
+        self.project()?
+            .subproject(&parts.iter().map(String::as_str).collect::<Vec<_>>())
+            .map_err(|_| UnsafePath.into())
+    }
+    pub(crate) fn bind_destination(&mut self, path: &Path) -> Result<()> {
+        self.destination = Some(Arc::new(self.child(path)?));
+        Ok(())
+    }
     /// Resolve custom storage under the held project and retain its handle for the entire call.
     pub fn with_store<T>(
         &self,
@@ -65,17 +83,9 @@ impl WorkflowGrant {
         call: impl FnOnce(&Store<'_>) -> Result<T>,
     ) -> Result<T> {
         let root = self.project()?;
-        let child = destination
-            .map(|path| -> Result<Project> {
-                let rel = self.relative(path)?;
-                let (mut parts, name) = vibe_safefs::split_relative(rel).map_err(|_| UnsafePath)?;
-                parts.push(name);
-                root.subproject(&parts.iter().map(String::as_str).collect::<Vec<_>>())
-                    .map_err(|_| UnsafePath.into())
-            })
-            .transpose()?;
+        let child = destination.map(|path| self.child(path)).transpose()?;
         let mut store = Store::new(root);
-        if let Some(child) = &child {
+        if let Some(child) = child.as_ref().or(self.destination.as_deref()) {
             store = store.with_grant("custom", child);
         }
         call(&store)
