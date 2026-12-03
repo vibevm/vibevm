@@ -1,0 +1,1 @@
+Before the deadline the timer is active. At the deadline the timer is expired. Beyond the deadline the timer is also expired.

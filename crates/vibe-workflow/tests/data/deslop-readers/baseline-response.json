@@ -1,0 +1,16 @@
+[
+  {
+    "id": "now=7,deadline=7",
+    "answer": "expired",
+    "start": 41,
+    "end": 78,
+    "quote": "At the deadline the timer is expired."
+  },
+  {
+    "id": "now=6,deadline=7",
+    "answer": "active",
+    "start": 0,
+    "end": 40,
+    "quote": "Before the deadline the timer is active."
+  }
+]

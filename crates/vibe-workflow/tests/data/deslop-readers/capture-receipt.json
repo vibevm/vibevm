@@ -1,0 +1,60 @@
+{
+  "key_frozen_at": "2026-12-03T17:21:13Z",
+  "key_sha256": "3c5a1114043d63ee36b7386324833edd42fe428c02be538dab29b64c0ba59cac",
+  "scope_sha256": "83c91195b5ba9cccceb4fad1845ed1490c988ab699cd8253ac15b844095dcf22",
+  "questions_sha256": "4cf5d11e0d505b56793d131e59cc5a5e5c5c08c9bd13edf957fb5af329f861d6",
+  "corpora": {
+    "1": {
+      "label": "baseline",
+      "env_dir": "/tmp/d7-blind-reader-1",
+      "corpus_sha256": "ea1f141ee2f06e9071ea973cfb0e7f0fa6b40fe591a703ac22c8d8ff98821140",
+      "envelope_sha256": "5adbf52bf334987d4f20f62de9d4cb60db7de99e600982e5279edf56384e3f6d",
+      "allowed_files": [
+        "corpus.txt",
+        "questions.json",
+        "scope.txt"
+      ],
+      "issued_at": "2026-12-03T17:21:47Z",
+      "dispatch_id": "ctx_4ead24423f74",
+      "task_id": "task_560c033d0db0",
+      "reader_id": "structworker_f6f6f00c-7c78-4c13-9be6-06da7b78c5ae",
+      "sealed_at": "2026-12-03T17:23:28Z",
+      "response_sha256": "901f57a8734d37fdf1c677a33408dbafa05766361323d40b5790827aec83ed45"
+    },
+    "2": {
+      "label": "lossy",
+      "env_dir": "/tmp/d7-blind-reader-2",
+      "corpus_sha256": "0021531f10cf3e71073ccd67de8f90cf24b26a0f6375919a94596e07dc5ff67f",
+      "envelope_sha256": "41ce7d1adc628b2729f342d3caa72dbd5d43f20d7714b0b58b34d8bdc4df66f7",
+      "allowed_files": [
+        "corpus.txt",
+        "questions.json",
+        "scope.txt"
+      ],
+      "issued_at": "2026-12-03T17:21:52Z",
+      "dispatch_id": "ctx_4b7a318a8211",
+      "task_id": "task_e9ef3167b277",
+      "reader_id": "structworker_04a25319-8bb4-41a4-84e3-af8bc425c732",
+      "sealed_at": "2026-12-03T17:24:01Z",
+      "response_sha256": "452e736f6beecec44a8c1845490679f4b2a00e4a2695c40b31c44e06daccfa45"
+    },
+    "3": {
+      "label": "corrected",
+      "env_dir": "/tmp/d7-blind-reader-3",
+      "corpus_sha256": "98115a08984d0a958bacea515aecda7806226651e925e864ca20a554a619b406",
+      "envelope_sha256": "03fc23e19cafb5eae7dc7d8311ccc49004cc1dd7f16b4d73fe8378579a8a6893",
+      "allowed_files": [
+        "corpus.txt",
+        "questions.json",
+        "scope.txt"
+      ],
+      "issued_at": "2026-12-03T17:21:58Z",
+      "dispatch_id": "ctx_55f8d77946a7",
+      "task_id": "task_b179dd9451e3",
+      "reader_id": "structworker_628ec633-89ff-432c-9fee-faf4d396251c",
+      "sealed_at": "2026-12-03T17:24:01Z",
+      "response_sha256": "dc8d36d71829396523d757fa6e9d2feceb85e4ccffcf5c3885ba7f58a8d89261"
+    }
+  },
+  "key_disclosed_at": "2026-12-03T17:24:02Z"
+}

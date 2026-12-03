@@ -1,0 +1,16 @@
+[
+  {
+    "id": "now=7,deadline=7",
+    "answer": "unspecified",
+    "start": 0,
+    "end": 58,
+    "quote": "Before the deadline: active. Beyond the deadline: expired."
+  },
+  {
+    "id": "now=6,deadline=7",
+    "answer": "active",
+    "start": 0,
+    "end": 28,
+    "quote": "Before the deadline: active."
+  }
+]
