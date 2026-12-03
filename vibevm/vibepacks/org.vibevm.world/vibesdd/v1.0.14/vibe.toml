@@ -38,3 +38,9 @@ name = "vibesdd-change"
 path = "vibevm/vibespecs/skills/vibesdd-change"
 description = "Start a local or bound change with intent, acceptance and pinned operations."
 include = ["SKILL.md", "references/**"]
+
+[[skill]]
+name = "vibesdd-build"
+path = "vibevm/vibespecs/skills/vibesdd-build"
+description = "Resume retained work and report observed test evidence."
+include = ["SKILL.md", "references/**"]
