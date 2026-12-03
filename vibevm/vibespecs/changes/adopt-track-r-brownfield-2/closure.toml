@@ -1,0 +1,9 @@
+schema = 1
+change = "adopt-track-r-brownfield-2"
+delta_identity = "sha256:919929d02d943b1bbd91de2ff4cc70dafd25ef3f6bafccf72b9a3f7ad1978fb3"
+
+[[operation]]
+id = "op-track-r-2"
+target = "spec://org.vibevm.core/vibevm/common/PROP-096#adopt"
+base = "sha256:591fd54a24ad3005341a411020a3a1ffe46a516ff3cfafd27fb230ca5ddcc11c"
+result = "sha256:7e20c856b718f360af89c6dd55724555b0edf0b15057f17b02c6a00a9641d57b"
