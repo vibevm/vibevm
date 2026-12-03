@@ -4,8 +4,10 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-089#COMPAT-CLASSIFIC
 use std::collections::BTreeMap;
 use vibe_specdoc::UnitKind;
 
+mod compare;
 mod inventory;
 mod lowered;
+pub use compare::{AnchorRow, CompatReport, compare};
 pub use inventory::{inventory, inventory_installed, inventory_legacy_slot};
 
 /// The package manifest identity and its versionless public section addresses.
