@@ -4,9 +4,11 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#REVIEW-OPERATION
 mod diff;
 mod git_base;
 mod questions;
+mod report;
 pub use diff::{DiffFields, diff};
 pub use git_base::GitBases;
 pub use questions::{OpenQuestion, QuestionMetadataError, open_questions};
+pub use report::{ChangeReviewReport, ReviewError, ReviewOperation, review_change};
 
 #[cfg(test)]
 mod diff_cases;
