@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"manifest.toml","contains":"local.myproj"},{"path":"principles.xml","contains":"<title id=\"root\">Principles</title>"},{"path":"fmt.json","pointer":"/files/0/canonical","equals":true}]}

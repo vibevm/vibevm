@@ -1,0 +1,14 @@
+{
+  "protocol": "vibe-spec-fmt/1",
+  "mode": "check",
+  "state": "ok",
+  "files": [
+    {
+      "path": "principles.xml",
+      "canonical": true,
+      "written": false,
+      "comments": []
+    }
+  ],
+  "diagnostics": []
+}

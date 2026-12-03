@@ -1,0 +1,18 @@
+{
+  "protocol": "vibe-units-report/1",
+  "observation": {
+    "observation_id": "sha256:6dbfb3f1699af078da843cfe7b2cda2b345a5ac1d10cba3da3b47c4578a0eeb1",
+    "observed_at": "2026-12-03T05:27:39.589132407Z",
+    "source_digest": "sha256:f1035d47ffdae5641578bfec1b5f8c3c8c3e8ecf1720606be97c428899a267d2"
+  },
+  "query": {
+    "address_prefix": "spec://local.myproj/myproj/",
+    "kind": null,
+    "space": "baseline",
+    "key": null,
+    "limit": 256
+  },
+  "units": [],
+  "diagnostics": [],
+  "truncated": false
+}

@@ -1,0 +1,43 @@
+── initializing project myproj in myproj ───────────────────────────────────────
+
+✓ created  vibevm/vibespecs/boot/00-core.md
+✓ created  vibevm/vibespecs/boot/90-user.md
+✓ created  vibe.toml
+✓ created  vibe.lock
+✓ created  .vibe/.gitignore
+✓ created  .gitignore
+  re-resolving — `org.vibevm.world/vibesdd` is declared in `.` but absent from vibe.lock
+
+Resolving 1 root package…
+  1 root, 5 transitive — 6 packages total
+
+── plan for 6 packages ─────────────────────────────────────────────────────────
+
+  org.vibevm.world/vibesdd                   1.0.14  unknown source
+  org.vibevm.world/git-atomic-commits        1.0.13  unknown source
+  org.vibevm.world/git-attribution-policy    1.0.13  unknown source
+  org.vibevm.world/git-autonomy              1.0.13  unknown source
+  org.vibevm.world/git-conventional-commits  1.0.13  unknown source
+  org.vibevm.world/git-practices             1.0.13  unknown source
+
+── closure diff ────────────────────────────────────────────────────────────────
+
+  + org.vibevm.world/git-atomic-commits@1.0.13 (public-chain)
+  + org.vibevm.world/git-attribution-policy@1.0.13 (public-chain)
+  + org.vibevm.world/git-autonomy@1.0.13 (public-chain)
+  + org.vibevm.world/git-conventional-commits@1.0.13 (public-chain)
+  + org.vibevm.world/git-practices@1.0.13 (public-chain)
+  + org.vibevm.world/vibesdd@1.0.14 (root-edge)
+  lane vibevm/vibespecs/boot/INDEX.md: absent → 1028 B
+  lane vibevm/vibespecs/boot/STATIC.md: absent → 29770 B
+  Recommended and skipped: 1 (reported above; the install is unaffected)
+
+✻ installed 6 packages · 1 boot node · 13 steps · 0s
+
+  edit these as your project takes shape
+  vibevm/vibespecs/boot/00-core.md
+  vibevm/vibespecs/common
+  install a package, for example
+  vibe install org.vibevm.world/wal
+
+✻ initialized project myproj · 6 files created · 13 steps · 0s · /tmp/.tmp3qTz7W/myproj

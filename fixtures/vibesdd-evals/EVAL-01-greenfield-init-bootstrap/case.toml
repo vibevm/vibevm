@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-01-greenfield-init-bootstrap"
+task = "Initialize a native project named myproj and inspect the first installed baseline without promoting a sample."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"

@@ -1,0 +1,15 @@
+! org.vibevm.world/multi-user-planning not installed · recommended by org.vibevm.world/vibesdd · no version satisfies it, or it conflicts with the resolved graph
+
+✓ └ Resolving dependencies · 0s
+✓ └ Fetching package content · 0s
+✓ └ Materialising org.vibevm.world/vibesdd@1.0.14 · 0s
+✓ └ Materialising org.vibevm.world/git-atomic-commits@1.0.13 · 0s
+✓ └ Materialising org.vibevm.world/git-attribution-policy@1.0.13 · 0s
+✓ └ Materialising org.vibevm.world/git-autonomy@1.0.13 · 0s
+✓ └ Materialising org.vibevm.world/git-conventional-commits@1.0.13 · 0s
+✓ └ Materialising org.vibevm.world/git-practices@1.0.13 · 0s
+✓ └ Materialising dependency slots · 0s
+✓ └ Generating boot artifacts · 0s
+✓ └ Applying resolved packages · 0s
+✓ └ Recording installation state · 0s
+✓ Installing packages · 0s
