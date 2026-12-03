@@ -43,6 +43,7 @@ pub mod clean;
 /// consumers that will use it are all in this crate.
 pub(crate) mod compile_trace;
 pub(crate) mod contrib;
+pub mod coverage;
 pub mod deploy;
 pub mod derive;
 pub mod dialect;

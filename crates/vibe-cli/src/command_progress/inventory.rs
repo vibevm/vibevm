@@ -78,6 +78,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "undeploy",
     "uninstall",
     "units",
+    "coverage",
     "update",
     "user",
     "validate",

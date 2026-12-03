@@ -198,6 +198,8 @@ pub enum Command {
     /// relations (PROP-078 ##UNITS-QUERY-SURFACES). `--json` prints the
     /// `vibe-units-report/1` document exactly.
     Units(UnitsArgs),
+    /// Report requirement coverage for one change or spec address prefix.
+    Coverage(CoverageArgs),
     /// The dialect editions this vibe reads, and the lowering of a project's
     /// dialect sources with its diagnostics (PROP-081). Reads no dependency and
     /// writes nothing.

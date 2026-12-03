@@ -357,7 +357,8 @@ mod tests;
 /// The no-publication project route, selected before startup side effects.
 pub(crate) fn project_preview(cmd: &crate::cli::Command) -> bool {
     use crate::cli::{Command, FlowArgs, FlowCommand};
-    matches!(cmd, Command::Install(args) if args.plan_only)
+    matches!(cmd, Command::Coverage(_))
+        || matches!(cmd, Command::Install(args) if args.plan_only)
         || matches!(cmd, Command::Flow(FlowArgs { command: FlowCommand::Bootstrap(args) }) if args.plan_only)
 }
 
