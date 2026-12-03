@@ -32,3 +32,9 @@ files = [{ source = "bootstrap/principles.xml", target = "vibevm/vibespecs/princ
 [[process]]
 name = "vibesdd"
 path = "vibevm/vibespecs/processes/vibesdd.toml"
+
+[[skill]]
+name = "vibesdd-change"
+path = "vibevm/vibespecs/skills/vibesdd-change"
+description = "Start a local or bound change with intent, acceptance and pinned operations."
+include = ["SKILL.md", "references/**"]
