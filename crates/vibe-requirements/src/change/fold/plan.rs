@@ -31,6 +31,7 @@ pub struct TouchedUnit {
 #[derive(Debug, Clone)]
 pub struct FoldEvaluation {
     pub plan: FoldPlan,
+    pub(super) views: BTreeMap<String, (usize, super::OperationView)>,
     pub writable_preview: WritablePreview,
     pub(super) native_files: Option<PreparedNative>,
     pub documents: BTreeMap<String, SpecDoc>,
@@ -278,6 +279,7 @@ pub fn plan_input(
         })
         .collect();
     let mut would_drop = Vec::new();
+    let mut views = BTreeMap::new();
     for op in fold_order(input.operations) {
         let state = by_id[op.id.as_str()];
         let renamed_to = if op.class == OperationClass::Rename {
@@ -304,6 +306,13 @@ pub fn plan_input(
         } else {
             decide(op, state, docs, renamed_to.as_deref(), allow_unpinned)
         };
+        let result_address = renamed_to.as_deref().unwrap_or(&op.target);
+        let source = if outcome == OperationOutcome::AlreadyApplied {
+            result_address
+        } else {
+            &op.target
+        };
+        let (before, old_parent) = working.snapshot(source, input).unzip();
         let (outcome, code, detail) = if outcome == OperationOutcome::Apply
             && let Err(refusal) = checked_effect(&mut working, input, docs, op, &removed)
         {
@@ -325,6 +334,22 @@ pub fn plan_input(
         } else {
             (outcome, code, None)
         };
+        let after = match outcome {
+            OperationOutcome::AlreadyApplied => before.clone(),
+            OperationOutcome::Apply => working.snapshot(result_address, input).map(|(s, _)| s),
+            _ => None,
+        };
+        views.insert(
+            op.id.clone(),
+            (
+                operations.len(),
+                super::OperationView {
+                    before,
+                    after,
+                    old_parent: old_parent.flatten(),
+                },
+            ),
+        );
         if let Some((severity, diagnostic_code)) =
             code.map(|c| (Severity::Error, c)).or_else(|| {
                 (outcome == OperationOutcome::AlreadyApplied)
@@ -410,6 +435,7 @@ pub fn plan_input(
         },
         writable_preview: WritablePreview::UncheckedRefusedPlan,
         native_files: None,
+        views,
         documents: working.documents,
         touched,
         affected_addresses: Vec::new(),

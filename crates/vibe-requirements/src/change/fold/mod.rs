@@ -14,6 +14,10 @@ mod invariants;
 mod plan;
 mod preflight;
 mod report;
+#[cfg(test)]
+mod view_cases;
+mod views;
+pub use views::OperationView;
 mod write;
 #[cfg(test)]
 mod write_cases;

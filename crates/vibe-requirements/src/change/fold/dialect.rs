@@ -129,6 +129,7 @@ fn stopped(change: &DialectChange, archive: String, diagnostics: Vec<Diagnostic>
             },
             writable_preview: WritablePreview::UncheckedRefusedPlan,
             native_files: None,
+            views: Default::default(),
             documents: Default::default(),
             touched: Vec::new(),
             affected_addresses: Vec::new(),

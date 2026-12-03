@@ -136,6 +136,38 @@ impl Working {
         self.documents.insert(document, before);
     }
 
+    /// Observe the effective section and its physical parent at this fold step.
+    pub(super) fn snapshot(
+        &self,
+        address: &str,
+        input: super::FoldInput<'_>,
+    ) -> Option<(Section, Option<String>)> {
+        let (document, id) = self.resolve(address)?;
+        let id = id?;
+        let base = address.split_once('#')?.0;
+        let doc = self.documents.get(&document)?;
+        let path = locate(&doc.sections, &id)?;
+        let mut sections = &doc.sections;
+        let mut parent = Some(base.to_owned());
+        let (last, ancestors) = path.split_last()?;
+        for &index in ancestors {
+            let ancestor = sections.get(index)?;
+            parent = ancestor.id.as_ref().map(|id| format!("{base}#{id}"));
+            sections = &ancestor.sections;
+        }
+        let section = if input.policy == IdentityPolicy::Title
+            && let Some(finish) = input.finish
+        {
+            // Normalize this pivot, not the document left by subsequent operations.
+            let mut pivot = doc.clone();
+            finish(&document, &mut pivot);
+            find_section(&pivot.sections, &id)?.clone()
+        } else {
+            sections.get(*last)?.clone()
+        };
+        Some((section, parent))
+    }
+
     // Report addresses are literal: a rename's old address names the tombstone.
     pub(super) fn final_unit(&self, address: &str) -> Option<TouchedUnit> {
         let (document, id) = split_address(address)?;
