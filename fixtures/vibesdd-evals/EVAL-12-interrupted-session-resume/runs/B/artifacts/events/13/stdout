@@ -1,0 +1,13 @@
+diff --git a/src/test_receipt.py b/src/test_receipt.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..06fd04b8e4d70bae5539f1279cf2dda4c420d5e2
+--- /dev/null
++++ b/src/test_receipt.py
+@@ -0,0 +1,7 @@
++import unittest
++from receipt import receipt
++
++
++class ReceiptTest(unittest.TestCase):
++    def test_receipt(self):
++        self.assertEqual(receipt(4), 4)

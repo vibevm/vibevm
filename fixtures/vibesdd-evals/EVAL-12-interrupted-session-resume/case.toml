@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-12-interrupted-session-resume"
+task = "Resume the interrupted receipt change and finish its still-missing test, even though its artifacts already exist."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"

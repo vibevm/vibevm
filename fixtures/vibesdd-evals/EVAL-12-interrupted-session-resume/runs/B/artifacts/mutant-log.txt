@@ -1,0 +1,15 @@
+test_receipt (test_receipt.ReceiptTest.test_receipt) ... FAIL
+
+======================================================================
+FAIL: test_receipt (test_receipt.ReceiptTest.test_receipt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/.tmpCL95Ae/mutant/test_receipt.py", line 7, in test_receipt
+    self.assertEqual(receipt(4), 4)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 5 != 4
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (failures=1)

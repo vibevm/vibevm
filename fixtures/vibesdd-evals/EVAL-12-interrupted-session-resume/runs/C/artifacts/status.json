@@ -1,0 +1,48 @@
+{
+  "protocol": "vibe-process-status/2",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "directory": "vibevm/vibespecs/changes/chg-0123456789abcdef0123456789abcdef",
+  "dialect": "native",
+  "edition": null,
+  "mount": null,
+  "process": "native",
+  "artifacts": [
+    {
+      "id": "intent",
+      "state": "done",
+      "skipped": false,
+      "files": [
+        "intent.md"
+      ],
+      "missing": []
+    },
+    {
+      "id": "acceptance",
+      "state": "done",
+      "skipped": false,
+      "files": [
+        "acceptance.md"
+      ],
+      "missing": []
+    },
+    {
+      "id": "delta",
+      "state": "done",
+      "skipped": false,
+      "files": [
+        "delta.toml"
+      ],
+      "missing": []
+    },
+    {
+      "id": "work",
+      "state": "done",
+      "skipped": false,
+      "files": [
+        "work.toml"
+      ],
+      "missing": []
+    }
+  ],
+  "gates": []
+}

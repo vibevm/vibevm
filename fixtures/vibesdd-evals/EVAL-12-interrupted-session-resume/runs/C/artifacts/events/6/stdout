@@ -1,0 +1,8 @@
+diff --git a/src/receipt.py b/src/receipt.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..98a71707a2a27377bb983e9d24d1b606de9f7a42
+--- /dev/null
++++ b/src/receipt.py
+@@ -0,0 +1,2 @@
++def receipt(value):
++    return value

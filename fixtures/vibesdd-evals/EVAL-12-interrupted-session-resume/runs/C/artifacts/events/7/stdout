@@ -1,0 +1,22 @@
+{
+  "protocol": "vibe-change-check/1",
+  "passed": true,
+  "changes": [
+    {
+      "id": "chg-0123456789abcdef0123456789abcdef",
+      "passed": true,
+      "problems": [],
+      "origin_freshness": "none",
+      "freshness": "fresh",
+      "operations": [
+        {
+          "id": "op-001",
+          "class": "add",
+          "target": "spec://org.demo/eval/D#Receipt",
+          "freshness": "fresh",
+          "already_applied": false
+        }
+      ]
+    }
+  ]
+}

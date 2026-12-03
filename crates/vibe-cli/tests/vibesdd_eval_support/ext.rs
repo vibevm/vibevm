@@ -353,7 +353,7 @@ impl Runner<'_> {
                     args.starts_with(&["-m", "unittest"]),
                     "expected stdlib unittest"
                 );
-                let args = [&["test", "-IB"][..], *args].concat();
+                let args = [&["test", "-B"][..], *args].concat();
                 e = Event::run(cmd("test")?, &args, String::new())?;
                 if e.exit == 0 || *bind_on_nonzero {
                     r.streams(&mut e, *stdout, *stderr, *exit_json)?;

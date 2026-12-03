@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"test_receipt.py","contains":"self.assertEqual(receipt(4), 4)"},{"path":"test-log.txt","contains":"Ran 1 test"},{"path":"exit.json","pointer":"/exit","equals":0}]}
