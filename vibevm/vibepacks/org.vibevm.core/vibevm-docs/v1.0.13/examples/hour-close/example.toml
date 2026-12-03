@@ -1,0 +1,8 @@
+schema = 1
+
+[fixture]
+from = "hour-apply"
+cwd = "work/myproj"
+
+[[fixture.step]]
+run = 'vibe change apply chg-0123456789abcdef0123456789abcdef'

@@ -106,7 +106,7 @@ title = "Glossary"
 [[navigation.chapter]]
 id = "getting-started"
 title = "Getting started"
-pages = ["start/what-vibevm-is", "start/index", "start/install-vibe", "start/first-project", "start/what-a-project-contains"]
+pages = ["start/what-vibevm-is", "start/index", "start/install-vibe", "start/first-project", "start/vibesdd-first-hour", "start/what-a-project-contains"]
 
 [[navigation.chapter]]
 id = "advanced-tutorial"

@@ -1,0 +1,12 @@
+schema = 1
+
+[fixture]
+registry_packages = [
+  "org.vibevm.world/vibesdd@1.0.14",
+  "org.vibevm.world/git-practices@1.0.13",
+  "org.vibevm.world/git-atomic-commits@1.0.13",
+  "org.vibevm.world/git-conventional-commits@1.0.13",
+  "org.vibevm.world/git-attribution-policy@1.0.13",
+  "org.vibevm.world/git-autonomy@1.0.13",
+  "org.vibevm.world/multi-user-planning@1.0.13",
+]

@@ -1,0 +1,8 @@
+schema = 1
+
+[fixture]
+from = "hour-add"
+cwd = "work/myproj"
+
+[[fixture.step]]
+run = 'vibe --json change op add --change chg-0123456789abcdef0123456789abcdef --op-id op-receipt --parent spec://local.myproj/myproj/domain --target spec://local.myproj/myproj/domain#RECEIPT --kind req --key Receipt --title Receipt --body "Return one receipt." --pin'

@@ -1,0 +1,8 @@
+schema = 1
+
+[fixture]
+from = "hour-domain"
+cwd = "work/myproj"
+
+[[fixture.step]]
+run = 'vibe spec new domain.xml --title Domain'
