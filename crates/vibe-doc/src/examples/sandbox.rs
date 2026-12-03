@@ -29,9 +29,10 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-057#PIPE-EXAMPLE-RUNNER");
 
+mod authority;
 mod registry_packages;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -413,7 +414,8 @@ fn substitute_tree(root: &Path, protected: &BTreeMap<PathBuf, String>) -> Result
         } else {
             None
         }
-    })
+    })?;
+    Ok(())
 }
 
 /// Rewrite every absolute reference to `old` into `new` — in the native,
@@ -425,10 +427,11 @@ fn retarget_tree(
     protected: &BTreeMap<PathBuf, String>,
 ) -> Result<()> {
     let (old, new) = (display_path(from), display_path(to));
-    rewrite_text_files(to, sandbox, protected, &|text| {
+    let rewritten = rewrite_text_files(to, sandbox, protected, &|text| {
         let replaced = replace_path_spellings(text, &old, &new);
         (replaced != text).then_some(replaced)
-    })
+    })?;
+    authority::refresh_retargeted(to, &rewritten)
 }
 
 fn rewrite_text_files(
@@ -436,7 +439,8 @@ fn rewrite_text_files(
     sandbox: &Path,
     protected: &BTreeMap<PathBuf, String>,
     edit: &dyn Fn(&str) -> Option<String>,
-) -> Result<()> {
+) -> Result<BTreeSet<PathBuf>> {
+    let mut rewritten = BTreeSet::new();
     let entries = walkdir::WalkDir::new(root).sort_by_file_name().into_iter();
     for entry in entries.filter_entry(|e| {
         !protected
@@ -451,11 +455,12 @@ fn rewrite_text_files(
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
-        if let Some(replaced) = edit(&text) {
+        if let Some(replaced) = edit(&text).filter(|replacement| *replacement != text) {
             std::fs::write(path, replaced).map_err(|e| DocError::io("writing", path, e))?;
+            rewritten.insert(path.to_owned());
         }
     }
-    Ok(())
+    Ok(rewritten)
 }
 
 fn walk_error(root: &Path, e: walkdir::Error) -> DocError {
