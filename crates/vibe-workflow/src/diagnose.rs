@@ -1,6 +1,7 @@
 //! Read-only, domain-local consumer adoption diagnosis.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE");
 mod evidence;
+use crate::tracks::import_dialect::{ImportPreview, held_preview};
 use crate::{error::WorkflowErrorCode, model::WorkflowTrack};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -32,6 +33,8 @@ pub struct DomainRow {
     pub change_overrides: BTreeMap<String, String>,
     pub health: Vec<Measurement>,
     pub routes: Vec<WorkflowTrack>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub import_preview: Option<ImportPreview>,
 }
 #[derive(Debug, Serialize)]
 pub struct Measurement {
@@ -52,7 +55,7 @@ impl Measurement {
         }
     }
 }
-fn join(root: &str, rel: &str) -> String {
+pub(crate) fn join(root: &str, rel: &str) -> String {
     if rel == "." || rel.is_empty() {
         root.into()
     } else if root.is_empty() {
@@ -230,6 +233,7 @@ impl DomainRow {
             change_overrides: BTreeMap::new(),
             health: vec![Measurement::new("unresolved-host-edges", None)],
             routes: vec![],
+            import_preview: None,
         }
     }
     fn external(&mut self, markers: Vec<(&str, Vec<String>)>) {
@@ -241,6 +245,12 @@ impl DomainRow {
             "unknown".into()
         };
         self.witnesses.extend(markers.into_iter().flat_map(|m| m.1));
+    }
+    fn preview(&mut self, project: &Project, source: &str, dialect: &str, edition: &str) {
+        match held_preview(project, source, (dialect, edition)) {
+            Ok(preview) => self.import_preview = Some(preview),
+            Err(code) => self.missing.push(format!("import preview: {code}")),
+        }
     }
     fn finish(&mut self) {
         use WorkflowTrack::*;
@@ -300,6 +310,7 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
         }
     }
     let mut mounts: BTreeMap<String, Vec<(&str, Vec<String>)>> = BTreeMap::new();
+    let mut bindings = BTreeMap::<_, Vec<_>>::new();
     let mut boundaries = roots.clone();
     for (base, manifest) in &native {
         if let Some(m) = manifest {
@@ -333,6 +344,10 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
                 } else {
                     source.clone()
                 };
+                let marker = source == *base && level == "L4a";
+                let directory = join(&source, if marker { "openspec" } else { "." });
+                let binding = (directory, dialect);
+                bindings.entry(key.clone()).or_default().push(binding);
                 mounts.entry(key).or_default().push((
                     effective,
                     [vec![join(base, "vibe.toml"), source.clone()], physical].concat(),
@@ -374,6 +389,11 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
                 }
             } else if !markers.is_empty() {
                 row.external(markers);
+                match row.level.as_str() {
+                    "L4a" => row.preview(&project, &join(base, "openspec"), "openspec", "2.2"),
+                    "L4b" => row.preview(&project, base, "speckit", "1.4"),
+                    _ => {}
+                }
             } else {
                 row.level = d.source_level(&mut row).into();
             }
@@ -387,6 +407,11 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
     for (id, m) in mounts {
         let mut row = DomainRow::new(&id);
         row.external(m);
+        if matches!(row.level.as_str(), "L4a" | "L4b")
+            && let Some([(source, d)]) = bindings.get(&id).map(Vec::as_slice)
+        {
+            row.preview(&project, source, &d.dialect, &d.edition);
+        }
         if row.level == "unknown" && row.missing.is_empty() {
             row.missing.push("unconfirmed dialect declaration".into());
         }

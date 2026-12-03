@@ -99,6 +99,12 @@ pub mod state;
 /// ```
 pub mod slop;
 
+/// Read-only previews for individual adoption tracks.
+/// ```
+/// use vibe_workflow::tracks::import_dialect::preview_dialect;
+/// ```
+pub mod tracks;
+
 /// Offline verification of detached decisions against the local owner's pinned keys.
 /// ```
 /// use vibe_workflow::trust::TrustStore;

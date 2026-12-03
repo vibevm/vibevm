@@ -1,0 +1,318 @@
+//! A source-backed preview, not a fold or an execution receipt.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE");
+use crate::{diagnose::join, error::WorkflowErrorCode as Error, state::sha256};
+use progress_core::model::{ArtifactRequirements, Audience, Stage, State};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use specmark::spec;
+use std::{collections::BTreeMap, path::Path};
+use vibe_dialect::{AreaPath, SourceFile, SourceTree, Space, UnitOrigin};
+use vibe_safefs::{ChildKind, Pinned, Project};
+use vibe_specdoc::{UnitKind, doc::Section};
+type Result<T> = std::result::Result<T, Error>;
+fn unsafe_path<E>(_: E) -> Error {
+    Error::UnsafePath
+}
+fn invalid<E>(_: E) -> Error {
+    Error::InvalidState
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct ImportPreview {
+    pub candidates: Vec<Candidate>,
+    pub diagnostics: Vec<Value>,
+    pub changes: Vec<Value>,
+    pub document: Option<String>,
+    pub subject_revision: Option<String>,
+    pub preview_sha256: String,
+}
+pub type Candidate = Value;
+// All observation records are closed; none of their fields grant selection authority.
+macro_rules! record {
+    ($name:ident [$($text:ident),*] $($key:ident: $ty:ty),*) => {
+        #[derive(Serialize, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct $name { $($text:String,)* $($key:$ty),* }
+    };
+}
+record!(Observations [document] schema:u32, mappings:Vec<Mapping>, witnesses:Vec<Witness>);
+record!(Mapping [source_path,locator,source_id,origin_space,target,input,expected_output]);
+record!(Witness [target,input,subject_revision,stdout_path,stdout_sha256] exit_code:i32);
+fn walk(g: (&Project, &Pinned), base: &str, area: &[AreaPath], t: &mut SourceTree) -> Result<()> {
+    let (p, dir) = g;
+    for name in p.child_names(dir).map_err(unsafe_path)? {
+        let path = join(base, &name);
+        if path == "observations/import.json" {
+            continue;
+        }
+        match dir.child_kind(&name).map_err(unsafe_path)? {
+            Some(ChildKind::Directory) if vibe_dialect::may_enter(area, &path) => {
+                let sub = dir.open_child(&name).map_err(unsafe_path)?;
+                walk((p, &sub), &path, area, t)?;
+            }
+            Some(ChildKind::Regular) if vibe_dialect::in_area(area, &path) => {
+                let read = p.read_source_bytes_in(dir, &name).map_err(unsafe_path)?;
+                let bytes = read.ok_or(Error::InvalidState)?;
+                t.files.push(SourceFile { path, bytes });
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+fn head(project: &Project) -> Option<String> {
+    let root = project.root_path();
+    let bound = || Project::open(root).ok()?.root_identity().ok();
+    let identity = project.root_identity().ok()?;
+    bound().filter(|v| *v == identity)?;
+    let out = crate::portable::git(root)
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .args(["--git-dir=.git", "rev-parse", "--verify", "HEAD^{commit}"])
+        .output()
+        .ok()?;
+    let oid = std::str::from_utf8(&out.stdout).ok()?.trim_end();
+    (out.status.success()
+        && bound() == Some(identity)
+        && matches!(oid.len(), 40 | 64)
+        && oid.bytes().all(|b| b.is_ascii_hexdigit()))
+    .then(|| oid.into())
+}
+fn segment(s: &str, first: fn(char) -> bool, extra: &[u8]) -> bool {
+    s.starts_with(first)
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || extra.contains(&b))
+}
+fn document(uri: &str) -> Option<()> {
+    let mut p = uri.strip_prefix("spec://")?.split('/');
+    let group = p.next()?;
+    vibe_core::Group::parse(group).ok()?;
+    vibe_core::PackageName::parse(p.next()?).ok()?;
+    (group.contains('.')
+        && group.trim() == group
+        && p.clone().next().is_some()
+        && p.all(|s| segment(s, |c| c.is_ascii_alphanumeric(), b"._-")))
+    .then_some(())
+}
+fn target(doc: &str, uri: &str) -> bool {
+    uri.split_once('#').is_some_and(|(d, id)| {
+        d == doc
+            && id
+                .split('.')
+                .all(|s| segment(s, |c| c.is_ascii_alphabetic(), b"_-"))
+    })
+}
+impl Observations {
+    fn apply(&self, project: &Project, preview: &mut ImportPreview) -> Result<()> {
+        if self.schema != 1 || document(&self.document).is_none() {
+            return Err(Error::InvalidState);
+        }
+        preview.document = Some(self.document.clone());
+        let mut sources = BTreeMap::<usize, Vec<&Mapping>>::new();
+        let mut targets = BTreeMap::new();
+        for m in &self.mappings {
+            let mut rows = preview.candidates.iter().enumerate().filter(|(_, r)| {
+                r["source_path"] == m.source_path
+                    && r["locator"] == m.locator
+                    && r["origin_space"] == m.origin_space
+                    && r["source_id"] == m.source_id
+            });
+            let (i, r) = rows.next().ok_or(Error::InvalidState)?;
+            if rows.next().is_some() || !target(&self.document, &m.target) {
+                return Err(Error::InvalidState);
+            }
+            if r["mapping"] != "historical" {
+                *targets.entry(&m.target).or_insert(0) += 1;
+            }
+            sources.entry(i).or_default().push(m);
+        }
+        for w in &self.witnesses {
+            if !target(&self.document, &w.target) {
+                return Err(Error::InvalidState);
+            }
+            vibe_safefs::split_relative(&w.stdout_path).map_err(unsafe_path)?;
+        }
+        for (i, maps) in sources {
+            let row = &mut preview.candidates[i];
+            let [m] = maps.as_slice() else { continue };
+            row["target"] = json!(m.target);
+            if row["mapping"] == "historical" || targets.get(&m.target) != Some(&1) {
+                continue;
+            }
+            row["mapping"] = json!("proposed");
+            row["input"] = json!(m.input);
+            row["expected_output"] = json!(m.expected_output);
+            for w in &self.witnesses {
+                if w.target != m.target
+                    || w.input != m.input
+                    || w.exit_code != 0
+                    || Some(&w.subject_revision) != preview.subject_revision.as_ref()
+                {
+                    continue;
+                }
+                let read = project.read_source_bytes(&w.stdout_path);
+                let read = read.map_err(unsafe_path)?;
+                let Some(bytes) = read.filter(|b| sha256(b) == w.stdout_sha256) else {
+                    continue;
+                };
+                let Ok(raw) = std::str::from_utf8(&bytes) else {
+                    continue;
+                };
+                let observed = raw.strip_suffix('\n').unwrap_or(raw);
+                let (side, label) = if observed == m.expected_output {
+                    ("evidence_for", "CONVERGENCE")
+                } else {
+                    ("evidence_against", "DIVERGENCE")
+                };
+                if !row[side].is_array() {
+                    row[side] = json!([]);
+                }
+                let evidence = row[side].as_array_mut().ok_or(Error::InvalidState)?;
+                evidence.push(json!({"witness":w,"observed_output":observed,"stdout":raw}));
+                if row["reflexion"] != "DIVERGENCE" {
+                    row["reflexion"] = json!(label);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+fn sort_rows(rows: &mut [Value], last: &str) {
+    let k = ["source_path", "locator", last];
+    rows.sort_by(|a, b| k.map(|f| a[f].as_str()).cmp(&k.map(|f| b[f].as_str())));
+}
+fn index<'a>(nodes: &'a [Section], by_id: &mut BTreeMap<&'a str, &'a Section>) {
+    for s in nodes {
+        if let Some(id) = &s.id {
+            by_id.insert(id, s);
+        }
+        index(&s.sections, by_id);
+    }
+}
+fn candidate(
+    origin: (&str, &str, &str),
+    unit: &UnitOrigin,
+    s: &Section,
+    space: Space,
+) -> Result<Candidate> {
+    let (source, digest, body) = origin;
+    let void = s.status.as_ref().is_some_and(|s| s.state == State::Void);
+    let principle = s.kind == Some(UnitKind::Principle);
+    // Only an explicitly titled decision principle proposes a decision artifact.
+    let kind = match (principle, s.key.as_deref().unwrap_or_default()) {
+        (true, k) if k.starts_with("Decision: ") => "decision",
+        (true, _) => "specification",
+        _ => "implementation,verification",
+    };
+    let parsed = ArtifactRequirements::parse_csv(kind).map_err(invalid)?;
+    let marker = s.status.as_ref();
+    let historical = void || space == Space::Closed;
+    let state = if void { State::Void } else { State::Done };
+    Ok(json!({
+        "source_path":source, "source_id":unit.id, "source_sha256":digest,
+        "locator":format!("{source}:L{}-L{}",unit.start_line,unit.end_line),
+        "title":s.title,"body":body,"origin_space":space.as_str(),"mapping":if historical {"historical"} else {"unresolved"},
+        "target":null,"input":null,"expected_output":null,
+        "evidence_for":"unknown","evidence_against":"unknown","reflexion":"unknown",
+        "status":format!("{}/{}",Stage::Spec.as_str(),state.as_str()),"requires":(!void).then(||parsed.to_csv()),
+        "audience":principle.then_some(Audience::Dev.as_str()),
+        "action":marker.and_then(|m|m.action).map(|a|a.as_str()),
+        "actionstage":marker.and_then(|m|m.actionstage).map(|s|s.as_str()),
+        "ref":marker.and_then(|m|m.r#ref.as_ref()),
+    }))
+}
+fn inventory(domain: &str, c: &vibe_dialect::LoweredChange) -> Value {
+    let path = |p: &str| join(domain, p);
+    let questions=c.questions.iter().map(|q|json!({"id":q.id,"source_path":path(&q.source),"line":q.line,"text":q.text,"answer":q.answer,"session":q.session,"about":[q.about.document,q.about.id]})).collect::<Vec<_>>();
+    let tasks=c.work_items.iter().map(|w|json!({"id":w.id,"source_path":path(&w.source),"line":w.line,"checked":w.checked,"group":w.group,"parallel":w.parallel,"serves":w.serves.iter().map(|u|(&u.document,&u.id)).collect::<Vec<_>>()})).collect::<Vec<_>>();
+    let operations=c.operations.iter().map(|o|json!({"id":o.id,"class":o.class.as_str(),"source_path":path(&o.source),"start_line":o.start_line,"end_line":o.end_line,"target":o.target,"document":o.document,"base":o.base,"parent":o.parent,"to_key":o.to_key,"reason":o.reason,"heir":o.heir})).collect::<Vec<_>>();
+    let roles = c
+        .roles
+        .iter()
+        .map(|r| json!({"path":path(&r.path),"role":format!("{:?}",r.role).to_ascii_lowercase()}))
+        .collect::<Vec<_>>();
+    json!({"name":c.name,"origin_space":c.space.as_str(),"directory":path(&c.directory),"questions":questions,"work_items":tasks,"operations":operations,"roles":roles})
+}
+/// Preview a project-relative dialect directory; no manifest or session is required.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE")]
+pub fn preview_dialect(
+    root: &Path,
+    domain: &Path,
+    dialect: &str,
+    edition: &str,
+) -> Result<ImportPreview> {
+    let project = Project::open(root).map_err(unsafe_path)?;
+    let domain = domain.strip_prefix(root).unwrap_or(domain);
+    let domain = domain.to_str().ok_or(Error::UnsafePath)?;
+    held_preview(&project, domain, (dialect, edition))
+}
+pub(crate) fn held_preview(
+    project: &Project,
+    domain: &str,
+    recipe_id: (&str, &str),
+) -> Result<ImportPreview> {
+    let domain = if domain == "." { "" } else { domain };
+    let (dialect, edition) = recipe_id;
+    let recipe = vibe_dialect::recipe(dialect, edition).ok_or(Error::UnsupportedTrack)?;
+    let area = vibe_dialect::area(dialect, edition).ok_or(Error::UnsupportedTrack)?;
+    let parts = domain.split_terminator('/').collect::<Vec<_>>();
+    let dir = project.dir(&parts, false).map_err(unsafe_path)?;
+    let mut tree = SourceTree::default();
+    walk((project, &dir), "", area, &mut tree)?;
+    tree.files.sort_by(|a, b| a.path.cmp(&b.path));
+    let lowered = recipe.lower(&tree);
+    let mut preview = ImportPreview {
+        subject_revision: head(project),
+        ..Default::default()
+    };
+    let files: BTreeMap<_, _> = tree.files.iter().map(|f| (&f.path, &f.bytes)).collect();
+    for d in lowered.documents {
+        let bytes = files.get(&d.source).ok_or(Error::InvalidState)?;
+        let digest = sha256(bytes);
+        let text = std::str::from_utf8(bytes).map_err(invalid)?;
+        let mut sections = BTreeMap::new();
+        index(&d.doc.sections, &mut sections);
+        let lines: Vec<_> = text.split_inclusive('\n').collect();
+        for u in &d.units {
+            let start = u.start_line.checked_sub(1).ok_or(Error::InvalidState)? as usize;
+            let end = u.end_line as usize;
+            let body = lines.get(start..end).ok_or(Error::InvalidState)?.concat();
+            let s = sections.get(u.id.as_str()).ok_or(Error::InvalidState)?;
+            let path = join(domain, &d.source);
+            preview
+                .candidates
+                .push(candidate((&path, &digest, &body), u, s, d.space)?);
+        }
+    }
+    for d in lowered.diagnostics {
+        let path = join(domain, d.file.as_deref().unwrap_or_default());
+        let loc = d
+            .start_line
+            .zip(d.end_line)
+            .map_or_else(|| path.clone(), |(a, b)| format!("{path}:L{a}-L{b}"));
+        let mut row = json!(d);
+        row["source_path"] = json!(path);
+        row["locator"] = json!(loc);
+        preview.diagnostics.push(row);
+    }
+    sort_rows(&mut preview.diagnostics, "code");
+    for c in &lowered.changes {
+        preview.changes.push(inventory(domain, c));
+    }
+    let observations = project
+        .read_source_bytes_in(&dir, "observations/import.json")
+        .map_err(unsafe_path)?;
+    if let Some(bytes) = &observations {
+        serde_json::from_slice::<Observations>(bytes)
+            .map_err(invalid)?
+            .apply(project, &mut preview)?;
+    }
+    sort_rows(&mut preview.candidates, "target");
+    let inputs: Vec<_> = files.iter().map(|(p, b)| (p, sha256(b))).collect();
+    let witness_hash = observations.as_deref().map(sha256);
+    let id = recipe.id().to_string();
+    let binding = (id, domain, &preview, inputs, witness_hash);
+    preview.preview_sha256 = sha256(&serde_json::to_vec(&binding).map_err(invalid)?);
+    Ok(preview)
+}
