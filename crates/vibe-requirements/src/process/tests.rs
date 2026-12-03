@@ -456,6 +456,53 @@ patterns=["design.md"]
 const DESK_PATH: &str = "vibevm/vibespecs/processes/desk.toml";
 
 #[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#GATE-KINDS")]
+fn gate_files_distinguish_absence_and_refusal() {
+    use vibe_dialect::process::gates::{GateDef, GateKind, GateStatus::*};
+    let tmp = tempfile::tempdir().unwrap();
+    let change = tmp.path().join("changes/sample");
+    write(&change, "accept/b.md", "real body");
+    write(&change, "accept/a.md", "# Heading");
+    write(&change, "review/r.md", "ok");
+    let project = Project::open(tmp.path()).unwrap();
+    let dir = project.dir(&["changes", "sample"], false).unwrap();
+    let definition = DESK.replace("specs/**/*.md", "accept/**/*.md");
+    let process = vibe_dialect::process::authored::parse("desk", &definition, None).unwrap();
+    let snapshot = artifacts(&project, &dir, &process, false).unwrap();
+    let run = |kind| {
+        let gate = GateDef {
+            id: "check".into(),
+            kind,
+        };
+        gate_files::file_gate(&project, &dir, &gate, &snapshot, &process)
+    };
+    let content = |id: &'static str| {
+        run(GateKind::NonEmptyArtifact {
+            artifact: id.into(),
+        })
+    };
+    let review = |base: &str| {
+        run(GateKind::ReviewRecorded {
+            pattern: FilePattern::Tree {
+                directory: base.into(),
+                extension: "md".into(),
+            },
+        })
+        .unwrap()
+        .unwrap()
+    };
+    let checked = content("specs").unwrap().unwrap();
+    assert_eq!(checked.status, Unsatisfied);
+    assert_eq!(checked.detail, "artifact specs: accept/a.md");
+    assert_eq!(content("design").unwrap().unwrap().status, NotApplicable);
+    assert_eq!(review("review").detail, "matched: review/r.md");
+    assert_eq!(review("review").status, Satisfied);
+    assert_eq!(review("review/base").status, Unsatisfied);
+    write(&change, "accept/c.md", "new");
+    assert!(content("specs").is_err());
+}
+
+#[test]
 #[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-STATES")]
 fn authored_forward_needs_use_complete_presence_snapshot() {
     use ArtifactState::*;

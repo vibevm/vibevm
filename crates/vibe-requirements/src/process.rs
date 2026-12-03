@@ -15,6 +15,8 @@ use vibe_core::manifest::{
 use vibe_dialect::{FilePattern, Process};
 use vibe_safefs::{ChildKind, Pinned, Project};
 
+#[allow(dead_code, reason = "staged collector until GATES-4")]
+mod gate_files;
 mod selection;
 use selection::{resolve, select};
 
@@ -365,70 +367,137 @@ fn matching_files(
     dir: &Pinned,
     patterns: &[FilePattern],
 ) -> Result<Vec<String>, ProcessError> {
-    let mut files = BTreeSet::new();
-    'pattern: for pattern in patterns {
-        let path = match pattern {
-            FilePattern::Literal(path) => path,
-            FilePattern::Tree { directory, .. } => directory,
-        };
-        let mut parts = path.split('/').peekable();
-        if parts.clone().any(|name| name.starts_with('.')) {
-            continue;
-        }
-        let mut parent = dir;
-        let mut child;
-        while let Some(part) = parts.next() {
-            if parts.peek().is_none() && matches!(pattern, FilePattern::Literal(_)) {
-                if parent.child_kind(part).map_err(project_error)? == Some(ChildKind::Regular) {
-                    files.insert(path.clone());
-                }
-                break;
-            }
-            if parent.child_kind(part).map_err(project_error)? != Some(ChildKind::Directory) {
-                continue 'pattern;
-            }
-            let Some(next) = parent.open_child_checked(part).map_err(project_error)? else {
-                continue 'pattern;
-            };
-            if parts.peek().is_none() {
-                collect_tree(project, next, path, pattern, &mut files)?;
-                break;
-            }
-            child = next;
-            parent = &child;
-        }
-    }
-    Ok(files.into_iter().collect())
+    FileScan::new(project, false).matches(dir, patterns)
 }
 
-fn collect_tree(
-    project: &Project,
-    base: Pinned,
-    prefix: &str,
-    pattern: &FilePattern,
-    files: &mut BTreeSet<String>,
-) -> Result<(), ProcessError> {
-    let mut pending = vec![(base, prefix.to_owned())];
-    while let Some((dir, prefix)) = pending.pop() {
-        for name in project.child_names(&dir).map_err(project_error)? {
-            if name.starts_with('.') {
-                continue;
-            }
-            let path = format!("{prefix}/{name}");
-            match dir.child_kind(&name).map_err(project_error)? {
-                Some(ChildKind::Regular) if pattern.matches(&path) => {
-                    files.insert(path);
-                }
-                Some(ChildKind::Directory) => {
-                    if let Some(next) = dir.open_child_checked(&name).map_err(project_error)? {
-                        pending.push((next, path));
-                    }
-                }
-                _ => {}
-            }
+/// State reports ask for names only. Gate evidence must also admit selected entries.
+struct FileScan<'a> {
+    project: &'a Project,
+    strict: bool,
+    classify: fn(&Pinned, &str) -> Result<Option<ChildKind>, ProcessError>,
+}
+
+impl<'a> FileScan<'a> {
+    fn new(project: &'a Project, strict: bool) -> Self {
+        Self {
+            project,
+            strict,
+            classify: |dir, name| dir.child_kind(name).map_err(project_error),
         }
     }
-    Ok(())
+
+    fn open_dir(&self, parent: &Pinned, name: &str) -> Result<Option<Pinned>, ProcessError> {
+        let next = parent.open_child_checked(name).map_err(project_error)?;
+        if self.strict && next.is_none() {
+            return Err(project_error(format!(
+                "directory {} disappeared",
+                parent.join(name).display()
+            )));
+        }
+        Ok(next)
+    }
+
+    fn admit_file(
+        &self,
+        parent: &Pinned,
+        name: &str,
+        path: &str,
+        kind: Option<ChildKind>,
+        files: &mut BTreeSet<String>,
+    ) -> Result<(), ProcessError> {
+        match kind {
+            Some(ChildKind::Regular) => {
+                if self.strict {
+                    self.project
+                        .probe_readable_source_in(parent, name)
+                        .map_err(|e| project_error(format!("admitting {path}: {e:#}")))?;
+                }
+                files.insert(path.to_owned());
+            }
+            Some(ChildKind::Link | ChildKind::Special) if self.strict => {
+                return Err(project_error(format!("unsafe gate file {path}")));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn matches(&self, dir: &Pinned, patterns: &[FilePattern]) -> Result<Vec<String>, ProcessError> {
+        let mut files = BTreeSet::new();
+        'pattern: for pattern in patterns {
+            let path = match pattern {
+                FilePattern::Literal(path) => path,
+                FilePattern::Tree { directory, .. } => directory,
+            };
+            let mut parts = path.split('/').peekable();
+            if parts.clone().any(|name| name.starts_with('.')) {
+                continue;
+            }
+            let mut parent = dir;
+            let mut child;
+            while let Some(part) = parts.next() {
+                let kind = (self.classify)(parent, part)?;
+                if parts.peek().is_none() && matches!(pattern, FilePattern::Literal(_)) {
+                    self.admit_file(parent, part, path, kind, &mut files)?;
+                    break;
+                }
+                if kind != Some(ChildKind::Directory) {
+                    if self.strict && kind.is_some() {
+                        return Err(project_error(format!(
+                            "expected gate directory at {}",
+                            parent.join(part).display()
+                        )));
+                    }
+                    continue 'pattern;
+                }
+                let Some(next) = self.open_dir(parent, part)? else {
+                    continue 'pattern;
+                };
+                if parts.peek().is_none() {
+                    self.collect_tree(next, path, pattern, &mut files)?;
+                    break;
+                }
+                child = next;
+                parent = &child;
+            }
+        }
+        Ok(files.into_iter().collect())
+    }
+
+    fn collect_tree(
+        &self,
+        base: Pinned,
+        prefix: &str,
+        pattern: &FilePattern,
+        files: &mut BTreeSet<String>,
+    ) -> Result<(), ProcessError> {
+        let mut pending = vec![(base, prefix.to_owned())];
+        while let Some((dir, prefix)) = pending.pop() {
+            for name in self.project.child_names(&dir).map_err(project_error)? {
+                if name.starts_with('.') {
+                    continue;
+                }
+                let path = format!("{prefix}/{name}");
+                match (self.classify)(&dir, &name)? {
+                    None if self.strict => {
+                        return Err(project_error(format!(
+                            "entry {path} disappeared during enumeration"
+                        )));
+                    }
+                    Some(ChildKind::Directory) => {
+                        if let Some(next) = self.open_dir(&dir, &name)? {
+                            pending.push((next, path));
+                        }
+                    }
+                    kind if pattern.matches(&path) => {
+                        self.admit_file(&dir, &name, &path, kind, files)?
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-084#ARTIFACT-STATES")]
