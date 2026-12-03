@@ -7036,6 +7036,7 @@ dependencies = [
  "vibe-test-support",
  "vibe-trace",
  "vibe-wire",
+ "vibe-workflow",
  "vibe-workspace",
 ]
 

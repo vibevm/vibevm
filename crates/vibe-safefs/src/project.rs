@@ -138,6 +138,23 @@ impl Project {
         })
     }
 
+    /// Derive authority for an existing descendant by walking from this handle.
+    /// Retain the identity chain so a caller can later reject a renamed ancestor.
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-056#SEC-CONTAINMENT")]
+    pub fn subproject(&self, components: &[&str]) -> Result<Self> {
+        let mut pinned = self.root_dir()?;
+        let mut ancestor_identities = self.ancestor_identities.clone();
+        for name in components {
+            pinned = pinned.open_child(name)?;
+            ancestor_identities.push(pinned.identity()?);
+        }
+        Ok(Self {
+            root: pinned.dir,
+            root_path: pinned.path,
+            ancestor_identities,
+        })
+    }
+
     /// The absolute trusted root this capability was opened from.
     #[must_use]
     pub fn root_path(&self) -> &Path {

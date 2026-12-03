@@ -55,6 +55,12 @@ pub mod pkgskill;
 mod progress_notify;
 pub mod tools;
 pub mod transport;
+/// The workspace capability shared by workflow calls.
+/// ```
+/// let ctx = vibe_mcp::ServerContext::new(".");
+/// let _grant = ctx.workflow_grant().clone();
+/// ```
+pub mod workflow_grant;
 
 pub use agents::{Agent, ConfigFormat, ConfigPayload, SKILL_NAME, Scope, What, detect_agents};
 pub use context::ServerContext;

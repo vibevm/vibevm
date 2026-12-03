@@ -42,6 +42,7 @@ mod migration_tests;
 /// ```
 #[spec(documents = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#server")]
 pub struct ServerContext {
+    workflow: crate::workflow_grant::WorkflowGrant,
     manifest_migration_authority: Option<migration::ManifestMigrationAuthority>,
     /// Project root — the directory containing `vibe.toml` and
     /// `vibe.lock`.
@@ -83,15 +84,7 @@ impl ServerContext {
         let store_root = vibe_core::settings::settings_dir()
             .map(|home| home.join("cache"))
             .unwrap_or_default();
-        ServerContext {
-            project_root: project_root.into(),
-            store_root,
-            lifecycle_policy: InstallPolicy::default(),
-            embedded_registry_root: None,
-            seed_default_registry: false,
-            default_registry_isolated: false,
-            manifest_migration_authority: None,
-        }
+        Self::with_store_root(project_root, store_root)
     }
 
     /// A context whose store root is the caller's — the test seam for
@@ -102,8 +95,10 @@ impl ServerContext {
         project_root: impl Into<PathBuf>,
         store_root: impl Into<PathBuf>,
     ) -> Self {
+        let project_root = project_root.into();
         ServerContext {
-            project_root: project_root.into(),
+            workflow: crate::workflow_grant::WorkflowGrant::open(&project_root),
+            project_root,
             store_root: store_root.into(),
             lifecycle_policy: InstallPolicy::default(),
             embedded_registry_root: None,
@@ -111,6 +106,12 @@ impl ServerContext {
             default_registry_isolated: false,
             manifest_migration_authority: None,
         }
+    }
+
+    /// The capability acquired at server construction, independent of the public path.
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
+    pub fn workflow_grant(&self) -> &crate::workflow_grant::WorkflowGrant {
+        &self.workflow
     }
 
     /// Grant this server lifecycle execution authority — the one builder
@@ -238,6 +239,7 @@ mod tests {
                 seed_default_registry,
                 default_registry_isolated,
                 manifest_migration_authority,
+                workflow,
             } = context;
             let _ = (
                 project_root,
@@ -247,6 +249,7 @@ mod tests {
                 seed_default_registry,
                 default_registry_isolated,
                 manifest_migration_authority,
+                workflow,
             );
         }
         let _ = destructure;

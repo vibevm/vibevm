@@ -284,7 +284,12 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
     let project = Project::open(root).map_err(|_| WorkflowErrorCode::UnsafePath)?;
     diagnose_held(&project)
 }
+/// Diagnose a consumer using its existing workspace grant.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
 pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> {
+    if !project.original_ancestry_matches() {
+        return Err(WorkflowErrorCode::UnsafePath);
+    }
     let dir = project
         .root_dir()
         .map_err(|_| WorkflowErrorCode::UnsafePath)?;
@@ -441,6 +446,9 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
     let mixed = scoped > 1
         || mounted && domains.len() > 1
         || domains.windows(2).any(|s| s[0].level != s[1].level);
+    if !project.original_ancestry_matches() {
+        return Err(WorkflowErrorCode::UnsafePath);
+    }
     Ok(Diagnosis {
         schema: 1,
         project_binding: crate::tracks::selection::project_binding(project)?,

@@ -244,11 +244,14 @@ pub(super) fn native(d: &Domain<'_>, manifest: &Manifest, row: &mut DomainRow) {
         return;
     };
     row.project_process = node.process.clone();
-    let root = d.project.root_path().join(d.root);
-    let Ok(project) = Project::open(&root) else {
+    let Ok(project) = d
+        .project
+        .subproject(&d.root.split_terminator('/').collect::<Vec<_>>())
+    else {
         return;
     };
-    let rev = revision(&root);
+    let root = project.root_path();
+    let rev = revision(root);
     let man = d.text(&join(d.root, "vibe.toml"));
     let lock = d.text(&join(d.root, "vibe.lock"));
     let parsed = lock.as_deref().and_then(|s| Lockfile::parse_str(s).ok());
@@ -281,7 +284,7 @@ pub(super) fn native(d: &Domain<'_>, manifest: &Manifest, row: &mut DomainRow) {
         && again == paths
         && man == d.text(&join(d.root, "vibe.toml"))
         && lock == d.text(&join(d.root, "vibe.lock"))
-        && rev == revision(&root)
+        && rev == revision(root)
         && man
             .as_deref()
             .and_then(|s| Manifest::parse_str(s).ok())

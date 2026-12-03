@@ -14,6 +14,16 @@ pub(super) fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
 }
 
 impl Store<'_> {
+    fn check_grants(&self) -> Result<()> {
+        if !self.project.original_ancestry_matches()
+            || self
+                .grant
+                .is_some_and(|(_, p)| !p.original_ancestry_matches())
+        {
+            return Err(UnsafePath.into());
+        }
+        Ok(())
+    }
     /// Observe publication boundaries (also permits deterministic interruption tests).
     pub fn with_checkpoint(mut self, f: fn(&str)) -> Self {
         self.checkpoint = f;
@@ -43,6 +53,7 @@ impl Store<'_> {
     }
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER")]
     pub fn status(&self, session_id: &str) -> Result<Value> {
+        self.check_grants()?;
         ProjectPolicy::load(self.project)?;
         let local = self.local(session_id)?;
         let s = self.selected(session_id, &local)?;
@@ -72,6 +83,7 @@ impl Store<'_> {
         destination: &str,
         id: &str,
     ) -> Result<(&Project, String)> {
+        self.check_grants()?;
         match (kind, destination) {
             (StorageKind::Private, "private") => {
                 Ok((self.project, format!(".vibe/workflows/{id}")))
@@ -88,6 +100,10 @@ impl Store<'_> {
     // Git's directory pathspec includes tracked descendants. Never write a lock,
     // locator or journal until its local namespace is known to be private.
     pub(super) fn local(&self, id: &str) -> Result<String> {
+        self.check_grants()?;
+        if !valid_id(id) && vibe_safefs::ensure_safe_component(id).is_err() {
+            return Err(UnsafePath.into());
+        }
         check(valid_id(id))?;
         let path = format!(".vibe/workflow-local/{id}");
         let lock = format!(".vibe/workflow-{id}.lock");
@@ -148,7 +164,9 @@ impl Store<'_> {
                 let (project, path) =
                     self.placement(locator.storage, &locator.destination_id, id)?;
                 let root = safe(project.dir(&path.split('/').collect::<Vec<_>>(), false))?;
-                check(identity(&root)? == locator.root_identity)?;
+                if identity(&root)? != locator.root_identity {
+                    return Err(UnsafePath.into());
+                }
                 let mut selected = self.read_snapshot(project, &root, id, locator)?;
                 let Selected {
                     locator,
@@ -302,6 +320,9 @@ pub(super) fn sync(dir: &Pinned) -> Result<()> {
     durable(dir.sync_directory(), None)
 }
 pub(super) fn write(p: &Project, dir: &Pinned, name: &str, b: &[u8], j: Journal<'_>) -> Result<()> {
+    if !p.original_ancestry_matches() {
+        return Err(UnsafePath.into());
+    }
     let w = parse(p.write_atomic_durable_in(dir, name, b))?;
     check(w.file_synced)?;
     for s in w.directory_syncs {

@@ -22,6 +22,7 @@ vibe-workspace.workspace = true
 vibe-agent-projection.workspace = true
 # The shared capability-relative, no-follow project filesystem cell.
 vibe-safefs.workspace = true
+vibe-workflow.workspace = true
 # Read-only lifecycle state/outbox projection for the MCP hosted-task surface.
 vibe-lifecycle.workspace = true
 # The hosted lifecycle_run tool (R7.4 A15c3): the two-stage command API,

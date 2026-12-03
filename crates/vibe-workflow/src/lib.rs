@@ -20,6 +20,14 @@ pub mod accelerator;
 /// ```
 pub mod diagnose;
 
+/// Encode the canonical report shared by workflow transports.
+/// ```
+/// let report = vibe_workflow::envelope::encode(Ok(serde_json::json!({"ok": true})), |_| {})?;
+/// assert_eq!(report.text, r#"{"ok":true}"#);
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+pub mod envelope;
+
 /// Portable refusals and their stable reason codes.
 /// ```
 /// use vibe_workflow::error::WorkflowErrorCode;

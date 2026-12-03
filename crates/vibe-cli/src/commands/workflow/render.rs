@@ -1,7 +1,6 @@
 //! Render committed output; delivery to the mailbox never advances the frontier.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CLI-SURFACE");
 use super::*;
-use serde_json::json;
 use vibe_mcp::agentic::{InferenceBackend, Intent, RelayBackend};
 
 pub(super) fn relay(path: &Path, v: &Value) -> anyhow::Result<()> {
@@ -20,20 +19,11 @@ pub(super) fn relay(path: &Path, v: &Value) -> anyhow::Result<()> {
     Ok(())
 }
 pub(super) fn report(ctx: &Context, result: Result<Value>) -> anyhow::Result<Option<u8>> {
-    let refused = result.is_err();
-    let mut v = result.unwrap_or_else(|e| {
-        use vibe_workflow::error::WorkflowRefusalDetails::*;
-        let details = match e.details {
-            None => Value::Null,
-            OutsideWriteArea { paths, .. } => json!({"paths":paths}),
-        };
-        json!({"ok":false,"code":e.code,"details":details})
-    });
-    if let Some(digest) = v["effect_manifest_sha256"].as_str() {
-        v["digests"] = json!([digest]);
-    }
+    let envelope = vibe_workflow::envelope::encode(result, |v| ctx.stamp_workflow(v))?;
+    let refused = envelope.refused;
+    let v = envelope.value;
     if ctx.is_json() {
-        ctx.emit_json(&v)?;
+        ctx.emit_workflow(v, &envelope.text)?;
     } else if !ctx.is_quiet() {
         if let Some(sheet) = v["decision_sheet"].as_str() {
             println!(

@@ -344,9 +344,13 @@ pub(super) fn evaluate(
 ) -> Transition<()> {
     let id = c.change.as_deref().ok_or(InvalidState)?;
     let p = store.consumer();
-    let o = observe(p.root_path(), Some(&format!("native:{id}")), "HEAD", today)
-        .map_err(|_| PrerequisiteMissing)?
-        .ok_or(PrerequisiteMissing)?;
+    let o = observe_held(p, &format!("native:{id}"), "HEAD", today).map_err(|_| {
+        if p.original_ancestry_matches() {
+            PrerequisiteMissing
+        } else {
+            UnsafePath
+        }
+    })?;
     let model = read_change_model(&o.selected, id).map_err(|_| PrerequisiteMissing)?;
     let docs = read_documents(&o.selected, &model).map_err(|_| PrerequisiteMissing)?;
     let mut files = vec![format!("{}/change.toml", dir(id))];

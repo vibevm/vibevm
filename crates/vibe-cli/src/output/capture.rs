@@ -5,6 +5,27 @@ use std::sync::{Arc, Mutex};
 use vibe_core::progress::Progress;
 
 impl Context {
+    pub(crate) fn stamp_workflow(&self, value: &mut Value) {
+        if self.is_json() {
+            self.stamp_invoked_by(value);
+            self.stamp_unattended(value);
+        }
+    }
+
+    /// A workflow envelope is already encoded; do not pretty-print it again.
+    pub(crate) fn emit_workflow(&self, value: Value, text: &str) -> anyhow::Result<()> {
+        if !self.suppress_output {
+            if let Some(sink) = &self.json_sink {
+                sink.lock()
+                    .map_err(|_| anyhow::anyhow!("JSON capture unavailable"))?
+                    .push(value);
+            } else {
+                super::sink::document(text);
+            }
+        }
+        Ok(())
+    }
+
     /// Capture the ordinary stamped JSON documents, including deferred plans.
     /// Human notices and terminal renderers are disabled, not redirected through
     /// process-wide descriptors (other threads may own the terminal).

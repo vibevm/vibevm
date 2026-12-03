@@ -306,7 +306,23 @@ pub fn observe(
     today: &str,
 ) -> Result<Option<Observation>, Blocked> {
     let Some(id) = change else { return Ok(None) };
-    let selected = Workspace::discover_selected(project).map_err(missing)?;
+    let root = std::path::absolute(project).map_err(missing)?;
+    let project = Project::open(&root).map_err(missing)?;
+    observe_held(&project, id, actual_target, today).map(Some)
+}
+
+/// Observe the named change without deriving filesystem authority from its path.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
+pub fn observe_held(
+    project: &Project,
+    id: &str,
+    actual_target: &str,
+    today: &str,
+) -> Result<Observation, Blocked> {
+    if !project.original_ancestry_matches() {
+        return Err(missing(UnsafePath));
+    }
+    let selected = Workspace::discover_selected(project.root_path()).map_err(missing)?;
     let available = read_dialect_changes(&selected).map_err(missing)?;
     if let Named::Native(name) = resolve(&available, id).map_err(missing)? {
         if !available.native.iter().any(|n| n == name) {
@@ -316,8 +332,7 @@ pub fn observe(
             .join(CHANGES_DIR)
             .join(name)
             .join(CLOSURE_FILE);
-        if Project::open(&selected.selected_root)
-            .map_err(missing)?
+        if project
             .read_source_bytes(&vibe_core::machine_json_path(&closure))
             .map_err(missing)?
             .is_some()
@@ -335,11 +350,14 @@ pub fn observe(
         &HostTraceCoverage,
     )
     .map_err(missing)?;
-    Ok(Some(Observation {
+    if !project.original_ancestry_matches() {
+        return Err(missing(UnsafePath));
+    }
+    Ok(Observation {
         selected,
         process,
         review,
-    }))
+    })
 }
 
 impl Observation {
