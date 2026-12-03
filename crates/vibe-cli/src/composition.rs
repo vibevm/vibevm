@@ -356,8 +356,9 @@ mod tests;
 /// file-existence check regardless.
 /// The no-publication project route, selected before startup side effects.
 pub(crate) fn project_preview(cmd: &crate::cli::Command) -> bool {
-    use crate::cli::{Command, FlowArgs, FlowCommand};
+    use crate::cli::{ChangeArgs, ChangeSubcommand, Command, FlowArgs, FlowCommand};
     matches!(cmd, Command::Coverage(_))
+        || matches!(cmd, Command::Change(ChangeArgs { command: ChangeSubcommand::Check(args) }) if args.against.is_some())
         || matches!(cmd, Command::Install(args) if args.plan_only)
         || matches!(cmd, Command::Flow(FlowArgs { command: FlowCommand::Bootstrap(args) }) if args.plan_only)
 }

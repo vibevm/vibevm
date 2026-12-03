@@ -5,6 +5,7 @@ mod git_tree;
 mod layout;
 #[cfg(test)]
 mod layout_tests;
+pub use super::check::check_against;
 pub use git_tree::{GitBlob, GitTree};
 pub use layout::{FrozenBaseline, baseline};
 

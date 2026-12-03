@@ -24,6 +24,10 @@ pub struct ChangeCheck {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ChangeCheckRow {
     pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_oid: Option<String>,
     pub passed: bool,
     pub problems: Vec<String>,
     /// A valid local declaration has no origin captures to check.
@@ -50,7 +54,14 @@ fn checked_operations(
 ) -> Result<Vec<OperationState>, ModelError> {
     let saved = declaration.read_inputs()?;
     saved.identity_analysis()?;
-    for origin in origin_rows(selected, &saved.manifest)? {
+    origin_problems(origin_rows(selected, &saved.manifest)?, problems);
+    let model = read_declared_model(selected, saved.manifest)?;
+    let docs = read_documents(selected, &model)?;
+    Ok(check_baseline(&model, &docs, problems))
+}
+
+fn origin_problems(origins: Vec<super::ChangeOriginRow>, problems: &mut Vec<String>) {
+    for origin in origins {
         let package = &origin.package;
         if let Some(reason) = problem(origin.manifest.status) {
             problems.push(format!("origin {package} manifest is {reason}"));
@@ -64,9 +75,15 @@ fn checked_operations(
             }
         }
     }
-    let model = read_declared_model(selected, saved.manifest)?;
-    let docs = read_documents(selected, &model)?;
-    let states = operation_states(&model, &docs);
+}
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-CHECK")]
+fn check_baseline(
+    model: &super::ChangeModel,
+    docs: &DocumentSet,
+    problems: &mut Vec<String>,
+) -> Vec<OperationState> {
+    let states = operation_states(model, docs);
     if model.manifest.origins().is_empty() {
         for (op, state) in model.operations.iter().zip(&states) {
             if state.already_applied {
@@ -97,7 +114,44 @@ fn checked_operations(
             }
         }
     }
-    Ok(states)
+    states
+}
+
+/// Check one native declaration against the frozen documents of a local commit.
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-CHECK")]
+pub fn check_against(
+    selected: &SelectedWorkspace,
+    id: &str,
+    reference: &str,
+    today: &str,
+) -> Result<ChangeCheck, super::replay::ReplayError> {
+    use super::{
+        evaluation::{EvaluationSource, evaluate},
+        replay::ReplayError,
+    };
+    let held = evaluate(selected, id, Some(reference), today)?;
+    let EvaluationSource::Native(model) = held.source else {
+        return Err(ReplayError::UnsupportedDialect(id.into()));
+    };
+    let mut problems = Vec::new();
+    origin_problems(
+        origin_rows(selected, &model.manifest).map_err(ModelError::from)?,
+        &mut problems,
+    );
+    let operations = check_baseline(&model, &held.baseline, &mut problems);
+    let mut row = finish_native_row(
+        &model.id,
+        model.manifest.origins().is_empty().then_some("none"),
+        problems,
+        operations,
+    );
+    row.target_ref = Some(held.target_ref);
+    row.target_oid = held.target_oid;
+    Ok(ChangeCheck {
+        protocol: CHANGE_CHECK_PROTOCOL,
+        passed: row.passed,
+        changes: vec![row],
+    })
 }
 
 fn problem(status: CaptureStatus) -> Option<&'static str> {
@@ -140,6 +194,8 @@ pub fn check_changes(
                 Ok(Named::Dialect(change)) => dialect_row(change, &read.documents),
                 Err(error) => ChangeCheckRow {
                     id: id.clone(),
+                    target_ref: None,
+                    target_oid: None,
                     passed: false,
                     problems: vec![error.to_string()],
                     origin_freshness: None,
@@ -177,12 +233,23 @@ fn native_row(selected: &SelectedWorkspace, id: &str) -> ChangeCheckRow {
             }
         }
     }
+    finish_native_row(id, origin_freshness, problems, operations)
+}
+
+fn finish_native_row(
+    id: &str,
+    origin_freshness: Option<&'static str>,
+    mut problems: Vec<String>,
+    operations: Vec<OperationState>,
+) -> ChangeCheckRow {
     let freshness = (!operations.is_empty()).then(|| change_freshness(&operations));
     if freshness == Some(Freshness::Stale) {
         problems.push("freshness is stale".into());
     }
     ChangeCheckRow {
         id: id.to_owned(),
+        target_ref: None,
+        target_oid: None,
         passed: problems.is_empty(),
         origin_freshness,
         problems,
@@ -207,6 +274,8 @@ fn dialect_row(change: &DialectChange, docs: &DocumentSet) -> ChangeCheckRow {
             .any(|diagnostic| diagnostic.severity == Severity::Error);
     ChangeCheckRow {
         id: change.id.clone(),
+        target_ref: None,
+        target_oid: None,
         passed,
         origin_freshness: None,
         problems,

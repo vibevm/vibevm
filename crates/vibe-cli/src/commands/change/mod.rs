@@ -60,8 +60,17 @@ fn show(ctx: &Context, args: ChangeShowArgs) -> Result<()> {
     )
 }
 
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-CHECK")]
 fn check(ctx: &Context, args: ChangeCheckArgs) -> Result<Option<u8>> {
-    let doc = check_changes(&selected(&args.path)?, &args.ids)?;
+    let selected = selected(&args.path)?;
+    let doc = if let Some(reference) = args.against {
+        let id = args.id.context("--against requires one native change id")?;
+        let today = chrono::Utc::now().date_naive().to_string();
+        vibe_requirements::change::replay::check_against(&selected, &id, &reference, &today)?
+    } else {
+        let ids = args.id.into_iter().chain(args.ids).collect::<Vec<_>>();
+        check_changes(&selected, &ids)?
+    };
     emit(ctx, &doc, check_text)?;
     Ok((!doc.passed).then_some(crate::exit_code::GENERAL))
 }
@@ -171,6 +180,9 @@ fn check_text(check: &ChangeCheck) -> Result<String> {
             dialect::shown_id(&row.id, row.mount.as_deref()),
             if row.passed { "passed" } else { "failed" }
         )?;
+        if let (Some(reference), Some(oid)) = (&row.target_ref, &row.target_oid) {
+            writeln!(text, "  target_ref={reference} target_oid={oid}")?;
+        }
         for problem in &row.problems {
             writeln!(text, "  {problem}")?;
         }

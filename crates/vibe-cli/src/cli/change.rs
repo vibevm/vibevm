@@ -56,7 +56,12 @@ pub struct ChangeShowArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeCheckArgs {
+    pub id: Option<String>,
+    /// Additional changes to check against the working tree.
     pub ids: Vec<String>,
+    /// Check exactly one native change against this local Git revision.
+    #[arg(long, value_name = "GIT-REF", requires = "id", conflicts_with = "ids")]
+    pub against: Option<String>,
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
 }
