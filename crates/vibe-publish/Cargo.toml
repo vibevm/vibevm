@@ -24,6 +24,11 @@ tempfile.workspace = true
 walkdir.workspace = true
 chrono.workspace = true
 vibe-core.workspace = true
+vibe-spec.workspace = true
+vibe-specdoc.workspace = true
+vibe-facts.workspace = true
+vibe-safefs.workspace = true
+vibe-workspace.workspace = true
 vibe-net.workspace = true
 vibe-registry.workspace = true
 # The index of a `monorepo` / `localdir` registry is projected by the

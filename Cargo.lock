@@ -7191,10 +7191,15 @@ dependencies = [
  "tokio",
  "tracing",
  "vibe-core",
+ "vibe-facts",
  "vibe-index",
  "vibe-net",
  "vibe-registry",
+ "vibe-safefs",
+ "vibe-spec",
+ "vibe-specdoc",
  "vibe-wire",
+ "vibe-workspace",
  "walkdir",
 ]
 

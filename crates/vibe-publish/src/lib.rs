@@ -32,6 +32,12 @@ use std::path::PathBuf;
 use specmark::spec;
 use thiserror::Error;
 
+/// Release compatibility inventory.
+/// ```
+/// use vibe_publish::compat::AnchorState;
+/// assert_ne!(AnchorState::Live(None), AnchorState::Void(None));
+/// ```
+pub mod compat;
 mod creator;
 pub mod direct_git;
 pub mod git_publish;
