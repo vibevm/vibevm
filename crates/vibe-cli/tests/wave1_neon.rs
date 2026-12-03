@@ -67,15 +67,19 @@ fn assert_old_release(old: &Path) {
     }
 }
 
-fn assert_installed_boot(root: &Path, old: &Path, planning: bool) {
+fn boot_paths(root: &Path) -> Vec<String> {
     let index = fs::read_to_string(root.join("vibevm/vibespecs/boot/INDEX.md")).unwrap();
     let index: toml::Table = toml::from_str(&index).unwrap();
-    let paths: Vec<_> = index["entry"]
+    index["entry"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|entry| entry["path"].as_str().unwrap())
-        .collect();
+        .map(|entry| entry["path"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn assert_installed_boot(root: &Path, old: &Path, planning: bool) {
+    let paths = boot_paths(root);
     let main = format!("{SLOT}/{MAIN}");
     let extension = format!("{SLOT}/{EXT}");
     let mut routers = vec![main.as_str()];
@@ -85,7 +89,7 @@ fn assert_installed_boot(root: &Path, old: &Path, planning: bool) {
     assert_eq!(
         paths
             .iter()
-            .copied()
+            .map(String::as_str)
             .filter(|p| p.starts_with(SLOT))
             .collect::<Vec<_>>(),
         routers
@@ -133,15 +137,14 @@ fn assert_installed_boot(root: &Path, old: &Path, planning: bool) {
     }
 }
 
-#[test]
-#[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-094#NEON-WORKING-RULES-1014")]
-fn installed_role_paths() {
-    let registry = Path::new(env!("CARGO_MANIFEST_DIR"))
+fn registry() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../vibevm/vibepacks")
         .canonicalize()
-        .unwrap();
-    let old = registry.join("org.vibevm.world/working-rules/v1.0.13");
-    assert_old_release(&old);
+        .unwrap()
+}
+
+fn with_installed_consumers(check: impl Fn(&Path, bool)) {
     for planning in [false, true] {
         let scratch = UserScratch::new();
         let consumer = tempfile::tempdir().unwrap();
@@ -154,10 +157,97 @@ fn installed_role_paths() {
             .vibe()
             .current_dir(consumer.path())
             .args(["--offline", "install", "--assume-yes", "--registry"])
-            .arg(&registry)
+            .arg(registry())
             .output()
             .unwrap();
         assert!(installed.status.success(), "{installed:?}");
-        assert_installed_boot(consumer.path(), &old, planning);
+        check(consumer.path(), planning);
     }
+}
+
+#[test]
+#[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-094#NEON-WORKING-RULES-1014")]
+fn installed_role_paths() {
+    let old = registry().join("org.vibevm.world/working-rules/v1.0.13");
+    assert_old_release(&old);
+    with_installed_consumers(|root, planning| assert_installed_boot(root, &old, planning));
+}
+
+const FREEZE_ROWS: [&str; 3] = [
+    "Selection missing | strict, yolo-arch-guard, yolo | keep the question open; no Mode 2",
+    "All answers recorded | strict, yolo-arch-guard | await human contract confirmation",
+    "All answers recorded | yolo | record automatic confirmation, never a human answer",
+];
+
+fn linked_card(rules: &Path, router: &str, title: &str, target: &str) -> String {
+    let link = format!("[{title}]({target})");
+    assert!(router.contains(&link), "missing installed link: {link}");
+    let card = fs::read_to_string(rules.join(target)).unwrap();
+    assert_eq!(card.lines().next(), Some(format!("# {title}").as_str()));
+    card
+}
+
+fn assert_no_card_text(path: &Path) {
+    let text = fs::read_to_string(path).unwrap();
+    for marker in [
+        "neon-audit.md",
+        "neon-decompose.md",
+        "# Mode 1: Audit",
+        "# Mode 2: Decompose",
+    ]
+    .into_iter()
+    .chain(FREEZE_ROWS)
+    {
+        assert!(!text.contains(marker), "{path:?} contains {marker}");
+    }
+}
+
+#[test]
+#[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-094#NEON-WORKING-RULES-1014")]
+fn on_demand_freeze_and_decomposition() {
+    with_installed_consumers(|root, _| {
+        let rules = root.join(SLOT).join("rules");
+        let router = fs::read_to_string(rules.join("decomposing.md")).unwrap();
+        let audit = linked_card(&rules, &router, "Mode 1: Audit", "neon-audit.md");
+        for marker in [
+            "audit/SCOPE.md",
+            "baseline SHA",
+            "audit/GLOSSARY.md",
+            "audit/BASELINE.md",
+            "observed gates",
+            "audit/TRIAGE.md",
+            "audit/DECISION-SHEET.md",
+            "CONTRACT.md",
+        ]
+        .into_iter()
+        .chain(FREEZE_ROWS)
+        {
+            assert!(audit.contains(marker), "audit card missing {marker}");
+        }
+        let decompose = linked_card(&rules, &router, "Mode 2: Decompose", "neon-decompose.md");
+        for marker in [
+            "F0: system-design review (optional)",
+            "F: fresh cold entry review (mandatory)",
+            "phase/group/atom tree",
+            "`waits for the owner` to `blocked`",
+            "precise question in its `note`",
+            "`awaiting-owner` is a workflow pause",
+        ] {
+            assert!(
+                decompose.contains(marker),
+                "decomposition card missing {marker}"
+            );
+        }
+        for path in boot_paths(root) {
+            assert_no_card_text(&root.join(path));
+        }
+        for role in [
+            "protocol.md",
+            "worker.md",
+            "lead-bounded.md",
+            "with-multi-user-planning.md",
+        ] {
+            assert_no_card_text(&rules.join(role));
+        }
+    });
 }

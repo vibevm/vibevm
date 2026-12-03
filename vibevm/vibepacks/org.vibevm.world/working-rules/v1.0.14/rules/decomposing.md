@@ -6,6 +6,10 @@ finishing a well-shaped entry and bad at deciding what the entry should be. Do
 all deciding here, before the hand-off. The bounded lead never decomposes,
 never adds entries, and never reads the material you decomposed from.
 
+For a large change, use [Mode 1: Audit](neon-audit.md) when product choices
+are still open, or [Mode 2: Decompose](neon-decompose.md) to turn a confirmed
+contract into executable entries. Small edits need neither card.
+
 ## Why bounded leads spiral
 
 These are the observed causes. Each rule below removes one of them.
