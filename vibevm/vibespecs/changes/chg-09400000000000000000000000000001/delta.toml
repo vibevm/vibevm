@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-host-bridge"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-094#host"
+base = "sha256:9f161921bd81a22e3d4ad5bf80b8357797b4d0821471434f8f85d20a7332f06e"
+payload = "payload/op-host-bridge.xml"

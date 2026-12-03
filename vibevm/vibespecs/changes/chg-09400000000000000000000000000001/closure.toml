@@ -1,0 +1,9 @@
+schema = 1
+change = "chg-09400000000000000000000000000001"
+delta_identity = "sha256:2d20702a157abf88b6aaef5f0af3f551225ac499980a050579fa0b87be6385a9"
+
+[[operation]]
+id = "op-host-bridge"
+target = "spec://org.vibevm.core/vibevm/common/PROP-094#host"
+base = "sha256:9f161921bd81a22e3d4ad5bf80b8357797b4d0821471434f8f85d20a7332f06e"
+result = "sha256:d3c68b245f6f622be9ae56a60da5a580d7035628b59de7db2f9469946afcf694"
