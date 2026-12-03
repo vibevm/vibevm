@@ -1,0 +1,9 @@
+schema = 1
+change = "adopt-track-f-external-sdd-2"
+delta_identity = "sha256:1f9c672cab604692d907500dce720176f58be0860cd5d415e853359591f87bbb"
+
+[[operation]]
+id = "op-track-f-2"
+target = "spec://org.vibevm.core/vibevm/common/PROP-096#import"
+base = "sha256:a52b453dee3cdff20e5a94e2109a9f3108f670288674ce3faca595ecbf4c13d5"
+result = "sha256:64bd49d18733fca7a28d281d663b245007d363039ed95f87fde013813287bcb3"
