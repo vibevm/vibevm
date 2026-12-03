@@ -53,6 +53,15 @@ fn save(mut b: Bundle, w: &Workflow, c: &Cursor) -> Transition<(Bundle, Value)> 
         toml::to_string(w).map_err(|_| InvalidState)?.into_bytes(),
     );
     let candidate = json!({"schema":1,"candidates":[{"id":"consumer-manifest","source_path":"vibe.toml","candidate_sha256": c.manifest,"evidence_refs":[{"path":CURSOR,"subject_revision":w.base_revision}]}]});
+    let mut candidate = candidate;
+    if w.track == WorkflowTrack::Deslop {
+        candidate["candidates"][0]["evidence_refs"] = json!(
+            b.keys()
+                .filter(|k| k.starts_with("evidence/"))
+                .map(|k| json!({"path":k,"subject_revision":w.base_revision}))
+                .collect::<Vec<_>>()
+        );
+    }
     b.insert(
         "candidates.toml".into(),
         toml::to_string(&candidate)
@@ -99,7 +108,7 @@ pub fn start(store: &Store, req: &MutationRequest) -> Transition<Value> {
     else {
         return Err(InvalidState.into());
     };
-    if track != WorkflowTrack::Bridge {
+    if !matches!(track, WorkflowTrack::Bridge | WorkflowTrack::Deslop) {
         return Err(UnsupportedTrack.into());
     }
     store.transact(req, 0, None, |_| {
@@ -120,6 +129,9 @@ pub fn start(store: &Store, req: &MutationRequest) -> Transition<Value> {
             repair_history: vec![],
             max_retries: 3,
         };
+        if track == WorkflowTrack::Deslop {
+            issue(&mut w, "deslop-semantic", "Stage signed cohort material in this session's materials directory. Do not edit the consumer.".into(), vec![], crate::tracks::deslop::ACK);
+        } else {
         issue(
             &mut w,
             "inspect",
@@ -128,7 +140,8 @@ pub fn start(store: &Store, req: &MutationRequest) -> Transition<Value> {
             vec![],
             r#"{"change_id":null} or {"change_id":"<native-id>"}"#,
         );
-        recipe::offer_inventory(p, &mut w)?;
+            recipe::offer_inventory(p, &mut w)?;
+        }
         let c = Cursor {
             runs: vec![],
             snapshot: area::SourceSnapshot::capture(p, &req.session_id, path.as_deref())?,
@@ -218,6 +231,49 @@ pub(crate) fn advance(
     proof: Option<&[u8]>,
 ) -> Transition<(Bundle, Value)> {
     let mut w: Workflow = toml::from_str(&text(b, "workflow.toml")?).map_err(|_| InvalidState)?;
+    if w.track == WorkflowTrack::Deslop {
+        let c: Cursor = decode(b.get(CURSOR).ok_or(InvalidState)?)?;
+        let (dest, path) = store.frontier_placement(req)?;
+        let p = store.consumer();
+        c.snapshot.check_write_area(
+            &area::SourceSnapshot::capture(p, &w.session_id, path.as_deref())?,
+            &[],
+        )?;
+        let base = recipe::gate(p, req, dest, "inspect").observe()?;
+        if proof.is_some()
+            || w.base_revision != base.manifest().base_revision
+            || w.step_id != "deslop-semantic"
+        {
+            return Err(StalePredecessor.into());
+        }
+        let mut b = b.clone();
+        let missing = crate::tracks::deslop::inspect(
+            p,
+            dest,
+            path.as_deref(),
+            &w,
+            evidence.ok_or(InvalidState)?,
+            &mut b,
+        )?;
+        if missing.is_empty() {
+            issue(
+                &mut w,
+                "classify-cohort",
+                "Classify the accounted cohort. Do not apply any edits.".into(),
+                vec![],
+                "classification",
+            );
+        } else {
+            w.outcome = StepOutcome::RepairNeeded;
+            w.prompt.as_mut().ok_or(InvalidState)?.body = format!(
+                "Supply disposition or revise proposal: {}",
+                missing.join(", ")
+            );
+        }
+        let (b, mut view) = save(b, &w, &c)?;
+        view["missing_input"] = json!(missing);
+        return Ok((b, view));
+    }
     if w.track != WorkflowTrack::Bridge {
         return Err(UnsupportedTrack.into());
     }

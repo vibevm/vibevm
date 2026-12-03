@@ -112,7 +112,7 @@ fn execute(path: &Path, verb: WorkflowVerb) -> Result<Value> {
             storage,
             ..
         } => {
-            if track != WorkflowTrack::Bridge {
+            if !matches!(track, WorkflowTrack::Bridge | WorkflowTrack::Deslop) {
                 return Err(UnsupportedTrack.into());
             }
             let control_level = ProjectPolicy::load(&project)?.level(control_level, None)?;

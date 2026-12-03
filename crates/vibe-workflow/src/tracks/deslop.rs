@@ -1,4 +1,180 @@
 //! Destructive-change evidence. A valid reader comparison is not release approval.
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-BEHAVIORAL-WITNESS-AND-FOLD");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-TRINITY-DCE-DSE-DTE");
+mod cohort;
+mod material;
 pub mod readers;
 pub mod witness;
+use crate::{
+    error::WorkflowErrorCode::{self, InvalidState},
+    gates::Destination,
+    portable::Bundle,
+    state::{Workflow, sha256},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
+use vibe_requirements::change::{
+    FoldOutcome, OperationOutcome, apply_fold, plan_fold, read_change_model, read_documents,
+    replay::GitTree,
+};
+use vibe_safefs::Project;
+pub(crate) const ACK: &str =
+    r#"{"schema":1,"kind":"deslop-candidate","material":"materials/candidate.json"}"#;
+type R<T> = Result<T, WorkflowErrorCode>;
+fn require(b: bool) -> R<()> {
+    b.then_some(()).ok_or(InvalidState)
+}
+fn safe<T, E>(v: Result<T, E>) -> R<T> {
+    v.map_err(|_| InvalidState)
+}
+struct Stage(PathBuf);
+impl Drop for Stage {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+impl Stage {
+    fn new() -> R<Self> {
+        let mut r = [0; 16];
+        safe(ring::rand::SecureRandom::fill(
+            &ring::rand::SystemRandom::new(),
+            &mut r,
+        ))?;
+        let path = std::env::temp_dir().join(format!("vibe-cohort-{}", sha256(&r)));
+        let mut b = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
+        }
+        safe(b.create(&path))?;
+        Ok(Self(path))
+    }
+}
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-TRINITY-DCE-DSE-DTE"
+)]
+pub(crate) fn inspect(
+    p: &Project,
+    d: Destination<'_>,
+    path: Option<&str>,
+    w: &Workflow,
+    ack: &[u8],
+    bundle: &mut Bundle,
+) -> R<Vec<String>> {
+    require(
+        safe(serde_json::from_slice::<Value>(ack))? == safe(serde_json::from_str::<Value>(ACK))?,
+    )?;
+    let (store, root) = match d {
+        Destination::Custom(s) => (s, w.session_id.as_str()),
+        _ => (p, path.ok_or(InvalidState)?),
+    };
+    let (e, blobs) = material::load(p, store, root, w, bundle)?;
+    let files = &e.fold.files;
+    let outside: Vec<_> = files
+        .iter()
+        .chain(&e.cleanup)
+        .filter(|r| {
+            !e.write_area
+                .iter()
+                .any(|a| Path::new(&r.path).starts_with(a))
+        })
+        .map(|r| r.path.clone())
+        .collect();
+    if !outside.is_empty() {
+        return Ok(outside);
+    }
+    let stage = Stage::new()?;
+    let image = safe(Project::open(&stage.0))?;
+    let prefix = safe(
+        crate::portable::git(p.root_path())
+            .args(["rev-parse", "--show-prefix"])
+            .output(),
+    )?;
+    require(prefix.status.success())?;
+    let prefix = safe(std::str::from_utf8(&prefix.stdout))?.trim_end_matches(['\n', '\r', '/']);
+    let tree = safe(GitTree::freeze(p.root_path(), &w.base_revision))?;
+    super::bridge::fold::compare(p, &w.base_revision, &[], path, &w.session_id)
+        .map_err(|e| e.code)?;
+    let mut sources = BTreeSet::new();
+    for (repo_path, _) in safe(tree.entries_under(prefix))? {
+        let name = if prefix.is_empty() {
+            repo_path
+        } else {
+            repo_path
+                .strip_prefix(prefix)
+                .and_then(|s| s.strip_prefix('/'))
+                .ok_or(InvalidState)?
+        };
+        material::path(name)?;
+        let bytes = safe(tree.bytes(repo_path))?.ok_or(InvalidState)?;
+        require(safe(p.read_source_bytes(name))?.as_ref() == Some(&bytes))?;
+        safe(image.write_atomic(name, &bytes))?;
+        sources.insert(name.to_owned());
+    }
+    let selected = safe(vibe_workspace::Workspace::discover_selected(&stage.0))?;
+    let model = safe(read_change_model(&selected, &e.fold.change))?;
+    let docs = safe(read_documents(&selected, &model))?;
+    let capture = |sources: &BTreeSet<String>| {
+        cohort::inventory(&image, &docs, model.manifest.coordinate(), sources)
+    };
+    let before = capture(&sources)?;
+    let plan = plan_fold(&model, &docs, false);
+    require(
+        !files.is_empty()
+            && plan
+                .plan
+                .operations
+                .iter()
+                .all(|op| op.outcome == OperationOutcome::Apply),
+    )?;
+    for r in files {
+        require(
+            safe(image.read_source_bytes(&r.path))?
+                .as_ref()
+                .map(|b| sha256(b))
+                == r.before,
+        )?;
+    }
+    let applied = safe(apply_fold(&selected, &model, &docs, plan))?;
+    require(
+        applied.outcome == FoldOutcome::Applied
+            && applied.files.into_iter().collect::<BTreeSet<_>>()
+                == files.iter().map(|r| r.path.clone()).collect(),
+    )?;
+    for r in files {
+        require(
+            safe(image.read_source_bytes(&r.path))?
+                .as_ref()
+                .map(|b| sha256(b))
+                == r.after,
+        )?;
+    }
+    let folded = capture(&sources)?;
+    for r in &e.cleanup {
+        require(
+            (r.path.ends_with(".rs") || cohort::document(&r.path).is_some())
+                && safe(image.read_source_bytes(&r.path))?
+                    .as_ref()
+                    .map(|b| sha256(b))
+                    == r.before,
+        )?;
+        if let Some(h) = &r.after {
+            safe(image.write_atomic(&r.path, blobs.get(h).ok_or(InvalidState)?))?;
+            sources.insert(r.path.clone());
+        } else {
+            require(safe(image.remove_file(&r.path))?)?;
+            sources.remove(&r.path);
+        }
+    }
+    let after = capture(&sources)?;
+    let missing = cohort::missing(&e, &before, &folded, &after);
+    bundle.insert(
+        "evidence/deslop/inventory.json".into(),
+        safe(serde_json::to_vec(&[before, folded, after]))?,
+    );
+    Ok(missing)
+}
