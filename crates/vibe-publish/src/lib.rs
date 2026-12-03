@@ -139,6 +139,14 @@ pub fn extract_org_segment(org_url: &str) -> Result<String, PublishError> {
 #[derive(Debug, Error)]
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#publish")]
 pub enum PublishError {
+    #[error("{}(spec://org.vibevm.core/vibevm/common/PROP-089#COMPAT-PUBLISH-GATE; fix: retain the anchors or pass --allow-breaking-anchors)", .0.text())]
+    AnchorBreaking(Box<compat::CompatReport>),
+
+    #[error(
+        "replay-target-not-found: previous release unavailable (spec://org.vibevm.core/vibevm/common/PROP-089#COMPAT-PUBLISH-GATE; fix: restore access to the matching release and retry)"
+    )]
+    AnchorBaselineUnavailable,
+
     #[error(
         "publisher `{host}` does not expose cooperative control for {operation}; no new remote call was started \
          (violates spec://org.vibevm.core/vibevm/common/PROP-073#PROJECT-COOPERATIVE-STOP; \

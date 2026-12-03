@@ -6,7 +6,9 @@ use vibe_specdoc::UnitKind;
 
 mod baseline;
 mod compare;
+mod gate;
 mod inventory;
+pub use gate::gate;
 mod lowered;
 pub use baseline::local_baseline;
 pub use compare::{AnchorRow, CompatReport, compare};

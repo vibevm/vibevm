@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use vibe_core::PackageKind;
 use vibe_core::manifest::{Manifest, NamingConvention};
 
+use crate::compat::{self, CompatReport};
 use crate::creator::{CreateOpts, RepoCreator, RepoInfo};
 use crate::{PublishError, extract_org_segment, git_publish};
 
@@ -51,8 +52,7 @@ pub struct PublishConfig {
     /// `<prefix><semver>` (e.g. `v0.1.0`). Customisable for hosts /
     /// registries that pick a different prefix.
     pub tag_prefix: String,
-    /// `true` → describe what would happen but make no changes (no API
-    /// calls, no pushes, no tags).
+    /// `true` → describe what would happen but make no changes (no repository creation, pushes or tags).
     pub dry_run: bool,
 }
 
@@ -156,7 +156,7 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
     ///   commit on the current `main` and moves the selected version tag.
     ///   Both refs update atomically under exact leases; a concurrent move
     ///   is [`PublishError::ConcurrentUpdate`]. An identical retry is a
-    ///   no-op. `config.dry_run` plans without any network or git side effect.
+    ///   no-op. `config.dry_run` reads the remote but does not mutate it.
     /// - **Errors.** Every failure is a typed [`PublishError`] naming the
     ///   violated expectation and a fix surface — scope / auth / host
     ///   problems before any push, git / IO problems during it; the
@@ -182,9 +182,21 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
         config: &PublishConfig,
         cancellation: &vibe_core::cancellation::CancellationToken,
     ) -> Result<PublishOutcome, PublishError> {
+        self.publish_with_anchor_policy(config, cancellation, false)
+            .map(|(outcome, _)| outcome)
+    }
+
+    /// Check the previous release before remote mutation, retaining the comparison on success.
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#COMPAT-PUBLISH-GATE")]
+    pub fn publish_with_anchor_policy(
+        &self,
+        config: &PublishConfig,
+        cancellation: &vibe_core::cancellation::CancellationToken,
+        allow: bool,
+    ) -> Result<(PublishOutcome, Option<CompatReport>), PublishError> {
         let mut creation = "not-started";
         let mut push = "not-started";
-        let result = self.publish_inner(config, cancellation, &mut creation, &mut push);
+        let result = self.publish_inner(config, cancellation, allow, &mut creation, &mut push);
         if cancellation.acknowledged() {
             if let Err(error @ PublishError::Cancelled { .. }) = result {
                 return Err(error);
@@ -205,9 +217,10 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
         &self,
         config: &PublishConfig,
         cancellation: &vibe_core::cancellation::CancellationToken,
+        allow: bool,
         creation: &mut &'static str,
         push: &mut &'static str,
-    ) -> Result<PublishOutcome, PublishError> {
+    ) -> Result<(PublishOutcome, Option<CompatReport>), PublishError> {
         let check = || {
             cancellation
                 .checkpoint()
@@ -218,10 +231,13 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
         // Step 1: read the package manifest. `publish` only operates on
         // a publishable `[package]` manifest; a `[project]`-only or
         // `[workspace]`-only `vibe.toml` is rejected as source-invalid.
+        let (payload, submodules) = git_publish::freeze(&config.source_dir, cancellation)?;
         let manifest_path = config.source_dir.join(Manifest::FILENAME);
-        let manifest = Manifest::read(&manifest_path).map_err(|e| PublishError::SourceInvalid {
-            path: manifest_path.clone(),
-            reason: format!("could not read or parse manifest: {e}"),
+        let manifest = Manifest::read(payload.path().join(Manifest::FILENAME)).map_err(|e| {
+            PublishError::SourceInvalid {
+                path: manifest_path.clone(),
+                reason: format!("could not read or parse manifest: {e}"),
+            }
         })?;
         let meta = manifest
             .require_package()
@@ -236,6 +252,16 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
         let version = meta.version.clone();
         let tag = format!("{}{}", config.tag_prefix, version);
 
+        let candidate =
+            compat::inventory(payload.path()).map_err(|e| PublishError::SourceInvalid {
+                path: manifest_path.clone(),
+                reason: e.to_string(),
+            })?;
+        let inspect = |url| {
+            let baseline =
+                git_publish::git_baseline(url, &config.tag_prefix, &candidate, cancellation)?;
+            compat::gate(&candidate, baseline.as_ref(), allow)
+        };
         // Direct-git short-circuit: when the adapter declares a direct
         // repo URL, vibevm pushes straight to it using local-git creds.
         // No org extraction (the URL is repo-level, not org-level), no
@@ -259,11 +285,10 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
                     path: manifest_path.clone(),
                     reason: format!("could not derive a repo name: {e}"),
                 })?;
-            let submodules = if config.dry_run {
-                git_publish::inspect_submodules(&config.source_dir)?
-            } else {
+            let report = inspect(direct_url)?;
+            if !config.dry_run {
                 git_publish::push_release_controlled(
-                    &config.source_dir,
+                    &payload,
                     direct_url,
                     &tag,
                     &name,
@@ -272,7 +297,7 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
                     push,
                 )?
             };
-            return Ok(PublishOutcome {
+            let outcome = PublishOutcome {
                 kind,
                 name,
                 version,
@@ -286,7 +311,8 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
                 host: self.creator.host_name().to_string(),
                 dry_run: config.dry_run,
                 submodules,
-            });
+            };
+            return Ok((outcome, report));
         }
 
         let repo_name = config
@@ -313,6 +339,11 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
             self.creator
                 .repo_exists_controlled(&validated_org, &repo_name, cancellation)?;
         check()?;
+        let existing_url = exists.then(|| self.creator.push_url(&validated_org, &repo_name));
+        let report = match existing_url.as_deref() {
+            Some(url) => inspect(url)?,
+            None => compat::gate(&candidate, None, allow)?,
+        };
         let mut created_repo = false;
 
         let repo_info = if exists {
@@ -364,12 +395,11 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
         // own diagnostics. The push URL MUST NOT appear in any
         // vibevm-produced output (the user-facing PublishOutcome.repo_url
         // carries the public clone URL for display).
-        let submodules = if config.dry_run {
-            git_publish::inspect_submodules(&config.source_dir)?
-        } else {
-            let push_url = self.creator.push_url(&validated_org, &repo_name);
+        if !config.dry_run {
+            let push_url =
+                existing_url.unwrap_or_else(|| self.creator.push_url(&validated_org, &repo_name));
             git_publish::push_release_controlled(
-                &config.source_dir,
+                &payload,
                 &push_url,
                 &tag,
                 &name,
@@ -379,7 +409,7 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
             )?
         };
 
-        Ok(PublishOutcome {
+        let outcome = PublishOutcome {
             kind,
             name,
             version,
@@ -390,6 +420,7 @@ impl<'c, C: RepoCreator + ?Sized> Publisher<'c, C> {
             host: self.creator.host_name().to_string(),
             dry_run: config.dry_run,
             submodules,
-        })
+        };
+        Ok((outcome, report))
     }
 }

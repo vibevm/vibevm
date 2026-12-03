@@ -21,6 +21,10 @@ use tempfile::TempDir;
 
 use crate::PublishError;
 
+#[path = "compat/git_baseline.rs"]
+mod baseline;
+pub(crate) use baseline::git_baseline;
+use vibe_core::cancellation::CancellationToken;
 mod process;
 #[cfg(test)]
 use process::is_concurrent_ref_rejection;
@@ -54,7 +58,6 @@ pub fn push_release(
     package_name: &str,
     version: &semver::Version,
 ) -> Result<Vec<SubmoduleProvenance>, PublishError> {
-    let submodules = submodules::inspect(source_dir)?;
     push_release_inner(
         source_dir,
         clone_url,
@@ -62,31 +65,47 @@ pub fn push_release(
         package_name,
         version,
         |_| Ok(()),
-    )?;
-    Ok(submodules)
+    )
+}
+
+pub(crate) fn freeze(
+    source: &Path,
+    token: &CancellationToken,
+) -> Result<(TempDir, Vec<SubmoduleProvenance>), PublishError> {
+    let payload = TempDir::new().map_err(|e| PublishError::Io {
+        path: std::env::temp_dir(),
+        message: e.to_string(),
+    })?;
+    let provenance = submodules::inspect_controlled(source, token)?;
+    copy_dir_controlled(source, payload.path(), token)?;
+    // Apply staging's ignore rules before inventory, not after approval.
+    process::run_git_controlled(payload.path(), &["init", "--initial-branch=main"], token)?;
+    process::run_git_controlled(payload.path(), &["add", "-A"], token)?;
+    clear_payload_tree(payload.path())?;
+    process::run_git_controlled(payload.path(), &["checkout-index", "--all"], token)?;
+    Ok((payload, provenance))
 }
 
 #[spec(
     implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-002#PUBLISH-NEVER-RULES"
 )]
 pub(crate) fn push_release_controlled(
-    source_dir: &Path,
+    staging: &TempDir,
     clone_url: &str,
     tag: &str,
     package_name: &str,
     version: &semver::Version,
     cancellation: &vibe_core::cancellation::CancellationToken,
     effect: &mut &'static str,
-) -> Result<Vec<SubmoduleProvenance>, PublishError> {
+) -> Result<(), PublishError> {
     let check = || {
         cancellation
             .checkpoint()
             .map_err(|error| PublishError::Git(error.to_string()))
     };
     check()?;
-    let submodules = submodules::inspect_controlled(source_dir, cancellation)?;
     let result = push_release_inner_controlled(
-        source_dir,
+        staging.path(),
         clone_url,
         tag,
         package_name,
@@ -102,8 +121,7 @@ pub(crate) fn push_release_controlled(
         *effect = "completed";
     }
     check()?;
-    result?;
-    Ok(submodules)
+    result
 }
 
 /// Inspect the submodules that a publish would flatten, without changing the
@@ -126,23 +144,26 @@ fn push_release_inner<F>(
     package_name: &str,
     version: &semver::Version,
     before_push: F,
-) -> Result<(), PublishError>
+) -> Result<Vec<SubmoduleProvenance>, PublishError>
 where
     F: FnOnce(&Path) -> Result<(), PublishError>,
 {
+    let token = CancellationToken::default();
+    let (payload, provenance) = freeze(source_dir, &token)?;
     push_release_inner_controlled(
-        source_dir,
+        payload.path(),
         clone_url,
         tag,
         package_name,
         version,
         before_push,
-        &vibe_core::cancellation::CancellationToken::default(),
-    )
+        &token,
+    )?;
+    Ok(provenance)
 }
 
 fn push_release_inner_controlled<F>(
-    source_dir: &Path,
+    staging_path: &Path,
     clone_url: &str,
     tag: &str,
     package_name: &str,
@@ -170,15 +191,6 @@ where
         Ok(oid)
     };
     let snapshot = release_ref_snapshot_controlled(clone_url, tag, cancellation)?;
-    let staging = TempDir::new().map_err(|e| PublishError::Io {
-        path: std::env::temp_dir(),
-        message: format!("creating publish staging dir: {e}"),
-    })?;
-    let staging_path = staging.path();
-
-    // Use only repo-local identity. In particular, do not configure a
-    // remote: `clone_url` can contain a short-lived publish credential.
-    run_git_in(staging_path, &["init", "--initial-branch=main"])?;
     run_git_in(
         staging_path,
         &["config", "user.email", "publish@vibevm.local"],
@@ -210,18 +222,12 @@ where
                 repo: redact_credentials(clone_url),
             });
         }
-        run_git_in(staging_path, &["checkout", "-B", "main", fetched_ref])?;
+        // Set the parent without replacing the approved index or working tree.
+        run_git_in(
+            staging_path,
+            &["update-ref", "refs/heads/main", expected_main],
+        )?;
     }
-
-    // Replace the checkout payload wholesale. This is what makes a
-    // republished tree exact rather than merely overlaying new files on
-    // top of stale bytes from the previous release.
-    cancellation
-        .checkpoint()
-        .map_err(|error| PublishError::Git(error.to_string()))?;
-    clear_payload_tree(staging_path)?;
-    copy_dir_controlled(source_dir, staging_path, cancellation)?;
-    run_git_in(staging_path, &["add", "-A"])?;
 
     let tree_changed = if snapshot.main.is_some() {
         process::staged_tree_changed_controlled(staging_path, cancellation)?
