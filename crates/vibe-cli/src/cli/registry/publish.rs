@@ -63,6 +63,10 @@ pub struct RegistryPublishArgs {
     #[arg(long = "push-index")]
     pub push_index: bool,
 
+    /// Allow a completed anchor comparison with breaking changes.
+    #[arg(long)]
+    pub allow_breaking_anchors: bool,
+
     /// Delete superseded Telegram posts after a verified Spot replacement.
     #[arg(long, requires = "replace", conflicts_with = "repo_url")]
     pub delete_old: bool,

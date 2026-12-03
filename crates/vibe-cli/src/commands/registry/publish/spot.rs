@@ -6,6 +6,10 @@ use vibe_registry::spot::{
     publish::PublishPackageRequest,
     publish::{package_caption, publish_with_repo_label},
 };
+#[path = "spot_compat.rs"]
+mod spot_compat;
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#COMPAT-PUBLISH-GATE")]
 pub(super) fn run(
     ctx: &output::Context,
     args: &RegistryPublishArgs,
@@ -57,11 +61,30 @@ pub(super) fn run(
             )
         );
     }
-    let man = Manifest::read(source.join(Manifest::FILENAME))?;
-    let pkg = man.require_package()?;
-    if let Some(name) = args.filename.as_deref() {
-        vibe_registry::spot::wire::validate_spot_filename(name)?;
-    }
+    let stage = {
+        use vibe_registry::spot::wire::{extract_verified_package, pack_package_dir};
+        let (archive, digest) = pack_package_dir(source)?;
+        extract_verified_package(&archive, None, None, None, Some(&digest))?
+    };
+    let coordinate = format!("{}/{}@{}", stage.group(), stage.name(), stage.version());
+    let settings = crate::commands::secrets::admitted_settings()?;
+    let t = crate::commands::tg::open_spot_transport(&settings, offline)
+        .context(vibe_publish::PublishError::AnchorBaselineUnavailable)?;
+    crate::commands::tg_auth::ensure_for_command(&settings, spot.account.as_deref(), t.as_ref())
+        .context(vibe_publish::PublishError::AnchorBaselineUnavailable)?;
+    let c = SpotCatalogClient::open(reg, &settings, t.clone(), offline, None)
+        .map_err(|_| vibe_publish::PublishError::AnchorBaselineUnavailable)?;
+    let comparison = match spot_compat::check(&c, stage.root(), args.allow_breaking_anchors) {
+        Ok(comparison) => comparison,
+        Err(err) => {
+            if ctx.is_json()
+                && let Some(vibe_publish::PublishError::AnchorBreaking(report)) = err.downcast_ref()
+            {
+                ctx.emit_json(&serde_json::json!({"anchor_compat":report}))?;
+            }
+            return Err(err);
+        }
+    };
     let note =
         crate::commands::tg_message::load(args.message.as_deref(), args.message_file.as_deref())?;
     let description = note
@@ -73,31 +96,28 @@ pub(super) fn run(
         crate::commands::tg_message::validate_image_file(path, spot.carrier.is_some())?;
     }
     if args.dry_run {
-        package_caption(
-            &format!("{}/{}@{}", pkg.group, pkg.name, pkg.version),
-            description,
-            entities,
-        )?;
+        package_caption(&coordinate, description, entities)?;
         if ctx.is_json() {
-            return ctx.emit_json(&serde_json::json!({"dry_run":true,"registry":reg.name,"repo_id":repo,"group":pkg.group,"name":pkg.name,"version":pkg.version}));
+            let mut report = serde_json::json!({"dry_run":true,"registry":reg.name,"repo_id":repo,"group":stage.group(),"name":stage.name(),"version":stage.version()});
+            if let Some(comparison) = comparison {
+                report["anchor_compat"] = serde_json::to_value(comparison)?;
+            }
+            return ctx.emit_json(&report);
+        }
+        let mut fields = vec![
+            (tr("Repository", "Репозиторий"), reg.name.clone()),
+            (tr("Package", "Пакет"), coordinate),
+        ];
+        if let Some(comparison) = comparison {
+            fields.push(("anchor_compat", comparison.text()));
         }
         ui::done(
             ctx,
             tr("Publication preview", "Предпросмотр публикации"),
-            &[
-                (tr("Repository", "Репозиторий"), reg.name.clone()),
-                (
-                    tr("Package", "Пакет"),
-                    format!("{}/{}@{}", pkg.group, pkg.name, pkg.version),
-                ),
-            ],
+            &fields,
         );
         return Ok(());
     }
-    let settings = crate::commands::secrets::admitted_settings()?;
-    let t = crate::commands::tg::open_spot_transport(&settings, offline)?;
-    crate::commands::tg_auth::ensure_for_command(&settings, spot.account.as_deref(), t.as_ref())?;
-    let c = SpotCatalogClient::open(reg, &settings, t.clone(), offline, None)?;
     let target = c.repo_context();
     let torrent = crate::commands::tg_spot::torrent::publish_target(&settings, reg, None)?;
     let o = publish_with_repo_label(
@@ -113,7 +133,7 @@ pub(super) fn run(
             zip: args.zip,
             repo_id: c.repo_id.clone(),
             peer_id: c.peer.id,
-            package_dir: source.into(),
+            package_dir: stage.root().into(),
             custom_cover_png: args.cover.clone(),
             description: description.map(str::to_owned),
             max_chunk_plaintext: 1024 * 1024,
@@ -133,6 +153,9 @@ pub(super) fn run(
     )?;
     if ctx.is_json() {
         let mut report = serde_json::json!({"dry_run":false,"registry":reg.name,"group":o.group,"name":o.name,"version":o.version,"content_sha256":o.content_sha256,"replaced":o.replaced_existing,"deleted_old_msg_ids":o.deleted_old_msg_ids,"old_delete_error":o.old_delete_error,"generation":o.meta_generation,"meta_reused":o.meta_reused,"meta_msg_id":o.meta_msg_id});
+        if let Some(comparison) = comparison {
+            report["anchor_compat"] = serde_json::to_value(comparison)?;
+        }
         crate::commands::tg_spot::torrent::json_fields(&mut report, torrent.as_ref());
         ctx.emit_json(&report)
     } else {
@@ -148,6 +171,9 @@ pub(super) fn run(
             fields.insert(2, (tr("Channel", "Канал"), chat));
         }
         crate::commands::tg_spot::torrent::human_fields(&mut fields, torrent.as_ref());
+        if let Some(comparison) = comparison {
+            fields.push(("anchor_compat", comparison.text()));
+        }
         ui::replacement_fields(&mut fields, &o);
         ui::done(ctx, tr("Package published", "Пакет опубликован"), &fields);
         Ok(())
