@@ -15,6 +15,7 @@ use vibe_safefs::Project;
 use vibe_trace::providers::HostTraceCoverage;
 use vibe_workspace::{SelectedWorkspace, Workspace};
 
+pub mod area;
 mod observe;
 pub use observe::{RunWitness, TestSelection};
 

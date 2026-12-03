@@ -30,6 +30,25 @@ pub enum ChildKind {
 }
 
 impl Pinned {
+    /// Read a direct child's link text, even for an absolute or dangling target.
+    /// No component of the target is opened.
+    /// ```
+    /// # fn main() -> anyhow::Result<()> {
+    /// let temp = tempfile::tempdir()?;
+    /// let parent = vibe_safefs::Project::open(temp.path())?.root_dir()?;
+    /// assert!(parent.read_link_child("../escape").is_err());
+    /// # Ok(()) }
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER"
+    )]
+    pub fn read_link_child(&self, name: &str) -> Result<std::path::PathBuf> {
+        crate::ensure_safe_component(name)?;
+        self.dir
+            .read_link_contents(name)
+            .context("reading held child link text")
+    }
+
     /// Inspect a direct child; only a missing name yields `None`. The name
     /// can change before a subsequent open, which must make its own checks.
     #[specmark::spec(
@@ -83,6 +102,24 @@ fn file_kind(file_type: FileType) -> ChildKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    #[specmark::spec(
+        verifies = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER"
+    )]
+    fn link_text_is_read_under_the_held_parent() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let parent = crate::Project::open(root.path())?.dir(&["links"], true)?;
+        let target = root.path().join("absent");
+        std::os::unix::fs::symlink(&target, parent.join("one"))?;
+        std::fs::rename(parent.path(), root.path().join("moved"))?;
+        std::fs::create_dir(parent.path())?;
+        std::os::unix::fs::symlink("elsewhere", parent.join("one"))?;
+        assert_eq!(parent.read_link_child("one")?, target);
+        assert!(parent.read_link_child("../one").is_err());
+        Ok(())
+    }
 
     #[test]
     #[specmark::spec(
