@@ -44,3 +44,9 @@ name = "vibesdd-build"
 path = "vibevm/vibespecs/skills/vibesdd-build"
 description = "Resume retained work and report observed test evidence."
 include = ["SKILL.md", "references/**"]
+
+[[skill]]
+name = "vibesdd-review-fold"
+path = "vibevm/vibespecs/skills/vibesdd-review-fold"
+description = "Replay the merge target and account for every replaced child before folding."
+include = ["SKILL.md", "references/**"]
