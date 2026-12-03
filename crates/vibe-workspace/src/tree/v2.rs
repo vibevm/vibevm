@@ -1,6 +1,8 @@
 //! Opt-in successor inventory; the v1 tree never opens these documents.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-089#TREE-RENAMED-ANCHORS");
 
+mod legacy_xml;
+
 use super::{PackageTree, model::RenamedAnchor};
 use crate::vibedeps;
 use anyhow::{Context, Result, bail, ensure};
@@ -69,7 +71,12 @@ pub fn enrich_boot(root: &Path, tree: &mut PackageTree) -> Result<()> {
                     else {
                         bail!("no native descriptor: {path}")
                     };
-                    scan.document(path, descriptor.media(), row.bytes())?;
+                    scan.document(
+                        path,
+                        descriptor.media(),
+                        row.bytes(),
+                        DocumentPolicy::Strict,
+                    )?;
                 }
             }
             host.recheck_host_inventory(&inventory)?;
@@ -214,7 +221,12 @@ fn installed(
                     && scan.native(&row.source_path)
                     && !boot.contains(&slot.join(&row.output_path))
                 {
-                    scan.document(&row.source_path, &row.media, &read(&row.source_path)?)?;
+                    scan.document(
+                        &row.source_path,
+                        &row.media,
+                        &read(&row.source_path)?,
+                        DocumentPolicy::Strict,
+                    )?;
                 }
             }
             scan.lowered(read)?;
@@ -233,6 +245,12 @@ fn installed(
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DocumentPolicy {
+    Strict,
+    Legacy,
+}
+
 struct Scan<'a> {
     coordinate: &'a str,
     root: &'a Path,
@@ -248,7 +266,17 @@ impl Scan<'_> {
         let namespace = rel
             .strip_prefix(layout::vibespecs_root())
             .or_else(|_| rel.strip_prefix(layout::LEGACY_SPECS_DIR))
-            .unwrap_or(rel);
+            .ok();
+        if namespace.is_some_and(|ns| ns.starts_with("skills") || ns.starts_with("agents"))
+            || self
+                .manifest
+                .skills
+                .iter()
+                .any(|skill| rel.starts_with(&skill.path))
+        {
+            return false;
+        }
+        let namespace = namespace.unwrap_or(rel);
         !["boot", "changes", "archive", "archives", "closed"]
             .iter()
             .any(|dir| namespace.starts_with(dir))
@@ -268,15 +296,30 @@ impl Scan<'_> {
                 .any(|b| b.source == rel || b.fragments.iter().any(|f| f.source == rel))
     }
 
-    fn document(&mut self, path: &str, media: &str, bytes: &[u8]) -> Result<()> {
+    fn document(
+        &mut self,
+        path: &str,
+        media: &str,
+        bytes: &[u8],
+        policy: DocumentPolicy,
+    ) -> Result<()> {
         let text = std::str::from_utf8(bytes).with_context(|| format!("reading {path}"))?;
-        let doc = match media {
+        let parsed = match media {
             "application/xml" => vibe_specdoc::from_xml(text),
             "text/markdown" => vibe_specdoc::from_markdown(text),
             _ => bail!("unsupported native media {media}: {path}"),
-        }
-        .with_context(|| format!("parsing {path}"))?;
+        };
         let prefix = vibe_facts::address_prefix(self.coordinate, path)?;
+        let doc = match parsed {
+            Err(strict_err) if policy == DocumentPolicy::Legacy && media == "application/xml" => {
+                let rows = legacy_xml::renames(text, &prefix)
+                    .map_err(|_| strict_err)
+                    .with_context(|| format!("parsing {path}"))?;
+                self.rows.extend(rows);
+                return Ok(());
+            }
+            parsed => parsed.with_context(|| format!("parsing {path}"))?,
+        };
         for unit in vibe_facts::units::collect_units(&doc, &prefix, path) {
             if let Some(heir_uri) = unit.tombstone.and_then(|t| t.heir) {
                 self.rows.push(RenamedAnchor {
@@ -327,7 +370,7 @@ impl Scan<'_> {
                         } else {
                             "text/markdown"
                         };
-                        self.document(&path, media, &bytes)?;
+                        self.document(&path, media, &bytes, DocumentPolicy::Legacy)?;
                     }
                     _ => (),
                 }
@@ -367,7 +410,7 @@ impl Scan<'_> {
                     doc.output_sha256 == format!("sha256:{}", vibedeps::sha256_bytes(&bytes)),
                     "lowered output differs from manifest: {xml}"
                 );
-                self.document(&xml, "application/xml", &bytes)?;
+                self.document(&xml, "application/xml", &bytes, DocumentPolicy::Strict)?;
             }
         }
         Ok(())
