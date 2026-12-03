@@ -1,0 +1,9 @@
+schema = 1
+change = "adopt-slop-telemetry-ratchet-2"
+delta_identity = "sha256:99ba9019c2781f7ba705fec022379a9aada7a7fcb07cbc27f1b85447e5986fa2"
+
+[[operation]]
+id = "op-slop-ratchet-2"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#observe"
+base = "sha256:577e80148094d5c446d79a4f0b59575230e0bf9caa8992742981917939160ec0"
+result = "sha256:db6c4d23545e507240e080ef384011e3b0a5f18d9c81d0c393dd860d9eacc0c5"

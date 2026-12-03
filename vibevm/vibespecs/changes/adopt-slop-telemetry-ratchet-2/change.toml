@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "adopt-slop-telemetry-ratchet-2"
+selected_node = "."
+slug = "promote-slop-observational-telemetry-and-slop-auto-control-to-impl-done"
+title = "Promote SLOP-OBSERVATIONAL-TELEMETRY and SLOP-AUTO-CONTROL to impl/done"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

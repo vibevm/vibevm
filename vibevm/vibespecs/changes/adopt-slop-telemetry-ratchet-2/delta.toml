@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-slop-ratchet-2"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#observe"
+base = "sha256:577e80148094d5c446d79a4f0b59575230e0bf9caa8992742981917939160ec0"
+payload = "payload/op-slop-ratchet-2.xml"
