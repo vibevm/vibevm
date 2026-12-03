@@ -152,6 +152,10 @@ Tools:
   `check` reports whether each change still matches the installed origin
   bytes. It returns the same document `vibe change ... --json` prints. The
   tool is read-only: no sync, install, project write or network.
+- **`change_review(id, against?, with_coverage?, format?)`** — review one change in the
+  server project. Omit `against` for the working tree or supply a Git ref for native
+  replay. Set `with_coverage=true` to include coverage rows and their snapshot.
+  `format="json"` (default) returns the CLI report; `"markdown"` returns only its PR text.
 - **`process_status(change, with_gates?)`** — read artifact states for one open
   change without writing any files. The text is the JSON printed by `vibe
   --json process status`. A process with declared gates, or `with_gates=true`,

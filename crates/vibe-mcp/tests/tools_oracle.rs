@@ -15,10 +15,10 @@ use vibe_mcp::tools::{
 use vibe_mcp::{ServerContext, ToolError, dispatch_one};
 #[path = "tools_oracle/coverage.rs"]
 mod coverage;
-// The dispatcher-compatibility oracles for the three result arms live
-// out of line for the 600-line file budget, by the crate's own idiom.
 #[path = "tools_oracle/dispatch_compat.rs"]
 mod dispatch_compat;
+#[path = "tools_oracle/review.rs"]
+mod review;
 
 /// The shared lockfile fixture, minted at the schema the reader accepts
 /// today. Pinning the number by hand turns every oracle below into a

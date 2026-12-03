@@ -141,6 +141,22 @@ impl ToolOutput {
         }
     }
 
+    /// Return a successful text-only result with no `structuredContent` member.
+    ///
+    /// ```
+    /// use vibe_mcp::tools::ToolOutput;
+    /// let output = ToolOutput::success_text("# Change review");
+    /// assert_eq!(output.into_render_parts(), (None, "# Change review".into(), false));
+    /// ```
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REVIEW-MCP")]
+    pub fn success_text(text: impl Into<String>) -> Self {
+        Self {
+            structured: None,
+            text: text.into(),
+            is_error: false,
+        }
+    }
+
     /// Executed success with the text stated outright: the operation
     /// ran, produced `structured`, the MCP result carries
     /// `isError: false` and `structured` as its single
