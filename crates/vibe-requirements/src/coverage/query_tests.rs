@@ -23,6 +23,68 @@ fn git(root: &Path, args: &[&str]) -> String {
     assert!(out.status.success(), "{out:?}");
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
+fn commit_fixture(root: &Path) -> String {
+    git(root, &["init", "-q"]);
+    git(root, &["add", "."]);
+    git(
+        root,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+    );
+    git(root, &["rev-parse", "HEAD"])
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-DENOMINATOR")]
+fn prefix_witness_ignores_only_generated_boot_files() {
+    use vibe_core::layout;
+    let host = crate::tests_query::project("# Host\n");
+    let root = host.path();
+    let boot = root.join(layout::current_boot_dir());
+    fs::create_dir_all(&boot).unwrap();
+    fs::write(root.join(layout::current_boot_index()), "# Index\n").unwrap();
+    fs::write(root.join(layout::current_boot_static_md()), "# Static\n").unwrap();
+    fs::write(root.join(layout::current_boot_static_xml()), "<static/>\n").unwrap();
+    fs::write(
+        boot.join("RULE.xml"),
+        "<spec xmlns='https://vibevm.org/spec/1'><R title='Rule' kind='req'/></spec>",
+    )
+    .unwrap();
+    let head = commit_fixture(root);
+    let selected = Workspace::discover_selected(root).unwrap();
+    let provider = Provider(
+        Cell::default(),
+        MapObservation {
+            head: Some(head.clone()),
+            state: MapState::Clean,
+            addresses: Default::default(),
+            edges: vec![],
+            items: vec![],
+        },
+    );
+    let q = CoverageQuery {
+        change: None,
+        prefix: Some("spec://org.example/demo/boot/".into()),
+    };
+    let report = coverage_query(&selected, &q, Markdown, &[], "2026-12-03", &provider).unwrap();
+    assert_eq!(report.rows.len(), 1);
+    assert_eq!(
+        report.rows[0].address,
+        "spec://org.example/demo/boot/RULE#R"
+    );
+    assert_eq!(report.snapshot.evaluation_oid, Some(head));
+    assert_eq!(report.snapshot.evidence_policy, "eligible");
+}
+
 fn installed_markdown_requirement() {
     let host = crate::tests_query::project("# Host\n");
     let source = tempfile::tempdir().unwrap();
@@ -130,23 +192,7 @@ fn coverage_report_uses_complete_denominator_and_labels_replay() {
     );
     let json = serde_json::to_string(&r).unwrap();
     assert!(json.starts_with("{\"protocol\":\"vibe-coverage-report/1\",\"denominator\":\"prefix\",\"change\":null,\"prefix\":\"spec://\",\"head\":null,\"snapshot\":{\"evaluation_ref\":\"working-tree\",\"evaluation_oid\":null,\"map_source\":\"host_map\",\"map_tree\":\"working-tree\",\"map_head\":null,\"map_state\":\"unknown\",\"evidence_policy\":\"suppressed-unknown\"},\"rows\":["));
-    git(root, &["init", "-q"]);
-    git(root, &["add", "."]);
-    git(
-        root,
-        &[
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-qm",
-            "fixture",
-        ],
-    );
-    let head = git(root, &["rev-parse", "HEAD"]);
+    let head = commit_fixture(root);
     provider.1.head = Some(head.clone());
     provider.1.state = MapState::Clean;
     assert_eq!(run(&q, &[], &provider).snapshot.evidence_policy, "eligible");

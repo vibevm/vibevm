@@ -209,10 +209,20 @@ pub(crate) fn expected_prefix(
         {
             return None;
         }
-        let specs = vibe_core::machine_json_path(&vibe_core::layout::current_specs_root());
+        use vibe_core::{layout, machine_json_path};
+        let specs = machine_json_path(&layout::current_specs_root());
+        // Match the live host scanner: authored files in boot/ still count.
+        let generated = [
+            layout::current_boot_index(),
+            layout::current_boot_static_md(),
+            layout::current_boot_static_xml(),
+        ]
+        .map(|path| machine_json_path(&path));
         let mut files = Vec::new();
         for (path, _) in tree.entries_under(&specs).ok()? {
-            if vibe_specdoc::is_spec_source(std::path::Path::new(path)) {
+            if !generated.iter().any(|artifact| artifact == path)
+                && vibe_specdoc::is_spec_source(std::path::Path::new(path))
+            {
                 files.push(vibe_facts::SourceFileWitness::of(
                     path,
                     &tree.bytes(path).ok()??,
