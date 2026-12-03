@@ -48,7 +48,7 @@ fn inside(path: &str, directory: &str) -> bool {
 pub(in crate::vibedeps) fn lower_slot(
     root: &Path,
     package: &PackageMeta,
-    spec_format: SpecFormat,
+    _spec_format: SpecFormat,
     payload: &[String],
     read: &dyn Fn(&str) -> Result<Vec<u8>, WorkspaceError>,
 ) -> Result<SlotLowering, WorkspaceError> {
@@ -63,15 +63,6 @@ pub(in crate::vibedeps) fn lower_slot(
         .collect();
     if rows.is_empty() {
         return Ok(lowering);
-    }
-    if spec_format == SpecFormat::Markdown {
-        return Err(refused(
-            root,
-            format!(
-                "unsupported-target-format: the package `{}/{}` declares a dialect source, and a slot with spec_format = \"markdown\" cannot hold a lowered tree; use \"mixed\" or \"xml\"; violates REQ spec://org.vibevm.core/vibevm/common/PROP-081#MARKDOWN-TARGET-REFUSES",
-                package.group, package.name
-            ),
-        ));
     }
     lowering.carried = payload
         .iter()

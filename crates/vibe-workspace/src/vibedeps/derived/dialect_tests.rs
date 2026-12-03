@@ -153,7 +153,7 @@ fn a_carried_mirror_is_never_copied_and_a_current_one_must_match() {
 }
 
 #[test]
-fn an_unread_edition_and_a_markdown_slot_refuse() {
+fn an_unread_edition_refuses_and_supported_editions_lower_regardless_of_format() {
     let files = payload(&[("openspec/specs/session/spec.md", SPEC.as_bytes())]);
     let error = lower(&package("openspec", "9.9"), SpecFormat::Mixed, &files)
         .err()
@@ -163,14 +163,15 @@ fn an_unread_edition_and_a_markdown_slot_refuse() {
         error.contains("unsupported-edition: the source row for `openspec` names the dialect edition `openspec/9.9`, which this vibe does not read; `vibe dialect list` shows the editions it reads"),
         "{error}"
     );
-    let error = lower(&package("openspec", "2.2"), SpecFormat::Markdown, &files)
-        .err()
-        .unwrap()
-        .to_string();
-    assert!(
-        error.contains("unsupported-target-format: the package `org.acme/session-policy` declares a dialect source, and a slot with spec_format = \"markdown\" cannot hold a lowered tree; use \"mixed\" or \"xml\""),
-        "{error}"
-    );
+    let rendered = |format| {
+        lower(&package("openspec", "2.2"), format, &files)
+            .unwrap()
+            .outputs
+            .into_iter()
+            .map(|output| (output.path, output.bytes))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rendered(SpecFormat::Markdown), rendered(SpecFormat::Xml));
     let plain: PackageMeta = Manifest::parse_str(
         "[package]\nname = 'plain'\ngroup = 'org.acme'\nkind = 'flow'\nversion = '1.0.0'\n",
     )

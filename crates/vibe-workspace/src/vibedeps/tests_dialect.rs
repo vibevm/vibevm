@@ -16,6 +16,8 @@ const SPEC: &str = "# Session\n\n## Purpose\n\nSessions keep a signed-in user re
 
 const DIALECT_ROW: &str = "\n[[package.sources]]\ndirectory = 'openspec'\nmedia = 'text/markdown'\ninterpretation = 'dialect'\nrole = 'spec'\nloading = 'scan'\ndialect = 'openspec'\nedition = '2.2'\nmount = 'openspec'\n";
 
+const NATIVE_ROW: &str = "\n[[package.sources]]\nfile = 'vibevm/vibespecs/common/A.xml'\nmedia = 'application/xml'\ninterpretation = 'vibe-spec'\nrole = 'spec'\nloading = 'scan'\n";
+
 fn write(root: &Path, rel: &str, body: &[u8]) {
     let path = root.join(rel);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -147,9 +149,7 @@ fn an_xml_slot_records_the_lowered_tree_as_converted_rows() {
 #[test]
 fn a_declared_package_lowers_beside_its_native_sources() {
     let workspace = TempDir::new().unwrap();
-    let source = source(
-        "\n[[package.sources]]\nfile = 'vibevm/vibespecs/common/A.xml'\nmedia = 'application/xml'\ninterpretation = 'vibe-spec'\nrole = 'spec'\nloading = 'scan'\n",
-    );
+    let source = source(NATIVE_ROW);
     write(
         source.path(),
         "vibevm/vibespecs/common/A.xml",
@@ -166,7 +166,63 @@ fn a_declared_package_lowers_beside_its_native_sources() {
 }
 
 #[test]
-fn a_carried_mirror_is_never_copied_and_a_markdown_slot_refuses() {
+fn specdoc5_markdown_dialect_slot() {
+    const A_XML: &str = "vibevm/vibespecs/common/A.xml";
+    const A_MD: &str = "vibevm/vibespecs/common/A.md";
+    const NATIVE: &str = r#"<spec xmlns="https://vibevm.org/spec/1"><A title="A" kind="req" label="a:b c:d"><status stage="spec" state="done"/><relates verb="serves" ref="spec://org.acme/session-policy/common/A#A"/></A></spec>"#;
+    let pivot = vibe_specdoc::from_xml(NATIVE).unwrap();
+    for extra in ["", NATIVE_ROW] {
+        let source = source(extra);
+        write(source.path(), A_XML, NATIVE.as_bytes());
+        let xml_root = TempDir::new().unwrap();
+        let md_root = TempDir::new().unwrap();
+        let xml = materialise(xml_root.path(), source.path(), SpecFormat::Xml).unwrap();
+        let md = materialise(md_root.path(), source.path(), SpecFormat::Markdown).unwrap();
+        for slot in [&xml, &md] {
+            assert_tree(slot);
+            let actual = rows(slot);
+            for row in lowered_rows() {
+                assert!(actual.contains(&row), "{row:?}");
+            }
+            let dialect = "openspec/specs/session/spec.md";
+            assert!(actual.contains(&(
+                dialect.into(),
+                Some(dialect.into()),
+                Some(SlotFileDisposition::Copied)
+            )));
+            assert!(!slot.join("vibevm/vibespecs/openspec/session.md").exists());
+        }
+        let manifest = "vibevm/vibespecs/openspec/LOWERED.toml";
+        for path in [manifest, "vibevm/vibespecs/openspec/session.xml"] {
+            assert_eq!(
+                fs::read(md.join(path)).unwrap(),
+                fs::read(xml.join(path)).unwrap()
+            );
+        }
+        assert!(
+            fs::read_to_string(md.join(manifest))
+                .unwrap()
+                .lines()
+                .any(|line| line == r#"converter_recipe = "specdoc/5""#)
+        );
+        assert!(rows(&md).contains(&(
+            A_MD.into(),
+            Some(A_XML.into()),
+            Some(SlotFileDisposition::Converted)
+        )));
+        let markdown = fs::read_to_string(md.join(A_MD)).unwrap();
+        assert_eq!(vibe_specdoc::from_markdown(&markdown).unwrap(), pivot);
+        assert!(!md.join(A_XML).exists());
+        assert_eq!(
+            fs::read(source.path().join(A_XML)).unwrap(),
+            NATIVE.as_bytes()
+        );
+        assert!(!source.path().join(A_MD).exists());
+    }
+}
+
+#[test]
+fn a_carried_mirror_is_never_copied() {
     let workspace = TempDir::new().unwrap();
     let source = source("");
     write(
@@ -183,15 +239,11 @@ fn a_carried_mirror_is_never_copied_and_a_markdown_slot_refuses() {
     assert_tree(&slot);
     assert!(!slot.join("vibevm/vibespecs/openspec/stale.xml").exists());
     let other = TempDir::new().unwrap();
-    let error = materialise(other.path(), source.path(), SpecFormat::Markdown)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("unsupported-target-format: the package `org.acme/session-policy` declares a dialect source"), "{error}");
+    let markdown = materialise(other.path(), source.path(), SpecFormat::Markdown).unwrap();
+    assert_tree(&markdown);
     assert!(
-        !other
-            .path()
-            .join(vibe_core::layout::current_vibedeps_root())
-            .join("org.acme.session-policy")
+        !markdown
+            .join("vibevm/vibespecs/openspec/stale.xml")
             .exists()
     );
 }
