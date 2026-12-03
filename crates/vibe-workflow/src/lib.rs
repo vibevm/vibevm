@@ -2,6 +2,15 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CRATE-LAYERING");
 
+/// Discover the selected consumer's optional stack tools without running them.
+/// ```
+/// use vibe_workflow::accelerator::inspect;
+/// let root = tempfile::tempdir()?;
+/// assert!(inspect(root.path()).iter().all(|stack| !stack.available));
+/// # Ok::<(), std::io::Error>(())
+/// ```
+pub mod accelerator;
+
 /// Portable refusals and their stable reason codes.
 /// ```
 /// use vibe_workflow::error::WorkflowErrorCode;
