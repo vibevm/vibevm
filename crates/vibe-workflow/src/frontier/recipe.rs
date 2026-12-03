@@ -543,3 +543,38 @@ pub(super) fn evaluate(
     }
     Ok(())
 }
+
+use crate::decision::{EffectManifest, Receipt};
+use crate::error::WorkflowErrorCode as Error;
+use crate::trust::TrustStore;
+pub(crate) fn receipt(
+    w: &Workflow,
+    m: &EffectManifest,
+    proof: Option<&[u8]>,
+) -> Result<Receipt, Error> {
+    let (provenance, actor, proof) = if w.control_level == ControlLevel::Yolo {
+        (ApprovalProvenance::AutoYolo, "system", None)
+    } else {
+        let proof =
+            serde_json::from_slice(proof.ok_or(ApprovalRequired)?).map_err(|_| ApprovalRequired)?;
+        let provenance = ApprovalProvenance::HumanConfirmed;
+        TrustStore::load()?.verify(
+            m,
+            &w.base_revision,
+            w.control_level,
+            GateClass::Architectural,
+            provenance,
+            &proof,
+        )?;
+        (provenance, "human", Some(proof))
+    };
+    Ok(Receipt {
+        schema: 1,
+        effect_manifest_sha256: m.digest()?,
+        approval_mode: w.control_level,
+        gate_class: GateClass::Architectural,
+        provenance,
+        actor: actor.into(),
+        proof,
+    })
+}

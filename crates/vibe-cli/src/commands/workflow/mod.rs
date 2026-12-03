@@ -70,14 +70,6 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
         return slop::scan();
     }
     let project = open(path)?;
-    if let Start {
-        track,
-        request: Some(file),
-        ..
-    } = &verb
-    {
-        return promotion::start(&project, *track, file);
-    }
     let dest = match &verb {
         Start {
             destination,
@@ -111,8 +103,20 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
             creation_key,
             control_level,
             storage,
+            request: file,
             ..
         } => {
+            if track == WorkflowTrack::Import || file.is_some() {
+                return promotion::start(
+                    &project,
+                    &store,
+                    track,
+                    file.as_deref(),
+                    creation_key,
+                    control_level,
+                    storage,
+                );
+            }
             if !matches!(
                 track,
                 WorkflowTrack::Bridge | WorkflowTrack::Deslop | WorkflowTrack::Upgrade

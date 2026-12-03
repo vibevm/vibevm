@@ -189,6 +189,11 @@ fn frontier_uses_observations_and_halts() {
             destination_id: "private".into(),
         },
     };
+    let mut import = req.clone();
+    if let Operation::Start { track, .. } = &mut import.op {
+        *track = WorkflowTrack::Import;
+    }
+    assert_eq!(start(&store, &import).unwrap_err().code, MissingSelection);
     let v = start(&store, &req).unwrap();
     assert_eq!(v, start(&Store::new(&project), &req).unwrap());
     let none = json!({"change_id":null});

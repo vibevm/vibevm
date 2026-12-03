@@ -354,12 +354,14 @@ fn workflow_cli_contract() {
         &["start", "--track", "upgrade", "--creation-key", "u"],
         "WF-PREREQUISITE-MISSING",
     );
-    for t in ["adopt", "import"] {
-        c.refused(
-            &["start", "--track", t, "--creation-key", "pilot"],
-            "WF-UNSUPPORTED-TRACK",
-        );
-    }
+    c.refused(
+        &["start", "--track", "import", "--creation-key", "pilot"],
+        "WF-MISSING-SELECTION",
+    );
+    c.refused(
+        &["start", "--track", "adopt", "--creation-key", "pilot"],
+        "WF-UNSUPPORTED-TRACK",
+    );
     let slop = "slop --auto-control enforce-ratchet --baseline absent --scope .";
     c.refused(
         &slop.split_whitespace().collect::<Vec<_>>(),

@@ -1,23 +1,21 @@
 //! Selected-change observations. None of these predicates issues a step or grants approval.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER");
 
-use std::{fmt::Display, path::Path};
-use vibe_core::manifest::change::{CHANGES_DIR, CLOSURE_FILE};
+use std::path::Path;
+use vibe_core::manifest::change::CLOSURE_FILE;
 use vibe_dialect::process::gates::GateStatus;
 use vibe_requirements::{
-    change::{
-        Freshness, Named, OperationOutcome, WritablePreview, read_dialect_changes, resolve,
-        review::{ChangeReviewReport, review_change},
-    },
-    process::{ArtifactState, ProcessStatus, process_status},
+    change::{Freshness, OperationOutcome, read_dialect_changes, review::review_change},
+    process::ArtifactState,
 };
 use vibe_safefs::Project;
 use vibe_trace::providers::HostTraceCoverage;
-use vibe_workspace::{SelectedWorkspace, Workspace};
+use vibe_workspace::Workspace;
 
 pub mod area;
 mod observe;
-mod recipe;
+pub(crate) mod recipe;
+use crate::tracks::import_dialect::promotion;
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -52,8 +50,17 @@ fn save(mut b: Bundle, w: &Workflow, c: &Cursor) -> Transition<(Bundle, Value)> 
         "workflow.toml".into(),
         toml::to_string(w).map_err(|_| InvalidState)?.into_bytes(),
     );
-    let candidate = json!({"schema":1,"candidates":[{"id":"consumer-manifest","source_path":"vibe.toml","candidate_sha256": c.manifest,"evidence_refs":[{"path":CURSOR,"subject_revision":w.base_revision}]}]});
-    let mut candidate = candidate;
+    let (id, source, digest) = if w.track == WorkflowTrack::Import {
+        let row = &c.evidence["row"];
+        (
+            "selected-mapping",
+            row["source_path"].as_str().ok_or(InvalidState)?,
+            row["source_sha256"].as_str().ok_or(InvalidState)?,
+        )
+    } else {
+        ("consumer-manifest", "vibe.toml", c.manifest.as_str())
+    };
+    let mut candidate = json!({"schema":1,"candidates":[{"id":id,"source_path":source,"candidate_sha256": digest,"evidence_refs":[{"path":CURSOR,"subject_revision":w.base_revision}]}]});
     if w.track == WorkflowTrack::Deslop {
         candidate["candidates"][0]["evidence_refs"] = json!(
             b.keys()
@@ -73,7 +80,7 @@ fn save(mut b: Bundle, w: &Workflow, c: &Cursor) -> Transition<(Bundle, Value)> 
         json!({"session_id":w.session_id,"step_id":w.step_id,"outcome":w.outcome,"prompt":w.prompt}),
     ))
 }
-fn issue(w: &mut Workflow, step: &str, body: String, area: Vec<String>, expected: &str) {
+pub(crate) fn issue(w: &mut Workflow, step: &str, body: String, area: Vec<String>, expected: &str) {
     if w.step_id != step {
         w.predecessor_step_id = (!w.step_id.is_empty()).then(|| w.step_id.clone());
         w.step_id = step.into();
@@ -100,6 +107,14 @@ fn issue(w: &mut Workflow, step: &str, body: String, area: Vec<String>, expected
     implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER"
 )]
 pub fn start(store: &Store, req: &MutationRequest) -> Transition<Value> {
+    start_selected(store, req, None)
+}
+/// Start import only after authenticating the supplied checkout-bound request.
+pub fn start_selected(
+    store: &Store,
+    req: &MutationRequest,
+    file: Option<&str>,
+) -> Transition<Value> {
     let Operation::Start {
         track,
         control_level,
@@ -108,11 +123,29 @@ pub fn start(store: &Store, req: &MutationRequest) -> Transition<Value> {
     else {
         return Err(InvalidState.into());
     };
-    if !matches!(
-        track,
+    let import = match track {
+        WorkflowTrack::Import => Some(promotion::Import::select(
+            store.consumer(),
+            file.ok_or(MissingSelection)?,
+        )?),
         WorkflowTrack::Bridge | WorkflowTrack::Deslop | WorkflowTrack::Upgrade
-    ) {
-        return Err(UnsupportedTrack.into());
+            if file.is_none() =>
+        {
+            None
+        }
+        WorkflowTrack::Adopt if file.is_some() => return Err(MissingSelection.into()),
+        _ => return Err(UnsupportedTrack.into()),
+    };
+    if import.is_some()
+        && !matches!(
+            req.op,
+            Operation::Start {
+                storage: StorageKind::Private,
+                ..
+            }
+        )
+    {
+        return Err(UnsafePath.into());
     }
     store.transact(req, 0, None, |_| {
         let p = store.consumer();
@@ -146,14 +179,18 @@ pub fn start(store: &Store, req: &MutationRequest) -> Transition<Value> {
                 vec![],
                 r#"{"change_id":null} or {"change_id":"<native-id>"}"#,
             );
-            recipe::offer_inventory(p, &mut w)?;
+            if let Some(choice) = &import {
+                choice.begin(p, &mut w)?;
+            } else {
+                recipe::offer_inventory(p, &mut w)?;
+            }
         }
         let c = Cursor {
             runs: vec![],
             snapshot: area::SourceSnapshot::capture(p, &req.session_id, path.as_deref())?,
             change: None,
             approval: None,
-            evidence: Value::Null,
+            evidence: serde_json::to_value(&import).map_err(|_| InvalidState)?,
             manifest: recipe::file_hash(p, "vibe.toml")?,
         };
         save(Bundle::new(), &w, &c)
@@ -318,7 +355,10 @@ pub(crate) fn advance(
         view["missing_input"] = json!(missing);
         return Ok((b, view));
     }
-    if !matches!(w.track, WorkflowTrack::Bridge | WorkflowTrack::Upgrade) {
+    if !matches!(
+        w.track,
+        WorkflowTrack::Bridge | WorkflowTrack::Upgrade | WorkflowTrack::Import
+    ) {
         return Err(UnsupportedTrack.into());
     }
     if proof.is_some() && w.outcome != StepOutcome::AwaitingOwner {
@@ -332,6 +372,25 @@ pub(crate) fn advance(
     let (dest, path) = store.frontier_placement(req)?;
     let snapshot = area::SourceSnapshot::capture(p, &req.session_id, path.as_deref())?;
     let prompt = w.prompt.as_ref().ok_or(StalePredecessor)?;
+    if w.track == WorkflowTrack::Import {
+        let choice: promotion::Import =
+            serde_json::from_value(c.evidence.clone()).map_err(|_| InvalidState)?;
+        let mut b = b.clone();
+        let allowed = prompt.write_area.clone();
+        choice.advance(
+            p,
+            req,
+            &mut w,
+            &mut c.approval,
+            &mut b,
+            evidence,
+            proof,
+            today,
+        )?;
+        c.snapshot.check_write_area(&snapshot, &allowed)?;
+        c.snapshot = snapshot;
+        return save(b, &w, &c);
+    }
     let material = recipe::gate(p, req, dest, "inspect").observe()?;
     w.base_revision = material.manifest().base_revision.clone();
     let checked = c.snapshot.check_write_area(&snapshot, &prompt.write_area);
@@ -369,163 +428,92 @@ pub(crate) fn advance(
     c.manifest = recipe::file_hash(p, "vibe.toml")?;
     save(b, &w, &c)
 }
-pub use observe::{RunWitness, TestSelection};
-
-/// Absence of a prerequisite is different from evidence that fails its predicate.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+/// Reserved native IDs encode the exact local session; missing local state cannot make one unmanaged.
+pub fn is_managed_import(id: &str) -> bool {
+    id.strip_prefix(promotion::PREFIX)
+        .is_some_and(crate::decision::is_hash)
+}
+/// Rebuild the managed import effect on precisely the model about to be folded.
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE"
 )]
-pub enum Blocked {
-    #[error(
-        "missing prerequisite: {0} (spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER); supply the missing input"
-    )]
-    Missing(String),
-    #[error(
-        "evidence failed: {0} (spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER); repair the selected evidence"
-    )]
-    Failed(String),
-}
-fn missing(detail: impl Display) -> Blocked {
-    Blocked::Missing(detail.to_string())
-}
-fn failed(detail: impl Display) -> Blocked {
-    Blocked::Failed(detail.to_string())
-}
-
-/// Reports from the selected consumer, retained in declaration order.
-pub struct Observation {
-    selected: SelectedWorkspace,
-    process: ProcessStatus,
-    review: ChangeReviewReport,
-}
-
-/// Before selection, do not discover a project or synthesize a process. For a named
-/// change, resolve the open declaration before querying its actual selected process.
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER"
-)]
-pub fn observe(
-    project: &Path,
-    change: Option<&str>,
-    actual_target: &str,
-    today: &str,
-) -> Result<Option<Observation>, Blocked> {
-    let Some(id) = change else { return Ok(None) };
-    let root = std::path::absolute(project).map_err(missing)?;
-    let project = Project::open(&root).map_err(missing)?;
-    observe_held(&project, id, actual_target, today).map(Some)
-}
-
-/// Observe the named change without deriving filesystem authority from its path.
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
-pub fn observe_held(
+pub fn verify_managed_apply(
     project: &Project,
     id: &str,
-    actual_target: &str,
-    today: &str,
-) -> Result<Observation, Blocked> {
-    if !project.original_ancestry_matches() {
-        return Err(missing(UnsafePath));
+    model: &vibe_requirements::change::ChangeModel,
+    docs: &vibe_requirements::change::DocumentSet,
+    evaluation: &vibe_requirements::change::FoldEvaluation,
+    plan: bool,
+    unpinned: bool,
+) -> Transition<()> {
+    if !is_managed_import(id) {
+        return Ok(());
     }
-    let selected = Workspace::discover_selected(project.root_path()).map_err(missing)?;
-    let available = read_dialect_changes(&selected).map_err(missing)?;
-    if let Named::Native(name) = resolve(&available, id).map_err(missing)? {
-        if !available.native.iter().any(|n| n == name) {
-            return Err(missing(id));
+    let session = id.strip_prefix("import-").ok_or(InvalidState)?;
+    let store = Store::new(project);
+    let view = store.status(session)?;
+    let expected = if plan { "plan-import" } else { "apply-import" };
+    if unpinned
+        || !view["imported_commit_sha256"].is_null()
+        || view["track"] != "import"
+        || view["step_id"] != expected
+        || !view["pending_token"].is_null()
+    {
+        return Err(ApprovalRequired.into());
+    }
+    let n = view["generation"].as_u64().ok_or(InvalidState)?;
+    let dir = format!(".vibe/workflows/{session}/generations/{n}");
+    let local = format!(".vibe/workflow-local/{session}");
+    let intent: Value = decode(&promotion::read(project, &format!("{local}/intent.json"))?)?;
+    let loc: Value = decode(&promotion::read(project, &format!("{local}/locator.json"))?)?;
+    let commit: Value = decode(&promotion::read(
+        project,
+        &format!(".vibe/workflows/{session}/commit.json"),
+    )?)?;
+    if loc["storage"] != "private"
+        || !loc["import"].is_null()
+        || intent["locator"] != loc
+        || intent["commit"] != commit
+        || commit["generation"] != n
+        || commit["last_response"]["step_id"] != expected
+    {
+        return Err(ApprovalRequired.into());
+    }
+    let member = |name: &str| -> Transition<Vec<u8>> {
+        let bytes = promotion::read(project, &format!("{dir}/{name}"))?;
+        if intent["files"][name] != sha256(&bytes) {
+            return Err(StaleApproval.into());
         }
-        let closure = vibe_core::layout::current_specs_root()
-            .join(CHANGES_DIR)
-            .join(name)
-            .join(CLOSURE_FILE);
-        if project
-            .read_source_bytes(&vibe_core::machine_json_path(&closure))
-            .map_err(missing)?
-            .is_some()
-        {
-            return Err(missing(format!("closed change {id}")));
-        }
+        Ok(bytes)
+    };
+    let c: Cursor = decode(&member(CURSOR)?)?;
+    let choice: promotion::Import = serde_json::from_value(c.evidence).map_err(|_| InvalidState)?;
+    let w: Workflow =
+        toml::from_str(std::str::from_utf8(&member("workflow.toml")?).map_err(|_| InvalidState)?)
+            .map_err(|_| InvalidState)?;
+    if w.step_id != expected
+        || w.session_id != session
+        || w.track != WorkflowTrack::Import
+        || w.base_revision != choice.base
+    {
+        return Err(StaleApproval.into());
     }
-    let process = process_status(&selected.selected_root, id, true).map_err(missing)?;
-    let review = review_change(
-        &selected,
-        id,
-        Some(actual_target),
-        true,
-        today,
-        &HostTraceCoverage,
-    )
-    .map_err(missing)?;
-    if !project.original_ancestry_matches() {
-        return Err(missing(UnsafePath));
+    let effect = choice
+        .effect(project, &w, model, docs, evaluation)
+        .map_err(|_| StaleApproval)?;
+    let digest = effect.digest()?;
+    if c.approval.as_ref() != Some(&digest)
+        || effect.canonical_bytes()? != member(&format!("effects/{digest}/effect_manifest.json"))?
+    {
+        return Err(StaleApproval.into());
     }
-    Ok(Observation {
-        selected,
-        process,
-        review,
-    })
+    let receipt: crate::decision::Receipt =
+        decode(&member(&format!("effects/{digest}/receipt.json"))?)?;
+    let proof = receipt.proof.as_ref().map(canonical).transpose()?;
+    if recipe::receipt(&w, &effect, proof.as_deref())? != receipt || store.status(session)? != view
+    {
+        return Err(ApprovalRequired.into());
+    }
+    Ok(())
 }
-
-impl Observation {
-    pub fn process(&self) -> &ProcessStatus {
-        &self.process
-    }
-    pub fn review(&self) -> &ChangeReviewReport {
-        &self.review
-    }
-
-    /// Check artifact dependencies, then the required positive observations in their
-    /// authored order. A review-recorded observation establishes presence only.
-    pub fn prerequisites(&self, required_gates: &[&str]) -> Result<(), Blocked> {
-        for artifact in &self.process.artifacts {
-            if artifact.state != ArtifactState::Done {
-                return Err(missing(artifact.missing.first().unwrap_or(&artifact.id)));
-            }
-        }
-        let gates = self.process.gates.as_deref().unwrap_or_default();
-        for gate in gates
-            .iter()
-            .filter(|g| required_gates.contains(&g.id.as_ref()))
-        {
-            match gate.status {
-                GateStatus::Satisfied => (),
-                GateStatus::NotApplicable => return Err(missing(&gate.id)),
-                GateStatus::Unsatisfied => return Err(failed(&gate.id)),
-            }
-        }
-        if let Some(id) = required_gates
-            .iter()
-            .find(|id| !gates.iter().any(|g| g.id == **id))
-        {
-            return Err(missing(id));
-        }
-        Ok(())
-    }
-
-    /// Fold eligibility is not owner approval. An empty plan is not a fresh operation.
-    pub fn fold_ready(&self, subject: &str) -> Result<(), Blocked> {
-        let report = &self.review;
-        let oid = report
-            .target_oid
-            .as_deref()
-            .ok_or_else(|| missing("target revision"))?;
-        if oid != subject {
-            return Err(failed("subject revision"));
-        }
-        if report.operations.is_empty() {
-            return Err(missing("review operations"));
-        }
-        if !report.open_questions.is_empty() {
-            return Err(failed("unresolved question"));
-        }
-        if report.aggregate_freshness != Freshness::Fresh
-            || report.writable_preview != WritablePreview::CheckedOk
-            || report.operations.iter().any(|op| {
-                op.freshness != Freshness::Fresh || op.outcome == OperationOutcome::Refused
-            })
-        {
-            return Err(failed("stale or refused operation"));
-        }
-        Ok(())
-    }
-}
+pub use observe::{Blocked, Observation, RunWitness, TestSelection, observe, observe_held};

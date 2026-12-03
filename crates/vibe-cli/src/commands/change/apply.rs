@@ -26,6 +26,18 @@ fn native(
     let model = read_change_model(selected, id)?;
     let docs = read_documents(selected, &model)?;
     let evaluation = plan_fold(&model, &docs, args.allow_unpinned);
+    if vibe_workflow::frontier::is_managed_import(id) {
+        let project = vibe_safefs::Project::open(&selected.selected_root)?;
+        vibe_workflow::frontier::verify_managed_apply(
+            &project,
+            id,
+            &model,
+            &docs,
+            &evaluation,
+            args.plan_only,
+            args.allow_unpinned,
+        )?;
+    }
     if args.plan_only {
         let plan = &evaluation.plan;
         print_plan(ctx, &plan.change, plan)?;
