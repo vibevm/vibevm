@@ -35,6 +35,8 @@ pub struct DomainRow {
     pub routes: Vec<WorkflowTrack>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub import_preview: Option<ImportPreview>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adopt_preview: Option<crate::tracks::adopt::ObservationSidecar>,
 }
 #[derive(Debug, Serialize)]
 pub struct Measurement {
@@ -234,6 +236,7 @@ impl DomainRow {
             health: vec![Measurement::new("unresolved-host-edges", None)],
             routes: vec![],
             import_preview: None,
+            adopt_preview: None,
         }
     }
     fn external(&mut self, markers: Vec<(&str, Vec<String>)>) {
@@ -292,6 +295,9 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
             "vibe.toml" | "Cargo.toml" | "package.json" | "go.mod" | "pyproject.toml"
         ) {
             roots.insert(base.into());
+        }
+        if let Some(cohort) = crate::tracks::adopt::cohort_marker(path) {
+            roots.insert(cohort.into());
         }
         if name == "vibe.toml" {
             native.insert(
@@ -398,6 +404,7 @@ pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
                 row.level = d.source_level(&mut row).into();
             }
         }
+        crate::tracks::adopt::attach(&project, base, &tree.files, &mut row);
         catalog(&d, &mut row);
         row.finish();
         domains.push(row);
