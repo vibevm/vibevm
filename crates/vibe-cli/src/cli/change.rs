@@ -23,6 +23,9 @@ pub enum ChangeSubcommand {
     Pin(ChangePinArgs),
     /// Fold a change into its documents; --plan-only prints the plan and writes nothing.
     Apply(ChangeApplyArgs),
+    /// Review one change against the working tree or a local Git revision.
+    #[command(visible_alias = "diff")]
+    Review(ChangeReviewArgs),
     /// Record that every operation of a change is applied: write closure.toml.
     Close(ChangeCloseArgs),
     /// Compare origin captures with the installed packages; --apply moves them.
@@ -52,6 +55,30 @@ pub struct ChangeShowArgs {
     pub id: String,
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
+}
+
+#[derive(Debug, clap::Args)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REVIEW-COMMAND")]
+pub struct ChangeReviewArgs {
+    pub id: String,
+    /// Evaluate the change against this local Git revision.
+    #[arg(long, value_name = "GIT-REF")]
+    pub against: Option<String>,
+    /// Include requirement coverage for the affected addresses.
+    #[arg(long)]
+    pub with_coverage: bool,
+    /// Choose the report format (default: text, or json with --json).
+    #[arg(long, value_enum)]
+    pub format: Option<ReviewFormat>,
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub enum ReviewFormat {
+    Text,
+    Json,
+    Markdown,
 }
 
 #[derive(Debug, clap::Args)]

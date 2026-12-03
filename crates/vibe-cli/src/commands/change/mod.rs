@@ -11,6 +11,7 @@ mod op;
 mod pin;
 mod questions;
 mod rebase;
+mod review;
 
 use crate::cli::{ChangeArgs, ChangeCheckArgs, ChangeListArgs, ChangeShowArgs, ChangeSubcommand};
 use crate::output::Context;
@@ -28,6 +29,7 @@ pub(crate) fn run(ctx: &Context, args: ChangeArgs) -> Result<Option<u8>> {
         ChangeSubcommand::List(args) => list(ctx, args).map(|()| None),
         ChangeSubcommand::Show(args) => show(ctx, args).map(|()| None),
         ChangeSubcommand::Check(args) => check(ctx, args),
+        ChangeSubcommand::Review(args) => review::run(ctx, args),
         ChangeSubcommand::New(args) => new::run(ctx, args).map(|()| None),
         ChangeSubcommand::Op(args) => op::run(ctx, args),
         ChangeSubcommand::Pin(args) => pin::run(ctx, args),
