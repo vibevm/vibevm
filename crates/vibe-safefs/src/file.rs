@@ -26,6 +26,8 @@ use crate::component::{STAGE_PREFIX, split_relative};
 use crate::project::{Pinned, Project, descend};
 use crate::publish::{PublishError, Published};
 
+mod bootstrap_create;
+pub use bootstrap_create::{BootstrapCreateError, BootstrapCreatedFile};
 pub(crate) mod bounded;
 mod owned;
 pub use owned::{OwnedFileReceipt, OwnedPublication, OwnedPublishError};
