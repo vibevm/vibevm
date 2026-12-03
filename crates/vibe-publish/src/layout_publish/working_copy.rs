@@ -36,12 +36,13 @@ pub(super) fn clean_toplevel(path: &Path) -> Result<std::path::PathBuf, PublishE
 
 pub(super) fn publish(
     config: &BatchConfig,
-    path: &Path,
     staged: &[Staged],
     cancellation: &CancellationToken,
+    gate: &mut super::LayoutGate,
 ) -> Result<BatchOutcome, PublishError> {
-    let tree = clean_toplevel(path)?;
-    let branch = run_git_in(&tree, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+    let target = gate.target(&config.target)?;
+    let tree = target.root();
+    let branch = run_git_in(tree, &["symbolic-ref", "--quiet", "--short", "HEAD"])
         .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
         .unwrap_or_else(|_| "HEAD".to_string());
     let identity = LayoutIdentity {
@@ -50,9 +51,10 @@ pub(super) fn publish(
         branch: Some(branch),
     };
     checkpoint(cancellation)?;
-    let actions = decide_all(&tree, staged, |p| format!("{}#{p}", tree.display()))?;
+    gate.check(tree)?;
+    let actions = decide_all(tree, staged, |p| format!("{}#{p}", tree.display()))?;
     let at = Utc::now();
-    let plan = plan_index(&tree, config, &identity, staged, &actions, at)?;
+    let plan = plan_index(tree, config, &identity, staged, &actions, at)?;
     let unchanged = actions.iter().all(|a| *a == LayoutAction::Unchanged) && !plan.refresh;
     if config.dry_run || unchanged {
         return Ok(BatchOutcome {
@@ -65,7 +67,7 @@ pub(super) fn publish(
             dry_run: config.dry_run,
         });
     }
-    ensure_identity(&tree)?;
+    ensure_identity(tree)?;
     let facts_recorded = plan.facts.len();
     let removed = plan.removed.len();
     let batch = Batch {
@@ -73,7 +75,7 @@ pub(super) fn publish(
         identity: &identity,
         staged,
     };
-    let commit = commit_batch(&tree, &batch, &actions, plan, at, cancellation)?;
+    let commit = commit_batch(tree, &batch, &actions, plan, at, cancellation)?;
     Ok(BatchOutcome {
         items: outcomes(staged, &actions),
         facts_recorded,

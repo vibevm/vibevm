@@ -21,10 +21,13 @@ use crate::PublishError;
 
 pub(super) fn publish(
     config: &BatchConfig,
-    root: &Path,
     staged: &[Staged],
     cancellation: &CancellationToken,
+    gate: &mut super::LayoutGate,
 ) -> Result<BatchOutcome, PublishError> {
+    let target = gate.target(&config.target)?;
+    let root = target.root();
+    gate.check(root)?;
     if !root.is_dir() {
         return Err(PublishError::Io {
             path: root.to_path_buf(),

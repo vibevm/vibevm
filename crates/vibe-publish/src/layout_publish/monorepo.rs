@@ -26,14 +26,8 @@ pub(super) fn publish(
     branch: &str,
     staged: &[Staged],
     cancellation: &CancellationToken,
+    gate: &mut super::LayoutGate,
 ) -> Result<BatchOutcome, PublishError> {
-    let work = tempfile::TempDir::new().map_err(|e| PublishError::Io {
-        path: std::env::temp_dir(),
-        message: format!("creating publish working tree: {e}"),
-    })?;
-    let tree = work.path();
-    run_git_in(tree, &["init", "-q", &format!("--initial-branch={branch}")])?;
-    ensure_identity(tree)?;
     let identity = LayoutIdentity {
         registry: config.registry.name.clone(),
         registry_url: config.registry.url.clone(),
@@ -42,7 +36,9 @@ pub(super) fn publish(
     let mut retried = false;
     loop {
         checkpoint(cancellation)?;
-        fetch(tree, url, branch)?;
+        let target = gate.target(&config.target)?;
+        let tree = target.root();
+        gate.check(tree)?;
         let actions = decide_all(tree, staged, |path| {
             format!("{}#{path}", redact_credentials(url))
         })?;
@@ -67,6 +63,7 @@ pub(super) fn publish(
             identity: &identity,
             staged,
         };
+        ensure_identity(tree)?;
         let commit = commit_batch(tree, &batch, &actions, plan, at, cancellation)?;
         checkpoint(cancellation)?;
         match push(tree, url, branch)? {

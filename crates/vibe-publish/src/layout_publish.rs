@@ -26,6 +26,7 @@ use vibe_core::manifest::Manifest;
 use vibe_index::journal::Event;
 
 use crate::PublishError;
+use crate::compat::{CompatReport, LayoutGate};
 use index_plan::{IndexPlan, plan_index, write_index};
 mod git_tree;
 mod index_plan;
@@ -289,14 +290,32 @@ pub fn publish(
     config: &LayoutPublishConfig,
     cancellation: &CancellationToken,
 ) -> Result<LayoutPublishOutcome, PublishError> {
-    let package = Package::read(&config.source_dir)?;
-    let batch = publish_batch(
+    Ok(publish_with_anchor_policy(config, cancellation, false)?.0)
+}
+
+/// Publish one package, returning its comparison even when breaking changes are waived.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#COMPAT-PUBLISH-GATE")]
+pub fn publish_with_anchor_policy(
+    config: &LayoutPublishConfig,
+    cancellation: &CancellationToken,
+    allow: bool,
+) -> Result<(LayoutPublishOutcome, Option<CompatReport>), PublishError> {
+    let invalid = |reason| PublishError::SourceInvalid {
+        path: config.source_dir.clone(),
+        reason,
+    };
+    let manifest = Manifest::read(config.source_dir.join(Manifest::FILENAME))
+        .map_err(|e| invalid(format!("cannot read vibe.toml: {e}")))?;
+    let package = manifest
+        .require_package()
+        .map_err(|e| invalid(e.to_string()))?;
+    let (batch, report) = run_batch(
         &BatchConfig {
             target: config.target.clone(),
             registry: config.registry.clone(),
             items: vec![PublishItem {
-                group: package.group.clone(),
-                name: package.name.clone(),
+                group: package.group.to_string(),
+                name: package.name.to_string(),
                 version: package.version.clone(),
                 tree: config.source_dir.clone(),
                 provenance: None,
@@ -310,13 +329,14 @@ pub fn publish(
             dry_run: config.dry_run,
         },
         cancellation,
+        Some(allow),
     )?;
     let item = batch
         .items
         .into_iter()
         .next()
         .ok_or_else(|| PublishError::Git("the publish batch reported no item".into()))?;
-    Ok(LayoutPublishOutcome {
+    let outcome = LayoutPublishOutcome {
         kind: package.kind,
         group: item.group,
         name: item.name,
@@ -328,7 +348,8 @@ pub fn publish(
         content_hash: item.content_hash,
         index_refreshed: batch.index_refreshed,
         dry_run: batch.dry_run,
-    })
+    };
+    Ok((outcome, report))
 }
 
 /// Publish a batch of versions (and journal facts) into one layout
@@ -341,6 +362,14 @@ pub fn publish_batch(
     config: &BatchConfig,
     cancellation: &CancellationToken,
 ) -> Result<BatchOutcome, PublishError> {
+    Ok(run_batch(config, cancellation, None)?.0)
+}
+
+fn run_batch(
+    config: &BatchConfig,
+    cancellation: &CancellationToken,
+    allow: Option<bool>,
+) -> Result<(BatchOutcome, Option<CompatReport>), PublishError> {
     // Stage every payload once: the content hash compared against an
     // existing version directory and the bytes written are the same tree.
     let staging = tempfile::TempDir::new().map_err(|e| PublishError::Io {
@@ -364,15 +393,27 @@ pub fn publish_batch(
             item: item.clone(),
         });
     }
-    match &config.target {
-        LayoutTarget::Localdir { root } => localdir::publish(config, root, &staged, cancellation),
+    let mut gate = match (allow, staged.as_slice()) {
+        (None, _) => LayoutGate::default(),
+        (Some(allow), [stage]) => LayoutGate::single(&stage.payload, &stage.item, allow)?,
+        _ => {
+            return Err(PublishError::Git(
+                "anchor policy requires one staged release".into(),
+            ));
+        }
+    };
+    let batch = match &config.target {
+        LayoutTarget::Localdir { .. } => {
+            localdir::publish(config, &staged, cancellation, &mut gate)
+        }
         LayoutTarget::Monorepo { url, branch } => {
-            monorepo::publish(config, url, branch, &staged, cancellation)
+            monorepo::publish(config, url, branch, &staged, cancellation, &mut gate)
         }
-        LayoutTarget::WorkingCopy { path } => {
-            working_copy::publish(config, path, &staged, cancellation)
+        LayoutTarget::WorkingCopy { .. } => {
+            working_copy::publish(config, &staged, cancellation, &mut gate)
         }
-    }
+    }?;
+    Ok((batch, gate.report))
 }
 
 /// A layout registry's current tree, for a caller that plans a batch
@@ -418,33 +459,6 @@ pub fn read_target(target: &LayoutTarget) -> Result<TargetTree, PublishError> {
                 _fetched: Some(work),
             })
         }
-    }
-}
-
-struct Package {
-    kind: PackageKind,
-    group: String,
-    name: String,
-    version: semver::Version,
-}
-
-impl Package {
-    fn read(source_dir: &Path) -> Result<Self, PublishError> {
-        let invalid = |reason: String| PublishError::SourceInvalid {
-            path: source_dir.to_path_buf(),
-            reason,
-        };
-        let manifest = Manifest::read(source_dir.join(Manifest::FILENAME))
-            .map_err(|e| invalid(format!("cannot read vibe.toml: {e}")))?;
-        let meta = manifest
-            .package
-            .ok_or_else(|| invalid("vibe.toml has no [package] table".into()))?;
-        Ok(Package {
-            kind: meta.kind,
-            group: meta.group.as_str().to_string(),
-            name: meta.name.to_string(),
-            version: meta.version,
-        })
     }
 }
 
