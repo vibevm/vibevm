@@ -26,6 +26,14 @@ pub mod control;
 /// ```
 pub mod model;
 
+/// Held-destination checks for portable workflow bundles.
+/// ```
+/// use vibe_workflow::portable::Bundle;
+/// let generation = Bundle::from([("workflow.toml".into(), b"revision = 1".to_vec())]);
+/// assert_eq!(generation.len(), 1);
+/// ```
+pub mod portable;
+
 /// A step as issued by the driver, before transport-specific rendering.
 /// ```
 /// use vibe_workflow::prompt::StepPrompt;
