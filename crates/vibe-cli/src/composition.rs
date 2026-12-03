@@ -406,6 +406,12 @@ pub(crate) fn needs_global_registry(cmd: &crate::cli::Command) -> bool {
     if matches!(cmd, Command::Spec(_)) || project_preview(cmd) {
         return false;
     }
+    if let Command::Registry(args) = cmd {
+        return !matches!(
+            args.command,
+            Some(crate::cli::RegistrySubcommand::CheckCompat(_))
+        );
+    }
     matches!(
         cmd,
         Command::Init(_)
@@ -413,7 +419,6 @@ pub(crate) fn needs_global_registry(cmd: &crate::cli::Command) -> bool {
             | Command::Search(_)
             | Command::Publish(_)
             | Command::Repo(_)
-            | Command::Registry(_)
             | Command::Cache(_)
     )
 }

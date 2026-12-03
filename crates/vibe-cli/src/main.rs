@@ -420,17 +420,25 @@ fn run() -> ExitCode {
             Command::Tg(args) => commands::tg::run(&ctx, args, cli.offline),
             Command::Prefs(args) => commands::prefs::run(&ctx, args, cli.offline),
             Command::Tree(args) => commands::tree::run(&ctx, args, cli.offline),
-            Command::Publish(args) => commands::registry::run(
+            Command::Publish(args) => match commands::registry::run(
                 &ctx,
                 cli::RegistryArgs {
                     command: Some(cli::RegistrySubcommand::Publish(args)),
                 },
                 cli.offline,
-            ),
+            ) {
+                Ok(Some(code)) => return ExitCode::from(code),
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            },
             Command::Repo(args) => commands::registry::browse(&ctx, args.repo, cli.offline),
             Command::Torrent(args) => commands::torrent::run(&ctx, args, cli.offline),
             Command::Contrib => commands::contrib::run(&ctx, cli.offline),
-            Command::Registry(args) => commands::registry::run(&ctx, args, cli.offline),
+            Command::Registry(args) => match commands::registry::run(&ctx, args, cli.offline) {
+                Ok(Some(code)) => return ExitCode::from(code),
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            },
             // `remap test` answers with a status (PROP-066 `#policy`).
             Command::Remap(args) => match commands::remap::dispatch(
                 &ctx,

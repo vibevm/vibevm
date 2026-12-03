@@ -24,7 +24,11 @@ pub(in crate::commands::workspace_tui) fn run(
     // renderer or replacing the confirmation handler here would escape the TUI.
     let _attendance = crate::commands::tg_auth::scope(ctx, offline);
     let result = match cli.command {
-        crate::cli::Command::Registry(args) => crate::commands::registry::run(ctx, args, offline),
+        crate::cli::Command::Registry(args) => crate::commands::registry::run(ctx, args, offline)
+            .and_then(|code| {
+                ensure!(matches!(code, None | Some(0)), "registry command failed");
+                Ok(())
+            }),
         crate::cli::Command::Tg(args) => crate::commands::tg::run(ctx, args, offline),
         crate::cli::Command::Install(args) => {
             let progress = ctx.progress();

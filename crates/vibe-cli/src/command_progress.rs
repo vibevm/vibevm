@@ -331,7 +331,8 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
                     crate::commands::tg_progress::spot_policy(&spot.command)
                 }
                 RegistrySubcommand::Publish(_) => InteractiveFallback("Publishing package"),
-                RegistrySubcommand::Sync(_)
+                RegistrySubcommand::CheckCompat(_)
+                | RegistrySubcommand::Sync(_)
                 | RegistrySubcommand::List(_)
                 | RegistrySubcommand::Add(_)
                 | RegistrySubcommand::SetMirror(_)

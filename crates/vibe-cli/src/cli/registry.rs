@@ -27,8 +27,20 @@ pub struct RepoArgs {
     pub repo: Option<String>,
 }
 
+#[derive(Debug, clap::Args)]
+pub struct CompatArgs {
+    /// Exact local version or path to the previous package.
+    #[arg(long)]
+    pub against: Option<String>,
+    /// Candidate package directory.
+    #[arg(long, default_value = ".")]
+    pub path: PathBuf,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum RegistrySubcommand {
+    /// Compare public spec anchors with a previous local release, without fetching.
+    CheckCompat(CompatArgs),
     /// Manage Telegram-backed Spot repositories and packages.
     #[command(
         after_help = "Examples:\n  vibe registry spot list\n  vibe registry spot pkg list demo\n  vibe registry spot create demo --title Example"

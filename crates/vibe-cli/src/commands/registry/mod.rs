@@ -17,6 +17,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#registry");
 
 mod alias;
+mod compat;
 mod config;
 mod index_step;
 pub(crate) mod layout_root;
@@ -39,11 +40,12 @@ use crate::output;
 /// `root_offline` is the root `--offline` flag; the commands that reach
 /// the network resolve the rest of the ladder themselves.
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#registry")]
-pub fn run(ctx: &output::Context, args: RegistryArgs, root_offline: bool) -> Result<()> {
+pub fn run(ctx: &output::Context, args: RegistryArgs, root_offline: bool) -> Result<Option<u8>> {
     let Some(command) = args.command else {
-        return browse(ctx, None, root_offline);
+        return browse(ctx, None, root_offline).map(|()| None);
     };
     match command {
+        RegistrySubcommand::CheckCompat(sub) => return compat::run(ctx, sub).map(Some),
         RegistrySubcommand::Spot { no_daemon, spot } => super::tg::run(
             ctx,
             crate::cli::TgArgs {
@@ -65,7 +67,8 @@ pub fn run(ctx: &output::Context, args: RegistryArgs, root_offline: bool) -> Res
         RegistrySubcommand::Redirect(sub) => redirect::run_redirect(ctx, sub),
         RegistrySubcommand::RedirectSync(sub) => redirect::run_redirect_sync(ctx, sub),
         RegistrySubcommand::RedirectUpdate(sub) => redirect::run_redirect_update(ctx, sub),
-    }
+    }?;
+    Ok(None)
 }
 
 pub(super) fn observed_stage<T>(
