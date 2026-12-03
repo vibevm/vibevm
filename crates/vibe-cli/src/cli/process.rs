@@ -28,6 +28,10 @@ pub struct ProcessStatusArgs {
     #[arg(long, value_name = "ID")]
     pub change: String,
 
+    /// Include the gates array even when the process declares no gates.
+    #[arg(long)]
+    pub with_gates: bool,
+
     /// Project root; defaults to the current directory.
     #[arg(long, default_value = ".")]
     pub path: PathBuf,

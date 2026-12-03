@@ -167,6 +167,127 @@ fn refusals_exit_one_and_print_no_report() {
     );
 }
 
+const NATIVE_REPORT_V1: &str = r#"{
+  "protocol": "vibe-process-status/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "directory": "@DIRECTORY@",
+  "dialect": "native",
+  "edition": null,
+  "mount": null,
+  "process": "native",
+  "artifacts": [
+    {
+      "id": "intent",
+      "state": "done",
+      "skipped": false,
+      "files": [
+        "intent.md"
+      ],
+      "missing": []
+    },
+    {
+      "id": "acceptance",
+      "state": "ready",
+      "skipped": false,
+      "files": [],
+      "missing": []
+    },
+    {
+      "id": "delta",
+      "state": "waiting",
+      "skipped": false,
+      "files": [],
+      "missing": [
+        "acceptance"
+      ]
+    },
+    {
+      "id": "work",
+      "state": "waiting",
+      "skipped": false,
+      "files": [],
+      "missing": [
+        "acceptance"
+      ]
+    }
+  ]
+}
+"#;
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-STATUS-PROTOCOL")]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-STATUS-TEXT")]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#BUILT-IN-DEFAULT-UNCHANGED")]
+fn cli_gate_flag_controls_protocol_and_text() {
+    let user = UserScratch::new();
+    let tmp = project();
+    let root = tmp.path();
+    let stdout = |args: &[&str]| {
+        let out = status(&user, root, args);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+    let json = ["--json", "process", "status", "--change", ID];
+    let text = ["process", "status", "--change", ID];
+    let with_gates = ["--with-gates"];
+    let before = snapshot(root);
+    let v1 = NATIVE_REPORT_V1.replace("@DIRECTORY@", &change_dir());
+    assert_eq!(stdout(&json), v1.as_bytes());
+    let v2 = v1
+        .replace("vibe-process-status/1", "vibe-process-status/2")
+        .replace("\n  ]\n}\n", "\n  ],\n  \"gates\": []\n}\n");
+    assert_eq!(stdout(&[&json[..], &with_gates].concat()), v2.as_bytes());
+    assert_eq!(stdout(&[&text[..], &with_gates].concat()), stdout(&text));
+    assert_eq!(snapshot(root), before);
+
+    let desk = "schema=1\nname='desk'\n[[artifact]]\nid='intent'\nrole='intent'\n\
+                [[gate]]\nid='proof'\nkind='review-recorded'\npattern='review.md'\n";
+    let desk_path = "vibevm/vibespecs/processes/desk.toml";
+    write(root, desk_path, desk);
+    write(
+        root,
+        &format!("{}/change.toml", change_dir()),
+        &CHANGE.replace("[metadata]", "[metadata]\nprocess='desk'"),
+    );
+    let before = snapshot(root);
+    let report: serde_json::Value = serde_json::from_slice(&stdout(&json)).unwrap();
+    assert_eq!(report["protocol"], "vibe-process-status/2");
+    assert_eq!(report["process"], "desk");
+    assert_eq!(report["gates"][0]["id"], "proof");
+    assert_eq!(report["gates"][0]["status"], "unsatisfied");
+    let header = format!("process-status: change={ID} process=desk dialect=native artifacts=1\n");
+    assert_eq!(
+        stdout(&text),
+        format!("{header}intent state=done files=1\nproof unsatisfied\n").as_bytes()
+    );
+    assert_eq!(
+        stdout(&[&["--quiet"][..], &text].concat()),
+        header.as_bytes()
+    );
+    assert_eq!(snapshot(root), before);
+
+    write(root, desk_path, &desk.replace("pattern='review.md'", ""));
+    let before = snapshot(root);
+    let refused = status(&user, root, &json);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.stdout.is_empty());
+    let diagnostic: serde_json::Value = serde_json::from_slice(&refused.stderr).unwrap();
+    assert_eq!(
+        diagnostic["error"]
+            .as_str()
+            .unwrap()
+            .matches("bad-gate")
+            .count(),
+        1
+    );
+    assert_eq!(snapshot(root), before);
+}
+
 #[test]
 fn the_command_writes_nothing() {
     let user = UserScratch::new();
