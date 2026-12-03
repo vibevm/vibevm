@@ -42541,18 +42541,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/tests/wave1_host_pilot.rs",
       "item_kind": "fn",
-      "line": 466,
+      "line": 567,
       "symbol": "vibe_cli::tests::wave1_host_pilot::host_pilot_receipt_replays",
-      "end_line": 474,
+      "end_line": 575,
       "fingerprint": "tok1:7bdd52d86d028e33ed852ff65003937b9c8c338f0be30087790a0389e40ca434"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/tests/wave1_host_pilot.rs",
       "item_kind": "fn",
-      "line": 444,
+      "line": 545,
       "symbol": "vibe_cli::tests::wave1_host_pilot::host_zero_bypass_witness",
-      "end_line": 460,
+      "end_line": 561,
       "fingerprint": "tok1:916a65209fba93123c31fa1b65b68b294b3a2f59de32d848e32fa3289acabf9f"
     },
     {
@@ -42568,9 +42568,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/tests/wave1_host_pilot.rs",
       "item_kind": "fn",
-      "line": 461,
+      "line": 562,
       "symbol": "vibe_cli::tests::wave1_host_pilot::replay_uses_explicit_subject",
-      "end_line": 465,
+      "end_line": 566,
       "fingerprint": "tok1:3779b41b036acf0f654193118900781434641affdb95f7c1146191b53d287c08"
     },
     {
@@ -131675,7 +131675,7 @@
     {
       "file": "crates/vibe-cli/tests/wave1_host_pilot.rs",
       "from_symbol": "vibe_cli::tests::wave1_host_pilot::host_pilot_receipt_replays",
-      "line": 467,
+      "line": 568,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED",
       "verb": "verifies"
@@ -131683,7 +131683,7 @@
     {
       "file": "crates/vibe-cli/tests/wave1_host_pilot.rs",
       "from_symbol": "vibe_cli::tests::wave1_host_pilot::host_zero_bypass_witness",
-      "line": 445,
+      "line": 546,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED",
       "verb": "verifies"
@@ -131699,7 +131699,7 @@
     {
       "file": "crates/vibe-cli/tests/wave1_host_pilot.rs",
       "from_symbol": "vibe_cli::tests::wave1_host_pilot::replay_uses_explicit_subject",
-      "line": 462,
+      "line": 563,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED",
       "verb": "verifies"

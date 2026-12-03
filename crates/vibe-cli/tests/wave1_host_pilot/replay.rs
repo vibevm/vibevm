@@ -532,20 +532,7 @@ pub(super) fn real_receipt() {
         measurements,
         [json!({"commit":candidate,"run_id":id,"tools":tools,"fold":fold})]
     );
-    let proof = ".vibe/wave1-observation.json";
-    put(&subject.join(proof), json!([obs]).to_string());
-    let coverage = cli(
-        &subject,
-        &["coverage", "--change", ID, "--evidence", proof],
-        true,
-    );
-    assert!(
-        coverage["rows"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v["address"] == FACT && v["coverage_state"] == "verified-observed")
-    );
+    verify_scoped_coverage(&subject, &obs);
     assert!(status(&subject).is_empty());
     let final_gates = &r["final_gates"];
     for k in [
