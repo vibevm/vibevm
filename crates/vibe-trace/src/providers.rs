@@ -20,7 +20,18 @@ pub struct HostEdgeWarnings;
 )]
 impl EdgeWarningProvider for HostEdgeWarnings {
     fn warnings(&self, root: &Path) -> anyhow::Result<Vec<EdgeWarning>> {
-        let Some(config) = specmap_core::config::Config::load(root)? else {
+        use specmap_core::config::Config;
+
+        let path = root.join(Config::REL_PATH);
+        if !path.try_exists()? {
+            return Ok(Vec::new());
+        }
+        let authored = Config::parse_authoring(&std::fs::read_to_string(path)?)?;
+        if authored.scan_roots.is_empty() {
+            // With no code to scan, no code edge can target a tombstone.
+            return Ok(Vec::new());
+        }
+        let Some(config) = Config::load(root)? else {
             return Ok(Vec::new());
         };
         Ok(crate::docscan::host_map(root, &config)
@@ -38,6 +49,30 @@ impl EdgeWarningProvider for HostEdgeWarnings {
                 })
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod edge_warning_tests {
+    use super::*;
+
+    #[test]
+    fn empty_scan_roots_need_no_installed_authority() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        std::fs::write(root.join("vibe.toml"), "kind = 'doc'\n")?;
+        let config = root.join("specmap.toml");
+        assert!(HostEdgeWarnings.warnings(root)?.is_empty());
+        std::fs::write(&config, "namespace = 'org.example/demo'\nscan_roots = []\n")?;
+        assert!(HostEdgeWarnings.warnings(root)?.is_empty());
+        std::fs::write(&config, "namespace = 'org.example/demo'\nscan_roots = [")?;
+        assert!(HostEdgeWarnings.warnings(root).is_err());
+        std::fs::write(
+            &config,
+            "namespace = 'org.example/demo'\nscan_roots = ['src']\n",
+        )?;
+        assert!(HostEdgeWarnings.warnings(root).is_err());
+        Ok(())
     }
 }
 

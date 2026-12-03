@@ -152,6 +152,7 @@ fn verify(root: &Path, head: &str, w: &ReadWitness) -> Option<MapState> {
         return None;
     }
     let mut children = HashMap::<&Path, HashSet<&Path>>::new();
+    let mut walk_root_dups = HashSet::new();
     for (p, seen) in &w.membership {
         if !p
             .components()
@@ -176,10 +177,12 @@ fn verify(root: &Path, head: &str, w: &ReadWitness) -> Option<MapState> {
         if *seen != Kind::Absent
             && let Some(parent) = p.parent()
             && dirs.contains(parent)
+            && !children.entry(parent).or_default().insert(p)
         {
-            // An independent probe can duplicate a walk entry. Without a per-walk
-            // delimiter we cannot use that probe to fill a concurrent omission.
-            if !children.entry(parent).or_default().insert(p) {
+            // Wildcard expansion lists the child directory, then the walk records
+            // it again as its root. Only enumerated directories get this repeat.
+            if *seen != Kind::Directory || !dirs.contains(p.as_path()) || !walk_root_dups.insert(p)
+            {
                 return None;
             }
         }

@@ -44,7 +44,7 @@ fn commit(root: &Path) {
         ],
     );
 }
-fn fixture(root: &Path) {
+fn fixture(root: &Path, config: &str) {
     let docs = root.join("vibevm/vibespecs/common");
     fs::create_dir_all(&docs).unwrap();
     fs::create_dir_all(root.join("crates/checks/src")).unwrap();
@@ -52,11 +52,11 @@ fn fixture(root: &Path) {
     fs::write(docs.join("SESSION.xml"), r#"<spec xmlns="https://vibevm.org/spec/1"><section id="Rule" title="Rule" kind="req"/></spec>"#).unwrap();
     fs::write(root.join(SRC), GOOD).unwrap();
     fs::write(root.join("crates/checks/src/z.rs"), "").unwrap();
-    fs::write(root.join("specmap.toml"), CONFIG).unwrap();
+    fs::write(root.join("specmap.toml"), config).unwrap();
     fs::write(root.join(".gitignore"), "ignored.rs\n").unwrap();
     fs::write(root.join("vibe.toml"), "").unwrap();
     let inputs = [
-        ("specmap.toml", Some(sha256_bytes(CONFIG.as_bytes()))),
+        ("specmap.toml", Some(sha256_bytes(config.as_bytes()))),
         ("vibe.toml", Some(sha256_bytes(b""))),
         ("vibe.lock", None),
     ]
@@ -68,6 +68,46 @@ fn fixture(root: &Path) {
     )
     .unwrap();
 }
+#[cfg(unix)] // Clean blob witnesses require executable-mode observations.
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-EVIDENCE")]
+fn wildcard_walk_root_allows_one_repeat_only() {
+    use specmap_core::observed::Kind;
+
+    let Some(ref project) = isolated_project("wildcard_walk_root_allows_one_repeat_only") else {
+        return;
+    };
+    let root = project.as_path();
+    fixture(root, &CONFIG.replace("'crates/checks'", "'crates/*'"));
+    git(root, &["init", "-q"]);
+    commit(root);
+    let before = Boundary::capture(root);
+    let (_, mut witness) = crate::docscan::observed_host_map(root).unwrap();
+    assert_eq!(before.finish(root, &witness).1, MapState::Clean);
+
+    let check = |w: &observed::ReadWitness, expected| {
+        assert_eq!(Boundary::capture(root).finish(root, w).1, expected)
+    };
+    for (path, kind) in [(SRC, Kind::File), ("crates/checks", Kind::Directory)] {
+        witness.membership.push((path.into(), kind));
+        check(&witness, MapState::Unknown);
+        witness.membership.pop();
+    }
+    let sibling = root.join("crates/new");
+    fs::create_dir(&sibling).unwrap(); // Empty sibling is invisible to Git status.
+    check(&witness, MapState::Dirty);
+    fs::remove_dir(sibling).unwrap();
+    fs::write(root.join(SRC), EDIT).unwrap();
+    check(&witness, MapState::Dirty);
+    fs::write(root.join(SRC), GOOD).unwrap();
+
+    // Without an enumeration of its own, the duplicated child is not a walk root.
+    witness
+        .directories
+        .retain(|p| p != Path::new("crates/checks"));
+    check(&witness, MapState::Unknown);
+}
+
 fn transient(p: &Path, op: Operation) -> std::io::Result<()> {
     if op == Operation::Read && p.ends_with(SRC) {
         fs::write(p, EDIT)?;
@@ -78,29 +118,36 @@ fn transient(p: &Path, op: Operation) -> std::io::Result<()> {
     Ok(())
 }
 
-#[test]
-#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-EVIDENCE")]
-fn coverage_provenance_rejects_dirty_untracked_and_midbuild_change() {
+fn isolated_project(test_name: &str) -> Option<std::path::PathBuf> {
     const KEY: &str = "VIBE_COVERAGE_PROVENANCE_FIXTURE";
     let Some(root) = std::env::var_os(KEY) else {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap().join("project");
         // Isolate policy discovery without modifying the parallel test runner's environment.
         let status = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "coverage_provenance_rejects_dirty_untracked_and_midbuild_change",
-                "--nocapture",
-            ])
+            .args([test_name, "--nocapture"])
             .env(KEY, &root)
             .env("VIBE_SETTINGS", root.join("settings"))
             .status()
             .unwrap();
         assert!(status.success());
+        return None;
+    };
+    let root = std::path::PathBuf::from(root);
+    fs::create_dir(&root).unwrap(); // Never populate an existing path supplied by the environment.
+    Some(root)
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-EVIDENCE")]
+fn coverage_provenance_rejects_dirty_untracked_and_midbuild_change() {
+    let Some(ref project) =
+        isolated_project("coverage_provenance_rejects_dirty_untracked_and_midbuild_change")
+    else {
         return;
     };
-    let root = Path::new(&root);
-    fs::create_dir(root).unwrap(); // Never populate an existing path supplied by the environment.
-    fixture(root);
+    let root = project.as_path();
+    fixture(root, CONFIG);
     let outside = snapshot(root).unwrap();
     assert_eq!((outside.head, outside.state), (None, MapState::Unknown));
     git(root, &["init", "-q"]);
