@@ -41,6 +41,32 @@ impl EdgeWarningProvider for HostEdgeWarnings {
     }
 }
 
+mod position;
+#[cfg(test)]
+mod position_tests;
+
+/// Resolve source positions against the selected project's fresh trace map.
+///
+/// ```
+/// use vibe_trace::providers::HostCodePositions;
+/// use vibe_workspace::where_ctx::CodePositionProvider;
+/// let provider: &dyn CodePositionProvider = &HostCodePositions;
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-POSITION-MODE")]
+pub struct HostCodePositions;
+
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-POSITION-MODE")]
+impl vibe_workspace::where_ctx::CodePositionProvider for HostCodePositions {
+    fn hits(
+        &self,
+        root: &Path,
+        path: &Path,
+        line: u64,
+    ) -> anyhow::Result<Vec<vibe_workspace::where_ctx::WhereHit>> {
+        position::hits(root, path, line)
+    }
+}
+
 mod coverage;
 #[cfg(test)]
 mod coverage_tests;

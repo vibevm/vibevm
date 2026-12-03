@@ -32,7 +32,13 @@ pub mod docscan;
 mod foreign;
 mod fragment;
 
-/// Host adapters for requirement queries over a freshly built map.
+/// Host adapters for requirements and reverse-context queries over a freshly built map.
+///
+/// ```
+/// use vibe_trace::providers::HostCodePositions;
+/// use vibe_workspace::where_ctx::CodePositionProvider;
+/// let _: &dyn CodePositionProvider = &HostCodePositions;
+/// ```
 pub mod providers;
 
 /// The R7.5 relation-provider adapter (A3): `vibe-trace`'s
