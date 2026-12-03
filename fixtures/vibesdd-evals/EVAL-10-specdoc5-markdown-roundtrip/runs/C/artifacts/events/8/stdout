@@ -1,0 +1,40 @@
+{
+  "protocol": "vibe-units-report/1",
+  "observation": {
+    "observation_id": "sha256:dd6c2f64cdf96ef0726ef346cf5f8edc936b195f1a6eee74516a5265e0cfbeb4",
+    "observed_at": "2026-12-03T05:45:42.026007006Z",
+    "source_digest": "sha256:fc13d437335826d7a9fd5b77fc35d263a0d7b375b728d3014e39f9502bae8f8f"
+  },
+  "query": {
+    "address_prefix": "spec://org.demo/eval/D#Limit",
+    "kind": null,
+    "space": null,
+    "key": null,
+    "limit": 100
+  },
+  "units": [
+    {
+      "address": "spec://org.demo/eval/D#Limit",
+      "kind": "req",
+      "key": "Limit",
+      "label": "domain:cash",
+      "parent": null,
+      "space": "baseline",
+      "digest": "sha256:7b0a7e9f99946349191bf14e40c064e44589595e6b242ae71dfeec814a89f690",
+      "source": {
+        "kind": "host",
+        "package": "org.demo/eval"
+      },
+      "origin": null,
+      "relations": [
+        {
+          "verb": "references",
+          "target": "spec://org.demo/eval/D#Peer",
+          "state": "resolved"
+        }
+      ]
+    }
+  ],
+  "diagnostics": [],
+  "truncated": false
+}

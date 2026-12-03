@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">Domain</title>
+  <Limit title="Limit" kind="req" key="Limit" label="domain:cash">
+    <status stage="spec" state="done"/>
+    <relates verb="references" ref="spec://org.demo/eval/D#Peer"/>
+    <p>Maximum is ten.</p>
+  </Limit>
+  <Peer title="Peer">
+    <p>A live peer.</p>
+  </Peer>
+</spec>

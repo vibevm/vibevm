@@ -1,0 +1,14 @@
+{
+  "protocol": "vibe-spec-fmt/1",
+  "mode": "write",
+  "state": "ok",
+  "files": [
+    {
+      "path": "D.md",
+      "canonical": false,
+      "written": true,
+      "comments": []
+    }
+  ],
+  "diagnostics": []
+}

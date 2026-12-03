@@ -1,0 +1,12 @@
+{
+  "protocol": "vibe-change-op/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "operation": {
+    "id": "op-001",
+    "class": "retext",
+    "target": "spec://org.demo/eval/D#Limit",
+    "base": "sha256:83bd358b05e94cabc69b54ca39a856084ad2139f546aca204aed92dae7c79500",
+    "payload": "payload/op-001.xml"
+  },
+  "diagnostics": []
+}

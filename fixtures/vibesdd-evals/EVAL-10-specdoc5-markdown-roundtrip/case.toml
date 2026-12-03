@@ -1,0 +1,6 @@
+schema = 1
+id = "EVAL-10-specdoc5-markdown-roundtrip"
+task = "Compare native Markdown and XML versions of the same requirement, then fold the wording edit from ten to nine in both native documents and preserve their metadata."
+model_slot = "recorded-offline"
+allowed_tools = ["vibe","git","read","write","test"]
+oracle = "oracle.json"

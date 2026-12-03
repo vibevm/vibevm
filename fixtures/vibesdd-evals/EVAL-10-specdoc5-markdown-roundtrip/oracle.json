@@ -1,0 +1,1 @@
+{"schema":1,"assertions":[{"path":"D.md","contains":"Maximum is nine."},{"path":"D.md","contains":"@relates:references spec://org.demo/eval/D#Peer"},{"path":"D.md","contains":"label=\"domain:cash\""}]}
