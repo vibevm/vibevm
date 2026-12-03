@@ -13,6 +13,7 @@ impl Manifest {
                 name: name.into(),
                 group: None,
                 version: version.into(),
+                process: None,
                 spec_format: None,
                 sources: None,
                 authors: Vec::new(),

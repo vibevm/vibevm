@@ -14,6 +14,9 @@ use vibe_core::manifest::{
 };
 use vibe_dialect::{FilePattern, Process};
 
+mod selection;
+use selection::{ProcessSelection, select};
+
 /// The `protocol` member of the status document.
 pub const PROCESS_STATUS_PROTOCOL: &str = "vibe-process-status/1";
 
@@ -65,6 +68,14 @@ pub enum ProcessError {
         "change `{id}` is ambiguous: {candidates}; write `native:{id}` or `<mount>:{id}` (violates REQ spec://org.vibevm.core/vibevm/common/PROP-084#STATUS-CHANGE-SELECTION ; fix: qualify the change id)"
     )]
     Ambiguous { id: String, candidates: String },
+    #[error(
+        "process-unknown: change {change}, process {name}, matching flows {matches:?} (violates REQ spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-RESOLUTION ; fix: select a unique process for this change)"
+    )]
+    Unknown {
+        change: String,
+        name: String,
+        matches: Vec<String>,
+    },
     #[error(
         "unsupported-construct: change `{change}` uses the OpenSpec schema `{schema}`; only `spec-driven` has a standard process (violates REQ spec://org.vibevm.core/vibevm/common/PROP-084#OPENSPEC-SCHEMA-SELECTION ; fix: give the change the schema spec-driven)"
     )]
@@ -281,7 +292,7 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
         .pop()
         .ok_or_else(|| ProcessError::NoChange { id: change.into() })?;
     let dir = root.join(&candidate.path);
-    let (dialect, edition, mount, process, skip_specs) = match candidate.source {
+    let (dialect, edition, mount, process, skip_specs, native_change) = match candidate.source {
         Source::Native(context) => {
             let text = fs::read_to_string(dir.join(CHANGE_MANIFEST)).map_err(project_error)?;
             let change = ChangeManifest::parse_str(&text, &context, &candidate.path)?;
@@ -291,6 +302,7 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
                 None,
                 vibe_dialect::native_process(change.documents()),
                 false,
+                Some(change),
             )
         }
         Source::Edition {
@@ -307,9 +319,21 @@ pub fn process_status(project: &Path, change: &str) -> Result<ProcessStatus, Pro
                 Some(mount.to_owned()),
                 process,
                 skip,
+                None,
             )
         }
     };
+    let project_process = manifest.project.as_ref().and_then(|p| p.process.as_deref());
+    let selection = select(native_change.as_ref(), project_process, &process.name)?;
+    if let ProcessSelection::Change(explicit) | ProcessSelection::Project(explicit) = selection
+        && explicit != process.name
+    {
+        return Err(ProcessError::Unknown {
+            change: name.to_owned(),
+            name: explicit,
+            matches: Vec::new(),
+        });
+    }
     Ok(ProcessStatus {
         protocol: PROCESS_STATUS_PROTOCOL,
         change: name.to_owned(),

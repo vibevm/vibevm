@@ -15,6 +15,7 @@ fn empty_manifest() -> Manifest {
             name: "demo".to_string(),
             group: None,
             version: "0.0.1".to_string(),
+            process: None,
             spec_format: None,
             sources: None,
             authors: vec![],

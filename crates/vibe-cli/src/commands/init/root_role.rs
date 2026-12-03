@@ -221,6 +221,7 @@ fn new_manifest(
                 name: fields.name.clone(),
                 group: group.map(vibe_core::Group::parse).transpose()?,
                 version: fields.version.clone(),
+                process: None,
                 spec_format: None,
                 sources: None,
                 authors: fields.authors.clone(),

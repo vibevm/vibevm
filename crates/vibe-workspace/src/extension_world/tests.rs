@@ -431,6 +431,7 @@ fn an_untypable_package_name_component_is_a_typed_refusal_naming_it() {
             name: "Not A Package Name".to_owned(),
             group: Some(group("org.demo")),
             version: "0.1.0".to_owned(),
+            process: None,
             spec_format: None,
             sources: None,
             authors: Vec::new(),
