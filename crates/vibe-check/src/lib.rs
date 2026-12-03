@@ -67,7 +67,7 @@ pub use checks::{
     LockfileFilesCheck, LoweredMirrorCheck, ManifestEpochCheck, ManifestValidityCheck,
     RedirectBlockCheck, ReviewAgingCheck, SnippetPresuppositionCheck, SubskillStructureCheck,
     SystemPromptCheck, TemplateRenderCheck, UnitLinksCheck, UnitModelCheck, VibeDirectoryCheck,
-    VisibilityHygieneCheck, WalFreshnessCheck, WalWellformedCheck,
+    VisibilityHygieneCheck, WalFreshnessCheck, WalWellformedCheck, append_edge_warnings,
 };
 
 /// Stable identifier for a single check. Used in [`Finding::check`]

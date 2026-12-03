@@ -48,6 +48,18 @@ pub mod boot_artifacts;
 pub mod bootstrap;
 pub mod cargo_build;
 pub mod compile_trace;
+/// Code edges observed targeting tombstones in a project.
+///
+/// ```
+/// use vibe_workspace::edge_warnings::EdgeWarningProvider;
+/// fn read(provider: &dyn EdgeWarningProvider, root: &std::path::Path) -> anyhow::Result<()> {
+///     for warning in provider.warnings(root)? {
+///         println!("{}:{} targets {}", warning.file, warning.line, warning.uri);
+///     }
+///     Ok(())
+/// }
+/// ```
+pub mod edge_warnings;
 pub mod extension_world;
 pub mod freshness;
 pub mod install;

@@ -45,6 +45,11 @@ pub fn run(ctx: &output::Context, args: CheckArgs) -> Result<()> {
     };
     let scan = ctx.progress().task("Scanning project consistency");
     let mut report = vibe_check::check_project(&project_root, &opts);
+    vibe_check::append_edge_warnings(
+        &project_root,
+        &vibe_trace::providers::HostEdgeWarnings,
+        &mut report,
+    )?;
     scan.finish();
     // PROP-038 §3 — the boot-graph integrity check runs on the installed
     // workspace, which vibe-check (project-file only) does not load; append

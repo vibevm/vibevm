@@ -59,7 +59,7 @@ pub use snippet_presupposition::SnippetPresuppositionCheck;
 pub use subskill_structure::SubskillStructureCheck;
 pub use system_prompt::SystemPromptCheck;
 pub use template_render::TemplateRenderCheck;
-pub use unit_links::UnitLinksCheck;
+pub use unit_links::{UnitLinksCheck, append_edge_warnings};
 pub use unit_model::UnitModelCheck;
 pub use vibe_directory::VibeDirectoryCheck;
 pub use visibility_hygiene::VisibilityHygieneCheck;

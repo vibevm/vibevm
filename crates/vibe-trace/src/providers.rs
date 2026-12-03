@@ -4,6 +4,43 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-DENOMIN
 use std::path::Path;
 use vibe_requirements::coverage::provider::{CoverageError, MapObservation, TraceCoverageProvider};
 
+use vibe_workspace::edge_warnings::{EdgeWarning, EdgeWarningProvider};
+
+/// Reads code-edge-to-tombstone warnings from the host map.
+///
+/// ```
+/// use vibe_trace::providers::HostEdgeWarnings;
+/// use vibe_workspace::edge_warnings::EdgeWarningProvider;
+/// let provider: &dyn EdgeWarningProvider = &HostEdgeWarnings;
+/// ```
+pub struct HostEdgeWarnings;
+
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-089#VIBE-CHECK-SURFACES-CODE-EDGES"
+)]
+impl EdgeWarningProvider for HostEdgeWarnings {
+    fn warnings(&self, root: &Path) -> anyhow::Result<Vec<EdgeWarning>> {
+        let Some(config) = specmap_core::config::Config::load(root)? else {
+            return Ok(Vec::new());
+        };
+        Ok(crate::docscan::host_map(root, &config)
+            .warnings
+            .into_iter()
+            .filter(|warning| warning.code == "code-edge-to-tombstone")
+            .filter_map(|warning| {
+                let edge = warning.edgeContext?;
+                Some(EdgeWarning {
+                    file: warning.file,
+                    line: warning.line,
+                    symbol: edge.symbol,
+                    uri: edge.uri,
+                    heir: edge.heir.map(|uri| *uri),
+                })
+            })
+            .collect())
+    }
+}
+
 mod coverage;
 #[cfg(test)]
 mod coverage_tests;

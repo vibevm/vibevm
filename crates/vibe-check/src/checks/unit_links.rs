@@ -10,7 +10,48 @@ use std::path::{Path, PathBuf};
 use specmark::{cell, spec};
 use vibe_core::manifest::{Manifest, SpecFormat};
 
-use crate::{Check, CheckId, CheckOptions, CheckReport};
+use vibe_workspace::edge_warnings::EdgeWarningProvider;
+
+use crate::{Check, CheckId, CheckOptions, CheckReport, Finding, Severity};
+
+/// Append the provider's observed tombstone edges to an existing report.
+///
+/// ```
+/// use vibe_check::{CheckReport, append_edge_warnings};
+/// use vibe_workspace::edge_warnings::EdgeWarningProvider;
+/// fn check(root: &std::path::Path, provider: &dyn EdgeWarningProvider) -> anyhow::Result<CheckReport> {
+///     let mut report = CheckReport::default();
+///     append_edge_warnings(root, provider, &mut report)?;
+///     Ok(report)
+/// }
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#VIBE-CHECK-SURFACES-CODE-EDGES")]
+pub fn append_edge_warnings(
+    root: &Path,
+    provider: &dyn EdgeWarningProvider,
+    report: &mut CheckReport,
+) -> anyhow::Result<()> {
+    for edge in provider.warnings(root)? {
+        report.push(Finding {
+            check: CheckId::UnitLinks,
+            severity: Severity::Warning,
+            path: Some(edge.file.into()),
+            line: Some(usize::try_from(edge.line)?),
+            column: None,
+            field: None,
+            package: None,
+            message: format!(
+                "code-edge-to-tombstone: {} targets {}",
+                edge.symbol, edge.uri
+            ),
+            why: None,
+            fix: edge
+                .heir
+                .map(|uri| format!("update the code edge to {uri}")),
+        });
+    }
+    Ok(())
+}
 
 /// The [`CheckId::UnitLinks`] cell.
 #[cell(seam = "Check", variant = "unit-links")]
