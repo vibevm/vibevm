@@ -50,3 +50,9 @@ name = "vibesdd-review-fold"
 path = "vibevm/vibespecs/skills/vibesdd-review-fold"
 description = "Replay the merge target and account for every replaced child before folding."
 include = ["SKILL.md", "references/**"]
+
+[[skill]]
+name = "vibesdd-inspect"
+path = "vibevm/vibespecs/skills/vibesdd-inspect"
+description = "Report five read-only health axes without a verdict."
+include = ["SKILL.md", "references/**"]
