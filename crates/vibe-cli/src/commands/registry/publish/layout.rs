@@ -71,12 +71,14 @@ pub(super) fn run(
         dry_run: args.dry_run,
     };
     let (outcome, comparison) = observed_stage(ctx, "Publishing into the registry layout", || {
-        publish_with_anchor_policy(
-            &config,
-            ctx.progress().cancellation(),
-            args.allow_breaking_anchors,
+        super::anchor_output::completed(
+            ctx,
+            publish_with_anchor_policy(
+                &config,
+                ctx.progress().cancellation(),
+                args.allow_breaking_anchors,
+            ),
         )
-        .map_err(anyhow::Error::from)
     })?;
 
     if ctx.is_json() {
@@ -131,6 +133,7 @@ pub(super) fn run(
         "\nvibe registry publish: `{}` {what} in `{}`{commit}.",
         outcome.package_path, registry.name
     ));
+    super::anchor_output::append_text(ctx, comparison.as_ref());
     Ok(())
 }
 

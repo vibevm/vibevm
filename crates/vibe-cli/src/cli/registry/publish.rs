@@ -45,8 +45,8 @@ pub struct RegistryPublishArgs {
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
 
-    /// Describe what would happen and push nothing. With a publish token, checks repository
-    /// presence with one read-only API call; without one, reports presence as not checked.
+    /// Preview after a read-only lookup of the previous release. If the lookup fails,
+    /// the preview refuses. Never create a repository, push a release or send a post.
     #[arg(long = "dry-run")]
     pub dry_run: bool,
 

@@ -17,6 +17,7 @@ use crate::output;
 use super::index_step::{self, IndexCheckoutReport, Release};
 use super::{observed_stage, resolve_project_root};
 
+mod anchor_output;
 mod layout;
 
 #[derive(Debug, Serialize)]
@@ -30,10 +31,12 @@ struct PublishReport {
     tag: String,
     created_repo: bool,
     dry_run: bool,
-    /// Whether the host was asked if the repository exists: "exists", "absent" or "unchecked" (dry-run without a publish token).
+    /// Repository presence established by the host API or a successful Git lookup.
     repo_presence: &'static str,
     /// Populated submodules flattened into ordinary release files.
     submodules: Vec<vibe_publish::git_publish::SubmoduleProvenance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    anchor_compat: Option<vibe_publish::compat::CompatReport>,
     /// Status of the optional post-publish index hook. Always
     /// present; `fired = false` + `error = None` means the hook was
     /// dormant (no env config) and the operator wanted no index update.
@@ -60,6 +63,8 @@ struct DirectPublishReport {
     tag: String,
     dry_run: bool,
     submodules: Vec<vibe_publish::git_publish::SubmoduleProvenance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    anchor_compat: Option<vibe_publish::compat::CompatReport>,
     index_checkout: IndexCheckoutReport,
 }
 
@@ -213,7 +218,7 @@ pub(super) fn run_publish(
         Err(vibe_publish::PublishError::AuthMissing { .. }) if args.dry_run => None,
         Err(error) => return Err(anyhow::Error::new(error).context("loading publish token")),
     };
-    let probed = token.is_some();
+    let api_probe = token.is_some();
     let creator: Box<dyn vibe_publish::RepoCreator> = match token {
         Some(token) => {
             ctx.step(&format!(
@@ -224,14 +229,15 @@ pub(super) fn run_publish(
                     vibe_publish::TokenSource::File(p) => p.display().to_string(),
                 }
             ));
-            creator_for_url(&registry_section.url, org_segment, token)
-                .map_err(|e| anyhow!("{e}"))?
+            Box::new(HostedLookup(creator_for_url(
+                &registry_section.url,
+                org_segment,
+                token,
+            )?))
         }
         None => {
-            // A dry-run without a token plans without the host API.
-            ctx.step(&format!(
-                "repository presence: not checked (no publish token for {host})"
-            ));
+            // The direct publisher must successfully read the repository refs.
+            ctx.step("Checking the release refs without a publish token.");
             Box::new(crate::registry::direct_git_creator(
                 layout::package_repo_url(registry_section, &source_dir)?,
             ))
@@ -246,15 +252,19 @@ pub(super) fn run_publish(
         dry_run: args.dry_run,
     };
 
-    let outcome = observed_stage(ctx, "Staging and publishing registry package", || {
-        Publisher::new(creator.as_ref())
-            .publish_controlled(&config, ctx.progress().cancellation())
-            .map_err(anyhow::Error::from)
-    })?;
+    let (outcome, comparison) =
+        observed_stage(ctx, "Staging and publishing registry package", || {
+            anchor_output::completed(
+                ctx,
+                Publisher::new(creator.as_ref()).publish_with_anchor_policy(
+                    &config,
+                    ctx.progress().cancellation(),
+                    args.allow_breaking_anchors,
+                ),
+            )
+        })?;
 
-    let repo_presence = if !probed {
-        "unchecked"
-    } else if outcome.created_repo {
+    let repo_presence = if outcome.created_repo {
         "absent"
     } else {
         "exists"
@@ -341,6 +351,7 @@ pub(super) fn run_publish(
             dry_run: outcome.dry_run,
             repo_presence,
             submodules: outcome.submodules.clone(),
+            anchor_compat: comparison,
             index_hook: Some(hook_report),
             index_checkout: index_report,
         })?;
@@ -356,7 +367,7 @@ pub(super) fn run_publish(
         tracing::warn!(target: "vibe_cli::registry::publish", "index hook skipped: {err}");
     }
 
-    if probed {
+    if api_probe {
         let action_verb = if outcome.dry_run {
             ctx.step("repository presence: checked (read-only API call)");
             if outcome.created_repo {
@@ -388,6 +399,7 @@ pub(super) fn run_publish(
             outcome.kind, outcome.name, outcome.version, outcome.repo_url, outcome.tag
         ));
     }
+    anchor_output::append_text(ctx, comparison.as_ref());
     Ok(())
 }
 
@@ -435,11 +447,17 @@ fn run_publish_direct(
         dry_run: args.dry_run,
     };
 
-    let outcome = observed_stage(ctx, "Staging and publishing package to git", || {
-        Publisher::new(&creator)
-            .publish_controlled(&config, ctx.progress().cancellation())
-            .map_err(anyhow::Error::from)
-    })?;
+    let (outcome, comparison) =
+        observed_stage(ctx, "Staging and publishing package to git", || {
+            anchor_output::completed(
+                ctx,
+                Publisher::new(&creator).publish_with_anchor_policy(
+                    &config,
+                    ctx.progress().cancellation(),
+                    args.allow_breaking_anchors,
+                ),
+            )
+        })?;
     // The checkout carries its own registry identity, so unlike the HTTP
     // hook (keyed by a `[[registry]]` name this path does not have) the
     // step runs here too; the entry records the URL without credentials.
@@ -484,6 +502,7 @@ fn run_publish_direct(
             tag: outcome.tag.clone(),
             dry_run: outcome.dry_run,
             submodules: outcome.submodules.clone(),
+            anchor_compat: comparison,
             index_checkout: index_report,
         })?;
         return Ok(());
@@ -503,6 +522,7 @@ fn run_publish_direct(
             outcome.kind, outcome.name, outcome.version, outcome.repo_url, outcome.tag,
         ));
     }
+    anchor_output::append_text(ctx, comparison.as_ref());
     Ok(())
 }
 
@@ -515,6 +535,64 @@ fn report_flattened_submodules(
             "submodule `{}` vendored at `{}`",
             submodule.path, submodule.commit
         ));
+    }
+}
+
+// Only a host discovery failure is a missing baseline. The same HTTP error
+// during repository creation must retain its original effect and diagnostic.
+struct HostedLookup(Box<dyn vibe_publish::RepoCreator>);
+
+impl vibe_publish::RepoCreator for HostedLookup {
+    fn repo_exists_controlled(
+        &self,
+        org: &vibe_publish::ValidatedOrg,
+        name: &str,
+        token: &vibe_core::cancellation::CancellationToken,
+    ) -> Result<bool, vibe_publish::PublishError> {
+        self.0
+            .repo_exists_controlled(org, name, token)
+            .map_err(lookup_error)
+    }
+    fn repo_exists(
+        &self,
+        org: &vibe_publish::ValidatedOrg,
+        name: &str,
+    ) -> Result<bool, vibe_publish::PublishError> {
+        self.0.repo_exists(org, name).map_err(lookup_error)
+    }
+    fn expected_org(&self) -> Option<&str> {
+        self.0.expected_org()
+    }
+    fn host_name(&self) -> &str {
+        self.0.host_name()
+    }
+    fn push_url(&self, org: &vibe_publish::ValidatedOrg, name: &str) -> String {
+        self.0.push_url(org, name)
+    }
+    fn create_repo_controlled(
+        &self,
+        org: &vibe_publish::ValidatedOrg,
+        name: &str,
+        opts: &vibe_publish::CreateOpts,
+        token: &vibe_core::cancellation::CancellationToken,
+    ) -> Result<vibe_publish::RepoInfo, vibe_publish::PublishError> {
+        self.0.create_repo_controlled(org, name, opts, token)
+    }
+    fn create_repo(
+        &self,
+        org: &vibe_publish::ValidatedOrg,
+        name: &str,
+        opts: &vibe_publish::CreateOpts,
+    ) -> Result<vibe_publish::RepoInfo, vibe_publish::PublishError> {
+        self.0.create_repo(org, name, opts)
+    }
+}
+
+fn lookup_error(error: vibe_publish::PublishError) -> vibe_publish::PublishError {
+    use vibe_publish::PublishError::*;
+    match error {
+        Cancelled { .. } | ControlUnavailable { .. } | ScopeViolation { .. } => error,
+        _ => AnchorBaselineUnavailable,
     }
 }
 

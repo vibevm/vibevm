@@ -19,7 +19,10 @@ fn publish(json: bool, extra: &[&str]) -> Output {
     let user = UserScratch::new();
     let mut command = user.vibe();
     command
-        .env("VIBE_NO_DEFAULT_REGISTRY", "1")
+        .env("HOME", root.path())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", root.path().join("no-gitconfig"))
+        .env("GIT_ALLOW_PROTOCOL", "file")
         .env_remove("VIBEVM_PUBLISH_TOKEN")
         .env_remove("VIBEVM_PUBLISH_TOKEN_GITHUB")
         .env("HTTPS_PROXY", "http://127.0.0.1:9")
@@ -38,40 +41,23 @@ fn publish(json: bool, extra: &[&str]) -> Output {
 }
 
 #[test]
-fn dry_run_without_token_reports_presence_not_checked() {
-    let output = publish(false, &["--dry-run"]);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = std::str::from_utf8(&output.stdout).unwrap();
-    assert!(
-        stdout.contains("repository presence: not checked (no publish token for github.com)"),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("would push to `https://github.com/acme/"),
-        "{stdout}"
-    );
-    assert!(stdout.contains("tag `v0.1.0`"), "{stdout}");
-    assert!(!stdout.contains("Loaded publish token"), "{stdout}");
-}
-
-#[test]
-fn dry_run_without_token_json_reports_repo_presence_unchecked() {
-    let output = publish(true, &["--dry-run"]);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["repo_presence"], "unchecked");
-    assert_eq!(report["dry_run"], true);
-    assert_eq!(report["created_repo"], false);
-    assert_eq!(report["host"], "github.com");
-    assert_eq!(report["tag"], "v0.1.0");
+fn dry_run_without_token_requires_a_successful_lookup() {
+    for json in [false, true] {
+        let output = publish(json, &["--dry-run", "--allow-breaking-anchors"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("replay-target-not-found"));
+        for stream in [&output.stdout, &output.stderr] {
+            let text = String::from_utf8_lossy(stream);
+            assert!(
+                !text.contains("anchor_compat") && !text.contains("anchor-compat"),
+                "{text}"
+            );
+            assert!(
+                !text.contains("would push") && !text.contains("unchecked"),
+                "{text}"
+            );
+        }
+    }
 }
 
 #[test]

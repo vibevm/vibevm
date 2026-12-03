@@ -228,15 +228,21 @@ version = "0.0.1"
     )
     .unwrap();
 
-    // `--dry-run` against a deliberately invalid URL must NOT fail —
-    // dry-run on the direct path skips the git push entirely.
+    let bare = project.path().join("origin.git");
+    common::org_host::git(project.path(), &["init", "--bare", "origin.git"]);
+    let url = format!(
+        "file:///{}",
+        bare.to_string_lossy()
+            .replace('\\', "/")
+            .trim_start_matches('/')
+    );
     let out = vibe()
         .arg("--json")
         .arg("registry")
         .arg("publish")
         .arg(pkg_dir.path())
         .arg("--repo-url")
-        .arg("ssh://git@invalid.example/never/created.git")
+        .arg(&url)
         .arg("--dry-run")
         .arg("--path")
         .arg(project.path())
@@ -252,10 +258,8 @@ version = "0.0.1"
     assert_eq!(payload["ok"], true);
     assert_eq!(payload["mode"], "direct-git");
     assert_eq!(payload["dry_run"], true);
-    assert_eq!(
-        payload["repo_url"],
-        "ssh://***@invalid.example/never/created.git"
-    );
+    assert_eq!(payload["repo_url"], url);
+    assert!(common::org_host::git(&bare, &["for-each-ref"]).is_empty());
 }
 
 #[test]
@@ -276,9 +280,22 @@ version = "0.0.1"
     .unwrap();
 
     let secret = "publish-secret-must-not-escape";
+    let bare = project.path().join("origin.git");
+    common::org_host::git(project.path(), &["init", "--bare", "origin.git"]);
     let credentialed_url = format!("https://publisher:{secret}@invalid.example/never/created.git");
     for json in [false, true] {
         let mut command = vibe();
+        // Rewrite only this URL to a scratch bare repo; forbid network transports.
+        command
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", project.path().join("no-gitconfig"))
+            .env("GIT_CONFIG_COUNT", "1")
+            .env(
+                "GIT_CONFIG_KEY_0",
+                format!("url.{}.insteadOf", bare.display()),
+            )
+            .env("GIT_CONFIG_VALUE_0", &credentialed_url);
         if json {
             command.arg("--json");
         }
@@ -312,6 +329,7 @@ version = "0.0.1"
             stdout.contains("https://***@invalid.example/never/created.git"),
             "redacted URL missing from output: {stdout}"
         );
+        assert!(common::org_host::git(&bare, &["for-each-ref"]).is_empty());
         if json {
             let payload: serde_json::Value =
                 serde_json::from_slice(&out.stdout).expect("valid JSON");
