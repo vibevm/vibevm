@@ -39,6 +39,9 @@ use tui::settings::TreeSettings;
 /// requested surface.
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#CLI-SURFACE")]
 pub fn run(ctx: &output::Context, args: TreeArgs, offline: bool) -> Result<()> {
+    if args.schema_version == 2 && (!ctx.is_json() || args.layers) {
+        bail!("--schema-version 2 requires --json and cannot be used with --layers");
+    }
     let settings = TreeSettings::new();
     let prefs = settings.load();
 
@@ -80,9 +83,13 @@ pub fn run(ctx: &output::Context, args: TreeArgs, offline: bool) -> Result<()> {
         // The `ok`/`command` envelope keys are the only additions; the rest
         // is the schema document verbatim.
         let mut payload = serde_json::json!({ "ok": true, "command": "tree" });
-        if let (Value::Object(map), Ok(Value::Object(model))) =
-            (&mut payload, serde_json::to_value(&tree))
-        {
+        let model = if args.schema_version == 2 {
+            build::v2::enrich_boot(&root, &mut tree)?;
+            build::v2::json_v2(&tree)?
+        } else {
+            serde_json::to_value(&tree)?
+        };
+        if let (Value::Object(map), Value::Object(model)) = (&mut payload, model) {
             for (key, value) in model {
                 map.insert(key, value);
             }

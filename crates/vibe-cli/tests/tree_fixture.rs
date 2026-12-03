@@ -217,6 +217,142 @@ fn run_tree_json(root: &Path) -> Value {
     serde_json::from_str(&stdout).expect("stdout is JSON")
 }
 
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-089#TREE-SCHEMA-STAYS-V1")]
+fn schema_version_selects_tree_wire() {
+    use sha2::{Digest, Sha256};
+    let scratch = vibe_test_support::UserScratch::new();
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_fixture(root);
+    std::fs::write(
+        root.join("vibe.toml"),
+        MANIFEST.replace("[project]", "[project]\ngroup = 'org.acme'"),
+    )
+    .unwrap();
+    let document = r##"<spec xmlns="https://vibevm.org/spec/1">
+<title id="root">D</title>
+<Old title="Old"><status stage="impl" state="void" ref="#New"/></Old>
+<New title="New"/>
+</spec>"##;
+    std::fs::write(root.join(common::specs_root()).join("D.xml"), document).unwrap();
+
+    let report = |flags: &[&str], schema: &str| {
+        let output = scratch
+            .vibe()
+            .current_dir(root)
+            .args(["tree", "--json"])
+            .args(flags)
+            .assert()
+            .success();
+        let mut doc: Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+        assert_eq!(doc["ok"], true);
+        assert_eq!(doc["command"], "tree");
+        for key in ["ok", "command", "invoked_by", "unattended"] {
+            doc.as_object_mut().unwrap().remove(key);
+        }
+        let schema = serde_json::from_str(schema).unwrap();
+        jsonschema::validator_for(&schema)
+            .unwrap()
+            .validate(&doc)
+            .unwrap();
+        doc
+    };
+    let v1_schema = include_str!("../resources/package-tree.schema.v1.json");
+    let mut default = report(&[], v1_schema);
+    let mut v1 = report(&["--schema-version", "1"], v1_schema);
+    // Each run stamps its own wall-clock time.
+    for doc in [&mut default, &mut v1] {
+        assert!(
+            doc.as_object_mut()
+                .unwrap()
+                .remove("generated_at")
+                .unwrap()
+                .is_string()
+        );
+    }
+    assert_eq!(default, v1);
+    let v2 = report(
+        &["--schema-version", "2"],
+        include_str!("../resources/package-tree.schema.v2.json"),
+    );
+    assert_eq!(
+        v2["boot"]["renamed_anchors"],
+        serde_json::json!([{
+            "old_uri": "spec://org.acme/tree-fixture/D#Old",
+            "heir_uri": "spec://org.acme/tree-fixture/D#New",
+            "document": "spec://org.acme/tree-fixture/D"
+        }])
+    );
+    let static_lane = std::fs::read_to_string(root.join(common::static_md_rel())).unwrap();
+    let bodies: Vec<_> = static_lane
+        .split("<!-- vibe:static")
+        .skip(1)
+        .map(|segment| segment.split_once("-->\n").unwrap().1)
+        .collect();
+    let rows = v2["boot"]["static_md"]["contributions"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), bodies.len());
+    for (row, body) in rows.iter().zip(bodies) {
+        let digest = format!("{:x}", Sha256::digest(body.as_bytes()));
+        assert_eq!(row["content_sha256"], digest);
+        assert_eq!(row["hash12"], digest[..12]);
+    }
+    scratch
+        .vibe()
+        .current_dir(root)
+        .args(["tree", "--json", "--schema-version", "3"])
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("invalid value '3'"));
+
+    let outside = TempDir::new().unwrap();
+    // A valid remembered project must not rescue an incompatible invocation.
+    let last_project = toml::Value::String(root.to_str().unwrap().to_owned());
+    std::fs::write(
+        scratch.settings.join("settings.toml"),
+        format!("[vibe.tree]\nlast-project = {last_project}\n"),
+    )
+    .unwrap();
+    let settings = || {
+        walkdir::WalkDir::new(&scratch.settings)
+            .into_iter()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let data = entry
+                    .file_type()
+                    .is_file()
+                    .then(|| std::fs::read(entry.path()).unwrap());
+                (entry.into_path(), data)
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let before = settings();
+    for flags in [&[][..], &["--layers", "--json"]] {
+        let failure = scratch
+            .vibe()
+            .current_dir(outside.path())
+            .arg("tree")
+            .args(flags)
+            .args(["--schema-version", "2"])
+            .assert()
+            .failure();
+        let output = failure.get_output();
+        let diagnostic = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            diagnostic
+                .contains("--schema-version 2 requires --json and cannot be used with --layers"),
+            "{diagnostic}"
+        );
+        assert!(!diagnostic.contains("vibe init"));
+        assert_eq!(before, settings());
+    }
+}
+
 /// Index the `packages` array by `id` for lane-by-lane assertions.
 fn by_id(tree: &Value) -> BTreeMap<String, Value> {
     tree["packages"]

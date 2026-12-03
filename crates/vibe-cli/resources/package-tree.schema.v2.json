@@ -1,0 +1,232 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibespecs.org/schemas/package-tree/v2.json",
+  "title": "vibe package-tree",
+  "description": "Algorithmic snapshot of a vibevm project's spec/dependency tree: the resolved package graph, per-package effective boot load type, the generated static lane plus INDEX.md, and in-place @spec markers. Produced by `vibe tree --json`.",
+  "type": "object",
+  "required": ["schema_version", "project", "roots", "packages", "boot"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 2 },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "tool_version": { "type": "string" },
+    "project": {
+      "type": "object",
+      "required": ["root", "is_workspace", "host_namespace"],
+      "additionalProperties": false,
+      "properties": {
+        "root": { "type": "string", "description": "Absolute path to the project root" },
+        "name": { "type": ["string", "null"] },
+        "is_workspace": { "type": "boolean" },
+        "host_namespace": { "type": "string", "description": "Host authority for spec:// (e.g. \"vibevm\")" }
+      }
+    },
+    "roots": {
+      "type": "array",
+      "description": "Declared roots from vibe.toml [requires.packages], as \"group/name\"",
+      "items": { "$ref": "#/$defs/packageId" }
+    },
+    "packages": { "type": "array", "items": { "$ref": "#/$defs/package" } },
+    "boot": {
+      "type": "object",
+      "required": ["index_md", "renamed_anchors"],
+      "additionalProperties": false,
+      "properties": {
+        "renamed_anchors": { "type": "array", "items": { "$ref": "#/$defs/renamedAnchor" } },
+        "static_md": { "anyOf": [{ "$ref": "#/$defs/staticLane" }, { "type": "null" }] },
+        "index_md": { "$ref": "#/$defs/indexLane" }
+      }
+    },
+    "in_place_specs": { "type": "array", "items": { "$ref": "#/$defs/inPlaceSpec" } },
+    "diagnostics": { "type": "array", "items": { "$ref": "#/$defs/diagnostic" } }
+  },
+  "$defs": {
+    "packageId": { "type": "string", "pattern": "^[^/]+/[^/@]+$", "description": "\"group/name\"" },
+    "package": {
+      "type": "object",
+      "required": ["id", "group", "name", "kind", "version", "load", "condition", "dependencies"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/packageId" },
+        "group": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": { "enum": ["flow", "feat", "stack", "tool", "mcp", "lang", "doc", "app", "remap"] },
+        "version": { "type": "string" },
+        "bridge": { "type": "boolean", "const": true, "description": "Present only when this is a maintainer-authored bridge package" },
+        "authors": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Authors of package-owned bytes; never includes upstream-only authors" },
+        "upstream": { "$ref": "#/$defs/upstream" },
+        "content_hash": { "type": ["string", "null"] },
+        "source": { "$ref": "#/$defs/source" },
+        "load": { "$ref": "#/$defs/load" },
+        "condition": { "$ref": "#/$defs/condition" },
+        "dependencies": {
+          "type": "array",
+          "description": "Out-edges (children in the tree), as \"group/name\"",
+          "items": { "$ref": "#/$defs/packageId" }
+        }
+      }
+    },
+    "upstream": {
+      "type": "object",
+      "required": ["describes", "sources"],
+      "additionalProperties": false,
+      "properties": {
+        "describes": { "type": ["string", "null"], "description": "PURL of the foreign project adapted by the bridge" },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/upstreamSource" } }
+      }
+    },
+    "upstreamSource": {
+      "type": "object",
+      "required": ["name", "url", "ref", "commit", "tree_oid", "content_hash", "upstream_authors", "license", "license_path", "license_url", "license_file_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "url": { "type": "string" },
+        "ref": { "type": ["string", "null"] },
+        "commit": { "type": "string" },
+        "tree_oid": { "type": "string" },
+        "content_hash": { "type": "string" },
+        "upstream_authors": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Authors of the upstream bytes, distinct from bridge-package authors" },
+        "license": { "type": "string" },
+        "license_path": { "type": "string" },
+        "license_url": { "type": "string" },
+        "license_file_sha256": { "type": "string" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["registry", "git", "override", "path", "embedded", "local"], "description": "Which resolution path produced the entry. embedded = the in-tree packages/ of a source-installed vibe (PROP-030 §2); local = the project's own packages/ (PROP-030 §3.3) — per-project and portable, so unlike embedded it does not trip the reproducibility guard" },
+        "url": { "type": ["string", "null"] },
+        "ref": { "type": ["string", "null"] },
+        "commit": { "type": ["string", "null"] }
+      }
+    },
+    "load": {
+      "type": "object",
+      "required": ["type", "transitive", "in_static_md", "in_index_md"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["static", "dynamic", "none"], "description": "Effective lane actually built. none = the package ships no boot snippet" },
+        "transitive": { "type": "boolean", "description": "Effective static was forced by a static-transitive ancestor, not the package's own declaration" },
+        "declared": { "enum": ["static", "dynamic", "static-transitive", null], "description": "Consumer's declared link for this edge (null = not declared)" },
+        "origin": { "enum": ["declared", "suggested", "default", "static-transitive", "when-forced", "none"], "description": "Why type has its value" },
+        "in_static_md": { "type": "boolean", "description": "Physically present as a contribution in the generated static lane (the S column)" },
+        "in_index_md": { "type": "boolean", "description": "Physically present as an entry in INDEX.md" },
+        "boot_path": { "type": ["string", "null"], "description": "Project-relative source boot file that landed, if any" }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "required": ["present"],
+      "additionalProperties": false,
+      "properties": {
+        "present": { "type": "boolean" },
+        "raw": { "type": ["string", "null"], "description": "e.g. \"os:windows\"" },
+        "kind": { "enum": ["os", null] },
+        "value": { "type": ["string", "null"] }
+      }
+    },
+    "renamedAnchor": {
+      "type": "object",
+      "required": ["old_uri", "heir_uri", "document"],
+      "additionalProperties": false,
+      "properties": {
+        "old_uri": { "type": "string" },
+        "heir_uri": { "type": "string" },
+        "document": { "type": "string" }
+      }
+    },
+    "staticLane": {
+      "type": "object",
+      "required": ["present", "path", "bytes", "lines", "contributions"],
+      "additionalProperties": false,
+      "properties": {
+        "present": { "type": "boolean" },
+        "state": { "type": "string", "enum": ["present", "absent", "unreadable"], "description": "Whether the lane file was read, does not exist, or exists but could not be read" },
+        "error": { "type": "string", "description": "The read error, only when state is unreadable" },
+        "path": { "type": "string" },
+        "bytes": { "type": "integer", "minimum": 0, "description": "Total size of the generated static lane — the status-line indicator" },
+        "lines": { "type": "integer", "minimum": 0 },
+        "contributions": { "type": "array", "items": { "$ref": "#/$defs/staticContribution" } }
+      }
+    },
+    "staticContribution": {
+      "type": "object",
+      "required": ["order", "origin", "source_path", "content_sha256", "hash12"],
+      "additionalProperties": false,
+      "properties": {
+        "order": { "type": "integer", "minimum": 0 },
+        "origin": { "type": "string", "description": "\"group/name\" pkgref, or host rel-path for authored boot" },
+        "source_path": { "type": "string", "description": "Workspace-relative source file" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "lines": { "type": "integer", "minimum": 0 },
+        "content_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "hash12": { "type": "string", "pattern": "^[0-9a-f]{12}$" },
+        "embeds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["address", "start_line", "end_line"],
+            "properties": {
+              "address": { "type": "string" },
+              "start_line": { "type": "integer" },
+              "end_line": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    "indexLane": {
+      "type": "object",
+      "required": ["present", "path", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "present": { "type": "boolean" },
+        "state": { "type": "string", "enum": ["present", "absent", "unreadable"], "description": "Whether the lane file was read, does not exist, or exists but could not be read" },
+        "error": { "type": "string", "description": "The read error, only when state is unreadable" },
+        "path": { "type": "string" },
+        "static_pointer": { "type": ["string", "null"], "description": "INDEX.md \"static\" field → generated static artifact path, if any" },
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/indexEntry" } }
+      }
+    },
+    "indexEntry": {
+      "type": "object",
+      "required": ["order", "path", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "order": { "type": "integer", "minimum": 0 },
+        "path": { "type": "string" },
+        "kind": { "enum": ["static", "dynamic"], "description": "INDEX read-timing axis (when-gated=dynamic). NOT the package load type" },
+        "when": { "type": ["string", "null"] }
+      }
+    },
+    "inPlaceSpec": {
+      "type": "object",
+      "required": ["carrier", "address", "file", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "carrier": { "enum": ["@spec", "#use", "#embed", "#source"] },
+        "address": { "type": "string", "description": "spec:// URI" },
+        "file": { "type": "string", "description": "Project-relative" },
+        "line": { "type": "integer", "minimum": 1 },
+        "resolved": { "type": "boolean" },
+        "target_package": { "type": ["string", "null"] }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": ["severity", "code", "message", "spec_ref"],
+      "additionalProperties": false,
+      "properties": {
+        "severity": { "enum": ["info", "warn", "error"] },
+        "code": { "type": "string" },
+        "message": { "type": "string" },
+        "locator": { "type": ["string", "null"] },
+        "spec_ref": { "type": "string", "description": "spec:// URI of the REQ this diagnostic enforces (scaffold-F)" }
+      }
+    }
+  }
+}

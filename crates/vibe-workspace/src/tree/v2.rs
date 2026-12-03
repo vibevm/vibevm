@@ -94,6 +94,33 @@ pub fn enrich_boot(root: &Path, tree: &mut PackageTree) -> Result<()> {
     Ok(())
 }
 
+/// Serialize an enriched tree using the v2 wire schema, retaining the v1 fields.
+/// ```no_run
+/// # fn example(root: &std::path::Path) -> anyhow::Result<()> {
+/// let mut tree = vibe_workspace::tree::build_tree(root)?;
+/// vibe_workspace::tree::v2::enrich_boot(root, &mut tree)?;
+/// let report = vibe_workspace::tree::v2::json_v2(&tree)?;
+/// assert_eq!(report["schema_version"], 2);
+/// # Ok(()) }
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#TREE-SCHEMA-STAYS-V1")]
+pub fn json_v2(tree: &PackageTree) -> Result<serde_json::Value> {
+    let mut doc = serde_json::to_value(tree)?;
+    doc["schema_version"] = 2.into();
+    doc["boot"]["renamed_anchors"] = serde_json::to_value(&tree.boot.renamed_anchors)?;
+    if let Some(lane) = &tree.boot.static_md {
+        let rows = doc["boot"]["static_md"]["contributions"]
+            .as_array_mut()
+            .context("missing serialized static contributions")?;
+        // Both sequences come from the same lane; serialization preserves its order.
+        for (row, contribution) in rows.iter_mut().zip(&lane.contributions) {
+            row["content_sha256"] = contribution.content_sha256.as_str().into();
+            row["hash12"] = contribution.hash12.as_str().into();
+        }
+    }
+    Ok(doc)
+}
+
 fn installed(
     project: &Arc<Project>,
     locked: Lockfile,
