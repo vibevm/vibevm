@@ -63,6 +63,13 @@ fn full_oid(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+fn parse_oid(stdout: &[u8]) -> Option<String> {
+    let line = std::str::from_utf8(stdout)
+        .ok()?
+        .trim_end_matches(['\r', '\n']);
+    full_oid(line).then(|| line.to_owned())
+}
+
 fn invalid(path: &str) -> ReplayError {
     ReplayError::InvalidTree(path.to_owned())
 }
@@ -111,8 +118,13 @@ impl GitTree {
     /// Resolve `reference` once in `root`, then enumerate the resulting commit by OID.
     pub fn freeze(root: &Path, reference: &str) -> Result<Self, ReplayError> {
         let root = root.canonicalize().map_err(|_| invalid("."))?;
+        let oid = Self::resolve_commit(&root, reference)?;
+        Self::at_commit(&root, reference, &oid)
+    }
+
+    pub(crate) fn resolve_commit(root: &Path, reference: &str) -> Result<String, ReplayError> {
         let resolved = git(
-            &root,
+            root,
             &[
                 "rev-parse",
                 "--verify",
@@ -124,19 +136,56 @@ impl GitTree {
         if !resolved.status.success() || reference.is_empty() {
             return Err(ReplayError::MissingRef(reference.into()));
         }
-        let oid = std::str::from_utf8(&resolved.stdout)
-            .ok()
-            .and_then(|line| line.strip_suffix('\n'))
-            .map(|s| s.strip_suffix('\r').unwrap_or(s))
-            .filter(|s| full_oid(s))
-            .ok_or_else(|| invalid("."))?;
+        parse_oid(&resolved.stdout).ok_or_else(|| invalid("."))
+    }
+
+    pub(crate) fn merge_base(root: &Path, head: &str, target: &str) -> Option<String> {
+        if !full_oid(head)
+            || !full_oid(target)
+            || Self::resolve_commit(root, target).ok()? != target
+        {
+            return None;
+        }
+        let result = git(root, &["merge-base", head, target]).ok()?;
+        result.status.success().then(|| parse_oid(&result.stdout))?
+    }
+
+    pub(crate) fn path_history(root: &Path, head: &str, paths: &[String]) -> Option<Vec<String>> {
+        if !full_oid(head) || paths.is_empty() {
+            return None;
+        }
+        let mut args = vec![
+            "--literal-pathspecs",
+            "log",
+            "-n",
+            "50",
+            "--format=%H",
+            head,
+            "--",
+        ];
+        args.extend(paths.iter().map(String::as_str));
+        let result = git(root, &args).ok()?;
+        if !result.status.success() {
+            return None;
+        }
+        std::str::from_utf8(&result.stdout)
+            .ok()?
+            .lines()
+            .map(|line| full_oid(line).then(|| line.to_owned()))
+            .collect()
+    }
+
+    pub(crate) fn at_commit(root: &Path, reference: &str, oid: &str) -> Result<Self, ReplayError> {
+        if !full_oid(oid) {
+            return Err(invalid("."));
+        }
         let listing =
-            git(&root, &["ls-tree", "-r", "-z", "--full-tree", oid]).map_err(|_| invalid("."))?;
+            git(root, &["ls-tree", "-r", "-z", "--full-tree", oid]).map_err(|_| invalid("."))?;
         if !listing.status.success() {
             return Err(invalid("."));
         }
         let mut tree = Self {
-            root,
+            root: root.into(),
             display_ref: reference.into(),
             oid: oid.into(),
             files: BTreeMap::new(),
@@ -220,7 +269,7 @@ impl GitTree {
         &self.oid
     }
 
-    fn validate(&self, path: &str, directory: bool) -> Result<(), ReplayError> {
+    fn validate_spelling(&self, path: &str) -> Result<(), ReplayError> {
         if !path.split('/').all(portable) {
             return Err(invalid(path));
         }
@@ -230,6 +279,23 @@ impl GitTree {
             {
                 return Err(invalid(name));
             }
+        }
+        Ok(())
+    }
+
+    // Historical search ignores non-regular forms, but a spelling collision
+    // makes the revision ambiguous even when another candidate is regular.
+    pub(crate) fn historical_entry(&self, path: &str) -> Result<Option<&GitBlob>, ReplayError> {
+        self.validate_spelling(path)?;
+        Ok(self
+            .files
+            .get(path)
+            .filter(|b| matches!(b.mode(), "100644" | "100755")))
+    }
+
+    fn validate(&self, path: &str, directory: bool) -> Result<(), ReplayError> {
+        self.validate_spelling(path)?;
+        for name in prefixes(path) {
             if let Some(blob) = self.files.get(name)
                 && (directory || name != path || !matches!(blob.mode(), "100644" | "100755"))
             {
@@ -313,6 +379,10 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(tree.entry("ok/bin").unwrap().unwrap().mode(), "100755");
+        for path in ["link", "link/file", "submodule", "submodule/file", "ok"] {
+            assert_eq!(tree.historical_entry(path).unwrap(), None, "{path}");
+        }
+        assert!(tree.historical_entry("a/y").is_err());
         for path in [
             "A/x",
             "a/new",
