@@ -84,7 +84,7 @@ impl HeldChange {
         Self::open(selected, id)?.pin_with(selected, id, refresh, || {})
     }
 
-    fn pin_with(
+    pub(in crate::change) fn pin_with(
         &self,
         selected: &SelectedWorkspace,
         id: &str,

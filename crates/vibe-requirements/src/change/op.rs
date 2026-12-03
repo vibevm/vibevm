@@ -1,6 +1,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-PAYLOAD-AND-OPID");
 
 mod payload;
+mod pin;
 pub use payload::{BodyInput, PayloadInput, UnitFields};
 
 use super::{HeldChange, Named, Operation, read_dialect_changes, resolve};
@@ -28,6 +29,7 @@ fn operation_object<S: Serializer>(op: &Option<Operation>, s: S) -> Result<S::Ok
     s.collect_map(op.iter().flat_map(Operation::wire_fields))
 }
 
+type Appended = (Operation, Vec<Diagnostic>);
 type Refusal = (&'static str, String, &'static str);
 fn unsupported(error: impl Display) -> Refusal {
     (
@@ -37,9 +39,9 @@ fn unsupported(error: impl Display) -> Refusal {
     )
 }
 impl ChangeOpReport {
-    fn result(id: &str, result: Result<Operation, Refusal>) -> Self {
+    fn result(id: &str, result: Result<Appended, Refusal>) -> Self {
         let (operation, diagnostics) = match result {
-            Ok(op) => (Some(op), vec![]),
+            Ok((op, diagnostics)) => (Some(op), diagnostics),
             Err((code, message, fix)) => (
                 None,
                 vec![Diagnostic {
@@ -79,6 +81,19 @@ pub fn append(
     explicit: Option<&str>,
     op: Operation,
     payload: Option<PayloadInput>,
+    pin: bool,
+) -> ChangeOpReport {
+    append_with(selected, id, explicit, op, payload, pin, || Ok(()))
+}
+
+fn append_with(
+    selected: &SelectedWorkspace,
+    id: &str,
+    explicit: Option<&str>,
+    op: Operation,
+    payload: Option<PayloadInput>,
+    pin: bool,
+    before_manifest: impl FnOnce() -> Result<(), Refusal>,
 ) -> ChangeOpReport {
     let name = id.strip_prefix("native:").unwrap_or(id);
     let result = (|| {
@@ -101,7 +116,7 @@ pub fn append(
                 unsupported(e)
             }
         })?;
-        append_locked(selected, &held, explicit, op, payload, || Ok(()))
+        append_locked(selected, &held, explicit, op, payload, pin, before_manifest)
     })();
     ChangeOpReport::result(name, result)
 }
@@ -112,8 +127,9 @@ fn append_locked(
     explicit: Option<&str>,
     mut op: Operation,
     payload: Option<PayloadInput>,
+    pin: bool,
     before_manifest: impl FnOnce() -> Result<(), Refusal>,
-) -> Result<Operation, Refusal> {
+) -> Result<Appended, Refusal> {
     let read = held.read_model().map_err(unsupported)?;
     let model = read.model();
     op.id = match explicit {
@@ -126,6 +142,7 @@ fn append_locked(
                 .ok_or_else(|| unsupported("no free operation id"))?
         }
     };
+    op.base = super::BasePin::Unpinned;
     let filename = format!("{}.xml", op.id);
     op.payload = payload.as_ref().map(|_| format!("payload/{filename}"));
     let before = model.delta_text.as_deref();
@@ -140,6 +157,13 @@ fn append_locked(
             unsupported(e)
         }
     })?;
+    let xml = payload
+        .map(|input| input.render(selected, model, &op))
+        .transpose()?;
+    if let Some(xml) = &xml {
+        super::model::validate_payload(&op, xml.as_bytes()).map_err(unsupported)?;
+    }
+    let (candidate, appended) = pin::finalize(selected, model, &op, candidate, pin)?;
     let project = Project::open(&selected.selected_root).map_err(unsupported)?;
     let mut stage = project
         .prepare_in(held.directory(), DELTA_FILE, candidate.as_bytes(), None)
@@ -161,8 +185,7 @@ fn append_locked(
         }
     };
     let mut manifest_published = false;
-    if let Some(input) = payload {
-        let xml = input.render(selected, model, &op)?;
+    if let Some(xml) = xml {
         let parent = held.directory();
         let (dir, created) = parent
             .ensure_child_recording("payload")
@@ -249,7 +272,7 @@ fn append_locked(
         recheck()?;
         publish(&mut stage).map_err(unsupported)?;
     }
-    Ok(op)
+    Ok(appended)
 }
 
 #[cfg(test)]
@@ -290,6 +313,7 @@ fn foundation_payload_transaction() {
             None,
             op.clone(),
             Some(PayloadInput::Retext(None)),
+            false,
             || {
                 fs::set_permissions(&parent, fs::Permissions::from_mode(0o555)).unwrap();
                 Err(unsupported("injected refusal"))
@@ -315,6 +339,7 @@ fn foundation_payload_transaction() {
             None,
             op.clone(),
             Some(PayloadInput::Retext(None)),
+            false,
             || {
                 assert_eq!(
                     append(
@@ -322,7 +347,8 @@ fn foundation_payload_transaction() {
                         ID,
                         None,
                         op.clone(),
-                        Some(PayloadInput::Retext(None))
+                        Some(PayloadInput::Retext(None)),
+                        false
                     )
                     .diagnostics[0]
                         .code,

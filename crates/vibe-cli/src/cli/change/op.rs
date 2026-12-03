@@ -14,6 +14,9 @@ pub struct ChangeOpCommon {
     pub change: String,
     #[arg(long)]
     pub op_id: Option<String>,
+    /// Record the current target state on this operation only.
+    #[arg(long)]
+    pub pin: bool,
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
     #[arg(long)]

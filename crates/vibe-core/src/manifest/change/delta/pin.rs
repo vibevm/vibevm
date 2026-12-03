@@ -4,7 +4,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#PIN-COMMAND");
 use super::{ChangeDelta, ChangeManifest, DeltaError, DeltaErrorKind, refusal};
 use crate::manifest::{MigrationTokenEdit, replay_authored_tokens};
 use std::ops::Range;
-use toml_edit::{Item, Table, Value};
+use toml_edit::{Item, Value};
 
 /// The operation id and the new `base` wire value (`absent` or a digest).
 /// ```
@@ -63,25 +63,18 @@ pub fn plan_delta_pins(
     change: &ChangeManifest,
     pins: &[DeltaPin<'_>],
 ) -> Result<DeltaPinPlan, DeltaError> {
-    ChangeDelta::parse_str(text, change)?;
+    let delta = ChangeDelta::parse_str(text, change)?;
     let document_error = |key, reason| refusal(DeltaErrorKind::Syntax, "document", key, reason);
     let document = toml_edit::Document::parse(text)
         .map_err(|_| document_error("document", "not a TOML document"))?;
     let mut edits = Vec::new();
     if !pins.is_empty() {
-        let operations = document
-            .get("operation")
-            .and_then(Item::as_array_of_tables)
-            .ok_or_else(|| {
-                document_error(
-                    "operation",
-                    "pins are written only into [[operation]] tables",
-                )
-            })?;
         for &pin in pins {
-            let table = operations
+            let table = delta
+                .operations()
                 .iter()
-                .find(|t| t.get("id").and_then(Item::as_str) == Some(pin.operation))
+                .position(|op| op.id == pin.operation)
+                .and_then(|i| document.get("operation")?.get(i))
                 .ok_or_else(|| {
                     refusal(
                         DeltaErrorKind::OperationId,
@@ -107,12 +100,8 @@ pub fn plan_delta_pins(
     })
 }
 
-fn pin_edit(
-    text: &str,
-    table: &Table,
-    pin: DeltaPin<'_>,
-) -> Result<MigrationTokenEdit, DeltaError> {
-    let key = if table.contains_key("base") {
+fn pin_edit(text: &str, table: &Item, pin: DeltaPin<'_>) -> Result<MigrationTokenEdit, DeltaError> {
+    let key = if table.get("base").is_some() {
         "base"
     } else {
         "target"
@@ -135,6 +124,13 @@ fn pin_edit(
     let quoted = serde_json::Value::from(pin.base).to_string();
     let (before_span, before_token, after_token) = if key == "base" {
         (span, original.into(), quoted)
+    } else if table.is_inline_table() {
+        // Insert beside the target value, before its original separator or closing brace.
+        (
+            span.end..span.end,
+            String::new(),
+            format!(", base = {quoted}"),
+        )
     } else {
         insertion(text, span, &quoted)
     };

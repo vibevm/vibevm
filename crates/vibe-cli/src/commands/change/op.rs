@@ -23,6 +23,7 @@ fn fields(f: UnitArgs) -> UnitFields {
     }
 }
 
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-COMMAND")]
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-REPORT")]
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-REMOVE")]
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-RENAME")]
@@ -92,6 +93,7 @@ pub(super) fn run(ctx: &Context, args: ChangeOpArgs) -> anyhow::Result<Option<u8
             common.op_id.as_deref(),
             op,
             payload,
+            common.pin,
         ),
         Err(error) => ChangeOpReport::unavailable(&common.change, format!("{error:#}")),
     };
