@@ -4,10 +4,8 @@
 //! through the registered server (`dispatch_one`). This is the
 //! cell-has-oracle net the replacement protocol requires (R-040): the four
 //! tool cells are referenced here by name.
-
-use std::sync::LazyLock;
-
 use serde_json::{Value, json};
+use std::sync::LazyLock;
 use vibe_core::manifest::CURRENT_SCHEMA_VERSION;
 use vibe_mcp::tools::{
     AgenticExplainMcpTool, ListToolsMcpTool, MaterialiseSubskillMcpTool, McpTool, QueryMcpTool,
@@ -15,7 +13,8 @@ use vibe_mcp::tools::{
     default_tools,
 };
 use vibe_mcp::{ServerContext, ToolError, dispatch_one};
-
+#[path = "tools_oracle/coverage.rs"]
+mod coverage;
 // The dispatcher-compatibility oracles for the three result arms live
 // out of line for the 600-line file budget, by the crate's own idiom.
 #[path = "tools_oracle/dispatch_compat.rs"]

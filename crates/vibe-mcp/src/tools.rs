@@ -127,6 +127,7 @@ pub fn default_tools() -> Vec<Box<dyn McpTool>> {
         Box::new(RequirementsQueryMcpTool),
         Box::new(UnitsQueryMcpTool),
         Box::new(ChangeQueryMcpTool),
+        Box::new(CoverageQueryMcpTool),
         Box::new(ProcessStatusMcpTool),
         Box::new(ReadDocMcpTool),
         Box::new(ReadSpecMcpTool),
@@ -498,6 +499,8 @@ pub mod units_query;
 pub use units_query::UnitsQueryMcpTool;
 pub mod change_query;
 pub use change_query::ChangeQueryMcpTool;
+pub mod coverage_query;
+pub use coverage_query::CoverageQueryMcpTool;
 pub mod process_status;
 pub use process_status::ProcessStatusMcpTool;
 

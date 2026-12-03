@@ -142,6 +142,10 @@ Tools:
   document, the same one `vibe units --json` prints, and no unit text. Ask
   `space="baseline"` for what is in force now. Read-only: no sync, project
   write, provider or LLM call.
+- **`coverage_query(change?, prefix?, evidence?)`** — supply exactly one change
+  name or `spec://` address prefix. Optional evidence names a regular file by
+  its portable path relative to the server project root. Returns the same
+  read-only `vibe-coverage-report/1` document as `vibe coverage --json`.
 - **`change_query(mode, id?, ids?)`** — read authored changes of the
   selected workspace node (PROP-071): `list` names every change, `show`
   returns one change's digests, documents, work items and origin drift,
