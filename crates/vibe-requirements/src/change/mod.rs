@@ -66,6 +66,7 @@ mod model_cases;
 
 pub mod evaluation;
 pub mod replay;
+pub mod review;
 
 mod read;
 pub use read::{SavedChange, SavedChangeError, plan_saved_change_migration, read_saved_change};
