@@ -279,6 +279,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         Command::Units(_) => FiniteFallback("Command units"),
         Command::Coverage(_) => FiniteFallback("Command coverage"),
         Command::Dialect(_) => FastMetadata,
+        Command::Workflow(_) => FiniteFallback("Command workflow"),
         Command::Change(_) => FiniteFallback("Command change"),
         Command::Why(_) => FiniteFallback("Command why"),
         Command::Derive(_) => FiniteFallback("Command derive"),

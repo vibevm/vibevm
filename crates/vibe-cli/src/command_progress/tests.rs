@@ -313,3 +313,16 @@ fn telegram_policy_separates_remote_operations_from_local_output() {
         assert_eq!(parsed_policy(args, true), CommandPolicy::FastMetadata)
     }
 }
+
+#[test]
+fn workflow_finite_task_observed() {
+    let recorder = Arc::new(Recorder::default());
+    let progress = Progress::new(recorder.clone());
+    let policy = parsed_policy(&["vibe", "workflow", "diagnose"], true);
+    CommandActivity::start_with(&progress, policy).complete(true);
+    let events = recorder.0.lock().unwrap();
+    assert!(
+        matches!(&events[0].kind,ProgressEventKind::Started{label,..} if label=="Command workflow")
+    );
+    assert!(matches!(events[1].kind, ProgressEventKind::Finished { .. }));
+}

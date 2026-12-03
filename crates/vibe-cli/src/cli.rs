@@ -121,6 +121,8 @@ pub use units::*;
 pub use user::*;
 pub use vars::*;
 pub use vvm::*;
+mod workflow;
+pub use workflow::*;
 pub use workspace::*;
 
 #[derive(Debug, Parser)]

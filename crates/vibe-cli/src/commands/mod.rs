@@ -122,6 +122,7 @@ pub mod vars;
 pub mod vvm;
 pub mod where_cmd;
 pub mod why;
+pub mod workflow;
 pub mod workspace;
 pub(crate) mod workspace_tui;
 

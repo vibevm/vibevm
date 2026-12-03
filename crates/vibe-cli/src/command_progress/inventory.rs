@@ -18,6 +18,7 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "clean",
     "command",
     "contrib",
+    "coverage",
     "create",
     "deploy",
     "deployments",
@@ -78,7 +79,6 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "undeploy",
     "uninstall",
     "units",
-    "coverage",
     "update",
     "user",
     "validate",
@@ -87,5 +87,6 @@ pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "version",
     "where",
     "why",
+    "workflow",
     "workspace",
 ];

@@ -76,6 +76,7 @@ vibe-publish.workspace = true
 # (`vibe_index::cli::add::add`), so the entry is born by the code an
 # operator's `vibe-index add` runs, never by a second copy of it.
 vibe-index.workspace = true
+vibe-workflow.workspace = true
 vibe-workspace.workspace = true
 vibe-mcp.workspace = true
 vibe-orchestrator.workspace = true
@@ -153,6 +154,7 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+ring.workspace = true
 vibe-template.workspace = true
 walkdir.workspace = true
 # The launch tests write a prompt-base set and must digest it with the same

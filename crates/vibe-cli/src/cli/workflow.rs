@@ -1,0 +1,105 @@
+//! Consumer workflow command line. The closed vocabularies are kernel wire types.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CLI-SURFACE");
+use clap::builder::{PossibleValuesParser, TypedValueParser};
+use serde::de::DeserializeOwned;
+use std::path::PathBuf;
+use vibe_workflow::model::{AutoControlMode, ControlLevel, StorageKind, WorkflowTrack};
+
+fn choices<T: DeserializeOwned + Clone + Send + Sync + 'static>(
+    values: &'static [&'static str],
+) -> impl TypedValueParser<Value = T> {
+    PossibleValuesParser::new(values.iter().copied())
+        .try_map(|s| serde_json::from_value(serde_json::Value::String(s)))
+}
+const STORAGE: &[&str] = &["private", "shared", "custom"];
+#[derive(Debug, clap::Args)]
+pub struct WorkflowArgs {
+    /// Selected consumer root.
+    #[arg(long, global = true, default_value = ".")]
+    pub path: PathBuf,
+    #[command(subcommand)]
+    pub command: WorkflowVerb,
+}
+#[derive(Debug, clap::Subcommand)]
+pub enum WorkflowVerb {
+    /// Create a session or replay its creation.
+    Start {
+        #[arg(long, value_parser = choices::<WorkflowTrack>(&["bridge", "upgrade", "deslop", "import", "adopt"]))]
+        track: WorkflowTrack,
+        #[arg(long)]
+        creation_key: String,
+        #[arg(long, visible_alias="control", value_parser = choices::<ControlLevel>(&["strict", "yolo-arch-guard", "yolo"]))]
+        control_level: Option<ControlLevel>,
+        #[arg(long, default_value="private", value_parser = choices::<StorageKind>(STORAGE))]
+        storage: StorageKind,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+    },
+    /// Read the committed session without advancing it.
+    Status {
+        #[arg(long)]
+        session: String,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+    },
+    /// Read, acknowledge or relay the outstanding instruction, or adopt an imported snapshot.
+    Next {
+        #[arg(long)]
+        session: String,
+        #[arg(long, requires_all=["issued_generation", "evidence"])]
+        ack: Option<String>,
+        #[arg(long, requires = "ack")]
+        evidence: Option<PathBuf>,
+        #[arg(long)]
+        issued_generation: Option<u64>,
+        #[arg(long, conflicts_with_all=["ack", "evidence", "relay"], requires_all=["issued_generation", "commit_digest"])]
+        adopt_import: bool,
+        #[arg(long, requires = "adopt_import")]
+        commit_digest: Option<String>,
+        #[arg(long)]
+        relay: bool,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+    },
+    /// Submit the owner's detached signature over an exact effect manifest.
+    Decide {
+        #[arg(long)]
+        session: String,
+        #[arg(long)]
+        step: String,
+        #[arg(long)]
+        issued_generation: u64,
+        #[arg(long)]
+        actor: Option<String>,
+        #[arg(long)]
+        confirm_digest: Option<String>,
+        #[arg(long)]
+        proof: Option<PathBuf>,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+    },
+    /// Relocate a committed session without changing its outstanding instruction.
+    Move {
+        #[arg(long)]
+        session: String,
+        #[arg(long, value_parser = choices::<StorageKind>(STORAGE))]
+        to: StorageKind,
+        #[arg(long)]
+        step: String,
+        #[arg(long)]
+        issued_generation: u64,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+    },
+    /// Inspect domain evidence without creating a session.
+    Diagnose,
+    /// Reserved for workflow telemetry.
+    Slop {
+        #[arg(long, value_parser = choices::<AutoControlMode>(&["advisory", "enforce-ratchet"]))]
+        auto_control: Option<AutoControlMode>,
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+        #[arg(long)]
+        scope: Option<PathBuf>,
+    },
+}

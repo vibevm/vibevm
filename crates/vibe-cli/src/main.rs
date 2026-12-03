@@ -395,6 +395,11 @@ fn run() -> ExitCode {
                 Ok(None) => Ok(()),
                 Err(error) => Err(error),
             },
+            Command::Workflow(args) => match commands::workflow::run(&ctx, args, read_env_opt) {
+                Ok(Some(code)) => return ExitCode::from(code),
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            },
             Command::Why(args) => commands::why::run(&ctx, args),
             Command::Derive(args) => commands::derive::run(&ctx, args),
             Command::Refactor(args) => commands::refactor::run(&ctx, args, cli.offline),

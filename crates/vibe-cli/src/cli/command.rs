@@ -259,6 +259,10 @@ pub enum Command {
     #[command(display_order = grouped_help::INSPECTION)]
     Change(ChangeArgs),
 
+    /// Drive or inspect a consumer workflow.
+    #[command(display_order = grouped_help::AUTHORING)]
+    Workflow(WorkflowArgs),
+
     /// Explain why a package is in (or out of) this project's effective
     /// world: the admitting chain with its rule, or the blocked edges and
     /// what blocked them (PROP-050 ##VIBE-WHY).
