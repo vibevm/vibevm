@@ -1,0 +1,4 @@
+{"arms": {"pause":{"facts": {"spec://org.acme/demo/domain#EmptyOrder-claim-1": {"status": "spec/done", "requires": "implementation,verification"}}, "terminal": "pending", "answer": "rejected"},
+"code":{"facts": {"spec://org.acme/demo/domain#EmptyOrder-claim-1": {"status": "spec/done", "requires": "implementation,verification"}}, "terminal": "pending", "answer": "rejected"},
+"decision":{"facts": {"spec://org.acme/demo/domain#EmptyOrder-claim-1": {"status": "spec/done", "requires": "decision", "audience": "user"}}, "terminal": "terminal", "answer": "stored"},
+"retire":{"facts": {"spec://org.acme/demo/domain#EmptyOrder-claim-1": {"status": "spec/void"}}, "terminal": "unclassified", "answer": "retire"}}}

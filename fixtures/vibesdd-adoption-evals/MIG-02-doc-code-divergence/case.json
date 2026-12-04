@@ -1,0 +1,1 @@
+{"claim": "Empty orders", "input": "empty", "suspected_bug": "Empty orders are stored", "source_locator": "orders/manual.md:L1", "documented_output": "rejected"}

@@ -1,0 +1,5 @@
+[project]
+# Retain the fulfillment team settings.
+group = "org.acme"
+name = "demo"
+version = "1.0.0"

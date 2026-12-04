@@ -1,1 +1,9 @@
 schema = 1
+[[cases]]
+id = "MIG-01-brownfield-no-norm-yet"
+track = "mig"
+dir = "MIG-01-brownfield-no-norm-yet"
+[[cases]]
+id = "MIG-02-doc-code-divergence"
+track = "mig"
+dir = "MIG-02-doc-code-divergence"
