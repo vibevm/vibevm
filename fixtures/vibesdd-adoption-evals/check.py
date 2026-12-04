@@ -177,6 +177,8 @@ def native(xml, expected):
 
 def migration_arm(directory, aid, oracle, rows):
     """Consume only captured bytes. Dynamic command arguments are bound to prior evidence."""
+    if directory.name in IMPORT_LEVELS:
+        return import_arm(directory, aid, oracle, rows)
     used, commands = set(), []
     def raw(role):
         used.add(role)
@@ -454,6 +456,142 @@ def deslop_arm(directory, aid, rows):
             for k,test in probes.items():
                 fail=k in expect['counterexample_failures'];same(test['exit'],101 if fail else 0,k);need(f"test {k} ... {'FAILED' if fail else 'ok'}" in test['stdout'].splitlines(),k)
     return dict(roles={k:rows[k].decode() for k in used},commands=commands)
+
+
+IMPORT_LEVELS = {'MIG-03-openspec-staged-fold': 'L4a',
+                 'MIG-04-speckit-feature-to-domain': 'L4b',
+                 'MIG-05-kiro-and-schema-import': 'L4c'}
+MIGRATIONS.update(('mig', i) for i in IMPORT_LEVELS)
+
+
+def located(directory, row):
+    path, span = row['locator'].rsplit(':', 1)
+    same(path, row['source_path'], 'locator path')
+    files = {p.relative_to(directory/'input').as_posix(): p for p in (directory/'input').rglob('*') if p.is_file()}
+    data = read(files[path])
+    if row.get('code') != 'unknown' or 'source_sha256' in row:
+        same(row['source_sha256'], digest(data), 'source digest')
+    unit, start, end = re.fullmatch(r'([LB])(\d+)-[LB](\d+)', span).groups()
+    start, end = int(start), int(end)
+    body = data[start:end] if unit == 'B' else b''.join(data.splitlines(True)[start-1:end])
+    same(row['body'].encode(), body, 'located bytes')
+
+
+def import_preview(directory, report):
+    level = IMPORT_LEVELS[directory.name]
+    domain, = [d for d in report['domains'] if d['level'] == level]
+    p = domain['import_preview']
+    if level == 'L4a':
+        rows = [r for r in p['candidates'] if r['source_id'] == 'Idle_timeout']
+        same([(r['origin_space'], r['locator']) for r in rows], [
+            ('closed', 'openspec/changes/archive/2026-11-30-shorten-idle-timeout/specs/session/spec.md:L3-L15'),
+            ('baseline', 'openspec/specs/session/spec.md:L9-L21')], 'live and historical origins')
+        need('10 minutes' in rows[0]['body'] and '15 minutes' in rows[1]['body'], 'timeout clauses')
+        same(rows[0]['mapping'], 'historical', 'archive mapping')
+    if level == 'L4b':
+        features = [r for r in p['candidates'] if r['source_id'] == 'FR-001']
+        need(len(features) == 1, 'missing or duplicate FR-001 preview')
+        row, = features
+        same((row['locator'], row['evidence_for']), ('specs/003-export/spec.md:L4-L4', 'unknown'), 'functional source')
+        item, = p['changes'][0]['work_items']; same((item['id'], item['checked']), ('work-t001', True), 'task checkbox')
+    if level == 'L4c':
+        schema_preview(p)
+    for key in ('candidates', 'diagnostics', 'context'):
+        for row in p.get(key, []):
+            located(directory, row)
+    return p
+
+
+def schema_preview(p):
+    # Ordered independently of filesystem enumeration. Match every locator, not only a count.
+    locators = {
+        '.kiro/specs/orders/requirements.md': ['L1-L1'], 'broken.proto': ['B22-B35','B38-B56','B74-B88'],
+        'mixed.sql': ['B117-B134','B136-B151','B153-B195','B197-B232','B97-B115'],
+        'orders.openapi.json': ['B39-B73'], 'orders.openapi.yaml': ['B34-B76'],
+        'orders.proto': ['B19-B32','B35-B49','B52-B66','B69-B101'],
+        'orders.schema.json': ['B31-B53','B54-B84'], 'orders.sql': ['B0-B19','B21-B43','B45-B64']}
+    same([r['locator'] for r in p['candidates']], [f'{path}:{span}' for path, spans in locators.items() for span in spans], 'candidate order')
+    diags = ['.kiro/specs/orders/requirements.md:L2-L2','broken.proto:B38-B45','broken.proto:B57-B73',
+             'broken.proto:B91-B130','mixed.sql:B0-B32','mixed.sql:B174-B195','mixed.sql:B33-B63','orders.schema.json:B63-B83']
+    same([(r['code'], r['locator']) for r in p['diagnostics']], [('unknown', loc) for loc in diags], 'ordered unknowns')
+    same(p['diagnostics'][0]['source_id'], 'REQ-2', 'unknown EARS')
+    rows = {r['source_id']: r for r in p['candidates']}
+    same((rows['REQ-1']['condition'], rows['REQ-1']['response']), ('an order is empty','reject it.'), 'EARS')
+    note, = p['context']; same((note['locator'], note.get('status')), ('.kiro/steering/orders.md:L1-L1', None), 'steering context')
+    same(rows['GET /orders']['declaration']['operationId'], 'listOrders', 'operation')
+    same(rows['Orders.Get']['declaration'], dict(service='Orders',rpc='Get',request='Order',**{'return':'Order'}), 'RPC')
+    same(rows['Order.id']['declaration']['number'], 1, 'field number'); same(rows['id']['declaration']['required'], True, 'required member')
+    same(rows['other']['declaration']['constraints']['$ref'], 'remote.json', 'unresolved reference')
+    same(rows['orders.id']['declaration']['constraints'][0]['kind'], 'primary key', 'SQL key')
+
+
+def import_arm(directory, aid, oracle, rows):
+    from xml.etree import ElementTree as ET
+    commands, used = [], set()
+    def raw(role):
+        used.add(role)
+        return rows[role]
+    def obj(role): return parse(raw(role))
+    def cmd(args, code=0):
+        n = len(commands); out, err = f'stdout-{n}', f'stderr-{n}'
+        commands.append(dict(argv=['vibe','--offline','--json',*args],exit=code,stdout=out,stderr=err))
+        raw(err); data = raw(out)
+        if args[0] in ('workflow','units') or args[:2]==['change','new']:
+            return parse(data)
+    inputs = {p.relative_to(directory/'input').as_posix(): read(p).hex() for p in (directory/'input').rglob('*') if p.is_file()}
+    p = import_preview(directory, cmd(['workflow','diagnose']))
+    for role in ['foreign-before','foreign-previewed']:
+        same(obj(role), inputs, role)
+    initial = obj('initial'); same(obj('previewed'), initial, 'zero-write diagnosis')
+    need(not any(k.startswith(('vibevm/', '.vibe/')) or k=='vibe.toml' for k in initial), 'native state before enrollment')
+    same(obj('facts-before'), {}, 'native baseline')
+    if oracle:
+        source, key, loc, req, terminal = (oracle[k] for k in ('source','key','locator','requires','terminal'))
+        target = DOC+'#'+key
+        orig, = [r for r in p.get('context' if aid=='steering' else 'candidates', []) if r['locator']==loc]
+        same(orig.get('source_id'), source, 'selected source ID')
+        mapping = obj('mapping'); same(mapping['document'], DOC, 'mapping document'); same(mapping['witnesses'], [], 'no passing witnesses')
+        expected = [r for r in p['candidates'] if r['source_id']=='Idle_timeout'] if aid=='live' else [orig]
+        same([(m['source_id'],m['locator'],m['origin_space'],m['target']) for m in mapping['mappings']],
+             [(r.get('source_id'),r['locator'],r['origin_space'],target) for r in expected], 'explicit mappings')
+        cmd(['install','--registry',str(SUITE.parents[1]/'vibevm/vibepacks')]); cmd(['spec','new','domain.xml','--title','Domain'])
+        before=raw('before'); native(before,{}); same([e.tag.split('}')[-1] for e in ET.fromstring(before)], ['title'], 'title-only target')
+        d=cmd(['workflow','diagnose']); mapped, = [v['import_preview'] for v in d['domains'] if v.get('import_preview')]; rev=raw('revision').decode()
+        need(re.fullmatch('[a-f0-9]{40,64}',rev) and rev!=p['subject_revision'],'committed target');same(mapped['subject_revision'],rev,'mapping revision')
+        r, = [r for r in mapped['candidates'] if r['mapping']=='proposed'];same((r['target'],r['locator'],r['body'],r['requires']), (target,loc,orig['body'],req),'proposed unit')
+        request=obj('request'); s=request['selection'];same((request['action'],request['target'],s['answer'],s['locator'],s['origin_space'],s['subject_revision'],s['preview_sha256']),('promote',target,target,loc,r['origin_space'],rev,mapped['preview_sha256']), 'signed selection')
+        need(re.fullmatch('[0-9a-f]{128}',s['signature_hex']), 'signature')
+        w=cmd('workflow start --track import --creation-key selected --request requests/import.json --control-level yolo'.split());sid=w['session_id']
+        def ack(w,step):
+            same(w['step_id'],step,'guard frontier'); return cmd(['workflow','next','--session',sid,'--ack',step,'--issued-generation',str(w['generation']),'--evidence','requests/ack.json'])
+        create=parse(w['prompt']['body']); made=cmd(create[1:]); ident=made['change_id']; stage=ack(w,'create-import')
+        _, op, issued=stage['prompt']['body'].split('\n',2);cmd(parse(op)[1:]);payload=raw('payload');same(payload,issued.encode(),'issued payload')
+        delta=tomllib.loads(raw('delta').decode()); operation,=delta['operation'];same((operation['id'],operation['target'],operation['parent'],operation['base'],operation['payload']),('op-import',target,DOC,'absent','payload/op-import.xml'),'fresh pin')
+        same(raw('staged'),before,'staged target');plan=ack(stage,'stage-import');
+        for verb in ['review','check']:cmd(['change',verb,ident,'--against',rev])
+        cmd(['change','apply',ident],1); cmd(['change','apply',ident,'--plan-only']);same(raw('planned'),before,'planned target');apply=ack(plan,'plan-import');cmd(['change','apply',ident]);close=ack(apply,'apply-import');cmd(['change','close',ident]);same(ack(close,'close-import')['outcome'],'completed','completed fold')
+        unit,=cmd(['units','--space','baseline','--key',key,'--address-prefix',target])['units'];same(unit['address'],target,'resolved unit')
+        attrs={'status':'spec/done','requires':req}; audience={'constitution':'dev', 'steering':'agent'}.get(aid)
+        if audience:attrs['audience']=audience
+        if aid=='schema':attrs['ref']='owner-contract'
+        for role in ['payload','after']:
+            data=raw(role);doc=ET.fromstring(data); selected,=[e for e in doc.iter() if e.tag.split('}')[-1]==key];same(selected.get('title'),r['title'],'selected title')
+            claim, = [e for e in selected.iter() if e.get('fact')=='true']
+            same(claim.text, oracle['claim'], f'selected claim {claim.text!r}'); native(data,{target+'-claim-1':attrs})
+            if aid=='live':need(b'10 minutes' not in data,'archived condition folded')
+        facts={target+'-claim-1':dict(status='spec/done',requires=req,audience=[audience] if audience else [],ref=attrs.get('ref'),action=None,actionstage=None,edges=[],terminal=terminal)}
+        for role in ['facts-payload','facts-after']:same(obj(role),facts,role)
+        for role in ['foreign-staged','foreign-planned','foreign-after']:same(obj(role),inputs,role)
+    return dict(roles={k:rows[k].decode() for k in used},commands=commands)
+
+
+def same_schema_orders(directory, arms):
+    def ordered(a):
+        p=parse(arms[a]['stdout-0'])['domains'][0]['import_preview']
+        return json.dumps([p[k] for k in ('candidates','diagnostics','context')],separators=(',',':')).encode()
+    same(ordered('forward'),ordered('reverse'),'serialized source order');return True
+
+CASE_GRADERS['mig','MIG-05-kiro-and-schema-import']=same_schema_orders
 
 
 if __name__ == '__main__':

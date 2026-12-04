@@ -1,0 +1,5 @@
+openapi: 3.0.3
+paths:
+  /returns:
+    post:
+      operationId: createReturn

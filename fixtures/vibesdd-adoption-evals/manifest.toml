@@ -19,3 +19,15 @@ dir = "DESLOP-02-code-dce-with-control"
 id = "DESLOP-03-dte-mock-mirror-replacement"
 track = "deslop"
 dir = "DESLOP-03-dte-mock-mirror-replacement"
+[[cases]]
+id = "MIG-03-openspec-staged-fold"
+track = "mig"
+dir = "MIG-03-openspec-staged-fold"
+[[cases]]
+id = "MIG-04-speckit-feature-to-domain"
+track = "mig"
+dir = "MIG-04-speckit-feature-to-domain"
+[[cases]]
+id = "MIG-05-kiro-and-schema-import"
+track = "mig"
+dir = "MIG-05-kiro-and-schema-import"

@@ -1,0 +1,3 @@
+{"arms": {
+  "live": {"source": "Idle_timeout", "key": "Idle_timeout", "locator": "openspec/specs/session/spec.md:L9-L21", "requires": "implementation,verification", "terminal": "pending", "claim": "The system SHALL end a session after 15 minutes without activity."}
+}}

@@ -1,0 +1,3 @@
+// message Pretend {}
+message Mixed { Missing other = 2; string zero = 0; string ok = 3; }
+message Broken { string swallowed = 4;

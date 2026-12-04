@@ -2,6 +2,8 @@
 #![cfg(target_os = "linux")]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-096#MIG-EVAL-CORPUS");
 mod adoption_eval_support;
+#[path = "adoption_eval_support/deslop.rs"]
+mod deslop;
 use adoption_eval_support::{Arm, Case, SUITE, capture, grade};
 use progress_core::{evidence::NoEvidence, parse::parse_document, terminal::*};
 use ring::signature::{Ed25519KeyPair, KeyPair};
@@ -109,7 +111,7 @@ fn witness(root: &Path, mut row: Value, rev: Value, kind: &str) {
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap()
 }
-fn sign(root: &Path, d: &Value, answer: &str) {
+fn owner_key(root: &Path) -> Ed25519KeyPair {
     let home = root.parent().unwrap().join("home");
     let pin = ".vibe/trust/workflow-signers.toml";
     let key = Ed25519KeyPair::from_seed_unchecked(&[48; 32]).unwrap();
@@ -120,6 +122,10 @@ fn sign(root: &Path, d: &Value, answer: &str) {
         let mode = if p == pin { 0o600 } else { 0o700 };
         fs::set_permissions(home.join(p), fs::Permissions::from_mode(mode)).unwrap();
     }
+    key
+}
+fn sign(root: &Path, d: &Value, answer: &str) {
+    let key = owner_key(root);
     let domains = d["domains"].as_array().unwrap();
     let p = &domains.iter().find(|r| r["domain"] == "orders").unwrap()["adopt_preview"];
     let r = &p["claims"][0];
@@ -322,29 +328,149 @@ fn tamper(c: &Case, arm: &str, role: &str, edit: impl FnOnce(String) -> String) 
 #[test]
 #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-096#MIG-EVAL-CORPUS")]
 fn migration_brownfield_cases_preserve_evidence() {
-    for (id, arms) in [
-        (ONE, &["unversioned"][..]),
-        (TWO, &["pause", "code", "decision", "retire"][..]),
-    ] {
-        let mut c = Case::new(Path::new(SUITE), id, "mig").unwrap();
-        for arm in arms {
-            collect(&mut c, &Path::new(SUITE).join(id), arm);
-        }
-        c.seal().unwrap();
-        let o = grade(&c, c.run.path()).unwrap();
-        assert!(o.status.success(), "{o:?}");
-        if id == ONE {
-            tamper(&c, arms[0], "refused", |s| {
-                s.replacen('{', "{\"stray\":null,", 1)
-            });
-        } else {
-            let req = " requires=\"implementation,verification\"";
-            tamper(&c, "code", "payload", |s| s.replace(req, ""));
-            let void = "status=\"spec/void\"";
-            tamper(&c, "retire", "payload", |s| {
-                s.replace(void, &format!("{void}{req}"))
-            });
-            tamper(&c, "decision", "stdout-run", |_| "other\n".into());
+    for id in [ONE, TWO] {
+        brownfield_case(id);
+    }
+}
+fn brownfield_case(id: &str) {
+    let arms: &[&str] = if id == ONE {
+        &["unversioned"]
+    } else {
+        &["pause", "code", "decision", "retire"]
+    };
+    let mut c = Case::new(Path::new(SUITE), id, "mig").unwrap();
+    for arm in arms {
+        collect(&mut c, &Path::new(SUITE).join(id), arm);
+    }
+    c.seal().unwrap();
+    let o = grade(&c, c.run.path()).unwrap();
+    assert!(o.status.success(), "{o:?}");
+    if id == ONE {
+        tamper(&c, arms[0], "refused", |s| {
+            s.replacen('{', "{\"stray\":null,", 1)
+        });
+    } else {
+        let req = " requires=\"implementation,verification\"";
+        tamper(&c, "code", "payload", |s| s.replace(req, ""));
+        let void = "status=\"spec/void\"";
+        tamper(&c, "retire", "payload", |s| {
+            s.replace(void, &format!("{void}{req}"))
+        });
+        tamper(&c, "retire", "facts-after", |s| {
+            s.replace("\"requires\":null", "\"requires\":\"verification\"")
+        });
+        tamper(&c, "decision", "stdout-run", |_| "other\n".into());
+    }
+}
+#[path = "adoption_eval_support/mig_ext.rs"]
+mod mig_ext;
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-096#MIG-EVAL-CORPUS")]
+fn migration_corpus_runs_with_deslop_offline() -> anyhow::Result<()> {
+    use anyhow::ensure;
+    use mig_ext::{FIVE, FOUR, THREE};
+    use std::collections::BTreeSet;
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Registry {
+        schema: u32,
+        cases: Vec<Row>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Row {
+        id: String,
+        track: String,
+        dir: String,
+    }
+    let suite = Path::new(SUITE);
+    let manifest: Registry = toml::from_str(&fs::read_to_string(suite.join("manifest.toml"))?)?;
+    ensure!(manifest.schema == 1);
+    let expected = BTreeSet::from([ONE, TWO, THREE, FOUR, FIVE]);
+    let deslop_expected = BTreeSet::from(deslop::IDS);
+    let mut seen = BTreeSet::new();
+    let mut migrations = BTreeSet::new();
+    let mut deslops = BTreeSet::new();
+    for row in &manifest.cases {
+        let id = row.id.as_str();
+        ensure!(
+            id == row.dir && seen.insert(id),
+            "invalid registration: {id}"
+        );
+        match row.track.as_str() {
+            "mig" if expected.contains(id) => {
+                migrations.insert(id);
+                if matches!(id, ONE | TWO) {
+                    brownfield_case(id);
+                    continue;
+                }
+                let mut c = Case::new(suite, id, "mig")?;
+                mig_ext::collect(&mut c, &suite.join(id), false)?;
+                c.seal()?;
+                let out = grade(&c, c.run.path())?;
+                ensure!(
+                    out.status.success(),
+                    "{id}: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                match id {
+                    FOUR => {
+                        tamper(&c, "feature", "payload", |s| {
+                            s.replace("implementation,verification", "specification")
+                        });
+                        tamper(&c, "constitution", "payload", |s| {
+                            s.replace(
+                                "requires=\"specification\"",
+                                "requires=\"implementation,verification\"",
+                            )
+                        });
+                        tamper(&c, "feature", "facts-after", |s| {
+                            s.replace("implementation,verification", "specification")
+                        });
+                        tamper(&c, "constitution", "facts-payload", |s| {
+                            s.replace("specification", "implementation,verification")
+                        });
+                        let mut damaged = Case::new(suite, id, "mig")?;
+                        mig_ext::collect(&mut damaged, &suite.join(id), true)?;
+                        damaged.seal()?;
+                        let out = grade(&damaged, damaged.run.path())?;
+                        ensure!(
+                            !out.status.success()
+                                && String::from_utf8_lossy(&out.stderr)
+                                    .contains("missing or duplicate FR-001 preview"),
+                            "unexpected corrupted-input verdict: {out:?}"
+                        );
+                    }
+                    FIVE => {
+                        tamper(&c, "schema", "payload", |s| {
+                            s.replace(" ref=\"owner-contract\"", "")
+                        });
+                        tamper(&c, "schema", "facts-after", |s| {
+                            s.replace("\"owner-contract\"", "null")
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            "deslop" if deslop_expected.contains(id) => {
+                deslops.insert(id);
+                let run = tempfile::tempdir()?;
+                deslop::run_case(id, Path::new(env!("CARGO_BIN_EXE_vibe")), suite, run.path())?;
+                let c = Case::new(suite, id, "deslop")?;
+                let out = grade(&c, run.path())?;
+                ensure!(
+                    out.status.success(),
+                    "{id}: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+            _ => anyhow::bail!("unsupported registration: {} {id}", row.track),
         }
     }
+    ensure!(
+        migrations == expected && deslops == deslop_expected,
+        "missing corpus registration"
+    );
+    Ok(())
 }

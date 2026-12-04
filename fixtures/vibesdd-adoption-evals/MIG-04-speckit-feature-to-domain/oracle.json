@@ -1,0 +1,5 @@
+{"arms": {
+  "preview": {},
+  "feature": {"source": "FR-001", "key": "FR-001", "locator": "specs/003-export/spec.md:L4-L4", "requires": "implementation,verification", "terminal": "pending", "claim": "System MUST export a report as CSV."},
+  "constitution": {"source": "Decision_approval", "key": "Decision_approval", "locator": ".specify/memory/constitution.md:L6-L7", "requires": "specification", "terminal": "terminal", "claim": "Record the approver on every decision."}
+}}

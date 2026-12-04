@@ -1,0 +1,7 @@
+{"arms": {
+  "forward": {},
+  "reverse": {},
+  "ears": {"source": "REQ-1", "key": "REQ-1", "locator": ".kiro/specs/orders/requirements.md:L1-L1", "requires": "implementation,verification", "terminal": "pending", "claim": "REQ-1: WHEN an order is empty, the service SHALL reject it."},
+  "steering": {"source": null, "key": "Messages", "locator": ".kiro/steering/orders.md:L1-L1", "requires": "decision", "terminal": "terminal", "claim": "Prefer clear order messages."},
+  "schema": {"source": "id", "key": "OrderId", "locator": "orders.schema.json:B31-B53", "requires": "specification,external", "terminal": "pending", "claim": "\"id\":{\"type\":\"string\"}"}
+}}

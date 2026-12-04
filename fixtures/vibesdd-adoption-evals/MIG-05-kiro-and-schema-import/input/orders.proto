@@ -1,0 +1,1 @@
+syntax = "proto3"; message Order { string id = 1; } service Orders { rpc Get (Order) returns (Order); }
