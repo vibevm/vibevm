@@ -1,5 +1,6 @@
 //! Registration and argument boundary for workspace-bound workflow calls.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS");
+mod mutate;
 mod read;
 use super::{McpTool, ToolOutput};
 use crate::{ServerContext, ToolDescriptor, ToolError, workflow_grant::output};
@@ -18,6 +19,27 @@ enum ReadTool {
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
 pub(super) fn register(tools: &mut Vec<Box<dyn McpTool>>) {
+    use mutate::Mutation;
+    for tool in [
+        Mutation(
+            "start",
+            "track creation_key",
+            "control_level storage destination request",
+        ),
+        Mutation(
+            "next",
+            "session",
+            "ack issued_generation evidence adopt_import commit_digest destination",
+        ),
+        Mutation(
+            "decide",
+            "session step issued_generation",
+            "actor confirm_digest proof",
+        ),
+        Mutation("move", "session to step issued_generation", "destination"),
+    ] {
+        tools.push(Box::new(tool));
+    }
     for tool in [ReadTool::Status, ReadTool::Diagnose, ReadTool::Slop] {
         tools.push(Box::new(tool));
     }

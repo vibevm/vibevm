@@ -92,6 +92,12 @@ fn every_default_tool_refuses_an_unknown_member() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = ServerContext::new(dir.path());
     let subskill = json!({"package":"org.vibevm/wal","subskill_path":"stack/rust"});
+    let id = vibe_workflow::state::session_id("sweep").unwrap();
+    let status = json!({"session":id,"destination":"storage"});
+    let next = json!({"session":id,"issued_generation":1,"evidence":"e","ack":"inspect","destination":"store"});
+    let decide = json!({"session":id,"step":"inspect","issued_generation":1,"actor":"human","proof":"p","confirm_digest":"0".repeat(64)});
+    let relocate = json!({"session":id,"step":"inspect","issued_generation":1,"to":"custom","destination":"store"});
+    let start = json!({"track":"import","creation_key":"sweep","request":"choice","control_level":"strict","storage":"private"});
     let mut cases = [
         (
             "plan_manifest_migration",
@@ -140,11 +146,11 @@ fn every_default_tool_refuses_an_unknown_member() {
         ),
         ("change_query", json!({"mode":"list"}), true),
         ("change_review", json!({"id":"001-desk"}), true),
-        (
-            "workflow_status",
-            json!({"session":vibe_workflow::state::session_id("sweep").unwrap()}),
-            true,
-        ),
+        ("workflow_status", status, true),
+        ("workflow_start", start, true),
+        ("workflow_next", next, true),
+        ("workflow_move", relocate, true),
+        ("workflow_decide", decide, true),
         ("workflow_diagnose", json!({}), true),
         ("workflow_slop", json!({"auto_control":"advisory"}), true),
         ("process_status", json!({"change":"001-desk"}), true),
@@ -164,6 +170,27 @@ fn every_default_tool_refuses_an_unknown_member() {
         "default tools and strict argument cases differ"
     );
     for ((name, mut args, names_member), (_, tool)) in cases.into_iter().zip(tools) {
+        if name.starts_with("workflow_") {
+            let schema = tool.descriptor().input_schema;
+            let extra = match name {
+                "workflow_next" => "adopt_import commit_digest",
+                "workflow_start" => "destination",
+                "workflow_slop" => "baseline scope",
+                _ => "",
+            };
+            let properties = schema["properties"].as_object().unwrap();
+            let supplied = args.as_object().unwrap();
+            assert_eq!(
+                supplied.len() + extra.split_whitespace().count(),
+                properties.len()
+            );
+            assert!(
+                properties
+                    .keys()
+                    .all(|k| supplied.contains_key(k) || extra.split_whitespace().any(|e| e == k))
+            );
+            assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&args));
+        }
         args["__unexpected__"] = json!(true);
         let error = tool.run(&args, &ctx).expect_err(name);
         assert!(
