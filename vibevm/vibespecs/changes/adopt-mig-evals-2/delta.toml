@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-mig-evals-2"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-096#evaluations"
+base = "sha256:da0d7090785c08911d922f895ccb1447c7ed980267234b05d1ed4c8b0473b805"
+payload = "payload/op-mig-evals-2.xml"

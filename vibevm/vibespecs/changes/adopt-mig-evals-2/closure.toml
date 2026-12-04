@@ -1,0 +1,9 @@
+schema = 1
+change = "adopt-mig-evals-2"
+delta_identity = "sha256:042bfa186dffc4ad04e4bb6cf95979e953147850821729acc059996a73d4ebaf"
+
+[[operation]]
+id = "op-mig-evals-2"
+target = "spec://org.vibevm.core/vibevm/common/PROP-096#evaluations"
+base = "sha256:da0d7090785c08911d922f895ccb1447c7ed980267234b05d1ed4c8b0473b805"
+result = "sha256:0889ed4be74fe8b3771313ce94a8e52cae0d54ff5dd655451314d16549c2ce5e"
