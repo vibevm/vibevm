@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "adopt-track-u-upgrade-3"
+selected_node = "."
+slug = "promote-track-u-compositional-upgrade-to-impl-done"
+title = "Promote TRACK-U-COMPOSITIONAL-UPGRADE to impl/done"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

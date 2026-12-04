@@ -1,0 +1,9 @@
+schema = 1
+change = "adopt-track-u-upgrade-3"
+delta_identity = "sha256:33be9e5632c0f00c9bc8e752bba20b2ef597285268442e6da990270ec11ad18f"
+
+[[operation]]
+id = "op-track-u-3"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#upgrade"
+base = "sha256:3706b3db8d5a5667c1e479d9db7ada934b0998af7090b0903fe8e22cd8676f2d"
+result = "sha256:6613768bc4c38a6dd74ff78b1aea11a92a80699a5499e4800f837ebb2f3e9e4b"

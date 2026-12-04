@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-track-u-3"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#upgrade"
+base = "sha256:3706b3db8d5a5667c1e479d9db7ada934b0998af7090b0903fe8e22cd8676f2d"
+payload = "payload/op-track-u-3.xml"
