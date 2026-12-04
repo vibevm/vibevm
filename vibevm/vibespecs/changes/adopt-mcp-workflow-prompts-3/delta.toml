@@ -1,0 +1,19 @@
+schema = 1
+[[operation]]
+id = "op-mcp-prompts-3"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-096#transport"
+base = "sha256:b485cbcf9f9449b57e9b925c96bc8c54f3a28762df246e36110e0794bb0abb88"
+payload = "payload/op-mcp-prompts-3.xml"
+[[operation]]
+id = "op-wf-layering-3"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-093#engine"
+base = "sha256:ca974492efef2352c621f84b603ce4c2fe7d3643b9e14a8ffc50f91343a04769"
+payload = "payload/op-wf-layering-3.xml"
+[[operation]]
+id = "op-wf-cli-surface-3"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-093#commands"
+base = "sha256:fc4dbecb61be282b85c7c19263aea41da43b31f22573cf9d91c80954ec46a3ad"
+payload = "payload/op-wf-cli-surface-3.xml"

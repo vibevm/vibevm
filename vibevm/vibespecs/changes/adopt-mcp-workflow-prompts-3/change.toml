@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "adopt-mcp-workflow-prompts-3"
+selected_node = "."
+slug = "promote-mcp-native-prompts-wf-crate-layering-and-wf-cli-surface-to-impl-done"
+title = "Promote MCP-NATIVE-PROMPTS, WF-CRATE-LAYERING, and WF-CLI-SURFACE to impl/done"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

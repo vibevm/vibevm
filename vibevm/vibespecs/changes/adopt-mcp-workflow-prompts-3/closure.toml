@@ -1,0 +1,21 @@
+schema = 1
+change = "adopt-mcp-workflow-prompts-3"
+delta_identity = "sha256:c02810fc59d64d3a40e518c510b95532eb0b7d8e5b1be9ef30e8ca5c4cbe3244"
+
+[[operation]]
+id = "op-mcp-prompts-3"
+target = "spec://org.vibevm.core/vibevm/common/PROP-096#transport"
+base = "sha256:b485cbcf9f9449b57e9b925c96bc8c54f3a28762df246e36110e0794bb0abb88"
+result = "sha256:92f3c593ba132439f67f1c46fa2097b28df9301643778673cc685a78f7167897"
+
+[[operation]]
+id = "op-wf-cli-surface-3"
+target = "spec://org.vibevm.core/vibevm/common/PROP-093#commands"
+base = "sha256:fc4dbecb61be282b85c7c19263aea41da43b31f22573cf9d91c80954ec46a3ad"
+result = "sha256:ce34196b896abc92a88635f0a8648f012d402e47c2193482774d9c3f53261680"
+
+[[operation]]
+id = "op-wf-layering-3"
+target = "spec://org.vibevm.core/vibevm/common/PROP-093#engine"
+base = "sha256:ca974492efef2352c621f84b603ce4c2fe7d3643b9e14a8ffc50f91343a04769"
+result = "sha256:c9ca476fc8b699e642e529d40de6fb0da965fa64d4d2711f5bd9b5ac857fe0a2"
