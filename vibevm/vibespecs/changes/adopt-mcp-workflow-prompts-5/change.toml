@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "adopt-mcp-workflow-prompts-5"
+selected_node = "."
+slug = "promote-mcp-workflow-tools-to-impl-done"
+title = "Promote MCP-WORKFLOW-TOOLS to impl/done"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

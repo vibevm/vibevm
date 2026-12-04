@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-mcp-tools-5"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-096#transport"
+base = "sha256:cedbf2120d1b7f05e1db1fd054bf5b6ddfb847326d22ead886ec9ee0c58eaab0"
+payload = "payload/op-mcp-tools-5.xml"

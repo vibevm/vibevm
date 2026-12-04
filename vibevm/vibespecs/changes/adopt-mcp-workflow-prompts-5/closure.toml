@@ -1,0 +1,9 @@
+schema = 1
+change = "adopt-mcp-workflow-prompts-5"
+delta_identity = "sha256:575977fd0d9bf691fcd54551dc2d5961109b3ea651b78a8b7ee7b1b81e1a6afa"
+
+[[operation]]
+id = "op-mcp-tools-5"
+target = "spec://org.vibevm.core/vibevm/common/PROP-096#transport"
+base = "sha256:cedbf2120d1b7f05e1db1fd054bf5b6ddfb847326d22ead886ec9ee0c58eaab0"
+result = "sha256:b485cbcf9f9449b57e9b925c96bc8c54f3a28762df246e36110e0794bb0abb88"
