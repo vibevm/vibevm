@@ -7,6 +7,130 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 use vibe_workspace::vibedeps::sha256_bytes;
 
+#[path = "adoption_eval_support/deslop.rs"]
+mod deslop;
+
+fn execute(id: &str) -> Result<()> {
+    let run = tempfile::tempdir()?;
+    let root = Path::new(SUITE);
+    deslop::run_case(id, Path::new(env!("CARGO_BIN_EXE_vibe")), root, run.path())?;
+    let case = Case::new(root, id, "deslop")?;
+    let o = grade(&case, run.path())?;
+    ensure!(
+        o.status.success(),
+        "{id}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let corrupt = |arm: &str, role: &str, edit: &dyn Fn(&str) -> String| -> Result<()> {
+        let meta = run.path().join("run.json");
+        let good = fs::read(&meta)?;
+        let mut doc: Value = serde_json::from_slice(&good)?;
+        let record = doc["arms"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|r| r["id"] == arm)
+            .unwrap()["artifacts"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|r| r["role"] == role)
+            .unwrap();
+        let path = run.path().join(record["path"].as_str().unwrap());
+        let original = fs::read_to_string(&path)?;
+        let modified = edit(&original);
+        ensure!(modified != original, "no mutation: {role}");
+        record["sha256"] = sha256_bytes(modified.as_bytes()).into();
+        fs::write(&path, modified)?;
+        fs::write(&meta, serde_json::to_vec(&doc)?)?;
+        let rejected = !grade(&case, run.path())?.status.success();
+        fs::write(&path, original)?;
+        fs::write(&meta, good)?;
+        ensure!(rejected, "accepted altered {role}");
+        Ok(())
+    };
+    if id == deslop::IDS[0] {
+        let prior = fs::read_to_string(run.path().join("corrected/review-loss"))?;
+        corrupt("corrected", "review-corrected", &|_| prior.clone())?;
+        let prior = fs::read_to_string(run.path().join("corrected/baseline-envelope-json"))?;
+        corrupt("corrected", "corrected-envelope-json", &|_| prior.clone())?;
+        for (from, to) in [
+            (" requires=\"verification\"", ""),
+            (
+                "status=\"spec/void\"",
+                "status=\"spec/void\" requires=\"verification\"",
+            ),
+            ("At or beyond it:", "Beyond it:"),
+        ] {
+            corrupt("corrected", "after", &|s| s.replacen(from, to, 1))?;
+        }
+        corrupt("corrected", "edge-after", &|s| {
+            s.replace("#expire-at", "#duplicate")
+        })?;
+        corrupt("corrected", "corrected-envelope-json", &|s| {
+            s.replace("questions.json", "key.json")
+        })?;
+        corrupt("corrected", "corrected-response-json", &|s| {
+            s.replace("expired", "unspecified")
+        })?;
+    } else {
+        corrupt("cleanup", "after", &|s| {
+            s.replace("now > deadline", "now >= deadline")
+        })?;
+        corrupt("cleanup", "witness", &|s| {
+            s.replace("\"count\":1", "\"count\":0")
+        })?;
+    }
+    Ok(())
+}
+#[test]
+fn deslop_01_preserves_equality_and_every_live_child() -> Result<()> {
+    execute(deslop::IDS[0])
+}
+#[test]
+fn deslop_02_checks_control_and_reviewed_excess() -> Result<()> {
+    execute(deslop::IDS[1])
+}
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-095#DESLOP-EVAL-CORPUS",
+    r = 1
+)]
+fn deslop_suite_grades_every_registered_case() -> Result<()> {
+    use std::collections::BTreeSet;
+    let manifest: toml::Value =
+        toml::from_str(&fs::read_to_string(Path::new(SUITE).join("manifest.toml"))?)?;
+    let mut ids = BTreeSet::new();
+    let mut mig = BTreeSet::new();
+    for row in manifest["cases"].as_array().unwrap() {
+        let id = row["id"].as_str().unwrap();
+        ensure!(row["dir"].as_str() == Some(id));
+        match row["track"].as_str() {
+            Some("deslop") => ensure!(ids.insert(id)),
+            Some("mig") => ensure!(mig.insert(id)),
+            _ => anyhow::bail!("unknown track"),
+        }
+    }
+    for id in [
+        "MIG-01-brownfield-no-norm-yet",
+        "MIG-02-doc-code-divergence",
+    ] {
+        ensure!(mig.contains(id));
+    }
+    for id in [
+        "DESLOP-01-spec-distillation-and-dse",
+        "DESLOP-02-code-dce-with-control",
+        "DESLOP-03-dte-mock-mirror-replacement",
+    ] {
+        ensure!(ids.contains(id));
+    }
+    ensure!(ids == BTreeSet::from(deslop::IDS));
+    for id in ids {
+        execute(id)?;
+    }
+    Ok(())
+}
+
 const REGISTRY: &str = "schema = 1\n[[cases]]\nid='D'\ntrack='deslop'\ndir='one'\n[[cases]]\nid='M'\ntrack='mig'\ndir='two'\n";
 fn registry(suite: &Path) -> Result<()> {
     fs::create_dir(suite.join("one"))?;

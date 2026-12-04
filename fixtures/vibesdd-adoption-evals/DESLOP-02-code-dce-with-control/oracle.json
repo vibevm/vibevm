@@ -1,0 +1,25 @@
+{
+  "arms": {
+    "cleanup": {}
+  },
+  "expect": {
+    "hotspot": "src/hotspot/clock.rs",
+    "retained": "pub fn expired(now: i32, deadline: i32) -> bool { now >= deadline }\n",
+    "call": "use clock::expired as timer;",
+    "removed": "wrapper",
+    "outputs": [
+      [
+        7,
+        7,
+        true,
+        false
+      ],
+      [
+        6,
+        7,
+        false,
+        false
+      ]
+    ]
+  }
+}

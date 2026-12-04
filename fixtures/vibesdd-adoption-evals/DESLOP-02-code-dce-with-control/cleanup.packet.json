@@ -1,0 +1,7 @@
+{
+  "cleanup_diff": "--- a/lib.rs\n+++ b/lib.rs\n@@ -1,4 +1,4 @@\n #[path=\"src/hotspot/clock.rs\"] mod clock;\n #[path=\"src/control.rs\"] mod control;\n-use clock::wrapper as timer;\n+use clock::expired as timer;\n #[path=\"src/checks.rs\"] mod checks;\n--- a/src/hotspot/clock.rs\n+++ b/src/hotspot/clock.rs\n@@ -1,2 +1 @@\n pub fn expired(now: i32, deadline: i32) -> bool { now >= deadline }\n-pub fn wrapper(now: i32, deadline: i32) -> bool { expired(now, deadline) }\n",
+  "fold_diff": "",
+  "material_sha256": "02bf952faf6e14b73141959ef8a78ab832d628e91be10a26a82650d838e918dc",
+  "obligation": "At equality the timer is expired; before the deadline it remains active.",
+  "question": "Find a lost invariant or distinguishing input. Name the surviving guard or unsupported obligation."
+}

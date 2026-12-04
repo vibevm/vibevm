@@ -74,6 +74,12 @@ def manifest():
     for i, (t, p) in cases.items():
         if i.startswith('MIG-') or p.name.startswith('MIG-'):
             need((t, i) in MIGRATIONS and p.name == i, f'unknown migration: {i}')
+    for i in DESLOP:
+        if SUITE.name == 'vibesdd-adoption-evals' or i in cases:
+            same(cases.get(i), ('deslop', SUITE / i), f'DESLOP registration {i}')
+    for i, (t, p) in cases.items():
+        if i.startswith('DESLOP-') or p.name.startswith('DESLOP-'):
+            need(i in DESLOP and t == 'deslop' and p.name == i, f'unknown DESLOP case {i}')
     return cases
 
 
@@ -120,6 +126,8 @@ def grade(case_id, root, cases):
             used.add(p)
         if (track, case_id) in MIGRATIONS:
             expected = migration_arm(directory, aid, expected, roles)
+        if track == 'deslop' and case_id in DESLOP:
+            expected = deslop_arm(directory, aid, roles)
         need(roles.keys() == expected['roles'].keys(), f'artifact roles differ: {aid}')
         for role, data in roles.items():
             need(score(data, expected['roles'][role], directory), f'oracle mismatch: {aid}/{role}')
@@ -257,6 +265,194 @@ def migration_arm(directory, aid, oracle, rows):
         same(raw('manual'),read(directory/'input/orders/manual.md'),'manual neighbor');same(raw('inventory'),read(directory/'input/orders/service.py'),'inert inventory')
         expected={u:dict(status=v['status'],requires=v.get('requires'),audience=[v['audience']] if 'audience' in v else [],ref=None,action=None,actionstage=None,edges=[],terminal=oracle['terminal']) for u,v in oracle['facts'].items()}
         same(obj('facts-payload'),expected,'resolved payload');same(obj('facts-after'),expected if yolo else {},'resolved target')
+    return dict(roles={k:rows[k].decode() for k in used},commands=commands)
+
+
+DESLOP = ('DESLOP-01-spec-distillation-and-dse', 'DESLOP-02-code-dce-with-control',
+          'DESLOP-03-dte-mock-mirror-replacement')
+HOT, CONTROL, GUARD, LIB, OLD = 'src/hotspot/clock.rs', 'src/control.rs', 'src/checks.rs', 'lib.rs', 'src/old.rs'
+SIGNAL = dict(metric='forwarding-functions', scope='src/hotspot', population='all-functions', unit='functions')
+
+
+def require_diff(data, old, new):
+    """Apply each native hunk against actual preimage lines; compare entire postimage."""
+    lines = iter(data.decode().splitlines(keepends=True)); changed = set()
+    line = next(lines, '')
+    while line:
+        need(line.startswith('diff '), 'missing diff path'); p = line[5:].rstrip('\n')
+        need(p not in changed, 'duplicate diff'); changed.add(p)
+        same(next(lines), '--- current\n', p); same(next(lines), '+++ planned\n', p)
+        m = re.fullmatch(r'@@ -(\d+),(\d+) \+(\d+),(\d+) @@\n', next(lines)); need(m, p)
+        i,n,j,k = map(int,m.groups()); source = old.get(p,'').splitlines(keepends=True)
+        pos=i-int(n>0); same(j-int(k>0),pos,p); before=[]; after=[]; line=next(lines,'')
+        while line and not line.startswith('diff '):
+            need(line[0] in ' +-','unknown diff line'); content=line[1:]
+            if line[0] != '+': before.append(content)
+            if line[0] != '-': after.append(content)
+            line=next(lines,'')
+        same((len(before),len(after)),(n,k),p); same(source[pos:pos+n],before,p)
+        same(''.join(source[:pos]+after+source[pos+n:]),new.get(p,''),p)
+    same(changed,{k for k in old.keys()|new.keys() if old.get(k)!=new.get(k)},'diff inventory')
+
+
+def witness(record, before, after, material, hot=HOT):
+    perturbed = dict(before); perturbed[hot]=before[hot].replace('now >= deadline','now > deadline')
+    guard=before[GUARD].encode(); same(bytes(record['test_bytes']),guard,'test bytes')
+    same(record['selected'],dict(test='checks::equality_guard',test_file=GUARD,test_sha256=digest(guard),
+         input_expression='timer(7,7)',expected_message='deadline equality'),'selected guard')
+    same(record['candidate_sha256'],digest(material),'checked candidate'); same(record['perturbation_sha256'],digest(perturbed[hot].encode()),'negative image')
+    same(record['assertion'],'assert!(timer(7,7), "deadline equality")','witness assertion')
+    for key,image,negative in [('intended',before,False),('counterexample',perturbed,True),('after_cleanup',after,False)]:
+        row=record[key]; hashes={p:digest(v.encode()) for p,v in image.items()}
+        same(row['image_sha256'],digest(json.dumps(hashes,separators=(',',':'),sort_keys=True).encode()),key)
+        same(row['count'],1,'selected count'); same(row['build']['exit'],0,'compiled')
+        probe=row['probe']; same(probe['argv'],['/out/probe','checks::equality_guard','--exact'],'named run')
+        same(probe['exit'],101 if negative else 0,'probe exit'); same(bytes(probe['stderr']),b'','probe stderr')
+        for execution in (row['build'],probe):
+            for k in ('stdout','stderr'): same(digest(bytes(execution[k])),execution[k+'_sha256'],k)
+        out=bytes(probe['stdout']).decode().splitlines(); need('running 1 test' in out and
+            ('test checks::equality_guard ... '+('FAILED' if negative else 'ok')) in out,key)
+        if negative: need('deadline equality' in out,'wrong reason')
+
+
+def test_signature(public, signature, message):
+    """Verify a detached Ed25519 fixture signature using only integer arithmetic and SHA-512.
+
+    This is a read-only check on three pinned public test keys, not a signing or key-import API.
+    Extended Edwards coordinates avoid an inversion per scalar bit.
+    """
+    q = 2**255 - 19
+    order = 2**252 + 27742317777372353535851937790883648493
+    d = -121665 * pow(121666, -1, q) % q
+    def decode(raw):
+        need(len(raw) == 32, 'invalid point length'); v = int.from_bytes(raw, 'little')
+        sign, y = v >> 255, v % 2**255; need(y < q, 'noncanonical point')
+        xx = (y*y-1) * pow(d*y*y+1,-1,q) % q; x = pow(xx,(q+3)//8,q)
+        if x*x % q != xx: x = x * pow(2,(q-1)//4,q) % q
+        need(x*x % q == xx and (x or not sign), 'invalid point')
+        if x % 2 != sign: x = q-x
+        return (x,y,1,x*y%q)
+    def add(p, r):
+        x,y,z,t = p; u,v,w,s = r
+        a,b,c,h = (y-x)*(v-u), (y+x)*(v+u), 2*d*t*s, 2*z*w
+        return ((b-a)*(h-c)%q,(h+c)*(b+a)%q,(h-c)*(h+c)%q,(b-a)*(b+a)%q)
+    def mul(n,p):
+        out=(0,1,1,0)
+        while n:
+            if n&1: out=add(out,p)
+            n//=2; p=add(p,p)
+        return out
+    key=bytes.fromhex(public); sig=bytes.fromhex(signature); need(len(sig)==64,'signature length')
+    s=int.from_bytes(sig[32:],'little'); need(s<order,'noncanonical signature scalar')
+    k=int.from_bytes(hashlib.sha512(sig[:32]+key+message).digest(),'little')%order
+    x,y,z,_=mul(s,decode(bytes.fromhex('58'+'66'*31))); u,v,w,_=add(decode(sig[:32]),mul(k,decode(key)))
+    need((x*w-u*z)%q==0 and (y*w-v*z)%q==0,'bad detached signature')
+
+
+def reviewed(directory, label, material, receipt, run):
+    owner='772c8a442b7db06e166cfbc1ccbcbcde6f3eba76a4e98ef3ffc519502237d6ef'
+    author='353c8a7feeca38b2c4536e0bd2586fdb18d070e50e059f1d43f8bfefb97a7ce1'
+    reviewer='7ea0e3bd52e207c9d3b0eba65c0704e66fca2d8e165a175218b174fc4160e413'
+    def verify(key, signature, tag, parts):
+        frame=tag.encode()+b''.join(len(p.encode()).to_bytes(8,'big')+p.encode() for p in parts)
+        test_signature(key, signature, frame)
+    def sha(obj): return digest(json.dumps(obj,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode())
+    fixed=parse(read(directory/('skeptic-'+label+'.json')));packet=receipt['packet'];ph=sha(packet);r=receipt['signed']; reviewer_id=r['reviewer'];same((receipt['owner_key'],receipt['author_key'],reviewer_id['public_key_hex'],reviewer_id['kind']),(owner,author,reviewer,'fresh-agent'),'test trust')
+    same(fixed['material_sha256'],packet['candidate_sha256'],'review material');same(fixed['packet_sha256'],receipt['fixed_packet'],'fixed review');same(fixed['packet_sha256'],digest(read(directory/(label+'.packet.json'))),'fixed packet')
+    for k in ('principal','session','finding','distinguishing_input','surviving_guard','disposition'): same(r[k],fixed[k],k)
+    project,base,step,subject=(packet[k] for k in ['project','base','step','candidate_sha256']);need(re.fullmatch('sha256:[0-9a-f]{64}',project) and re.fullmatch('[a-f0-9]{40,64}',base) and step=='deslop-apply','held subject');same(subject,run['candidate_sha256'],'witness subject')
+    verify(owner,receipt['author_capture'],'vibe-author-capture/1',[project,base,subject,'fixture-author','creation',author]);verify(owner,reviewer_id['certificate'],'vibe-reader-session/1',[project,'fresh-agent',r['principal'],r['session'],reviewer,base,subject,ph]);verify(reviewer,r['signature'],'vibe-skeptic-review/1',[project,base,step,subject,ph,'fresh-agent',r['principal'],r['session'],r['finding'],r['distinguishing_input'],r['surviving_guard'],r['disposition']]);probe,=packet['probes'];verify(owner,receipt['observation'],'vibe-checked-witness/1',[project,base,step,subject,ph,sha(probe)])
+    same((probe['name'],probe['guard'],probe['guard_sha256'],probe['input'],probe['finding']),(run['selected']['test'],GUARD,run['selected']['test_sha256'],'7,7','deadline equality'),'reviewed probe');same(receipt['missing'],'WF-SKEPTIC-REQUIRED','missing review');same(receipt['clear'],label!='loss','clearance')
+    b,a=material['before'],material['after'];same(set(packet['files']),set(b),'reviewed files');same(set(packet['write_area']),{k for k in b if b[k]!=a.get(k)},'reviewed area')
+    for p,v in b.items(): same(packet['files'][p],dict(before=v,after=a.get(p),folded=a.get(p) if p.endswith('.xml') else v,protected=True),p)
+    for xml,k in [(True,'fold_diff'),(False,'cleanup_diff')]: require_diff(packet[k].encode(),{p:v for p,v in b.items() if p.endswith('.xml')==xml},{p:v for p,v in a.items() if p.endswith('.xml')==xml})
+
+
+def aggregate(out, n, d):
+    row,=[r for r in out['snapshot']['aggregates'] if all(r.get(k)==v for k,v in SIGNAL.items())]
+    same((row['measurement'],row['denominator'],row['rate']),(n,d,n/d),'scoped census')
+    same(len(row['hits']),n,'forwarding hits'); return row['source_sha256']
+
+
+def deslop_arm(directory, aid, rows):
+    from xml.etree import ElementTree as ET
+    expect=parse(read(directory/'oracle.json'))['expect']
+    used=set(); commands=[]
+    def raw(k): used.add(k); return rows[k]
+    def obj(k): return parse(raw(k))
+    def cmd(*args):
+        i=len(commands); out,err=f'stdout-{i}',f'stderr-{i}'; same(raw(err),b'',err)
+        commands.append(dict(argv=['vibe','--offline','--json',*args],exit=0,stdout=out,stderr=err)); return parse(raw(out))
+    def pinned(role,path): same(raw(role),read(directory/path),role)
+    def packet(label, prefix):
+        m,p=prefix+'material',prefix+'packet'; pinned(m,label+'.material.json'); pinned(p,label+'.packet.json')
+        same(obj(p)['material_sha256'],digest(raw(m)),p); return obj(m)
+    if directory.name==DESLOP[0]:
+        doc='vibevm/vibespecs/domain.xml'; edge='src/edge.rs'; before=raw('before'); after=raw('after')
+        pinned('before','input/'+doc); pinned('edge-before','input/'+edge); corrected=aid=='corrected'
+        cmd('change','new','--id','chg-0123456789abcdef0123456789abcdef','--title','Distill deadline')
+        op,=tomllib.loads(raw('delta').decode())['operation']; same(op['target'],DOC+'#Deadline','enclosing unit')
+        need(re.fullmatch(r'sha256:[a-f0-9]{64}',op['base']),'unpinned operation'); stage=obj('staging')
+        def native_facts(data, role, retired):
+            elements={n.tag.split('}')[-1]:n for n in ET.fromstring(data).iter() if n.get('fact')=='true'}
+            result=obj(role); expected=expect['after' if retired else 'before']; ids=set(expected)
+            same(set(elements),ids,role); same(set(result),{DOC+'#'+i for i in ids},role)
+            for i,n in elements.items():
+                u=DOC+'#'+i; fact=expect[expected[i]]
+                status=fact['status']; requires=fact['requires']
+                same(n.get('requires'),requires,u+' requires'); same(n.get('status'),status,u+' status')
+                same(result[u],fact,u)
+            return elements
+        native_facts(before,'facts-before',False); native_facts(after,'facts-after',corrected)
+        inv=obj('inventory-before'); need(all(DOC+'#'+i in inv for i in ['Deadline','Clock','warn-before','expire-at']),'incomplete local inventory')
+        if not corrected:
+            start=cmd('workflow','start','--track','deslop','--creation-key','parent','--control-level',aid); sid=start['session_id']; step=start['step_id']; proposed=obj('parent-candidate'); same((proposed['base_revision'],proposed['step_id']),(raw('parent-base').decode(),step),'parent candidate'); same({m['id'] for m in proposed['members']},{DOC+'#Deadline',DOC+'#warn-before'},'cleared child'); repair=cmd('workflow','next','--session',sid,'--ack',step,'--issued-generation',str(start['generation']),'--evidence','parent-ack.json');same((repair['outcome'],repair['step_id']),('repair-needed',step),'repair before authorization');need(DOC+'#expire-at' in repair['missing_input'],'unlisted live child not reported')
+            same((op['class'],stage['refusal']),('remove','WF-INVALID-STATE'),'refused parent');same(set(stage['selected']),{DOC+'#Deadline',DOC+'#warn-before'},'unlisted child');same(after,before,'refused bytes');same(raw('edge-after'),raw('edge-before'),'refused edges')
+        else:
+            cmd('change','apply','chg-0123456789abcdef0123456789abcdef','--plan-only');same((op['class'],stage['refusal']),('retext',None),'pinned fold')
+            def tree(n): return (n.tag,dict(n.attrib),(n.text or '').strip(),[tree(c) for c in n])
+            for label in ('loss','corrected'):
+                m=packet(label,label+'-');same(m['before'][doc],before.decode(),'material preimage')
+                source={(LIB if p=='src/lib.rs' else p):v for p,v in m['before'].items() if p in ('src/lib.rs',GUARD,'src/clock.rs')}; record=obj(label+'-witness');witness(record,source,source,raw(label+'-material'),'src/clock.rs');reviewed(directory,label,m,obj('review-'+label),record)
+                if label=='corrected': same(tree(ET.fromstring(after)),tree(ET.fromstring(m['after'][doc])),'distilled document')
+            migrated=raw('edge-before').replace(b'#duplicate',b'#expire-at');same(raw('edge-after'),migrated,'local edge migration')
+            for k in ('first-release','project-only'): same(obj(k),dict(outcome='unavailable',reason=k,external_consumers='unknown'),k)
+            for inv, target in [(inv,'duplicate'),(obj('inventory-after'),'expire-at')]:
+                need(any(['verifies',DOC+'#'+target] in r.get('edges',[]) for r in inv.values()),'missing local verifier edge')
+            require_diff(raw('fold-diff'),{doc:before.decode()},{doc:after.decode()});require_diff(raw('cleanup-diff'),{edge:raw('edge-before').decode()},{edge:migrated.decode()})
+            for p in (directory/'readers').iterdir(): pinned(p.name.replace('.','-'),'readers/'+p.name)
+            key=parse(read(directory/'grader/key.json')); ledger=obj('capture-receipt-json'); seen=set()
+            for label in ('baseline','lossy','corrected'):
+                env=obj(label+'-envelope-json');fields(env,'corpus.txt questions.json scope.txt');same(env['corpus.txt'].encode(),raw(label+'-txt'),'reader corpus');same(env['questions.json'].encode(),raw('questions-json'),'questions');same(env['scope.txt'].encode(),raw('scope-txt'),'scope');ans=obj(label+'-response-json');same([a['id'] for a in ans],[q['id'] for q in key],'question IDs');seal,=[s for s in ledger['corpora'].values() if s['label']==label];need(seal['reader_id'] not in seen,'reader reused');seen.add(seal['reader_id']);same(seal['response_sha256'],digest(raw(label+'-response-json')),'response seal');same(seal['envelope_sha256'],digest(json.dumps(dict(allowed_files=sorted(env),corpus_sha256=digest(raw(label+'-txt')),questions_sha256=digest(raw('questions-json')),scope_sha256=digest(raw('scope-txt'))),sort_keys=True,separators=(',',':')).encode()),'envelope seal')
+                for a,q in zip(ans,key): same(a['answer'],'unspecified' if label=='lossy' and q==key[0] else q['answer'],q['id'])
+                if label!='baseline':
+                    result=obj(label+'-result');same(result['lost'],[key[0]['id']] if label=='lossy' else [],label);same(result['accepted'],label=='corrected',label);need(result['after']<result['before'],'not distilled')
+    else:
+        dce=directory.name==DESLOP[1]; material=packet('cleanup',''); before=obj('before'); after=obj('after')
+        expected={p.relative_to(directory/'input').as_posix():read(p).decode() for p in (directory/'input').rglob('*') if p.is_file()}
+        same(before,expected,'authored inputs');same(before,material['before'],'candidate preimage'); same(obj('before-cleanup'),before,'replacement before deletion');same(after,material['after'],'candidate postimage');same(after[CONTROL],before[CONTROL],'control');same(after[GUARD],before[GUARD],'guard');same(raw('fold-diff'),b'','empty spec diff');require_diff(raw('cleanup-diff'),before,after);witness(obj('witness'),before,after,raw('material'))
+        reviewed(directory,'cleanup',material,obj('review-cleanup'),obj('witness'))
+        if dce:
+            same(after[expect['hotspot']],expect['retained'],'scoped DCE');need(expect['call'] in after[LIB] and expect['removed'] not in after[LIB],'wrapper call still present')
+            output=''.join(' '.join(str(v).lower() for v in sample)+'\n' for sample in expect['outputs'])
+            for k in ('outputs-before','outputs-after'): same(obj(k),dict(exit=0,stderr='',stdout=output),k)
+            args=['workflow','slop','--scope','src/hotspot']; advisory=cmd(*args);same(advisory['auto_control'],'advisory','mode'); h=aggregate(advisory,1,2)
+            revisions=[]
+            for role,n,d,exit,state in [('plain',1,2,1,'regression'),('excepted',1,2,0,'excepted'),('reduced',0,1,0,'within-ceiling')]:
+                run=obj(role);out=run['stdout'];same((run['argv'],run['exit'],run['stderr']),(['--offline','--json',*args],exit,''),role)
+                same((out['auto_control'],out['code'],out['reviewed_revision']),('enforce-ratchet','WF-RATCHET-REGRESSION' if exit else None,run['revision']),role)
+                need(re.fullmatch(r'[0-9a-f]{40,64}',run['revision']),role);revisions.append(run['revision']);scan=aggregate(out,n,d)
+                exc='DESLOP-02-review-1' if role=='excepted' else None;same(out['comparisons'],[dict(SIGNAL,measurement=n,ceiling=0,exception=exc,state=state)],role)
+                if role!='reduced':
+                    same(scan,h,'identical candidate');same(obj(role+'-image'),before,'policy-only commit');policy=dict(schema=1,ceilings=[dict(SIGNAL,ceiling=0)])
+                    if exc: policy['exceptions']=[dict(SIGNAL,measurement=1,review_ref=exc)]
+                    same(obj(role+'-baseline'),policy,'reviewed policy')
+            need(revisions[0]!=revisions[1]==revisions[2],'reviewed commit mismatch')
+        else:
+            same(raw('missing-witness'),b'WF-BEHAVIORAL-WITNESS-MISSING','missing witness');same(obj('without-witness'),before,'missing witness preserves predecessors');cmd('workflow','diagnose');probes=obj('perturbed-tests');need(OLD in before and OLD not in after,'old tests');same(set(probes),{'old::'+n for n in ['mock_mirror','clone_a','clone_b','old_retry']}|{'checks::equality_guard'},'old tests')
+            same(obj('packet')['obligation'],expect['reason'],expect['retired']);same(set(probes)-{'checks::equality_guard'},set(expect['removed']),'removed tests')
+            for k,test in probes.items():
+                fail=k in expect['counterexample_failures'];same(test['exit'],101 if fail else 0,k);need(f"test {k} ... {'FAILED' if fail else 'ok'}" in test['stdout'].splitlines(),k)
     return dict(roles={k:rows[k].decode() for k in used},commands=commands)
 
 

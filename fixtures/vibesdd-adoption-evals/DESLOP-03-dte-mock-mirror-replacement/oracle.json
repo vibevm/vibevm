@@ -1,0 +1,20 @@
+{
+  "arms": {
+    "cleanup": {}
+  },
+  "expect": {
+    "retired": "old::old_retry",
+    "reason": "Do not retry retired tick source",
+    "removed": [
+      "old::mock_mirror",
+      "old::clone_a",
+      "old::clone_b",
+      "old::old_retry"
+    ],
+    "counterexample_failures": [
+      "checks::equality_guard",
+      "old::clone_a",
+      "old::clone_b"
+    ]
+  }
+}

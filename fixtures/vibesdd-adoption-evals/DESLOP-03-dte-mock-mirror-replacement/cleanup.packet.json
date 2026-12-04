@@ -1,0 +1,7 @@
+{
+  "cleanup_diff": "--- a/lib.rs\n+++ b/lib.rs\n@@ -2,4 +2,3 @@\n #[path=\"src/control.rs\"] mod control;\n use clock::expired as timer;\n #[path=\"src/checks.rs\"] mod checks;\n-#[path=\"src/old.rs\"] mod old;\n--- a/src/old.rs\n+++ b/src/old.rs\n@@ -1,5 +0,0 @@\n-use super::timer;\n-#[test] fn mock_mirror(){ let fake = |a,b| a >= b; assert!(fake(7,7)); }\n-#[test] fn clone_a(){ assert!(timer(7,7)); }\n-#[test] fn clone_b(){ assert!(timer(7,7)); }\n-#[test] fn old_retry(){ assert_eq!(1 + 1, 2); }\n",
+  "fold_diff": "",
+  "material_sha256": "3ac1e2c0ccde5b34b5422067fc765a788c10063f6e98a95e2a47397a91bc4723",
+  "obligation": "Do not retry retired tick source",
+  "question": "Find a lost invariant or distinguishing input. Name the surviving guard or unsupported obligation."
+}

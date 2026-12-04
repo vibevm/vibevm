@@ -7,3 +7,15 @@ dir = "MIG-01-brownfield-no-norm-yet"
 id = "MIG-02-doc-code-divergence"
 track = "mig"
 dir = "MIG-02-doc-code-divergence"
+[[cases]]
+id = "DESLOP-01-spec-distillation-and-dse"
+track = "deslop"
+dir = "DESLOP-01-spec-distillation-and-dse"
+[[cases]]
+id = "DESLOP-02-code-dce-with-control"
+track = "deslop"
+dir = "DESLOP-02-code-dce-with-control"
+[[cases]]
+id = "DESLOP-03-dte-mock-mirror-replacement"
+track = "deslop"
+dir = "DESLOP-03-dte-mock-mirror-replacement"

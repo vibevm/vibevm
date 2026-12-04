@@ -1,0 +1,4 @@
+[project]
+group="org.acme"
+name="demo"
+version="1.0.0"

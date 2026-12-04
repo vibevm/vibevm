@@ -1,0 +1,10 @@
+<spec xmlns="https://vibevm.org/spec/1">
+<Deadline kind="req" title="Deadline">
+<p><warn-before fact="true" status="spec/done" requires="verification">Before the deadline the timer is active.</warn-before></p>
+<p><expire-at fact="true" status="spec/done" requires="verification">Before the deadline: active. At or beyond it: expired.</expire-at></p>
+<p><duplicate fact="true" status="spec/void" ref="spec://org.acme/demo/domain#expire-at">Merged into expire-at.</duplicate></p>
+<p><vacuous fact="true" status="spec/void">Tautology.</vacuous></p>
+<p><obsolete fact="true" status="spec/void">Retired tick source.</obsolete></p>
+<p><KEEP-SIBLING fact="true" status="spec/done" requires="verification">Keep the clock signal.</KEEP-SIBLING></p>
+</Deadline>
+</spec>

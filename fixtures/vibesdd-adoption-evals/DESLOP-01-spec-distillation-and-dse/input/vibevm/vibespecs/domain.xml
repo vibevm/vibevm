@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <Deadline title="Deadline" kind="req">
+    <p><warn-before fact="true" status="spec/done" requires="verification">Before the deadline the timer is active.</warn-before></p>
+    <p><expire-at fact="true" status="spec/done" requires="verification">Before the deadline the timer is active. At the deadline the timer is expired. Beyond the deadline the timer is also expired.</expire-at></p>
+    <p><duplicate fact="true" status="spec/done" requires="verification">Before the deadline the timer is active. At the deadline the timer is expired. Beyond the deadline the timer is also expired.</duplicate></p>
+    <p><vacuous fact="true" status="spec/done" requires="verification">A timer is a timer.</vacuous></p>
+    <p><obsolete fact="true" status="spec/done" requires="verification">Use the retired tick source.</obsolete></p>
+    <p><KEEP-SIBLING fact="true" status="spec/done" requires="verification">Keep the clock signal.</KEEP-SIBLING></p>
+  </Deadline>
+  <Clock title="Clock" kind="req">
+    <p>Unaffected clock.</p>
+  </Clock>
+</spec>

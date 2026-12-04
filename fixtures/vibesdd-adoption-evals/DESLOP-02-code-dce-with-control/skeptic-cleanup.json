@@ -1,0 +1,10 @@
+{
+  "principal": "fixture-skeptic",
+  "session": "review-DESLOP-02-cleanup",
+  "finding": "deadline equality",
+  "distinguishing_input": "7,7",
+  "surviving_guard": "src/checks.rs",
+  "disposition": "guarded",
+  "packet_sha256": "843029260e059a312435767ede1314bd65fb26488433e6bce9a1c0dda3b60d56",
+  "material_sha256": "02bf952faf6e14b73141959ef8a78ab832d628e91be10a26a82650d838e918dc"
+}

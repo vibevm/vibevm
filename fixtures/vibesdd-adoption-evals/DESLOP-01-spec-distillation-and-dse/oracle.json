@@ -1,0 +1,36 @@
+{
+  "arms": {
+    "strict": {},
+    "yolo-arch-guard": {},
+    "yolo": {},
+    "corrected": {}
+  },
+  "expect": {
+    "before": {
+      "warn-before": "live",
+      "expire-at": "live",
+      "duplicate": "live",
+      "vacuous": "live",
+      "obsolete": "live",
+      "KEEP-SIBLING": "live"
+    },
+    "after": {
+      "warn-before": "live",
+      "expire-at": "live",
+      "duplicate": "void",
+      "vacuous": "void",
+      "obsolete": "void",
+      "KEEP-SIBLING": "live"
+    },
+    "live": {
+      "status": "spec/done",
+      "requires": "verification",
+      "terminal": "pending"
+    },
+    "void": {
+      "status": "spec/void",
+      "requires": null,
+      "terminal": "unclassified"
+    }
+  }
+}
