@@ -1,0 +1,9 @@
+schema = 1
+change = "adopt-slop-track-d-engine-5"
+delta_identity = "sha256:d20d2a18dfc7164db800cb67d3aa16c17132f78eefcebe82e489ec792738bb3d"
+
+[[operation]]
+id = "op-deslop-release-5"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#review"
+base = "sha256:2875f0adc50f20fc7bd207db2cd16096ad8c9512bb51ec174c69b4278b4d8429"
+result = "sha256:97a003bec2e22d655ea929c24309b5f603ee4310faa9de195f82820abe7b5429"

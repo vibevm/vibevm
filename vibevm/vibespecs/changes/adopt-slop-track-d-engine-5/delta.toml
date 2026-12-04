@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-deslop-release-5"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#review"
+base = "sha256:2875f0adc50f20fc7bd207db2cd16096ad8c9512bb51ec174c69b4278b4d8429"
+payload = "payload/op-deslop-release-5.xml"

@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "adopt-slop-track-d-engine-5"
+selected_node = "."
+slug = "promote-slop-behavioral-witness-and-fold-to-impl-done"
+title = "Promote SLOP-BEHAVIORAL-WITNESS-AND-FOLD to impl/done"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
