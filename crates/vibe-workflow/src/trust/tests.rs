@@ -26,6 +26,7 @@ fn manifest() -> EffectManifest {
         schema: 1,
         action: EffectAction::Promote,
         selection: None,
+        deslop_diffs: None,
         gate_reason: "contract".into(),
         project: "org.example/fixture".into(),
         destination: "main".into(),

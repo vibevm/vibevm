@@ -42,6 +42,12 @@ pub struct ArtifactDigest {
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DeslopDiffs {
+    pub fold: ArtifactDigest,
+    pub cleanup: ArtifactDigest,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EffectManifest {
     pub schema: u32,
     pub action: EffectAction,
@@ -55,6 +61,8 @@ pub struct EffectManifest {
     pub candidate_sha256: Vec<String>,
     pub fold: Vec<FileEffect>,
     pub cleanup: Vec<FileEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deslop_diffs: Option<DeslopDiffs>,
     pub tests: Vec<ArtifactDigest>,
     pub witnesses: Vec<ArtifactDigest>,
     pub skeptic: Vec<ArtifactDigest>,
@@ -272,7 +280,15 @@ impl EffectManifest {
             rows.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         }
         let files = m.fold.iter().chain(&m.cleanup);
-        let artifacts = m.tests.iter().chain(&m.witnesses).chain(&m.skeptic);
+        if (m.step_id == "deslop-apply") != m.deslop_diffs.is_some() {
+            return Err(Error::InvalidState);
+        }
+        let artifacts = m
+            .tests
+            .iter()
+            .chain(&m.witnesses)
+            .chain(&m.skeptic)
+            .chain(m.deslop_diffs.iter().flat_map(|d| [&d.fold, &d.cleanup]));
         if files
             .clone()
             .any(|f| f.before == f.after || f.before.iter().chain(&f.after).any(|s| !is_hash(s)))

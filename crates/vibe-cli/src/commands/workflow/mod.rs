@@ -1,6 +1,7 @@
 //! Translate local delivery arguments into portable kernel requests.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CLI-SURFACE");
 mod decide;
+mod deslop;
 mod promotion;
 mod render;
 mod slop;
@@ -232,6 +233,11 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
                     selections: Default::default(),
                 },
             );
+            if req.expected_predecessor.as_deref()
+                == Some(vibe_workflow::tracks::deslop::release::APPLY)
+            {
+                return deslop::apply_ack(&store, &req, n, &bytes, &today);
+            }
             frontier::next_with_upgrade(
                 &store,
                 &req,

@@ -302,6 +302,61 @@ pub fn submit_decision(
             .map(recipe::render)
     }
 }
+pub(crate) fn deslop_transition(
+    store: &Store,
+    req: &MutationRequest,
+    b: &Bundle,
+    w: &mut Workflow,
+    today: &str,
+    proof: Option<&[u8]>,
+    managed: bool,
+) -> Transition<(Bundle, Value)> {
+    let mut c: Cursor = decode(b.get(CURSOR).ok_or(InvalidState)?)?;
+    let mut b = b.clone();
+    let (dest, path) = store.frontier_placement(req)?;
+    let p = store.consumer();
+    let snapshot = || area::SourceSnapshot::capture(p, &req.session_id, path.as_deref());
+    let mut area = w
+        .prompt
+        .as_ref()
+        .ok_or(StalePredecessor)?
+        .write_area
+        .clone();
+    if let Some(h) = &c.approval {
+        let m: crate::decision::EffectManifest = decode(
+            b.get(&format!("effects/{h}/effect_manifest.json"))
+                .ok_or(InvalidState)?,
+        )?;
+        area.extend(m.tests.iter().map(|t| t.path.clone()));
+        // A changed delta or payload is stale authority, not a permitted external write.
+        let current = snapshot()?;
+        if c.snapshot.check_write_area(&current, &area).is_err() {
+            area.push(recipe::dir(m.selection.as_deref().ok_or(InvalidState)?));
+            c.snapshot.check_write_area(&current, &area)?;
+            return Err(StaleApproval.into());
+        }
+    }
+    c.snapshot.check_write_area(&snapshot()?, &area)?;
+    let base = recipe::gate(p, req, dest, "inspect")
+        .observe()?
+        .manifest()
+        .clone();
+    crate::tracks::deslop::release::advance(
+        store,
+        req,
+        w,
+        &mut b,
+        &mut c.approval,
+        base,
+        today,
+        proof,
+        managed,
+    )?;
+    let after = snapshot()?;
+    c.snapshot.check_write_area(&after, &area)?;
+    c.snapshot = after;
+    save(b, w, &c)
+}
 pub(crate) fn advance(
     store: &Store,
     req: &MutationRequest,
@@ -312,6 +367,9 @@ pub(crate) fn advance(
 ) -> Transition<(Bundle, Value)> {
     let mut w: Workflow = toml::from_str(&text(b, "workflow.toml")?).map_err(|_| InvalidState)?;
     if w.track == WorkflowTrack::Deslop {
+        if w.step_id != "deslop-semantic" {
+            return deslop_transition(store, req, b, &mut w, today, proof, false);
+        }
         let c: Cursor = decode(b.get(CURSOR).ok_or(InvalidState)?)?;
         let (dest, path) = store.frontier_placement(req)?;
         let p = store.consumer();
@@ -320,10 +378,7 @@ pub(crate) fn advance(
             &[],
         )?;
         let base = recipe::gate(p, req, dest, "inspect").observe()?;
-        if proof.is_some()
-            || w.base_revision != base.manifest().base_revision
-            || w.step_id != "deslop-semantic"
-        {
+        if proof.is_some() || w.base_revision != base.manifest().base_revision {
             return Err(StalePredecessor.into());
         }
         let mut b = b.clone();

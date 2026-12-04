@@ -158,6 +158,28 @@ fn effect_digest_and_gate_matrix() {
         bytes
     );
     let wire = serde_json::to_value(m).unwrap();
+    assert!(wire.get("deslop_diffs").is_none());
+    let mut d = m.clone();
+    d.step_id = "deslop-apply".into();
+    assert_eq!(d.digest(), Err(E::InvalidState));
+    let pair = vibe_workflow::decision::DeslopDiffs {
+        fold: proof(&st, "fold.diff"),
+        cleanup: proof(&st, "cleanup.diff"),
+    };
+    d.deslop_diffs = Some(pair.clone());
+    let bound = d.digest().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<EffectManifest>(&d.canonical_bytes().unwrap())
+            .unwrap()
+            .digest()
+            .unwrap(),
+        bound
+    );
+    d.deslop_diffs = Some(vibe_workflow::decision::DeslopDiffs {
+        fold: pair.cleanup,
+        cleanup: pair.fold,
+    });
+    assert_ne!(d.digest().unwrap(), bound);
     for (key, value) in [
         ("action", json!("merge")),
         ("selection", json!("affirmative")),

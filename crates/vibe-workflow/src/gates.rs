@@ -113,6 +113,13 @@ pub struct ObservedEffect {
     class: GateClass,
 }
 impl ObservedEffect {
+    pub(crate) fn deslop(manifest: EffectManifest) -> Result<Self> {
+        manifest.canonical_bytes()?;
+        Ok(Self {
+            manifest,
+            class: GateClass::Architectural,
+        })
+    }
     pub fn manifest(&self) -> &EffectManifest {
         &self.manifest
     }
@@ -402,6 +409,7 @@ impl Recipe<'_> {
                 .iter()
                 .map(|p| artifact(self.consumer, p))
                 .collect::<Result<_>>()?,
+            deslop_diffs: None,
             witnesses: evidence.witnesses.clone(),
             skeptic: evidence.skeptic.clone(),
         };

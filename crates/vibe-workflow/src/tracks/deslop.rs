@@ -7,6 +7,7 @@ mod material;
 mod predicate_tests;
 mod predicates;
 pub mod readers;
+pub mod release;
 pub mod skeptic;
 pub mod witness;
 use crate::{
@@ -25,6 +26,136 @@ use vibe_requirements::change::{
     FoldOutcome, apply_fold, plan_fold, read_change_model, read_documents, replay::GitTree,
 };
 use vibe_safefs::Project;
+#[allow(clippy::too_many_arguments)]
+fn cold_review(
+    p: &Project,
+    m: &crate::decision::EffectManifest,
+    e: &material::DeslopEffect,
+    c: &release::Captures,
+    packet: &[u8],
+    r: &skeptic::Review,
+    trust: &crate::trust::TrustStore,
+    blobs: &Bundle,
+) -> R<()> {
+    use skeptic::*;
+    let body: Value = safe(serde_json::from_slice(packet))?;
+    let get = |v: &Value, key: &str| {
+        v.get(key)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or(WorkflowErrorCode::SkepticRequired)
+    };
+    let candidate = safe(p.identity_token())?;
+    let candidate_bytes = c.candidate.as_slice();
+    material::path(&r.surviving_guard)?;
+    let guard =
+        safe(p.read_source_bytes(&r.surviving_guard))?.ok_or(WorkflowErrorCode::SkepticRequired)?;
+    let text = safe(std::str::from_utf8(&guard))?;
+    let image = |h: Option<&String>| {
+        h.map(|s| safe(std::str::from_utf8(blobs.get(s).ok_or(InvalidState)?)))
+            .transpose()
+    };
+    let mut files = BTreeMap::new();
+    for row in &e.fold.files {
+        let after = image(row.after.as_ref())?;
+        files.insert(
+            row.path.as_str(),
+            Images {
+                before: image(row.before.as_ref())?,
+                folded: after,
+                after,
+                protected: true,
+            },
+        );
+    }
+    for row in &e.cleanup {
+        let before = image(row.before.as_ref())?;
+        files.insert(
+            row.path.as_str(),
+            Images {
+                before,
+                folded: before,
+                after: image(row.after.as_ref())?,
+                protected: true,
+            },
+        );
+    }
+    files.entry(&r.surviving_guard).or_insert(Images {
+        before: Some(text),
+        folded: Some(text),
+        after: Some(text),
+        protected: true,
+    });
+    let [probe] = body["probes"].as_array().ok_or(InvalidState)?.as_slice() else {
+        return Err(WorkflowErrorCode::SkepticRequired);
+    };
+    let fields = [
+        "name",
+        "command",
+        "finding",
+        "input",
+        "guard",
+        "guard_sha256",
+        "intended",
+        "counterexample",
+        "final_result",
+    ]
+    .map(|key| get(probe, key))
+    .into_iter()
+    .collect::<R<Vec<_>>>()?;
+    let probe = Probe {
+        name: &fields[0],
+        command: &fields[1],
+        finding: &fields[2],
+        input: &fields[3],
+        guard: &fields[4],
+        guard_sha256: &fields[5],
+        intended: &fields[6],
+        counterexample: &fields[7],
+        final_result: &fields[8],
+        verifier_signature: &c.observation,
+    };
+    let fold = safe(String::from_utf8(fold::raw_diff(&e.fold.files, blobs)?))?;
+    let cleanup = safe(String::from_utf8(fold::raw_diff(&e.cleanup, blobs)?))?;
+    let area = e.write_area.iter().map(String::as_str).collect::<Vec<_>>();
+    let strings = |key: &str| safe(serde_json::from_value::<Vec<String>>(body[key].clone()));
+    let callers = strings("callers")?;
+    let edges = strings("local_edges")?;
+    let h = HeldEffect {
+        project: &candidate,
+        base: &m.base_revision,
+        step: release::APPLY,
+        candidate: candidate_bytes,
+        intent: &m.gate_reason,
+        members: e
+            .members
+            .iter()
+            .map(|x| (x.id.as_str(), x.disposition))
+            .collect(),
+        write_area: &area,
+        fold_diff: &fold,
+        cleanup_diff: &cleanup,
+        files,
+        callers: &callers.iter().map(String::as_str).collect::<Vec<_>>(),
+        local_edges: &edges.iter().map(String::as_str).collect::<Vec<_>>(),
+        unknown_consumers: &["unknown"],
+        probes: std::slice::from_ref(&probe),
+        author: Author {
+            principal: &c.author,
+            session: &c.author_session,
+            public_key_hex: &c.author_key,
+            owner_signature: &c.author_capture,
+        },
+    };
+    require(
+        c.reviewer == r.principal
+            && c.reviewer_session == r.session
+            && m.tests
+                .iter()
+                .any(|t| t.path == r.surviving_guard && t.sha256 == fields[5]),
+    )?;
+    require_clearance(trust, &h, Some((packet, r)))
+}
 pub(crate) const ACK: &str =
     r#"{"schema":1,"kind":"deslop-candidate","material":"materials/candidate.json"}"#;
 type R<T> = Result<T, WorkflowErrorCode>;

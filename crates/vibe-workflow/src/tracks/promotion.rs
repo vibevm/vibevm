@@ -338,6 +338,7 @@ impl Import {
                 after: Some(sha256(vibe_specdoc::to_xml(after).as_bytes())),
             }],
             cleanup: vec![],
+            deslop_diffs: None,
             tests,
             witnesses: vec![],
             skeptic: vec![],
