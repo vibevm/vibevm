@@ -1,0 +1,9 @@
+schema = 1
+change = "adopt-deslop-evals-4"
+delta_identity = "sha256:529fb376fb4c97258b0804905de1488946edd911a40e062f8a36733536e01ce5"
+
+[[operation]]
+id = "op-deslop-evals-4"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#evals"
+base = "sha256:a6ceed3aea7f57c7b6d41d52e274ec51440c0ab72b53f55aea28687f73e7929c"
+result = "sha256:f3082200d2bfd6781ad9199fd6b528dcba98b9a0f1463371ea1e324f1c6827ac"

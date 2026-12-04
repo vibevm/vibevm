@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-deslop-evals-4"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-095#evals"
+base = "sha256:a6ceed3aea7f57c7b6d41d52e274ec51440c0ab72b53f55aea28687f73e7929c"
+payload = "payload/op-deslop-evals-4.xml"
