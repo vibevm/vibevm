@@ -8,9 +8,20 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/), grouped 
 
 ## [Unreleased]
 
-## [1.0.13] — Unreleased
+## [1.0.14] — 2026-12-04
 
-- **Release files can be traced to the workflow that built them.** Every release bundle, bootstrap and platform fragment now carries a GitHub build-provenance attestation, so `gh attestation verify <file> --repo vibevm/vibevm` shows that the file was built by this repository's release workflow from the selected commit, not only that its digest matches the release manifest. The check is optional: the installers still verify the SHA-256 against the manifest only, so offline and mirrored installs are unchanged.
+- **Spot repositories over Telegram and BitTorrent (`vibe spot`, `vibe tg`, `vibe torrent`) with a unified workspace TUI.** Publish, inspect, copy, batch-stage, search, replace, snapshot-restore, and install packages through Telegram MTProto Spot registries (with AEAD PNG containers, resident write-guarded daemon, terminal QR login, portable access files, and custom post media/captions) or BitTorrent payload carriers (`librqbit`). The terminal workspace TUI manages projects, repositories, packages, Telegram accounts, torrent providers, Markdown/caption live previews, settings, and Russian localization without leaving the screen.
+
+- **VibeSDD workflow runtime (`vibe-workflow`), Anti-Slop ratchet, and external/brownfield migration tracks (`PROP-093`–`PROP-096`).**
+  - Adds the `vibe-workflow` engine with CLI verbs and full seven-verb MCP tool + native workflow prompt parity (`workflow_status`, `workflow_diagnose`, `workflow_slop`, and four mutating workflow tools), backed by a generation-based atomic store, digest-bound effect manifests, offline Ed25519 trust verification, and crash-safe relocation.
+  - Adds Track U compositional upgrade rehearsal with local prefix checkpoints and recovery replay; Track D Anti-Slop telemetry/ratchet comparator, DCE/DSE/DTE probes, cold skeptic packet verification, and Bubblewrap-isolated behavioral witnesses; Track F signed external SDD import (OpenSpec, Spec Kit, Kiro EARS, OpenAPI, JSON Schema, Protobuf, SQL DDL); and Track R brownfield observation sidecars and signed promotion.
+  - Enrolls the vibevm host repository in Wave 1 (`vibesdd@1.0.15`, `working-rules@1.0.14`) with verified `ZERO-BYPASS` pilot receipts and adds the unified offline `DESLOP-01..03` + `MIG-01..05` evaluation corpus.
+
+- **Release files can be traced to the workflow that built them, and release preparation is guarded.** Every release bundle, bootstrap and platform fragment now carries a GitHub build-provenance attestation (`gh attestation verify <file> --repo vibevm/vibevm`), native bootstraps are smoke-tested before artifact retention, `xtask dist prepare` populates release notes from `CHANGELOG.md` and refuses to replace an already published release without `--replace-published`, and `xtask dist gitverse-publish` mirrors the GitHub release notes body.
+
+- **Template, package, and corporate install fixes.** Fixes indexed template installs with metadata SHA-256 digests, template version discovery, public `nvm` installation, isolated corporate drop-only `npm` installs, refreshing republished global applications and project packages at their held source, and bulk update review before applying changes.
+
+## [1.0.13] — 2026-11-26
 
 - **Register an MCP server during project installation without a terminal.** Pass `--register-mcp GROUP/NAME` to `vibe install` for each package whose declared servers should be registered in this project. Without the flag, installation does not grant registration consent. The final JSON install report records each requested registration; existing unrelated server entries are preserved.
 
