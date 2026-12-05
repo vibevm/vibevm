@@ -282,6 +282,7 @@ enum Discovery {
 // subprocess calls discovery can request; keep their argv as evidence.
 struct Inventory {
     commands: Vec<Vec<String>>,
+    stacks: Vec<serde_json::Value>,
     languages: Vec<serde_json::Value>,
     extensions: Vec<serde_json::Value>,
 }
@@ -302,7 +303,10 @@ fn inventory(root: &Path) -> Inventory {
         assert_eq!(report["ok"], true);
         report
     };
-    assert!(observe(&["list", "--kind", "stack", "--json"])["packages"].is_array());
+    let stacks = observe(&["list", "--kind", "stack", "--json"])["packages"]
+        .as_array()
+        .unwrap()
+        .clone();
     let languages = observe(&["list", "--kind", "lang", "--json"])["packages"]
         .as_array()
         .unwrap()
@@ -313,6 +317,7 @@ fn inventory(root: &Path) -> Inventory {
         .clone();
     Inventory {
         commands,
+        stacks,
         languages,
         extensions,
     }
@@ -642,6 +647,157 @@ fn w0b_direct_language_binding_selects_verified_sidecar() {
     );
 }
 
+#[test]
+fn w0b_legacy_stack_cannot_supply_a_newer_verifier() {
+    for (provider, targets) in [
+        (GO_PROVIDER, r#"["."]"#),
+        (RUST_PROVIDER, r#"["demo", "smoke"]"#),
+        (TS_PROVIDER, r#"["tests/demo.test.js"]"#),
+    ] {
+        let stack = provider.strip_suffix("-lang").unwrap();
+        let rust = provider == RUST_PROVIDER;
+        let binding = format!(
+            "schema = 1\n[[binding]]\nprovider = \"{provider}\"\nenabled = true\ntarget_args = {targets}\n"
+        );
+        let newer = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../vibevm/vibepacks")
+            .join(provider)
+            .join("v1.0.14")
+            .canonicalize()
+            .unwrap();
+        let release_before = project_snapshot(&newer);
+        with_installed_closure(
+            &format!(r#""stack:{stack}" = "=1.0.13""#),
+            rust,
+            |project, _| {
+                let root = project.canonicalize().unwrap();
+                let config = root.join("verify-bindings.toml");
+                let slot = root
+                    .join("vibevm/vibedeps")
+                    .join(provider.replace('/', "."))
+                    .join("1.0.13");
+                let descriptor = slot.join(SIDECAR);
+                let before = project_snapshot(&root);
+                assert!(!descriptor.try_exists().unwrap());
+                let inv = inventory(&root);
+                let lock: toml::Table = toml::from_str(&text(&root.join("vibe.lock"))).unwrap();
+                for (kind, identity, listed) in [
+                    ("stack", stack, &inv.stacks),
+                    ("lang", provider, &inv.languages),
+                ] {
+                    let (group, name) = identity.split_once('/').unwrap();
+                    let mut rows = lock["package"].as_array().unwrap().iter().filter(|row| {
+                        row["kind"].as_str() == Some(kind)
+                            && row["name"].as_str() == Some(name)
+                            && row["group"].as_str() == Some(group)
+                    });
+                    let locked = rows.next().expect("missing locked package");
+                    assert!(rows.next().is_none(), "ambiguous {identity}");
+                    assert_eq!(locked["version"].as_str(), Some("1.0.13"));
+                    let hash = locked["content_hash"].as_str().unwrap();
+                    assert!(listed.iter().any(|row| row["kind"] == kind
+                        && row["name"] == name
+                        && row["version"] == "1.0.13"
+                        && row["content_hash"] == hash));
+                }
+                if rust {
+                    let mut hooks = inv
+                        .extensions
+                        .iter()
+                        .filter(|row| row["key"] == RUST_BUILD_HOOK);
+                    let hook = hooks.next().expect("transitive build-tools declaration");
+                    assert!(hooks.next().is_none());
+                    assert_eq!(hook["provider"]["identity"], provider);
+                    assert_eq!(hook["provider"]["version"], "1.0.13");
+                    assert_eq!(hook["point"], "slot:post-install");
+                    assert_eq!(hook["state"], "disabled");
+                    assert_eq!(hook["effective"], false);
+                    assert!(!slot.join("target").try_exists().unwrap());
+                }
+                assert_eq!(
+                    discover(&root, &config, provider, &inv),
+                    (Discovery::NotConfigured, vec![])
+                );
+                assert!(
+                    before == project_snapshot(&root),
+                    "unbound lookup changed {provider} consumer"
+                );
+
+                fs::write(&config, &binding).unwrap();
+                let bound_before = project_snapshot(&root);
+                let (outcome, paths) = discover(&root, &config, provider, &inv);
+                // NotConfigured carries no selected argv. The entire command log is
+                // inventory: zero tests ran, no trace coverage was measured, and no hook ran.
+                assert_eq!(outcome, Discovery::NotConfigured);
+                assert_eq!(
+                    inv.commands,
+                    [
+                        vec!["list", "--kind", "stack", "--json"],
+                        vec!["list", "--kind", "lang", "--json"],
+                        vec!["extensions", "--json"]
+                    ]
+                );
+                let only_locked_probe =
+                    |paths: &[PathBuf]| paths == std::slice::from_ref(&descriptor);
+                assert!(
+                    only_locked_probe(&paths),
+                    "unexpected {provider} probes: {paths:?}"
+                );
+                assert!(
+                    bound_before == project_snapshot(&root),
+                    "bound lookup changed {provider} consumer"
+                );
+
+                // A successful discarded read changes neither selection nor bytes.
+                // The very same access-log check must still distinguish it.
+                let mut contaminated = Probes(paths);
+                contaminated
+                    .descriptor(&newer, &newer.join(SIDECAR))
+                    .unwrap()
+                    .expect("newer catalog descriptor");
+                assert!(!only_locked_probe(&contaminated.0));
+                assert!(
+                    bound_before == project_snapshot(&root),
+                    "control changed {provider} consumer"
+                );
+            },
+        );
+        with_installed_closure(
+            &format!(r#""lang:{provider}" = "=1.0.14""#),
+            rust,
+            |project, _| {
+                let root = project.canonicalize().unwrap();
+                let config = root.join("verify-bindings.toml");
+                fs::write(&config, &binding).unwrap();
+                let before = project_snapshot(&root);
+                let (outcome, paths) = discover(&root, &config, provider, &inventory(&root));
+                let Discovery::Selected(cap) = outcome else {
+                    panic!("expected direct selection for {provider}, got {outcome:?}")
+                };
+                assert_eq!(cap.provider, provider);
+                assert_eq!(cap.version, "1.0.14");
+                assert!(!cap.verify.command.is_empty());
+                assert_eq!(
+                    paths,
+                    [root
+                        .join("vibevm/vibedeps")
+                        .join(provider.replace('/', "."))
+                        .join("1.0.14")
+                        .join(SIDECAR)]
+                );
+                assert!(
+                    before == project_snapshot(&root),
+                    "direct lookup changed {provider} consumer"
+                );
+            },
+        );
+        assert!(
+            release_before == project_snapshot(&newer),
+            "catalog release changed: {provider}"
+        );
+    }
+}
+
 fn check_binding_rejections(root: &Path, config: &Path, inv: &Inventory) {
     use Discovery::*;
     fs::remove_file(config).unwrap();
@@ -697,6 +853,7 @@ fn check_release_rejections(root: &Path, installed: &Path, inv: &Inventory) {
     let lock = text(&root.join("vibe.lock"));
     let mut observation = Inventory {
         commands: vec![],
+        stacks: vec![],
         languages: inv.languages.clone(),
         extensions: vec![],
     };
