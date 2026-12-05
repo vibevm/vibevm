@@ -245,6 +245,221 @@ fn project_files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         .collect()
 }
 
+// Walk parsed links, not just slash-containing paths from the CLI warning scan.
+fn flagship_links(file: &Path, text: &str) -> Vec<PathBuf> {
+    use vibe_specdoc::commonmark::{CommonMarkDoc, NodeKind};
+    CommonMarkDoc::parse(text)
+        .nodes()
+        .iter()
+        .filter_map(|node| match &node.kind {
+            NodeKind::Link { destination, .. } | NodeKind::Image { destination, .. } => {
+                let path = destination.split(['#', '?']).next().unwrap();
+                if path.is_empty() || path.contains(':') || path.starts_with("//") {
+                    return None;
+                }
+                assert!(Path::new(path).is_relative(), "{}: {path}", file.display());
+                Some(
+                    file.parent()
+                        .unwrap()
+                        .join(path)
+                        .canonicalize()
+                        .unwrap_or_else(|e| {
+                            panic!("{} links to {destination}: {e}", file.display())
+                        }),
+                )
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn audit_flagship_tree(root: &Path, source: &Path, driver: bool) {
+    let files = project_files(root);
+    let expected = project_files(source);
+    assert_eq!(
+        files.keys().collect::<Vec<_>>(),
+        expected.keys().collect::<Vec<_>>(),
+        "{}",
+        root.display()
+    );
+    let mut links = BTreeMap::new();
+    let mut classification_tables = Vec::new();
+    for (rel, bytes) in &files {
+        let file = root.join(rel);
+        assert!(bytes == &expected[rel], "wrong bytes: {}", file.display());
+        if rel.extension().is_none_or(|ext| ext != "md") {
+            continue;
+        }
+        let text = std::str::from_utf8(bytes).unwrap();
+        for forbidden in [
+            "vcode",
+            "lingam",
+            "Astra",
+            "Fable",
+            "Opus",
+            "--lang ru",
+            "/home/",
+            "/tmp/",
+        ] {
+            assert!(!text.contains(forbidden), "{}: {forbidden}", file.display());
+        }
+        for word in text.split(|c: char| !c.is_alphanumeric() && c != '_') {
+            assert!(
+                !matches!(word.as_bytes(), [b'm', b'1'..=b'9'] | b"m10"),
+                "{}: {word}",
+                file.display()
+            );
+        }
+        for line in text
+            .lines()
+            .filter(|line| line.trim_start().starts_with("| Code-backed behavior |"))
+        {
+            classification_tables.push((file.canonicalize().unwrap(), line.to_owned()));
+        }
+        links.insert(file.canonicalize().unwrap(), flagship_links(&file, text));
+    }
+    if driver {
+        let entry = root.join("SKILL.md").canonicalize().unwrap();
+        let classification = root
+            .join("references/classification.md")
+            .canonicalize()
+            .unwrap();
+        assert_eq!(classification_tables.len(), 1, "{classification_tables:?}");
+        assert_eq!(classification_tables[0].0, classification);
+        for track in ["bridge", "upgrade", "deslop", "import", "adopt"] {
+            let card = root
+                .join(format!("references/{track}.md"))
+                .canonicalize()
+                .unwrap();
+            assert!(
+                links[&entry].contains(&card),
+                "driver does not link to {track}"
+            );
+            assert_eq!(
+                links[&card]
+                    .iter()
+                    .filter(|p| **p == classification)
+                    .count(),
+                1,
+                "{track}"
+            );
+        }
+    } else {
+        assert!(
+            classification_tables.is_empty(),
+            "{classification_tables:?}"
+        );
+    }
+}
+
+#[test]
+fn w1_flagship_contrasts() {
+    use vibe_mcp::agents::{Agent, Scope};
+    let c = Consumer::new();
+    let pins = [
+        ("vibesdd", "1.0.16"),
+        ("working-rules", "1.0.15"),
+        ("multi-user-planning", "1.0.14"),
+    ];
+    let mut manifest = String::from(
+        "[project]\ngroup = 'org.example'\nname = 'consumer'\nversion = '1.0.0'\nprocess = 'vibesdd'\n[requires.packages]\n",
+    );
+    for (name, version) in pins {
+        manifest.push_str(&format!("'flow:org.vibevm.world/{name}' = '={version}'\n"));
+    }
+    fs::write(c.root().join("vibe.toml"), manifest).unwrap();
+    c.command()
+        .args(["--offline", "install", "--assume-yes", "--registry"])
+        .arg(&c.registry)
+        .assert()
+        .success();
+    let lock = table(c.root().join("vibe.lock"));
+    for (name, version) in pins {
+        let versions: Vec<_> = lock["package"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| {
+                p["kind"].as_str() == Some("flow")
+                    && p["group"].as_str() == Some("org.vibevm.world")
+                    && p["name"].as_str() == Some(name)
+            })
+            .map(|p| p["version"].as_str().unwrap())
+            .collect();
+        assert_eq!(versions, [version], "{name}");
+    }
+    let output = c
+        .command()
+        .args([
+            "--json", "skill", "install", "--agent", "all", "--scope", "project", "--yes",
+        ])
+        .assert()
+        .success();
+    let report: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    let (flagship, other): (Vec<_>, Vec<_>) = report["unresolved_references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["skill"].as_str().unwrap(),
+                r["file"].as_str().unwrap(),
+                r["reference"].as_str().unwrap(),
+            )
+        })
+        .partition(|(skill, _, _)| SKILLS.contains(skill));
+    eprintln!("Other providers' unresolved references (skill, file, reference): {other:?}");
+    let results = report["results"].as_array().unwrap();
+    assert!(
+        results
+            .iter()
+            .any(|r| r["skill"] == "steward-status" && r["status"] == "created")
+    );
+    let slot = c.root().join(SLOT);
+    let manifest = table(slot.join("vibe.toml"));
+    for name in SKILLS {
+        let declaration = manifest["skill"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"].as_str() == Some(name))
+            .unwrap();
+        let source = slot.join(declaration["path"].as_str().unwrap());
+        let mut audited = BTreeSet::new();
+        for agent in Agent::ALL {
+            let mut matching = results
+                .iter()
+                .filter(|r| r["skill"] == name && r["agent"] == agent.as_str());
+            let row = matching
+                .next()
+                .unwrap_or_else(|| panic!("missing {agent:?} result for {name}"));
+            assert!(
+                matching.next().is_none(),
+                "duplicate {agent:?} result for {name}"
+            );
+            assert_eq!(row["scope"], "project");
+            match agent.skills_root(Scope::Project, Some(c.root())).unwrap() {
+                None => {
+                    assert_eq!(row["status"], "skipped", "{row}");
+                    assert!(row["path"].is_null(), "{row}");
+                }
+                Some(base) => {
+                    let target = base.join(name);
+                    assert_eq!(row["status"], "created", "{row}");
+                    assert_eq!(row["path"], vibe_core::machine_json_path(&target));
+                    if audited.insert(target.clone()) {
+                        audit_flagship_tree(&target, &source, name == "vibe-workflow-driver");
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        flagship.is_empty(),
+        "unresolved flagship references: {flagship:?}"
+    );
+}
+
 const CANCEL: &str = "spec://org.example/consumer/common/queue#CANCEL";
 const OLD: &str = "Cancel before dispatch.";
 const AMENDED: &str = "Cancel before acknowledgement.";
