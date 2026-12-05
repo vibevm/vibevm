@@ -3162,3 +3162,375 @@ mod graduation {
         assert_eq!(change_ids(&root), ids);
     }
 }
+
+mod mixed_process {
+    use super::*;
+    use serde_json::{Value, json};
+
+    const ID: &str = "chg-0123456789abcdef0123456789abcdef";
+    const CHANGE: &str =
+        include_str!("../../../formats/corpora/change-manifest/e1/valid/representative.toml");
+    const PROVIDERS: &[(&str, &str, &[&str])] = &[
+        (
+            "org.vibevm.world/vibesdd",
+            "1.0.18",
+            &["speckit-to-vibesdd", "openspec-to-vibesdd"],
+        ),
+        (
+            "org.vibevm.openspec/openspec",
+            "1.0.0",
+            &["openspec-classic-setup"],
+        ),
+        ("org.vibevm.openspec/vibeopenspec", "1.0.0", &["vos"]),
+        ("org.vibevm.speckit/speckit", "1.0.0", &[SETUP]),
+        ("org.vibevm.speckit/vibespeckit", "1.0.0", &["vsk"]),
+    ];
+
+    fn manifest() -> String {
+        let mut text = "[project]\ngroup='org.fixture'\nname='alpha'\nversion='1.0.0'\n".to_owned();
+        for (dir, dialect, edition) in [("openspec", "openspec", "2.2"), (".", "speckit", "1.4")] {
+            text.push_str(&format!("[[project.sources]]\ndirectory='{dir}'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='{dialect}'\nedition='{edition}'\nmount='{dialect}'\n"));
+        }
+        text.push_str("[requires.packages]\n");
+        for (owner, version, _) in PROVIDERS {
+            text.push_str(&format!("'flow:{owner}'='={version}'\n"));
+        }
+        text
+    }
+
+    fn seed(root: &Path) {
+        fixture_file(root, "vibe.toml", &manifest());
+        let native = root.join(format!("vibevm/vibespecs/changes/{ID}"));
+        fixture_file(&native, "change.toml", CHANGE);
+        fixture_file(&native, "intent.md", "Count returned trays.\n");
+        let open = root.join(format!("openspec/changes/{ID}"));
+        fixture_file(&open, ".openspec.yaml", "schema: spec-driven\n");
+        fixture_file(&open, "proposal.md", "Count trays before dispatch.\n");
+        fixture_file(
+            &open,
+            "specs/trays/spec.md",
+            "## ADDED Requirements\n\n### Requirement: Count trays\nEach dispatch SHALL record the tray count.\n\n#### Scenario: Empty rack\n- **WHEN** the rack is empty\n- **THEN** record zero trays\n",
+        );
+        let kit = root.join(format!("specs/{ID}"));
+        fixture_file(
+            &kit,
+            "spec.md",
+            "# Feature Specification: Tray labels\n\n### Functional Requirements\n- **FR-001**: Each tray MUST have a label.\n",
+        );
+        fixture_file(&kit, "plan.md", "Print labels before loading.\n");
+    }
+
+    fn check_install(user: &UserScratch, root: &Path, registry: &Path) {
+        let authored =
+            || ["openspec", "specs", "vibevm/vibespecs/changes"].map(|p| snapshot(&root.join(p)));
+        let before = authored();
+        user.vibe()
+            .current_dir(root)
+            .args(["--offline", "install", "--assume-yes", "--registry"])
+            .arg(registry)
+            .assert()
+            .success();
+        assert_eq!(document(&root.join("vibe.toml")), manifest());
+        assert!(
+            authored() == before,
+            "installation modified a change or created a native target"
+        );
+        for receipt in [".vibe/attachments", ".vibe/openspec-attach.json"] {
+            assert!(
+                !root.join(receipt).exists(),
+                "unexpected transition: {receipt}"
+            );
+        }
+        let lock: toml::Table = document(&root.join("vibe.lock")).parse().unwrap();
+        let inventory = pickup_report(user, root, &["skill", "list"]);
+        let mut projection = vec![
+            "skill", "install", "--agent", "codex", "--scope", "project", "--yes",
+        ];
+        for (_, _, skills) in PROVIDERS {
+            for &skill in *skills {
+                projection.extend(["--skill", skill]);
+            }
+        }
+        let projected = pickup_report(user, root, &projection);
+        assert!(authored() == before, "projecting a transition card ran it");
+        for &(owner, version, skills) in PROVIDERS {
+            let (group, name) = owner.split_once('/').unwrap();
+            let rows: Vec<_> = lock["package"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p["group"].as_str() == Some(group) && p["name"].as_str() == Some(name))
+                .collect();
+            let [row] = rows.as_slice() else {
+                panic!("expected one locked {owner}: {rows:?}")
+            };
+            assert_eq!(row["kind"].as_str(), Some("flow"));
+            assert_eq!(row["version"].as_str(), Some(version));
+            let slot = root.join(format!("vibevm/vibedeps/{group}.{name}/{version}"));
+            for &skill in skills {
+                let matches: Vec<_> = inventory["skills"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r["name"] == skill)
+                    .collect();
+                let [entry] = matches.as_slice() else {
+                    panic!("nonunique skill {skill}: {matches:?}")
+                };
+                assert_eq!(entry["package"], owner);
+                let target = root.join(".agents/skills").join(skill);
+                assert!(
+                    projected["results"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|r| r["skill"] == skill
+                            && r["path"] == vibe_core::machine_json_path(&target))
+                );
+                let path = format!("skills/{skill}");
+                assert_eq!(
+                    document(&target.join("SKILL.md")),
+                    document(&slot.join(&path).join("SKILL.md"))
+                );
+                assert_eq!(
+                    entry["source"],
+                    vibe_core::machine_json_path(&slot.join(&path))
+                );
+                assert_eq!(
+                    document(&slot.join(&path).join("SKILL.md")),
+                    document(
+                        &registry
+                            .join(owner)
+                            .join(format!("v{version}"))
+                            .join(path)
+                            .join("SKILL.md")
+                    )
+                );
+            }
+        }
+    }
+
+    fn status(user: &UserScratch, root: &Path, subject: &str) -> Result<Value, String> {
+        let out = unchanged(user, root, || {
+            user.vibe()
+                .current_dir(root)
+                .args([
+                    "--offline",
+                    "process",
+                    "status",
+                    "--change",
+                    subject,
+                    "--with-gates",
+                    "--json",
+                ])
+                .output()
+                .unwrap()
+        });
+        if out.status.success() {
+            let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(report["protocol"], "vibe-process-status/2");
+            assert_eq!(report["change"], ID);
+            Ok(report)
+        } else {
+            assert_eq!(out.status.code(), Some(1), "{out:?}");
+            assert!(out.stdout.is_empty(), "{out:?}");
+            let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+            Err(diag["error"].as_str().unwrap().to_owned())
+        }
+    }
+
+    fn definition(root: &Path, name: &str, id: &str, pattern: &str) -> PathBuf {
+        let path = format!("vibevm/vibespecs/processes/{name}.toml");
+        fixture_file(
+            root,
+            &path,
+            &format!("schema=1\nname='{name}'\n[[artifact]]\nid='{id}'\npatterns=['{pattern}']\n"),
+        );
+        root.join(path)
+    }
+
+    #[test]
+    #[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-084#STATUS-CHANGE-SELECTION")]
+    #[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-SELECTION")]
+    #[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-RESOLUTION")]
+    fn w3_five_flows_obey_subject_and_process_precedence() {
+        let user = UserScratch::new();
+        let consumer = tempfile::tempdir().unwrap();
+        let root = consumer.path().canonicalize().unwrap();
+        let root = root.as_path();
+        let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+        seed(root);
+        check_install(&user, root, &registry);
+        pickup_report(&user, root, &["dialect", "sync"]);
+        for mount in ["openspec", "speckit"] {
+            assert!(
+                root.join(format!("vibevm/vibespecs/{mount}/LOWERED.toml"))
+                    .is_file()
+            );
+        }
+        let [native, open, kit] = ["native", "openspec", "speckit"].map(|q| format!("{q}:{ID}"));
+        let get = |s: &str| status(&user, root, s).unwrap();
+        let refuse = |s: &str, markers: &[&str]| {
+            let error = status(&user, root, s).unwrap_err();
+            for marker in markers {
+                assert!(error.contains(marker), "{s}: missing {marker:?} in {error}");
+            }
+        };
+        refuse(
+            ID,
+            &[&format!("`{ID}` is ambiguous: native, openspec, speckit")],
+        );
+        let core_shadow = definition(root, "core", "local-label", "spec.md");
+        for (subject, dialect, edition, process, dir, ids, files) in [
+            (
+                &native,
+                "native",
+                None,
+                "native",
+                "vibevm/vibespecs/changes",
+                &["intent", "acceptance", "delta", "work"][..],
+                json!([["intent.md"], [], [], []]),
+            ),
+            (
+                &open,
+                "openspec",
+                Some("2.2"),
+                "spec-driven",
+                "openspec/changes",
+                &["proposal", "specs", "design", "tasks"][..],
+                json!([["proposal.md"], ["specs/trays/spec.md"], [], []]),
+            ),
+            (
+                &kit,
+                "speckit",
+                Some("1.4"),
+                "core",
+                "specs",
+                &["spec", "plan", "tasks"][..],
+                json!([["spec.md"], ["plan.md"], []]),
+            ),
+        ] {
+            let r = get(subject);
+            assert_eq!(r["dialect"], dialect);
+            assert_eq!(r["edition"], json!(edition));
+            assert_eq!(r["mount"], json!(edition.map(|_| dialect)));
+            assert_eq!(r["directory"], format!("{dir}/{ID}"));
+            assert_eq!(r["process"], process);
+            assert_eq!(addresses(&r, "artifacts", "id"), ids);
+            assert_eq!(
+                json!(
+                    r["artifacts"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|a| &a["files"])
+                        .collect::<Vec<_>>()
+                ),
+                files
+            );
+        }
+        fs::remove_file(core_shadow).unwrap();
+        let project_process =
+            |name| manifest().replace("[project]\n", &format!("[project]\nprocess='{name}'\n"));
+        fixture_file(root, "vibe.toml", &project_process("vibesdd"));
+        let installed = || {
+            let report = get(&native);
+            assert_eq!(report["process"], "vibesdd");
+            assert_eq!(
+                addresses(&report, "artifacts", "id"),
+                ["intent", "acceptance", "delta", "work"]
+            );
+            assert_eq!(report["artifacts"][0]["files"], json!(["intent.md"]));
+            assert!(addresses(&report, "gates", "id").contains(&"no-open-questions"));
+        };
+        installed();
+        for subject in [&open, &kit] {
+            refuse(subject, &["bad-pattern", "role"]);
+        }
+        let change = format!("vibevm/vibespecs/changes/{ID}/change.toml");
+        fixture_file(root, &change, &format!("{CHANGE}\nprocess='native'\n"));
+        let overridden = get(&native);
+        assert_eq!(overridden["process"], "native");
+        assert_eq!(overridden["gates"], json!([]));
+        fixture_file(root, &change, CHANGE);
+        let shadow = definition(root, "vibesdd", "local-intent", "intent.md");
+        for subject in [&native, &open, &kit] {
+            let r = get(subject);
+            assert_eq!(r["process"], "vibesdd");
+            assert_eq!(addresses(&r, "artifacts", "id"), ["local-intent"]);
+        }
+        definition(root, "vibesdd", "local-intent", "../intent.md");
+        refuse(&native, &["bad-pattern", "patterns"]);
+        fs::remove_file(shadow).unwrap();
+        installed();
+
+        for name in ["unlisted", "core"] {
+            fixture_file(root, "vibe.toml", &project_process(name));
+            refuse(&native, &["process-unknown", ID, name]);
+        }
+        // This name resolves to a patterns-only file if it is ever treated as a process.
+        fixture_file(root, "vibe.toml", &manifest());
+        definition(root, "tray-schema", "tray-proposal", "proposal.md");
+        fixture_file(
+            root,
+            &format!("openspec/changes/{ID}/.openspec.yaml"),
+            "schema: tray-schema\n",
+        );
+        refuse(&open, &["unsupported-construct", ID, "tray-schema"]);
+
+        // Install a competing declaration from a disposable registry, never patch a slot.
+        fixture_file(root, "vibe.toml", &project_process("vibesdd"));
+        let faults = tempfile::tempdir().unwrap();
+        let pkg = faults.path().join("org.fixture/competing/v1.0.0");
+        fixture_file(
+            &pkg,
+            "vibe.toml",
+            "[package]\ngroup='org.fixture'\nname='competing'\nversion='1.0.0'\nkind='flow'\n[[process]]\nname='vibesdd'\npath='process.toml'\n",
+        );
+        fixture_file(
+            &pkg,
+            "process.toml",
+            "schema=1\nname='vibesdd'\n[[artifact]]\nid='other'\npatterns=['intent.md']\n",
+        );
+        user.vibe()
+            .current_dir(root)
+            .args([
+                "--offline",
+                "install",
+                "org.fixture/competing@=1.0.0",
+                "--assume-yes",
+                "--registry",
+            ])
+            .arg(faults.path())
+            .assert()
+            .success();
+        refuse(
+            &native,
+            &[
+                "process-unknown",
+                ID,
+                "org.fixture/competing",
+                "org.vibevm.world/vibesdd",
+            ],
+        );
+        let uninstall = |owner: &str| {
+            user.vibe()
+                .current_dir(root)
+                .args(["--offline", "uninstall", owner, "--assume-yes"])
+                .assert()
+                .success();
+        };
+        uninstall("org.fixture/competing");
+        installed();
+        uninstall("org.vibevm.world/vibesdd");
+        refuse(
+            &native,
+            &[
+                "process-unknown",
+                ID,
+                "process vibesdd",
+                "matching flows []",
+            ],
+        );
+    }
+}
