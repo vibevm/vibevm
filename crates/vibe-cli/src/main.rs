@@ -156,7 +156,10 @@ fn run() -> ExitCode {
             read_env_opt("VIBE_PROGRESS_FORMAT").as_deref(),
         ),
     );
-    if let Some(text) = stale_home {
+    if let Some(text) = stale_home
+        && !ctx.is_quiet()
+        && !ctx.is_json()
+    {
         composition::startup_notes::warn_with_command(&ctx, &text, "eval \"$(vibe self env)\"");
     }
     let preview_only = composition::project_preview(&cli.command);

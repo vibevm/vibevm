@@ -8,7 +8,7 @@ use vibe_test_support::UserScratch;
 
 const VIBE: &str = env!("CARGO_BIN_EXE_vibe");
 
-fn command(program: &str, user: &UserScratch, project: &Path) -> Command {
+fn command(program: impl AsRef<std::ffi::OsStr>, user: &UserScratch, project: &Path) -> Command {
     let mut cmd = Command::new(program);
     cmd.current_dir(project)
         .env("VIBE_SETTINGS", &user.settings)
@@ -18,6 +18,65 @@ fn command(program: &str, user: &UserScratch, project: &Path) -> Command {
         .env_remove("VIBEVM_INSTALL_ROOT")
         .env("NO_COLOR", "1");
     cmd
+}
+
+#[test]
+fn stale_home_advisory_respects_output_mode() {
+    const ADVISORY: &str = "$VIBEVM_HOME is stale:";
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let user = UserScratch::new();
+    let instance = root.join("opt/vibevm/versions/branch/main/3");
+    let bin = instance.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let exe = bin.join(format!("vibe{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(VIBE, &exe).unwrap();
+    let run = |home: &Path, args: &[&str]| {
+        command(&exe, &user, root)
+            .env("VIBEVM_HOME", home)
+            .env("PATH", &bin) // Keep doctor from invoking host toolchain shims.
+            .env("HOME", root)
+            .env("USERPROFILE", root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let expected: Vec<_> = vibe_dialect::recipes()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    for (mode, home, warns) in [
+        ("--plain", root, true),
+        ("--plain", instance.as_path(), false),
+        ("--quiet", root, false),
+        ("--json", root, false),
+    ] {
+        let out = run(home, &[mode, "dialect", "list"]);
+        assert!(out.status.success(), "{mode}: {out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(stderr.contains(ADVISORY), warns, "{mode}: {stderr}");
+        let editions: Vec<String> = if mode == "--json" {
+            serde_json::from_slice(&out.stdout).unwrap()
+        } else {
+            String::from_utf8(out.stdout)
+                .unwrap()
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(editions, expected, "{mode}");
+    }
+
+    // Missing tools can change doctor's exit code, not these diagnostics.
+    let doctor = run(root, &["--plain", "self", "doctor"]);
+    assert!(
+        String::from_utf8_lossy(&doctor.stderr).contains(ADVISORY),
+        "{doctor:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&doctor.stdout).contains("shim dir"),
+        "{doctor:?}"
+    );
 }
 
 type Inventory = BTreeMap<PathBuf, Option<Vec<u8>>>;
