@@ -38,6 +38,33 @@ fn one_dangling_script_reference_warns_once() {
 }
 
 #[test]
+fn edition_exemption_preserves_explicit_file_references() {
+    let root = tempfile::tempdir().unwrap();
+    let tree = files(&[
+        ("inline.md", "Use `openspec/2.2`."),
+        ("other-edition.md", "Use `speckit/1.4`."),
+        ("header.md", "---\nedition: openspec/2.2\n---\n"),
+        ("link.md", "[Edition](openspec/2.2#details)"),
+        ("dot.md", "Read `./openspec/2.2`."),
+        ("docs/parent.md", "Read `../openspec/2.2`."),
+        ("unknown.md", "Use `openspec/9.9`."),
+        ("missing.md", "Run `scripts/missing.sh`."),
+        ("existing.md", "Run `scripts/check.sh`."),
+        ("scripts/check.sh", ""),
+    ]);
+    assert_eq!(
+        scan_unresolved("demo", &tree, root.path()),
+        vec![
+            missing("docs/parent.md", "../openspec/2.2"),
+            missing("dot.md", "./openspec/2.2"),
+            missing("link.md", "openspec/2.2"),
+            missing("missing.md", "scripts/missing.sh"),
+            missing("unknown.md", "openspec/9.9"),
+        ]
+    );
+}
+
+#[test]
 fn frontmatter_script_and_project_root_resolution() {
     let root = tempfile::tempdir().unwrap();
     let memory = root.path().join(".specify/memory");

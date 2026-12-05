@@ -31,8 +31,22 @@ pub struct UnresolvedReference {
     pub reference: String,
 }
 
-fn is_reference(word: &str) -> bool {
+enum ReferenceOrigin {
+    Frontmatter,
+    InlineCode,
+    MarkdownLink,
+}
+
+fn is_reference(word: &str, origin: ReferenceOrigin) -> bool {
     if word.starts_with(['/', '~']) || word.contains("://") {
+        return false;
+    }
+    if !matches!(origin, ReferenceOrigin::MarkdownLink)
+        && !word.starts_with("./")
+        && !word.starts_with("../")
+        && let Some((dialect, edition)) = word.split_once('/')
+        && vibe_dialect::recipe(dialect, edition).is_some()
+    {
         return false;
     }
     let path = word
@@ -67,7 +81,7 @@ fn relative_key(file: &str, reference: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn candidates<'a>(text: &'a str, mut visit: impl FnMut(&'a str)) {
+fn candidates<'a>(text: &'a str, mut visit: impl FnMut(&'a str, ReferenceOrigin)) {
     let mut body = text.lines();
     let mut header = body.clone();
     if header.next().is_some_and(|line| line.trim_end() == "---")
@@ -77,6 +91,7 @@ fn candidates<'a>(text: &'a str, mut visit: impl FnMut(&'a str)) {
             visit(
                 word.trim_start_matches(['"', '\'', '('])
                     .trim_end_matches(['"', '\'', ')', ',', ';', ':', '.']),
+                ReferenceOrigin::Frontmatter,
             );
         }
         header.next(); // closing delimiter
@@ -97,7 +112,7 @@ fn candidates<'a>(text: &'a str, mut visit: impl FnMut(&'a str)) {
                 && segments.peek().is_some()
                 && let Some(word) = segment.split_whitespace().next()
             {
-                visit(word);
+                visit(word, ReferenceOrigin::InlineCode);
             }
         }
         for (start, _) in line.match_indices("](") {
@@ -105,7 +120,10 @@ fn candidates<'a>(text: &'a str, mut visit: impl FnMut(&'a str)) {
                 break;
             };
             if let Some(word) = target.split_whitespace().next() {
-                visit(word.split_once('#').map_or(word, |(path, _)| path));
+                visit(
+                    word.split_once('#').map_or(word, |(path, _)| path),
+                    ReferenceOrigin::MarkdownLink,
+                );
             }
         }
     }
@@ -124,8 +142,8 @@ pub(super) fn scan_unresolved(
         let Ok(text) = std::str::from_utf8(bytes) else {
             continue;
         };
-        candidates(text, |word| {
-            if !is_reference(word)
+        candidates(text, |word, origin| {
+            if !is_reference(word, origin)
                 || relative_key(file, word).is_some_and(|key| files.contains_key(&key))
             {
                 return;
