@@ -49,6 +49,7 @@ fn all_codes_are_the_closed_list_in_byte_order() {
         "no-scenario",
         "not-applied",
         "opaque-block",
+        "openspec-remove-absent-baseline",
         "post-verify-mismatch",
         "process-cycle",
         "process-unknown",

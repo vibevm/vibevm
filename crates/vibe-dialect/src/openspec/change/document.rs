@@ -181,15 +181,33 @@ pub fn delta_text_rules(
             }
         }
     }
-    let mut span = None;
-    for (i, is_marked) in marked.into_iter().chain([false]).enumerate() {
-        if is_marked {
-            if has_text(&lexed.lines[i]) {
-                let n = line_number(i);
-                span.get_or_insert((n, n)).1 = n;
+    let boundary = spec.layout.first_boundary;
+    for (range, message) in [
+        (
+            start..boundary,
+            "this introduction is not applied to any requirement; move the rationale to proposal.md or design.md",
+        ),
+        (
+            boundary..marked.len(),
+            "this text of the delta spec belongs to no ADDED, MODIFIED, REMOVED or RENAMED entry, so it is not applied",
+        ),
+    ] {
+        let mut span = None;
+        for i in range.clone().chain([range.end]) {
+            if i < range.end && marked[i] {
+                if has_text(&lexed.lines[i]) {
+                    let n = line_number(i);
+                    span.get_or_insert((n, n)).1 = n;
+                }
+            } else if let Some(lines) = span.take() {
+                diagnostics.push(diagnostic(
+                    Severity::Warning,
+                    UNSUPPORTED_CONSTRUCT,
+                    message.into(),
+                    &spec.source,
+                    Some(lines),
+                ));
             }
-        } else if let Some(lines) = span.take() {
-            diagnostics.push(diagnostic(Severity::Warning,UNSUPPORTED_CONSTRUCT,"this text of the delta spec belongs to no ADDED, MODIFIED, REMOVED or RENAMED entry, so it is not applied".into(),&spec.source,Some(lines)));
         }
     }
 }

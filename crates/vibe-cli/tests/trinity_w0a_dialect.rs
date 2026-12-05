@@ -95,6 +95,118 @@ fn row(mount: &str, written: usize, removed: usize) -> Value {
 }
 
 #[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#UNAPPLIED-CONTENT")]
+fn openspec_explains_unapplied_delta_without_blocking() {
+    const DELTA: &str = "input-catalog/changes/retire/specs/clock/spec.md";
+    const REMOVAL: &str = "## Notes\nHistorical detail.\n\n## REMOVED Requirements\n\n### Requirement: Arrival order\n";
+    const ADVISORY: &str = "openspec-remove-absent-baseline";
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    node(
+        root,
+        "suite",
+        "project",
+        &[],
+        "\n[[project.sources]]\ndirectory='input-catalog'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='openspec'\nedition='2.2'\nmount='catalog'\n",
+    );
+    let user = UserScratch::new();
+    let run = |args: &[&str]| user.vibe().current_dir(root).args(args).output().unwrap();
+    let read = |args: &[&str], expected: i32| {
+        let before = snapshot(root, &[]);
+        let out = run(args);
+        assert_eq!(out.status.code(), Some(expected), "{out:?}");
+        assert_eq!(snapshot(root, &[]), before);
+        out.stdout
+    };
+    let plan = |expected| -> Value {
+        serde_json::from_slice(&read(
+            &["change", "apply", "catalog:retire", "--plan-only", "--json"],
+            expected,
+        ))
+        .unwrap()
+    };
+    let has_code = |p: &Value, code: &str| {
+        p["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == code)
+    };
+    let delta = root.join(DELTA);
+    put(&delta, format!("# Retire ordering\n\nClocks no longer queue requests.\nEvents carry timestamps instead.\n\n{REMOVAL}").as_bytes());
+    let check = || String::from_utf8(read(&["dialect", "check"], 0)).unwrap();
+    let text = check();
+    let intro = text
+        .lines()
+        .find(|line| line.starts_with(&format!("warning unsupported-construct {DELTA}:3-4 ")))
+        .unwrap();
+    assert!(
+        intro.contains("proposal.md") && intro.contains("design.md"),
+        "{intro}"
+    );
+    assert_eq!(text.matches("proposal.md").count(), 1);
+    assert_eq!(text.matches("design.md").count(), 1);
+    let absent = plan(0);
+    let op = &absent["operations"][0];
+    assert_eq!(op["outcome"], "already-applied");
+    assert!(op["code"].is_null());
+    assert!(has_code(&absent, "already-applied"));
+    let advisory = absent["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["code"] == ADVISORY)
+        .unwrap();
+    assert_eq!(advisory["severity"], "info");
+    assert!(
+        op["target"]
+            .as_str()
+            .unwrap()
+            .starts_with("spec://org.example/suite/catalog/clock#")
+    );
+    assert_eq!(advisory["address"], op["target"]);
+    let message = advisory["message"].as_str().unwrap();
+    for phrase in ["no baseline", "nothing to delete", "upstream archive"] {
+        assert!(message.contains(phrase), "{message}");
+    }
+
+    put(&delta, format!("# Retire ordering\n\n{REMOVAL}").as_bytes());
+    let text = check();
+    assert!(!text.contains("proposal.md") && !text.contains("design.md"));
+    assert!(text.contains(&format!("warning unsupported-construct {DELTA}:3-4 ")));
+    let baseline = root.join("input-catalog/specs/clock/spec.md");
+    let existing = format!(
+        "{}\n#### Scenario: First request\n\nThe first request enters an empty queue.\n",
+        std::str::from_utf8(DRAFT).unwrap()
+    );
+    let other = existing.replace("Arrival order", "Request limit");
+    put(&baseline, other.as_bytes());
+    let missing_unit = plan(0);
+    assert_eq!(missing_unit["operations"][0]["outcome"], "already-applied");
+    assert!(!has_code(&missing_unit, ADVISORY));
+
+    let populated = format!(
+        "{other}\n### Requirement: Arrival order\n\nRequests SHALL enter in order.\n\n#### Scenario: Queued arrival\n\nA later request follows an earlier request.\n"
+    );
+    put(&baseline, populated.as_bytes());
+    let unpinned = plan(1);
+    assert_eq!(unpinned["operations"][0]["code"], "unpinned-base");
+    assert!(!has_code(&unpinned, ADVISORY));
+    assert!(run(&["change", "pin", "catalog:retire"]).status.success());
+    let pinned = plan(0);
+    assert_eq!(pinned["operations"][0]["outcome"], "apply");
+    assert!(!has_code(&pinned, ADVISORY));
+
+    put(
+        &delta,
+        b"## Historical Requirements\n### Requirement: Arrival order\n",
+    );
+    let malformed = String::from_utf8(read(&["dialect", "check"], 1)).unwrap();
+    assert!(malformed.contains(&format!("error unsupported-construct {DELTA}:1-2 ")));
+    assert!(!malformed.contains("proposal.md") && !malformed.contains("design.md"));
+}
+
+#[test]
 fn sync_changes_only_selected_owned_mounts() {
     let scratch = tempfile::tempdir().unwrap();
     let user = UserScratch::new();

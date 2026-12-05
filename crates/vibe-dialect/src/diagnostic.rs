@@ -110,6 +110,8 @@ pub const NO_SCENARIO: &str = "no-scenario";
 pub const NOT_APPLIED: &str = "not-applied";
 /// A block of a unit's body is kept verbatim as a fence with info string `text` (OPAQUE-BLOCKS).
 pub const OPAQUE_BLOCK: &str = "opaque-block";
+/// An OpenSpec removal targets a capability with no baseline spec.
+pub const OPENSPEC_REMOVE_ABSENT_BASELINE: &str = "openspec-remove-absent-baseline";
 /// A unit read back after writing, or lowered after applying edits in memory, does not have the planned digest (PROP-080, PATCH-POST-VERIFY).
 pub const POST_VERIFY_MISMATCH: &str = "post-verify-mismatch";
 /// Dependencies in an authored process form a cycle (PROP-088).
@@ -145,7 +147,7 @@ pub const UNSUPPORTED_TARGET_FORMAT: &str = "unsupported-target-format";
 #[spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST"
 )]
-pub const ALL_CODES: [&str; 37] = [
+pub const ALL_CODES: [&str; 38] = [
     ALREADY_APPLIED,
     AMBIGUOUS_KEY,
     CARRIED_MIRROR_MISMATCH,
@@ -168,6 +170,7 @@ pub const ALL_CODES: [&str; 37] = [
     NO_SCENARIO,
     NOT_APPLIED,
     OPAQUE_BLOCK,
+    OPENSPEC_REMOVE_ABSENT_BASELINE,
     POST_VERIFY_MISMATCH,
     PROCESS_CYCLE,
     PROCESS_UNKNOWN,

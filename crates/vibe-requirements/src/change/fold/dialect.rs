@@ -4,7 +4,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#FOLD-PLANNED-DOCUMENTS");
 
-use vibe_dialect::diagnostic::UNSUPPORTED_TARGET_FORMAT;
+use vibe_dialect::diagnostic::{OPENSPEC_REMOVE_ABSENT_BASELINE, UNSUPPORTED_TARGET_FORMAT};
 use vibe_dialect::{Diagnostic, LoweredChange, Severity, SourceTree, Space, TextEdit};
 use vibe_specdoc::doc::SpecDoc;
 
@@ -103,7 +103,28 @@ pub fn plan_dialect_fold(
         finish: Some(&finish),
         ..FoldInput::dialect(change)
     };
-    let evaluation = plan_input(input, &docs, allow_unpinned);
+    let mut evaluation = plan_input(input, &docs, allow_unpinned);
+    if change.dialect == "openspec" && change.edition == "2.2" {
+        // The qualified operations follow lowering order, not the planner's fold order.
+        for (lowered, operation) in change.lowered.operations.iter().zip(&change.operations) {
+            if lowered.class != crate::change::OperationClass::Remove {
+                continue;
+            }
+            let baseline = format!("specs/{}/spec.md", lowered.document);
+            if !source.tree.files.iter().any(|file| file.path == baseline) {
+                evaluation.plan.diagnostics.push(Diagnostic {
+                    severity: Severity::Info,
+                    code: OPENSPEC_REMOVE_ABSENT_BASELINE,
+                    message: format!("capability `{}` has no baseline, so this removal has nothing to delete here; upstream archive behavior can differ", lowered.document),
+                    file: Some(node_path(&source.directory, &lowered.source)),
+                    start_line: None,
+                    end_line: None,
+                    address: Some(operation.target.clone()),
+                    fix: None,
+                });
+            }
+        }
+    }
     let mut fold = DialectFold {
         evaluation,
         archive,

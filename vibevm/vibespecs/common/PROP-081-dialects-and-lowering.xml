@@ -183,7 +183,7 @@ attrs = { priority = "P1" }</fence>
   "fix": null
 }</fence>
     <p><DIAGNOSTIC-ORDER fact="true" status="impl/done">A recipe returns its diagnostics sorted by `file`, then `start_line`, then `end_line`, then `code`, then `message`. An absent value sorts before any present value, strings compare by bytes and numbers by value. A recipe reports a diagnostic once: two equal diagnostics are one. A report that lists the diagnostics of several sources keeps the order of each source and orders the sources as that report states.</DIAGNOSTIC-ORDER></p>
-    <p><DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST fact="true" status="impl/done">The table below is the closed `Diagnostic.code` vocabulary for POLYGLOT-PLATFORM and VIBESDD-PLATFORM. Its 37 codes comprise the original 28 and nine additions. A reader refusal kind (for example `duplicate-id` or `bad-gate`), coverage state, preview state or compatibility classification is not automatically a diagnostic code. A value used in both roles, such as `kind-changed`, is a code only where its producer emits the corresponding diagnostic. A further code enters only by an amendment of this fact. `crates/vibe-dialect/src/diagnostic.rs` defines one `pub const` of type `&amp;str` per code, named by the code in upper case with `-` replaced by `_` — for example `pub const CARRIED_MIRROR_MISMATCH: &amp;str = "carried-mirror-mismatch";` — and `pub const ALL_CODES: [&amp;str; 37]`, holding all 37 codes in byte order. The producing command supplies an actionable fix for a refusal; informational no-ops do not require a fix. A unit test of the crate asserts that `ALL_CODES` is sorted, has no duplicate and equals the codes of the table. The column Severity gives the severity a producer uses; where it says "as stated", the producing fact states it.</DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST></p>
+    <p><DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST fact="true" status="impl/done">The table below is the closed `Diagnostic.code` vocabulary for POLYGLOT-PLATFORM and VIBESDD-PLATFORM. It contains 38 codes. A reader refusal kind (for example `duplicate-id` or `bad-gate`), coverage state, preview state or compatibility classification is not automatically a diagnostic code. A value used in both roles, such as `kind-changed`, is a code only where its producer emits the corresponding diagnostic. A further code enters only by an amendment of this fact. `crates/vibe-dialect/src/diagnostic.rs` defines one `pub const` of type `&amp;str` per code, named by the code in upper case with `-` replaced by `_` — for example `pub const CARRIED_MIRROR_MISMATCH: &amp;str = "carried-mirror-mismatch";` — and `pub const ALL_CODES: [&amp;str; 38]`, holding all 38 codes in byte order. The producing command supplies an actionable fix for a refusal; informational no-ops do not require a fix. A unit test of the crate asserts that `ALL_CODES` is sorted, has no duplicate and equals the codes of the table. The column Severity gives the severity a producer uses; where it says "as stated", the producing fact states it.</DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST></p>
     <table>
       <tr>
         <td>Code</td>
@@ -299,6 +299,11 @@ attrs = { priority = "P1" }</fence>
         <td>`opaque-block`</td>
         <td>Info</td>
         <td>A block of a unit's body is kept verbatim as a fence with info string `text` (OPAQUE-BLOCKS).</td>
+      </tr>
+      <tr>
+        <td>`openspec-remove-absent-baseline`</td>
+        <td>Info</td>
+        <td>An OpenSpec 2.2 removal names a capability with no baseline spec file, so there is nothing to delete. Upstream archive behavior can differ.</td>
       </tr>
       <tr>
         <td>`post-verify-mismatch`</td>
