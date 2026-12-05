@@ -79,6 +79,54 @@ fn stale_home_advisory_respects_output_mode() {
     );
 }
 
+#[test]
+fn init_teaches_index_order_without_replacing_authored_core() {
+    let scratch = tempfile::tempdir().unwrap();
+    let user = UserScratch::new();
+    let init = |target: &Path| {
+        let out = command(VIBE, &user, scratch.path())
+            .args([
+                "init",
+                "--type",
+                "project",
+                "--name",
+                "sample-library",
+                "--no-registry",
+                "--unattended",
+                "--path",
+            ])
+            .arg(target)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    let core = Path::new("vibevm/vibespecs/boot/00-core.md");
+    let fresh = scratch.path().join("fresh");
+    init(&fresh);
+    let text = fs::read_to_string(fresh.join(core)).unwrap();
+    assert!(text.contains("sample-library") && !text.contains("{project_name}"));
+    let (before_index, after_index) = text.split_once("INDEX.md").expect("missing boot index");
+    assert!(before_index.contains("STATIC.md") && before_index.contains("if present"));
+    assert!(after_index.contains("in the order listed"));
+    assert!(after_index.contains("only if its condition holds"));
+    for obsolete in ["WAL.xml", "PROP/FEAT", "filename order"] {
+        assert!(
+            !text.contains(obsolete),
+            "obsolete boot instruction: {obsolete}"
+        );
+    }
+
+    let existing = scratch.path().join("existing");
+    let authored = existing.join(core);
+    let original = b"# Local boot notes\r\n\r\nKeep this final line exactly.  ";
+    fs::create_dir_all(authored.parent().unwrap()).unwrap();
+    fs::write(&authored, original).unwrap();
+    for _ in 0..2 {
+        init(&existing);
+        assert_eq!(fs::read(&authored).unwrap(), original);
+    }
+}
+
 const DESCRIPTION: &str = "An example package";
 const METADATA: [&str; 4] = ["--license", "UPL-1.0", "--description", DESCRIPTION];
 
