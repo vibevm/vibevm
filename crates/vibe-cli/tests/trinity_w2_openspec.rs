@@ -1891,3 +1891,503 @@ fn seed_transition_source(source: &Path) {
         fs::write(dest, bytes).unwrap();
     }
 }
+
+/// Shared mixed-root fixture. Enrollment only; no import, graduation or selector rewrite.
+fn enroll_graduation_destination(user: &UserScratch, root: &Path) {
+    let catalog = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+    user.vibe()
+        .current_dir(root)
+        .args([
+            "--offline",
+            "init",
+            ".",
+            "--name",
+            "sample",
+            "--group",
+            "org.example",
+            "--from-flow",
+            "org.vibevm.world/vibesdd@=1.0.17",
+            "--registry",
+        ])
+        .arg(catalog)
+        .assert()
+        .success();
+    put(root, ".gitignore", ".vibe/\nrequests/\n");
+    observe(
+        user,
+        root,
+        &["spec", "new", "contract.xml", "--title", "Contract"],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE")]
+fn w2_graduation_rechecks_authority_source_and_target() {
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    use serde_json::{Value, json};
+    use std::{os::unix::fs::PermissionsExt, process::Command};
+    use vibe_workflow::{
+        decision::EffectManifest,
+        model::{ApprovalProvenance, ControlLevel, GateClass},
+    };
+    const DOC: &str = "spec://org.example/sample/contract";
+    const SPEC: &str = "openspec/specs/queue/spec.md";
+    const LEDGER: &str = "vibevm/graduations/openspec.toml";
+    const XML: &str = "vibevm/vibespecs/contract.xml";
+    fn commit(root: &Path) {
+        for args in [
+            vec!["init", "-q"],
+            vec!["add", "."],
+            vec![
+                "-c",
+                "user.name=Tester",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "fixture",
+            ],
+        ] {
+            assert!(
+                Command::new("git")
+                    .current_dir(root)
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+    }
+    fn str_at<'a>(v: &'a Value, key: &str) -> &'a str {
+        v[key].as_str().unwrap()
+    }
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+    let scratch = tempfile::tempdir().unwrap();
+    let user = UserScratch::new();
+    let src = scratch.path().join("origin");
+    let dst = scratch.path().join("consumer");
+    let home = scratch.path().join("signer-home");
+    fs::create_dir(&dst).unwrap();
+    let key = Ed25519KeyPair::from_seed_unchecked(&[38; 32]).unwrap();
+    let pin = ".vibe/trust/workflow-signers.toml";
+    put(
+        &home,
+        pin,
+        &format!(
+            "schema=1\n[[signers]]\nid='reviewer'\npublic_key_hex='{}'\n",
+            hex(key.public_key().as_ref())
+        ),
+    );
+    for component in ["", ".vibe", ".vibe/trust", pin] {
+        fs::set_permissions(
+            home.join(component),
+            fs::Permissions::from_mode(if component == pin { 0o600 } else { 0o700 }),
+        )
+        .unwrap();
+    }
+    let requirement = |name: &str| {
+        format!(
+            "### Requirement: {name}\n\nThe queue SHALL report {name}.\n\n#### Scenario: Reply\n\n- **WHEN** queried\n- **THEN** return {name}\n"
+        )
+    };
+    let heading = "# Queue\n\n## Purpose\n\nDescribe queue observations.\n\n## Requirements\n\n";
+    let body = format!(
+        "{heading}{}\n{}",
+        requirement("Depth"),
+        requirement("Capacity")
+    );
+    put(&src, SPEC, &body);
+    put(
+        &src,
+        "openspec/specs/limits/spec.md",
+        &format!("{heading}{}", requirement("Limit")),
+    );
+    let delta = format!("## MODIFIED Requirements\n\n{}", requirement("Depth"));
+    put(&src, "openspec/changes/expand/specs/queue/spec.md", &delta);
+    put(
+        &src,
+        "openspec/changes/expand/tasks.md",
+        "## 1. Queue\n\n- [ ] 1.1 Review the larger queue\n",
+    );
+    put(
+        &src,
+        "openspec/changes/archive/2026-01-15-count/specs/queue/spec.md",
+        &delta,
+    );
+    commit(&src);
+    let before = attach_inventory(&src.join("openspec"));
+    let review_file = scratch.path().join("review.json");
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.17/skills/openspec-to-vibesdd/references/graduation.py");
+    let invoke = |target: &Path, action: &str, extra: &[&str], success: bool| {
+        let output = Command::new("python3")
+            .current_dir(scratch.path())
+            .env("HOME", &home)
+            .env("VIBE_SETTINGS", &user.settings)
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .args(["-IB"])
+            .arg(&tool)
+            .arg(action)
+            .arg("--source")
+            .arg(&src)
+            .arg("--destination")
+            .arg(target)
+            .args(["--vibe-bin", env!("CARGO_BIN_EXE_vibe"), "--review"])
+            .arg(&review_file)
+            .args(extra)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.success(),
+            success,
+            "{action}: {} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if success {
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        } else {
+            Value::Null
+        }
+    };
+    let vanilla = invoke(&src, "preview", &[], true);
+    assert!(!vanilla["missing"].as_array().unwrap().is_empty());
+    assert_eq!(
+        vanilla["capabilities"]["queue"]["writer_before"],
+        "openspec"
+    );
+    let caller = scratch.path().join("provider");
+    fs::create_dir(&caller).unwrap();
+    let bin = Path::new(env!("CARGO_BIN_EXE_vibe"))
+        .canonicalize()
+        .unwrap();
+    let bin = bin.as_path();
+    let attach = transition(&src, &caller, bin, "attach", &[], true);
+    transition(
+        &src,
+        &caller,
+        bin,
+        "attach",
+        &["--apply", str_at(&attach, "digest")],
+        true,
+    );
+    let attached = invoke(&src, "preview", &[], true);
+    assert_eq!(vanilla["capabilities"], attached["capabilities"]);
+    assert_eq!(before, attach_inventory(&src.join("openspec")));
+    enroll_graduation_destination(&user, &dst);
+    for (p, bytes) in tree_bytes(&src.join("openspec")) {
+        let f = dst.join("openspec").join(p);
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+        fs::write(f, bytes).unwrap();
+    }
+    commit(&dst);
+    let no_map = invoke(&dst, "preview", &[], true);
+    assert!(
+        no_map["missing"]
+            .to_string()
+            .contains("observations/import.json")
+    );
+    let cli = |args: &[&str]| {
+        let o = user
+            .vibe()
+            .current_dir(&dst)
+            .env("HOME", &home)
+            .args(["--offline", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{args:?} {o:?}");
+        serde_json::from_slice::<Value>(&o.stdout).unwrap()
+    };
+    let diagnosis = || {
+        let d = cli(&["workflow", "diagnose"]);
+        let p = d["domains"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["import_preview"]["domain"] == "openspec")
+            .unwrap()["import_preview"]
+            .clone();
+        (d["project_binding"].clone(), p)
+    };
+    let (_, view) = diagnosis();
+    let maps = view["candidates"].as_array().unwrap().iter().filter(|r| r["source_path"] == SPEC && ["Depth", "Capacity"].contains(&str_at(r,"source_id"))).map(|r| json!({"locator":r["locator"], "source_path":SPEC, "source_id":r["source_id"], "origin_space":"baseline", "target":format!("{DOC}#{}",str_at(r,"source_id")), "input":"query", "expected_output":r["title"]})).collect::<Vec<_>>();
+    assert_eq!(maps.len(), 2);
+    put(
+        &dst,
+        "openspec/observations/import.json",
+        &json!({"schema":1,"document":DOC,"mappings":maps,"witnesses":[]}).to_string(),
+    );
+    commit(&dst);
+    let preview = invoke(&dst, "preview", &[], true);
+    assert_eq!(preview["missing"], json!([]), "{preview}");
+    let cap = &preview["capabilities"]["queue"];
+    let mut members = cap["members"].as_array().unwrap().clone();
+    for r in &mut members {
+        if r["native_target"].is_string() {
+            r["decision"] = json!("import");
+        } else {
+            r["decision"] = json!("exclude-final");
+            r["owner"] = json!("queue owner");
+            r["rationale"] = json!("Keep example details in the upstream reference");
+        }
+    }
+    let selected: Vec<_> = members
+        .iter()
+        .filter(|r| r["decision"] == "import")
+        .cloned()
+        .collect();
+    let mut review = json!({"capability":"queue","destination":preview["destination"],"destination_pins":preview["destination_pins"],"conflicts":cap["conflicts"],"members":members});
+    assert_eq!(review["conflicts"][0]["id"], "openspec:expand");
+    assert!(
+        !review["conflicts"][0]["tasks"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        !review["conflicts"][0]["deltas"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        preview["archive_provenance_only"],
+        json!(["2026-01-15-count"])
+    );
+    fs::write(&review_file, review.to_string()).unwrap();
+    invoke(
+        &src,
+        "lookup",
+        &["--member", str_at(&selected[0], "foreign_unit")],
+        false,
+    );
+    let records = || {
+        fs::read_to_string(dst.join(LEDGER))
+            .unwrap_or_else(|_| "schema = 1\n".to_owned())
+            .parse::<toml::Table>()
+            .unwrap()
+    };
+    let count = || {
+        records()
+            .get("accepted")
+            .and_then(toml::Value::as_array)
+            .map_or(0, Vec::len)
+    };
+    let ack = |session: &Value, evidence: Value| {
+        put(&dst, "requests/evidence.json", &evidence.to_string());
+        cli(&[
+            "workflow",
+            "next",
+            "--session",
+            str_at(session, "session_id"),
+            "--ack",
+            str_at(session, "step_id"),
+            "--issued-generation",
+            &session["generation"].to_string(),
+            "--evidence",
+            "requests/evidence.json",
+        ])
+    };
+    let issued = |line: &str| {
+        let a: Vec<String> = serde_json::from_str(line).unwrap();
+        assert_eq!(a[0], "vibe");
+        cli(&a[1..].iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    let mut ids = Vec::new();
+    for (index, row) in selected.iter().enumerate() {
+        let member = str_at(row, "foreign_unit");
+        let args = ["--member", member];
+        let eligible = invoke(&dst, "lookup", &args, true);
+        assert_eq!(eligible["status"], "eligible");
+        let (binding, p) = diagnosis();
+        let target = str_at(row, "native_target");
+        let rationale = str_at(&eligible, "rationale");
+        let frame = json!([
+            "vibe-workflow-selection-v1",
+            binding,
+            "import",
+            "openspec",
+            target,
+            member,
+            "baseline",
+            p["preview_sha256"],
+            p["subject_revision"],
+            target,
+            rationale
+        ]);
+        let request = json!({"schema":1,"action":"promote","domain":"openspec","target":target,"selection":{"answer":target,"rationale":rationale,"locator":member,"origin_space":"baseline","preview_sha256":p["preview_sha256"],"subject_revision":p["subject_revision"],"signer_id":"reviewer","signature_hex":hex(key.sign(&serde_json::to_vec(&frame).unwrap()).as_ref())}});
+        let req = format!("requests/row-{index}.json");
+        put(&dst, &req, &request.to_string());
+        let start = cli(&[
+            "workflow",
+            "start",
+            "--track",
+            "import",
+            "--control-level",
+            "strict",
+            "--storage",
+            "private",
+            "--creation-key",
+            str_at(&eligible, "creation_key"),
+            "--request",
+            &req,
+        ]);
+        let made = issued(str_at(&start["prompt"], "body"));
+        let id = str_at(&made, "change_id");
+        ids.push(id.to_owned());
+        let stage = ack(&start, json!({"change_id":id}));
+        let mut lines = str_at(&stage["prompt"], "body").splitn(3, '\n');
+        lines.next();
+        issued(lines.next().unwrap());
+        put(
+            &dst,
+            &format!("vibevm/vibespecs/changes/{id}/payload/op-import.xml"),
+            lines.next().unwrap(),
+        );
+        let o = json!({"observe":true});
+        let gate = ack(&stage, o.clone());
+        assert_eq!(gate["outcome"], "awaiting-owner");
+        assert_eq!(count(), index);
+        invoke(&dst, "lookup", &args, false);
+        invoke(&dst, "record", &args, false);
+        let status = cli(&[
+            "workflow",
+            "status",
+            "--session",
+            str_at(&gate, "session_id"),
+        ]);
+        let effect: EffectManifest = serde_json::from_str(
+            str_at(&status, "decision_sheet")
+                .trim()
+                .lines()
+                .last()
+                .unwrap(),
+        )
+        .unwrap();
+        let digest = effect.digest().unwrap();
+        assert_eq!(digest, status["effect_manifest_sha256"]);
+        let bytes = vibe_workflow::trust::decision_bytes(
+            &effect,
+            str_at(&p, "subject_revision"),
+            ControlLevel::Strict,
+            GateClass::Architectural,
+            ApprovalProvenance::HumanConfirmed,
+        )
+        .unwrap();
+        put(
+            &dst,
+            "requests/approval.json",
+            &json!({"signer_id":"reviewer","signature_hex":hex(key.sign(&bytes).as_ref())})
+                .to_string(),
+        );
+        let session = str_at(&gate, "session_id");
+        let plan = cli(&[
+            "workflow",
+            "decide",
+            "--session",
+            session,
+            "--step",
+            "review-import",
+            "--issued-generation",
+            &gate["generation"].to_string(),
+            "--actor",
+            "human",
+            "--confirm-digest",
+            &digest,
+            "--proof",
+            "requests/approval.json",
+        ]);
+        assert_eq!(plan["step_id"], "plan-import");
+        invoke(&dst, "record", &args, false);
+        assert_eq!(count(), index);
+        let check = ["--member", member, "--session", session];
+        if index == 1 {
+            put(
+                &src,
+                SPEC,
+                &body.replace("report Capacity", "report larger Capacity"),
+            );
+            invoke(&dst, "recheck", &check, false);
+            invoke(&dst, "cutover", &[], false);
+            assert!(!records().contains_key("capability"));
+            put(&src, SPEC, &body);
+            let xml = fs::read_to_string(dst.join(XML)).unwrap();
+            put(&dst, XML, &xml.replace("Contract", "Changed"));
+            invoke(&dst, "recheck", &check, false);
+            put(&dst, XML, &xml);
+        }
+        invoke(&dst, "recheck", &check, true);
+        for verb in ["review", "check"] {
+            cli(&[
+                "change",
+                verb,
+                id,
+                "--against",
+                str_at(&p, "subject_revision"),
+            ]);
+        }
+        cli(&["change", "apply", id, "--plan-only"]);
+        let apply = ack(&plan, o.clone());
+        assert_eq!(apply["step_id"], "apply-import");
+        invoke(&dst, "recheck", &check, true);
+        cli(&["change", "apply", id]);
+        invoke(&dst, "record", &args, false);
+        assert_eq!(count(), index);
+        let close = ack(&apply, o.clone());
+        cli(&["change", "close", id]);
+        invoke(&dst, "record", &args, false);
+        assert_eq!(ack(&close, o)["outcome"], "completed");
+        invoke(&dst, "lookup", &args, false);
+        let recorded = invoke(&dst, "record", &args, true);
+        assert_eq!(recorded["native_change_id"], id);
+        assert_eq!(count(), index + 1);
+        assert!(!records().contains_key("capability"));
+        commit(&dst);
+        assert_eq!(before, attach_inventory(&src.join("openspec")));
+    }
+    invoke(&dst, "cutover", &[], false);
+    review["handoffs"] = json!([{"change_id":"openspec:expand","native_followup":"queue expansion review","owner":"queue maintainer"}]);
+    fs::write(&review_file, review.to_string()).unwrap();
+    let done = invoke(&dst, "cutover", &[], true);
+    assert_eq!(done["closures"].as_array().unwrap().len(), 2);
+    let report = invoke(&dst, "preview", &[], true);
+    assert_eq!(
+        report["capabilities"]["limits"]["writer_before"],
+        "openspec"
+    );
+    assert_eq!(report["capabilities"]["queue"]["writer_before"], "vibesdd");
+    let history = attach_inventory(&dst);
+    for (r, id) in selected.iter().zip(&ids) {
+        let prior = invoke(
+            &dst,
+            "lookup",
+            &["--member", str_at(r, "foreign_unit")],
+            true,
+        );
+        assert_eq!(prior["native_change_id"], id.as_str());
+    }
+    invoke(&dst, "cutover", &[], true);
+    assert_eq!(history, attach_inventory(&dst));
+    let member = ["--member", str_at(&selected[0], "foreign_unit")];
+    put(&src, SPEC, &body.replace("queue SHALL", "queue MAY"));
+    invoke(&dst, "lookup", &member, false);
+    put(&src, SPEC, &body);
+    let path = dst.join(format!("vibevm/vibespecs/changes/{}/closure.toml", ids[0]));
+    let closure = fs::read_to_string(&path).unwrap();
+    fs::write(&path, format!("{closure}\n# changed\n")).unwrap();
+    invoke(&dst, "lookup", &member, false);
+    fs::write(path, closure).unwrap();
+    let xml = fs::read_to_string(dst.join(XML)).unwrap();
+    put(
+        &dst,
+        XML,
+        &xml.replace("queue SHALL report", "queue MUST report"),
+    );
+    invoke(&dst, "lookup", &member, false);
+    assert_eq!(before, attach_inventory(&src.join("openspec")));
+}
