@@ -1409,3 +1409,200 @@ fn w2_neon_resolves_rule_owner_and_reconciles_portable_tasks() {
         exercise_neon_map(&map, &change);
     }
 }
+
+// Include directories so an empty loader, mount or receipt directory is an effect too.
+fn attach_inventory(root: &Path) -> std::collections::BTreeMap<String, String> {
+    use sha2::{Digest, Sha256};
+    walkdir::WalkDir::new(root)
+        .min_depth(1)
+        .into_iter()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let state = if entry.file_type().is_dir() {
+                "directory".into()
+            } else {
+                assert!(
+                    entry.file_type().is_file(),
+                    "unexpected file type: {path:?}"
+                );
+                format!("{:x}", Sha256::digest(fs::read(path).unwrap()))
+            };
+            (
+                path.strip_prefix(root)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .replace('\\', "/"),
+                state,
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#CORPUS-UPSTREAM-COMPARISON"
+)]
+fn w2_attach_journals_only_reviewed_effects() {
+    let scratch = tempfile::tempdir().unwrap();
+    let scratch_root = scratch.path().canonicalize().unwrap();
+    let root = scratch_root.join("consumer");
+    let caller = scratch_root.join("caller");
+    fs::create_dir(&caller).unwrap();
+    let source = root.join("openspec");
+    let helper = skill_dir("openspec-to-vibeopenspec").join("scripts/transition.py");
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vibevm/vibepacks")
+        .canonicalize()
+        .unwrap();
+    let python = std::process::Command::new("python3")
+        .args(["-B", "-c", "import sys; print(sys.executable)"])
+        .output()
+        .unwrap();
+    assert!(python.status.success());
+    let python = String::from_utf8(python.stdout).unwrap();
+    let vibe = Path::new(env!("CARGO_BIN_EXE_vibe"))
+        .canonicalize()
+        .unwrap();
+    let vibe = vibe.as_path();
+    let invoke = |bin: &Path, args: &[&str], success| {
+        let result = std::process::Command::new(python.trim())
+            .current_dir(&caller)
+            .env("HOME", &caller)
+            .env("VIBE_SETTINGS", caller.join("settings"))
+            .env("PATH", caller.join("no-executables"))
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .arg("-B")
+            .arg(&helper)
+            .args(["attach", "--target"])
+            .arg(&root)
+            .arg("--source")
+            .arg(&source)
+            .arg("--vibe-bin")
+            .arg(bin)
+            .arg("--registry")
+            .arg(&registry)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            result.status.success(),
+            success,
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        if success {
+            serde_json::from_slice(&result.stdout).unwrap()
+        } else {
+            serde_json::Value::Null
+        }
+    };
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vibe-dialect/tests/corpus/openspec/2.2/new-capability/input");
+    for (rel, bytes) in tree_bytes(&corpus) {
+        let dest = source.join(rel);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::write(dest, bytes).unwrap();
+    }
+    let active = source.join("changes/add-notifications");
+    put(
+        &active,
+        "tasks.md",
+        "- [ ] Keep notification recipients in sync.\n",
+    );
+    assert!(active.join("vibe-change.toml").is_file());
+    assert!(!active.join(".openspec.yaml").exists());
+    put(
+        &root,
+        ".agents/skills/foreign/KEEP.md",
+        "owned by operator\n",
+    );
+    let authored = attach_inventory(&source);
+    let vanilla = attach_inventory(&root);
+    invoke(&caller.join("missing-vibe"), &[], false);
+    assert_eq!(attach_inventory(&root), vanilla);
+    let preview = invoke(vibe, &[], true);
+    assert_eq!(attach_inventory(&root), vanilla);
+    assert_eq!(preview["plan"]["row"].as_object().unwrap().len(), 8);
+    let old = preview["digest"].as_str().unwrap();
+    put(
+        &root,
+        "vibe.toml",
+        "# keep this comment\n[project]\ngroup='org.example'\nname='notifications'\nversion='1.0.0'\n[requires.packages]\n# existing registry policy\n",
+    );
+    let managed = attach_inventory(&root);
+    invoke(vibe, &["--apply", old], false);
+    assert_eq!(attach_inventory(&root), managed);
+    let preview = invoke(vibe, &[], true);
+    assert_eq!(attach_inventory(&root), managed);
+    let token = preview["digest"].as_str().unwrap();
+    let apply = ["--apply", token];
+    assert_eq!(invoke(vibe, &apply, true)["status"], "complete");
+    assert_eq!(attach_inventory(&source), authored);
+    let manifest = fs::read_to_string(root.join("vibe.toml")).unwrap();
+    assert!(manifest.contains("# existing registry policy"));
+    let doc: toml::Table = manifest.parse().unwrap();
+    assert_eq!(
+        doc["project"]["sources"][0]["mount"].as_str(),
+        Some("openspec")
+    );
+    assert_eq!(
+        doc["requires"]["packages"]["flow:org.vibevm.openspec/vibeopenspec"].as_str(),
+        Some("=1.0.0")
+    );
+    let installed: toml::Table = fs::read_to_string(root.join(ENHANCED).join("vibe.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let lock: toml::Table = fs::read_to_string(root.join("vibe.lock"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    for (key, value) in [
+        ("group", "org.vibevm.openspec"),
+        ("name", "vibeopenspec"),
+        ("version", "1.0.0"),
+        ("kind", "flow"),
+    ] {
+        assert_eq!(installed["package"][key].as_str(), Some(value));
+        assert_eq!(lock["package"][0][key].as_str(), Some(value));
+    }
+    assert!(
+        root.join("vibevm/vibespecs/openspec/LOWERED.toml")
+            .is_file()
+    );
+    let receipt_path = root.join(".vibe/openspec-attach.json");
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&fs::read(&receipt_path).unwrap()).unwrap();
+    let installed = attach_inventory(&root);
+    let items = receipt["plan"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), receipt["completed"].as_array().unwrap().len());
+    let mut expected = managed.clone();
+    for item in items {
+        let path = item["path"].as_str().unwrap();
+        assert_eq!(
+            item["before"].as_str(),
+            managed.get(path).map(String::as_str)
+        );
+        expected.insert(path.to_owned(), item["after"].as_str().unwrap().to_owned());
+        assert!(!path.starts_with(".agents/") && !path.starts_with("openspec/"));
+    }
+    expected.insert(
+        ".vibe/openspec-attach.json".into(),
+        installed[".vibe/openspec-attach.json"].clone(),
+    );
+    assert_eq!(installed, expected);
+    assert_eq!(invoke(vibe, &apply, true)["status"], "complete");
+    assert_eq!(attach_inventory(&root), installed);
+    // Simulate exit after atomic file publication but before its completion mark.
+    let mut interrupted = receipt;
+    interrupted["completed"].as_array_mut().unwrap().pop();
+    fs::write(&receipt_path, serde_json::to_vec(&interrupted).unwrap()).unwrap();
+    invoke(vibe, &apply, true);
+    assert_eq!(attach_inventory(&root), installed);
+    put(&root, "vibeopenspec.project.md", "operator revision\n");
+    let drift = attach_inventory(&root);
+    invoke(vibe, &apply, false);
+    assert_eq!(attach_inventory(&root), drift);
+}
