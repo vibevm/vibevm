@@ -53,7 +53,8 @@ url = "https://example/vibespecs"
         "# user\n",
     )
     .unwrap();
-    // WAL with all required sections.
+    let boot = vibe_core::machine_json_path(&vibe_core::layout::current_boot_dir());
+    fs::write(root.join(vibe_core::layout::current_boot_index()), format!("schema = 1\n[[entry]]\npath = \"{boot}/00-core.md\"\nkind = \"static\"\n[[entry]]\npath = \"{boot}/90-user.md\"\nkind = \"static\"\n")).unwrap();
     let wal = root.join(layout::current_wal_md());
     fs::write(
         &wal,

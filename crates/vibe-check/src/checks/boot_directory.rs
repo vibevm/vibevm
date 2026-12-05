@@ -92,19 +92,37 @@ impl Check for BootDirectoryCheck {
         let mut spec_files: Vec<PathBuf> = Vec::new();
         use vibe_spec::source_policy::{PackageSourceMode, observe_package_policy};
         let policy = observe_package_policy(project_root);
+        let mut captured = None;
         let authored_admitted = match &policy {
             Ok(policy) => match policy.mode() {
                 PackageSourceMode::Legacy | PackageSourceMode::MissingManifest => true,
                 PackageSourceMode::ExplicitEmpty => false,
                 PackageSourceMode::Explicit => {
-                    report.err(
-                        self.id(),
-                        Some("vibe.toml".into()),
-                        None,
-                        policy
-                            .unsupported("authored boot directory validation")
-                            .to_string(),
-                    );
+                    match policy.capture_authored_boot() {
+                        Ok(boot) => {
+                            for resource in boot.resources() {
+                                if let Err(reason) = vibe_spec::project_declared_native(
+                                    resource.bytes(),
+                                    resource.media(),
+                                    vibe_core::manifest::SourceInterpretation::VibeSpec,
+                                ) {
+                                    report.err(
+                                        self.id(),
+                                        Some(resource.relative().into()),
+                                        None,
+                                        reason,
+                                    );
+                                }
+                            }
+                            captured = Some(boot);
+                        }
+                        Err(error) => report.err(
+                            self.id(),
+                            Some(Manifest::FILENAME.into()),
+                            None,
+                            error.to_string(),
+                        ),
+                    }
                     false
                 }
             },
@@ -183,7 +201,10 @@ impl Check for BootDirectoryCheck {
             );
         }
         if let Ok(policy) = &policy
-            && let Err(error) = policy.recheck_unchanged()
+            && let Err(error) = match &captured {
+                Some(boot) => policy.recheck_authored_boot(boot),
+                None => policy.recheck_unchanged(),
+            }
         {
             report.err(self.id(), Some("vibe.toml".into()), None, error.to_string());
             return;
@@ -256,10 +277,13 @@ mod tests {
     }
 
     #[test]
-    fn source_policy_refuses_explicit_and_invalid_before_authored_dialect() {
-        for suffix in [
-            "sources='invalid'\n",
-            "[[package.sources]]\nfile='raw.xml'\nmedia='application/xml'\ninterpretation='xml-data'\nrole='resource'\nloading='explicit'\n",
+    fn source_policy_refuses_invalid_but_skips_unselected_xml() {
+        for (suffix, invalid) in [
+            ("sources='invalid'\n", true),
+            (
+                "[[package.sources]]\nfile='raw.xml'\nmedia='application/xml'\ninterpretation='xml-data'\nrole='resource'\nloading='explicit'\n",
+                false,
+            ),
         ] {
             let tmp = tempdir().unwrap();
             let boot = tmp.path().join(layout::current_boot_dir());
@@ -268,16 +292,48 @@ mod tests {
             fs::write(boot.join("raw.xml"), "<foreign/>").unwrap();
             let mut report = crate::CheckReport::default();
             super::BootDirectoryCheck.run(tmp.path(), &opts(), &mut report);
-            assert_eq!(report.findings.len(), 1, "{:?}", report.findings);
-            assert!(
-                report.findings[0]
-                    .message
-                    .contains("SOURCE-ADMISSION-BOUNDARY")
+            assert_eq!(
+                report.findings.len(),
+                usize::from(invalid),
+                "{:?}",
+                report.findings
             );
+            if invalid {
+                assert!(
+                    report.findings[0]
+                        .message
+                        .contains("SOURCE-ADMISSION-BOUNDARY")
+                );
+            }
             assert_eq!(
                 fs::read_to_string(boot.join("raw.xml")).unwrap(),
                 "<foreign/>"
             );
+        }
+    }
+
+    #[test]
+    fn captured_resource_uses_declared_media_not_its_suffix() {
+        let project = tempdir().unwrap();
+        let root = project.path();
+        write_minimal_project(root);
+        let rel = layout::current_boot_dir().join("rules.note");
+        let portable = vibe_core::machine_json_path(&rel);
+        fs::write(root.join(&rel), "<broken").unwrap();
+        for (media, valid) in [("text/markdown", true), ("application/xml", false)] {
+            fs::write(root.join("vibe.toml"), format!("[project]\nname='node'\nversion='1.0.0'\n[[project.sources]]\nfile='{portable}'\nmedia='{media}'\ninterpretation='vibe-spec'\nrole='spec'\nloading='scan'\n")).unwrap();
+            let mut report = crate::CheckReport::default();
+            super::BootDirectoryCheck.run(root, &opts(), &mut report);
+            assert_eq!(
+                report.findings.len(),
+                usize::from(!valid),
+                "{:?}",
+                report.findings
+            );
+            if !valid {
+                assert_eq!(report.findings[0].path.as_ref(), Some(&rel));
+                assert_eq!(report.findings[0].severity, Severity::Error);
+            }
         }
     }
 

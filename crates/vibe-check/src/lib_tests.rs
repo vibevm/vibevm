@@ -62,6 +62,7 @@ fn registration_matches_the_historical_dispatch_order() {
             CheckId::UnitModel,
             CheckId::LoweredMirror,
             CheckId::UnitLinks,
+            CheckId::BootIndexMissingEntry,
         ]
     );
 }

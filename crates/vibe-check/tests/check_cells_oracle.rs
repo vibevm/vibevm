@@ -17,14 +17,14 @@ use std::time::{Duration, SystemTime};
 
 use tempfile::tempdir;
 use vibe_check::{
-    ActivationConflictCheck, ApplicationIconsCheck, BootDirectoryCheck, BridgeProvenanceCheck,
-    Check, CheckId, CheckOptions, CheckReport, DocMediaCheck, DocPackageContractCheck,
-    DocTranslationCheck, FactsSyncCheck, FeaturesGraphCheck, I18nCoverageCheck,
-    LocalSourceFreshnessCheck, LockSlotHashCheck, LockfileFilesCheck, LoweredMirrorCheck,
-    ManifestEpochCheck, ManifestValidityCheck, RedirectBlockCheck, ReviewAgingCheck, Severity,
-    SnippetPresuppositionCheck, SubskillStructureCheck, SystemPromptCheck, TemplateRenderCheck,
-    UnitLinksCheck, UnitModelCheck, VibeDirectoryCheck, VisibilityHygieneCheck, WalFreshnessCheck,
-    WalWellformedCheck, all_checks, check_project,
+    ActivationConflictCheck, ApplicationIconsCheck, BootDirectoryCheck, BootIndexMissingEntryCheck,
+    BridgeProvenanceCheck, Check, CheckId, CheckOptions, CheckReport, DocMediaCheck,
+    DocPackageContractCheck, DocTranslationCheck, FactsSyncCheck, FeaturesGraphCheck,
+    I18nCoverageCheck, LocalSourceFreshnessCheck, LockSlotHashCheck, LockfileFilesCheck,
+    LoweredMirrorCheck, ManifestEpochCheck, ManifestValidityCheck, RedirectBlockCheck,
+    ReviewAgingCheck, Severity, SnippetPresuppositionCheck, SubskillStructureCheck,
+    SystemPromptCheck, TemplateRenderCheck, UnitLinksCheck, UnitModelCheck, VibeDirectoryCheck,
+    VisibilityHygieneCheck, WalFreshnessCheck, WalWellformedCheck, all_checks, check_project,
 };
 
 /// 2026-05-04T12:00:00Z — a frozen clock, so freshness / aging math
@@ -59,6 +59,8 @@ url = "https://example/vibespecs"
     fs::create_dir_all(root.join("vibevm/vibespecs/boot")).unwrap();
     fs::write(root.join("vibevm/vibespecs/boot/00-core.md"), "# core\n").unwrap();
     fs::write(root.join("vibevm/vibespecs/boot/90-user.md"), "# user\n").unwrap();
+    let boot = vibe_core::machine_json_path(&vibe_core::layout::current_boot_dir());
+    fs::write(root.join(vibe_core::layout::current_boot_index()), format!("schema = 1\n[[entry]]\npath = \"{boot}/00-core.md\"\nkind = \"static\"\n[[entry]]\npath = \"{boot}/90-user.md\"\nkind = \"static\"\n")).unwrap();
     let wal = root.join("vibevm/vibespecs/WAL.md");
     fs::write(
         &wal,
@@ -120,6 +122,10 @@ fn each_cell_reports_its_own_check_id() {
         (Box::new(UnitModelCheck), CheckId::UnitModel),
         (Box::new(LoweredMirrorCheck), CheckId::LoweredMirror),
         (Box::new(UnitLinksCheck), CheckId::UnitLinks),
+        (
+            Box::new(BootIndexMissingEntryCheck),
+            CheckId::BootIndexMissingEntry,
+        ),
     ];
     assert_eq!(cells.len(), CheckId::all().len(), "one cell per CheckId");
     for (cell, expected) in &cells {
@@ -164,6 +170,7 @@ fn all_checks_registers_every_cell_in_dispatch_order() {
             CheckId::UnitModel,
             CheckId::LoweredMirror,
             CheckId::UnitLinks,
+            CheckId::BootIndexMissingEntry,
         ]
     );
 }

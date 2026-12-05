@@ -61,13 +61,14 @@ pub mod checks;
 mod report;
 
 pub use checks::{
-    ActivationConflictCheck, ApplicationIconsCheck, BootDirectoryCheck, BridgeProvenanceCheck,
-    DocMediaCheck, DocPackageContractCheck, DocTranslationCheck, FactsSyncCheck,
-    FeaturesGraphCheck, I18nCoverageCheck, LocalSourceFreshnessCheck, LockSlotHashCheck,
-    LockfileFilesCheck, LoweredMirrorCheck, ManifestEpochCheck, ManifestValidityCheck,
-    RedirectBlockCheck, ReviewAgingCheck, SnippetPresuppositionCheck, SubskillStructureCheck,
-    SystemPromptCheck, TemplateRenderCheck, UnitLinksCheck, UnitModelCheck, VibeDirectoryCheck,
-    VisibilityHygieneCheck, WalFreshnessCheck, WalWellformedCheck, append_edge_warnings,
+    ActivationConflictCheck, ApplicationIconsCheck, BootDirectoryCheck, BootIndexMissingEntryCheck,
+    BridgeProvenanceCheck, DocMediaCheck, DocPackageContractCheck, DocTranslationCheck,
+    FactsSyncCheck, FeaturesGraphCheck, I18nCoverageCheck, LocalSourceFreshnessCheck,
+    LockSlotHashCheck, LockfileFilesCheck, LoweredMirrorCheck, ManifestEpochCheck,
+    ManifestValidityCheck, RedirectBlockCheck, ReviewAgingCheck, SnippetPresuppositionCheck,
+    SubskillStructureCheck, SystemPromptCheck, TemplateRenderCheck, UnitLinksCheck, UnitModelCheck,
+    VibeDirectoryCheck, VisibilityHygieneCheck, WalFreshnessCheck, WalWellformedCheck,
+    append_edge_warnings,
 };
 
 /// Stable identifier for a single check. Used in [`Finding::check`]
@@ -196,6 +197,8 @@ pub enum CheckId {
     /// tombstone is a Warning `link-void` naming the heir. A ref that is
     /// not a `spec://` address with an anchor is `unit_model`'s finding.
     UnitLinks,
+    /// A selected authored boot path is absent from the node’s INDEX.
+    BootIndexMissingEntry,
 }
 
 impl CheckId {
@@ -231,6 +234,7 @@ impl CheckId {
             CheckId::UnitModel => "unit_model",
             CheckId::LoweredMirror => "lowered_mirror",
             CheckId::UnitLinks => "unit_links",
+            CheckId::BootIndexMissingEntry => "boot_index_missing_entry",
         }
     }
 
@@ -269,6 +273,7 @@ impl CheckId {
             CheckId::UnitModel,
             CheckId::LoweredMirror,
             CheckId::UnitLinks,
+            CheckId::BootIndexMissingEntry,
         ]
     }
 }
@@ -460,7 +465,7 @@ pub trait Check {
 /// use vibe_check::{CheckId, all_checks};
 ///
 /// let checks = all_checks();
-/// assert_eq!(checks.len(), 28);
+/// assert_eq!(checks.len(), vibe_check::CheckId::all().len());
 /// assert_eq!(checks[0].id(), CheckId::ManifestValidity);
 /// ```
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter")]
@@ -494,6 +499,7 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
         Box::new(UnitModelCheck),
         Box::new(LoweredMirrorCheck),
         Box::new(UnitLinksCheck),
+        Box::new(BootIndexMissingEntryCheck),
     ]
 }
 
