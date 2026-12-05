@@ -991,3 +991,245 @@ fn w2_apply_and_verify_distinguish_execution_from_trace() {
         );
     }
 }
+
+// Only execute the command printed in the selected decision row. A Stop row has
+// no command; the scratch tree records the difference between advice and a write.
+fn card_command(
+    user: &UserScratch,
+    root: &Path,
+    command: &str,
+    id: &str,
+    exit: i32,
+) -> serde_json::Value {
+    let words: Vec<_> = command
+        .trim_matches('`')
+        .split_whitespace()
+        .map(|w| match w {
+            "ROOT" => root.to_str().unwrap(),
+            "ID" => id,
+            other => other,
+        })
+        .collect();
+    assert_eq!(words.first(), Some(&"vibe"));
+    let out = user
+        .vibe()
+        .current_dir(root)
+        .args(["--offline", "--json"])
+        .args(&words[1..])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(exit), "{words:?}: {out:?}");
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+const LABEL_HEADER: &str = "# Parcel labels\n\n## Purpose\n\nDescribe how the label is displayed to a clerk.\n\n## Requirements\n\n";
+fn label(width: &str) -> String {
+    format!(
+        "### Requirement: Width\n\nThe label SHALL occupy {width} columns.\n\n#### Scenario: Printing\n\n- **WHEN** a label is printed\n- **THEN** it occupies {width} columns\n"
+    )
+}
+
+fn label_node(root: &Path, name: &str, kind: &str, extra: &str, mounts: &[&str]) {
+    let mut manifest =
+        format!("[{kind}]\ngroup='org.example'\nname='{name}'\nversion='1.0.0'\n{extra}\n");
+    for mount in mounts {
+        manifest.push_str(&format!("[[{kind}.sources]]\ndirectory='src-{mount}'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='openspec'\nedition='2.2'\nmount='{mount}'\n"));
+        put(
+            root,
+            &format!("src-{mount}/specs/labels/spec.md"),
+            &format!("{LABEL_HEADER}{}", label("four")),
+        );
+    }
+    put(root, "vibe.toml", &manifest);
+}
+
+fn propose_width(user: &UserScratch, root: &Path, name: &str, width: &str) -> String {
+    let active = format!("src-counter/changes/{name}");
+    put(
+        root,
+        &format!("{active}/specs/labels/spec.md"),
+        &format!("## MODIFIED Requirements\n\n{}", label(width)),
+    );
+    put(
+        root,
+        &format!("{active}/tasks.md"),
+        "- [x] Measure printed label width\n",
+    );
+    let id = format!("counter:{name}");
+    observe(user, root, &["change", "pin", &id]);
+    id
+}
+
+fn mirror_consent_controls(user: &UserScratch, root: &Path, sync: &str) {
+    let sibling = root.join("warehouse");
+    label_node(
+        root,
+        "desk",
+        "project",
+        "[workspace]\nmembers=['warehouse']",
+        &["counter", "dispatch"],
+    );
+    label_node(&sibling, "warehouse", "package", "kind='flow'", &["shelf"]);
+    let mount_files = [
+        "vibevm/vibespecs/counter/labels.xml",
+        "vibevm/vibespecs/dispatch/labels.xml",
+        "warehouse/vibevm/vibespecs/shelf/labels.xml",
+    ];
+    for node in [root, sibling.as_path()] {
+        observe(user, node, &["dialect", "sync"]);
+    }
+    let mut expected = tree_bytes(root);
+    for path in mount_files {
+        assert!(expected.contains_key(Path::new(path)));
+        put(root, path, "obsolete output");
+    }
+    let stale = tree_bytes(root);
+    let (partial, boundary) = decision(sync, "Only part of the node approved");
+    assert_eq!(partial, "Stop.");
+    assert!(boundary.starts_with("No sync."));
+    assert_eq!(tree_bytes(root), stale);
+    let (whole, _) = decision(sync, "Entire listed node approved");
+    let report = card_command(user, root, whole, "", 0);
+    let rows = report["mounts"].as_array().unwrap();
+    let affected: BTreeSet<_> = rows
+        .iter()
+        .map(|r| {
+            assert_eq!(r["status"], "synced");
+            assert_eq!(r["written"], 1);
+            r["mount"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(affected, BTreeSet::from(["counter", "dispatch"]));
+    expected.insert(mount_files[2].into(), b"obsolete output".to_vec());
+    assert_eq!(tree_bytes(root), expected);
+}
+
+const LABEL_SPEC: &str = "src-counter/specs/labels/spec.md";
+fn assert_archived(root: &Path, name: &str, width: &str) {
+    let changes = root.join("src-counter/changes");
+    assert!(!changes.join(name).exists());
+    let matches: Vec<_> = fs::read_dir(changes.join("archive"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().unwrap().to_str().unwrap().ends_with(name))
+        .collect();
+    let [dir] = matches.as_slice() else {
+        panic!("expected one archive for {name}: {matches:?}")
+    };
+    let record = vibe_core::manifest::change::ClosureRecord::parse_str(
+        &fs::read_to_string(dir.join("closure.toml")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(record.change, name);
+    assert_eq!(record.operations.len(), 1);
+    assert!(dir.join("vibe-change.toml").is_file());
+    assert_eq!(
+        fs::read_to_string(root.join(LABEL_SPEC)).unwrap(),
+        format!("{LABEL_HEADER}{}", label(width))
+    );
+}
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#FOLD-CLOSURE-FOR-OPENSPEC"
+)]
+fn w2_sync_preview_and_one_finalizer_have_distinct_effects() {
+    let user = UserScratch::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let sync = author_card("vos-sync");
+    let archive = author_card("vos-archive");
+    let bulk = author_card("vos-bulk-archive");
+    let onboard = author_card("vos-onboard");
+    mirror_consent_controls(&user, root, &sync);
+    let wide = propose_width(&user, root, "widen", "eight");
+    let narrow = propose_width(&user, root, "narrow", "two");
+    let before = tree_bytes(root);
+    let (start, _) = decision(&onboard, "Node selected, read-only start");
+    card_command(&user, root, start, "", 0);
+    assert!(
+        decision(&onboard, "No skill loader")
+            .0
+            .contains("skills/vos/SKILL.md")
+    );
+    assert_eq!(decision(&onboard, "Missing CLI, card or runner").0, "Stop.");
+    let (preview, boundary) = decision(&sync, "Keep the change open");
+    let (check, plan) = preview.split_once(" then ").unwrap();
+    assert_eq!(check, start);
+    assert!(boundary.starts_with("Preview only."));
+    let wide_plan = card_command(&user, root, plan, &wide, 0);
+    let narrow_plan = card_command(&user, root, plan, &narrow, 0);
+    let op = |p: &serde_json::Value| p["operations"][0].clone();
+    assert_eq!(op(&wide_plan)["outcome"], "apply");
+    assert_eq!(op(&narrow_plan)["outcome"], "apply");
+    assert_eq!(op(&wide_plan)["base"], op(&narrow_plan)["base"]);
+    assert_ne!(op(&wide_plan)["planned"], op(&narrow_plan)["planned"]);
+    assert_eq!(tree_bytes(root), before);
+
+    assert!(
+        decision(&bulk, "One change approved on current inputs")
+            .0
+            .contains("single finalizer")
+    );
+    let (apply, _) = decision(&archive, "Pending operations, no blockers");
+    let folded = card_command(&user, root, apply, &wide, 0);
+    assert_eq!(folded["outcome"], "applied");
+    assert_archived(root, "widen", "eight");
+    let after_first = tree_bytes(root);
+    assert_eq!(
+        decision(
+            &archive,
+            "Active absent, matching archive and reviewed results"
+        )
+        .0,
+        "Report already closed."
+    );
+    let (invalidate, replan) = decision(&bulk, "First fold succeeded");
+    assert!(invalidate.starts_with("Invalidate every"));
+    let replan = replan.split('`').nth(1).unwrap();
+    let stale = card_command(&user, root, replan, &narrow, 1);
+    assert_eq!(op(&stale)["outcome"], "refused", "{stale}");
+    assert_eq!(
+        decision(&bulk, "Remaining effects changed").0,
+        "Stop for renewed approval."
+    );
+    assert_eq!(tree_bytes(root), after_first);
+    let active = root.join("src-counter/changes/narrow");
+    assert!(active.join("tasks.md").is_file());
+    let pins = Path::new("src-counter/changes/narrow/vibe-change.toml");
+    assert_eq!(after_first[pins], before[pins]);
+
+    // Independent hand integration, not a second finalizer on the first ID.
+    let manual = propose_width(&user, root, "manual", "six");
+    put(root, LABEL_SPEC, &format!("{LABEL_HEADER}{}", label("six")));
+    let integrated = card_command(&user, root, plan, &manual, 0);
+    assert_eq!(op(&integrated)["outcome"], "already-applied");
+    let (close, _) = decision(&archive, "Prior integration independently verified");
+    assert_eq!(
+        card_command(&user, root, close, &manual, 0)["outcome"],
+        "closed"
+    );
+    assert_archived(root, "manual", "six");
+
+    // Model an interrupted mover: destination exists, but the active copy also
+    // exists and no matching closure attests what happened. Do not repair it.
+    put(
+        root,
+        "src-counter/changes/archive/2026-01-01-narrow/tasks.md",
+        "partial copy\n",
+    );
+    let interrupted = tree_bytes(root);
+    assert!(active.is_dir());
+    assert!(
+        !root
+            .join("src-counter/changes/archive/2026-01-01-narrow/closure.toml")
+            .exists()
+    );
+    let (stop, limit) = decision(
+        &archive,
+        "Mixed paths, missing receipt or unexplained bytes",
+    );
+    assert_eq!(stop, "Stop as ambiguous.");
+    assert!(limit.contains("no retry or repair"));
+    assert_eq!(tree_bytes(root), interrupted);
+}
