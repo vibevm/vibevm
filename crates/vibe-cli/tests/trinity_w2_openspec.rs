@@ -326,3 +326,266 @@ fn w2_bindings_follow_installed_providers() {
         assert_eq!(fs::read(private).unwrap(), SENTINEL);
     }
 }
+
+// Read the owner's cards directly: registration and loader projection are separate gates.
+fn author_card(name: &str) -> String {
+    let skills = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v1.0.0/skills");
+    let card = fs::read_to_string(skills.join(name).join("SKILL.md")).unwrap();
+    assert!(card.starts_with(&format!("---\nname: {name}\ndescription: ")));
+    card
+}
+
+fn decision<'a>(card: &'a str, observation: &str) -> (&'a str, &'a str) {
+    let mut matching = card.lines().filter_map(|line| {
+        let cells: Vec<_> = line
+            .strip_prefix('|')?
+            .strip_suffix('|')?
+            .split('|')
+            .map(str::trim)
+            .collect();
+        match cells[..] {
+            [when, action, stop] if when == observation => Some((action, stop)),
+            _ => None,
+        }
+    });
+    let row = matching
+        .next()
+        .unwrap_or_else(|| panic!("no instruction for {observation}"));
+    assert!(
+        matching.next().is_none(),
+        "ambiguous instructions for {observation}"
+    );
+    row
+}
+
+fn tree_bytes(root: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if entry.file_type().unwrap().is_dir() {
+                dirs.push(path);
+            } else {
+                out.insert(
+                    path.strip_prefix(root).unwrap().to_owned(),
+                    fs::read(path).unwrap(),
+                );
+            }
+        }
+    }
+    out
+}
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-088#GATES-DO-NOT-CHANGE-STATE"
+)]
+fn w2_authoring_routes_stop_at_the_artifact_frontier() {
+    let router = author_card("vos");
+    let mut next = None;
+    for (request, destination, stop) in [
+        (
+            "Status or hypothetical",
+            None,
+            "no writes or session allocation",
+        ),
+        (
+            "Investigate behavior",
+            Some("vos-explore"),
+            "capture needs consent",
+        ),
+        ("Start a named change", Some("vos-new"), "Scaffold only"),
+        (
+            "Advance one artifact",
+            Some("vos-continue"),
+            "one concrete output",
+        ),
+        (
+            "Draft a reviewable plan",
+            Some("vos-propose"),
+            "plan review",
+        ),
+        (
+            "Explicit batch of missing artifacts",
+            Some("vos-ff"),
+            "apply prerequisites",
+        ),
+        (
+            "Revise the existing plan",
+            Some("vos-update"),
+            "affected scope",
+        ),
+    ] {
+        let (action, limit) = decision(&router, request);
+        assert!(limit.contains(stop), "{request}: {limit}");
+        if let Some(expected) = destination {
+            let name = action
+                .strip_prefix("Read `")
+                .unwrap()
+                .strip_suffix("`.")
+                .unwrap();
+            assert_eq!(name, expected);
+            let card = author_card(name);
+            if request == "Advance one artifact" {
+                next = Some(card);
+            }
+        } else {
+            assert!(action.contains("vibe process status --change ID --with-gates"));
+            assert!(action.contains("vibe dialect check"));
+        }
+    }
+    let next = next.unwrap();
+    let user = UserScratch::new();
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let write = |path: &str, body: &str| {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    };
+    // No loader, classic, working-rules or planning provider in this consumer.
+    write(
+        "vibe.toml",
+        "[project]\ngroup='org.example'\nname='queue'\nversion='1.0.0'\n[[project.sources]]\ndirectory='openspec'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='openspec'\nedition='2.2'\nmount='openspec'\n",
+    );
+    let id = "openspec:order";
+    let dir = "openspec/changes/order";
+    let base = "openspec/specs/inbox/spec.md";
+    let req = "### Requirement: Queue order\n\nThe queue SHALL show the oldest entry first.\n\n#### Scenario: Two entries\n\n- **WHEN** two entries remain\n- **THEN** the oldest appears first\n";
+    let baseline = format!(
+        "# Inbox\n\n## Purpose\n\nKeep pending messages in a predictable order so readers can find them again.\n\n## Requirements\n\n{req}"
+    );
+    write(base, &baseline);
+    let capabilities = ["inbox", "alerts"];
+    write(
+        &format!("{dir}/proposal.md"),
+        &format!(
+            "# Order\n\n## Capabilities\n\n- {}\n",
+            capabilities.join("\n- ")
+        ),
+    );
+    write(
+        &format!("{dir}/specs/inbox/spec.md"),
+        &format!(
+            "## MODIFIED Requirements\n\n{}",
+            req.replace("oldest", "newest")
+        ),
+    );
+    let run = |args: &[&str], code| {
+        let output = user
+            .vibe()
+            .current_dir(root)
+            .args(["--offline", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {output:?}");
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    for (add_alerts, expected_action, expected_stop) in [
+        (
+            false,
+            "Repair one missing named delta",
+            "do not advance to design or tasks",
+        ),
+        (true, "Draft one ready artifact", "no implementation"),
+    ] {
+        if add_alerts {
+            write(
+                &format!("{dir}/specs/alerts/spec.md"),
+                "## ADDED Requirements\n\n### Requirement: Alert order\n\nAlerts SHALL follow inbox order.\n\n#### Scenario: Reading alerts\n\n- **WHEN** a reader opens alerts\n- **THEN** the newest appears first\n",
+            );
+        }
+        let before = tree_bytes(root);
+        let status = run(&["process", "status", "--change", id, "--with-gates"], 0);
+        let check = run(&["dialect", "check"], 0);
+        assert_eq!(check["sources"][0]["changes"], 1);
+        assert!(
+            check["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|d| d["severity"] != "error")
+        );
+        assert_eq!(status["gates"], serde_json::json!([]));
+        let artifacts = status["artifacts"].as_array().unwrap();
+        let specs = artifacts.iter().find(|a| a["id"] == "specs").unwrap();
+        assert_eq!(specs["state"], "done");
+        assert!(
+            artifacts
+                .iter()
+                .any(|a| a["id"] == "design" && a["state"] == "ready")
+        );
+        let files = specs["files"].as_array().unwrap();
+        let missing: Vec<_> = capabilities
+            .iter()
+            .map(|c| format!("specs/{c}/spec.md"))
+            .filter(|p| !files.iter().any(|f| f.as_str() == Some(p)))
+            .collect();
+        let observation = if missing.is_empty() {
+            "Complete set, next artifact ready"
+        } else {
+            assert_eq!(missing, ["specs/alerts/spec.md"]);
+            "Partial capability set"
+        };
+        let (action, stop) = decision(&next, observation);
+        assert!(
+            action.contains(expected_action) && stop.contains(expected_stop),
+            "{observation}: {action}; {stop}"
+        );
+        assert_eq!(tree_bytes(root), before);
+    }
+
+    let update = author_card("vos-update");
+    let task = "Check queue order";
+    write(&format!("{dir}/tasks.md"), &format!("- [ ] {task}\n"));
+    // Compare the same refinement with no freeze, an unrelated freeze, and an affected one.
+    for (frozen_task, action_text, stop_text) in [
+        (None, "ordinary plan review", "No Neon prerequisite"),
+        (
+            Some("Check alert delivery"),
+            "ordinary plan review",
+            "No Neon prerequisite",
+        ),
+        (
+            Some(task),
+            "Reopen only that decision",
+            "renewed owner freeze approval on that scope",
+        ),
+    ] {
+        let observation = if frozen_task == Some(task) {
+            "Recorded Neon freeze on the affected choice"
+        } else {
+            "No prior freeze on the affected choice"
+        };
+        let (action, stop) = decision(&update, observation);
+        assert!(action.contains(action_text) && stop.contains(stop_text));
+        if frozen_task.is_some_and(|other| other != task) {
+            let (action, stop) = decision(&update, "Unaffected frozen choice");
+            assert!(
+                action.contains("Retain its recorded decision")
+                    && stop.contains("No reopening or edits")
+            );
+        }
+    }
+    run(&["change", "pin", id], 0); // Fixture setup, not an update instruction.
+    write(base, &baseline.replace("oldest", "shortest"));
+    let before = tree_bytes(root);
+    let review = run(&["change", "review", id], 0);
+    let plan = run(&["change", "apply", id, "--plan-only"], 1);
+    assert_eq!(review["aggregate_freshness"], "stale");
+    assert_eq!(plan["freshness"], "stale");
+    assert!(
+        plan["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|op| op["code"] == "stale-base" && op["outcome"] == "refused")
+    );
+    let (action, stop) = decision(&update, "Stale basis");
+    assert!(action.contains("conflicting target") && stop.contains("keep the original pin"));
+    assert_eq!(tree_bytes(root), before);
+}
