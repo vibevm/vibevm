@@ -177,6 +177,534 @@ assert verdict['status'] == 'valid', verdict
     );
 }
 
+const GO_PROVIDER: &str = "org.vibevm.ai-native/go-ai-native-lang";
+const SIDECAR: &str = "verify-capability.toml";
+const GO_TEMPLATE: [&str; 6] = [
+    "go",
+    "test",
+    "-mod=readonly",
+    "-count=1",
+    "-json",
+    "{package}",
+];
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Bindings {
+    schema: u32,
+    #[serde(default)]
+    binding: Vec<Binding>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    provider: String,
+    enabled: bool,
+    target_args: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Verify {
+    command: Vec<String>,
+    working_dir: String,
+    read_only: bool,
+    evidence_kind: String,
+}
+
+#[derive(Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Capability {
+    schema: u32,
+    provider: String,
+    version: String,
+    marker_syntax: String,
+    verify: Verify,
+}
+
+#[derive(Debug, PartialEq)]
+enum Discovery {
+    Selected(Capability),
+    NotConfigured,
+    Skipped,
+    Blocked,
+}
+
+// There is no verifier or lifecycle executor in this fixture. These are the only
+// subprocess calls discovery can request; keep their argv as evidence.
+struct Inventory {
+    commands: Vec<Vec<String>>,
+    languages: Vec<serde_json::Value>,
+}
+
+fn inventory(root: &Path) -> Inventory {
+    let scratch = UserScratch::new();
+    let mut commands = Vec::new();
+    let mut observe = |argv: &[&str]| {
+        commands.push(argv.iter().map(|s| s.to_string()).collect());
+        let output = scratch
+            .vibe()
+            .current_dir(root)
+            .args(argv)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["ok"], true);
+        report
+    };
+    assert!(observe(&["list", "--kind", "stack", "--json"])["packages"].is_array());
+    let languages = observe(&["list", "--kind", "lang", "--json"])["packages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(observe(&["extensions", "--json"])["declarations"].is_array());
+    Inventory {
+        commands,
+        languages,
+    }
+}
+
+#[derive(Default)]
+struct Probes(Vec<PathBuf>);
+
+impl Probes {
+    fn descriptor(&mut self, slot: &Path, path: &Path) -> anyhow::Result<Option<Vec<u8>>> {
+        self.0.push(path.to_owned());
+        anyhow::ensure!(slot.is_absolute() && path == slot.join(SIDECAR));
+        // Check the ancestors before touching the leaf, even when it is absent.
+        anyhow::ensure!(slot.canonicalize()? == slot);
+        match fs::symlink_metadata(path) {
+            Ok(m) if m.is_file() => Ok(Some(fs::read(path)?)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            _ => anyhow::bail!("not a regular descriptor"),
+        }
+    }
+}
+
+// Hash the mixed-format offline release, not its install receipt. Feed the
+// already probed bytes to the digest so the parsed sidecar is the one hashed.
+fn release_hash(slot: &Path, descriptor: Option<&[u8]>) -> anyhow::Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut files = BTreeMap::new();
+    for entry in walkdir::WalkDir::new(slot).min_depth(1) {
+        let entry = entry?;
+        if entry.file_type().is_dir() {
+            continue;
+        }
+        anyhow::ensure!(entry.file_type().is_file(), "non-regular payload");
+        let path = entry.path().strip_prefix(slot)?;
+        if path != Path::new(".vibe-slot.toml") {
+            files.insert(path.to_owned(), entry.into_path());
+        }
+    }
+    let mut digest = Sha256::new();
+    for (rel, abs) in files {
+        digest.update(
+            rel.to_str()
+                .ok_or_else(|| anyhow::anyhow!("non-UTF8 path"))?
+                .replace('\\', "/"),
+        );
+        digest.update([0]);
+        if rel == Path::new(SIDECAR) {
+            digest.update(descriptor.ok_or_else(|| anyhow::anyhow!("unprobed descriptor"))?);
+        } else {
+            digest.update(fs::read(abs)?);
+        }
+        digest.update([0]);
+    }
+    Ok(format!("sha256:{:x}", digest.finalize()))
+}
+
+fn go_target(root: &Path, args: &[String]) -> anyhow::Result<()> {
+    let [target] = args else {
+        anyhow::bail!("expected one Go package")
+    };
+    if target == "." {
+        return Ok(());
+    }
+    let relative = target
+        .strip_prefix("./")
+        .ok_or_else(|| anyhow::anyhow!("not a local Go package"))?;
+    let mut path = root.to_path_buf();
+    for part in relative.split('/') {
+        anyhow::ensure!(
+            !part.is_empty()
+                && part != ".."
+                && part != "."
+                && part
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_ .".contains(&c))
+        );
+        path.push(part);
+        match fs::symlink_metadata(&path) {
+            Ok(m) => anyhow::ensure!(!m.is_symlink(), "linked target"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+fn resolve_binding(
+    root: &Path,
+    config: &Path,
+    provider: &str,
+    inv: &Inventory,
+    probes: &mut Probes,
+) -> anyhow::Result<Discovery> {
+    use anyhow::{Context, ensure};
+    let config = match fs::read_to_string(config) {
+        Ok(data) => toml::from_str::<Bindings>(&data)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Discovery::NotConfigured),
+        Err(e) => return Err(e.into()),
+    };
+    ensure!(config.schema == 1);
+    let mut rows = BTreeMap::new();
+    for binding in &config.binding {
+        let (group, name) = binding
+            .provider
+            .split_once('/')
+            .context("expected group/name")?;
+        vibe_core::Group::parse(group)?;
+        vibe_core::PackageName::parse(name)?;
+        ensure!(group.trim() == group && rows.insert(binding.provider.as_str(), binding).is_none());
+        if binding.provider == GO_PROVIDER {
+            go_target(root, &binding.target_args)?;
+        }
+    }
+    let Some(binding) = rows.get(provider) else {
+        return Ok(Discovery::NotConfigured);
+    };
+    if !binding.enabled {
+        return Ok(Discovery::Skipped);
+    }
+    let (group, name) = provider.split_once('/').context("expected group/name")?;
+    let lock: toml::Table = toml::from_str(&fs::read_to_string(root.join("vibe.lock"))?)?;
+    let mut locked = lock
+        .get("package")
+        .and_then(|v| v.as_array())
+        .context("no packages")?
+        .iter()
+        .filter(|row| {
+            [("kind", "lang"), ("group", group), ("name", name)]
+                .iter()
+                .all(|(k, v)| row.get(*k).and_then(|f| f.as_str()) == Some(*v))
+        });
+    let row = locked.next().context("provider not installed")?;
+    ensure!(locked.next().is_none());
+    let version = row
+        .get("version")
+        .and_then(|v| v.as_str())
+        .context("no version")?;
+    semver::Version::parse(version)?;
+    let hash = row
+        .get("content_hash")
+        .and_then(|v| v.as_str())
+        .context("no hash")?;
+    // list omits group: match the lock's full-identity row by its release
+    // tuple, never by bare name or position in the two inventories.
+    ensure!(
+        inv.languages
+            .iter()
+            .filter(|r| r["kind"] == "lang"
+                && r["name"] == name
+                && r["version"] == version
+                && r["content_hash"] == hash)
+            .count()
+            == 1
+    );
+    let slot = root
+        .canonicalize()?
+        .join("vibevm/vibedeps")
+        .join(format!("{group}.{name}"))
+        .join(version);
+    let bytes = probes.descriptor(&slot, &slot.join(SIDECAR))?;
+    ensure!(release_hash(&slot, bytes.as_deref())? == hash);
+    let manifest: toml::Table = toml::from_str(&fs::read_to_string(slot.join("vibe.toml"))?)?;
+    let package = manifest
+        .get("package")
+        .context("no installed manifest identity")?;
+    for (key, value) in [
+        ("group", group),
+        ("name", name),
+        ("kind", "lang"),
+        ("version", version),
+    ] {
+        ensure!(package.get(key).and_then(|v| v.as_str()) == Some(value));
+    }
+    let Some(bytes) = bytes else {
+        return Ok(Discovery::NotConfigured);
+    };
+    let mut cap: Capability = toml::from_str(std::str::from_utf8(&bytes)?)?;
+    ensure!(
+        cap.schema == 1
+            && cap.provider == provider
+            && cap.version == version
+            && cap.verify.read_only
+            && cap.verify.working_dir == "."
+            && cap.verify.evidence_kind == "nonzero-test-run"
+    );
+    match provider {
+        GO_PROVIDER => {
+            ensure!(cap.marker_syntax == "//spec:" && cap.verify.command == GO_TEMPLATE);
+            cap.verify.command[5].clone_from(&binding.target_args[0]);
+        }
+        _ => anyhow::bail!("unknown command shape"),
+    }
+    Ok(Discovery::Selected(cap))
+}
+
+fn discover(
+    root: &Path,
+    config: &Path,
+    provider: &str,
+    inv: &Inventory,
+) -> (Discovery, Vec<PathBuf>) {
+    let mut probes = Probes::default();
+    let result =
+        resolve_binding(root, config, provider, inv, &mut probes).unwrap_or(Discovery::Blocked);
+    (result, probes.0)
+}
+
+fn project_snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .map(Result::unwrap)
+        .filter(|e| e.file_type().is_file())
+        .map(|e| {
+            (
+                e.path().strip_prefix(root).unwrap().to_owned(),
+                fs::read(e.path()).unwrap(),
+            )
+        })
+        .collect()
+}
+
+const GO_ROW: &str = "[[binding]]\nprovider = \"org.vibevm.ai-native/go-ai-native-lang\"\nenabled = true\ntarget_args = [\"./cmd/demo\"]\n";
+
+#[test]
+fn w0b_direct_language_binding_selects_verified_sidecar() {
+    let predecessor = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vibevm/vibepacks")
+        .join(GO_PROVIDER)
+        .join("v1.0.13");
+    let predecessor_before = project_snapshot(&predecessor);
+    for version in ["1.0.14", "1.0.13"] {
+        with_installed_packages(&format!(r#""lang:{GO_PROVIDER}" = "={version}""#), |root| {
+            let root = root.canonicalize().unwrap();
+            let slot = root
+                .join("vibevm/vibedeps/org.vibevm.ai-native.go-ai-native-lang")
+                .join(version);
+            let config = root.join("verify-bindings.toml");
+            fs::write(&config, format!("schema = 1\n{GO_ROW}")).unwrap();
+            let before = project_snapshot(&root);
+            let inv = inventory(&root);
+            let (result, probes) = discover(&root, &config, GO_PROVIDER, &inv);
+            assert_eq!(probes, [slot.join(SIDECAR)]);
+            assert_eq!(
+                inv.commands,
+                [
+                    vec!["list", "--kind", "stack", "--json"],
+                    vec!["list", "--kind", "lang", "--json"],
+                    vec!["extensions", "--json"]
+                ]
+            );
+            assert!(
+                project_snapshot(&root) == before,
+                "inventory or discovery wrote to consumer"
+            );
+            if version == "1.0.13" {
+                assert_eq!(result, Discovery::NotConfigured);
+                return;
+            }
+            assert!(
+                text(&slot.join("README.md"))
+                    .contains("[Verify descriptor](verify-capability.toml)")
+            );
+            assert_eq!(
+                result,
+                Discovery::Selected(Capability {
+                    schema: 1,
+                    provider: GO_PROVIDER.into(),
+                    version: "1.0.14".into(),
+                    marker_syntax: "//spec:".into(),
+                    verify: Verify {
+                        command: [
+                            "go",
+                            "test",
+                            "-mod=readonly",
+                            "-count=1",
+                            "-json",
+                            "./cmd/demo"
+                        ]
+                        .map(str::to_owned)
+                        .to_vec(),
+                        working_dir: ".".into(),
+                        read_only: true,
+                        evidence_kind: "nonzero-test-run".into()
+                    }
+                })
+            );
+            check_binding_rejections(&root, &config, &inv);
+            check_release_rejections(&root, &slot, &inv);
+        });
+    }
+    assert!(
+        predecessor_before == project_snapshot(&predecessor),
+        "the source predecessor changed"
+    );
+}
+
+fn check_binding_rejections(root: &Path, config: &Path, inv: &Inventory) {
+    use Discovery::*;
+    fs::remove_file(config).unwrap();
+    let run = || discover(root, config, GO_PROVIDER, inv);
+    assert_eq!(run(), (NotConfigured, vec![]));
+    let disabled = GO_ROW.replace("true", "false");
+    for (doc, expected) in [
+        ("schema = 1".into(), NotConfigured),
+        (format!("schema = 1\n{disabled}"), Skipped),
+        (format!("schema = 1\n{GO_ROW}{GO_ROW}"), Blocked),
+        (format!("schema = 1\n{disabled}{GO_ROW}"), Blocked),
+        (format!("schema = 2\n{GO_ROW}"), Blocked),
+        (format!("schema = \"1\"\n{GO_ROW}"), Blocked),
+        (
+            format!("schema = 1\n{}", GO_ROW.replace("true", "1")),
+            Blocked,
+        ),
+    ] {
+        fs::write(config, &doc).unwrap();
+        assert_eq!(run(), (expected, vec![]), "{doc}");
+    }
+    for bad in [
+        "[]",
+        "[1]",
+        "[\"\"]",
+        "[\"./a\", \"./b\"]",
+        "[\"-exec\"]",
+        "[\"/outside\"]",
+        "[\"./a/../../other\"]",
+        "[\"./a;tool\"]",
+    ] {
+        fs::write(
+            config,
+            format!("schema = 1\n{}", GO_ROW.replace("[\"./cmd/demo\"]", bad)),
+        )
+        .unwrap();
+        assert_eq!(run(), (Blocked, vec![]), "{bad}");
+    }
+}
+
+// Model a different release in a disposable consumer. Never mutate the real
+// installation. Give each semantic mutation matching lock and inventory hashes.
+fn check_release_rejections(root: &Path, installed: &Path, inv: &Inventory) {
+    let scratch = tempfile::tempdir().unwrap();
+    let consumer = scratch.path().canonicalize().unwrap();
+    let slot = consumer.join(installed.strip_prefix(root).unwrap());
+    fs::create_dir_all(&slot).unwrap();
+    let descriptor = slot.join(SIDECAR);
+    let original = text(&installed.join(SIDECAR));
+    let manifest = text(&installed.join("vibe.toml"));
+    let config = consumer.join("bindings.toml");
+    fs::write(&config, format!("schema = 1\n{GO_ROW}")).unwrap();
+    let lock = text(&root.join("vibe.lock"));
+    let mut observation = Inventory {
+        commands: vec![],
+        languages: inv.languages.clone(),
+    };
+    let old_hash = observation.languages[0]["content_hash"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (spec, package, tamper) in [
+        (original.clone(), manifest.clone(), true),
+        (
+            original.replace("read_only = true", "read_only = false"),
+            manifest.clone(),
+            false,
+        ),
+        (
+            original.replace("-mod=readonly", "-mod=mod"),
+            manifest.clone(),
+            false,
+        ),
+        (
+            original.replace(GO_PROVIDER, "org.example/other"),
+            manifest.clone(),
+            false,
+        ),
+        (
+            original.replace("1.0.14", "1.0.13"),
+            manifest.clone(),
+            false,
+        ),
+        (
+            original.replace("schema = 1", "schema = 0"),
+            manifest.clone(),
+            false,
+        ),
+        (
+            original.replace("read_only = true", "read_only = 1"),
+            manifest.clone(),
+            false,
+        ),
+        (
+            original.clone(),
+            manifest.replace(
+                "group = \"org.vibevm.ai-native\"",
+                "group = \"org.example\"",
+            ),
+            false,
+        ),
+        (
+            original.clone(),
+            manifest.replace("version = \"1.0.14\"", "version = \"1.0.13\""),
+            false,
+        ),
+    ] {
+        fs::write(&descriptor, &spec).unwrap();
+        fs::write(slot.join("vibe.toml"), package).unwrap();
+        let hash =
+            vibe_registry::compute_copy_content_hash_with(vibe_registry::RecipeId::Legacy0, &slot)
+                .unwrap();
+        fs::write(consumer.join("vibe.lock"), lock.replace(&old_hash, &hash)).unwrap();
+        observation.languages[0]["content_hash"] = hash.into();
+        if tamper {
+            assert!(
+                matches!(
+                    discover(&consumer, &config, GO_PROVIDER, &observation).0,
+                    Discovery::Selected(_)
+                ),
+                "the rehashed fixture must select before tampering"
+            );
+            fs::write(slot.join("unexpected"), "not released").unwrap();
+        }
+        assert_eq!(
+            discover(&consumer, &config, GO_PROVIDER, &observation),
+            (Discovery::Blocked, vec![descriptor.clone()])
+        );
+        if tamper {
+            fs::remove_file(slot.join("unexpected")).unwrap();
+        }
+    }
+    let mut probes = Probes::default();
+    let outside = consumer.join(SIDECAR);
+    assert!(probes.descriptor(&slot, &outside).is_err());
+    assert_eq!(probes.0.as_slice(), std::slice::from_ref(&outside));
+    #[cfg(unix)]
+    {
+        fs::write(&outside, &original).unwrap();
+        fs::remove_file(&descriptor).unwrap();
+        std::os::unix::fs::symlink(outside, &descriptor).unwrap();
+        assert_eq!(
+            discover(&consumer, &config, GO_PROVIDER, &observation),
+            (Discovery::Blocked, vec![descriptor])
+        );
+    }
+}
+
 const SLOT: &str = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.15";
 
 fn with_working_rules(check: impl Fn(&Path, bool)) {
