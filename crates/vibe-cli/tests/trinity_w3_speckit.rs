@@ -413,3 +413,301 @@ fn w3_enhanced_boot_keeps_bindings_inert() {
         }
     }
 }
+
+// Read authored cards directly: installation and loader registration are separate gates.
+fn authored_card(name: &str) -> String {
+    let skills = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vibevm/vibepacks/org.vibevm.speckit/vibespeckit/v1.0.0/skills");
+    let card = document(&skills.join(name).join("SKILL.md"));
+    let (meta, body) = card
+        .strip_prefix("---\n")
+        .unwrap()
+        .split_once("\n---\n")
+        .unwrap();
+    assert!(meta.lines().any(|line| line == format!("name: {name}")));
+    assert!(!body.trim().is_empty());
+    body.to_owned()
+}
+
+// Exercise the examples users actually see, rather than a second copy of the inputs.
+fn example(card: &str) -> &str {
+    card.split_once("```markdown\n")
+        .unwrap()
+        .1
+        .split_once("```")
+        .unwrap()
+        .0
+}
+
+const PICKUP: &str = "specs/pickup/spec.md";
+const CHARTER: &str = ".specify/memory/constitution.md";
+const PREFIX: &str = "spec://org.example/counter/desk/pickup/";
+
+fn fixture_file(root: &Path, path: &str, body: &str) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, body).unwrap();
+}
+
+fn pickup_report(user: &UserScratch, root: &Path, args: &[&str]) -> serde_json::Value {
+    let out = user
+        .vibe()
+        .current_dir(root)
+        .args(["--offline", "--json"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}: {out:?}");
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+// The CLI unit inventory is not a question or work-item inventory. Read those
+// via the same public edition recipe over the authored bytes of this feature.
+fn pickup_change(root: &Path) -> vibe_dialect::LoweredChange {
+    let files = [PICKUP, "specs/pickup/tasks.md"]
+        .into_iter()
+        .filter(|p| root.join(p).is_file())
+        .map(|p| vibe_dialect::SourceFile {
+            path: p.into(),
+            bytes: fs::read(root.join(p)).unwrap(),
+        })
+        .collect();
+    vibe_dialect::recipe("speckit", "1.4")
+        .unwrap()
+        .lower(&vibe_dialect::SourceTree { files })
+        .changes
+        .into_iter()
+        .find(|c| c.name == "pickup")
+        .unwrap()
+}
+
+#[test]
+fn w3_authoring_exposes_lowering_and_readiness_gaps() {
+    let [router, constitution, specify, clarify, plan, tasks] = [
+        "vsk",
+        "vsk-constitution",
+        "vsk-specify",
+        "vsk-clarify",
+        "vsk-plan",
+        "vsk-tasks",
+    ]
+    .map(authored_card);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let user = UserScratch::new();
+    let report = |args: &[&str]| pickup_report(&user, root, args);
+    fixture_file(
+        root,
+        "vibe.toml",
+        "[project]\ngroup='org.example'\nname='counter'\nversion='1.0.0'\n[[project.sources]]\ndirectory='.'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='speckit'\nedition='1.4'\nmount='desk'\n",
+    );
+    let spec = example(&specify);
+    fixture_file(root, PICKUP, spec);
+    fixture_file(
+        root,
+        "specs/pickup-notes/spec.md",
+        "### Functional Requirements\n- **FR-001**: Notes MUST retain the counter number.\n",
+    );
+    fixture_file(root, CHARTER, example(&constitution));
+    fixture_file(
+        root,
+        ".specify/feature.json",
+        r#"{"feature_directory":"specs/pickup-notes"}"#,
+    );
+    let before = snapshot(root);
+    let listed = report(&["change", "list"]);
+    let candidates: Vec<_> = listed["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            format!(
+                "{}:{}",
+                r["mount"].as_str().unwrap(),
+                r["id"].as_str().unwrap()
+            )
+        })
+        .collect();
+    assert_eq!(candidates, ["desk:pickup", "desk:pickup-notes"]);
+    assert!(candidates.iter().all(|c| router.contains(c)));
+    assert_eq!(
+        snapshot(root),
+        before,
+        "ambiguous discovery wrote to checkout"
+    );
+    let status = || {
+        report(&[
+            "process",
+            "status",
+            "--change",
+            "desk:pickup",
+            "--with-gates",
+        ])
+    };
+    let process = status();
+    for (field, expected) in [("process", "core"), ("edition", "1.4"), ("mount", "desk")] {
+        assert_eq!(process[field], expected);
+        assert!(router.contains(expected));
+    }
+    let states = |s: &serde_json::Value| {
+        s["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                format!(
+                    "{} {}",
+                    a["id"].as_str().unwrap(),
+                    a["state"].as_str().unwrap()
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        states(&process),
+        ["spec done", "plan ready", "tasks waiting"]
+    );
+    assert!(states(&process).iter().all(|s| router.contains(s)));
+    assert_eq!(
+        snapshot(root),
+        before,
+        "qualified discovery wrote to checkout"
+    );
+
+    let principles = || report(&["units", "--space", "baseline", "--kind", "principle"]);
+    let old = "spec://org.example/counter/desk/constitution#Keep_slips_private";
+    let new = "spec://org.example/counter/desk/constitution#Hide_slip_codes";
+    let baseline = principles();
+    assert_eq!(baseline["units"].as_array().unwrap().len(), 1);
+    let principle = &baseline["units"][0];
+    assert_eq!(principle["address"], old);
+    assert_eq!(principle["origin"]["file"], CHARTER);
+    assert_eq!(
+        (
+            principle["origin"]["start_line"].as_u64(),
+            principle["origin"]["end_line"].as_u64()
+        ),
+        (Some(3), Some(4))
+    );
+    assert!(constitution.contains(old) && constitution.contains(new));
+    assert_eq!(
+        snapshot(root),
+        before,
+        "unapproved charter preview changed bytes"
+    );
+
+    let units = || report(&["units", "--space", "change", "--address-prefix", PREFIX]);
+    let scan = units();
+    let rows = scan["units"].as_array().unwrap();
+    assert_eq!(rows.len(), 4, "missing, extra or sibling unit: {rows:?}");
+    for (id, label, first, last) in [
+        ("FR-001", "speckit:functional-requirement", 7, 7),
+        ("SC-001", "speckit:success-criterion", 10, 10),
+        ("US1", "speckit:user-story", 2, 5),
+        ("US1-AC1", "", 5, 5),
+    ] {
+        let address = format!("{PREFIX}spec#{id}");
+        let unit = rows.iter().find(|u| u["address"] == address).unwrap();
+        assert_eq!(
+            unit["origin"],
+            serde_json::json!({"file":PICKUP,"dialect":"speckit","edition":"1.4","start_line":first,"end_line":last})
+        );
+        assert!(specify.contains(&format!("| `{address}` | {first}–{last} |")));
+        if label.is_empty() {
+            assert_eq!(unit["kind"], "scenario");
+            assert_eq!(unit["parent"], format!("{PREFIX}spec#US1"));
+        } else {
+            assert_eq!(unit["label"], label);
+            assert_eq!(unit["kind"], "req");
+        }
+        if id == "FR-001" {
+            assert_eq!(unit["relations"][0]["target"], old);
+            assert_eq!(unit["relations"][0]["state"], "resolved");
+        }
+    }
+    let diagnostics = report(&["dialect", "check"]);
+    assert!(
+        diagnostics["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["file"] == PICKUP
+                && d["code"] == "unsupported-construct"
+                && d["start_line"] == 12
+                && d["end_line"] == 12)
+    );
+    for (line, excerpt) in [(8, "NFR-001"), (11, "Critères de réussite"), (12, "SC-002")] {
+        assert!(spec.lines().nth(line - 1).unwrap().contains(excerpt));
+    }
+    assert!(
+        specify.contains("1 / 1 / 2 / 1 intended") && specify.contains("1 / 1 / 1 / 1 observed")
+    );
+    assert_eq!(snapshot(root), before);
+    // Model the two approved amendments separately and observe the actual title-derived identity.
+    let charter = example(&constitution);
+    fixture_file(root, CHARTER, &charter.replace("### I.", "### II."));
+    assert_eq!(principles()["units"][0]["address"], old);
+    fixture_file(
+        root,
+        CHARTER,
+        &charter
+            .replace("Keep slips private", "Hide slip codes")
+            .replace(
+                "Never display a full slip code.",
+                "Display only the final two characters.",
+            ),
+    );
+    assert_eq!(principles()["units"][0]["address"], new);
+    assert_eq!(units()["units"][0]["relations"][0]["target"], old);
+    fixture_file(root, CHARTER, charter);
+
+    let decision = "Display Scan a slip without a lookup.";
+    let question = "What should an empty scan display?";
+    let appended = format!("{spec}\n{}", example(&clarify));
+    let integrated = appended.replace(&format!("[NEEDS CLARIFICATION: {question}]"), decision);
+    use vibe_dialect::QuestionState::{Answered, Open};
+    for (body, expected) in [
+        (appended, vec![Open, Answered]),
+        (integrated, vec![Answered]),
+    ] {
+        fixture_file(root, PICKUP, &body);
+        let observed = pickup_change(root).questions;
+        assert!(
+            observed
+                .iter()
+                .all(|q| q.text == question && q.source == PICKUP)
+        );
+        assert_eq!(observed.last().unwrap().answer.as_deref(), Some(decision));
+        assert_eq!(
+            observed.into_iter().map(|q| q.state).collect::<Vec<_>>(),
+            expected
+        );
+    }
+    fixture_file(root, "specs/pickup/plan.md", example(&plan));
+    assert_eq!(states(&status()), ["spec done", "plan done", "tasks ready"]);
+    fixture_file(root, "specs/pickup/tasks.md", example(&tasks));
+    assert_eq!(states(&status()), ["spec done", "plan done", "tasks done"]);
+    let work = pickup_change(root).work_items;
+    assert_eq!(work.len(), 2);
+    for (task, (id, parallel)) in work.iter().zip([("work-t001", false), ("work-t002", true)]) {
+        assert_eq!(task.id, id);
+        assert_eq!(task.parallel, parallel);
+        assert!(!task.checked);
+        assert_eq!(task.serves.len(), 1);
+        let story = &task.serves[0];
+        let address = format!(
+            "spec://org.example/counter/desk/{}#{}",
+            story.document,
+            story.id.as_ref().unwrap()
+        );
+        assert!(tasks.contains(&address) && rows.iter().any(|u| u["address"] == address));
+    }
+    // A card must give an alternative the caller can exercise, even though
+    // both work items lower without dependency edges and tasks.md is 'done'.
+    assert!(tasks.lines().any(|l| l.starts_with("| T002 | 0 |")
+        && l.contains("No approved scanner sample")
+        && l.contains("hold")));
+    assert!(tasks.lines().any(|l| l.starts_with("| T001 | 0 |")
+        && l.contains("recording directory available")
+        && l.contains("Offer the empty-scan slice")));
+}
