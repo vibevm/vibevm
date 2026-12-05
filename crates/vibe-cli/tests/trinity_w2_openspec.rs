@@ -589,3 +589,405 @@ fn w2_authoring_routes_stop_at_the_artifact_frontier() {
     assert!(action.contains("conflicting target") && stop.contains("keep the original pin"));
     assert_eq!(tree_bytes(root), before);
 }
+
+fn put(root: &Path, path: &str, body: &str) {
+    let dest = root.join(path);
+    fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    fs::write(dest, body).unwrap();
+}
+
+fn observe(user: &UserScratch, root: &Path, args: &[&str]) -> serde_json::Value {
+    let result = user
+        .vibe()
+        .current_dir(root)
+        .args(["--offline", "--json"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{args:?}: {result:?}");
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+
+fn skill_dir(name: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v1.0.0/skills")
+        .join(name)
+}
+
+fn check_task_authority(root: &Path) {
+    let apply = author_card("vos-apply");
+    let tuple = ["notes", "checkout", "sort", "review"];
+    for (opt_in, candidate) in [
+        (false, tuple),
+        (true, tuple),
+        (true, ["notes", "other", "sort", "review"]),
+    ] {
+        let branch = if !opt_in {
+            "Ordinary request"
+        } else if candidate == tuple {
+            "Graph requested, all four identities match"
+        } else {
+            "Graph requested, binding differs or is incomplete"
+        };
+        let (action, stop) = decision(&apply, branch);
+        if !opt_in {
+            assert!(action.contains("`tasks.md`") && stop.contains("Do not look up private"));
+            assert!(
+                fs::read_to_string(root.join("openspec/changes/sort/tasks.md"))
+                    .unwrap()
+                    .contains("Display order")
+            );
+        } else if candidate == tuple {
+            let rel = action
+                .split_once("](")
+                .unwrap()
+                .1
+                .split_once(')')
+                .unwrap()
+                .0;
+            let guide = fs::read_to_string(skill_dir("vos-apply").join(rel)).unwrap();
+            assert!(guide.contains("reads and writes") && guide.contains("human observation"));
+        } else {
+            assert!(action.starts_with("Stop") && stop.contains("Do not open or modify that plan"));
+        }
+    }
+}
+
+fn check_local_links(root: &Path) {
+    let card = author_card("vos-verify");
+    let (skip, stop) = decision(&card, "No explicit link audit");
+    assert!(skip.starts_with("Skip") && stop.contains("Do not enumerate"));
+    let (run, _) = decision(&card, "Explicit local link audit");
+    let rel = run.split_once("](").unwrap().1.split_once(')').unwrap().0;
+    let guide = skill_dir("vos-verify").join(rel);
+    let text = fs::read_to_string(&guide).unwrap();
+    let script = guide.parent().unwrap().join(
+        text.split_once("[checker](")
+            .unwrap()
+            .1
+            .split_once(')')
+            .unwrap()
+            .0,
+    );
+    let lint = |sources: &[&str]| {
+        std::process::Command::new("python3")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .arg(&script)
+            .arg(root)
+            .args(sources)
+            .output()
+            .unwrap()
+    };
+    put(
+        root,
+        "context/reader.md",
+        "[start](../00-start-here.md#links)\n[web](https://example.invalid/offline) [anchor](#next)\n",
+    );
+    put(root, "00-start-here.md", "[reader](context/reader.md)\n");
+    let before = tree_bytes(root);
+    assert!(
+        lint(&["00-start-here.md", "context/reader.md"])
+            .status
+            .success()
+    );
+    assert_eq!(tree_bytes(root), before);
+    put(
+        root,
+        "context/reader.md",
+        "[missing](absent.md#x)\n[escape](../../sibling.md)\n[absolute](/forbidden)\n",
+    );
+    let before = tree_bytes(root);
+    let output = lint(&["context/reader.md"]);
+    assert_eq!(output.status.code(), Some(1));
+    let errors = String::from_utf8(output.stderr).unwrap();
+    for (i, reason) in [
+        "absent.md",
+        "outside project",
+        "not a project-relative path",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert!(
+            errors
+                .lines()
+                .any(|s| s.starts_with(&format!("context/reader.md:{}:", i + 1))
+                    && s.contains(reason)),
+            "{errors}"
+        );
+    }
+    assert_eq!(tree_bytes(root), before);
+    #[cfg(unix)]
+    {
+        let alias = root.join("context/alias.md");
+        std::os::unix::fs::symlink(root.parent().unwrap().join("private.md"), &alias).unwrap();
+        let result = lint(&["context/alias.md"]);
+        assert_eq!(result.status.code(), Some(1));
+        assert!(
+            String::from_utf8(result.stderr)
+                .unwrap()
+                .contains("link traversal")
+        );
+        let result = lint(&["00-start-here.md"]);
+        assert_eq!(result.status.code(), Some(0)); // No recursive traversal of linked Markdown.
+        put(root, "context/reader.md", "[alias](alias.md)\n");
+        let result = lint(&["context/reader.md"]);
+        assert_eq!(result.status.code(), Some(1));
+        assert!(
+            String::from_utf8(result.stderr)
+                .unwrap()
+                .contains("context/reader.md:1: link traversal")
+        );
+        fs::remove_file(alias).unwrap();
+    }
+}
+
+// This run is evidence of one caller assertion, not of the linked-but-unrun Rust test.
+fn witness_order(root: &Path) {
+    put(
+        root,
+        "test_order.py",
+        "import unittest\nfrom inbox import display\nclass Order(unittest.TestCase):\n    def test_display(self):\n        self.assertEqual(display(['seen', 'unread']), ['unread', 'seen'])\n",
+    );
+    let run = || {
+        std::process::Command::new("python3")
+            .current_dir(root)
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .args(["-m", "unittest", "test_order.Order.test_display"])
+            .output()
+            .unwrap()
+    };
+    put(
+        root,
+        "inbox.py",
+        "def display(entries):\n    return list(entries)\n",
+    );
+    let red = run();
+    let log = String::from_utf8(red.stderr).unwrap();
+    assert_eq!(red.status.code(), Some(1));
+    assert!(
+        log.contains("AssertionError: Lists differ")
+            && log.contains("Ran 1 test")
+            && log.contains("failures=1"),
+        "{log}"
+    );
+    put(
+        root,
+        "inbox.py",
+        "def display(entries):\n    return list(reversed(entries))\n",
+    );
+    let green = run();
+    let log = String::from_utf8(green.stderr).unwrap();
+    assert!(
+        green.status.success() && log.contains("Ran 1 test") && log.trim_end().ends_with("OK"),
+        "{log}"
+    );
+}
+
+fn change_observations(user: &UserScratch, root: &Path) {
+    let id = "manual:sort";
+    let linked = "spec://org.example/notes/manual/inbox#Seen";
+    let gap = "spec://org.example/notes/manual/inbox#Unread";
+    let neighbor = "spec://org.example/notes/manual/alerts#Notice";
+    let review = observe(user, root, &["change", "review", id, "--with-coverage"]);
+    let coverage = observe(user, root, &["coverage", "--change", id]);
+    assert_eq!(review["coverage"], coverage["rows"]);
+    let rows = coverage["rows"].as_array().unwrap();
+    let selected: BTreeSet<_> = rows
+        .iter()
+        .map(|r| r["address"].as_str().unwrap())
+        .collect();
+    assert_eq!(selected, BTreeSet::from([linked, gap]), "{coverage}");
+    let trace = rows.iter().find(|r| r["address"] == linked).unwrap();
+    assert_eq!(
+        trace["coverage_state"], "edge-present-run-not-observed",
+        "{coverage}"
+    );
+    assert!(trace["observations"].as_array().unwrap().is_empty());
+    let query = "kind:req scope:spec://org.example/notes/manual/ lacks:verifies";
+    let hits = |r: &serde_json::Value| -> BTreeSet<String> {
+        r["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["uri"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let limited = observe(user, root, &["select", "--where", query, "--limit", "1"]);
+    assert_eq!(limited["truncated"], true, "{limited}");
+    assert_eq!(hits(&limited), BTreeSet::from([neighbor.into()]));
+    let full = observe(user, root, &["select", "--where", query]);
+    assert_eq!(full["truncated"], false);
+    let all = hits(&full);
+    assert!(all.contains(neighbor));
+    assert_eq!(
+        all.iter()
+            .map(String::as_str)
+            .filter(|a| selected.contains(a))
+            .collect::<Vec<_>>(),
+        [gap]
+    );
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-STATES")]
+fn w2_apply_and_verify_distinguish_execution_from_trace() {
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vibevm/vibepacks")
+        .canonicalize()
+        .unwrap();
+    let provider = "org.vibevm.ai-native/go-ai-native-lang";
+    for direct in [true, false] {
+        let user = UserScratch::new();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("project");
+        let dep = if direct {
+            "'lang:org.vibevm.ai-native/go-ai-native-lang'='=1.0.14'"
+        } else {
+            "'stack:org.vibevm.ai-native/go-ai-native'='=1.0.13'"
+        };
+        let version = if direct { "1.0.14" } else { "1.0.13" };
+        put(
+            &root,
+            "vibe.toml",
+            &format!(
+                "[project]\ngroup='org.example'\nname='notes'\nversion='1.0.0'\n[[project.sources]]\ndirectory='openspec'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='openspec'\nedition='2.2'\nmount='manual'\n[requires.packages]\n{dep}\n"
+            ),
+        );
+        put(
+            &root,
+            "specmap.toml",
+            "namespace='org.example/notes'\nscan_roots=['crates/*']\nspec_roots=['vibevm/vibespecs']\n",
+        );
+        let requirement = |name, order| {
+            format!(
+                "### Requirement: {name}\n\n`req r1`\n\nThe view SHALL show {name} {order}.\n\n#### Scenario: Reading\n\n- **WHEN** opened\n- **THEN** show {name} {order}\n\n"
+            )
+        };
+        let baseline = "# Display\n\n## Purpose\n\nReaders see entries in a stable order when they open this view.\n\n## Requirements\n\n";
+        put(
+            &root,
+            "openspec/specs/alerts/spec.md",
+            &format!("{baseline}{}", requirement("Notice", "first")),
+        );
+        put(
+            &root,
+            "openspec/specs/inbox/spec.md",
+            &format!(
+                "{baseline}{}{}",
+                requirement("Seen", "first"),
+                requirement("Unread", "last")
+            ),
+        );
+        put(
+            &root,
+            "openspec/changes/sort/specs/inbox/spec.md",
+            &format!(
+                "## MODIFIED Requirements\n\n{}{}",
+                requirement("Seen", "last"),
+                requirement("Unread", "first")
+            ),
+        );
+        put(
+            &root,
+            "openspec/changes/sort/proposal.md",
+            "# Sort the inbox\n",
+        );
+        put(
+            &root,
+            "openspec/changes/sort/tasks.md",
+            "- [ ] Display order\n",
+        );
+        put(
+            &root,
+            "crates/inbox/Cargo.toml",
+            "[package]\nname='inbox'\nversion='0.1.0'\n",
+        );
+        put(
+            &root,
+            "crates/inbox/src/lib.rs",
+            "#[test]\n#[specmark::spec(verifies = \"spec://org.example/notes/manual/inbox#Seen\")]\nfn seen_last() { panic!(\"not executed by the review\"); }\n",
+        );
+        put(tmp.path(), "private.md", "local binding sentinel\n");
+        put(tmp.path(), "plan.toml", "selected='sort'\n");
+        user.vibe()
+            .current_dir(&root)
+            .args(["--offline", "install", "--assume-yes", "--registry"])
+            .arg(&registry)
+            .assert()
+            .success();
+        observe(&user, &root, &["dialect", "sync"]); // Fixture setup only.
+        observe(&user, &root, &["change", "pin", "manual:sort"]); // Establish the delta's basis before review.
+        if direct {
+            witness_order(&root);
+        }
+        check_local_links(&root);
+        let before = tree_bytes(tmp.path());
+        check_task_authority(&root);
+        let stacks = observe(&user, &root, &["list", "--kind", "stack"]);
+        let langs = observe(&user, &root, &["list", "--kind", "lang"]);
+        let ext = observe(&user, &root, &["extensions"]);
+        assert_eq!(stacks["count"], usize::from(!direct));
+        assert!(
+            langs["packages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["name"] == "go-ai-native-lang" && p["version"] == version)
+        );
+        let lock: toml::Table = fs::read_to_string(root.join("vibe.lock"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let matches: Vec<_> = lock["package"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| {
+                p["group"].as_str() == Some("org.vibevm.ai-native")
+                    && p["name"].as_str() == Some("go-ai-native-lang")
+            })
+            .collect();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0]["version"].as_str(), Some(version));
+        let slot = root
+            .join("vibevm/vibedeps/org.vibevm.ai-native.go-ai-native-lang")
+            .join(version);
+        assert!(
+            ext["declarations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["provider"]["identity"] == provider
+                    && d["provider"]["version"] == version
+                    && d["provider"]["root"].as_str() == slot.to_str())
+        );
+        let manifest: toml::Table = fs::read_to_string(slot.join("vibe.toml"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let identity = &manifest["package"];
+        assert_eq!(identity["group"], matches[0]["group"]);
+        assert_eq!(identity["name"], matches[0]["name"]);
+        assert_eq!(identity["kind"].as_str(), Some("lang"));
+        assert_eq!(identity["version"], matches[0]["version"]);
+        let descriptor = slot.join("verify-capability.toml");
+        if direct {
+            let cap: toml::Table = fs::read_to_string(descriptor).unwrap().parse().unwrap();
+            assert_eq!(cap["schema"].as_integer(), Some(1));
+            assert_eq!(cap["provider"].as_str(), Some(provider));
+            assert_eq!(cap["version"].as_str(), Some(version));
+            assert_eq!(cap["verify"]["command"][1].as_str(), Some("test"));
+            change_observations(&user, &root);
+        } else {
+            assert!(
+                !descriptor.try_exists().unwrap(),
+                "stack must not borrow a newer verifier"
+            );
+        }
+        assert!(
+            tree_bytes(tmp.path()) == before,
+            "verification changed source, plan or private bytes"
+        );
+    }
+}
