@@ -131,6 +131,52 @@ fn w0b_host_roles_match_locked_working_rules() {
     });
 }
 
+#[test]
+fn w0b_planning_frontier_resolves_from_installed_sibling() {
+    use std::process::Command;
+
+    with_installed_packages(
+        r#""flow:org.vibevm.world/multi-user-planning" = "=1.0.14""#,
+        |root| {
+            let skills = root.join("vibevm/vibedeps/org.vibevm.world.multi-user-planning/1.0.14/vibevm/vibespecs/skills");
+            let frontier = skills.join("steward-parallel/scripts");
+            let case = "test_parallel_frontier.ParallelFrontierTests.test_resolved_frontier_reports_stale_cursor_without_writes";
+            let run = Command::new("python3")
+                .current_dir(&frontier)
+                .args(["-B", "-m", "unittest", "-v", case])
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&run.stderr);
+            assert!(
+                run.status.success() && report.contains("Ran 1 test") && report.contains(case),
+                "{run:?}"
+            );
+
+            let cwd = tempfile::tempdir().unwrap();
+            let plan = serde_json::json!({"schema": 1, "plan_id": "example", "revision": 0,
+            "current_node": "R", "root_node": "R", "mandate": [], "node": [{"id": "R",
+            "parent": "", "title": "Root", "order": 0, "kind": "campaign", "state": "planned",
+            "mandates": [], "depends_on": [], "acceptance": [], "evidence": []}]});
+            let probe = r#"import json, runpy, sys
+from pathlib import Path
+renderer, frontier, plan = sys.argv[1:]
+assert Path(frontier) not in map(Path, sys.path)
+verdict = runpy.run_path(renderer)['protocol_verdict'](json.loads(plan))
+assert verdict['status'] == 'valid', verdict
+"#;
+            let run = Command::new("python3")
+                .current_dir(cwd.path())
+                .args(["-I", "-B", "-c", probe])
+                .arg(skills.join("steward-tree/scripts/render_tree.py"))
+                .arg(frontier)
+                .arg(plan.to_string())
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{run:?}");
+        },
+    );
+}
+
 const SLOT: &str = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.15";
 
 fn with_working_rules(check: impl Fn(&Path, bool)) {
