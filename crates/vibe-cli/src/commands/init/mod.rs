@@ -426,6 +426,9 @@ fn write_project(
     if let Some(o) = ensure_local_settings_gitignored(&path)? {
         outcomes.push(o);
     }
+    if let Some(o) = ensure_boot_lock_gitignored(&path)? {
+        outcomes.push(o);
+    }
 
     if generate_boot {
         outcomes.extend(generate_boot_artifacts(ctx, &path)?);

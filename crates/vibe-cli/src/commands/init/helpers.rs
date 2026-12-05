@@ -392,6 +392,48 @@ pub(super) fn ensure_local_settings_gitignored(root: &Path) -> Result<Option<Out
     }))
 }
 
+/// Keep the author's bytes intact. Look backwards so an exception after the
+/// recursive rule (including one for a single boot file) takes precedence.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-085#INIT-NEVER-REWRITES-AN-EXISTING-GITIGNORE"
+)]
+pub(super) fn ensure_boot_lock_gitignored(root: &Path) -> Result<Option<Outcome>> {
+    use std::io::Write;
+
+    let path = root.join(".gitignore");
+    let existing = fs::read(&path).with_context(|| format!("reading `{}`", path.display()))?;
+    for line in existing.rsplit(|&b| b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let end = line.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
+        match &line[..end] {
+            b"**/.vibe-boot-*" | b".vibe-boot-*" => return Ok(None),
+            [b'!', pattern @ ..] => {
+                let basename = pattern.rsplit(|&b| b == b'/').next().unwrap_or_default();
+                if basename.starts_with(b".vibe-boot-") || matches!(basename, b"*" | b"**") {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let suffix: &[u8] = if existing.is_empty() || existing.ends_with(b"\n") {
+        b"**/.vibe-boot-*\n"
+    } else {
+        b"\n**/.vibe-boot-*\n"
+    };
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(suffix))
+        .with_context(|| format!("appending boot-lock rule to `{}`", path.display()))?;
+    Ok(Some(Outcome {
+        path: relative_to_root(root, &path),
+        action: Action::Created,
+        reason: "gitignore: boot locks",
+    }))
+}
+
 pub(super) fn ensure_empty_lockfile(ctx: &output::Context, root: &Path) -> Result<Outcome> {
     let path = root.join(Lockfile::FILENAME);
     let rel = relative_to_root(root, &path);

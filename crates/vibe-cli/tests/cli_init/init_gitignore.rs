@@ -49,12 +49,12 @@ fn init_writes_the_vibe_gitignore_with_the_skills_exception() {
 #[specmark::verifies(
     "spec://org.vibevm.core/vibevm/common/PROP-085#INIT-NEVER-REWRITES-AN-EXISTING-GITIGNORE"
 )]
-fn init_keeps_existing_ignore_files_except_the_local_settings_append() {
+fn init_only_appends_missing_local_settings_and_boot_lock_rules_to_existing_root_ignore() {
     let user = UserScratch::new();
 
-    // Both files exist and the root one already names the local settings.
+    // Both files exist and the root already covers local settings and boot locks.
     let kept = tempfile::tempdir().unwrap();
-    let root_before = "/.vibe/\n/.vibe/settings.local.toml\n";
+    let root_before = "/.vibe/\n/.vibe/settings.local.toml\n.vibe-boot-*\n";
     fs::write(kept.path().join(".gitignore"), root_before).unwrap();
     fs::create_dir_all(kept.path().join(".vibe")).unwrap();
     fs::write(kept.path().join(".vibe/.gitignore"), "*\n").unwrap();
@@ -68,7 +68,7 @@ fn init_keeps_existing_ignore_files_except_the_local_settings_append() {
         b"*\n"
     );
 
-    // A root file without them gets the PROP-040 append and nothing else.
+    // The local-settings section comes first, then the recursive boot rule.
     let appended = tempfile::tempdir().unwrap();
     fs::write(appended.path().join(".gitignore"), "/.vibe/\n").unwrap();
     user.init_project(appended.path());
@@ -79,6 +79,7 @@ fn init_keeps_existing_ignore_files_except_the_local_settings_append() {
             "\n# vibevm personal settings (L3 — never committed; PROP-040 §9 #gitignore-autogen)\n",
             "/.vibe/settings.local.toml\n",
             "/.vibe/*.local.toml\n",
+            "**/.vibe-boot-*\n",
         )
     );
 }

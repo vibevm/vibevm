@@ -127,6 +127,35 @@ fn init_teaches_index_order_without_replacing_authored_core() {
     }
 }
 
+#[test]
+fn brownfield_init_appends_only_missing_boot_lock_coverage() {
+    let user = UserScratch::new();
+    let local = b"/.vibe/settings.local.toml\r\n";
+    let inner = b"# custom rules\r\nprivate/";
+    for (rules, suffix) in [
+        ("build/", "\n**/.vibe-boot-*\n"),
+        ("# **/.vibe-boot-*\n", "**/.vibe-boot-*\n"),
+        ("**/.vibe-boot-*\r\n", ""),
+        (".vibe-boot-*", ""),
+        ("**/.vibe-boot-*\n!.vibe-boot-*\n", "**/.vibe-boot-*\n"),
+        ("!**/.vibe-boot-*\n.vibe-boot-*\n!notes\n", ""),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root_file = dir.path().join(".gitignore");
+        let inner_file = dir.path().join(".vibe/.gitignore");
+        fs::create_dir(dir.path().join(".vibe")).unwrap();
+        fs::write(&inner_file, inner).unwrap();
+        let original = [local.as_slice(), rules.as_bytes()].concat();
+        fs::write(&root_file, &original).unwrap();
+        let expected = [original.as_slice(), suffix.as_bytes()].concat();
+        for _ in 0..2 {
+            user.init_project(dir.path());
+            assert_eq!(fs::read(&root_file).unwrap(), expected, "rules: {rules:?}");
+            assert_eq!(fs::read(&inner_file).unwrap(), inner);
+        }
+    }
+}
+
 const DESCRIPTION: &str = "An example package";
 const METADATA: [&str; 4] = ["--license", "UPL-1.0", "--description", DESCRIPTION];
 
