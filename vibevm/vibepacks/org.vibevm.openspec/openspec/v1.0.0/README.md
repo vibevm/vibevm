@@ -1,0 +1,15 @@
+# OpenSpec classic setup
+
+Install `flow:org.vibevm.openspec/openspec` at `=1.0.0` for the [setup skill](skills/openspec-classic-setup/SKILL.md). Its [first-run card](skills/openspec-classic-setup/references/first-run.md) helps you preview what your local `@fission-ai/openspec` 2.3.0 would write. That pin identifies the external program, not the Vibe OpenSpec dialect edition (2.2).
+
+Installing this flow does not initialize `openspec/`, install the external program, or register its workflows. Removing the setup skill does not undo a separate upstream installation.
+
+## Related skills, by owner
+
+These are catalogue links for reading the instructions, not commands. None is a dependency or runs on setup, install or uninstall.
+
+| If you want to… | Read | Owning package |
+| --- | --- | --- |
+| Attach Vibe checks to an existing OpenSpec tree | [openspec-to-vibeopenspec](../../vibeopenspec/v1.0.0/skills/openspec-to-vibeopenspec/SKILL.md) | `org.vibevm.openspec/vibeopenspec@1.0.0` |
+| Leave the enhanced workflow and continue with upstream | [vibeopenspec-to-openspec](../../vibeopenspec/v1.0.0/skills/vibeopenspec-to-openspec/SKILL.md) | `org.vibevm.openspec/vibeopenspec@1.0.0` |
+| Stage a reviewed import into native VibeSDD | [openspec-to-vibesdd](../../../org.vibevm.world/vibesdd/v1.0.17/skills/openspec-to-vibesdd/SKILL.md) | `org.vibevm.world/vibesdd@1.0.17` |
