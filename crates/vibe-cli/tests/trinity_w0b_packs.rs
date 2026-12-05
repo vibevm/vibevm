@@ -212,6 +212,35 @@ assert verdict['status'] == 'valid', verdict
     );
 }
 
+#[test]
+fn w0b_installed_coordinator_exports_private_node() {
+    with_installed_packages(
+        r#""flow:org.vibevm.world/multi-user-planning" = "=1.0.14""#,
+        |root| {
+            let slot = root.join("vibevm/vibedeps/org.vibevm.world.multi-user-planning/1.0.14");
+            let skill = slot.join("vibevm/vibespecs/skills/steward-parallel");
+            for page in [slot.join("README.md"), skill.join("SKILL.md")] {
+                assert!(text(&page).contains("export_worker_context.py"));
+            }
+            let case = "test_export_worker_context.WorkerContextTests.test_only_bound_node_is_exported_privately";
+            let run = std::process::Command::new("python3")
+                .current_dir(skill.join("scripts"))
+                .args(["-B", "-m", "unittest", "-v", case])
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&run.stderr);
+            assert!(
+                run.status.success()
+                    && report.contains(case)
+                    && report.contains(" ... ok")
+                    && report.contains("Ran 1 test")
+                    && report.trim_end().ends_with("OK"),
+                "{run:?}"
+            );
+        },
+    );
+}
+
 const GO_PROVIDER: &str = "org.vibevm.ai-native/go-ai-native-lang";
 const RUST_PROVIDER: &str = "org.vibevm.ai-native/rust-ai-native-lang";
 const TS_PROVIDER: &str = "org.vibevm.ai-native/typescript-ai-native-lang";

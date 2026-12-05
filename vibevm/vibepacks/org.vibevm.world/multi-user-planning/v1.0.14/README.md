@@ -120,6 +120,25 @@ evidence mechanics that any capable agent or human coordinator can use.
   the plan validator's verdict with per-node warnings. Plan text is rendered as
   data, never as markup. @status:impl/done
 
+## Exporting a worker packet
+
+For an already authorized task, the coordinator runs the installed helper from
+inside the bound checkout:
+
+```text
+python -B <installed-scripts>/export_worker_context.py --resolve [--home PATH] --plan-id ID --plan-revision N --plan-sha256 HEX --node ID --base OID --candidate OID --out FILE [--task-file PATH]... [--bindings PATH]
+```
+
+Pin the raw plan bytes and two full local commit IDs. Choose a **new** file in
+an existing, caller-owned 0700 directory outside both checkout and steward
+home. On POSIX the helper publishes a complete 0600 packet for one leaf; it
+refuses linked destinations, unknown scopes and changed plans or bindings.
+Other platforms refuse with `UNSUPPORTED_PLATFORM`. Review the title and every
+free-text acceptance check with the owner before release: path filtering cannot
+establish that arbitrary prose is public. Give the worker only the resulting
+file, not the command, source paths or personal context. Export neither starts
+work nor accepts it.
+
 ## Authority boundary {#authority}
 
 @fact:LOCAL-STATE-IS-NOT-PROJECT-TRUTH `~/.vibe/steward/` is authoritative only

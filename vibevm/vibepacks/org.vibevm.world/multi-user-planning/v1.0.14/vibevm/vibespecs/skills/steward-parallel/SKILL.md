@@ -60,6 +60,27 @@ proof of source freshness. The helper accepts repository-contained paths;
 external documentation requires separately bound coordination. Read `--help`
 for the current command interface. @status:impl/done
 
+### Prepare one private packet (coordinator only)
+
+```text
+python -B <installed-scripts>/export_worker_context.py --resolve [--home PATH] --plan-id ID --plan-revision N --plan-sha256 HEX --node ID --base OID --candidate OID --out FILE [--task-file PATH]... [--bindings PATH]
+```
+
+Run from the bound checkout. Pin the digest of the original plan bytes, not a
+rendering, and supply full IDs of two local commits. Task files and narrowing
+bindings follow the frontier rules above. Only the leaf's ID, title, effective
+read and write paths, acceptance and pinned revisions go into the JSON. The
+coordinator must have the owner review free-text acceptance for private content
+before release. A sensitive locator causes refusal rather than a rewritten check.
+
+Use a new filename in a caller-owned 0700 directory outside the checkout and
+steward home, with no symlink in the destination path. The POSIX exporter
+checks the binding and plan again before publishing the complete 0600 file.
+A refusal exits 2 without a packet; on other platforms it reports
+`UNSUPPORTED_PLATFORM`. Deliver only the file, never the invocation or private
+source locations. Export changes no central state and authorizes neither
+execution nor acceptance.
+
 @fact:PARALLEL-SKILL-INTERPRET Inspect `ready`, `active`, `review_queue`,
 `completion_gated`, `blocked`, `conflicts` and `proposed_batches` in the JSON.
 `completion_gated` is acceptance information only: a node's own
