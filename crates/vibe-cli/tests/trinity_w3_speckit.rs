@@ -2484,3 +2484,681 @@ fn w3_speckit_menu_roundtrip() {
         faults.into_iter().collect::<Vec<_>>().join("\n")
     );
 }
+
+#[cfg(unix)]
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE")]
+fn w3_graduation_preserves_source_identity_and_blocks_loss() {
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+    let package = registry.join("org.vibevm.world/vibesdd");
+    let seed = snapshot(&package.join("v1.0.17"));
+    let slot = package.join("v1.0.18");
+    let card_path = "skills/speckit-to-vibesdd/SKILL.md";
+    let new = snapshot(&slot);
+    for (p, bytes) in &seed {
+        if p != Path::new("vibe.toml") && p != Path::new("README.md") {
+            assert_eq!(new.get(p), Some(bytes), "{}", p.display());
+        }
+    }
+    assert_eq!(new.len(), seed.len() + 2);
+    assert!(document(&slot.join("README.md")).contains(card_path));
+    let manifest = document(&slot.join("vibe.toml"))
+        .parse::<toml::Table>()
+        .unwrap();
+    let skills = manifest["skill"].as_array().unwrap();
+    assert_eq!(skills.len(), 8);
+    for name in ["openspec-to-vibesdd", "speckit-to-vibesdd"] {
+        let entry = skills
+            .iter()
+            .find(|r| r["name"].as_str() == Some(name))
+            .unwrap();
+        assert!(
+            entry["description"]
+                .as_str()
+                .unwrap()
+                .starts_with("[Transition]")
+        );
+        assert_eq!(entry["path"].as_str().unwrap(), format!("skills/{name}"));
+    }
+    graduation::exercise(&registry, &slot, card_path);
+    assert_eq!(seed, snapshot(&package.join("v1.0.17")));
+}
+
+#[cfg(unix)]
+mod graduation {
+    use super::*;
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    use serde_json::{Value, json};
+    use std::os::unix::fs::PermissionsExt;
+    use vibe_workflow::{
+        decision::EffectManifest,
+        model::{ApprovalProvenance, ControlLevel, GateClass},
+    };
+
+    const MOUNT: &str = "[[project.sources]]\ndirectory='.'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='speckit'\nedition='1.4'\nmount='briefs'\n";
+    const PROJECT: &str = "[project]\ngroup='org.example'\nname='depot'\nversion='1.0.0'\n";
+    const FEATURE: &str = "specs/001-crates/spec.md";
+    const ROOT_URI: &str = "spec://org.example/depot/";
+    const MAP: &str = "observations/import.json";
+    fn text<'a>(row: &'a Value, k: &str) -> &'a str {
+        row[k]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing {k}: {row}"))
+    }
+    fn seed(root: &Path) {
+        fixture_file(
+            root,
+            CHARTER,
+            "# Constitution\n\n## Core Principles\n\n### I. Count twice\n\nVerify each tally twice.\n",
+        );
+        for (dir, item) in [
+            ("001-crates", "crates"),
+            ("002-boxes", "boxes"),
+            ("003-pallets", "pallets"),
+            ("004-bundles", "bundles"),
+        ] {
+            fixture_file(
+                root,
+                &format!("specs/{dir}/spec.md"),
+                &format!(
+                    "# Feature Specification: {item}\n### User Story 1 - Check the tally (Priority: P1)\nThe operator sees a tally.\n- **NFR-001**: Show results within a second.\nKeep a paper backup.\n\n### Functional Requirements\n- **FR-001**: Count all {item}.\n\n## Success Criteria\n- **SC-001**: Count accuracy exceeds 99 percent.\n"
+                ),
+            );
+        }
+        fixture_file(
+            root,
+            "specs/001-crates/plan.md",
+            "Keep the loading bay clear.\n",
+        );
+        fixture_file(root, "specs/002-boxes/diagram.bin", "opaque");
+        fs::write(root.join("specs/002-boxes/notes.md"), [0xff]).unwrap();
+    }
+    fn git(root: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(root)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args([
+                "-c",
+                "user.name=Reviewer",
+                "-c",
+                "user.email=reviewer@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    fn commit(root: &Path) {
+        git(root, &["add", "."]);
+        git(root, &["commit", "-qm", "Update reviewed fixture"]);
+    }
+    fn preview(report: &Value) -> &Value {
+        report["domains"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r.get("import_preview"))
+            .find(|v| v["domain"] == ".")
+            .unwrap()
+    }
+    fn units(user: &UserScratch, root: &Path) -> Value {
+        pickup_report(
+            user,
+            root,
+            &["units", "--address-prefix", &format!("{ROOT_URI}briefs/")],
+        )
+    }
+    fn inventory(card: &str, root: &Path, report: &Value) -> Value {
+        serde_json::from_slice(&transition_python(
+            card,
+            &[0],
+            "import sys,json\nprint(json.dumps(inventory(sys.argv[1], json.load(sys.stdin))))",
+            &[root],
+            &serde_json::to_vec(&report["units"]).unwrap(),
+        ))
+        .unwrap()
+    }
+    fn change_ids(root: &Path) -> Vec<String> {
+        let dir = root.join("vibevm/vibespecs/changes");
+        if !dir.exists() {
+            return vec![];
+        }
+        let mut ids = fs::read_dir(dir)
+            .unwrap()
+            .map(|p| p.unwrap().file_name().into_string().unwrap())
+            .collect::<Vec<_>>();
+        ids.sort();
+        ids
+    }
+    struct Native<'a> {
+        user: &'a UserScratch,
+        root: &'a Path,
+        home: &'a Path,
+        key: Ed25519KeyPair,
+        card: &'a str,
+    }
+    impl Native<'_> {
+        fn cli(&self, args: &[&str], ok: bool) -> Value {
+            let o = self
+                .user
+                .vibe()
+                .current_dir(self.root)
+                .env("HOME", self.home)
+                .args(["--offline", "--json"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert_eq!(o.status.success(), ok, "{args:?}: {o:?}");
+            if o.stdout.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}: {o:?}"))
+            }
+        }
+        fn ack(&self, step: &Value, evidence: Value) -> Value {
+            fixture_file(self.root, "requests/ack.json", &evidence.to_string());
+            self.cli(
+                &[
+                    "workflow",
+                    "next",
+                    "--session",
+                    text(step, "session_id"),
+                    "--ack",
+                    text(step, "step_id"),
+                    "--issued-generation",
+                    &step["generation"].to_string(),
+                    "--evidence",
+                    "requests/ack.json",
+                ],
+                true,
+            )
+        }
+        fn issued(&self, argv: &str) -> Value {
+            let args: Vec<String> = serde_json::from_str(argv).unwrap();
+            assert_eq!(args[0], "vibe");
+            self.cli(
+                &args[1..].iter().map(String::as_str).collect::<Vec<_>>(),
+                true,
+            )
+        }
+        fn sign(&self, diag: &Value, row: &Value, target: &str) -> String {
+            let view = preview(diag);
+            let frame = json!([
+                "vibe-workflow-selection-v1",
+                diag["project_binding"],
+                "import",
+                view["domain"],
+                target,
+                row["locator"],
+                row["origin_space"],
+                view["preview_sha256"],
+                view["subject_revision"],
+                target,
+                "Keep the selected norm"
+            ]);
+            json!({"schema":1,"action":"promote","domain":view["domain"],"target":target,"selection":{"locator":row["locator"],"origin_space":row["origin_space"],"preview_sha256":view["preview_sha256"],"subject_revision":view["subject_revision"],"answer":target,"rationale":"Keep the selected norm","signer_id":"keeper","signature_hex":transition_hex(self.key.sign(&serde_json::to_vec(&frame).unwrap()).as_ref())}}).to_string()
+        }
+        fn resume(&self, record: &Path, identity: &Value) -> Value {
+            let code = self
+                .card
+                .split("```python\n")
+                .nth(2)
+                .unwrap()
+                .split_once("\n```")
+                .unwrap()
+                .0;
+            let args = format!(
+                "{code}\nimport sys,json\nprint(json.dumps(resume(sys.argv[1],sys.argv[2],json.loads(sys.argv[3]),sys.argv[4])))"
+            );
+            let out = Command::new("python3")
+                .env("PYTHONDONTWRITEBYTECODE", "1")
+                .env("HOME", self.home)
+                .env("VIBE_SETTINGS", &self.user.settings)
+                .args(["-IB", "-c", &args])
+                .arg(self.root)
+                .arg(record)
+                .arg(identity.to_string())
+                .arg(env!("CARGO_BIN_EXE_vibe"))
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            serde_json::from_slice(&out.stdout).unwrap()
+        }
+        fn promote(&self, source: &Value, doc: &str, anchor: &str) -> (PathBuf, Value, String) {
+            let root = self.root;
+            let src = text(&source["origin"], "file");
+            let address = text(source, "address");
+            let unit = address.rsplit_once('#').unwrap().1;
+            let target = format!("{ROOT_URI}{doc}#{anchor}");
+            let xml = format!("vibevm/vibespecs/{doc}.xml");
+            let orig = document(&root.join(src));
+            let before = document(&root.join(&xml));
+            let diagnose = || self.cli(&["workflow", "diagnose"], true);
+            let diag = diagnose();
+            let view = preview(&diag);
+            let row = view["candidates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["source_id"] == unit && r["source_path"] == src)
+                .unwrap();
+            assert_eq!(row["origin_space"], source["space"]);
+            assert_eq!(row["source_sha256"], transition_digest(orig.as_bytes()));
+            assert_eq!(
+                row["locator"],
+                format!(
+                    "{src}:L{}-L{}",
+                    source["origin"]["start_line"], source["origin"]["end_line"]
+                )
+            );
+            let mapping=json!({"schema":1,"document":format!("{ROOT_URI}{doc}"),"witnesses":[],"mappings":[{"source_path":src,"source_id":unit,"locator":row["locator"],"origin_space":row["origin_space"],"target":target,"input":"count","expected_output":"reviewed tally"}]}).to_string();
+            fixture_file(root, MAP, &mapping);
+            commit(root);
+            let mapped = |d: &Value| {
+                let rows = preview(d)["candidates"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r["mapping"] == "proposed")
+                    .collect::<Vec<_>>();
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0]["target"], target);
+                assert_eq!(rows[0]["locator"], row["locator"]);
+                rows[0].clone()
+            };
+            let req = format!("requests/{anchor}.json");
+            let key = format!("selection-{anchor}");
+            let start = |ok| {
+                self.cli(
+                    &[
+                        "workflow",
+                        "start",
+                        "--track",
+                        "import",
+                        "--control-level",
+                        "strict",
+                        "--storage",
+                        "private",
+                        "--creation-key",
+                        &key,
+                        "--request",
+                        &req,
+                    ],
+                    ok,
+                )
+            };
+            let previous = change_ids(root);
+            let stale = diagnose();
+            fixture_file(root, &req, &self.sign(&stale, &mapped(&stale), &target));
+            git(
+                root,
+                &["commit", "--allow-empty", "-qm", "Advance review base"],
+            );
+            start(false);
+            let current = diagnose();
+            let selected = mapped(&current);
+            let view = preview(&current);
+            let oid = text(view, "subject_revision");
+            let request = self.sign(&current, &selected, &target);
+            fixture_file(root, &req, &request);
+            for replacement in [Some(format!("{mapping}\n")), None] {
+                match replacement {
+                    Some(data) => fixture_file(root, MAP, &data),
+                    None => fs::remove_file(root.join(MAP)).unwrap(),
+                };
+                start(false);
+                assert_eq!(change_ids(root), previous);
+                fixture_file(root, MAP, &mapping);
+            }
+            fixture_file(root, &xml, &format!("{before}\n"));
+            start(false);
+            fixture_file(root, &xml, &before);
+            assert_eq!(change_ids(root), previous);
+            let identity = json!({"project_binding":current["project_binding"],"domain":view["domain"],"address":address,"source_path":src,"target":target});
+            let book = self.home.join("evidence").join(format!(
+                "{}.json",
+                transition_digest(&serde_json::to_vec(&identity).unwrap())
+            ));
+            let mut record = json!({"schema":1,"phase":"reserved","identity":identity,"creation_key":key,"owner":"receiving team","original_root":root,"original_path":src,"original_revision":oid,"source_sha256":selected["source_sha256"],"locator":selected["locator"],"origin_space":selected["origin_space"],"subject_revision":oid,"preview_sha256":view["preview_sha256"],"preimage":transition_digest(before.as_bytes()),"request_hex":transition_hex(request.as_bytes()),"request_sha256":transition_digest(request.as_bytes())});
+            fs::create_dir_all(book.parent().unwrap()).unwrap();
+            assert!(!book.exists());
+            fs::write(&book, record.to_string()).unwrap();
+            assert_eq!(self.resume(&book, &identity)["state"], "recover");
+            let first = start(true);
+            record["session"] = first["session_id"].clone();
+            fs::write(&book, record.to_string()).unwrap();
+            let made = self.issued(text(&first["prompt"], "body"));
+            let id = text(&made, "change_id");
+            record["change"] = json!(id);
+            fs::write(&book, record.to_string()).unwrap();
+            let stage = self.ack(&first, json!({"change_id":id}));
+            let mut lines = text(&stage["prompt"], "body").splitn(3, '\n');
+            lines.next();
+            self.issued(lines.next().unwrap());
+            fixture_file(
+                root,
+                &format!("vibevm/vibespecs/changes/{id}/payload/op-import.xml"),
+                lines.next().unwrap(),
+            );
+            let observe = json!({"observe":true});
+            let gate = self.ack(&stage, observe.clone());
+            assert_eq!(gate["outcome"], "awaiting-owner");
+            let sid = text(&gate, "session_id");
+            let status = self.cli(&["workflow", "status", "--session", sid], true);
+            let effect: EffectManifest = serde_json::from_str(
+                text(&status, "decision_sheet")
+                    .trim()
+                    .lines()
+                    .last()
+                    .unwrap(),
+            )
+            .unwrap();
+            let digest = effect.digest().unwrap();
+            assert_eq!(
+                effect.selection,
+                Some(transition_digest(request.as_bytes()))
+            );
+            assert_eq!(effect.fold.len(), 1);
+            assert_eq!(effect.candidate_sha256, [text(&selected, "source_sha256")]);
+            let bytes = vibe_workflow::trust::decision_bytes(
+                &effect,
+                oid,
+                ControlLevel::Strict,
+                GateClass::Architectural,
+                ApprovalProvenance::HumanConfirmed,
+            )
+            .unwrap();
+            fixture_file(root,"requests/approval.json",&json!({"signer_id":"keeper","signature_hex":transition_hex(self.key.sign(&bytes).as_ref())}).to_string());
+            let plan = self.cli(
+                &[
+                    "workflow",
+                    "decide",
+                    "--session",
+                    sid,
+                    "--step",
+                    "review-import",
+                    "--issued-generation",
+                    &gate["generation"].to_string(),
+                    "--actor",
+                    "human",
+                    "--confirm-digest",
+                    &digest,
+                    "--proof",
+                    "requests/approval.json",
+                ],
+                true,
+            );
+            for verb in ["review", "check"] {
+                self.cli(&["change", verb, id, "--against", oid], true);
+            }
+            self.cli(&["change", "apply", id, "--plan-only"], true);
+            let apply = self.ack(&plan, observe.clone());
+            for (p, s) in [(src, &orig), (&xml, &before)] {
+                fixture_file(root, p, &format!("{s}\n"));
+                self.cli(&["change", "apply", id], false);
+                fixture_file(root, p, s);
+            }
+            self.cli(&["change", "apply", id], true);
+            let close = self.ack(&apply, observe.clone());
+            self.cli(&["change", "close", id], true);
+            assert_eq!(self.ack(&close, observe)["outcome"], "completed");
+            let result = self.cli(
+                &["units", "--space", "baseline", "--address-prefix", &target],
+                true,
+            );
+            assert_eq!(result["units"].as_array().unwrap().len(), 1);
+            assert_eq!(result["units"][0]["address"], target);
+            record["phase"] = json!("completed");
+            record["effect_sha256"] = json!(digest);
+            record["result_sha256"] = result["units"][0]["digest"].clone();
+            fs::write(&book, record.to_string()).unwrap();
+            let existing = change_ids(root);
+            assert_eq!(existing.len(), previous.len() + 1);
+            for _ in 0..2 {
+                assert_eq!(
+                    self.resume(&book, &identity),
+                    json!({"state":"accepted","change":id,"anchor":target})
+                );
+                assert_eq!(change_ids(root), existing);
+            }
+            (book, identity, id.to_owned())
+        }
+    }
+    pub(super) fn exercise(registry: &Path, slot: &Path, card_path: &str) {
+        let tmp = tempfile::tempdir().unwrap();
+        let user = UserScratch::new();
+        let provider = tmp.path().join("provider");
+        let source = tmp.path().join("source");
+        let shadow = tmp.path().join("scratch");
+        let root = tmp.path().join("native");
+        let install = |p: &Path| {
+            fs::create_dir_all(p).unwrap();
+            user.vibe()
+                .current_dir(p)
+                .args([
+                    "--offline",
+                    "init",
+                    ".",
+                    "--group",
+                    "org.example",
+                    "--name",
+                    "depot",
+                    "--from-flow",
+                    "org.vibevm.world/vibesdd@=1.0.18",
+                    "--registry",
+                ])
+                .arg(registry)
+                .assert()
+                .success();
+        };
+        install(&provider);
+        let installed = provider.join("vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.18");
+        let card = document(&installed.join(card_path));
+        assert_eq!(card, document(&slot.join(card_path)));
+        seed(&source);
+        let trees = |p: &Path| [snapshot(&p.join(".specify")), snapshot(&p.join("specs"))];
+        let pristine = trees(&source);
+        let scaffold = snapshot(&installed.join("bootstrap"));
+        let report = pickup_report(&user, &source, &["workflow", "diagnose"]);
+        assert_eq!(preview(&report)["domain"], ".");
+        assert!(!source.join("vibe.toml").exists());
+        seed(&shadow);
+        fixture_file(&shadow, "vibe.toml", &format!("{PROJECT}{MOUNT}"));
+        let typed = units(&user, &shadow);
+        let vanilla = inventory(&card, &source, &typed);
+        let attached_manifest = format!(
+            "{PROJECT}{MOUNT}\n[requires.packages]\n\"flow:org.vibevm.speckit/vibespeckit\"='=1.0.0'\n"
+        );
+        fixture_file(&source, "vibe.toml", &attached_manifest);
+        user.vibe()
+            .current_dir(&source)
+            .args(["--offline", "install", "--assume-yes", "--registry"])
+            .arg(registry)
+            .assert()
+            .success();
+        assert!(source.join(ENHANCED).is_dir());
+        let attached = units(&user, &source);
+        assert_eq!(inventory(&card, &source, &attached), vanilla);
+        assert_eq!(
+            preview(&pickup_report(&user, &source, &["workflow", "diagnose"]))["candidates"],
+            preview(&report)["candidates"]
+        );
+        let unresolved: Value = serde_json::from_slice(&transition_python(
+            &card,
+            &[0],
+            "import sys,json\nprint(json.dumps(pending(json.load(sys.stdin), {})))",
+            &[],
+            &serde_json::to_vec(&vanilla).unwrap(),
+        ))
+        .unwrap();
+        let gaps = unresolved.as_array().unwrap();
+        for (n, excerpt) in [
+            (4, "- **NFR-001**: Show results within a second."),
+            (5, "Keep a paper backup."),
+        ] {
+            assert!(gaps.iter().any(|r| r["path"] == FEATURE
+                && r["line"] == n
+                && r["text"] == excerpt
+                && r["state"] == "untyped"
+                && !r["ranges"].as_array().unwrap().is_empty()));
+        }
+        for (p, state) in [
+            ("specs/001-crates/plan.md", "untyped"),
+            ("specs/002-boxes/diagram.bin", "unknown"),
+            ("specs/002-boxes/notes.md", "unreadable"),
+        ] {
+            assert!(gaps.iter().any(|r| r["path"] == p && r["state"] == state));
+        }
+        let rows = attached["units"].as_array().unwrap();
+        let choose = |id: &str| {
+            rows.iter()
+                .find(|r| text(r, "address").ends_with(id))
+                .unwrap()
+        };
+        for id in [
+            "001-crates/spec#FR-001",
+            "001-crates/spec#US1",
+            "001-crates/spec#SC-001",
+            "002-boxes/spec#FR-001",
+        ] {
+            assert_eq!(choose(id)["space"], "change");
+        }
+        assert_eq!(
+            rows.iter()
+                .filter(|r| text(r, "address").ends_with("#FR-001"))
+                .count(),
+            4
+        );
+        assert_eq!(choose("constitution#Count_twice")["kind"], "principle");
+        assert_eq!(trees(&source), pristine);
+        assert!(change_ids(&source).is_empty());
+        install(&root);
+        seed(&root);
+        let manifest = document(&root.join("vibe.toml"));
+        fixture_file(&root, "vibe.toml", &format!("{manifest}\n{MOUNT}"));
+        for doc in ["policy", "handling"] {
+            pickup_report(
+                &user,
+                &root,
+                &["spec", "new", &format!("{doc}.xml"), "--title", doc],
+            );
+        }
+        fixture_file(&root, ".gitignore", ".vibe/\nrequests/\n");
+        git(&root, &["init", "-q"]);
+        commit(&root);
+        let home = tmp.path().join("home");
+        let key = Ed25519KeyPair::from_seed_unchecked(&[74; 32]).unwrap();
+        let pin = ".vibe/trust/workflow-signers.toml";
+        fixture_file(
+            &home,
+            pin,
+            &format!(
+                "schema=1\n[[signers]]\nid='keeper'\npublic_key_hex='{}'\n",
+                transition_hex(key.public_key().as_ref())
+            ),
+        );
+        for path in ["", ".vibe", ".vibe/trust", pin] {
+            fs::set_permissions(
+                home.join(path),
+                fs::Permissions::from_mode(if path == pin { 0o600 } else { 0o700 }),
+            )
+            .unwrap();
+        }
+        let fixture = Native {
+            user: &user,
+            root: &root,
+            home: &home,
+            key,
+            card: &card,
+        };
+        // A valid source, signed mapping and canonical document aren't enrollment.
+        let plain = Native {
+            user: &user,
+            root: &shadow,
+            home: &home,
+            key: Ed25519KeyPair::from_seed_unchecked(&[74; 32]).unwrap(),
+            card: &card,
+        };
+        let probe = plain.cli(&["workflow", "diagnose"], true);
+        let candidate = preview(&probe)["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["source_path"] == FEATURE && r["source_id"] == "FR-001")
+            .unwrap();
+        let mut map = candidate.clone();
+        map.as_object_mut().unwrap().retain(|k, _| {
+            ["source_path", "source_id", "locator", "origin_space"].contains(&k.as_str())
+        });
+        let target = format!("{ROOT_URI}handling#Crates");
+        map["target"] = json!(target);
+        map["input"] = json!("count");
+        map["expected_output"] = json!("reviewed tally");
+        fixture_file(&shadow, MAP, &json!({"schema":1,"document":format!("{ROOT_URI}handling"),"witnesses":[],"mappings":[map]}).to_string());
+        fixture_file(
+            &shadow,
+            "vibevm/vibespecs/handling.xml",
+            &document(&root.join("vibevm/vibespecs/handling.xml")),
+        );
+        git(&shadow, &["init", "-q"]);
+        commit(&shadow);
+        let unsigned = plain.cli(&["workflow", "diagnose"], true);
+        let choice = preview(&unsigned)["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["mapping"] == "proposed")
+            .unwrap();
+        fixture_file(
+            &shadow,
+            "requests/plain.json",
+            &plain.sign(&unsigned, choice, &target),
+        );
+        assert_eq!(
+            plain.cli(
+                &[
+                    "workflow",
+                    "start",
+                    "--track",
+                    "import",
+                    "--request",
+                    "requests/plain.json",
+                    "--creation-key",
+                    "not-enrolled"
+                ],
+                false
+            )["code"],
+            "WF-PREREQUISITE-MISSING"
+        );
+        assert!(change_ids(&shadow).is_empty());
+        let protected = document(&root.join("vibevm/vibespecs/principles.xml"));
+        let (first, policy, id) =
+            fixture.promote(choose("constitution#Count_twice"), "policy", "Tally");
+        let (second, feature, other) =
+            fixture.promote(choose("001-crates/spec#FR-001"), "handling", "Crates");
+        assert_ne!(id, other);
+        assert_eq!(fixture.resume(&first, &policy)["change"], id);
+        assert_eq!(trees(&root), pristine);
+        assert_eq!(trees(&source), pristine);
+        assert_eq!(snapshot(&installed.join("bootstrap")), scaffold);
+        assert_eq!(
+            document(&root.join("vibevm/vibespecs/principles.xml")),
+            protected
+        );
+        let ids = change_ids(&root);
+        let current = document(&root.join(FEATURE));
+        fixture_file(
+            &root,
+            FEATURE,
+            &current.replace("Count all crates.", "Count open crates."),
+        );
+        assert_eq!(
+            fixture.resume(&second, &feature),
+            json!({"state":"diverged","change":other})
+        );
+        assert_eq!(change_ids(&root), ids);
+    }
+}

@@ -1,0 +1,9 @@
+# VibeSDD
+
+Version `1.0.18` keeps six ordinary workflows and two opt-in transitions. From vanilla or attached Spec Kit, open [speckit-to-vibesdd](skills/speckit-to-vibesdd/SKILL.md) to review one constitution principle or feature-qualified requirement for native import. From vanilla or attached OpenSpec, open [openspec-to-vibesdd](skills/openspec-to-vibesdd/SKILL.md). Read the pinned provider's card outside the target for a loader-free preview; installing, projecting or using the ordinary driver does not run it.
+
+For a status request, run `vibe workflow diagnose` from the consumer root. This is read-only and needs no session. Use the [vibesdd-inspect recipe](skills/vibesdd-inspect/references/report.md) for a change-level report. Stop here for inspection.
+
+For a workflow request, follow the [workflow driver without a skill loader](bootstrap/workflow-driver.md) to start a track and read its first prompt. Cursor, Antigravity and Claude Desktop can use the same commands directly. No MCP registration is required.
+
+Use `vibe skill install` only for supported project loaders. Check the per-skill results and report skipped projections, drift and unresolved references; a zero exit code alone does not establish that the driver was installed.
