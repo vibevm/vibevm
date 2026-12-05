@@ -1574,6 +1574,21 @@ fn transition(
         .join("../../vibevm/vibepacks")
         .canonicalize()
         .unwrap();
+    run_transition(
+        transition_command(&helper, root, caller, bin, &registry, operation),
+        extra,
+        success,
+    )
+}
+
+fn transition_command(
+    helper: &Path,
+    root: &Path,
+    caller: &Path,
+    bin: &Path,
+    registry: &Path,
+    operation: &str,
+) -> std::process::Command {
     let python = std::process::Command::new("python3")
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .args(["-B", "-c", "import sys; print(sys.executable)"])
@@ -1581,14 +1596,14 @@ fn transition(
         .unwrap();
     assert!(python.status.success());
     let python = String::from_utf8(python.stdout).unwrap();
-    let result = std::process::Command::new(python.trim())
-        .current_dir(caller)
+    let mut cmd = std::process::Command::new(python.trim());
+    cmd.current_dir(caller)
         .env("HOME", caller)
         .env("VIBE_SETTINGS", caller.join("settings"))
         .env("PATH", caller.join("no-executables"))
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .arg("-B")
-        .arg(&helper)
+        .arg(helper)
         .args([operation, "--target"])
         .arg(root)
         .arg("--source")
@@ -1596,10 +1611,16 @@ fn transition(
         .arg("--vibe-bin")
         .arg(bin)
         .arg("--registry")
-        .arg(&registry)
-        .args(extra)
-        .output()
-        .unwrap();
+        .arg(registry);
+    cmd
+}
+
+fn run_transition(
+    mut cmd: std::process::Command,
+    extra: &[&str],
+    success: bool,
+) -> serde_json::Value {
+    let result = cmd.args(extra).output().unwrap();
     assert_eq!(
         result.status.success(),
         success,
@@ -2881,4 +2902,514 @@ mod family {
         order(ENH, CLASSIC, true);
         mixed();
     }
+}
+
+mod reverse_round_trip {
+    use super::*;
+    use serde_json::{Value, json};
+    use std::path::PathBuf;
+
+    const REVERSE: &str = "vibeopenspec-to-openspec";
+    const CARD_PATH: &str = ".agents/skills/vibeopenspec-to-openspec/SKILL.md";
+    const FORWARD: &str = ".agents/skills/openspec-to-vibeopenspec";
+    const SCRIPT: &str = "skills/openspec-to-vibeopenspec/scripts/transition.py";
+    const CATALOG_SLOT: &str = "org.vibevm.openspec/vibeopenspec/v1.0.0";
+    const RECEIPT: &str = ".vibe/openspec-attach.json";
+    pub(super) const ACTIVE: &str = "queue-print";
+
+    pub(super) struct Fixture {
+        _scratch: tempfile::TempDir,
+        pub root: PathBuf,
+        pub home: PathBuf,
+        registry: PathBuf,
+        owner: PathBuf,
+        bin: PathBuf,
+        user: UserScratch,
+    }
+
+    fn identity(slot: &Path) {
+        let manifest: toml::Table = fs::read_to_string(slot.join("vibe.toml"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let package = &manifest["package"];
+        for (k, v) in [
+            ("kind", "flow"),
+            ("group", "org.vibevm.openspec"),
+            ("name", "vibeopenspec"),
+            ("version", "1.0.0"),
+        ] {
+            assert_eq!(package[k].as_str(), Some(v), "{slot:?}: {k}");
+        }
+    }
+
+    pub(super) fn delta(change: &Path, capability: &str, requirement: &str) {
+        put(
+            change,
+            "proposal.md",
+            "## Why\n\nGive print operators a predictable result.\n\n## What Changes\n\nDefine a visible print rule.\n",
+        );
+        put(change, "tasks.md", "- [x] Check the printed output.\n");
+        put(
+            change,
+            &format!("specs/{capability}/spec.md"),
+            &format!(
+                "## ADDED Requirements\n\n### Requirement: {requirement}\n\nThe printer SHALL display the job number.\n\n#### Scenario: Printing a job\n\n- **WHEN** a job is printed\n- **THEN** its number is displayed\n"
+            ),
+        );
+    }
+
+    fn new() -> Fixture {
+        let scratch = tempfile::tempdir().unwrap();
+        let parent = scratch.path().canonicalize().unwrap();
+        let root = parent.join("work");
+        let home = parent.join("home");
+        fs::create_dir(&home).unwrap();
+        let registry = parent.join("catalogue");
+        let slot = registry.join(CATALOG_SLOT);
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../vibevm/vibepacks")
+            .join(CATALOG_SLOT);
+        for (rel, bytes) in tree_bytes(&source) {
+            let dest = slot.join(rel);
+            fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            fs::write(dest, bytes).unwrap();
+        }
+        let station = parent.join("operator");
+        put(
+            &station,
+            "vibe.toml",
+            "[project]\ngroup='org.example'\nname='station'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.openspec/vibeopenspec'='=1.0.0'\n",
+        );
+        let user = UserScratch::new();
+        user.vibe()
+            .current_dir(&station)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .args([
+                "--offline",
+                "install",
+                "--no-default-registry",
+                "--no-prefer-local",
+                "--no-recommends",
+                "--assume-yes",
+                "--registry",
+            ])
+            .arg(&registry)
+            .assert()
+            .success();
+        assert!(!station.join(SLOT).exists());
+        let owner = station.join(ENHANCED);
+        identity(&owner);
+        let source = root.join("openspec");
+        put(
+            &source,
+            "specs/labels/spec.md",
+            &format!(
+                "# Labels\n\n## Purpose\n\nDefine stable parcel label formatting and dispatch identifiers across printing workflows.\n\n## Requirements\n\n{}",
+                label("four")
+            ),
+        );
+        delta(
+            &source.join("changes/number-label"),
+            "labels",
+            "Number on label",
+        );
+        delta(
+            &source.join("changes").join(ACTIVE),
+            "queues",
+            "Queue printout",
+        );
+        put(&root, "operator.txt", "unmanaged\n");
+        put(
+            &root,
+            "vibevm/vibespecs/native/accepted.xml",
+            "<norm>Keep a paper record.</norm>\n",
+        );
+        Fixture {
+            _scratch: scratch,
+            root,
+            home,
+            owner,
+            registry,
+            user,
+            bin: Path::new(env!("CARGO_BIN_EXE_vibe"))
+                .canonicalize()
+                .unwrap(),
+        }
+    }
+
+    impl Fixture {
+        fn call(&self, script: &Path, op: &str, args: &[&str]) -> Value {
+            run_transition(
+                transition_command(
+                    script,
+                    &self.root,
+                    &self.home,
+                    &self.bin,
+                    &self.registry,
+                    op,
+                ),
+                args,
+                true,
+            )
+        }
+        fn attach(&self) -> PathBuf {
+            let script = self.owner.join(SCRIPT);
+            let source = self.root.join("openspec");
+            let authored = attach_inventory(&source);
+            let original = attach_inventory(&self.root);
+            let preview = self.call(&script, "attach", &["--skill", REVERSE]);
+            assert_eq!(attach_inventory(&self.root), original);
+            let report = self.call(
+                &script,
+                "attach",
+                &[
+                    "--skill",
+                    REVERSE,
+                    "--apply",
+                    preview["digest"].as_str().unwrap(),
+                ],
+            );
+            assert_eq!(report["status"], "complete");
+            assert_eq!(attach_inventory(&source), authored);
+            let receipt: Value =
+                serde_json::from_slice(&fs::read(self.root.join(RECEIPT)).unwrap()).unwrap();
+            assert_eq!(receipt["plan"]["inputs"]["skills"], json!([REVERSE]));
+            assert!(
+                receipt["plan"]["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["path"] == CARD_PATH && r["ownership"] == "created")
+            );
+            let ledger: toml::Table =
+                fs::read_to_string(self.root.join(".vibe/package-skills.toml"))
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+            let bindings = ledger["binding"].as_array().unwrap();
+            assert_eq!(bindings.len(), 1);
+            let binding = &bindings[0];
+            assert_eq!(
+                binding["provider"].as_str(),
+                Some("org.vibevm.openspec/vibeopenspec")
+            );
+            assert_eq!(binding["skill"].as_str(), Some(REVERSE));
+            let target = &binding["target"][0];
+            assert_eq!(
+                Path::new(target["path"].as_str().unwrap()).join("SKILL.md"),
+                self.root.join(CARD_PATH)
+            );
+            let card = fs::read_to_string(self.root.join(CARD_PATH)).unwrap();
+            assert_eq!(
+                card,
+                fs::read_to_string(self.owner.join("skills").join(REVERSE).join("SKILL.md"))
+                    .unwrap()
+            );
+            assert_eq!(attach_inventory(&self.root.join(".agents/skills")).len(), 2);
+            assert!(!self.root.join(FORWARD).exists() && !self.root.join(SLOT).exists());
+            // Resolve the inline path instructions from this projected card, not a sibling loader.
+            let tokens: Vec<_> = card.split('`').skip(1).step_by(2).collect();
+            let named = |s: &str| *tokens.iter().find(|t| **t == s).unwrap();
+            let installed = self.root.join(named(ENHANCED));
+            identity(&installed);
+            let helper = installed.join(named(SCRIPT));
+            assert_eq!(
+                fs::read(&helper).unwrap(),
+                fs::read(self.registry.join(CATALOG_SLOT).join(SCRIPT)).unwrap()
+            );
+            helper
+        }
+        fn preview(&self, script: &Path) -> Value {
+            let installed = attach_inventory(&self.root);
+            let preview = self.call(script, "detach", &[]);
+            assert_eq!(attach_inventory(&self.root), installed);
+            assert!(!self.root.join(FORWARD).exists());
+            assert_eq!(
+                preview["recovery"].as_str().map(Path::new),
+                Some(self.registry.join(CATALOG_SLOT).join(SCRIPT).as_path())
+            );
+            preview
+        }
+        fn no_work(&self) {
+            let vanilla = attach_inventory(&self.root);
+            let helper = self.attach();
+            // Neither the target slot nor an independent matching catalogue is available.
+            let installed = self.root.join(ENHANCED);
+            let catalogue = self.registry.join(CATALOG_SLOT);
+            let saved = self.home.join("unmounted");
+            let saved_catalogue = self.home.join("unavailable");
+            let disabled_owner = self.home.join("offline-owner");
+            let runner = self.home.join("detached-runner.py");
+            fs::copy(&helper, &runner).unwrap();
+            fs::rename(&self.owner, &disabled_owner).unwrap();
+            fs::rename(&installed, &saved).unwrap();
+            fs::rename(&catalogue, &saved_catalogue).unwrap();
+            let missing = attach_inventory(&self.root);
+            let refusal = transition_command(
+                &runner,
+                &self.root,
+                &self.home,
+                &self.bin,
+                &self.registry,
+                "detach",
+            )
+            .output()
+            .unwrap();
+            assert!(
+                !refusal.status.success()
+                    && String::from_utf8_lossy(&refusal.stderr)
+                        .contains("detach refused: not a directory"),
+                "{refusal:?}"
+            );
+            assert_eq!(attach_inventory(&self.root), missing);
+            fs::rename(disabled_owner, &self.owner).unwrap();
+            fs::rename(saved_catalogue, catalogue).unwrap();
+            fs::rename(saved, installed).unwrap();
+            let preview = self.preview(&helper);
+            let token = preview["digest"].as_str().unwrap();
+            let recovery = Path::new(preview["recovery"].as_str().unwrap());
+            let apply = ["--apply", token];
+            // Process loss just after unlinking and recording the first real removal.
+            let first = &preview["plan"]["items"][0];
+            assert_eq!(
+                (first["path"].as_str(), first["action"].as_str()),
+                (Some(CARD_PATH), Some("remove"))
+            );
+            let journal = self.root.join(RECEIPT);
+            let mut receipt: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+            receipt["detach"] =
+                json!({"plan":preview["plan"],"digest":token,"completed":[CARD_PATH]});
+            fs::write(journal, serde_json::to_vec(&receipt).unwrap()).unwrap();
+            put(
+                &self.root,
+                CARD_PATH,
+                "replacement must not be unlinked on retry",
+            );
+            let changed = attach_inventory(&self.root);
+            let out = transition_command(
+                recovery,
+                &self.root,
+                &self.home,
+                &self.bin,
+                &self.registry,
+                "detach",
+            )
+            .args(apply)
+            .output()
+            .unwrap();
+            assert!(
+                !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("drift"),
+                "{out:?}"
+            );
+            assert_eq!(attach_inventory(&self.root), changed);
+            fs::remove_file(self.root.join(CARD_PATH)).unwrap();
+            assert_eq!(self.preview(recovery)["status"], "pending");
+            assert_eq!(self.call(recovery, "detach", &apply)["status"], "complete");
+            assert_eq!(attach_inventory(&self.root), vanilla);
+            assert_eq!(
+                self.call(recovery, "detach", &apply)["status"],
+                "already detached"
+            );
+            assert_eq!(attach_inventory(&self.root), vanilla);
+        }
+        pub fn archive(&self, name: &str) -> PathBuf {
+            let matches: Vec<_> = fs::read_dir(self.root.join("openspec/changes/archive"))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| {
+                    p.file_name()
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .ends_with(&format!("-{name}"))
+                })
+                .collect();
+            assert_eq!(matches.len(), 1, "{matches:?}");
+            matches.into_iter().next().unwrap()
+        }
+    }
+
+    pub(super) fn detached(check_recovery: bool) -> Fixture {
+        let f = new();
+        if check_recovery {
+            f.no_work();
+        }
+        let helper = f.attach();
+        let src = f.root.join("openspec");
+        let active = src.join("changes").join(ACTIVE);
+        assert!(!active.join(".openspec.yaml").exists());
+        for name in [ACTIVE, "number-label"] {
+            observe(&f.user, &f.root, &["change", "pin", name]);
+        }
+        observe(&f.user, &f.root, &["change", "review", "number-label"]);
+        let plan = observe(
+            &f.user,
+            &f.root,
+            &["change", "apply", "number-label", "--plan-only"],
+        );
+        assert_eq!(plan["operations"][0]["outcome"], "apply");
+        let folded = observe(&f.user, &f.root, &["change", "apply", "number-label"]);
+        assert_eq!(folded["outcome"], "applied");
+        assert!(!src.join("changes/number-label").exists());
+        let closure = f.archive("number-label").join("closure.toml");
+        let record = vibe_core::manifest::change::ClosureRecord::parse_str(
+            &fs::read_to_string(&closure).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(record.change, "number-label");
+        assert_eq!(record.operations.len(), 1);
+        assert!(
+            fs::read_to_string(src.join("specs/labels/spec.md"))
+                .unwrap()
+                .contains("### Requirement: Number on label")
+        );
+        put(&active, "operator-note", "fold reviewed\n");
+        put(&f.root, "operator.txt", "revised locally\n");
+        let authored = attach_inventory(&src);
+        assert!(active.join("vibe-change.toml").is_file() && active.join("tasks.md").is_file());
+        let live = attach_inventory(&f.root);
+        let output = f.home.join("pristine");
+        let path = output.to_str().unwrap();
+        let export = f.call(&helper, "detach", &["--pristine-export", path]);
+        assert!(!output.exists());
+        assert_eq!(attach_inventory(&f.root), live);
+        assert_eq!(
+            f.call(
+                &helper,
+                "detach",
+                &[
+                    "--pristine-export",
+                    path,
+                    "--apply",
+                    export["digest"].as_str().unwrap()
+                ]
+            )["status"],
+            "complete"
+        );
+        let mut copied = authored.clone();
+        for path in [
+            active.join("vibe-change.toml"),
+            closure.clone(),
+            closure.with_file_name("vibe-change.toml"),
+        ] {
+            let rel = path
+                .strip_prefix(&src)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .replace('\\', "/");
+            assert!(copied.remove(&rel).is_some());
+        }
+        assert_eq!(attach_inventory(&output), copied);
+        assert_eq!(attach_inventory(&f.root), live);
+        let preview = f.preview(&helper);
+        assert!(f.root.join(CARD_PATH).is_file());
+        let result = f.call(
+            &helper,
+            "detach",
+            &["--apply", preview["digest"].as_str().unwrap()],
+        );
+        assert_eq!(
+            result["status"], "complete",
+            "retained: {}",
+            result["retained"]
+        );
+        assert!(!f.root.join(CARD_PATH).exists() && !f.root.join(FORWARD).exists());
+        assert_eq!(attach_inventory(&src), authored);
+        assert!(!active.join(".openspec.yaml").exists());
+        assert_eq!(
+            fs::read(f.root.join("operator.txt")).unwrap(),
+            b"revised locally\n"
+        );
+        assert_eq!(
+            fs::read(f.root.join("vibevm/vibespecs/native/accepted.xml")).unwrap(),
+            b"<norm>Keep a paper record.</norm>\n"
+        );
+        f
+    }
+}
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#FOLD-CLOSURE-FOR-OPENSPEC"
+)]
+fn w2_installed_reverse_only_round_trip() {
+    reverse_round_trip::detached(true);
+}
+
+#[test]
+#[ignore = "requires an explicit local OpenSpec 2.3.0 executable"]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#CORPUS-UPSTREAM-COMPARISON"
+)]
+fn w2_pinned_upstream_continues_after_detach() {
+    use reverse_round_trip::{ACTIVE, delta};
+    let bin = std::path::PathBuf::from(
+        std::env::var_os("OPENSPEC_BIN")
+            .expect("set OPENSPEC_BIN to a local OpenSpec 2.3.0 executable"),
+    );
+    assert!(
+        bin.is_absolute() && bin.is_file(),
+        "invalid OPENSPEC_BIN: {bin:?}"
+    );
+    let run = |cwd: &Path, home: &Path, args: &[&str]| {
+        let out = std::process::Command::new(&bin)
+            .current_dir(cwd)
+            .env("HOME", home)
+            .env("USERPROFILE", home)
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("OPENSPEC_TELEMETRY", "0")
+            .args(args)
+            .output()
+            .unwrap();
+        eprintln!("openspec {}: exit {:?}", args.join(" "), out.status.code());
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let private = tempfile::tempdir().unwrap();
+    let version = run(private.path(), private.path(), &["--version"]);
+    assert_eq!(version.trim(), "2.3.0");
+    eprintln!("OpenSpec {}", version.trim());
+    let f = reverse_round_trip::detached(false);
+    let cli = |args: &[&str]| -> serde_json::Value {
+        serde_json::from_str(&run(&f.root, &f.home, args)).unwrap()
+    };
+    let prior = f.archive("number-label").join("closure.toml");
+    let bytes = fs::read(&prior).unwrap();
+    let source = f.root.join("openspec");
+    let active = source.join("changes").join(ACTIVE);
+    let surviving = attach_inventory(&active);
+    assert_eq!(
+        cli(&["status", "--change", ACTIVE, "--json"])["schemaName"],
+        "spec-driven"
+    );
+    assert!(
+        cli(&["list", "--json"])["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["name"] == ACTIVE)
+    );
+    cli(&["validate", ACTIVE, "--type", "change", "--strict", "--json"]);
+    const NEXT: &str = "number-receipt";
+    cli(&["new", "change", NEXT, "--json"]);
+    let next = source.join("changes").join(NEXT);
+    delta(&next, "receipts", "Printed receipt number");
+    cli(&["validate", NEXT, "--type", "change", "--strict", "--json"]);
+    cli(&["archive", NEXT, "--yes", "--json"]);
+    assert!(!next.exists());
+    assert!(f.archive(NEXT).join("specs/receipts/spec.md").is_file());
+    assert!(
+        fs::read_to_string(source.join("specs/receipts/spec.md"))
+            .unwrap()
+            .contains("### Requirement: Printed receipt number")
+    );
+    // Validate the meaningful authored purpose, not the upstream new-capability placeholder.
+    cli(&["validate", "labels", "--type", "spec", "--strict", "--json"]);
+    assert_eq!(fs::read(prior).unwrap(), bytes);
+    assert_eq!(attach_inventory(&active), surviving);
+    assert!(active.join("vibe-change.toml").is_file() && !active.join(".openspec.yaml").exists());
 }
