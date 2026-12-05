@@ -3,7 +3,7 @@ name: vsk-converge
 description: Compare witnessed feature gaps with existing work and append only the task lines the owner approves.
 ---
 
-Use the selected feature's [evidence record](../../references/feature-evidence-contract.md), spec and `tasks.md`. Confirm the revision, mount, feature directory and served story. For each witnessed mismatch, keep its evidence pointer and key it by `(full unit address, input/conditions, expected behavior, observed behavior)`. Use the complete feature path and fragment, not just `US1` or `FR-001`. A missing runner, a missing trace edge and an unrun test aren't observed behavior. Send those back as verification needs.
+Use the selected feature's evidence record (`<vibespeckit-slot>/references/feature-evidence-contract.md`), spec and `tasks.md`. Confirm the revision, mount, feature directory and served story. For each witnessed mismatch, keep its evidence pointer and key it by `(full unit address, input/conditions, expected behavior, observed behavior)`. Use the complete feature path and fragment, not just `US1` or `FR-001`. A missing runner, a missing trace edge and an unrun test aren't observed behavior. Send those back as verification needs.
 
 Read the current feature's lowered work items and their original task lines. Compare each key with those lines and the other rows in this preview:
 

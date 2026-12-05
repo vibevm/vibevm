@@ -1763,9 +1763,53 @@ fn transition_hex(bytes: &[u8]) -> String {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TransitionCase {
+    Interrupted,
+    Untouched,
+    Edited,
+}
+
 #[test]
 fn w3_detach_restores_only_owned_registration() {
+    for case in [TransitionCase::Interrupted, TransitionCase::Edited] {
+        let checkout = tempfile::tempdir().unwrap();
+        let root = checkout.path();
+        make_checkout(root);
+        fs::write(
+            root.join("specs/001-export/spec.md"),
+            b"\xef\xbb\xbf# Export\r\n",
+        )
+        .unwrap();
+        fixture_file(
+            root,
+            "specs/001-export/contracts/opaque.yml",
+            "---\r\nunknown: true\r\n",
+        );
+        fixture_file(root, ".specify/scripts/spare", "unknown script\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(
+                root.join(".specify/scripts/spare"),
+                fs::Permissions::from_mode(0o751),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink(
+                checkout.path().parent().unwrap(),
+                root.join("specs/external"),
+            )
+            .unwrap();
+        }
+        exercise_scratch_transition(root, case);
+    }
+}
+
+// The caller owns a disposable upstream checkout and can inspect it after detach.
+fn exercise_scratch_transition(checkout: &Path, case: TransitionCase) {
     use serde_json::{Value, json};
+    let root = checkout.canonicalize().unwrap();
+    let interrupt = case == TransitionCase::Interrupted;
     const NAME: &str = "vibespeckit-to-speckit";
     const OWNER: &str = "flow:org.vibevm.speckit/vibespeckit";
     const REG: &str = "[project]\r\ngroup='org.example'\r\nname='counter'\r\nversion='1.0.0'\r\n[requires.packages]\r\n'flow:org.vibevm.speckit/vibespeckit'='=1.0.0'\r\n";
@@ -1826,38 +1870,18 @@ fn w3_detach_restores_only_owned_registration() {
         .replace('\n', "\r\n");
     let manifest_after = format!("{REG}{source}");
     let json_output = |bytes: Vec<u8>| serde_json::from_slice::<Value>(&bytes).unwrap();
-    for interrupt in [true, false] {
-        let checkout = tempfile::tempdir().unwrap();
-        let root = checkout.path().canonicalize().unwrap();
-        make_checkout(&root);
-        fs::write(
-            root.join("specs/001-export/spec.md"),
-            b"\xef\xbb\xbf# Export\r\n",
-        )
-        .unwrap();
-        fixture_file(
-            &root,
-            "specs/001-export/contracts/opaque.yml",
-            "---\r\nunknown: true\r\n",
-        );
-        fixture_file(&root, ".specify/scripts/spare", "unknown script\n");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(
-                root.join(".specify/scripts/spare"),
-                fs::Permissions::from_mode(0o751),
-            )
-            .unwrap();
-            std::os::unix::fs::symlink(&ext, root.join("specs/external")).unwrap();
-        }
+    {
+        let upstream = || ["specs", ".specify"].map(|p| snapshot(&root.join(p)));
+        let vanilla_trees = upstream();
         let before = snapshot(&root);
         let inventory = |p: &Path| json_output(transition_python(&attach, &[0], "", &[p, p], &[]));
         let vanilla = inventory(&root);
-        assert_eq!(
-            vanilla["specs/001-export/spec.md"][2],
-            transition_digest(b"\xef\xbb\xbf# Export\r\n")
-        );
+        for (path, (_, node)) in &before {
+            if let Node::File(bytes) = node {
+                let key = path.to_str().unwrap().replace('\\', "/");
+                assert_eq!(vanilla[key][2], transition_digest(bytes));
+            }
+        }
         assert!(!root.join("vibe.toml").exists());
         assert_eq!(snapshot(&root), before);
         // Independent, established Vibe consumer and rehearsal node: package requirement,
@@ -1993,7 +2017,7 @@ fn w3_detach_restores_only_owned_registration() {
             for (p, n) in &before {
                 assert_eq!(stopped.get(p), Some(n));
             }
-            continue;
+            return;
         }
         transition_cli(&user, &attach, INSTALL, "--yes", &root);
         let verify = || {
@@ -2018,10 +2042,17 @@ fn w3_detach_restores_only_owned_registration() {
         assert!(preflight().get("review").is_some());
         verify(); // approved repeat attach is unchanged
         assert_eq!(snapshot(&root), attached);
-        let later = "# later review comment\r\n";
-        fs::write(&file, format!("{manifest_after}{later}")).unwrap();
-        fixture_file(&root, "specs/001-export/spec.md", "\u{feff}# User edit\r\n");
-        let protected = snapshot(&root.join("specs"));
+        assert_eq!(upstream(), vanilla_trees, "attach modified upstream");
+        let later = if case == TransitionCase::Edited {
+            fixture_file(&root, "specs/001-export/spec.md", "\u{feff}# User edit\r\n");
+            "# later review comment\r\n"
+        } else {
+            ""
+        };
+        if !later.is_empty() {
+            fs::write(&file, format!("{manifest_after}{later}")).unwrap();
+        }
+        let protected = upstream();
         let projected = document(&root.join(BODY));
         assert_eq!(projected, detach);
         let matches = || {
@@ -2068,7 +2099,7 @@ fn w3_detach_restores_only_owned_registration() {
         assert!(!root.join(BODY).exists());
         assert_eq!(fs::read(root.join(RECEIPT)).unwrap(), old_receipt);
         replace(&file, &edited, &restored);
-        assert_eq!(snapshot(&root.join("specs")), protected);
+        assert_eq!(upstream(), protected);
         assert_eq!(document(&journal), pending);
         fs::rename(evidence.clone(), ext.join("detached.toml")).unwrap();
         fs::remove_file(journal).unwrap();
@@ -2076,11 +2107,380 @@ fn w3_detach_restores_only_owned_registration() {
             fs::remove_dir(p).unwrap();
         }
         let mut end = initial;
-        for p in ["vibe.toml", "specs/001-export/spec.md"] {
-            end.get_mut(Path::new(p)).unwrap().1 = Node::File(fs::read(root.join(p)).unwrap());
+        if case == TransitionCase::Edited {
+            end.get_mut(Path::new("vibe.toml")).unwrap().1 =
+                Node::File(format!("{REG}{later}").into_bytes());
+            end.get_mut(Path::new("specs/001-export/spec.md"))
+                .unwrap()
+                .1 = Node::File("\u{feff}# User edit\r\n".as_bytes().to_vec());
         }
         assert_eq!(snapshot(&root), end);
         assert!(preflight().get("unchanged").is_some());
         assert_eq!(snapshot(&root), end);
     }
+}
+
+const ATTACH: &str = "speckit-to-vibespeckit";
+const DETACH: &str = "vibespeckit-to-speckit";
+const SETUP: &str = "speckit-classic-setup";
+const ENHANCED_MENU: &[&str] = &[
+    ATTACH,
+    DETACH,
+    "vsk",
+    "vsk-analyze",
+    "vsk-checklist",
+    "vsk-clarify",
+    "vsk-constitution",
+    "vsk-converge",
+    "vsk-implement",
+    "vsk-neon",
+    "vsk-plan",
+    "vsk-specify",
+    "vsk-sync",
+    "vsk-tasks",
+];
+
+// Check the paths from the page the reader opens, not from a source fallback.
+fn audit_menu_tree(root: &Path) -> Vec<String> {
+    let mut faults = vec![];
+    for (path, (_, node)) in snapshot(root) {
+        let Node::File(bytes) = node else { continue };
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            faults.push(format!("unexpected binary: {}", path.display()));
+            continue;
+        };
+        let lower = text.to_ascii_lowercase();
+        for forbidden in [
+            "vcode",
+            "lingam",
+            "astra",
+            "fable",
+            "opus",
+            "--lang ru",
+            "/home/",
+            "/tmp/",
+        ] {
+            if lower.contains(forbidden) {
+                faults.push(format!("{} contains {forbidden}", path.display()));
+            }
+        }
+        if lower
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|word| (1..=10).any(|n| word == format!("m{n}")))
+        {
+            faults.push(format!("{} contains a machine label", path.display()));
+        }
+        for rest in text.split("](").skip(1) {
+            let dest = rest.split([')', '#', ' ', '\n']).next().unwrap();
+            if dest.split('/').any(|c| c == "references") && !dest.contains("://") {
+                let target = root.join(path.parent().unwrap()).join(dest);
+                if !target
+                    .canonicalize()
+                    .is_ok_and(|p| p.starts_with(root) && p.is_file())
+                {
+                    faults.push(format!("{}: unresolved {dest}", path.display()));
+                }
+            }
+        }
+    }
+    faults
+}
+
+fn assert_menu_rows(root: &Path, rows: &[serde_json::Value], skill: &str, present: &str) {
+    use vibe_mcp::agents::{Agent, Scope};
+    for agent in Agent::ALL {
+        let found: Vec<_> = rows
+            .iter()
+            .filter(|r| r["skill"] == skill && r["agent"] == agent.as_str())
+            .collect();
+        let [row] = found.as_slice() else {
+            panic!("expected one {agent:?}/{skill} result: {found:?}")
+        };
+        assert_eq!(row["scope"], "project");
+        if let Some(base) = agent.skills_root(Scope::Project, Some(root)).unwrap() {
+            assert_eq!(row["path"], vibe_core::machine_json_path(&base.join(skill)));
+            assert_eq!(row["status"], present, "{row}");
+        } else {
+            assert!(row["path"].is_null());
+            assert_eq!(row["status"], "skipped");
+        }
+    }
+}
+
+fn menu_install_order(first: &str, second: &str, faults: &mut std::collections::BTreeSet<String>) {
+    use std::collections::BTreeSet;
+    let user = UserScratch::new();
+    let consumer = tempfile::tempdir().unwrap();
+    let root = consumer.path().canonicalize().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let home_before = snapshot(home.path());
+    let command = || {
+        let mut c = user.vibe();
+        c.current_dir(&root)
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join("config"))
+            .arg("--offline");
+        c
+    };
+    make_checkout(&root);
+    let preserved =
+        || ["specs", ".specify", ".agents/skills/speckit-plan"].map(|p| snapshot(&root.join(p)));
+    let upstream = preserved();
+    let manifest = root.join("vibe.toml");
+    let mut declaration =
+        "[project]\ngroup='org.example'\nname='menu'\nversion='1.0.0'\n[requires.packages]\n"
+            .to_owned();
+    let check_inert = |decl: &str| {
+        assert_eq!(document(&manifest), decl);
+        assert_eq!(preserved(), upstream);
+        assert!(!root.join(".vibe/attachments").exists());
+        for path in snapshot(&root).keys() {
+            assert!(
+                !matches!(
+                    path.file_name().and_then(|n| n.to_str()),
+                    Some("vibe-change.toml" | "closure.toml")
+                ),
+                "{}",
+                path.display()
+            );
+        }
+    };
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+    for addition in [Some(first), Some(second), None] {
+        if let Some(name) = addition {
+            declaration.push_str(&format!("'flow:org.vibevm.speckit/{name}'='=1.0.0'\n"));
+            fs::write(&manifest, &declaration).unwrap();
+        }
+        let before = preserved();
+        let out = command()
+            .args(["install", "--assume-yes", "--registry"])
+            .arg(&registry)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(preserved(), before);
+        check_inert(&declaration);
+        let lock: toml::Table = document(&root.join("vibe.lock")).parse().unwrap();
+        let installed: Vec<_> = lock["package"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["group"].as_str() == Some("org.vibevm.speckit"))
+            .map(|p| {
+                assert_eq!(p["kind"].as_str(), Some("flow"));
+                assert_eq!(p["version"].as_str(), Some("1.0.0"));
+                p["name"].as_str().unwrap()
+            })
+            .collect();
+        let expected = if addition == Some(first) {
+            vec![first]
+        } else {
+            vec!["speckit", "vibespeckit"]
+        };
+        assert_eq!(installed.len(), expected.len());
+        assert_eq!(
+            installed.into_iter().collect::<BTreeSet<_>>(),
+            expected.into_iter().collect()
+        );
+    }
+    let list = pickup_report(&user, &root, &["skill", "list"]);
+    for (owner, slot, names) in [
+        ("speckit", SLOT, &[SETUP][..]),
+        ("vibespeckit", ENHANCED, ENHANCED_MENU),
+    ] {
+        faults.extend(audit_menu_tree(&root.join(slot)));
+        let provider = format!("org.vibevm.speckit/{owner}");
+        let actual: Vec<_> = list["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["package"] == provider)
+            .map(|r| {
+                let name = r["name"].as_str().unwrap();
+                assert_eq!(
+                    r["description"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("[Transition]"),
+                    matches!(name, ATTACH | DETACH)
+                );
+                name
+            })
+            .collect();
+        assert_eq!(actual.len(), names.len());
+        assert_eq!(
+            actual.into_iter().collect::<BTreeSet<_>>(),
+            names.iter().copied().collect()
+        );
+    }
+    let skill = |verb: &str, agent: &str, selection: &[&str], flag: &str| {
+        let mut c = command();
+        c.args([
+            "--json", "skill", verb, "--agent", agent, "--scope", "project", flag,
+        ]);
+        for name in selection {
+            c.args(["--skill", name]);
+        }
+        c.output().unwrap()
+    };
+    let apply = |verb: &str, agent: &str, names: &[&str], flag: &str| {
+        let out = skill(verb, agent, names, flag);
+        assert!(out.status.success(), "{out:?}");
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        report["results"].as_array().unwrap().clone()
+    };
+    let clean = snapshot(&root);
+    let default = apply("install", "all", &[], "--dry-run");
+    let selected = apply("install", "all", &[ATTACH], "--dry-run");
+    assert_eq!(
+        selected,
+        default
+            .iter()
+            .filter(|r| r["skill"] == ATTACH)
+            .cloned()
+            .collect::<Vec<_>>()
+    );
+    for name in [ATTACH, DETACH] {
+        assert_menu_rows(&root, &default, name, "would-create");
+    }
+    for (alias, canonical) in [
+        ("claude-code", "claude"),
+        ("qwen", "qwen-code"),
+        ("claude-code-desktop", "claude-desktop"),
+    ] {
+        assert_eq!(
+            apply("install", alias, &[ATTACH], "--dry-run"),
+            selected
+                .iter()
+                .filter(|r| r["agent"] == canonical)
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+    }
+    assert_eq!(snapshot(&root), clean);
+    let created = apply("install", "all", &[ATTACH], "--yes");
+    assert!(created.iter().all(|r| r["skill"] == ATTACH));
+    assert_menu_rows(&root, &created, ATTACH, "created");
+    for row in &default {
+        if let Some(p) = row["path"].as_str() {
+            assert_eq!(
+                Path::new(p).join("SKILL.md").is_file(),
+                row["skill"] == ATTACH,
+                "{row}"
+            );
+        }
+    }
+    check_inert(&declaration);
+    let all = apply("install", "all", &[], "--yes");
+    for (slot, names) in [(SLOT, &[SETUP][..]), (ENHANCED, ENHANCED_MENU)] {
+        for &name in names {
+            assert_menu_rows(
+                &root,
+                &all,
+                name,
+                if name == ATTACH {
+                    "unchanged"
+                } else {
+                    "created"
+                },
+            );
+            for path in all
+                .iter()
+                .filter(|r| r["skill"] == name)
+                .filter_map(|r| r["path"].as_str())
+                .collect::<BTreeSet<_>>()
+            {
+                let target = Path::new(path);
+                assert_eq!(
+                    document(&target.join("SKILL.md")),
+                    document(&root.join(slot).join("skills").join(name).join("SKILL.md"))
+                );
+                faults.extend(
+                    audit_menu_tree(target)
+                        .into_iter()
+                        .map(|message| format!("projected {name}: {message}")),
+                );
+            }
+        }
+    }
+    let router = document(&root.join(".agents/skills/vsk/SKILL.md"));
+    assert!(router.contains("`vibe change list`"));
+    let before = snapshot(&root);
+    pickup_report(&user, &root, &["change", "list"]);
+    assert_eq!(snapshot(&root), before);
+    check_inert(&declaration);
+    let (remove, keep) = if first == "speckit" {
+        (&[SETUP][..], ENHANCED_MENU)
+    } else {
+        (ENHANCED_MENU, &[SETUP][..])
+    };
+    let survivors: BTreeMap<_, _> = all
+        .iter()
+        .filter(|r| keep.contains(&r["skill"].as_str().unwrap()))
+        .filter_map(|r| r["path"].as_str())
+        .map(|p| (p, snapshot(Path::new(p))))
+        .collect();
+    apply("uninstall", "all", remove, "--yes");
+    for (path, contents) in survivors {
+        assert_eq!(snapshot(Path::new(path)), contents);
+    }
+    for row in all
+        .iter()
+        .filter(|r| remove.contains(&r["skill"].as_str().unwrap()))
+    {
+        if let Some(p) = row["path"].as_str() {
+            assert!(!Path::new(p).exists());
+        }
+    }
+    let target = root.join(".agents/skills").join(remove[0]);
+    let foreign =
+        |target: &Path| fixture_file(target, "SKILL.md", "handwritten local projection\n");
+    foreign(&target);
+    let before = snapshot(&target);
+    let conflict = || skill("install", "codex", &remove[..1], "--yes");
+    assert!(!conflict().status.success());
+    assert_eq!(snapshot(&target), before);
+    #[cfg(unix)]
+    {
+        let outside = tempfile::tempdir().unwrap();
+        let path = outside.path().join("foreign");
+        fs::rename(&target, &path).unwrap();
+        std::os::unix::fs::symlink(&path, &target).unwrap();
+        assert!(!conflict().status.success());
+        assert_eq!(fs::read_link(&target).unwrap(), path);
+        assert_eq!(snapshot(&path), before);
+    }
+    check_inert(&declaration);
+    assert_eq!(snapshot(home.path()), home_before);
+}
+
+#[test]
+fn w3_speckit_menu_roundtrip() {
+    let control = tempfile::tempdir().unwrap();
+    fixture_file(
+        control.path(),
+        "SKILL.md",
+        "[missing](references/absent.md)",
+    );
+    assert_eq!(audit_menu_tree(control.path()).len(), 1);
+    fixture_file(control.path(), "SKILL.md", "unrelated m11\n");
+    assert!(audit_menu_tree(control.path()).is_empty());
+    fixture_file(control.path(), "SKILL.md", "unrelated (m10)\n");
+    assert_eq!(audit_menu_tree(control.path()).len(), 1);
+    let mut faults = std::collections::BTreeSet::new();
+    for (first, second, case) in [
+        ("speckit", "vibespeckit", TransitionCase::Untouched),
+        ("vibespeckit", "speckit", TransitionCase::Edited),
+    ] {
+        menu_install_order(first, second, &mut faults);
+        let dir = tempfile::tempdir().unwrap();
+        make_checkout(dir.path());
+        exercise_scratch_transition(dir.path(), case);
+    }
+    assert!(
+        faults.is_empty(),
+        "Spec Kit package/skill closure:\n{}",
+        faults.into_iter().collect::<Vec<_>>().join("\n")
+    );
 }

@@ -3,7 +3,7 @@ name: vsk-implement
 description: Implement an approved ready feature slice and witness the behavior with its bound verification command.
 ---
 
-Start with the selected node, mount, feature directory, revision, task, served story and exact unit address. Read that feature's spec, plan, tasks and [feature evidence contract](../../references/feature-evidence-contract.md). Confirm the acceptance input, expected output, permissions, prerequisites and write set with the owner. Stop if the slice is ambiguous, not ready or not approved. An unchecked task is a candidate, not permission.
+Start with the selected node, mount, feature directory, revision, task, served story and exact unit address. Read that feature's spec, plan, tasks and the feature evidence contract (`<vibespeckit-slot>/references/feature-evidence-contract.md`). Confirm the acceptance input, expected output, permissions, prerequisites and write set with the owner. Stop if the slice is ambiguous, not ready or not approved. An unchecked task is a candidate, not permission.
 
 ### Resolve the required verifier before editing
 
