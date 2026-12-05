@@ -1,0 +1,26 @@
+schema = 1
+name = "vibesdd"
+[[artifact]]
+id = "intent"
+role = "intent"
+[[artifact]]
+id = "acceptance"
+role = "acceptance"
+[[artifact]]
+id = "delta"
+patterns = ["delta.toml"]
+needs = ["intent", "acceptance"]
+[[artifact]]
+id = "work"
+role = "work"
+needs = ["intent", "acceptance"]
+[[gate]]
+id = "no-open-questions"
+kind = "no-open-questions"
+[[gate]]
+id = "non-empty-artifact"
+kind = "non-empty-artifact"
+artifact = "acceptance"
+[[gate]]
+id = "pins-fresh"
+kind = "pins-fresh"
