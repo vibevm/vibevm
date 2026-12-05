@@ -1302,3 +1302,343 @@ fn w1_build_evidence_boundary() {
     assert_eq!(covered["edges"], uncovered["edges"]);
     assert_eq!(covered["observations"], serde_json::json!(passed));
 }
+
+// A second, directly installed language slot has consistent release bytes but a descriptor
+// claiming the first provider. This keeps the consumer, revision and evidence fixed while
+// exercising rejection *after* identity verification, without ever editing an installed slot.
+const INSPECT_OTHER: &str = "org.example/receipt-language";
+const INSPECT_SOURCE: &str = "crates/receipts/src/lib.rs";
+
+fn inspect_fixture(c: &Consumer, scratch: &Path) -> (String, String, String) {
+    let registry = scratch.join("registry");
+    let dependencies = format!("'flow:{PACKAGE}'='=1.0.16'\n'lang:{RUST_LANG}'='=1.0.14'");
+    let direct = build_consumer(&dependencies, None);
+    // Bootstrap a local registry from the exact selected source releases, not slot receipts.
+    for row in table(direct.root().join("vibe.lock"))["package"]
+        .as_array()
+        .unwrap()
+    {
+        let rel = PathBuf::from(row["group"].as_str().unwrap())
+            .join(row["name"].as_str().unwrap())
+            .join(format!("v{}", row["version"].as_str().unwrap()));
+        for (file, bytes) in project_files(&direct.registry.join(&rel)) {
+            let dest = registry.join(&rel).join(file);
+            fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            fs::write(dest, bytes).unwrap();
+        }
+    }
+    let other = registry.join(INSPECT_OTHER).join("v1.0.14");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(
+        other.join("vibe.toml"),
+        "[package]\ngroup='org.example'\nname='receipt-language'\nkind='lang'\nversion='1.0.14'\n",
+    )
+    .unwrap();
+    fs::copy(
+        registry
+            .join(RUST_LANG)
+            .join("v1.0.14/verify-capability.toml"),
+        other.join("verify-capability.toml"),
+    )
+    .unwrap();
+    fs::write(c.root().join("vibe.toml"), format!("[project]\ngroup='org.example'\nname='consumer'\nversion='1.0.0'\nprocess='vibesdd'\n[requires.packages]\n{dependencies}\n'lang:{INSPECT_OTHER}'='=1.0.14'\n[extensions]\ndisable=['{RUST_LANG}#build-tools']\n")).unwrap();
+    let source = c.root().join(INSPECT_SOURCE);
+    fs::create_dir_all(source.parent().unwrap()).unwrap();
+    fs::write(
+        source
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("Cargo.toml"),
+        "[package]\nname='receipts'\nversion='0.1.0'\nedition='2024'\n",
+    )
+    .unwrap();
+    fs::write(c.root().join("specmap.toml"),"namespace='org.example/consumer'\nscan_roots=['crates/receipts']\nspec_roots=['vibevm/vibespecs']\n").unwrap();
+    let doc = c.root().join("vibevm/vibespecs/common/receipts.xml");
+    fs::create_dir_all(doc.parent().unwrap()).unwrap();
+    let xml = |text| {
+        vibe_specdoc::to_xml(&vibe_specdoc::from_xml(&format!("<spec xmlns=\"https://vibevm.org/spec/1\"><LIMIT kind=\"req\" title=\"Limit\"><p>{text}</p></LIMIT></spec>")).unwrap())
+    };
+    fs::write(&doc, xml("Preserve returned receipts.")).unwrap();
+    let baseline_source = format!(
+        "#[spec(verifies = \"{RECEIPT_LIMIT}\")]\nfn cap() {{\n    let receipt = Some(1);\n    assert!(true);\n}}\n\n// Unmapped line.\n"
+    );
+    fs::write(&source, &baseline_source).unwrap();
+    c.command()
+        .args([
+            "--offline",
+            "--no-recommends",
+            "install",
+            "--assume-yes",
+            "--registry",
+        ])
+        .arg(&registry)
+        .assert()
+        .success();
+    c.project_skills();
+    fixture_git(c, &["init", "-q"]);
+    fixture_git(c, &["add", "-f", "."]);
+    fixture_git(c, &["commit", "-qm", "Baseline receipts"]);
+    let prior = build_head(c);
+    fs::write(doc, xml("Preserve needle; retain needle on refusal.")).unwrap();
+    fs::write(
+        source,
+        baseline_source
+            .replace(
+                "assert!(true);",
+                "assert!(receipt.is_some(), \"caller must retain refused request\");",
+            )
+            .replace("Unmapped line.", "Refusal note."),
+    )
+    .unwrap();
+    let id = run_example(c, "vibe change new --title 'Preserve refused requests'", "")["change_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    run_example(
+        c,
+        &format!(
+            "vibe change op retext --change ID --target {RECEIPT_LIMIT} --body 'Retain the refused request.' --pin"
+        ),
+        &id,
+    );
+    let change = c.root().join("vibevm/vibespecs/changes").join(&id);
+    fs::write(change.join("intent.md"), "Keep refused requests.").unwrap();
+    fs::write(
+        change.join("acceptance.md"),
+        "A caller must retain a refused request.",
+    )
+    .unwrap();
+    fixture_git(c, &["add", "-f", "."]);
+    fixture_git(c, &["commit", "-qm", "Retain refused requests"]);
+    (id, prior, build_head(c))
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#VIBESDD-SKILL-INSPECT")]
+fn w1_inspect_preserves_axes() {
+    let c = Consumer::new();
+    let scratch = TempDir::new().unwrap();
+    let (id, prior, current) = inspect_fixture(&c, scratch.path());
+    let references = c.root().join(".claude/skills/vibesdd-inspect/references");
+    let recipe = fs::read_to_string(references.join("report.md")).unwrap();
+    let headings: Vec<_> = recipe.lines().filter(|l| l.starts_with("## ")).collect();
+    assert_eq!(
+        headings,
+        [
+            "## 1. Change review",
+            "## 2. Coverage of expected addresses",
+            "## 3. Process status with gates",
+            "## 4. Reverse context for touched files",
+            "## 5. Project health"
+        ]
+    );
+    let commands = examples(&recipe);
+    assert_eq!(
+        commands,
+        [
+            "vibe change review ID",
+            "vibe coverage --change ID",
+            "vibe coverage --change ID --evidence EVIDENCE --json",
+            "vibe list --kind stack --json",
+            "vibe list --kind lang --json",
+            "vibe extensions --json",
+            "vibe process status --change ID --with-gates",
+            "vibe where FILE:LINE",
+            "vibe where needle --limit 1",
+            "vibe tree --json --schema-version 2",
+            "vibe check"
+        ]
+    );
+    assert!(recipe.contains("`python3 -IB READER BINDING`"));
+    let bin = scratch
+        .path()
+        .join(if cfg!(windows) { "cargo.cmd" } else { "cargo" });
+    fs::write(
+        &bin,
+        if cfg!(windows) {
+            "@type nul > \"%INSPECT_CALLED%\"\r\n"
+        } else {
+            "#!/bin/sh\n: > \"$INSPECT_CALLED\"\n"
+        },
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::join_paths(
+        [
+            scratch.path().to_owned(),
+            Path::new(env!("CARGO_BIN_EXE_vibe"))
+                .parent()
+                .unwrap()
+                .to_owned(),
+        ]
+        .into_iter()
+        .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let sentinel = scratch.path().join("verifier-called");
+    let query = |index: usize, location: &str, evidence: &str| {
+        let cmd = vibe_doc::examples::command::parse(commands[index]).unwrap();
+        c.command()
+            // Coverage must be able to witness map policy under the evaluated revision.
+            .env("VIBE_SETTINGS", c.root().join("inspect-settings"))
+            .env("PATH", &path)
+            .env("INSPECT_CALLED", &sentinel)
+            .arg("--offline")
+            .args(cmd.args.iter().map(|arg| match arg.as_str() {
+                "ID" => id.as_str(),
+                "FILE:LINE" => location,
+                "EVIDENCE" => evidence,
+                _ => arg,
+            }))
+            .output()
+            .unwrap()
+    };
+    let text = |index, loc, ev| {
+        let out = query(index, loc, ev);
+        assert!(out.status.success(), "{}: {out:?}", commands[index]);
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let diff = fixture_git(
+        &c,
+        &[
+            "diff",
+            "--unified=0",
+            &prior,
+            &current,
+            "--",
+            INSPECT_SOURCE,
+        ],
+    );
+    let positions: Vec<_> = diff
+        .lines()
+        .filter(|l| l.starts_with("@@ "))
+        .map(|l| {
+            format!(
+                "{INSPECT_SOURCE}:{}",
+                l.split_whitespace().nth(2).unwrap().trim_start_matches('+')
+            )
+        })
+        .collect();
+    assert_eq!(positions.len(), 2);
+    let evidence = scratch.path().join("recorded.json");
+    fs::write(&evidence, "[]").unwrap();
+    let json = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+    let base = json(&text(2, "", evidence.to_str().unwrap()));
+    let edge = &base["rows"][0]["edges"][0];
+    assert_eq!(edge["verb"], "verifies", "{base}");
+    let mut records = Vec::new();
+    for (name, oid, outcome) in [
+        ("prior", &prior, "pass"),
+        ("current", &current, "pass"),
+        ("failure", &current, "fail"),
+    ] {
+        let record = serde_json::json!({"run_id":name,"commit":oid,"outcome":outcome,"symbol":edge["symbol"],"crate_name":edge["crate_name"]});
+        let file = scratch.path().join(format!("{name}.json"));
+        fs::write(&file, serde_json::to_vec(&[&record]).unwrap()).unwrap();
+        records.push((file, record));
+    }
+    let state = || {
+        (
+            project_files(c.root()),
+            project_files(c.user.settings.parent().unwrap()),
+            project_files(scratch.path()),
+        )
+    };
+    let mut first_rows = None;
+    for (provider, enabled, disposition, reason) in [
+        (Some(RUST_LANG), true, "selected", "matched locked release"),
+        (Some(RUST_LANG), false, "skipped", "binding disabled"),
+        (None, false, "not-configured", "no explicit binding"),
+        (
+            Some(INSPECT_OTHER),
+            true,
+            "blocked",
+            "descriptor identity mismatch",
+        ),
+    ] {
+        let config = scratch.path().join("binding.toml");
+        if let Some(p) = provider {
+            fs::write(&config,format!("schema=1\n[[binding]]\nprovider='{p}'\nenabled={enabled}\ntarget_args=['receipts','cap']\n")).unwrap();
+        }
+        let before = state();
+        assert!(text(0, "", "").contains(RECEIPT_LIMIT));
+        assert!(text(1, "", "").contains("edge-present-run-not-observed"));
+        let mut rows = Vec::new();
+        for (file, record) in &records {
+            let report = json(&text(2, "", file.to_str().unwrap()));
+            assert_eq!(report["snapshot"]["evaluation_oid"], current);
+            let row = &report["rows"][0];
+            assert_eq!(row["address"], RECEIPT_LIMIT);
+            assert_eq!(row["edges"], base["rows"][0]["edges"]);
+            if record["run_id"] == "current" {
+                assert_eq!(row["coverage_state"], "verified-observed", "{report}");
+                assert_eq!(row["observations"], serde_json::json!([record]));
+            } else {
+                assert_eq!(row, &base["rows"][0]);
+            }
+            rows.push(row.clone());
+        }
+        assert_eq!(first_rows.get_or_insert_with(|| rows.clone()), &rows);
+        let unavailable = query(
+            2,
+            "",
+            scratch.path().join("missing-evidence").to_str().unwrap(),
+        );
+        assert!(!unavailable.status.success());
+        assert!(String::from_utf8_lossy(&unavailable.stderr).contains("reading coverage evidence"));
+        let mut reader = std::process::Command::new("python3");
+        reader
+            .current_dir(c.root())
+            .env("PATH", &path)
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env("VIBE_SETTINGS", &c.user.settings)
+            .env("VIBE_REGISTRY_CACHE", &c.user.cache)
+            .env("VIBEVM_SEARCH_CACHE_DIR", &c.user.search_cache)
+            .env("INSPECT_CALLED", &sentinel)
+            .arg("-IB")
+            .arg(references.join("discovery.py"));
+        if provider.is_some() {
+            reader.arg(&config);
+        }
+        let discovered = reader.output().unwrap();
+        assert!(discovered.status.success(), "{discovered:?}");
+        let result: serde_json::Value = serde_json::from_slice(&discovered.stdout).unwrap();
+        assert_eq!(result["provider"], serde_json::json!(provider));
+        assert_eq!(result["disposition"], disposition, "{result}");
+        assert!(
+            result["reason"].as_str().unwrap().starts_with(reason),
+            "{result}"
+        );
+        let gates = text(6, "", "");
+        assert!(gates.contains("pins-fresh"), "{gates}");
+        let unique = text(7, &positions[0], "");
+        assert!(
+            unique.starts_with("unique: 1 match(es)\n")
+                && unique.contains("caller must retain refused request"),
+            "{unique}"
+        );
+        assert_eq!(
+            text(7, &positions[1], "").trim_end(),
+            "not-found: 0 match(es)"
+        );
+        let phrase = text(8, "", "");
+        assert_eq!(
+            phrase.lines().next(),
+            Some("ambiguous: 2 match(es)"),
+            "{phrase}"
+        );
+        assert_eq!(json(&text(9, "", ""))["schema_version"], 2);
+        assert!(!text(10, "", "").trim().is_empty());
+        assert!(
+            state() == before,
+            "{disposition}: read-only pass changed files or bytes"
+        );
+        assert!(!sentinel.exists());
+    }
+}
