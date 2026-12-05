@@ -11,6 +11,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#install-workflow-in-detail");
 
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -146,7 +147,8 @@ pub(super) fn confirm(ctx: &output::Context, args: &ReinstallArgs, prompt: &str)
     if args.assume_yes || ctx.is_unattended() || ctx.is_json() {
         return Ok(true);
     }
-    if !console::user_attended() {
+    if !console::user_attended() || !std::io::stdin().is_terminal() {
+        ctx.hint("You can also confirm with --yes or --unattended.");
         bail!("{}", confirmation_refusal(args.force));
     }
     crate::output::prompts::confirm(prompt, false).context("reading user confirmation")
