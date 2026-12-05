@@ -1367,3 +1367,328 @@ fn w3_bound_slice_converges_only_approved_gaps() {
         apply(&[]);
     });
 }
+
+fn replay_node_sync(card: &str) {
+    let cmd = card
+        .split_once("```text\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    assert_eq!(cmd, "vibe dialect sync --path ROOT --json");
+    let user = UserScratch::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fixture_file(
+        root,
+        "vibe.toml",
+        "[project]\ngroup='org.example'\nname='market'\nversion='1.0.0'\n[workspace]\nmembers=['east','west']\n",
+    );
+    let run = |node: &Path| {
+        let mut cli = user.vibe();
+        cli.current_dir(root);
+        for arg in cmd.split_ascii_whitespace().skip(1) {
+            if arg == "ROOT" {
+                cli.arg(node);
+            } else {
+                cli.arg(arg);
+            }
+        }
+        cli.output().unwrap()
+    };
+    let mirror = "vibevm/vibespecs/orders";
+    let generated = format!("{mirror}/pickup/spec.xml");
+    for name in ["east", "west"] {
+        let node = root.join(name);
+        fixture_file(
+            &node,
+            "vibe.toml",
+            &format!(
+                "[package]\ngroup='org.example'\nname='{name}'\nversion='1.0.0'\nkind='flow'\n[[package.sources]]\ndirectory='.'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='speckit'\nedition='1.4'\nmount='orders'\n"
+            ),
+        );
+        fixture_file(
+            &node,
+            PICKUP,
+            &format!(
+                "# Feature: Pickup at {name}\n\n## Requirements\n\n- **FR-001**: Show the pickup time.\n"
+            ),
+        );
+    }
+    for name in ["east", "west"] {
+        let node = root.join(name);
+        let setup = run(&node);
+        assert!(setup.status.success(), "{setup:?}");
+        assert!(node.join(&generated).is_file());
+        fixture_file(&node, "vibevm/vibedeps/opaque/keep", "dependency");
+        fixture_file(&node, ".agents/skills/opaque/SKILL.md", "projection");
+    }
+    let selected = root.join("east");
+    let expected_xml = document(&selected.join(&generated));
+    for name in ["east", "west"] {
+        fixture_file(&root.join(name), &generated, "stale owned bytes");
+        fixture_file(
+            &root.join(name),
+            &format!("{mirror}/obsolete"),
+            "stale entry",
+        );
+    }
+    let outside = || {
+        let mut tree = snapshot(root);
+        tree.retain(|p, _| !p.starts_with(Path::new("east").join(mirror)));
+        tree
+    };
+    let protected = outside();
+    for (status, count) in [("synced", 1), ("unchanged", 0)] {
+        let before = snapshot(root);
+        let result = run(&selected);
+        assert!(result.status.success(), "{result:?}");
+        let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(
+            json["mounts"],
+            serde_json::json!([{"mount":"orders", "status":status,"written":count,"removed":count}])
+        );
+        assert_eq!(document(&selected.join(&generated)), expected_xml);
+        assert!(!selected.join(mirror).join("obsolete").exists());
+        assert_eq!(outside(), protected);
+        if count == 0 {
+            assert_eq!(snapshot(root), before);
+        }
+    }
+    let unowned = tempfile::tempdir().unwrap();
+    fixture_file(
+        unowned.path(),
+        "vibe.toml",
+        &document(&selected.join("vibe.toml")),
+    );
+    fixture_file(unowned.path(), PICKUP, &document(&selected.join(PICKUP)));
+    fs::create_dir_all(unowned.path().join(mirror)).unwrap();
+    let before = snapshot(unowned.path());
+    let refusal = run(unowned.path());
+    assert!(!refusal.status.success());
+    assert!(
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&refusal.stdout),
+            String::from_utf8_lossy(&refusal.stderr)
+        )
+        .contains("LOWERED.toml")
+    );
+    assert_eq!(snapshot(unowned.path()), before);
+}
+
+fn neon_row<'a>(card: &'a str, label: &str) -> &'a str {
+    card.lines()
+        .filter_map(|line| line.strip_prefix("| ")?.split_once(" | "))
+        .find(|(key, _)| *key == label)
+        .unwrap_or_else(|| panic!("missing route: {label}"))
+        .1
+        .strip_suffix(" |")
+        .unwrap()
+        .trim_matches('`')
+}
+
+// Resolve the card's owner coordinates through the consumer, not the source registry.
+fn neon_slot(card: &str, root: &Path, lock: &toml::Table, owner: &str) -> Option<PathBuf> {
+    let coord = card
+        .split('`')
+        .find(|s| *s == format!("flow:org.vibevm.world/{owner}"))?;
+    let (group, name) = coord.strip_prefix("flow:")?.split_once('/')?;
+    let mut rows = lock.get("package")?.as_array()?.iter().filter(|r| {
+        r["kind"].as_str() == Some("flow")
+            && r["group"].as_str() == Some(group)
+            && r["name"].as_str() == Some(name)
+    });
+    let row = rows.next()?;
+    assert!(rows.next().is_none());
+    let slot = root.join(format!(
+        "vibevm/vibedeps/{group}.{name}/{}",
+        row["version"].as_str()?
+    ));
+    let manifest: toml::Table = document(&slot.join("vibe.toml")).parse().unwrap();
+    for key in ["kind", "group", "name", "version"] {
+        assert_eq!(manifest["package"][key], row[key]);
+    }
+    Some(slot)
+}
+
+fn replay_coordinator(card: &str, planning: &Path, user: &UserScratch, root: &Path) {
+    use sha2::{Digest, Sha256};
+    let page = card
+        .split('`')
+        .find(|s| s.ends_with("/steward-parallel/SKILL.md"))
+        .unwrap();
+    let entry = planning.join(page);
+    assert!(document(&entry).contains("# Steward parallel"));
+    let script = entry.parent().unwrap().join("scripts/parallel_frontier.py");
+    let plan = "schema=1\nplan_id='counter'\nrevision=7\nroot_node='root'\ncurrent_node='pickup'\nmandate=[]\n";
+    let mut plan = plan.to_owned();
+    for (id, parent, kind) in [("root", "", "campaign"), ("pickup", "root", "atom")] {
+        plan.push_str(&format!("[[node]]\nid='{id}'\nparent='{parent}'\nkind='{kind}'\nstate='planned'\ntitle='private title sentinel'\norder=1\nmandates=[]\nacceptance=['test']\nevidence=[]\ndepends_on=[]\n"));
+    }
+    let key = ["org.example/counter@1.0.0", "orders", "pickup"];
+    let reads = [PICKUP];
+    let writes = ["src/pickup.rs"];
+    fixture_file(root, PICKUP, "# Feature: Pickup\n");
+    fixture_file(root, writes[0], "// selected feature\n");
+    let private = user.settings.join("private-fixture");
+    fixture_file(&private, "plan.toml", &plan);
+    let pin = serde_json::json!({"schema":1,"plan_id":"counter","plan_revision":7,"plan_sha256":format!("{:x}", Sha256::digest(plan.as_bytes())),"tasks":[{"id":"pickup","read_paths":reads,"write_paths":writes,"resources":[]}]});
+    let scope =
+        serde_json::json!({"tasks":[{"id":"pickup","read_paths":reads,"write_paths":writes}]});
+    for case in [
+        "missing",
+        "other-feature",
+        "stale",
+        "unknown",
+        "match",
+        "worker",
+    ] {
+        let bound = match case {
+            "missing" => None,
+            "other-feature" => Some([key[0], key[1], "pickup-v2"]),
+            _ => Some(key),
+        };
+        let mut binding = pin.clone();
+        if case == "stale" {
+            binding["plan_revision"] = 6.into();
+        }
+        fixture_file(&private, "bindings.json", &binding.to_string());
+        let paths = if case == "unknown" {
+            serde_json::json!({"tasks":[{"id":"pickup","read_paths":reads}]})
+        } else {
+            scope.clone()
+        };
+        fixture_file(&private, "scope.json", &paths.to_string());
+        // Only a matching coordinator route receives the private input paths.
+        let (route, emitted) = unchanged(user, root, || {
+            if case == "worker" {
+                return (neon_row(card, "Packet worker"), None);
+            }
+            if bound != Some(key) {
+                return (
+                    neon_row(card, "Planning provider or feature/graph binding missing"),
+                    None,
+                );
+            }
+            let result = Command::new(if cfg!(windows) { "python" } else { "python3" })
+                .arg("-B")
+                .arg(&script)
+                .env("PYTHONDONTWRITEBYTECODE", "1")
+                .current_dir(root)
+                .arg("--repo")
+                .arg(root)
+                .arg("--plan")
+                .arg(private.join("plan.toml"))
+                .arg("--task-file")
+                .arg(private.join("scope.json"))
+                .arg("--bindings")
+                .arg(private.join("bindings.json"))
+                .output()
+                .unwrap();
+            let report: serde_json::Value =
+                serde_json::from_slice(&result.stdout).unwrap_or_else(|_| panic!("{result:?}"));
+            assert_eq!(report["dispatch_authorized"], false);
+            if !result.status.success() {
+                assert!(matches!(case, "unknown" | "stale"), "{report}");
+                assert!(report.get("proposed_batches").is_none());
+                return (neon_row(card, "Pin or path check failed"), None);
+            }
+            assert_eq!(report["plan_sha256"], pin["plan_sha256"]);
+            assert_eq!(report["proposed_batches"], serde_json::json!([["pickup"]]));
+            let leaf = &report["ready"][0];
+            (
+                neon_row(card, "All coordinator checks passed"),
+                Some((leaf["read_paths"].clone(), leaf["write_paths"].clone())),
+            )
+        });
+        match case {
+            "match" => {
+                assert_eq!(route, "read-only assessment");
+                assert_eq!(
+                    emitted,
+                    Some((serde_json::json!(reads), serde_json::json!(writes)))
+                );
+            }
+            "worker" => {
+                assert_eq!(route, "role page and packet only");
+                assert_eq!(emitted, None);
+            }
+            _ => {
+                assert_eq!(route, "no unattended parallel route");
+                assert_eq!(emitted, None);
+            }
+        }
+    }
+}
+
+#[test]
+fn w3_sync_and_neon_respect_node_and_role() {
+    replay_node_sync(&authored_card("vsk-sync"));
+    let card = authored_card("vsk-neon");
+    for (wr, mup) in [(false, false), (true, false), (true, true)] {
+        let user = UserScratch::new();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let mut manifest = String::from(
+            "[project]\ngroup='org.example'\nname='counter'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.speckit/vibespeckit'='=1.0.0'\n",
+        );
+        for (enabled, package, version) in [
+            (wr, "working-rules", "1.0.15"),
+            (mup, "multi-user-planning", "1.0.14"),
+        ] {
+            if enabled {
+                manifest.push_str(&format!("'flow:org.vibevm.world/{package}'='={version}'\n"));
+            }
+        }
+        fixture_file(root, "vibe.toml", &manifest);
+        let install = user
+            .vibe()
+            .current_dir(root)
+            .args(["--offline", "install", "--assume-yes", "--registry"])
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks"))
+            .output()
+            .unwrap();
+        assert!(install.status.success(), "{install:?}");
+        fixture_file(
+            root,
+            "specs/pickup/tasks.md",
+            "- [ ] T001 [P] Display pickup time\n",
+        );
+        let lock = document(&root.join("vibe.lock")).parse().unwrap();
+        assert_eq!(
+            neon_row(&card, "No explicit Neon request"),
+            "ordinary tasks"
+        );
+        let Some(slot) = neon_slot(&card, root, &lock, "working-rules") else {
+            assert!(!wr);
+            assert_eq!(neon_row(&card, "Working-rules unavailable"), "unavailable");
+            continue;
+        };
+        unchanged(&user, root, || {
+            for (role, heading) in [
+                ("Audit", "# Mode 1: Audit"),
+                ("Decompose", "# Mode 2: Decompose"),
+                ("Worker", "# Rules for an executor"),
+                ("Bounded lead", "# Rules for a bounded lead"),
+            ] {
+                let page = slot.join(neon_row(&card, role));
+                assert_eq!(document(&page).lines().next(), Some(heading));
+            }
+            assert_eq!(
+                neon_row(&card, "No coordinator parallel request"),
+                "role page only"
+            );
+        });
+        if let Some(planning) = neon_slot(&card, root, &lock, "multi-user-planning") {
+            replay_coordinator(&card, &planning, &user, root);
+        } else {
+            assert!(!mup);
+            assert_eq!(
+                neon_row(&card, "Planning provider or feature/graph binding missing"),
+                "no unattended parallel route"
+            );
+        }
+    }
+}
