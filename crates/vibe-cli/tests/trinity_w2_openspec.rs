@@ -2391,3 +2391,494 @@ fn w2_graduation_rechecks_authority_source_and_target() {
     invoke(&dst, "lookup", &member, false);
     assert_eq!(before, attach_inventory(&src.join("openspec")));
 }
+
+mod family {
+    use super::*;
+    use predicates::prelude::*;
+    use serde_json::Value;
+    use std::{collections::BTreeMap, path::PathBuf, sync::LazyLock};
+    use vibe_mcp::agents::{Agent, Scope};
+
+    const ATTACH: &str = "openspec-to-vibeopenspec";
+    const DETACH: &str = "vibeopenspec-to-openspec";
+    const GRADUATE: &str = "openspec-to-vibesdd";
+    const MENU: &[&str] = &[
+        "vos",
+        "vos-explore",
+        "vos-new",
+        "vos-continue",
+        "vos-propose",
+        "vos-ff",
+        "vos-update",
+        "vos-apply",
+        "vos-sync",
+        "vos-verify",
+        "vos-archive",
+        "vos-bulk-archive",
+        "vos-onboard",
+        "vos-neon",
+        ATTACH,
+        DETACH,
+    ];
+    const CLASSIC: &str = "org.vibevm.openspec/openspec";
+    const ENH: &str = "org.vibevm.openspec/vibeopenspec";
+    const NATIVE: &str = "org.vibevm.world/vibesdd";
+    const SOURCE: &str = "[[project.sources]]\ndirectory='openspec'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='openspec'\nedition='2.2'\nmount='manual'\n";
+    const NATIVE_ID: &str = "chg-0123456789abcdef0123456789abcdef";
+    const OS_ID: &str = "manual:add-notifications";
+    const FOREIGN: &str = ".agents/skills/foreign";
+
+    fn catalog() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks")
+    }
+    fn text(path: impl AsRef<Path>) -> String {
+        fs::read_to_string(path.as_ref())
+            .unwrap_or_else(|e| panic!("{}: {e}", path.as_ref().display()))
+    }
+    fn table(path: impl AsRef<Path>) -> toml::Table {
+        text(path).parse().unwrap()
+    }
+    fn cli(user: &UserScratch, root: &Path) -> assert_cmd::Command {
+        let mut cmd = user.vibe();
+        cmd.current_dir(root)
+            .env("HOME", &user.settings)
+            .env("USERPROFILE", &user.settings)
+            .env("XDG_CONFIG_HOME", user.settings.join("config"))
+            .args(["--offline", "--json"]);
+        cmd
+    }
+    fn report(user: &UserScratch, root: &Path, args: &[&str]) -> Value {
+        let out = cli(user, root).args(args).assert().success();
+        serde_json::from_slice(&out.get_output().stdout).unwrap()
+    }
+    fn skill_owner(name: &str) -> Option<&'static str> {
+        if name == SETUP {
+            Some(CLASSIC)
+        } else if MENU.contains(&name) {
+            Some(ENH)
+        } else if name == GRADUATE {
+            Some(NATIVE)
+        } else {
+            None
+        }
+    }
+
+    // Bare 'ops' can be an English noun. Reject it as an identifier, a command,
+    // a path component, or a declaration; hyphenated aliases need no context.
+    fn portable(path: &Path, body: &str, classic: bool) -> bool {
+        static FORBIDDEN: LazyLock<predicates::str::RegexPredicate> = LazyLock::new(|| {
+            predicate::str::is_match(concat!(
+            r"(?i)\b(?:vcode|lingam|astra|fable|opus|m(?:10|[1-9]))\b|--lang\s+ru\b|/(?:home|tmp)/|",
+            r"(?:\.vibe/steward/contexts/|\bcontexts?/)(?:[\w.-]*\d[\w.-]*|[a-z][\w.-]*)/|",
+            r"\bopsx\b|\bops-[\w*-]+|[/`$]ops\b|\bops[/`]|",
+            r#"(?:--skill\s+|(?:name|skill)\s*[:=]\s*|\b(?:skill|command|run|invoke)\s+)[`'\"]?ops\b"#
+        )).unwrap()
+        });
+        let historical =
+            "Legacy `opsx-*` aliases are off by default; do not add them in this setup.";
+        let body = if classic && path.ends_with("references/first-run.md") {
+            body.replacen(historical, "", 1)
+        } else {
+            body.to_owned()
+        };
+        let path = vibe_core::machine_json_path(path);
+        !FORBIDDEN.eval(&format!("/{path}/\n{body}"))
+    }
+
+    // Follow this skill's actual local links transitively. The script linked by
+    // the verify reference is one hop further away than the optional graph card.
+    fn closure(dir: &Path) -> Result<BTreeSet<PathBuf>, String> {
+        let base = dir.canonicalize().map_err(|e| e.to_string())?;
+        let mut seen = BTreeSet::new();
+        let mut todo = vec![base.join("SKILL.md")];
+        while let Some(file) = todo.pop() {
+            let path = file
+                .canonicalize()
+                .map_err(|e| format!("{}: {e}", file.display()))?;
+            let rel = path
+                .strip_prefix(&base)
+                .map_err(|_| format!("outside skill: {file:?}"))?;
+            if !seen.insert(rel.to_owned()) || path.extension().is_none_or(|x| x != "md") {
+                continue;
+            }
+            for link in text(&path).split("](").skip(1) {
+                let (url, _) = link
+                    .split_once(')')
+                    .ok_or_else(|| format!("bad link in {file:?}"))?;
+                let dest = url.split('#').next().unwrap();
+                if !dest.is_empty() && !dest.contains("://") {
+                    todo.push(path.parent().unwrap().join(dest));
+                }
+            }
+        }
+        Ok(seen)
+    }
+    fn scan(dir: &Path, classic: bool) {
+        for (rel, bytes) in tree_bytes(dir) {
+            assert!(
+                portable(&rel, std::str::from_utf8(&bytes).unwrap(), classic),
+                "nonportable: {}",
+                dir.join(rel).display()
+            );
+        }
+    }
+    fn controls() {
+        let scratch = tempfile::tempdir().unwrap();
+        let card = scratch.path().join("SKILL.md");
+        let valid = "---\nname: reader\n---\nThe ops team documents operations.\n";
+        for (extra, ok) in [
+            ("", true),
+            ("Prefer ops-update.", false),
+            ("Prefer opsx-update.", false),
+            ("Read /ops.", false),
+            ("`--skill ops`", false),
+            ("name: ops", false),
+            ("See skills/ops/card.md", false),
+            ("Use m10", false),
+        ] {
+            put(scratch.path(), "SKILL.md", &format!("{valid}{extra}"));
+            assert_eq!(
+                portable(Path::new("SKILL.md"), &text(&card), false),
+                ok,
+                "{extra}"
+            );
+        }
+        put(
+            scratch.path(),
+            "SKILL.md",
+            &format!("{valid}[graph](references/missing.md)"),
+        );
+        assert!(closure(scratch.path()).unwrap_err().contains("missing.md"));
+        let wrong = toml::toml! { skill = "openspec-to-vibesdd" provider = "org.vibevm.openspec/vibeopenspec" };
+        assert!(!has_owner(&wrong.into()));
+    }
+
+    fn protected(root: &Path) -> BTreeMap<&'static str, Option<BTreeMap<String, String>>> {
+        [
+            "openspec",
+            "vibevm/vibespecs/changes",
+            "vibevm/vibespecs/native",
+            "vibevm/graduations",
+            ".vibe/workflow",
+            FOREIGN,
+        ]
+        .into_iter()
+        .map(|p| {
+            (
+                p,
+                root.join(p)
+                    .exists()
+                    .then(|| attach_inventory(&root.join(p))),
+            )
+        })
+        .collect()
+    }
+    fn inert(root: &Path, op: impl FnOnce()) {
+        let before = protected(root);
+        let manifest = text(root.join("vibe.toml"));
+        op();
+        assert_eq!(protected(root), before);
+        assert_eq!(text(root.join("vibe.toml")), manifest);
+        for path in [
+            ".vibe/openspec-attach.json",
+            "vibevm/graduations/openspec.toml",
+            "vibeopenspec.local.md",
+        ] {
+            assert!(!root.join(path).exists(), "unexpected {path}");
+        }
+    }
+    fn install(user: &UserScratch, root: &Path) {
+        inert(root, || {
+            cli(user, root)
+                .args(["install", "--assume-yes", "--registry"])
+                .arg(catalog())
+                .assert()
+                .success();
+        });
+        inert(root, || {
+            cli(user, root)
+                .args(["reinstall", "--assume-yes"])
+                .assert()
+                .success();
+        });
+    }
+    fn add_deps(root: &Path, names: &[&str]) {
+        let path = root.join("vibe.toml");
+        let mut doc = table(&path);
+        let packages = doc
+            .entry("requires")
+            .or_insert_with(|| toml::Value::Table(Default::default()))
+            .as_table_mut()
+            .unwrap()
+            .entry("packages")
+            .or_insert_with(|| toml::Value::Table(Default::default()))
+            .as_table_mut()
+            .unwrap();
+        for name in names {
+            packages.insert(format!("flow:{name}"), "=1.0.0".into());
+        }
+        fs::write(path, toml::to_string(&doc).unwrap()).unwrap();
+    }
+    fn inventory(user: &UserScratch, root: &Path, owner: &str, names: &[&str]) {
+        let list = report(user, root, &["skill", "list"]);
+        let found: BTreeSet<_> = list["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["package"] == owner)
+            .map(|r| {
+                let name = r["name"].as_str().unwrap();
+                assert_eq!(
+                    r["description"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("[Transition]"),
+                    matches!(name, ATTACH | DETACH | GRADUATE)
+                );
+                name
+            })
+            .collect();
+        assert_eq!(found, names.iter().copied().collect(), "{owner}");
+    }
+    fn has_owner(binding: &toml::Value) -> bool {
+        binding["skill"]
+            .as_str()
+            .and_then(skill_owner)
+            .is_some_and(|expected| binding["provider"].as_str() == Some(expected))
+    }
+
+    fn loader_files(root: &Path) -> BTreeSet<PathBuf> {
+        Agent::ALL
+            .iter()
+            .filter_map(|a| a.skills_root(Scope::Project, Some(root)).unwrap())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter(|p| p.exists())
+            .flat_map(|base| tree_bytes(&base).into_keys().map(move |rel| base.join(rel)))
+            .collect()
+    }
+
+    fn project(user: &UserScratch, root: &Path, only: Option<&str>) {
+        let mut args = vec![
+            "skill", "install", "--agent", "all", "--scope", "project", "--yes",
+        ];
+        if let Some(name) = only {
+            args.extend(["--skill", name]);
+        }
+        let mut allowed = only.map(|_| loader_files(root));
+        let result = report(user, root, &args);
+        let rows = result["results"].as_array().unwrap();
+        let receipt = table(root.join(".vibe/package-skills.toml"));
+        let bindings = receipt["binding"].as_array().unwrap();
+        if let Some(name) = only {
+            assert!(rows.iter().all(|r| r["skill"] == name));
+            assert!(bindings.iter().all(|b| b["skill"].as_str() == Some(name)));
+        }
+        for name in [SETUP]
+            .into_iter()
+            .chain(MENU.iter().copied())
+            .chain([GRADUATE])
+            .filter(|n| only.map_or(*n != GRADUATE, |s| s == *n))
+        {
+            let owner = skill_owner(name).unwrap();
+            let binding = bindings
+                .iter()
+                .find(|b| b["skill"].as_str() == Some(name))
+                .unwrap();
+            assert!(has_owner(binding), "wrong owner for {name}: {binding}");
+            let slot = match owner {
+                CLASSIC => SLOT,
+                ENH => ENHANCED,
+                _ => "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.17",
+            };
+            let source = root.join(slot).join("skills").join(name);
+            let mut expected = closure(&source).unwrap();
+            if name == GRADUATE {
+                // The native card invokes its helper in a fenced command, not a link.
+                let script = "references/graduation.py";
+                assert!(text(source.join("SKILL.md")).contains(script));
+                expected.insert(script.into());
+            }
+            for agent in Agent::ALL {
+                let row = rows
+                    .iter()
+                    .find(|r| r["agent"] == agent.as_str() && r["skill"] == name)
+                    .unwrap();
+                if let Some(base) = agent.skills_root(Scope::Project, Some(root)).unwrap() {
+                    let target = base.join(name);
+                    assert_eq!(row["path"], vibe_core::machine_json_path(&target));
+                    assert!(
+                        matches!(row["status"].as_str(), Some("created" | "unchanged")),
+                        "{row}"
+                    );
+                    let files = tree_bytes(&target);
+                    if let Some(paths) = &mut allowed {
+                        paths.extend(expected.iter().map(|rel| target.join(rel)));
+                    }
+                    if owner != NATIVE {
+                        assert_eq!(
+                            files.keys().cloned().collect::<BTreeSet<_>>(),
+                            expected,
+                            "{target:?}"
+                        );
+                        scan(&target, owner == CLASSIC);
+                    }
+                    for p in &expected {
+                        assert_eq!(
+                            files.get(p),
+                            Some(&fs::read(source.join(p)).unwrap()),
+                            "{target:?}: {p:?}"
+                        );
+                    }
+                    if name == DETACH {
+                        assert!(
+                            text(target.join("SKILL.md")).contains(
+                                "`skills/openspec-to-vibeopenspec/scripts/transition.py`"
+                            )
+                        );
+                    }
+                    if name == ATTACH {
+                        assert!(target.join("scripts/transition.py").is_file());
+                    }
+                } else {
+                    assert!(row["path"].is_null());
+                    assert_eq!(row["status"], "skipped");
+                }
+            }
+        }
+        if let Some(paths) = allowed {
+            assert_eq!(
+                loader_files(root),
+                paths,
+                "filtered install wrote unexpected files"
+            );
+        }
+    }
+
+    fn order(first: &str, second: &str, filtered: bool) {
+        let user = UserScratch::new();
+        let temp = tempfile::tempdir().unwrap();
+        let root = &temp.path().canonicalize().unwrap();
+        put(
+            root,
+            "vibe.toml",
+            &format!(
+                "[project]\ngroup='org.example'\nname='notifications'\nversion='1.0.0'\n{SOURCE}"
+            ),
+        );
+        seed_transition_source(&root.join("openspec"));
+        put(
+            root,
+            "openspec/changes/add-notifications/tasks.md",
+            "- [ ] Verify the daily digest.\n",
+        );
+        put(
+            root,
+            "vibevm/vibespecs/native/notes.md",
+            "Keep this authored note.\n",
+        );
+        put(
+            root,
+            &format!("{FOREIGN}/SKILL.md"),
+            "Owned by someone else.\n",
+        );
+        for (i, pkg) in [first, second].into_iter().enumerate() {
+            add_deps(root, &[pkg]);
+            install(&user, root);
+            for (p, names) in [(CLASSIC, &[SETUP][..]), (ENH, MENU)] {
+                inventory(&user, root, p, if i == 0 && p != pkg { &[] } else { names });
+            }
+        }
+        for (name, slot) in [(CLASSIC, SLOT), (ENH, ENHANCED)] {
+            scan(&catalog().join(name).join("v1.0.0"), name == CLASSIC);
+            scan(&root.join(slot), name == CLASSIC);
+        }
+        assert_binding_documents(&root.join(ENHANCED));
+        if filtered {
+            inert(root, || project(&user, root, Some(ATTACH)));
+        }
+        inert(root, || project(&user, root, None));
+        let loader = root.join(".agents/skills");
+        let router = text(loader.join("vos/SKILL.md"));
+        let ordinary = decision(&router, "Status or hypothetical").0;
+        assert!(ordinary.contains("vibe process status --change ID --with-gates"));
+        let status = report(
+            &user,
+            root,
+            &["process", "status", "--change", OS_ID, "--with-gates"],
+        );
+        assert_eq!(status["process"], "spec-driven");
+        assert!(
+            router.contains("implementation")
+                && router.contains("corresponding installed `vos-*` card")
+        );
+        let apply = text(loader.join("vos-apply/SKILL.md"));
+        let (tasks, boundary) = decision(&apply, "Ordinary request");
+        assert!(
+            tasks.contains("`tasks.md`")
+                && boundary.contains("Do not look up private settings or a graph")
+        );
+        assert!(
+            text(root.join("openspec/changes/add-notifications/tasks.md"))
+                .contains("Verify the daily digest")
+        );
+        for pkg in [
+            "org.vibevm.world.working-rules",
+            "org.vibevm.world.multi-user-planning",
+        ] {
+            assert!(!root.join("vibevm/vibedeps").join(pkg).exists());
+        }
+    }
+
+    fn mixed() {
+        let user = UserScratch::new();
+        let temp = tempfile::tempdir().unwrap();
+        let root = &temp.path().canonicalize().unwrap();
+        enroll_graduation_destination(&user, root);
+        seed_transition_source(&root.join("openspec"));
+        let meta = format!("vibevm/vibespecs/changes/{NATIVE_ID}/change.toml");
+        let native_manifest =
+            include_str!("../../../formats/corpora/change-manifest/e1/valid/representative.toml");
+        put(root, &meta, native_manifest);
+        let manifest = root.join("vibe.toml");
+        fs::write(&manifest, format!("{}\n{SOURCE}", text(&manifest))).unwrap();
+        add_deps(root, &[CLASSIC, ENH]);
+        let enrolled = table(&manifest);
+        assert_eq!(enrolled["project"]["process"].as_str(), Some("vibesdd"));
+        let status = |id: &str| {
+            report(&user, root, &["process", "status", "--change", id])["process"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        install(&user, root);
+        assert_eq!(status(NATIVE_ID), "vibesdd");
+        put(
+            root,
+            &meta,
+            &native_manifest.replace("[metadata]", "[metadata]\nprocess='native'"),
+        );
+        install(&user, root);
+        assert_eq!(status(NATIVE_ID), "native");
+        let mut implicit = enrolled;
+        implicit["project"]
+            .as_table_mut()
+            .unwrap()
+            .remove("process");
+        fs::write(manifest, toml::to_string(&implicit).unwrap()).unwrap();
+        put(root, &meta, native_manifest);
+        install(&user, root);
+        assert_eq!(status(NATIVE_ID), "native");
+        assert_eq!(status(OS_ID), "spec-driven");
+        inert(root, || project(&user, root, Some(GRADUATE)));
+    }
+
+    #[test]
+    #[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-SELECTION")]
+    fn w2_offline_family_registration_and_coexistence() {
+        controls();
+        order(CLASSIC, ENH, false);
+        order(ENH, CLASSIC, true);
+        mixed();
+    }
+}
