@@ -24,3 +24,73 @@ when = "installed:org.vibevm.world/working-rules"
 [[boot_snippet.fragment]]
 source = "vibevm/vibespecs/boot/23b-multi-user-planning.xml"
 when = "installed:org.vibevm.world/multi-user-planning"
+
+[[skill]]
+name = "vsk"
+path = "skills/vsk"
+description = "Identify the feature and explain its available authoring routes without selecting one."
+
+[[skill]]
+name = "vsk-analyze"
+path = "skills/vsk-analyze"
+description = "Compare a feature's intended behavior with its authored artifacts, lowered units, verification links and observed cases, without changing the feature."
+
+[[skill]]
+name = "vsk-checklist"
+path = "skills/vsk-checklist"
+description = "Check one unresolved question about a selected feature without creating a second task list."
+
+[[skill]]
+name = "vsk-clarify"
+path = "skills/vsk-clarify"
+description = "Resolve a decision in the selected feature and verify that the old open marker is gone."
+
+[[skill]]
+name = "vsk-constitution"
+path = "skills/vsk-constitution"
+description = "Preview how a charter amendment changes principle text, addresses and their consumers."
+
+[[skill]]
+name = "vsk-converge"
+path = "skills/vsk-converge"
+description = "Compare witnessed feature gaps with existing work and append only the task lines the owner approves."
+
+[[skill]]
+name = "vsk-implement"
+path = "skills/vsk-implement"
+description = "Implement an approved ready feature slice and witness the behavior with its bound verification command."
+
+[[skill]]
+name = "vsk-neon"
+path = "skills/vsk-neon"
+description = "Route an explicit Neon request for one selected feature to its installed rule owner."
+
+[[skill]]
+name = "vsk-plan"
+path = "skills/vsk-plan"
+description = "Choose a feature design by walking a caller through success and failure."
+
+[[skill]]
+name = "vsk-specify"
+path = "skills/vsk-specify"
+description = "Write a scoped feature spec and compare the intended behavior with what the pinned reader recognized."
+
+[[skill]]
+name = "vsk-sync"
+path = "skills/vsk-sync"
+description = "Refresh the selected node’s generated dialect mirrors on explicit request."
+
+[[skill]]
+name = "vsk-tasks"
+path = "skills/vsk-tasks"
+description = "Write story-linked vertical tasks and select one whose prerequisites can be shown."
+
+[[skill]]
+name = "speckit-to-vibespeckit"
+path = "skills/speckit-to-vibespeckit"
+description = "[Transition] Preview and attach selected enhanced tools to an existing Spec Kit checkout on explicit request."
+
+[[skill]]
+name = "vibespeckit-to-speckit"
+path = "skills/vibespeckit-to-speckit"
+description = "[Transition] Preview and remove only receipt-backed enhanced tools; preserve Spec Kit features and native norms."

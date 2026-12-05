@@ -1692,3 +1692,395 @@ fn w3_sync_and_neon_respect_node_and_role() {
         }
     }
 }
+
+// Read executable examples from the pinned cards. Python runs isolated, outside the
+// checkout; only literal fixture arguments and the approved plan cross the boundary.
+fn transition_python(
+    card: &str,
+    blocks: &[usize],
+    invoke: &str,
+    args: &[&Path],
+    input: &[u8],
+) -> Vec<u8> {
+    use std::{io::Write, process::Stdio};
+    let examples: Vec<_> = card
+        .split("```python\n")
+        .skip(1)
+        .map(|s| s.split_once("\n```").unwrap().0)
+        .collect();
+    let mut program = blocks
+        .iter()
+        .map(|&i| examples[i])
+        .collect::<Vec<_>>()
+        .join("\n");
+    program.push('\n');
+    program.push_str(invoke);
+    let mut child = Command::new(if cfg!(windows) { "python" } else { "python3" })
+        .args(["-I", "-B", "-c", &program])
+        .args(args)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    output.stdout
+}
+
+fn transition_cli(user: &UserScratch, card: &str, prefix: &str, last: &str, node: &Path) {
+    let line = card
+        .lines()
+        .find(|line| line.starts_with(prefix) && line.ends_with(last))
+        .unwrap();
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+    let mut cli = user.vibe();
+    for arg in line.split_ascii_whitespace().skip(1) {
+        cli.arg(match arg {
+            "NODE" => node,
+            "AGENT" => Path::new("codex"),
+            "NAME" => Path::new("vibespeckit-to-speckit"),
+            "REGISTRY" => &registry,
+            literal => Path::new(literal),
+        });
+    }
+    let out = cli.current_dir(node).output().unwrap();
+    assert!(out.status.success(), "{line}: {out:?}");
+}
+
+fn transition_digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn transition_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes.iter().fold(String::new(), |mut acc, b| {
+        write!(acc, "{b:02x}").unwrap();
+        acc
+    })
+}
+
+#[test]
+fn w3_detach_restores_only_owned_registration() {
+    use serde_json::{Value, json};
+    const NAME: &str = "vibespeckit-to-speckit";
+    const OWNER: &str = "flow:org.vibevm.speckit/vibespeckit";
+    const REG: &str = "[project]\r\ngroup='org.example'\r\nname='counter'\r\nversion='1.0.0'\r\n[requires.packages]\r\n'flow:org.vibevm.speckit/vibespeckit'='=1.0.0'\r\n";
+    const INSTALL: &str = "vibe --offline skill install ";
+    const REMOVE: &str = "vibe --offline skill uninstall ";
+    const RECEIPT: &str = ".vibe/package-skills.toml";
+    const BODY: &str = ".agents/skills/vibespeckit-to-speckit/SKILL.md";
+    let user = UserScratch::new();
+    let outside = tempfile::tempdir().unwrap();
+    let ext = outside.path().canonicalize().unwrap();
+    let provider = ext.join("provider");
+    fixture_file(&provider, "vibe.toml", REG);
+    transition_cli(
+        &user,
+        &authored_card("speckit-to-vibespeckit"),
+        "vibe --offline install ",
+        "--assume-yes",
+        &provider,
+    );
+    let slot = provider.join(ENHANCED);
+    let card = |name| document(&slot.join("skills").join(name).join("SKILL.md"));
+    let attach = card("speckit-to-vibespeckit");
+    let detach = card(NAME);
+    let manifest: toml::Table = document(&slot.join("vibe.toml")).parse().unwrap();
+    let rows = manifest["skill"].as_array().unwrap();
+    let mut names = std::collections::BTreeSet::new();
+    for r in rows {
+        let n = r["name"].as_str().unwrap();
+        assert!(names.insert(n));
+        assert_eq!(r["path"].as_str().unwrap(), format!("skills/{n}"));
+        assert!(card(n).contains(&format!("name: {n}\n")));
+        assert_eq!(
+            r["description"]
+                .as_str()
+                .unwrap()
+                .starts_with("[Transition]"),
+            n == NAME || n == "speckit-to-vibespeckit"
+        );
+    }
+    assert_eq!(names.len(), 14);
+    let schema = |s: &str| {
+        s.split_once("## Attachment journal (schema 1)\n\n")
+            .unwrap()
+            .1
+            .lines()
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(schema(&attach), schema(&detach));
+    let source = attach
+        .split_once("```toml\n")
+        .unwrap()
+        .1
+        .split_once("```")
+        .unwrap()
+        .0
+        .replace('\n', "\r\n");
+    let manifest_after = format!("{REG}{source}");
+    let json_output = |bytes: Vec<u8>| serde_json::from_slice::<Value>(&bytes).unwrap();
+    for interrupt in [true, false] {
+        let checkout = tempfile::tempdir().unwrap();
+        let root = checkout.path().canonicalize().unwrap();
+        make_checkout(&root);
+        fs::write(
+            root.join("specs/001-export/spec.md"),
+            b"\xef\xbb\xbf# Export\r\n",
+        )
+        .unwrap();
+        fixture_file(
+            &root,
+            "specs/001-export/contracts/opaque.yml",
+            "---\r\nunknown: true\r\n",
+        );
+        fixture_file(&root, ".specify/scripts/spare", "unknown script\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(
+                root.join(".specify/scripts/spare"),
+                fs::Permissions::from_mode(0o751),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink(&ext, root.join("specs/external")).unwrap();
+        }
+        let before = snapshot(&root);
+        let inventory = |p: &Path| json_output(transition_python(&attach, &[0], "", &[p, p], &[]));
+        let vanilla = inventory(&root);
+        assert_eq!(
+            vanilla["specs/001-export/spec.md"][2],
+            transition_digest(b"\xef\xbb\xbf# Export\r\n")
+        );
+        assert!(!root.join("vibe.toml").exists());
+        assert_eq!(snapshot(&root), before);
+        // Independent, established Vibe consumer and rehearsal node: package requirement,
+        // slot and upstream projection are borrowed; the source registration is not.
+        fixture_file(&root, "vibe.toml", REG);
+        transition_cli(
+            &user,
+            &attach,
+            "vibe --offline install ",
+            "--assume-yes",
+            &root,
+        );
+        let shadow = tempfile::tempdir().unwrap();
+        let rehearsal = shadow.path();
+        fixture_file(rehearsal, "vibe.toml", REG);
+        transition_cli(
+            &user,
+            &attach,
+            "vibe --offline install ",
+            "--assume-yes",
+            rehearsal,
+        );
+        for p in [&root as &Path, rehearsal] {
+            transition_cli(&user, &attach, INSTALL, "--yes", p);
+            transition_cli(&user, &detach, REMOVE, "--yes", p);
+            assert!(!p.join(BODY).exists());
+            fs::create_dir_all(p.join(".agents/skills")).unwrap();
+        }
+        let initial = snapshot(&root);
+        fs::write(rehearsal.join("vibe.toml"), &manifest_after).unwrap();
+        transition_cli(&user, &attach, INSTALL, "--dry-run", rehearsal);
+        transition_cli(&user, &attach, INSTALL, "--yes", rehearsal);
+        let expected = inventory(rehearsal);
+        let observed = inventory(&root);
+        let evidence = ext.join(if interrupt {
+            "interrupted.toml"
+        } else {
+            "roundtrip.toml"
+        });
+        let journal = root.join(".vibe/attachments/vibespeckit.toml");
+        let mut entries = Vec::new();
+        let mut parents = Vec::new();
+        for dir in [".vibe", ".vibe/attachments"] {
+            if !root.join(dir).exists() {
+                fs::create_dir_all(rehearsal.join(dir)).unwrap();
+                let m = inventory(rehearsal)[dir][1].clone();
+                entries.push(json!({"path":dir,"kind":"directory","mode":m,"class":"owned","operation":"mkdir","pre":"absent","post":transition_digest(b"")}));
+                parents.push(root.join(dir));
+            }
+        }
+        let anchor = REG.lines().last().unwrap().to_owned() + "\r\n";
+        let file = root.join("vibe.toml");
+        entries.push(json!({"path":"vibe.toml","kind":"file","mode":observed["vibe.toml"][1],"class":"borrowed","operation":"keep","pre":transition_digest(REG.as_bytes()),"post":transition_digest(manifest_after.as_bytes())}));
+        entries.push(json!({"path":"vibe.toml","kind":"file","mode":observed["vibe.toml"][1],"class":"owned","operation":"splice","pre":transition_digest(REG.as_bytes()),"post":transition_digest(manifest_after.as_bytes()),"before_hex":"","after_hex":transition_hex(source.as_bytes()),"left_hex":transition_hex(anchor.as_bytes()),"right_hex":""}));
+        // The CLI stores absolute physical targets. Only rebase path fields in the
+        // rehearsed receipt; do not normalize or replace unrelated receipt bytes.
+        let old_receipt = fs::read(root.join(RECEIPT)).unwrap();
+        let rehearsal_receipt = document(&rehearsal.join(RECEIPT));
+        let target_path = |dir: &Path| dir.to_string_lossy().replace('\\', "/");
+        let rebase = |line: &str| match line
+            .strip_prefix("path = \"")
+            .and_then(|s| s.strip_prefix(&target_path(rehearsal)))
+        {
+            Some(path) if path.starts_with('/') => format!("path = \"{}{path}", target_path(&root)),
+            _ => line.to_string(),
+        };
+        let bound_receipt = rehearsal_receipt
+            .split_inclusive('\n')
+            .map(rebase)
+            .collect::<String>();
+        let receipt_hash = transition_digest(bound_receipt.as_bytes());
+        let projection = [".agents/skills/vibespeckit-to-speckit",BODY,RECEIPT].map(|p| {
+            let item=expected.get(p).unwrap();
+            let (class,pre,post) = if p == RECEIPT {
+                ("shared",transition_digest(&old_receipt),receipt_hash.clone())
+            } else {
+                assert!(!root.join(p).exists());
+                ("owned","absent".into(),item[2].as_str().map_or_else(||transition_digest(b""),str::to_owned))
+            };
+            json!({"path":p,"kind":item[0],"mode":item[1],"class":class,"operation":"project","pre":pre,"post":post,"receipt":RECEIPT,"receipt_sha256":receipt_hash,"agent":"codex"})
+        });
+        entries.extend(projection.clone());
+        let plan = |state| {
+            toml::to_string(&json!({"schema":1,"provider":OWNER,"version":"1.0.0","target":root,"state":state,"entry":entries})).unwrap()
+        };
+        let pending = plan("incomplete");
+        let complete = plan("complete");
+        assert_eq!(snapshot(&root), initial);
+        let preflight = || {
+            json_output(transition_python(
+                &card(NAME),
+                &[0],
+                "",
+                &[&root, &evidence],
+                &[],
+            ))
+        };
+        assert!(preflight().get("unchanged").is_some());
+        let mut publish_args = vec![evidence.as_path(), journal.as_path()];
+        publish_args.extend(parents.iter().map(PathBuf::as_path));
+        transition_python(
+            &attach,
+            &[1, 2],
+            "import sys\ne,j,*ps=map(Path,sys.argv[1:]); publish(e,j,sys.stdin.buffer.read(),ps)",
+            &publish_args,
+            pending.as_bytes(),
+        );
+        let replace = |path: &Path, old: &[u8], new: &[u8]| {
+            transition_python(
+                &attach,
+                &[1],
+                "import sys,json\na,b=json.load(sys.stdin); replace_owned(Path(sys.argv[1]),bytes.fromhex(a),bytes.fromhex(b))",
+                &[path],
+                &serde_json::to_vec(&[transition_hex(old), transition_hex(new)]).unwrap(),
+            );
+        };
+        replace(&file, REG.as_bytes(), manifest_after.as_bytes());
+        if interrupt {
+            // No local reverse projection exists yet. Open the external card fresh after
+            // the first actual registration write, not a fabricated incomplete journal.
+            let stopped = snapshot(&root);
+            let result = preflight();
+            assert!(
+                result["incomplete"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("vibe.toml"))
+            );
+            assert_eq!(document(&evidence), pending);
+            assert_eq!(document(&journal), pending);
+            assert_eq!(document(&file), manifest_after);
+            assert_eq!(snapshot(&root), stopped);
+            for (p, n) in &before {
+                assert_eq!(stopped.get(p), Some(n));
+            }
+            continue;
+        }
+        transition_cli(&user, &attach, INSTALL, "--yes", &root);
+        let verify = || {
+            let current = inventory(&root);
+            for row in &entries {
+                let item = &current[row["path"].as_str().unwrap()];
+                assert_eq!(row["mode"], item[1]);
+                assert_eq!(row["kind"], item[0]);
+                assert_eq!(
+                    row["post"],
+                    item[2]
+                        .as_str()
+                        .map_or_else(|| transition_digest(b""), str::to_owned)
+                );
+            }
+        };
+        verify();
+        for p in [&journal, &evidence] {
+            replace(p, pending.as_bytes(), complete.as_bytes());
+        }
+        let attached = snapshot(&root);
+        assert!(preflight().get("review").is_some());
+        verify(); // approved repeat attach is unchanged
+        assert_eq!(snapshot(&root), attached);
+        let later = "# later review comment\r\n";
+        fs::write(&file, format!("{manifest_after}{later}")).unwrap();
+        fixture_file(&root, "specs/001-export/spec.md", "\u{feff}# User edit\r\n");
+        let protected = snapshot(&root.join("specs"));
+        let projected = document(&root.join(BODY));
+        assert_eq!(projected, detach);
+        let matches = || {
+            json_output(transition_python(
+                &projected,
+                &[1],
+                "import sys,json\nfrom pathlib import Path\nprint(json.dumps(projection_matches(Path(sys.argv[1]),json.load(sys.stdin),sys.argv[2])))",
+                &[&root, Path::new(NAME)],
+                &serde_json::to_vec(&projection).unwrap(),
+            ))
+        };
+        let receipt = root.join(RECEIPT);
+        let saved = fs::read(&receipt).unwrap();
+        fs::remove_file(&receipt).unwrap();
+        assert_eq!(matches(), false);
+        assert!(root.join(BODY).exists());
+        fs::write(receipt, saved).unwrap();
+        assert_eq!(matches(), true);
+        let restore = |bytes: &[u8]| {
+            transition_python(
+                &projected,
+                &[2],
+                "import sys,json\nr,s=json.load(sys.stdin); value=restore_span(bytes.fromhex(s),r); sys.stdout.buffer.write(value if value is not None else b'retain')",
+                &[],
+                &serde_json::to_vec(&json!([
+                    entries.iter().find(|r| r["operation"] == "splice").unwrap(),
+                    transition_hex(bytes)
+                ]))
+                .unwrap(),
+            )
+        };
+        assert_eq!(restore(source.as_bytes()), b"retain");
+        assert_eq!(restore(manifest_after.repeat(2).as_bytes()), b"retain");
+        let edited = fs::read(&file).unwrap();
+        let restored = restore(&edited);
+        assert_eq!(restored, format!("{REG}{later}").as_bytes());
+        assert!(preflight().get("review").is_some());
+        fs::write(ext.join("approved-complete.toml"), &complete).unwrap();
+        for p in [&evidence, &journal] {
+            replace(p, complete.as_bytes(), pending.as_bytes());
+        }
+        transition_cli(&user, &projected, REMOVE, "--dry-run", &root);
+        transition_cli(&user, &projected, REMOVE, "--yes", &root);
+        assert!(!root.join(BODY).exists());
+        assert_eq!(fs::read(root.join(RECEIPT)).unwrap(), old_receipt);
+        replace(&file, &edited, &restored);
+        assert_eq!(snapshot(&root.join("specs")), protected);
+        assert_eq!(document(&journal), pending);
+        fs::rename(evidence.clone(), ext.join("detached.toml")).unwrap();
+        fs::remove_file(journal).unwrap();
+        for p in parents.iter().rev() {
+            fs::remove_dir(p).unwrap();
+        }
+        let mut end = initial;
+        for p in ["vibe.toml", "specs/001-export/spec.md"] {
+            end.get_mut(Path::new(p)).unwrap().1 = Node::File(fs::read(root.join(p)).unwrap());
+        }
+        assert_eq!(snapshot(&root), end);
+        assert!(preflight().get("unchanged").is_some());
+        assert_eq!(snapshot(&root), end);
+    }
+}
