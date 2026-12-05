@@ -6,7 +6,7 @@ specmark::scope!(
 use super::*;
 use specmark::spec;
 use std::path::PathBuf;
-use vibe_spec::source_policy::{CapturedAuthoredBoot, PackagePolicyObservation};
+use vibe_spec::source_policy::{CapturedAuthoredBoot, PackagePolicyObservation, PackageSourceMode};
 #[derive(Debug)]
 pub(crate) struct PreparedNodeBoot {
     pub(crate) entries: Vec<AuthoredBoot>,
@@ -36,11 +36,17 @@ impl PreparedNodeBoot {
                 "authored node manifest differs from admitted workspace",
             ));
         }
-        let captured = policy
-            .source_rows()
-            .map(|_| policy.capture_authored_boot())
-            .transpose()
-            .map_err(|e| error(node_dir, e))?;
+        let captured = match policy.mode() {
+            PackageSourceMode::Legacy => None,
+            PackageSourceMode::Explicit | PackageSourceMode::ExplicitEmpty => Some(
+                policy
+                    .capture_authored_boot()
+                    .map_err(|e| error(node_dir, e))?,
+            ),
+            PackageSourceMode::MissingManifest => {
+                return Err(error(node_dir, "missing expected node manifest"));
+            }
+        };
         let entries = match &captured {
             Some(captured) => {
                 let mut entries = Vec::new();
@@ -233,4 +239,28 @@ fn legacy_entries(node_dir: &Path, node_rel: &str) -> Result<Vec<AuthoredBoot>, 
     // Deterministic order — the engine keeps a band's collection order.
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prepare_refuses_removed_or_corrupt_expected_manifest() {
+        for removed in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            let manifest = root.path().join(Manifest::FILENAME);
+            fs::write(&manifest, "[project]\nname='host'\nversion='1.0.0'\n").unwrap();
+            let expected = Manifest::parse_str(&fs::read_to_string(&manifest).unwrap()).unwrap();
+            let boot = root.path().join(layout::current_boot_dir());
+            fs::create_dir_all(&boot).unwrap();
+            fs::write(boot.join("00-core.md"), "# Core\n").unwrap();
+            if removed {
+                fs::remove_file(manifest).unwrap();
+            } else {
+                fs::write(manifest, "[project").unwrap();
+            }
+            PreparedNodeBoot::prepare(root.path(), ".", &expected).unwrap_err();
+        }
+    }
 }
