@@ -1233,3 +1233,179 @@ fn w2_sync_preview_and_one_finalizer_have_distinct_effects() {
     assert!(limit.contains("no retry or repair"));
     assert_eq!(tree_bytes(root), interrupted);
 }
+
+fn exercise_neon_map(map: &str, change: &Path) {
+    let originals = tree_bytes(change);
+    let (import, boundary) = decision(map, "Owner selected import of an existing proposal");
+    for input in import.split('`').skip(1).step_by(2) {
+        assert!(change.join(input).exists(), "missing import input {input}");
+    }
+    assert!(boundary.contains("Preserve every imported byte"));
+    let proposal = fs::read_to_string(change.join("proposal.md")).unwrap();
+    assert!(proposal.contains("Selected: retain receipts"));
+    assert!(proposal.contains("Undecided: expose totals?"));
+    let (question, limit) = decision(map, "Consequential decision unresolved");
+    assert!(question.contains("owner on the decision sheet") && limit.contains("do not freeze"));
+    assert!(
+        decision(map, "Analyst accounts disagree")
+            .0
+            .contains("ANALYST-QUESTIONS.md")
+    );
+
+    // A milestone has ended. Compare the portable bytes with the independently
+    // reviewed entries in their frozen order, using the markers from the card.
+    let entries = [
+        ("R-2", "Accepted", "Retain receipt; check retrieval"),
+        ("R-1", "Dropped", "Expose totals; check display"),
+        ("R-3", "Deferred", "Export receipts; check download"),
+    ];
+    let mut projection = String::new();
+    for (id, disposition, outcome) in entries {
+        let (marker, note) = decision(map, disposition);
+        let label = if disposition == "Accepted" {
+            assert_eq!(marker, "`[x]`");
+            String::new()
+        } else {
+            assert_eq!(marker, "`[ ]`");
+            let label = disposition.to_ascii_lowercase();
+            assert!(note.contains(&label));
+            format!(" ({label})")
+        };
+        projection.push_str(&format!(
+            "- {} {id}: {outcome}{label}\n",
+            marker.trim_matches('`')
+        ));
+    }
+    assert_ne!(
+        fs::read_to_string(change.join("tasks.md")).unwrap(),
+        projection
+    );
+    let (stop, repair) = decision(map, "Stale projection at a boundary");
+    assert!(stop.starts_with("Stop verify, archive and detach"));
+    assert!(repair.contains("at each milestone") && repair.contains("separate write authority"));
+    assert!(map.contains("never runs a mutating renderer"));
+    assert_eq!(
+        tree_bytes(change),
+        originals,
+        "read-only route changed imported artifacts"
+    );
+}
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-088#GATES-DO-NOT-CHANGE-STATE"
+)]
+fn w2_neon_resolves_rule_owner_and_reconciles_portable_tasks() {
+    let neon = author_card("vos-neon");
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+    for version in [None, Some("1.0.14"), Some("1.0.15")] {
+        let user = UserScratch::new();
+        let consumer = tempfile::tempdir().unwrap();
+        let root = consumer.path();
+        let mut deps = String::from(
+            "[project]\ngroup='org.example'\nname='receipts'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.openspec/vibeopenspec'='=1.0.0'\n",
+        );
+        if let Some(v) = version {
+            deps.push_str(&format!("'flow:org.vibevm.world/working-rules'='={v}'\n"));
+        }
+        put(root, "vibe.toml", &deps);
+        user.vibe()
+            .current_dir(root)
+            .args(["--offline", "install", "--assume-yes", "--registry"])
+            .arg(&registry)
+            .assert()
+            .success();
+        let change = root.join("openspec/changes/receipts");
+        put(
+            &change,
+            "proposal.md",
+            "Selected: retain receipts\r\nUndecided: expose totals?\r\n",
+        );
+        put(
+            &change,
+            "specs/receipts/spec.md",
+            "### Requirement: Retain receipt\n",
+        );
+        put(&change, "design.md", "Use the existing receipt store.\n");
+        put(
+            &change,
+            "tasks.md",
+            "- [ ] R-2: Retain receipt; check retrieval\n- [x] R-1: Expose totals; check display\n",
+        );
+        let lock: toml::Table = fs::read_to_string(root.join("vibe.lock"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let coordinate = "flow:org.vibevm.world/working-rules";
+        assert!(neon.contains(&format!("`{coordinate}`")));
+        let rows: Vec<_> = lock["package"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                format!(
+                    "{}:{}/{}",
+                    row["kind"].as_str().unwrap(),
+                    row["group"].as_str().unwrap(),
+                    row["name"].as_str().unwrap()
+                ) == coordinate
+            })
+            .collect();
+        assert_eq!(rows.len(), usize::from(version.is_some()));
+        let installed = rows.first().map(|row| row["version"].as_str().unwrap());
+        assert_eq!(installed, version);
+        if installed != Some("1.0.15") {
+            let (refusal, fallback) = decision(
+                &neon,
+                "Rule owner absent, ambiguous, incompatible or incomplete",
+            );
+            assert!(refusal.starts_with("Refuse Neon delegation"));
+            assert!(fallback.contains("vos-apply"));
+            assert!(author_card("vos").contains("Without a slash-command loader"));
+            let apply = author_card("vos-apply");
+            let (target, limit) = decision(&apply, "Ordinary request");
+            let path = target.split('`').nth(1).unwrap();
+            assert_eq!(path, "tasks.md");
+            assert!(limit.contains("Do not look up private"));
+            assert!(
+                fs::read_to_string(change.join(path))
+                    .unwrap()
+                    .contains("R-2")
+            );
+            continue;
+        }
+        let slot_pattern = neon
+            .split('`')
+            .find(|s| s.ends_with("/<locked-version>"))
+            .unwrap();
+        let slot = root.join(slot_pattern.replace("<locked-version>", installed.unwrap()));
+        let manifest: toml::Table = fs::read_to_string(slot.join("vibe.toml"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        for field in ["kind", "group", "name", "version"] {
+            assert_eq!(manifest["package"][field], rows[0][field]);
+        }
+        let (roles, link) = decision(&neon, "Verified rule owner and selected mode");
+        let cards: BTreeSet<_> = roles.split('`').skip(1).step_by(2).collect();
+        assert_eq!(
+            cards,
+            BTreeSet::from([
+                "decomposing.md",
+                "neon-audit.md",
+                "neon-decompose.md",
+                "lead-bounded.md"
+            ])
+        );
+        for card in cards {
+            assert!(
+                !fs::read_to_string(slot.join("rules").join(card))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        let relative = link.split_once("](").unwrap().1.split_once(')').unwrap().0;
+        let map = fs::read_to_string(skill_dir("vos-neon").join(relative)).unwrap();
+        exercise_neon_map(&map, &change);
+    }
+}
