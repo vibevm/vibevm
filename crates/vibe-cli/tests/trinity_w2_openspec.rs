@@ -1451,60 +1451,14 @@ fn w2_attach_journals_only_reviewed_effects() {
     let caller = scratch_root.join("caller");
     fs::create_dir(&caller).unwrap();
     let source = root.join("openspec");
-    let helper = skill_dir("openspec-to-vibeopenspec").join("scripts/transition.py");
-    let registry = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../vibevm/vibepacks")
-        .canonicalize()
-        .unwrap();
-    let python = std::process::Command::new("python3")
-        .args(["-B", "-c", "import sys; print(sys.executable)"])
-        .output()
-        .unwrap();
-    assert!(python.status.success());
-    let python = String::from_utf8(python.stdout).unwrap();
+    let invoke = |bin: &Path, args: &[&str], success| {
+        transition(&root, &caller, bin, "attach", args, success)
+    };
     let vibe = Path::new(env!("CARGO_BIN_EXE_vibe"))
         .canonicalize()
         .unwrap();
     let vibe = vibe.as_path();
-    let invoke = |bin: &Path, args: &[&str], success| {
-        let result = std::process::Command::new(python.trim())
-            .current_dir(&caller)
-            .env("HOME", &caller)
-            .env("VIBE_SETTINGS", caller.join("settings"))
-            .env("PATH", caller.join("no-executables"))
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .arg("-B")
-            .arg(&helper)
-            .args(["attach", "--target"])
-            .arg(&root)
-            .arg("--source")
-            .arg(&source)
-            .arg("--vibe-bin")
-            .arg(bin)
-            .arg("--registry")
-            .arg(&registry)
-            .args(args)
-            .output()
-            .unwrap();
-        assert_eq!(
-            result.status.success(),
-            success,
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        if success {
-            serde_json::from_slice(&result.stdout).unwrap()
-        } else {
-            serde_json::Value::Null
-        }
-    };
-    let corpus = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vibe-dialect/tests/corpus/openspec/2.2/new-capability/input");
-    for (rel, bytes) in tree_bytes(&corpus) {
-        let dest = source.join(rel);
-        fs::create_dir_all(dest.parent().unwrap()).unwrap();
-        fs::write(dest, bytes).unwrap();
-    }
+    seed_transition_source(&source);
     let active = source.join("changes/add-notifications");
     put(
         &active,
@@ -1605,4 +1559,210 @@ fn w2_attach_journals_only_reviewed_effects() {
     let drift = attach_inventory(&root);
     invoke(vibe, &apply, false);
     assert_eq!(attach_inventory(&root), drift);
+}
+
+fn transition(
+    root: &Path,
+    caller: &Path,
+    bin: &Path,
+    operation: &str,
+    extra: &[&str],
+    success: bool,
+) -> serde_json::Value {
+    let helper = skill_dir("openspec-to-vibeopenspec").join("scripts/transition.py");
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vibevm/vibepacks")
+        .canonicalize()
+        .unwrap();
+    let python = std::process::Command::new("python3")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .args(["-B", "-c", "import sys; print(sys.executable)"])
+        .output()
+        .unwrap();
+    assert!(python.status.success());
+    let python = String::from_utf8(python.stdout).unwrap();
+    let result = std::process::Command::new(python.trim())
+        .current_dir(caller)
+        .env("HOME", caller)
+        .env("VIBE_SETTINGS", caller.join("settings"))
+        .env("PATH", caller.join("no-executables"))
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .arg("-B")
+        .arg(&helper)
+        .args([operation, "--target"])
+        .arg(root)
+        .arg("--source")
+        .arg(root.join("openspec"))
+        .arg("--vibe-bin")
+        .arg(bin)
+        .arg("--registry")
+        .arg(&registry)
+        .args(extra)
+        .output()
+        .unwrap();
+    assert_eq!(
+        result.status.success(),
+        success,
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    if success {
+        serde_json::from_slice(&result.stdout).unwrap()
+    } else {
+        serde_json::Value::Null
+    }
+}
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#CORPUS-UPSTREAM-COMPARISON"
+)]
+fn w2_detach_recovers_only_receipted_effects() {
+    use serde_json::{Value, json};
+    let scratch = tempfile::tempdir().unwrap();
+    let caller = scratch.path().canonicalize().unwrap();
+    let root = caller.join("consumer");
+    let vibe = Path::new(env!("CARGO_BIN_EXE_vibe"))
+        .canonicalize()
+        .unwrap();
+    let call = |op, args: &[&str], success| transition(&root, &caller, &vibe, op, args, success);
+    let source = root.join("openspec");
+    seed_transition_source(&source);
+    put(
+        &source,
+        "changes/add-notifications/tasks.md",
+        "- [ ] Check delivery offline.\n",
+    );
+    put(
+        &source,
+        "changes/add-notifications/opaque.bin",
+        "\0local metadata",
+    );
+    put(
+        &root,
+        "vibe.toml",
+        "# Existing registration\n[project]\ngroup='org.example'\nname='consumer'\nversion='1.0.0'\n",
+    );
+    put(
+        &root,
+        "vibevm/vibespecs/native/graduated.xml",
+        "<norm>Keep delivery auditable.</norm>\n",
+    );
+    put(&root, ".agents/skills/foreign/note", "shared loader\n");
+    let attach = || {
+        let preview = call("attach", &[], true);
+        assert_eq!(
+            call(
+                "attach",
+                &["--apply", preview["digest"].as_str().unwrap()],
+                true
+            )["status"],
+            "complete"
+        );
+    };
+    attach();
+    // Real projects advance between transitions. This closure was not part of the attach digest.
+    put(&source, "changes/archive/finished/closure.md", "accepted\n");
+    let journal = root.join(".vibe/openspec-attach.json");
+    let receipt_bytes = fs::read(&journal).unwrap();
+    let receipt: Value = serde_json::from_slice(&receipt_bytes).unwrap();
+    let installed = attach_inventory(&root);
+    let stale = "0".repeat(64);
+    call(
+        "detach",
+        &["--graph-tasks", "add-notifications", &stale],
+        false,
+    );
+    let unavailable = caller.join("missing-catalogue");
+    call(
+        "detach",
+        &["--registry", unavailable.to_str().unwrap()],
+        false,
+    );
+    assert_eq!(attach_inventory(&root), installed);
+    let mut damaged = receipt.clone();
+    damaged["changes"]["vibe.toml"]["original"] = json!("broken");
+    fs::write(&journal, serde_json::to_vec(&damaged).unwrap()).unwrap();
+    let broken = attach_inventory(&root);
+    call("detach", &[], false);
+    assert_eq!(attach_inventory(&root), broken);
+    fs::write(&journal, &receipt_bytes).unwrap();
+    let preview = call("detach", &[], true);
+    assert_eq!(attach_inventory(&root), installed);
+    assert!(Path::new(preview["recovery"].as_str().unwrap()).is_file());
+    let digest = preview["digest"].as_str().unwrap();
+    call("detach", &["--apply", &stale], false);
+    assert_eq!(attach_inventory(&root), installed);
+    // Simulate process loss after one unlink and its durable completion mark.
+    let removed = "vibeopenspec.project.md";
+    let mut interrupted = receipt.clone();
+    interrupted["detach"] =
+        json!({"plan": preview["plan"], "digest": digest, "completed": [removed]});
+    fs::write(&journal, serde_json::to_vec(&interrupted).unwrap()).unwrap();
+    put(&root, removed, "replacement after interruption\n");
+    let drift = attach_inventory(&root);
+    call("detach", &["--apply", digest], false);
+    assert_eq!(attach_inventory(&root), drift);
+    fs::remove_file(root.join(removed)).unwrap();
+    let pending = attach_inventory(&root);
+    assert_eq!(call("detach", &[], true)["status"], "pending");
+    assert_eq!(attach_inventory(&root), pending);
+    assert_eq!(
+        call("detach", &["--apply", digest], true)["status"],
+        "complete"
+    );
+    let mut restored = installed;
+    restored.remove(".vibe/openspec-attach.json");
+    for row in receipt["plan"]["items"].as_array().unwrap() {
+        let name = row["path"].as_str().unwrap();
+        if let Some(original) = row["before"].as_str() {
+            restored.insert(name.to_string(), original.to_string());
+        } else {
+            restored.remove(name);
+        }
+    }
+    assert_eq!(attach_inventory(&root), restored);
+    assert_eq!(
+        call("detach", &["--apply", digest], true)["status"],
+        "already detached"
+    );
+    assert_eq!(attach_inventory(&root), restored);
+    attach();
+    put(&root, removed, "operator revision\n");
+    let foreign = "vibevm/vibespecs/openspec/foreign-note";
+    put(&root, foreign, "foreign bytes\n");
+    // A surviving registration still needs this slot. An unchanged provider
+    // file must not disappear merely because it was created by attach.
+    let lock = root.join("vibe.lock");
+    let text = fs::read_to_string(&lock).unwrap();
+    fs::write(&lock, format!("{text}\n# retained by another consumer\n")).unwrap();
+    let shared = attach_inventory(&root.join(ENHANCED));
+    let preview = call("detach", &[], true);
+    let apply = ["--apply", preview["digest"].as_str().unwrap()];
+    let report = call("detach", &apply, true);
+    assert_eq!(report["status"], "incomplete");
+    let retained = report["retained"].as_array().unwrap();
+    assert!(retained.contains(&json!(removed)) && retained.contains(&json!(ENHANCED)));
+    assert_eq!(
+        fs::read_to_string(root.join(removed)).unwrap(),
+        "operator revision\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(foreign)).unwrap(),
+        "foreign bytes\n"
+    );
+    assert_eq!(attach_inventory(&root.join(ENHANCED)), shared);
+    let partial = attach_inventory(&root);
+    assert_eq!(call("detach", &apply, true)["status"], "incomplete");
+    assert_eq!(attach_inventory(&root), partial);
+}
+
+fn seed_transition_source(source: &Path) {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vibe-dialect/tests/corpus/openspec/2.2/new-capability/input");
+    for (rel, bytes) in tree_bytes(&corpus) {
+        let dest = source.join(rel);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::write(dest, bytes).unwrap();
+    }
 }

@@ -306,7 +306,7 @@ def reconcile(args, inputs, journal):
     return dict(plan=plan, digest=reviewed, status='complete' if not pending or args.apply else 'pending')
 
 
-def attach(args):
+def transition_inputs(args):
     require(args.vibe_bin.is_absolute(), '--vibe-bin must be absolute')
     for k in ('target','source','vibe_bin','registry'):
         setattr(args, k, plain(getattr(args,k)))
@@ -329,8 +329,16 @@ def attach(args):
                   authored=digest(packed(inventory(args.source))))
     with args.vibe_bin.open('rb') as stream:
         inputs['binary'] = hashlib.file_digest(stream, 'sha256').hexdigest()
+    return provider, inputs
+
+
+def attach(args):
+    provider, inputs = transition_inputs(args)
+    target = args.target
     if state(target/RECEIPT):
-        return reconcile(args, inputs, json.loads((target/RECEIPT).read_bytes()))
+        journal = json.loads((target/RECEIPT).read_bytes())
+        require('detach' not in journal, 'detach in progress')
+        return reconcile(args, inputs, journal)
     data, project, key = project_manifest(target)
     scratch = plain(Path(tempfile.gettempdir()))
     require(not scratch.is_relative_to(target), 'scratch directory must be outside target')
@@ -345,18 +353,238 @@ def attach(args):
         return reconcile(args, inputs, journal)
 
 
+HELPER = 'skills/openspec-to-vibeopenspec/scripts/transition.py'
+LEDGER = '.vibe/package-skills.toml'
+PROJECTIONS = '.agents/skills'
+
+
+def receipt_items(args, journal, inputs):
+    plan = journal['plan']
+    require(plan['schema'] == 1 and digest(packed(plan)) == journal['digest'] and
+            (plan['row'], plan['package'], plan['binding'], plan['mount'], plan['receipt']) ==
+            (ROW, f'{KEY}@{VERSION}', BINDING, MIRROR, RECEIPT), 'damaged attach plan')
+    original = plan['inputs']
+    for key in ('target', 'source', 'provider', 'executable', 'binary'):
+        require(original[key] == inputs[key], f'receipt {key} mismatch')
+    skills = original['skills']
+    require(all(re.fullmatch(r'[a-z0-9][a-z0-9-]*', s) for s in skills), 'invalid projection name')
+    trees = [SLOT, MIRROR, *(f'{PROJECTIONS}/{s}' for s in skills)]
+    files = {'vibe.toml', 'vibe.lock', BINDING}
+    if skills:
+        files.add(LEDGER)
+    parents = {p.as_posix() for n in [*trees, RECEIPT] for p in Path(n).parents if p != Path('.')}
+    items = {}
+    for row in plan['items']:
+        n, before, end = row['path'], row['before'], row['after']
+        path = Path(n)
+        require(n not in items and not path.is_absolute() and '..' not in path.parts and
+                path.as_posix() == n and (n in parents | files or any(path.is_relative_to(t) for t in trees)),
+                f'invalid receipt path: {n}')
+        for value in (before, end):
+            require(value in (None, DIR) or re.fullmatch('[a-f0-9]{64}', value), 'invalid receipt hash')
+        require(end is not None and (n not in parents or end == DIR), 'invalid receipt type')
+        ownership = 'preserved' if before == end else 'created' if before is None else 'extended'
+        require(row['ownership'] == ownership and (ownership != 'extended' or n in ('vibe.toml', 'vibe.lock')),
+                f'invalid receipt ownership: {n}')
+        if ownership != 'preserved':
+            evidence = journal['changes'][n]
+            for k, expected in [('desired', end), ('original', before)]:
+                if expected not in (DIR, None):
+                    require(digest(base64.b64decode(evidence[k], validate=True)) == expected,
+                            f'damaged receipt evidence: {n}')
+        items[n] = row
+    require(files | parents | set(trees) <= items.keys() and
+            sorted(journal['completed']) == sorted(items), 'incomplete attach receipt')
+    return items, skills
+
+
+def registration_users(target, journal, items):
+    # A preserved registration, or one we cannot restore exactly, may still need
+    # its files. Consult the registration which will survive, not the attached one.
+    shared = {}
+    for name in ('vibe.toml', 'vibe.lock'):
+        row = items[name]
+        actual = state(target/name)
+        if actual is None:
+            continue
+        if actual == DIR:
+            shared.update({SLOT: name, MIRROR: name})
+            continue
+        if actual == row['after'] and row['ownership'] != 'preserved':
+            if row['before'] is None:
+                continue
+            data = base64.b64decode(journal['changes'][name]['original'])
+        else:
+            data = (target/name).read_bytes()
+        try:
+            doc = tomllib.loads(data.decode())
+            if name == 'vibe.toml':
+                if any(k.split(':')[-1] == COORD for k in doc.get('requires', {}).get('packages', {})):
+                    shared[SLOT] = name
+                if any(r.get('mount') == 'openspec' for r in doc.get('project', {}).get('sources', [])):
+                    shared[MIRROR] = name
+            elif any(identity(row) or any(dep.split('@')[0].split(':')[-1] == COORD
+                     for dep in row.get('dependencies', [])) for row in doc.get('package', [])):
+                shared[SLOT] = name
+        except (ValueError, AttributeError, TypeError):
+            shared.update({SLOT: name, MIRROR: name})
+    return shared
+
+
+def removal_order(name):
+    path = Path(name)
+    # Consume other projections first, the invoking projection last, then its
+    # receipt, provider and project scaffolding. Within each tree, leaves first.
+    group = (1 if path.is_relative_to(f'{PROJECTIONS}/vibeopenspec-to-openspec') else 0
+             ) if path.is_relative_to(PROJECTIONS) and name != PROJECTIONS else 2
+    return group, -len(path.parts), name
+
+
+def removal_plan(args, journal, items, inputs, skills, recovery):
+    target = args.target
+    shared = registration_users(target, journal, items)
+    if skills:
+        uncertain = None
+        if state(target/LEDGER) not in (None, items[LEDGER]['after']):
+            uncertain = LEDGER
+        for skill in skills:
+            tree = f'{PROJECTIONS}/{skill}'
+            if state(target/tree) == DIR:
+                for child in (target/tree).rglob('*'):
+                    rel = child.relative_to(target).as_posix()
+                    if rel not in items or state(child) != items[rel]['after']:
+                        uncertain = rel
+                        break
+        if uncertain:
+            shared[PROJECTIONS] = shared[SLOT] = shared[LEDGER] = uncertain
+    retained, rows = set(), []
+    for n in sorted(items, key=removal_order):
+        item, path = items[n], target/n
+        actual = state(path)
+        reason = None
+        if item['ownership'] == 'preserved':
+            reason = 'preexisting'
+        elif actual == item['before']:
+            action = 'already removed'
+        elif actual is None:
+            reason = 'removed independently; original not restored'
+        elif actual != item['after']:
+            reason = 'changed'
+        elif owner := next((owner for tree, owner in shared.items() if Path(n).is_relative_to(tree)), None):
+            reason = f'shared by {owner}'
+        elif actual == DIR:
+            for child in sorted(path.iterdir()):
+                rel = child.relative_to(target).as_posix()
+                if rel != RECEIPT and (rel not in items or rel in retained):
+                    reason = f'contains {rel}'
+                    break
+            action = 'remove'
+        else:
+            action = 'restore' if item['before'] is not None else 'remove'
+        if reason:
+            retained.add(n)
+            action = 'retain'
+        rows.append(dict(path=n, observed=actual, action=action, reason=reason))
+    return dict(attach=journal['digest'], inputs=inputs, recovery=recovery, items=rows)
+
+
+def detach(args):
+    provider, inputs = transition_inputs(args)
+    recovery = plain(provider/HELPER)
+    require(recovery.is_file(), 'no independent pinned recovery helper')
+    target, receipt = args.target, plain(args.target/RECEIPT)
+    if not receipt.exists():
+        require(not any((target/n).exists() for n in (BINDING, SLOT, MIRROR)), 'missing attach receipt')
+        return dict(status='already detached', retained=[], recovery=str(recovery))
+    journal = json.loads(receipt.read_bytes())
+    items, skills = receipt_items(args, journal, inputs)
+    # Graph authority is explicit. Never discover a private graph. The coordinator
+    # supplies the expected portable digest from the independently bound entries.
+    tasks = {}
+    for name, expected in args.graph_tasks:
+        require(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]*', name) and name != 'archive' and
+                name not in tasks and re.fullmatch('[a-f0-9]{64}', expected), 'invalid graph task evidence')
+        require(state(args.source/'changes'/name/'tasks.md') == expected, f'stale graph-derived tasks: {name}')
+        tasks[name] = expected
+    inputs['graph_tasks'] = tasks
+    live = removal_plan(args, journal, items, inputs, skills, str(recovery))
+    progress = journal.get('detach')
+    if progress is None:
+        plan = live
+        reviewed = digest(packed(plan))
+        progress = dict(plan=plan, digest=reviewed, completed=[])
+    else:
+        plan, reviewed = progress['plan'], progress['digest']
+        require(digest(packed(plan)) == reviewed and plan | {'items': live['items']} == live and
+                [r['path'] for r in plan['items']] == [r['path'] for r in live['items']], 'damaged or stale removal review')
+        require(set(progress['completed']) <= items.keys(), 'invalid removal progress')
+        for old, now in zip(plan['items'], live['items']):
+            n = old['path']
+            finished = (old['action'] in ('remove', 'restore') and now['action'] == 'already removed'
+                        and now['observed'] == items[n]['before'])
+            require(old == now or finished, f'removal review drift: {n}')
+            require(n not in progress['completed'] or finished, f'completed removal drift: {n}')
+    retained = [r['path'] for r in live['items'] if r['action'] == 'retain']
+    recovery_argv = [sys.executable, '-B', str(recovery), 'detach', '--target', str(target),
+                     '--source', str(args.source), '--registry', str(args.registry),
+                     '--vibe-bin', str(args.vibe_bin)]
+    for change, expected in sorted(tasks.items()):
+        recovery_argv.extend(['--graph-tasks', change, expected])
+    report = dict(plan=live, digest=reviewed, retained=retained, recovery=str(recovery),
+                  recovery_argv=recovery_argv)
+    if args.apply is None:
+        return dict(report, status='pending' if 'detach' in journal else 'preview')
+    require(args.apply == reviewed, 'stale removal digest')
+    print(f'Loader-free recovery preview (argv): {json.dumps(recovery_argv)}', file=sys.stderr, flush=True)
+    if 'detach' not in journal:
+        journal['detach'] = progress
+        atomic(receipt, packed(journal))
+    for row in plan['items']:
+        n = row['path']
+        if row['action'] not in ('remove', 'restore') or n == '.vibe' or n in progress['completed']:
+            continue
+        dest = plain(target/n)
+        actual, item = state(dest), items[n]
+        if actual != item['before']:
+            require(actual == row['observed'], f'drift before removal: {n}')
+            if row['action'] == 'restore':
+                atomic(dest, base64.b64decode(journal['changes'][n]['original']))
+            elif actual == DIR:
+                dest.rmdir()
+            else:
+                dest.unlink()
+        require(state(dest) == item['before'], f'incomplete removal: {n}')
+        progress['completed'].append(n)
+        atomic(receipt, packed(journal))
+    # Keep evidence for retained, non-preexisting items. A repeat cannot turn a
+    # retained edit into a newly authorized removal. Otherwise restore a clean tree.
+    incomplete = any(r['action'] == 'retain' and items[r['path']]['ownership'] != 'preserved'
+                     for r in live['items'])
+    if not incomplete:
+        receipt.unlink()
+        if items['.vibe']['ownership'] == 'created':
+            (target/'.vibe').rmdir()
+    return dict(report, status='incomplete' if incomplete else 'complete')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    cmd = parser.add_subparsers(dest='operation', required=True).add_parser('attach')
-    for flag in ('target','source','vibe-bin','registry'):
-        cmd.add_argument('--'+flag, type=Path, required=True)
-    cmd.add_argument('--skill', action='append', default=[])
-    cmd.add_argument('--apply', metavar='REVIEWED_DIGEST')
+    commands = parser.add_subparsers(dest='operation', required=True)
+    for op in ('attach', 'detach'):
+        cmd = commands.add_parser(op)
+        for flag in ('target','source','vibe-bin','registry'):
+            cmd.add_argument('--'+flag, type=Path, required=True)
+        cmd.add_argument('--apply', metavar='REVIEWED_DIGEST')
+        if op == 'attach':
+            cmd.add_argument('--skill', action='append', default=[])
+        else:
+            cmd.set_defaults(skill=[])
+            cmd.add_argument('--graph-tasks', nargs=2, action='append', default=[], metavar=('CHANGE', 'SHA256'))
     args = parser.parse_args()
     try:
-        print(json.dumps(attach(args), indent=2))
+        print(json.dumps((attach if args.operation == 'attach' else detach)(args), indent=2))
     except (ValueError, OSError, KeyError, TypeError) as error:
-        parser.exit(1, f'attach refused: {error}\n')
+        parser.exit(1, f'{args.operation} refused: {error}\n')
 
 
 if __name__ == '__main__':
