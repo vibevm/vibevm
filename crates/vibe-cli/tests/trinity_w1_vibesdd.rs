@@ -10,6 +10,8 @@ use vibe_test_support::UserScratch;
 
 #[path = "trinity_w1_vibesdd/bridge.rs"]
 mod bridge;
+#[path = "trinity_w1_vibesdd/routes.rs"]
+mod routes;
 
 const PACKAGE: &str = "org.vibevm.world/vibesdd";
 const SLOT: &str = "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.16";
