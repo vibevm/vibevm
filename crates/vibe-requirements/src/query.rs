@@ -3,7 +3,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-054#FACT-QUERY-CONTRACT");
 
 use specmark::spec;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use vibe_specdoc::names::{CHILD_JOINER, decode_title};
 
 use vibe_wire::behaviour::requirements_report::{REQUIREMENTS_EPOCH, validate, validate_query};
 use vibe_wire::generated::requirements_report as wire;
@@ -124,6 +126,40 @@ pub fn query(
     context: &QueryContext,
     provider: Option<&dyn RelationProvider>,
 ) -> Result<wire::RequirementsReport, QueryError> {
+    assemble(query, context, provider, None)
+}
+
+/// Human-only projection; titles belong to the same observation as the report.
+#[derive(Debug)]
+pub struct HumanRequirements {
+    report: wire::RequirementsReport,
+    titles: BTreeMap<String, String>,
+}
+
+impl HumanRequirements {
+    /// Render readable OpenSpec titles alongside the original addresses.
+    pub fn render(&self) -> String {
+        crate::text::render_with_titles(&self.report, &self.titles)
+    }
+}
+
+/// Answer the same query, retaining display titles for its returned rows only.
+pub fn query_human(
+    query: &RequirementsQuery,
+    context: &QueryContext,
+    provider: Option<&dyn RelationProvider>,
+) -> Result<HumanRequirements, QueryError> {
+    let mut titles = BTreeMap::new();
+    let report = assemble(query, context, provider, Some(&mut titles))?;
+    Ok(HumanRequirements { report, titles })
+}
+
+fn assemble(
+    query: &RequirementsQuery,
+    context: &QueryContext,
+    provider: Option<&dyn RelationProvider>,
+    titles: Option<&mut BTreeMap<String, String>>,
+) -> Result<wire::RequirementsReport, QueryError> {
     // Refuse an unacceptable question BEFORE any filesystem access,
     // through the wire owner's own grammar.
     validate_query(&query.effective()).map_err(|source| QueryError::InvalidQuery { source })?;
@@ -197,6 +233,24 @@ pub fn query(
     let total = rows::checked_row_count(all_rows.len())?;
     let truncated = total > query.limit;
     all_rows.truncate(query.limit as usize);
+
+    if let Some(titles) = titles {
+        for unit in outcomes.iter().flat_map(|outcome| &outcome.units) {
+            if unit
+                .origin
+                .as_ref()
+                .is_some_and(|origin| origin.dialect == "openspec" && origin.edition == "2.2")
+                && all_rows
+                    .binary_search_by(|row| row.address.cmp(&unit.address))
+                    .is_ok()
+                && let Some((_, fragment)) = unit.address.rsplit_once('#')
+                && let Some(leaf) = fragment.rsplit(CHILD_JOINER).next()
+                && let Ok(title) = decode_title(leaf)
+            {
+                titles.insert(unit.address.clone(), title);
+            }
+        }
+    }
 
     // The optional enrichment layer: one provider call at most, only
     // when requested, over the limited address set.

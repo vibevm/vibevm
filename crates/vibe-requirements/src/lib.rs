@@ -79,7 +79,7 @@ pub use error::QueryError;
 pub use provider::{
     ProviderError, ProviderOutcome, ProviderSource, RelationProvider, RelationRequest,
 };
-pub use query::{QueryContext, RequirementsQuery, query};
+pub use query::{HumanRequirements, QueryContext, RequirementsQuery, query, query_human};
 pub use vibe_wire::generated::shared::Timestamp;
 
 #[cfg(test)]

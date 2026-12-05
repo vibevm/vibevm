@@ -17,6 +17,13 @@ use vibe_wire::generated::requirements_report::{
 /// is one the wire validator already bounded; no new text is minted
 /// from sources.
 pub fn render(report: &RequirementsReport) -> String {
+    render_with_titles(report, &Default::default())
+}
+
+pub(crate) fn render_with_titles(
+    report: &RequirementsReport,
+    titles: &std::collections::BTreeMap<String, String>,
+) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "requirements {}: selected={} sources={} rows={} truncated={}\n",
@@ -61,9 +68,13 @@ pub fn render(report: &RequirementsReport) -> String {
         out.push_str(&line);
     }
     for row in &report.rows {
+        out.push_str(&row.address);
+        if let Some(title) = titles.get(&row.address) {
+            out.push_str(" title=");
+            out.push_str(title);
+        }
         out.push_str(&format!(
-            "{} authoring={} requires={} adoption={} relations={}\n",
-            row.address,
+            " authoring={} requires={} adoption={} relations={}\n",
             authoring(row),
             requirements(row),
             adoption(row),

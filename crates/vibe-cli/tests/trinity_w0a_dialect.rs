@@ -207,6 +207,130 @@ fn openspec_explains_unapplied_delta_without_blocking() {
 }
 
 #[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-079#TITLE-CODEC-DECODE")]
+fn human_requirements_and_units_pair_unicode_title_with_exact_uri() {
+    const REQ: &str = "spec://org.example/suite/catalog/menu#Caf-c3-a9";
+    const SCENARIO: &str = "spec://org.example/suite/catalog/menu#Caf-c3-a9-s-Hot_caf-c3-a9";
+    const NATIVE: &str = "spec://org.example/suite/native#Caf-c3-a9";
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    node(
+        root,
+        "suite",
+        "project",
+        &[],
+        "\n[[project.sources]]\ndirectory='input'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='openspec'\nedition='2.2'\nmount='catalog'\n",
+    );
+    put(&root.join("input/specs/menu/spec.md"), "# Menu\n\n## Purpose\n\nPlace orders.\n\n## Requirements\n\n### Requirement: Café\n\nThe menu SHALL list coffee.\n\n#### Scenario: Hot café\n\nThe guest receives coffee.\n".as_bytes());
+    put(&root.join(SPECS).join("native.xml"), br#"<spec xmlns="https://vibevm.org/spec/1"><title id="native">Menu</title><Caf-c3-a9 title="Literal" kind="req"><p>Keep this id.</p></Caf-c3-a9></spec>"#);
+    let user = UserScratch::new();
+    let before = snapshot(root, &[]);
+    let run = |args: &[&str]| {
+        let output = user.vibe().current_dir(root).args(args).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(snapshot(root, &[]), before);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let requirements = run(&["requirements"]);
+    let columns = "authoring=unmarked requires=unclassified adoption=not-applicable relations=0";
+    assert!(
+        requirements
+            .lines()
+            .any(|r| r == format!("{REQ} title=Café {columns}")),
+        "{requirements}"
+    );
+    assert!(
+        requirements
+            .lines()
+            .any(|r| r == format!("{NATIVE} {columns}"))
+    );
+    let units = run(&["units"]);
+    assert_eq!(
+        units.lines().skip(2).collect::<Vec<_>>(),
+        [
+            format!("{REQ} kind=req space=baseline key=Café"),
+            format!("{SCENARIO} kind=scenario space=baseline key=Hot café"),
+            format!("{NATIVE} kind=req space=baseline"),
+        ]
+    );
+    fn members(value: &Value, expected: &[&str]) {
+        let object = value.as_object().unwrap();
+        assert_eq!(object.len(), expected.len(), "{object:?}");
+        assert!(
+            expected.iter().all(|key| object.contains_key(*key)),
+            "{object:?}"
+        );
+    }
+    let requirements: Value = serde_json::from_str(&run(&["requirements", "--json"])).unwrap();
+    members(
+        &requirements,
+        &[
+            "requirements",
+            "observation",
+            "query",
+            "sources",
+            "relation_sources",
+            "rows",
+            "truncated",
+        ],
+    );
+    let rows = requirements["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, address) in rows.iter().zip([REQ, NATIVE]) {
+        members(
+            row,
+            &["address", "adoption", "authoring", "relations", "source"],
+        );
+        assert_eq!(row["address"], address);
+    }
+    let units: Value = serde_json::from_str(&run(&["units", "--json"])).unwrap();
+    members(
+        &units,
+        &[
+            "protocol",
+            "observation",
+            "query",
+            "units",
+            "diagnostics",
+            "truncated",
+        ],
+    );
+    let entries = units["units"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    for (entry, (address, key)) in entries.iter().zip([
+        (REQ, Some("Café")),
+        (SCENARIO, Some("Hot café")),
+        (NATIVE, None),
+    ]) {
+        members(
+            entry,
+            &[
+                "address",
+                "kind",
+                "key",
+                "label",
+                "parent",
+                "space",
+                "digest",
+                "source",
+                "origin",
+                "relations",
+            ],
+        );
+        assert_eq!(entry["address"], address);
+        assert_eq!(entry["key"], json!(key));
+    }
+    assert_eq!(
+        run(&["requirements", "--quiet"]),
+        "requirements 2: selected=. sources=1 rows=2 truncated=false\n"
+    );
+    assert_eq!(
+        run(&["units", "--quiet"]),
+        "units 1: units=3 truncated=false\n"
+    );
+}
+
+#[test]
 fn sync_changes_only_selected_owned_mounts() {
     let scratch = tempfile::tempdir().unwrap();
     let user = UserScratch::new();

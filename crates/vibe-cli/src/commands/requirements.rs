@@ -2,16 +2,15 @@
 //! (PROP-054 `##FACT-QUERY-CONTRACT` / `##REF-REQUIREMENTS-SURFACES`; R7
 //! architecture §6.1).
 //!
-//! A parser and a renderer, and deliberately nothing else. The ONE
-//! constructor of report members is [`vibe_requirements::query`]: this
+//! A parser and a renderer, and deliberately nothing else. The library
+//! owns the shared constructor of report members: this
 //! command builds the effective query, resolves the selected node,
 //! injects the clock and — only when asked — the specmap relation
 //! provider, then prints exactly what comes back. It assembles no report
 //! member, joins no source, reads no authored document itself, and never
 //! renders a fact's prose. `--json` is the generated root exactly; the
-//! human and quiet text are both projections of the shared
-//! [`vibe_requirements::text::render`], so the CLI and MCP cannot drift
-//! into two different answers to the same question.
+//! human projection adds titles from that observation; quiet prints only
+//! the usual report summary.
 //!
 //! **Read-only by construction.** The surface discovers the selected workspace,
 //! resolves the materialized-format default through the existing configuration
@@ -28,7 +27,6 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-054#FACT-QUERY-CONTR
 use anyhow::{Context as _, Result};
 use specmark::spec;
 use vibe_wire::generated::lifecycle_state::LifecycleState;
-use vibe_wire::generated::requirements_report::RequirementsReport;
 
 use crate::cli::RequirementsArgs;
 use crate::output::Context;
@@ -79,8 +77,19 @@ pub fn run(ctx: &Context, args: RequirementsArgs) -> Result<()> {
         None
     };
 
-    let report = vibe_requirements::query(&query, &context, provider)?;
-    emit(ctx, &report)
+    if ctx.is_json() || ctx.is_quiet() {
+        let report = vibe_requirements::query(&query, &context, provider)?;
+        if ctx.is_json() {
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        } else {
+            let text = vibe_requirements::text::render(&report);
+            ctx.summary(text.lines().next().unwrap_or_default());
+        }
+    } else {
+        let human = vibe_requirements::query_human(&query, &context, provider)?;
+        print!("{}", human.render());
+    }
+    Ok(())
 }
 
 /// The current lifecycle run id, when durable state carries one THIS
@@ -127,28 +136,6 @@ fn joined_run_id(state: &LifecycleState, selected: &str) -> Option<String> {
     (state.run.selected.as_deref() == Some(selected))
         .then(|| state.run.run_id.clone())
         .flatten()
-}
-
-/// The three output shapes, all derived from the SAME validated report.
-fn emit(ctx: &Context, report: &RequirementsReport) -> Result<()> {
-    if ctx.is_json() {
-        // The generated root EXACTLY — printed directly rather than
-        // wrapped in a vibe envelope (the shape `vibe explain --json`
-        // and `vibe query --json` already established), so `--json`
-        // output parses as one requirements report and nothing else.
-        println!("{}", serde_json::to_string_pretty(report)?);
-        return Ok(());
-    }
-    let text = vibe_requirements::text::render(report);
-    if ctx.is_quiet() {
-        // Quiet's contract is one line, and the shared projection's own
-        // first line IS that summary. Taking it rather than minting one
-        // here keeps quiet and human output from drifting.
-        ctx.summary(text.lines().next().unwrap_or_default());
-        return Ok(());
-    }
-    print!("{text}");
-    Ok(())
 }
 
 // The grammar reds, the join's truth table and the surface fence live in
