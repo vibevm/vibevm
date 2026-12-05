@@ -8,11 +8,27 @@ use std::{
 use vibe_test_support::UserScratch;
 
 fn with_installed_packages(requirements: &str, check: impl FnOnce(&Path)) {
+    with_installed_closure(requirements, false, |root, _report| check(root));
+}
+
+const RUST_BUILD_HOOK: &str = "org.vibevm.ai-native/rust-ai-native-lang#build-tools";
+
+// A Rust dependency needs this host control even when it is transitive.
+fn with_installed_closure(
+    requirements: &str,
+    includes_rust: bool,
+    check: impl FnOnce(&Path, &serde_json::Value),
+) {
     let scratch = UserScratch::new();
     let project = tempfile::tempdir().unwrap();
+    let controls = if includes_rust {
+        format!("[extensions]\ndisable = [\"{RUST_BUILD_HOOK}\"]\n")
+    } else {
+        String::new()
+    };
     fs::write(
         project.path().join("vibe.toml"),
-        format!("[project]\ngroup = \"org.example\"\nname = \"consumer\"\nversion = \"1.0.0\"\n[requires.packages]\n{requirements}\n"),
+        format!("[project]\ngroup = \"org.example\"\nname = \"consumer\"\nversion = \"1.0.0\"\n[requires.packages]\n{requirements}\n{controls}"),
     )
     .unwrap();
     let registry = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -22,12 +38,31 @@ fn with_installed_packages(requirements: &str, check: impl FnOnce(&Path)) {
     let result = scratch
         .vibe()
         .current_dir(project.path())
-        .args(["--offline", "install", "--assume-yes", "--registry"])
+        .args([
+            "--offline",
+            "--json",
+            "install",
+            "--assume-yes",
+            "--registry",
+        ])
         .arg(registry)
         .output()
         .unwrap();
     assert!(result.status.success(), "{result:?}");
-    check(project.path());
+    let reports = serde_json::Deserializer::from_slice(&result.stdout)
+        .into_iter::<serde_json::Value>()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let report = reports.last().unwrap();
+    assert_eq!(report["command"], "install");
+    assert_eq!(report["ok"], true);
+    assert_eq!(report["complete"], true);
+    if let Some(outcomes) = report.get("contributions") {
+        for outcome in outcomes.as_array().unwrap() {
+            assert_ne!(outcome["key"].as_str().unwrap(), RUST_BUILD_HOOK);
+        }
+    }
+    check(project.path(), report);
 }
 
 fn text(path: &Path) -> String {
@@ -178,6 +213,18 @@ assert verdict['status'] == 'valid', verdict
 }
 
 const GO_PROVIDER: &str = "org.vibevm.ai-native/go-ai-native-lang";
+const RUST_PROVIDER: &str = "org.vibevm.ai-native/rust-ai-native-lang";
+const TS_PROVIDER: &str = "org.vibevm.ai-native/typescript-ai-native-lang";
+const RUST_TEMPLATE: &[&str] = &[
+    "cargo",
+    "test",
+    "--locked",
+    "--offline",
+    "-p",
+    "{package}",
+    "{test}",
+];
+const TS_TEMPLATE: &[&str] = &["node", "--test", "--test-reporter=tap", "{test_file}"];
 const SIDECAR: &str = "verify-capability.toml";
 const GO_TEMPLATE: [&str; 6] = [
     "go",
@@ -236,6 +283,7 @@ enum Discovery {
 struct Inventory {
     commands: Vec<Vec<String>>,
     languages: Vec<serde_json::Value>,
+    extensions: Vec<serde_json::Value>,
 }
 
 fn inventory(root: &Path) -> Inventory {
@@ -259,10 +307,14 @@ fn inventory(root: &Path) -> Inventory {
         .as_array()
         .unwrap()
         .clone();
-    assert!(observe(&["extensions", "--json"])["declarations"].is_array());
+    let extensions = observe(&["extensions", "--json"])["declarations"]
+        .as_array()
+        .unwrap()
+        .clone();
     Inventory {
         commands,
         languages,
+        extensions,
     }
 }
 
@@ -327,6 +379,10 @@ fn go_target(root: &Path, args: &[String]) -> anyhow::Result<()> {
     let relative = target
         .strip_prefix("./")
         .ok_or_else(|| anyhow::anyhow!("not a local Go package"))?;
+    relative_target(root, relative)
+}
+
+fn relative_target(root: &Path, relative: &str) -> anyhow::Result<()> {
     let mut path = root.to_path_buf();
     for part in relative.split('/') {
         anyhow::ensure!(
@@ -370,8 +426,33 @@ fn resolve_binding(
         vibe_core::Group::parse(group)?;
         vibe_core::PackageName::parse(name)?;
         ensure!(group.trim() == group && rows.insert(binding.provider.as_str(), binding).is_none());
-        if binding.provider == GO_PROVIDER {
-            go_target(root, &binding.target_args)?;
+        match binding.provider.as_str() {
+            GO_PROVIDER => go_target(root, &binding.target_args)?,
+            RUST_PROVIDER => {
+                let [package, filter] = binding.target_args.as_slice() else {
+                    anyhow::bail!("expected a Cargo package and test filter")
+                };
+                ensure!(
+                    !package.is_empty()
+                        && !package.starts_with('-')
+                        && package
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
+                );
+                ensure!(
+                    !filter.trim().is_empty()
+                        && !filter.trim_start().starts_with('-')
+                        && !filter.chars().any(char::is_control)
+                );
+            }
+            TS_PROVIDER => {
+                let [file] = binding.target_args.as_slice() else {
+                    anyhow::bail!("expected a test file")
+                };
+                ensure!(!file.trim().is_empty() && !file.trim_start().starts_with('-'));
+                relative_target(root, file.strip_prefix("./").unwrap_or(file))?;
+            }
+            _ => (),
         }
     }
     let Some(binding) = rows.get(provider) else {
@@ -446,13 +527,17 @@ fn resolve_binding(
             && cap.verify.working_dir == "."
             && cap.verify.evidence_kind == "nonzero-test-run"
     );
-    match provider {
-        GO_PROVIDER => {
-            ensure!(cap.marker_syntax == "//spec:" && cap.verify.command == GO_TEMPLATE);
-            cap.verify.command[5].clone_from(&binding.target_args[0]);
-        }
+    let (marker, template) = match provider {
+        GO_PROVIDER => ("//spec:", GO_TEMPLATE.as_slice()),
+        RUST_PROVIDER => ("specmark", RUST_TEMPLATE),
+        TS_PROVIDER => ("@spec-jsdoc", TS_TEMPLATE),
         _ => anyhow::bail!("unknown command shape"),
-    }
+    };
+    ensure!(cap.marker_syntax == marker && cap.verify.command == template);
+    // All supported templates end with their ordered positional targets. Copy
+    // each argument as one value; never join, split or interpret it as shell.
+    let positions = template.iter().take_while(|s| !s.starts_with('{')).count();
+    cap.verify.command[positions..].clone_from_slice(&binding.target_args);
     Ok(Discovery::Selected(cap))
 }
 
@@ -613,6 +698,7 @@ fn check_release_rejections(root: &Path, installed: &Path, inv: &Inventory) {
     let mut observation = Inventory {
         commands: vec![],
         languages: inv.languages.clone(),
+        extensions: vec![],
     };
     let old_hash = observation.languages[0]["content_hash"]
         .as_str()
@@ -702,6 +788,138 @@ fn check_release_rejections(root: &Path, installed: &Path, inv: &Inventory) {
             discover(&consumer, &config, GO_PROVIDER, &observation),
             (Discovery::Blocked, vec![descriptor])
         );
+    }
+}
+
+#[test]
+fn w0b_rust_typescript_bindings_select_installed_sidecars() {
+    for (provider, marker, args, expected, bad_args) in [
+        (
+            RUST_PROVIDER,
+            "specmark",
+            r#"["demo", "tests::smoke"]"#,
+            &[
+                "cargo",
+                "test",
+                "--locked",
+                "--offline",
+                "-p",
+                "demo",
+                "tests::smoke",
+            ][..],
+            &[
+                r#"["demo"]"#,
+                r#"["demo", 1]"#,
+                r#"["demo", ""]"#,
+                r#"["", "smoke"]"#,
+                r#"["--all", "smoke"]"#,
+                r#"["demo", "--list"]"#,
+            ][..],
+        ),
+        (
+            TS_PROVIDER,
+            "@spec-jsdoc",
+            r#"["tests/demo.test.js"]"#,
+            &[
+                "node",
+                "--test",
+                "--test-reporter=tap",
+                "tests/demo.test.js",
+            ][..],
+            &[
+                "[]",
+                r#"["a", "b"]"#,
+                "[1]",
+                r#"[""]"#,
+                r#"["--watch"]"#,
+                r#"["tests/../../outside.js"]"#,
+            ][..],
+        ),
+    ] {
+        let rust = provider == RUST_PROVIDER;
+        let requirements = format!(r#""lang:{provider}" = "=1.0.14""#);
+        with_installed_closure(&requirements, rust, |project, _| {
+            let root = project.canonicalize().unwrap();
+            let slot = root
+                .join("vibevm/vibedeps")
+                .join(provider.replace('/', "."))
+                .join("1.0.14");
+            let readme = text(&slot.join("README.md"));
+            assert!(readme.contains("[Verify descriptor](verify-capability.toml)"));
+            assert!(readme.contains("rules/lead-bounded.md#verify-binding"));
+            let config = root.join("bindings.toml");
+            let row = |enabled, targets| {
+                format!(
+                    "[[binding]]\nprovider = \"{provider}\"\nenabled = {enabled}\ntarget_args = {targets}\n"
+                )
+            };
+            let write = |rows| fs::write(&config, format!("schema = 1\n{rows}")).unwrap();
+            let enabled = row(true, args);
+            let disabled = row(false, args);
+            write(enabled.clone());
+            let before = project_snapshot(&root);
+            let inv = inventory(&root);
+            if rust {
+                let mut hooks = inv
+                    .extensions
+                    .iter()
+                    .filter(|d| d["key"] == RUST_BUILD_HOOK);
+                let hook = hooks.next().expect("installed build-tools declaration");
+                assert!(hooks.next().is_none());
+                assert_eq!(hook["provider"]["identity"], provider);
+                assert_eq!(hook["provider"]["version"], "1.0.14");
+                assert_eq!(hook["point"], "slot:post-install");
+                assert_eq!(hook["state"], "disabled");
+                assert_eq!(hook["effective"], false);
+                assert!(
+                    !slot.join("target").exists(),
+                    "install built the Rust tools"
+                );
+            }
+            let run = || discover(&root, &config, provider, &inv);
+            assert_eq!(
+                run(),
+                (
+                    Discovery::Selected(Capability {
+                        schema: 1,
+                        provider: provider.into(),
+                        version: "1.0.14".into(),
+                        marker_syntax: marker.into(),
+                        verify: Verify {
+                            command: expected.iter().map(|s| s.to_string()).collect(),
+                            working_dir: ".".into(),
+                            read_only: true,
+                            evidence_kind: "nonzero-test-run".into()
+                        },
+                    }),
+                    vec![slot.join(SIDECAR)]
+                )
+            );
+            assert_eq!(
+                inv.commands,
+                [
+                    vec!["list", "--kind", "stack", "--json"],
+                    vec!["list", "--kind", "lang", "--json"],
+                    vec!["extensions", "--json"]
+                ]
+            );
+            assert!(
+                before == project_snapshot(&root),
+                "discovery changed {provider} consumer"
+            );
+            for (rows, expected) in [
+                (disabled.clone(), Discovery::Skipped),
+                (format!("{disabled}{enabled}"), Discovery::Blocked),
+                (format!("{enabled}{enabled}"), Discovery::Blocked),
+            ] {
+                write(rows);
+                assert_eq!(run(), (expected, vec![]));
+            }
+            for targets in bad_args {
+                write(row(true, targets));
+                assert_eq!(run(), (Discovery::Blocked, vec![]), "{provider}: {targets}");
+            }
+        });
     }
 }
 
