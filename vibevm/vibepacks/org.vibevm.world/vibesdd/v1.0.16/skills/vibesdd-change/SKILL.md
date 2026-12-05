@@ -1,9 +1,16 @@
 ---
 name: vibesdd-change
-description: Start a local or bound change with intent, acceptance and pinned operations.
+description: Explain current behavior, start an agreed change, or amend a retained contract.
 ---
 
-Start a local change with `vibe change new --title "Limit retries"`. For a bound change, cite each installed origin document separately. Never pass a bare package coordinate. Use the retained change id in subsequent commands.
-Write intent and acceptance before the first operation. Ask only when an unknown changes the contract, never to confirm the stated intent. Use `vibe change op` with `--pin`, one operation at a time. End with `vibe change check ID` and inspect each operation for `fresh`; an exit code alone is not freshness. Report operations and hand off to build, not acceptance.
+## Explore
 
-[Recipe](references/start.md)
+For a question about today, trace the caller, read the current rule and find its witness. Answer from the checkout without opening a change, question, plan or workflow session. [Explore a cutoff race](references/start.md#explore).
+
+## Start
+
+For a new, agreed intent, use the short native path: `vibe change new --title "Limit retries"`. Cite each installed origin document separately for a bound change. Write intent and acceptance, then append and pin each new operation. Ask only when an unknown changes the contract, never to confirm the stated intent. [Start and check a change](references/start.md#start).
+
+## Update
+
+For an amendment, use the existing ID. Compare the promise, row and witness before proposing an edit; prior completion is not evidence for a new promise. [Preview and amend in place](references/start.md#update).
