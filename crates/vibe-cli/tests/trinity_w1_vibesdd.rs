@@ -8,6 +8,9 @@ use std::{
 use tempfile::TempDir;
 use vibe_test_support::UserScratch;
 
+#[path = "trinity_w1_vibesdd/bridge.rs"]
+mod bridge;
+
 const PACKAGE: &str = "org.vibevm.world/vibesdd";
 const SLOT: &str = "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.16";
 const SKILLS: [&str; 6] = [
@@ -26,15 +29,19 @@ struct Consumer {
 }
 
 impl Consumer {
-    fn install() -> Self {
-        let consumer = Self {
+    fn new() -> Self {
+        Self {
             project: TempDir::new().unwrap(),
             user: UserScratch::new(),
             registry: Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../vibevm/vibepacks")
                 .canonicalize()
                 .unwrap(),
-        };
+        }
+    }
+
+    fn install() -> Self {
+        let consumer = Self::new();
         fs::write(
             consumer.root().join("vibe.toml"),
             r#"[project]
