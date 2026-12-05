@@ -463,13 +463,14 @@ fn pickup_report(user: &UserScratch, root: &Path, args: &[&str]) -> serde_json::
 
 // The CLI unit inventory is not a question or work-item inventory. Read those
 // via the same public edition recipe over the authored bytes of this feature.
-fn pickup_change(root: &Path) -> vibe_dialect::LoweredChange {
-    let files = [PICKUP, "specs/pickup/tasks.md"]
+fn feature_change(root: &Path, feature: &str) -> vibe_dialect::LoweredChange {
+    let files = ["spec.md", "tasks.md"]
         .into_iter()
+        .map(|file| format!("specs/{feature}/{file}"))
         .filter(|p| root.join(p).is_file())
         .map(|p| vibe_dialect::SourceFile {
-            path: p.into(),
-            bytes: fs::read(root.join(p)).unwrap(),
+            bytes: fs::read(root.join(&p)).unwrap(),
+            path: p,
         })
         .collect();
     vibe_dialect::recipe("speckit", "1.4")
@@ -477,8 +478,12 @@ fn pickup_change(root: &Path) -> vibe_dialect::LoweredChange {
         .lower(&vibe_dialect::SourceTree { files })
         .changes
         .into_iter()
-        .find(|c| c.name == "pickup")
+        .find(|c| c.name == feature)
         .unwrap()
+}
+
+fn pickup_change(root: &Path) -> vibe_dialect::LoweredChange {
+    feature_change(root, "pickup")
 }
 
 #[test]
@@ -1101,4 +1106,264 @@ fn w3_analysis_distinguishes_unverified_from_unobserved() {
             }
         });
     }
+}
+
+// A fresh inventory joins to the same locked slot each time. This fixture has
+// one approved executable and two literal arguments, never a shell command.
+#[test]
+fn w3_bound_slice_converges_only_approved_gaps() {
+    let implement = authored_card("vsk-implement");
+    let converge = authored_card("vsk-converge");
+    let user = UserScratch::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let runner = Path::new(env!("CARGO"));
+    fixture_file(
+        root,
+        "vibe.toml",
+        &format!(
+            "[project]\ngroup='org.demo'\nname='shop'\nversion='1.0.0'\n[requires.packages]\n'lang:{LANG}'='=1.0.14'\n"
+        ),
+    );
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+    let install = user
+        .vibe()
+        .current_dir(root)
+        .args(["--offline", "install", "--assume-yes", "--registry"])
+        .arg(registry)
+        .output()
+        .unwrap();
+    assert!(install.status.success(), "{install:?}");
+    let queries = analysis_commands(&implement, CART);
+    assert_eq!(
+        queries,
+        [
+            vec!["list", "--kind", "stack", "--json"],
+            vec!["list", "--kind", "lang", "--json"],
+            vec!["extensions", "--json"]
+        ]
+    );
+    let inv: Vec<_> = queries
+        .iter()
+        .map(|q| analysis_query(&user, root, q, false))
+        .collect();
+    assert!(inv[0]["packages"].is_array() && inv[2]["declarations"].is_array());
+    let configure = |provider, enabled| {
+        fixture_file(
+            root,
+            "verify-bindings.toml",
+            &format!(
+                "schema=1\n[[binding]]\nprovider='{provider}'\nenabled={enabled}\ntarget_args=['cart','cart_count']\n"
+            ),
+        )
+    };
+    for (provider, enabled, exe, expected) in [
+        (None, true, runner, "not-configured"),
+        (
+            Some("org.other/rust-ai-native-lang"),
+            true,
+            runner,
+            "not-configured",
+        ),
+        (Some(LANG), false, runner, "skipped"),
+        (
+            Some(LANG),
+            true,
+            &root.join("missing-executable"),
+            "blocked",
+        ),
+        (Some(LANG), true, runner, "selected"),
+    ] {
+        if let Some(p) = provider {
+            configure(p, enabled);
+        }
+        assert_eq!(cart_verifier(root, &inv[1], exe), expected);
+        assert!(implement.contains(&format!("`{expected}`")));
+    }
+    let binding: toml::Table = document(&root.join("verify-bindings.toml"))
+        .parse()
+        .unwrap();
+    let targets = binding["binding"][0]["target_args"].as_array().unwrap();
+    let slot = format!("vibevm/vibedeps/{}/1.0.14", LANG.replace('/', "."));
+    let sidecar: toml::Table = document(&root.join(slot).join("verify-capability.toml"))
+        .parse()
+        .unwrap();
+    let verify = &sidecar["verify"];
+    let argv: Vec<_> = verify["command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| match v.as_str().unwrap() {
+            "{package}" => targets[0].as_str().unwrap(),
+            "{test}" => targets[1].as_str().unwrap(),
+            literal => literal,
+        })
+        .collect();
+    assert_eq!(argv[0], "cargo");
+    let build = tempfile::tempdir().unwrap();
+    let run = || {
+        Command::new(runner)
+            .current_dir(root.join(verify["working_dir"].as_str().unwrap()))
+            .args(&argv[1..])
+            .env("CARGO_TARGET_DIR", build.path())
+            .env("CARGO_BUILD_JOBS", "4")
+            .env("CARGO_NET_OFFLINE", "true")
+            .output()
+            .unwrap()
+    };
+    let setup = run();
+    assert!(
+        !setup.status.success() && String::from_utf8_lossy(&setup.stderr).contains("Cargo.toml")
+    );
+    fixture_file(
+        root,
+        "Cargo.toml",
+        "[package]\nname='cart'\nversion='0.1.0'\nedition='2021'\n[workspace]\n",
+    );
+    fixture_file(
+        root,
+        "Cargo.lock",
+        "version = 3\n[[package]]\nname='cart'\nversion='0.1.0'\n",
+    );
+    fixture_file(
+        root,
+        "src/lib.rs",
+        "pub fn count(_: &[u8]) -> usize { 1 }\n",
+    );
+    let zero = run();
+    assert!(
+        zero.status.success() && String::from_utf8_lossy(&zero.stdout).contains("running 0 tests")
+    );
+    assert!(implement.contains("`unwitnessed`"));
+    let feature = "specs/001-cart";
+    fixture_file(
+        root,
+        &format!("{feature}/spec.md"),
+        "### User Story 1 - Read the count (Priority: P1)\nRead the count before checkout.\n### Functional Requirements\n- **FR-001**: Show the number of items, including zero for an empty cart.\n",
+    );
+    // The oracle is independent of the subject. Only the empty input is the
+    // approved implementation slice; adjacent failures remain convergence candidates.
+    let witness =
+        "#[test] fn cart_count() { assert_eq!(cart::count(&[]), 0, \"empty cart count\"); }\n";
+    fixture_file(root, "tests/count.rs", witness);
+    let old = run();
+    let red = String::from_utf8_lossy(&old.stdout);
+    assert!(
+        !old.status.success()
+            && red.contains("empty cart count")
+            && red.contains("left: 1")
+            && red.contains("right: 0")
+            && red.contains("0 passed; 1 failed"),
+        "{old:?}"
+    );
+    fixture_file(
+        root,
+        "src/lib.rs",
+        "pub fn count(items: &[u8]) -> usize { usize::from(!items.is_empty()) }\n",
+    );
+    let green = run();
+    assert!(
+        green.status.success()
+            && String::from_utf8_lossy(&green.stdout).contains("test cart_count ... ok")
+            && String::from_utf8_lossy(&green.stdout).contains("1 passed; 0 failed"),
+        "{green:?}"
+    );
+    // Trace is independently absent: no marker in either the source or case.
+    assert!(
+        ["src/lib.rs", "tests/count.rs"]
+            .iter()
+            .all(|p| !document(&root.join(p)).contains(COUNT))
+    );
+    let mut keys = Vec::new();
+    for (n, input) in [(2, "two items"), (3, "three items"), (4, "four items")] {
+        fixture_file(
+            root,
+            "tests/count.rs",
+            &format!(
+                "#[test] fn cart_count() {{ let seen=cart::count(&[0;{n}]); assert_eq!(seen,{n},\"input: {input} | expected: {n} | observed: {{seen}}\"); }}\n"
+            ),
+        );
+        let evidence = run();
+        assert!(!evidence.status.success());
+        let stdout = String::from_utf8(evidence.stdout).unwrap();
+        let mismatch = stdout
+            .lines()
+            .find_map(|l| l.split_once("failed: input: "))
+            .unwrap()
+            .1;
+        assert_eq!(mismatch, format!("{input} | expected: {n} | observed: 1"));
+        keys.push(format!("{COUNT} | input: {mismatch}"));
+    }
+    let tasks = format!("{feature}/tasks.md");
+    let original = format!(
+        "# Counts\r\n- [ ] T001 [US1] Test the empty count\r\n- [ ] T002 [US1] {COUNT} | input: four items | expected: 4 | check every displayed value"
+    );
+    fixture_file(root, &tasks, &original);
+    fixture_file(
+        root,
+        "specs/001-cart-v2/tasks.md",
+        &format!("- [ ] T003 [US1] {}\n", keys[0].replace(COUNT, SIBLING)),
+    );
+    let sibling = snapshot(&root.join("specs/001-cart-v2"));
+    let proposed = example(&converge).trim_end();
+    assert!(proposed.ends_with(&keys[0]));
+    let other = proposed.replace("T003", "T004").replace(&keys[0], &keys[1]);
+    let preview = || {
+        let lines = document(&root.join(&tasks));
+        let work = feature_change(root, "001-cart").work_items;
+        keys.iter()
+            .map(|key| {
+                let expectation = key.split_once(" | observed:").unwrap().0;
+                let entries: Vec<_> = work
+                    .iter()
+                    .map(|w| lines.lines().nth((w.line - 1) as usize).unwrap())
+                    .collect();
+                if entries.iter().any(|l| l.ends_with(key)) {
+                    "duplicate"
+                } else if entries
+                    .iter()
+                    .any(|l| l.contains(&format!("{expectation} |")))
+                {
+                    "covered"
+                } else {
+                    "new"
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let apply = |approved: &[&str]| {
+        use std::io::Write;
+        let classes = preview();
+        for (i, line) in [proposed, other.as_str()].into_iter().enumerate() {
+            if approved.contains(&line) && classes[i] == "new" {
+                let mut file = fs::OpenOptions::new()
+                    .append(true)
+                    .open(root.join(&tasks))
+                    .unwrap();
+                write!(file, "\r\n{line}\r\n").unwrap();
+            }
+        }
+    };
+    unchanged(&user, root, || {
+        assert_eq!(preview(), ["new", "new", "covered"]);
+        apply(&[]);
+    });
+    apply(&[proposed]);
+    assert_eq!(
+        document(&root.join(&tasks)),
+        format!("{original}\r\n{proposed}\r\n")
+    );
+    assert_eq!(snapshot(&root.join("specs/001-cart-v2")), sibling);
+    let items = feature_change(root, "001-cart").work_items;
+    assert_eq!(items.len(), 3);
+    let added = &items[2];
+    assert!(added.id == "work-t003" && !added.checked && added.serves.len() == 1);
+    assert_eq!(added.serves[0].document, "001-cart/spec");
+    assert_eq!(added.serves[0].id.as_deref(), Some("US1"));
+    unchanged(&user, root, || {
+        let again = preview();
+        assert_eq!(again, ["duplicate", "new", "covered"]);
+        assert!(again.iter().all(|s| converge.contains(&format!("`{s}`"))));
+        apply(&[]);
+    });
 }
