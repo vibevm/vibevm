@@ -2120,6 +2120,408 @@ fn exercise_scratch_transition(checkout: &Path, case: TransitionCase) {
     }
 }
 
+// External release evidence. No default bundle, generated pin, or simulated upstream tool.
+#[test]
+#[ignore = "requires the owner-supplied offline Spec Kit qualification bundle"]
+fn w3_pinned_codex_bash_continues_after_detach() {
+    pinned_codex_bash::qualify();
+}
+
+mod pinned_codex_bash {
+    use super::*;
+    use serde::Deserialize;
+    use std::collections::BTreeSet;
+
+    const CREATE: &str = ".specify/scripts/bash/create-new-feature.sh";
+    const COMMON: &str = ".specify/scripts/bash/common.sh";
+    const POINTER: &str = ".specify/feature.json";
+    const MANIFEST: &str = "VIBE_SPECKIT_QUALIFICATION_MANIFEST";
+
+    #[derive(Deserialize)]
+    struct Pin {
+        path: PathBuf,
+        sha256: String,
+    }
+
+    #[derive(Deserialize)]
+    struct Bundle {
+        schema: u32,
+        release: String,
+        integration: String,
+        script_variant: String,
+        specify: Pin,
+        distribution: Pin,
+        fixture_root: PathBuf,
+        assets: Vec<Pin>,
+        create_argv: Vec<String>,
+        resolve_argv: Vec<String>,
+        initial_feature: PathBuf,
+        expected_feature: PathBuf,
+    }
+
+    fn relative(field: &str, path: &Path) {
+        let name = path.to_str().expect("UTF-8 manifest path");
+        assert!(
+            !path.is_absolute()
+                && !name.contains(['\\', ':'])
+                && name.split('/').all(|c| !matches!(c, "" | "." | "..")),
+            "{field}: not a normalized relative path: {path:?}"
+        );
+    }
+
+    fn verify(field: &str, file: &Path, pin: &Pin) {
+        use sha2::{Digest, Sha256};
+        assert!(
+            file.is_absolute() && file.is_file(),
+            "{field}: expected absolute regular file {file:?}"
+        );
+        let mut digest = Sha256::new();
+        let mut f = fs::File::open(file).unwrap_or_else(|e| panic!("{field} {file:?}: {e}"));
+        io::copy(&mut f, &mut digest).unwrap();
+        let actual = format!("{:x}", digest.finalize());
+        assert_eq!(
+            actual,
+            pin.sha256.to_ascii_lowercase(),
+            "{field} SHA-256: {file:?}"
+        );
+        eprintln!("{field} {file:?} sha256={actual}");
+    }
+
+    // Copy regular files, never links (including directory links and linked Git worktrees).
+    // Close the asset inventory over the installed runtime rather than trusting that all
+    // helpers sourced by today's scripts happen to appear in the manifest.
+    fn copy_fixture(b: &Bundle, root: &Path) {
+        let src = &b.fixture_root;
+        assert!(src.is_absolute() && src.is_dir(), "fixture_root: {src:?}");
+        let mut assets = BTreeSet::new();
+        for pin in &b.assets {
+            relative("assets.path", &pin.path);
+            assert!(
+                assets.insert(pin.path.as_path()),
+                "duplicate assets.path: {:?}",
+                pin.path
+            );
+        }
+        for required in [
+            CREATE,
+            COMMON,
+            ".specify/init-options.json",
+            ".specify/templates/spec-template.md",
+        ] {
+            assert!(
+                assets.contains(Path::new(required)),
+                "assets missing {required}"
+            );
+        }
+        let card = [
+            ".agents/skills/speckit-specify/SKILL.md",
+            ".codex/skills/speckit-specify/SKILL.md",
+            ".codex/prompts/speckit.specify.md",
+        ]
+        .into_iter()
+        .find(|p| assets.contains(Path::new(p)))
+        .expect("assets missing installed Codex speckit.specify card");
+        let mut directories = Vec::new();
+        for entry in walkdir::WalkDir::new(src).follow_root_links(false) {
+            let entry = entry.unwrap_or_else(|e| panic!("fixture_root {src:?}: {e}"));
+            let p = entry.path();
+            let rel = p.strip_prefix(src).unwrap();
+            let dest = root.join(rel);
+            if entry.file_type().is_dir() {
+                fs::create_dir_all(&dest).unwrap();
+                directories.push((dest, entry.metadata().unwrap().permissions()));
+            } else {
+                assert!(
+                    entry.file_type().is_file() && rel != Path::new(".git"),
+                    "fixture_root link, gitfile or special file: {p:?}"
+                );
+                // Project prose and feature sources are not installed runtime inputs.
+                if [".specify", ".agents", ".codex"]
+                    .iter()
+                    .any(|d| rel.starts_with(d))
+                    && rel != Path::new(POINTER)
+                {
+                    assert!(assets.contains(rel), "unlisted fixture asset {rel:?}");
+                }
+                fs::copy(p, &dest).unwrap_or_else(|e| panic!("fixture_root copy {p:?}: {e}"));
+            }
+        }
+        for (dir, mode) in directories.into_iter().rev() {
+            fs::set_permissions(dir, mode).unwrap();
+        }
+        for pin in &b.assets {
+            verify("assets", &root.join(&pin.path), pin);
+        }
+        assert!(
+            !document(&root.join(card)).trim().is_empty(),
+            "empty Codex card: {card}"
+        );
+    }
+
+    // Schema 1 resolver argv: bash -c 'source .specify/scripts/bash/common.sh && get_feature_paths'.
+    // Accept the literal procedure, not arbitrary shell code or a cached path supplied by CI.
+    fn procedure(b: &Bundle) {
+        let bash = |s: &str| matches!(s, "bash" | "/bin/bash" | "/usr/bin/bash");
+        let [shell, script, args @ ..] = b.create_argv.as_slice() else {
+            panic!("create_argv: missing Bash or create script")
+        };
+        assert!(
+            bash(shell) && script.strip_prefix("./").unwrap_or(script) == CREATE,
+            "create_argv must run Bash and {CREATE}: {:?}",
+            b.create_argv
+        );
+        let mut args = args.iter();
+        let mut request = false;
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--json" | "--timestamp" => (),
+                "--number" => assert!(
+                    args.next()
+                        .is_some_and(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())),
+                    "create_argv: invalid --number"
+                ),
+                "--short-name" => assert!(
+                    args.next().is_some_and(|s| !s.is_empty()
+                        && !s.starts_with('-')
+                        && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')),
+                    "create_argv: invalid --short-name"
+                ),
+                s if !s.starts_with('-') && !s.trim().is_empty() && !s.contains('\0') => {
+                    request = true
+                }
+                _ => panic!("create_argv: unsupported argument {arg:?}"),
+            }
+        }
+        assert!(request, "create_argv: missing feature request");
+        let [shell, flag, code] = b.resolve_argv.as_slice() else {
+            panic!("resolve_argv: expected Bash -c and the literal resolver procedure")
+        };
+        assert!(
+            bash(shell)
+                && flag == "-c"
+                && ["source", "."].into_iter().any(|source| [" && ", "; "]
+                    .into_iter()
+                    .any(|op| code == &format!("{source} {COMMON}{op}get_feature_paths"))),
+            "resolve_argv: expected {COMMON} get_feature_paths, got {:?}",
+            b.resolve_argv
+        );
+    }
+
+    // No inherited feature selection, Git configuration, Bash startup or user hooks.
+    // Fail closed on systems without a working offline network namespace.
+    fn run(root: &Path, home: &Path, argv: &[String]) -> String {
+        let out = Command::new("/usr/bin/bwrap")
+            .env_clear()
+            .args([
+                "--unshare-all",
+                "--new-session",
+                "--die-with-parent",
+                "--ro-bind",
+                "/",
+                "/",
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+            ])
+            .arg("--bind")
+            .arg(root)
+            .arg(root)
+            .arg("--bind")
+            .arg(home)
+            .arg(home)
+            .arg("--chdir")
+            .arg(root)
+            .arg("--")
+            .args(argv)
+            .env("HOME", home)
+            .env("TMPDIR", home)
+            .env(
+                "PATH",
+                std::env::join_paths([
+                    home.join("bin"),
+                    PathBuf::from("/usr/bin"),
+                    PathBuf::from("/bin"),
+                ])
+                .unwrap(),
+            )
+            .env("LC_ALL", "C.UTF-8")
+            .env("NO_COLOR", "1")
+            .env("COLUMNS", "120")
+            .env("PYTHONSAFEPATH", "1")
+            .env("PYTHONNOUSERSITE", "1")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env("UV_OFFLINE", "1")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "core.hooksPath")
+            .env("GIT_CONFIG_VALUE_0", "/dev/null")
+            .env("GIT_ALLOW_PROTOCOL", "")
+            .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
+            .output()
+            .unwrap_or_else(|e| panic!("offline Bash prerequisite (bwrap), argv={argv:?}: {e}"));
+        eprintln!("argv={argv:?} exit={}", out.status);
+        assert!(out.status.success(), "argv={argv:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn resolve(b: &Bundle, root: &Path, home: &Path, expected: &Path) {
+        let output = run(root, home, &b.resolve_argv);
+        let dirs: Vec<_> = output
+            .lines()
+            .filter_map(|s| s.strip_prefix("FEATURE_DIR="))
+            .collect();
+        let [value] = dirs.as_slice() else {
+            panic!("resolve_argv: no unique FEATURE_DIR in {output:?}")
+        };
+        let unquoted = value
+            .strip_prefix('\'')
+            .and_then(|v| v.strip_suffix('\''))
+            .or_else(|| value.strip_prefix('"').and_then(|v| v.strip_suffix('"')))
+            .unwrap_or(value);
+        assert_eq!(
+            root.join(unquoted),
+            root.join(expected),
+            "get_feature_paths FEATURE_DIR"
+        );
+        let pointer: serde_json::Value =
+            serde_json::from_str(&document(&root.join(POINTER))).expect(".specify/feature.json");
+        assert_eq!(
+            pointer["feature_directory"].as_str().map(Path::new),
+            Some(expected),
+            "{POINTER}: {pointer}"
+        );
+        eprintln!("get_feature_paths={unquoted:?} pointer={expected:?}");
+    }
+
+    pub(super) fn qualify() {
+        let path = PathBuf::from(std::env::var_os(MANIFEST).unwrap_or_else(|| {
+            panic!("missing {MANIFEST}: owner/CI must supply the pinned offline bundle")
+        }));
+        assert!(path.is_absolute(), "{MANIFEST} must be absolute: {path:?}");
+        let b: Bundle = serde_json::from_str(&document(&path))
+            .unwrap_or_else(|e| panic!("{MANIFEST} {path:?}: {e}"));
+        assert_eq!(b.schema, 1, "schema");
+        assert_eq!(b.release, "1.4.8", "release");
+        assert_eq!(b.integration, "codex", "integration");
+        assert_eq!(b.script_variant, "bash", "script_variant");
+        for (field, feature) in [
+            ("initial_feature", &b.initial_feature),
+            ("expected_feature", &b.expected_feature),
+        ] {
+            relative(field, feature);
+            assert_eq!(
+                feature.parent(),
+                Some(Path::new("specs")),
+                "{field}: {feature:?}"
+            );
+        }
+        assert_ne!(
+            b.initial_feature, b.expected_feature,
+            "expected_feature must be fresh"
+        );
+        procedure(&b);
+        let runtime = || {
+            verify("distribution", &b.distribution.path, &b.distribution);
+            verify("specify", &b.specify.path, &b.specify);
+        };
+        runtime();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        copy_fixture(&b, &root);
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&b.specify.path, bin.join("specify")).unwrap();
+        let version = run(
+            &root,
+            home.path(),
+            &[
+                b.specify
+                    .path
+                    .to_str()
+                    .expect("specify.path UTF-8")
+                    .to_owned(),
+                "version".into(),
+            ],
+        );
+        let releases: Vec<_> = version
+            .lines()
+            .map(|s| s.trim_matches(|c: char| c.is_whitespace() || c == '│'))
+            .filter_map(|s| s.strip_prefix("CLI Version"))
+            .map(|s| s.trim_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '│')))
+            .collect();
+        assert_eq!(releases, [b.release.as_str()], "specify version: {version}");
+        eprintln!("Spec Kit CLI release={}", b.release);
+        let first = root.join(&b.initial_feature);
+        let second = root.join(&b.expected_feature);
+        assert!(
+            first.join("spec.md").is_file(),
+            "initial_feature missing spec.md: {first:?}"
+        );
+        assert!(
+            !second.try_exists().unwrap(),
+            "expected_feature already present: {second:?}"
+        );
+        let before = snapshot(&first);
+        let hashes = |tree: &BTreeMap<PathBuf, (u32, Node)>| {
+            tree.iter()
+                .filter_map(|(p, (_, n))| match n {
+                    Node::File(bytes) => Some((p.clone(), transition_digest(bytes))),
+                    _ => None,
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
+        eprintln!("initial_feature before: {:?}", hashes(&before));
+        let protected = || {
+            [".specify", ".agents", ".codex"]
+                .map(|p| root.join(p))
+                .map(|p| p.exists().then(|| snapshot(&p)))
+        };
+        let upstream = protected();
+        resolve(&b, &root, home.path(), &b.initial_feature);
+        exercise_scratch_transition(&root, TransitionCase::Untouched);
+        assert_eq!(
+            snapshot(&first),
+            before,
+            "initial_feature changed on detach"
+        );
+        // The helper may create an empty .agents/skills hierarchy for its own projection.
+        for (old, new) in upstream.iter().zip(protected()) {
+            if old.is_some() {
+                assert_eq!(old, &new, "upstream installation changed on detach");
+            }
+        }
+        runtime();
+        for pin in &b.assets {
+            verify("assets", &root.join(&pin.path), pin);
+        }
+        resolve(&b, &root, home.path(), &b.initial_feature);
+        assert!(
+            !second.try_exists().unwrap(),
+            "expected_feature exists before create_argv"
+        );
+        run(&root, home.path(), &b.create_argv);
+        assert!(
+            second
+                .join("spec.md")
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file())
+                && second.symlink_metadata().is_ok_and(|m| m.is_dir()),
+            "create_argv did not create {second:?}/spec.md"
+        );
+        resolve(&b, &root, home.path(), &b.expected_feature);
+        let after = snapshot(&first);
+        eprintln!("initial_feature after: {:?}", hashes(&after));
+        assert_eq!(
+            after, before,
+            "continuation changed the initial_feature tree"
+        );
+    }
+}
+
 const ATTACH: &str = "speckit-to-vibespeckit";
 const DETACH: &str = "vibespeckit-to-speckit";
 const SETUP: &str = "speckit-classic-setup";
