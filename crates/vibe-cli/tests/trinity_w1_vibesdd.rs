@@ -772,3 +772,533 @@ fn w1_recover_native_fold() {
     assert_eq!(fs::read(base).unwrap(), applied);
     assert_eq!(project_files(c.root()), missing);
 }
+
+const RECEIPT_LIMIT: &str = "spec://org.example/consumer/common/receipts#LIMIT";
+const RUST_LANG: &str = "org.vibevm.ai-native/rust-ai-native-lang";
+const RUST_TEMPLATE: [&str; 7] = [
+    "cargo",
+    "test",
+    "--locked",
+    "--offline",
+    "-p",
+    "{package}",
+    "{test}",
+];
+
+fn build_consumer(requirement: &str, registry: Option<&Path>) -> Consumer {
+    let c = Consumer::new();
+    let controls = if registry.is_none() {
+        format!("[extensions]\ndisable=['{RUST_LANG}#build-tools']\n")
+    } else {
+        String::new()
+    };
+    let manifest = format!(
+        "[project]\ngroup='org.example'\nname='consumer'\nversion='1.0.0'\n[requires.packages]\n{requirement}\n{controls}"
+    );
+    fs::write(c.root().join("vibe.toml"), manifest).unwrap();
+    c.command()
+        .args([
+            "--offline",
+            "--no-recommends",
+            "install",
+            "--assume-yes",
+            "--registry",
+        ])
+        .arg(registry.unwrap_or(&c.registry))
+        .assert()
+        .success();
+    c
+}
+
+// Model the published decision for this one authorized Rust target. No command dispatch here.
+fn build_binding(
+    c: &Consumer,
+    inventories: &[serde_json::Value],
+    binding: &toml::Table,
+) -> &'static str {
+    let rows = binding["binding"].as_array().unwrap();
+    let [b] = rows.as_slice() else {
+        return if rows.is_empty() {
+            "not-configured"
+        } else {
+            "blocked"
+        };
+    };
+    if b["enabled"].as_bool() == Some(false) {
+        return "skipped";
+    }
+    let provider = b["provider"].as_str().unwrap();
+    let lock = table(c.root().join("vibe.lock"));
+    let mut candidates = lock["package"].as_array().unwrap().iter().filter(|r| {
+        r["kind"].as_str() == Some("lang")
+            && format!(
+                "{}/{}",
+                r["group"].as_str().unwrap(),
+                r["name"].as_str().unwrap()
+            ) == provider
+    });
+    let Some(row) = candidates.next() else {
+        return "blocked";
+    };
+    let version = row["version"].as_str().unwrap();
+    let hash = row["content_hash"].as_str().unwrap();
+    if candidates.next().is_some()
+        || !inventories[1]["packages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| {
+                r["name"] == row["name"].as_str().unwrap()
+                    && r["version"] == version
+                    && r["content_hash"] == hash
+            })
+    {
+        return "blocked";
+    }
+    let slot = c
+        .root()
+        .join("vibevm/vibedeps")
+        .join(provider.replace('/', "."))
+        .join(version);
+    let manifest = table(slot.join("vibe.toml"));
+    if ["kind", "name", "group", "version"]
+        .iter()
+        .any(|key| manifest["package"][*key] != row[*key])
+    {
+        return "blocked";
+    }
+    // Installed receipt is generated, not a released file. Hash released bytes in lock order.
+    use sha2::{Digest, Sha256};
+    let mut sha = Sha256::new();
+    let files = project_files(&slot);
+    for (name, data) in files
+        .iter()
+        .filter(|(name, _)| name.as_path() != Path::new(".vibe-slot.toml"))
+    {
+        sha.update(name.to_str().unwrap().replace('\\', "/"));
+        sha.update([0]);
+        sha.update(data);
+        sha.update([0]);
+    }
+    if format!("sha256:{:x}", sha.finalize()) != hash {
+        return "blocked";
+    }
+    let Some(bytes) = files.get(Path::new("verify-capability.toml")) else {
+        return "not-configured";
+    };
+    let Ok(d) = std::str::from_utf8(bytes).unwrap().parse::<toml::Table>() else {
+        return "blocked";
+    };
+    let verify = &d["verify"];
+    if binding["schema"].as_integer() == Some(1)
+        && b["enabled"].as_bool() == Some(true)
+        && b["target_args"] == toml::Value::try_from(["receipts", "tests::cap"]).unwrap()
+        && d["schema"].as_integer() == Some(1)
+        && d["provider"].as_str() == Some(provider)
+        && d["version"].as_str() == Some(version)
+        && d["marker_syntax"].as_str() == Some("specmark")
+        && verify["read_only"].as_bool() == Some(true)
+        && verify["working_dir"].as_str() == Some(".")
+        && verify["evidence_kind"].as_str() == Some("nonzero-test-run")
+        && verify["command"] == toml::Value::try_from(RUST_TEMPLATE).unwrap()
+    {
+        "selected"
+    } else {
+        "blocked"
+    }
+}
+
+fn check_inventory(recipe: &str, artifacts: &Path) {
+    let lines = examples(section(recipe, "## Capability inventory"));
+    assert_eq!(
+        lines,
+        [
+            "vibe list --kind stack --json",
+            "vibe list --kind lang --json",
+            "vibe extensions --json"
+        ]
+    );
+    let touched = artifacts.join("runner-executed");
+    let sentinel = artifacts.join(if cfg!(windows) { "cargo.cmd" } else { "cargo" });
+    fs::write(
+        &sentinel,
+        if cfg!(windows) {
+            "@type nul > \"%BUILD_SENTINEL%\"\r\n"
+        } else {
+            "#!/bin/sh\n: > \"$BUILD_SENTINEL\"\n"
+        },
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&sentinel, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::join_paths(
+        std::iter::once(artifacts.to_owned())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let inventory = |c: &Consumer| -> Vec<serde_json::Value> {
+        lines
+            .iter()
+            .map(|line| {
+                let cmd = vibe_doc::examples::command::parse(line).unwrap();
+                let result = c
+                    .command()
+                    .env("PATH", &path)
+                    .env("BUILD_SENTINEL", &touched)
+                    .arg("--offline")
+                    .args(cmd.args)
+                    .assert()
+                    .success();
+                serde_json::from_slice(&result.get_output().stdout).unwrap()
+            })
+            .collect()
+    };
+    let config = format!(
+        "schema=1\n[[binding]]\nprovider='{RUST_LANG}'\nenabled=true\ntarget_args=['receipts','tests::cap']\n"
+    );
+    let direct = format!("'lang:{RUST_LANG}'='=1.0.14'");
+    let legacy = "'stack:org.vibevm.ai-native/rust-ai-native'='=1.0.13'";
+    for (req, state, ver) in [
+        (&direct[..], "selected", "1.0.14"),
+        (legacy, "not-configured", "1.0.13"),
+    ] {
+        let c = build_consumer(req, None);
+        let config_path = c.root().join("verification.toml");
+        fs::write(&config_path, &config).unwrap();
+        let before = project_files(c.root());
+        let inv = inventory(&c);
+        assert!(
+            inv[0]["packages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["name"] == "rust-ai-native")
+                == (req == legacy)
+        );
+        assert!(
+            inv[1]["packages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["name"] == "rust-ai-native-lang" && r["version"] == ver)
+        );
+        assert!(
+            inv[2]["declarations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["key"] == format!("{RUST_LANG}#build-tools"))
+        );
+        assert_eq!(build_binding(&c, &inv, &table(config_path)), state);
+        assert_eq!(
+            build_binding(
+                &c,
+                &inv,
+                &config
+                    .replace("org.vibevm.ai-native", "org.other")
+                    .parse()
+                    .unwrap()
+            ),
+            "blocked"
+        );
+        assert_eq!(
+            build_binding(
+                &c,
+                &inv,
+                &config
+                    .replace("enabled=true", "enabled=false")
+                    .parse()
+                    .unwrap()
+            ),
+            "skipped"
+        );
+        assert_eq!(project_files(c.root()), before);
+    }
+    // Install a disposable, self-consistent release so rejection is for unsafe argv, not stale hash.
+    let registry = artifacts.join("registry");
+    let slot = registry.join(RUST_LANG).join("v1.0.14");
+    fs::create_dir_all(&slot).unwrap();
+    let src = Consumer::new().registry.join(RUST_LANG).join("v1.0.14");
+    fs::write(slot.join("vibe.toml"), "[package]\ngroup='org.vibevm.ai-native'\nname='rust-ai-native-lang'\nkind='lang'\nversion='1.0.14'\n").unwrap();
+    let unsafe_descriptor = fs::read_to_string(src.join("verify-capability.toml"))
+        .unwrap()
+        .replace("\"test\"", "\"fix\"");
+    fs::write(slot.join("verify-capability.toml"), unsafe_descriptor).unwrap();
+    let c = build_consumer(&direct, Some(&registry));
+    assert_eq!(
+        build_binding(&c, &inventory(&c), &config.parse().unwrap()),
+        "blocked"
+    );
+    assert!(!touched.exists(), "inventory executed the runner");
+}
+
+fn build_head(c: &Consumer) -> String {
+    assert!(fixture_git(c, &["status", "--porcelain", "-uall"]).is_empty());
+    fixture_git(c, &["rev-parse", "--verify", "HEAD"])
+}
+
+// Keep diagnostics even for a run that contributes no observation.
+fn build_run(
+    c: &Consumer,
+    logs: &Path,
+    id: &str,
+    command: &str,
+    edge: &serde_json::Value,
+) -> (std::process::Output, Vec<serde_json::Value>) {
+    let head = build_head(c);
+    let args = vibe_doc::examples::command::parse(command).unwrap();
+    let out = std::process::Command::new(env!("CARGO"))
+        .args(args.args)
+        .current_dir(c.root())
+        .env("CARGO_TERM_COLOR", "never")
+        .env("CARGO_TARGET_DIR", logs.join("target"))
+        .env("CARGO_BUILD_JOBS", "4")
+        .env("CARGO_NET_OFFLINE", "true")
+        .output()
+        .unwrap();
+    let dir = logs.join(id);
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("stdout"), &out.stdout).unwrap();
+    fs::write(dir.join("stderr"), &out.stderr).unwrap();
+    fs::write(dir.join("status"), out.status.to_string()).unwrap();
+    assert_eq!(build_head(c), head);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let targets: Vec<_> = stderr
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("Running unittests "))
+        .collect();
+    let cases: Vec<_> = stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("test ")?.split_once(" ... "))
+        .collect();
+    let mut rows = Vec::new();
+    if let ([target], [(item, result)]) = (targets.as_slice(), cases.as_slice()) {
+        let (source, exe) = target.strip_suffix(')').unwrap().rsplit_once(" (").unwrap();
+        let file = Path::new(exe).file_name().unwrap().to_str().unwrap();
+        let (krate, _) = file.rsplit_once('-').unwrap();
+        let symbol = format!("{krate}::{item}");
+        let outcome = match (*result, out.status.success()) {
+            ("ok", true) if stdout.contains("test result: ok. 1 passed; 0 failed;") => Some("pass"),
+            ("FAILED", false)
+                if stdout.contains("test result: FAILED. 0 passed; 1 failed;")
+                    && stdout.contains("fourth issue must refuse")
+                    && stdout.contains("left: Some(4)")
+                    && stdout.contains("right: None") =>
+            {
+                Some("fail")
+            }
+            _ => None,
+        };
+        if matches!(
+            source.replace('\\', "/").as_str(),
+            "crates/receipts/src/lib.rs" | "src/lib.rs"
+        ) && edge["crate_name"] == krate
+            && edge["symbol"] == symbol
+            && let Some(outcome) = outcome
+        {
+            rows.push(serde_json::json!({"commit":head,"run_id":id,"crate_name":krate,"symbol":symbol,"outcome":outcome}));
+        }
+    }
+    fs::write(
+        dir.join("evidence.json"),
+        serde_json::to_vec(&rows).unwrap(),
+    )
+    .unwrap();
+    (out, rows)
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#VIBESDD-SKILL-BUILD")]
+fn w1_build_evidence_boundary() {
+    let c = Consumer::install();
+    c.project_skills();
+    let card = c.root().join(".claude/skills/vibesdd-build");
+    let skill = fs::read_to_string(card.join("SKILL.md")).unwrap();
+    let recipe = fs::read_to_string(card.join("references/evidence.md")).unwrap();
+    let choice = section(&skill, "## Choose a ready slice");
+    assert!(
+        choice.contains("leave totals blocked")
+            && choice.contains("three receipts followed by a refusal")
+            && choice.contains("only the issuance path and its named regression")
+    );
+    let logs = TempDir::new().unwrap();
+    check_inventory(&recipe, logs.path());
+    let [test] = examples(section(&recipe, "## Observe one caller"))[..] else {
+        panic!("expected one scoped test");
+    };
+    assert_eq!(
+        test,
+        "cargo test --locked --offline -p receipts --lib tests::cap -- --exact"
+    );
+    let doc = "vibevm/vibespecs/common/receipts.xml";
+    fs::create_dir_all(c.root().join("vibevm/vibespecs/common")).unwrap();
+    let xml = "<spec xmlns=\"https://vibevm.org/spec/1\"><LIMIT title=\"Limit\" kind=\"req\"><p>Issue receipts.</p></LIMIT></spec>";
+    fs::write(
+        c.root().join(doc),
+        vibe_specdoc::to_xml(&vibe_specdoc::from_xml(xml).unwrap()),
+    )
+    .unwrap();
+    let created = run_example(&c, "vibe change new --title 'Limit receipt issuance'", "");
+    let id = created["change_id"].as_str().unwrap();
+    run_example(
+        &c,
+        &format!(
+            "vibe change op retext --change ID --target {RECEIPT_LIMIT} --body 'Issue three receipts then refuse.' --pin"
+        ),
+        id,
+    );
+    let change = c.root().join("vibevm/vibespecs/changes").join(id);
+    fs::write(
+        change.join("intent.md"),
+        "Limit receipt issuance; leave reporting alone.",
+    )
+    .unwrap();
+    fs::write(
+        change.join("acceptance.md"),
+        "The first three calls issue receipts; the fourth refuses.",
+    )
+    .unwrap();
+    let host: toml::Table = include_str!("../../../Cargo.toml").parse().unwrap();
+    let mut dep = host["workspace"]["dependencies"]["specmark"].clone();
+    dep["path"] = c
+        .registry
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join(dep["path"].as_str().unwrap())
+        .to_str()
+        .unwrap()
+        .into();
+    let lib = c.root().join("crates/receipts");
+    fs::create_dir_all(lib.join("src")).unwrap();
+    fs::write(
+        c.root().join("Cargo.toml"),
+        "[workspace]\nmembers=['crates/receipts']\nresolver='2'\n",
+    )
+    .unwrap();
+    fs::write(lib.join("Cargo.toml"),format!("[package]\nname='receipts'\nversion='0.1.0'\nedition='2024'\n[dev-dependencies]\nspecmark={dep}\n")).unwrap();
+    fs::write(lib.join("src/lib.rs"),format!("mod issue; pub use issue::issue;\n#[cfg(test)] mod tests {{\n#[test]\n#[specmark::spec(verifies = \"{RECEIPT_LIMIT}\")]\nfn cap() {{ for n in 0..3 {{assert_eq!(super::issue(n),Some(n+1));}} assert_eq!(super::issue(3),None,\"fourth issue must refuse\"); }}\n#[test] fn unrelated() {{ panic!(\"different failure\"); }} }}\n")).unwrap();
+    let old = "pub fn issue(n: usize) -> Option<usize> { (n <= 3).then_some(n + 1) }\n";
+    fs::write(lib.join("src/issue.rs"), old).unwrap();
+    fs::write(c.root().join("specmap.toml"),"namespace='org.example/consumer'\nscan_roots=['crates/receipts']\nspec_roots=['vibevm/vibespecs']\n").unwrap();
+    c.command()
+        .args(["--offline", "install", "--assume-yes", "--registry"])
+        .arg(&c.registry)
+        .assert()
+        .success();
+    assert!(
+        std::process::Command::new(env!("CARGO"))
+            .args(["generate-lockfile", "--offline"])
+            .current_dir(c.root())
+            .status()
+            .unwrap()
+            .success()
+    );
+    fixture_git(&c, &["init", "-q"]);
+    fixture_git(&c, &["add", "-f", "."]);
+    fixture_git(
+        &c,
+        &[
+            "commit",
+            "-qm",
+            "Exercise fourth issuance against old limit",
+        ],
+    );
+    let red = build_head(&c);
+    let coverage = |run: Option<&str>| {
+        let cmd = if run.is_some() {
+            "vibe coverage --change ID --evidence PATH"
+        } else {
+            "vibe coverage --change ID"
+        };
+        assert!(recipe.split('`').any(|span| span == cmd));
+        let mut cli = c.command();
+        cli.env("VIBE_SETTINGS", c.root().join("settings"))
+            .args(["--json", "coverage", "--change", id]);
+        if let Some(run) = run {
+            cli.arg("--evidence")
+                .arg(logs.path().join(run).join("evidence.json"));
+        }
+        let out = cli.assert().success();
+        let report: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+        assert_eq!(report["snapshot"]["evaluation_oid"], build_head(&c));
+        let [row] = report["rows"].as_array().unwrap().as_slice() else {
+            panic!(
+                "{report}: {}",
+                run_example(&c, "vibe change review ID --against HEAD", id)
+            );
+        };
+        assert_eq!(row["address"], RECEIPT_LIMIT);
+        row.clone()
+    };
+    let uncovered = coverage(None);
+    assert_eq!(
+        uncovered["coverage_state"], "edge-present-run-not-observed",
+        "{uncovered}"
+    );
+    let [edge] = uncovered["edges"].as_array().unwrap().as_slice() else {
+        panic!("one mapped target required");
+    };
+    assert_eq!(edge["verb"], "verifies");
+    for (run, cmd, success, diagnostic) in [
+        (
+            "empty",
+            test.replace("tests::cap", "tests::absent"),
+            true,
+            "0 passed; 0 failed;",
+        ),
+        (
+            "setup",
+            test.replace("-p receipts", "-p absent"),
+            false,
+            "absent",
+        ),
+        (
+            "unrelated",
+            test.replace("tests::cap", "tests::unrelated"),
+            false,
+            "different failure",
+        ),
+    ] {
+        let (out, rows) = build_run(&c, logs.path(), run, &cmd, edge);
+        assert_eq!(out.status.success(), success);
+        assert!(String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).contains(diagnostic));
+        assert!(rows.is_empty());
+        assert_eq!(coverage(Some(run)), uncovered);
+    }
+    let (_, failed) = build_run(&c, logs.path(), "red", test, edge);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["commit"], red);
+    assert_eq!(failed[0]["outcome"], "fail");
+    assert_ne!(coverage(Some("red"))["coverage_state"], "verified-observed");
+    fs::write(lib.join("src/issue.rs"), old.replace("<=", "<")).unwrap();
+    fixture_git(
+        &c,
+        &[
+            "commit",
+            "-qm",
+            "Refuse fourth issuance",
+            "--",
+            "crates/receipts/src/issue.rs",
+        ],
+    );
+    let green = build_head(&c);
+    assert_ne!(red, green);
+    assert_eq!(
+        fixture_git(&c, &["diff", "--name-only", &red, &green]),
+        "crates/receipts/src/issue.rs"
+    );
+    let (_, passed) = build_run(&c, logs.path(), "green", test, edge);
+    assert_eq!(passed.len(), 1);
+    assert_eq!(passed[0]["commit"], green);
+    assert_eq!(passed[0]["outcome"], "pass");
+    let covered = coverage(Some("green"));
+    assert_eq!(covered["coverage_state"], "verified-observed");
+    assert_eq!(covered["edges"], uncovered["edges"]);
+    assert_eq!(covered["observations"], serde_json::json!(passed));
+}
