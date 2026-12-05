@@ -4,15 +4,39 @@ use super::*;
 use specmark::spec;
 
 impl DeclaredSkillProjection {
+    fn partition_project_aliases(
+        &self,
+        provider: &str,
+        name: &str,
+    ) -> Result<(Vec<Agent>, Vec<Agent>)> {
+        let mut capable = Vec::new();
+        let mut skipped = Vec::new();
+        for task in self.tasks.iter().filter(|task| {
+            task.scope == Scope::Project && task.provider == provider && task.name == name
+        }) {
+            if task
+                .agent
+                .skills_root(Scope::Project, Some(&self.project_root))?
+                .is_some()
+            {
+                capable.push(task.agent);
+            } else {
+                skipped.push(task.agent);
+            }
+        }
+        Ok((capable, skipped))
+    }
+
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-INSTALL")]
     pub fn install(&self, dry_run: bool) -> Result<Vec<PackageSkillReport>> {
         let mut reports = Vec::new();
         let mut processed = std::collections::BTreeSet::new();
         for task in &self.tasks {
-            if task
-                .agent
-                .skills_root(task.scope, Some(&self.project_root))?
-                .is_none()
+            if task.scope != Scope::Project
+                && task
+                    .agent
+                    .skills_root(task.scope, Some(&self.project_root))?
+                    .is_none()
             {
                 reports.push(crate::pkgskill::skipped(
                     &task.name,
@@ -25,16 +49,16 @@ impl DeclaredSkillProjection {
                 if !processed.insert((task.provider.clone(), task.name.clone())) {
                     continue;
                 }
-                let aliases = self
-                    .tasks
-                    .iter()
-                    .filter(|candidate| {
-                        candidate.scope == Scope::Project
-                            && candidate.provider == task.provider
-                            && candidate.name == task.name
-                    })
-                    .map(|candidate| candidate.agent)
-                    .collect::<Vec<_>>();
+                let (aliases, skipped) =
+                    self.partition_project_aliases(&task.provider, &task.name)?;
+                reports.extend(
+                    skipped.into_iter().map(|agent| {
+                        crate::pkgskill::skipped(&task.name, agent, task.scope.as_str())
+                    }),
+                );
+                if aliases.is_empty() {
+                    continue;
+                }
                 let binding = collect_project_skill_bindings(&self.project_root)?
                     .into_iter()
                     .find(|b| {
@@ -70,27 +94,24 @@ impl DeclaredSkillProjection {
         intent: &crate::activation::ActivationIntent,
         retain: bool,
     ) -> Result<()> {
-        let mut checked = std::collections::BTreeSet::new();
+        let mut groups = std::collections::BTreeMap::new();
         for task in &self.tasks {
             if task.scope == Scope::Project {
-                if !checked.insert((task.provider.clone(), task.name.clone())) {
+                let std::collections::btree_map::Entry::Vacant(group) =
+                    groups.entry((task.provider.as_str(), task.name.as_str()))
+                else {
+                    continue;
+                };
+                let (aliases, _) = self.partition_project_aliases(&task.provider, &task.name)?;
+                let aliases = group.insert(aliases);
+                if aliases.is_empty() {
                     continue;
                 }
-                let aliases = self
-                    .tasks
-                    .iter()
-                    .filter(|candidate| {
-                        candidate.scope == Scope::Project
-                            && candidate.provider == task.provider
-                            && candidate.name == task.name
-                    })
-                    .map(|candidate| candidate.agent)
-                    .collect::<Vec<_>>();
                 crate::pkgskill::receipt::project_group_intent(
                     &self.project_root,
                     &task.provider,
                     &task.name,
-                    &aliases,
+                    aliases,
                     intent,
                     false,
                 )?;
@@ -107,22 +128,16 @@ impl DeclaredSkillProjection {
         }
         if retain {
             let mut retained = Vec::new();
-            let mut processed = std::collections::BTreeSet::new();
             for task in &self.tasks {
                 let result = if task.scope == Scope::Project {
-                    if !processed.insert((task.provider.clone(), task.name.clone())) {
+                    let Some(aliases) =
+                        groups.remove(&(task.provider.as_str(), task.name.as_str()))
+                    else {
+                        continue;
+                    };
+                    if aliases.is_empty() {
                         continue;
                     }
-                    let aliases = self
-                        .tasks
-                        .iter()
-                        .filter(|candidate| {
-                            candidate.scope == Scope::Project
-                                && candidate.provider == task.provider
-                                && candidate.name == task.name
-                        })
-                        .map(|candidate| candidate.agent)
-                        .collect::<Vec<_>>();
                     crate::pkgskill::receipt::project_group_intent(
                         &self.project_root,
                         &task.provider,
@@ -234,10 +249,11 @@ impl DeclaredSkillProjection {
         let mut reports = Vec::with_capacity(self.tasks.len());
         let mut processed = std::collections::BTreeSet::new();
         for task in &self.tasks {
-            if task
-                .agent
-                .skills_root(task.scope, Some(&self.project_root))?
-                .is_none()
+            if task.scope != Scope::Project
+                && task
+                    .agent
+                    .skills_root(task.scope, Some(&self.project_root))?
+                    .is_none()
             {
                 reports.push(crate::pkgskill::skipped(
                     &task.name,
@@ -250,16 +266,16 @@ impl DeclaredSkillProjection {
                 if !processed.insert((task.provider.clone(), task.name.clone())) {
                     continue;
                 }
-                let aliases = self
-                    .tasks
-                    .iter()
-                    .filter(|candidate| {
-                        candidate.scope == Scope::Project
-                            && candidate.provider == task.provider
-                            && candidate.name == task.name
-                    })
-                    .map(|candidate| candidate.agent)
-                    .collect::<Vec<_>>();
+                let (aliases, skipped) =
+                    self.partition_project_aliases(&task.provider, &task.name)?;
+                reports.extend(
+                    skipped.into_iter().map(|agent| {
+                        crate::pkgskill::skipped(&task.name, agent, task.scope.as_str())
+                    }),
+                );
+                if aliases.is_empty() {
+                    continue;
+                }
                 let binding = collect_project_skill_bindings(&self.project_root)?
                     .into_iter()
                     .find(|b| {
