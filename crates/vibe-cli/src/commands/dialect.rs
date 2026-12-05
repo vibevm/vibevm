@@ -30,8 +30,7 @@ struct SourceReport {
 
 use crate::output::Context;
 
-/// `vibe dialect`: list the editions this vibe reads, or check the dialect
-/// sources of a project.
+/// List dialect editions, check a node's sources, or sync its generated mirrors.
 #[derive(Debug, clap::Args)]
 pub struct DialectArgs {
     #[command(subcommand)]
@@ -44,12 +43,14 @@ pub enum DialectCommand {
     /// Print the recipes of the registry, one `<dialect>/<edition>#<revision>` per line.
     List,
     /// Lower the dialect sources of the selected project in memory and print their diagnostics.
-    Check(DialectCheckArgs),
+    Check(DialectNodeArgs),
+    /// Refresh the selected node's owned dialect mirrors and report what changed.
+    Sync(DialectNodeArgs),
 }
 
-/// Arguments of `vibe dialect check`.
+/// Selection shared by the check and sync subcommands.
 #[derive(Debug, clap::Args)]
-pub struct DialectCheckArgs {
+pub struct DialectNodeArgs {
     /// Project root, the selected node. Defaults to the current directory.
     #[arg(long, default_value = ".")]
     pub path: std::path::PathBuf,
@@ -61,6 +62,10 @@ pub struct DialectCheckArgs {
 pub fn run(ctx: &Context, args: DialectArgs) -> Result<Option<u8>> {
     match args.command {
         DialectCommand::Check(check_args) => Ok(check(ctx, &check_args)),
+        DialectCommand::Sync(args) => {
+            sync(ctx, &args.path)?;
+            Ok(None)
+        }
         DialectCommand::List => {
             list(ctx)?;
             Ok(None)
@@ -69,7 +74,7 @@ pub fn run(ctx: &Context, args: DialectArgs) -> Result<Option<u8>> {
 }
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CHECK-REPORT")]
-fn check(ctx: &Context, args: &DialectCheckArgs) -> Option<u8> {
+fn check(ctx: &Context, args: &DialectNodeArgs) -> Option<u8> {
     match check_report(&args.path).and_then(|report| report.print(ctx)) {
         Ok(status) => status,
         Err(error) => {
@@ -187,6 +192,29 @@ impl CheckReport {
         }
         Ok((errors > 0).then_some(1))
     }
+}
+
+fn sync(ctx: &Context, path: &std::path::Path) -> Result<()> {
+    let mounts = vibe_workspace::install::sync_node_dialect_mirrors(path)?;
+    let written: usize = mounts.iter().map(|m| m.written).sum();
+    let removed: usize = mounts.iter().map(|m| m.removed).sum();
+    if ctx.is_json() {
+        println!(
+            "{}",
+            serde_json::json!({"mounts": mounts, "written": written, "removed": removed})
+        );
+    } else {
+        if !ctx.is_quiet() {
+            for m in &mounts {
+                println!("{} written={} removed={}", m.mount, m.written, m.removed);
+            }
+        }
+        println!(
+            "dialect-sync: mounts={} written={written} removed={removed}",
+            mounts.len()
+        );
+    }
+    Ok(())
 }
 
 fn list(ctx: &Context) -> Result<()> {

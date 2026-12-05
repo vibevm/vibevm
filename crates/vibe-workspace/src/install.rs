@@ -37,6 +37,7 @@ use crate::{Workspace, WorkspaceError, vibedeps};
 mod source_admission;
 
 mod dialect_mirror;
+pub use dialect_mirror::{MirrorSyncReport, MirrorSyncStatus, sync_node_dialect_mirrors};
 pub use source_admission::{validate_declared_source_operation, validate_source_admission};
 mod prune;
 use prune::prune_stale_slots;
