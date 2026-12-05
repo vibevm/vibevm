@@ -220,3 +220,196 @@ fn w3_classic_preflight_preserves_upstream() {
         "pinned discovery changed checkout"
     );
 }
+
+const ENHANCED: &str = "vibevm/vibedeps/org.vibevm.speckit.vibespeckit/1.0.0";
+const BOOT: &str = "vibevm/vibespecs/boot";
+
+// Follow the owner#page reference found in the fragment, never a path in the registry.
+fn role_page(root: &Path, lock: &toml::Table, fragment: &str, owner: &str) -> io::Result<String> {
+    let text = fs::read_to_string(root.join(fragment))?;
+    let link = text
+        .split_once("<code>flow:")
+        .unwrap()
+        .1
+        .split_once("</code>")
+        .unwrap()
+        .0;
+    let (coordinate, page) = link.split_once('#').unwrap();
+    assert_eq!(coordinate, owner);
+    assert!(
+        Path::new(page)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    );
+    let (group, name) = coordinate.split_once('/').unwrap();
+    let mut matching = lock["package"].as_array().unwrap().iter().filter(|p| {
+        p["kind"].as_str() == Some("flow")
+            && p["group"].as_str() == Some(group)
+            && p["name"].as_str() == Some(name)
+    });
+    let version = matching.next().expect("provider missing from lock")["version"]
+        .as_str()
+        .unwrap();
+    assert!(matching.next().is_none(), "ambiguous owner {owner}");
+    fs::read_to_string(
+        root.join(format!("vibevm/vibedeps/{group}.{name}/{version}"))
+            .join(page),
+    )
+}
+
+#[test]
+fn w3_enhanced_boot_keeps_bindings_inert() {
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vibevm/vibepacks")
+        .canonicalize()
+        .unwrap();
+    for (wr, mup) in [(false, false), (true, false), (false, true), (true, true)] {
+        let user = UserScratch::new();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let roles = [
+            (
+                wr,
+                "org.vibevm.world/working-rules",
+                "1.0.15",
+                "23a-working-rules.xml",
+                "# Working arrangements",
+            ),
+            (
+                mup,
+                "org.vibevm.world/multi-user-planning",
+                "1.0.14",
+                "23b-multi-user-planning.xml",
+                "# Steward parallel {#root}",
+            ),
+        ];
+        let mut manifest = String::from(
+            "[project]\ngroup='org.example'\nname='consumer'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.speckit/vibespeckit'='=1.0.0'\n",
+        );
+        for (installed, owner, version, _, _) in roles {
+            if installed {
+                manifest.push_str(&format!("'flow:{owner}'='={version}'\n"));
+            }
+        }
+        fs::write(root.join("vibe.toml"), &manifest).unwrap();
+        let sentinel = format!("{BOOT}/90-user.md");
+        fs::create_dir_all(root.join(BOOT)).unwrap();
+        fs::write(root.join(&sentinel), "# Keep these instructions\n").unwrap();
+        make_checkout(root);
+        let protected = ["specs", ".specify", ".agents/skills/speckit-plan"];
+        let before = protected.map(|dir| snapshot(&root.join(dir)));
+        let install = user
+            .vibe()
+            .current_dir(root)
+            .args(["--offline", "install", "--assume-yes", "--registry"])
+            .arg(&registry)
+            .output()
+            .unwrap();
+        assert!(install.status.success(), "{install:?}");
+        assert_eq!(before, protected.map(|dir| snapshot(&root.join(dir))));
+        assert_eq!(
+            document(&root.join("vibe.toml")),
+            manifest,
+            "install selected a process or altered source policy"
+        );
+        let lock: toml::Table = toml::from_str(&document(&root.join("vibe.lock"))).unwrap();
+        assert!(!root.join(SLOT).exists(), "enhanced flow pulled classic");
+        let provider: toml::Table =
+            toml::from_str(&document(&root.join(ENHANCED).join("vibe.toml"))).unwrap();
+        assert!(!provider.contains_key("bootstrap") && !provider.contains_key("process"));
+        for binding in ["project-binding", "local-binding"] {
+            assert!(
+                root.join(ENHANCED)
+                    .join(format!("templates/{binding}.template.md"))
+                    .is_file()
+            );
+            for base in [root, &user.settings] {
+                for entry in walkdir::WalkDir::new(base).into_iter().filter_entry(|e| {
+                    ![
+                        root.join("vibevm/vibedeps"),
+                        root.join(".vibe/cache"),
+                        user.settings.join("cache"),
+                    ]
+                    .contains(&e.path().to_owned())
+                }) {
+                    let entry = entry.unwrap();
+                    assert!(
+                        !entry.file_name().to_string_lossy().starts_with(binding),
+                        "activated binding at {}",
+                        entry.path().display()
+                    );
+                }
+            }
+        }
+        let index_path = root.join(BOOT).join("INDEX.md");
+        let index_bytes = document(&index_path);
+        let index: toml::Table = toml::from_str(&index_bytes).unwrap();
+        let paths: Vec<_> = index["entry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["path"].as_str().unwrap())
+            .collect();
+        assert!(paths.contains(&sentinel.as_str()));
+        assert_eq!(
+            document(&root.join(sentinel)),
+            "# Keep these instructions\n"
+        );
+        let main = format!("{ENHANCED}/{BOOT}/23-flow-vibespeckit.xml");
+        let ordinary = document(&root.join(&main));
+        assert!(ordinary.contains(&format!("{ENHANCED}/README.md")));
+        assert!(
+            document(&root.join(ENHANCED).join("README.md"))
+                .contains("references/feature-evidence-contract.md")
+        );
+        assert!(
+            root.join(ENHANCED)
+                .join("references/feature-evidence-contract.md")
+                .is_file()
+        );
+        let mut expected = vec![main];
+        for (installed, owner, _, file, heading) in roles {
+            let fragment = format!("{ENHANCED}/{BOOT}/{file}");
+            if installed {
+                let page = role_page(root, &lock, &fragment, owner).unwrap();
+                assert!(
+                    page.lines().any(|line| line == heading),
+                    "wrong role page for {owner}"
+                );
+                expected.push(fragment);
+            } else {
+                assert!(!ordinary.contains(owner));
+                assert!(!lock["package"].as_array().unwrap().iter().any(|p| owner
+                    == format!(
+                        "{}/{}",
+                        p["group"].as_str().unwrap(),
+                        p["name"].as_str().unwrap()
+                    )));
+            }
+        }
+        assert_eq!(
+            paths
+                .iter()
+                .filter(|p| p.starts_with(&format!("{ENHANCED}/")))
+                .copied()
+                .collect::<Vec<_>>(),
+            expected
+        );
+        if wr && mup {
+            // Replace only the disposable consumer's fragment, even if its file was hard-linked.
+            let fragment = &expected[1];
+            let path = root.join(fragment);
+            let broken = document(&path)
+                .replace("#rules/protocol.md</code>", "#rules/no-such-page.md</code>");
+            fs::remove_file(&path).unwrap();
+            fs::write(&path, broken).unwrap();
+            assert_eq!(
+                role_page(root, &lock, fragment, roles[0].1)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::NotFound
+            );
+            assert_eq!(document(&index_path), index_bytes);
+        }
+    }
+}
