@@ -167,7 +167,9 @@ fn write_mirror(mirror: Mirror) -> Result<MirrorSyncReport, WorkspaceError> {
         None => {
             // Do not adopt a mount another writer created after preflight.
             let components: Vec<_> = mount.split('/').collect();
-            let (name, parents) = components.split_last().expect("mount has a name");
+            let Some((name, parents)) = components.split_last() else {
+                return Err(io(&target, "dialect mount path has no directory name"));
+            };
             let parent = project.dir(parents, true).map_err(|e| io(&target, e))?;
             parent
                 .create_child_exclusive(name)

@@ -137,7 +137,13 @@ fn text_rules_of_delta_specs() {
     assert_eq!(
         rows,
         [
-            (m, Warning, Some(1), Some(1), u),
+            (
+                m,
+                Warning,
+                Some(1),
+                Some(1),
+                "this introduction is not applied to any requirement; move the rationale to proposal.md or design.md"
+            ),
             (m, Warning, Some(4), Some(6), u),
             (m, Warning, Some(9), Some(9), u),
             (
