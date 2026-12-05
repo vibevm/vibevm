@@ -474,3 +474,294 @@ fn w1_change_retains_identity() {
             .is_file()
     );
 }
+
+const FOLD_SCOPE: &str = "spec://org.example/consumer/common/";
+const FOLD_FILE: &str = "vibevm/vibespecs/common/window.xml";
+const FOLD_ROWS: [(&str, &str, &str); 2] = [
+    ("EARLY", "Open at six.", "Open at seven."),
+    ("LATE", "Close at four.", "Close at five."),
+];
+
+fn fixture_git(c: &Consumer, args: &[&str]) -> String {
+    let output = assert_cmd::Command::new("git")
+        .current_dir(c.root())
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=",
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+        ])
+        .args(args)
+        .assert()
+        .success();
+    String::from_utf8_lossy(&output.get_output().stdout)
+        .trim()
+        .to_owned()
+}
+
+fn fold_fixture(c: &Consumer) -> String {
+    let mut units = String::new();
+    for (key, body, _) in FOLD_ROWS
+        .into_iter()
+        .chain([("ZONE", "Use local time.", "")])
+    {
+        units.push_str(&format!(
+            r#"<{key} title="{key}" kind="req"><p>`req r1` {body}</p></{key}>"#
+        ));
+    }
+    let doc = format!(r#"<spec xmlns="https://vibevm.org/spec/1">{units}</spec>"#);
+    let original = vibe_specdoc::to_xml(&vibe_specdoc::from_xml(&doc).unwrap());
+    let base = c.root().join(FOLD_FILE);
+    fs::create_dir_all(base.parent().unwrap()).unwrap();
+    fs::write(base, &original).unwrap();
+    fs::write(c.root().join("specmap.toml"), "namespace='org.example/consumer'\nscan_roots=['crates/*']\nspec_roots=['vibevm/vibespecs']\n").unwrap();
+    let source = c.root().join("crates/window/src/lib.rs");
+    fs::create_dir_all(source.parent().unwrap()).unwrap();
+    fs::write(source, format!("#[specmark::spec(verifies = \"{FOLD_SCOPE}window#LATE\")]\n#[test] fn closing_hour() {{ assert_eq!(closing(), 17); }}\nfn closing() -> u8 {{ 17 }}\n")).unwrap();
+    c.command()
+        .args(["--offline", "install", "--assume-yes", "--registry"])
+        .arg(&c.registry)
+        .assert()
+        .success();
+    fixture_git(c, &["init", "-q", "-b", "integration"]);
+    fixture_git(
+        c,
+        &[
+            "add",
+            "--",
+            "vibe.toml",
+            "specmap.toml",
+            FOLD_FILE,
+            "crates/window",
+        ],
+    );
+    fixture_git(c, &["commit", "-qm", "Record integration window"]);
+    fixture_git(c, &["checkout", "-qb", "proposal"]);
+    original
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-091#VIBESDD-SKILL-REVIEW")]
+fn w1_recover_native_fold() {
+    let c = Consumer::install();
+    c.project_skills();
+    let path = c.root().join(".claude/skills/vibesdd-review-fold");
+    let card = fs::read_to_string(path.join("SKILL.md")).unwrap();
+    assert!(card.contains("references/reconcile.md#recover-after-response-loss"));
+    let recipe = fs::read_to_string(path.join("references/reconcile.md")).unwrap();
+    let review = section(&recipe, "## Review");
+    let [covered, coverage, select, replay, plan] = examples(review)[..] else {
+        panic!("expected five read-only commands")
+    };
+    let [apply] = examples(section(&recipe, "## Reconcile"))[..] else {
+        panic!("expected one apply")
+    };
+    let recover = section(&recipe, "## Recover after response loss");
+    let recovery = examples(recover);
+    assert_eq!(
+        recovery,
+        [
+            "vibe change show ID",
+            "vibe change apply ID --plan-only",
+            "vibe change close ID"
+        ]
+    );
+    let original = fold_fixture(&c);
+    let base = c.root().join(FOLD_FILE);
+    let created = run_example(&c, "vibe change new --title 'Shift service window'", "");
+    let id = created["change_id"].as_str().unwrap();
+    let change = c.root().join("vibevm/vibespecs/changes").join(id);
+    let closure = change.join("closure.toml");
+    let delta = change.join("delta.toml");
+    fs::write(
+        change.join("intent.md"),
+        "Shift both endpoints by one hour.",
+    )
+    .unwrap();
+    fs::write(
+        change.join("acceptance.md"),
+        "Open at seven, close at five, keep local time.",
+    )
+    .unwrap();
+    for (key, _, body) in FOLD_ROWS {
+        run_example(
+            &c,
+            &format!(
+                "vibe change op retext --change ID --target {FOLD_SCOPE}window#{key} --op-id op-{} --body '`req r1` {body}' --pin",
+                key.to_lowercase()
+            ),
+            id,
+        );
+    }
+    fixture_git(&c, &["add", "-f", change.to_str().unwrap()]);
+    fixture_git(
+        &c,
+        &["commit", "-qm", "Retain proposed hours and acceptance"],
+    );
+    let revision = fixture_git(&c, &["rev-parse", "HEAD"]);
+    let target = "refs/heads/integration";
+    let target_oid = fixture_git(&c, &["rev-parse", target]);
+    assert_ne!(revision, target_oid);
+    let selected = vibe_workspace::Workspace::discover_selected(c.root()).unwrap();
+    let identity = vibe_requirements::change::read_change_model(&selected, id)
+        .unwrap()
+        .delta_identity;
+    let pins = fs::read(&delta).unwrap();
+    let run = |cmd: &str| run_example(&c, cmd, id);
+    let before = project_files(c.root());
+    let report = run(covered);
+    let rows = run(coverage);
+    assert_eq!(report["coverage"], rows["rows"]);
+    let rows = rows["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for ((key, _, _), state) in FOLD_ROWS
+        .iter()
+        .zip(["present-no-verifies-edge", "edge-present-run-not-observed"])
+    {
+        let address = format!("{FOLD_SCOPE}window#{key}");
+        let row = rows.iter().find(|r| r["address"] == address).unwrap();
+        assert_eq!(row["coverage_state"], state, "{row}");
+        assert!(row["observations"].as_array().unwrap().is_empty());
+    }
+    let gaps = run(&select.replace("spec://org.fixture/demo/common/", FOLD_SCOPE));
+    let hits: BTreeSet<_> = gaps["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        hits,
+        BTreeSet::from([
+            "spec://org.example/consumer/common/window#EARLY",
+            "spec://org.example/consumer/common/window#ZONE"
+        ])
+    );
+    assert!(
+        review
+            .contains("A missing behavioral witness remains an objection even when style passes.")
+    );
+    assert!(report.get("verdict").is_none());
+    let replayed = run(&replay.replace("REF", target));
+    assert_eq!(replayed["target_ref"], target);
+    assert_eq!(replayed["target_oid"], target_oid);
+    let planned = run(plan);
+    let reviewed = replayed["operations"].as_array().unwrap();
+    assert_eq!(reviewed.len(), 2);
+    assert_eq!(planned["operations"].as_array().unwrap().len(), 2);
+    let saved = table(delta.clone());
+    for (key, _, body) in FOLD_ROWS {
+        let addr = format!("{FOLD_SCOPE}window#{key}");
+        let op = reviewed.iter().find(|r| r["target"] == addr).unwrap();
+        let pin = saved["operation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["target"].as_str() == Some(&addr))
+            .unwrap();
+        assert_eq!(op["base_pin"], pin["base"].as_str().unwrap());
+        assert!(op["unified_diff"].as_str().unwrap().contains(body));
+        let row = planned["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == op["id"])
+            .unwrap();
+        assert_eq!(row["target"], addr);
+        assert_eq!(row["outcome"], "apply");
+    }
+    assert_eq!(project_files(c.root()), before);
+
+    // Contrast two interrupted states without giving either authority to mutate.
+    let mixed = original.replace(FOLD_ROWS[0].1, FOLD_ROWS[0].2);
+    fs::write(&base, &mixed).unwrap();
+    let mixed_rows = run(plan);
+    assert_eq!(mixed_rows["operations"][0]["outcome"], "already-applied");
+    assert_eq!(mixed_rows["operations"][1]["outcome"], "apply");
+    assert_eq!(fs::read_to_string(&base).unwrap(), mixed);
+    let drift = FOLD_ROWS
+        .iter()
+        .fold(original.clone(), |text, (_, old, _)| {
+            text.replace(old, "Use holiday hours.")
+        });
+    fs::write(&base, &drift).unwrap();
+    let stale = run(covered);
+    for row in stale["operations"].as_array().unwrap() {
+        assert_eq!(row["code"], "stale-base");
+        assert_eq!(row["outcome"], "refused");
+    }
+    assert_eq!(fs::read_to_string(&base).unwrap(), drift);
+    assert_eq!(fs::read(&delta).unwrap(), pins);
+    assert!(!closure.try_exists().unwrap());
+    fs::write(&base, &original).unwrap(); // Reset the disposable counterexamples.
+
+    // Authorized fixture write. Lose stdout; recovery may not consult that reply.
+    let apply_args = vibe_doc::examples::command::parse(apply).unwrap();
+    c.command()
+        .args(
+            apply_args
+                .args
+                .iter()
+                .map(|a| if a == "ID" { id } else { a }),
+        )
+        .assert()
+        .success();
+    let applied = fs::read(&base).unwrap();
+    let expected = mixed.replace(FOLD_ROWS[1].1, FOLD_ROWS[1].2);
+    assert_eq!(applied, expected.as_bytes()); // Includes the untouched ZONE.
+    let snapshot = project_files(c.root());
+    assert_eq!(fixture_git(&c, &["rev-parse", "HEAD"]), revision);
+    assert!(change.join("change.toml").is_file() && !closure.try_exists().unwrap());
+    assert_eq!(run(recovery[0])["id"], id);
+    let pending = run(recovery[1]);
+    let rows = pending["operations"].as_array().unwrap();
+    assert_eq!(rows.len(), reviewed.len());
+    for op in reviewed {
+        let row = rows.iter().find(|r| r["id"] == op["id"]).unwrap();
+        assert_eq!(row["target"], op["target"]);
+        assert_eq!(row["outcome"], "already-applied");
+    }
+    assert_eq!(pending["would_drop"], serde_json::json!([]));
+    assert_eq!(fs::read(&delta).unwrap(), pins);
+    assert_eq!(project_files(c.root()), snapshot);
+    // Separate close authority. A matching retained record needs no further command.
+    assert_eq!(run(recovery[2])["outcome"], "closed");
+    let closed = project_files(c.root());
+    let record = vibe_core::manifest::change::ClosureRecord::parse_str(
+        &fs::read_to_string(closure).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(record.change, id);
+    assert_eq!(record.delta_identity, identity);
+    assert_eq!(record.operations.len(), reviewed.len());
+    for row in record.operations {
+        let op = reviewed.iter().find(|r| r["id"] == row.id).unwrap();
+        assert_eq!(row.target, op["target"].as_str().unwrap());
+        assert_eq!(
+            row.base.as_deref().unwrap(),
+            op["base_pin"].as_str().unwrap()
+        );
+        assert_eq!(
+            row.result.as_deref().unwrap(),
+            op["planned_digest"].as_str().unwrap()
+        );
+    }
+    assert_eq!(fs::read(&base).unwrap(), applied);
+    assert_eq!(project_files(c.root()), closed);
+
+    // Missing retained state is unknown, even with the accepted bytes on disk.
+    let withheld = c.root().join("withheld-change");
+    fs::rename(&change, &withheld).unwrap();
+    let missing = project_files(c.root());
+    c.command()
+        .args(["--offline", "--json", "change", "show", id])
+        .assert()
+        .failure();
+    assert!(!change.exists());
+    assert_eq!(fs::read(base).unwrap(), applied);
+    assert_eq!(project_files(c.root()), missing);
+}
