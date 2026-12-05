@@ -711,3 +711,394 @@ fn w3_authoring_exposes_lowering_and_readiness_gaps() {
         && l.contains("recording directory available")
         && l.contains("Offer the empty-scan slice")));
 }
+
+// Replay the card, not the skill loader. The only substitution in its examples
+// is the prefix computed from the selected subject; limits are test inputs.
+fn analysis_commands(card: &str, prefix: &str) -> Vec<Vec<String>> {
+    card.lines()
+        .filter(|line| line.starts_with("vibe "))
+        .map(|line| {
+            vibe_doc::examples::command::parse(&line.replace("$PREFIX", prefix))
+                .unwrap()
+                .args
+        })
+        .collect()
+}
+
+fn analysis_query(
+    user: &UserScratch,
+    root: &Path,
+    args: &[String],
+    limit: bool,
+) -> serde_json::Value {
+    let mut cmd = user.vibe();
+    cmd.current_dir(root).arg("--offline").args(args);
+    if limit {
+        cmd.args(["--limit", "1"]);
+    }
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "{args:?}: {out:?}");
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn unchanged<T>(user: &UserScratch, root: &Path, analyze: impl FnOnce() -> T) -> T {
+    let trees = || [snapshot(root), snapshot(user.settings.parent().unwrap())];
+    let before = trees();
+    let value = analyze();
+    assert!(
+        before == trees(),
+        "analysis changed the project or isolated user tree"
+    );
+    value
+}
+
+const CART: &str = "spec://org.demo/shop/speckit/001-cart/";
+const COUNT: &str = "spec://org.demo/shop/speckit/001-cart/spec#FR-001";
+const CLEAR: &str = "spec://org.demo/shop/speckit/001-cart/spec#FR-002";
+const SIBLING: &str = "spec://org.demo/shop/speckit/001-cart-v2/spec#FR-001";
+const LANG: &str = "org.vibevm.ai-native/rust-ai-native-lang";
+
+fn addresses<'a>(report: &'a serde_json::Value, rows: &str, field: &str) -> Vec<&'a str> {
+    report[rows]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r[field].as_str().unwrap())
+        .collect()
+}
+
+// Interpret only the actual inventory and complete graph evidence. In
+// particular, a marker with a dangling target is not a verified requirement.
+fn trace_finding(reports: &[serde_json::Value; 3], address: &str) -> &'static str {
+    let [units, graph, lacks] = reports;
+    if reports.iter().any(|r| r["truncated"].as_bool().unwrap()) {
+        return "truncated";
+    }
+    let units = addresses(units, "units", "address");
+    if units.is_empty() {
+        "zero-typed-units"
+    } else if !units.contains(&address) {
+        "missing-unit"
+    } else if !addresses(graph, "results", "uri").contains(&address) {
+        "missing-graph-node"
+    } else if addresses(lacks, "results", "uri").contains(&address) {
+        "unverified"
+    } else {
+        "linked"
+    }
+}
+
+// This replay accepts just the one bound provider/argv the fixture supplies.
+fn cart_verifier(root: &Path, langs: &serde_json::Value, runner: &Path) -> &'static str {
+    let config = root.join("verify-bindings.toml");
+    if !config.exists() {
+        return "not-configured";
+    }
+    let config: toml::Table = document(&config).parse().unwrap();
+    assert_eq!(config["schema"].as_integer(), Some(1));
+    let bindings: Vec<_> = config["binding"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["provider"].as_str() == Some(LANG))
+        .collect();
+    let row = match bindings.as_slice() {
+        [] => return "not-configured",
+        [row] => row,
+        _ => return "blocked",
+    };
+    if row["enabled"].as_bool() == Some(false) {
+        return "skipped";
+    }
+    let lock: toml::Table = document(&root.join("vibe.lock")).parse().unwrap();
+    let (group, name) = LANG.split_once('/').unwrap();
+    let matching: Vec<_> = lock["package"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| {
+            p["kind"].as_str() == Some("lang")
+                && p["group"].as_str() == Some(group)
+                && p["name"].as_str() == Some(name)
+        })
+        .collect();
+    let [package] = matching.as_slice() else {
+        return "blocked";
+    };
+    let version = package["version"].as_str().unwrap();
+    let slot = root.join(format!("vibevm/vibedeps/{group}.{name}/{version}"));
+    let installed: toml::Table = document(&slot.join("vibe.toml")).parse().unwrap();
+    let descriptor: toml::Table = document(&slot.join("verify-capability.toml"))
+        .parse()
+        .unwrap();
+    let verify = &descriptor["verify"];
+    if ["kind", "group", "name", "version"]
+        .into_iter()
+        .all(|k| installed["package"][k] == package[k])
+        && langs["packages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| {
+                p["kind"] == "lang"
+                    && p["name"] == name
+                    && p["version"] == version
+                    && p["content_hash"] == package["content_hash"].as_str().unwrap()
+            })
+            .count()
+            == 1
+        && descriptor["schema"].as_integer() == Some(1)
+        && descriptor["provider"].as_str() == Some(LANG)
+        && descriptor["version"].as_str() == Some(version)
+        && descriptor["marker_syntax"].as_str() == Some("specmark")
+        && verify["read_only"].as_bool() == Some(true)
+        && verify["working_dir"].as_str() == Some(".")
+        && verify["evidence_kind"].as_str() == Some("nonzero-test-run")
+        && verify["command"]
+            == toml::Value::try_from([
+                "cargo",
+                "test",
+                "--locked",
+                "--offline",
+                "-p",
+                "{package}",
+                "{test}",
+            ])
+            .unwrap()
+        && row["target_args"] == toml::Value::try_from(["cart", "cart_count"]).unwrap()
+        && runner.is_file()
+    {
+        "selected"
+    } else {
+        "blocked"
+    }
+}
+
+#[test]
+fn w3_analysis_distinguishes_unverified_from_unobserved() {
+    let card = authored_card("vsk-analyze");
+    let checklist = authored_card("vsk-checklist");
+    let user = UserScratch::new();
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    fixture_file(
+        root,
+        "vibe.toml",
+        &format!(
+            "[project]\ngroup='org.demo'\nname='shop'\nversion='1.0.0'\n[[project.sources]]\ndirectory='.'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='speckit'\nedition='1.4'\nmount='speckit'\n[requires.packages]\n'lang:{LANG}'='=1.0.14'\n"
+        ),
+    );
+    fixture_file(
+        root,
+        "specmap.toml",
+        "namespace = \"org.demo/shop\"\nscan_roots = [\"crates/*\"]\nspec_roots = [\"vibevm/vibespecs\"]\n",
+    );
+    let first = "### Functional Requirements\n- **FR-001**: `req r1` An empty cart MUST display a zero item count.\n";
+    fixture_file(
+        root,
+        "specs/001-cart/spec.md",
+        &format!("{first}- **FR-002**: Clear MUST remove all items.\n"),
+    );
+    fixture_file(root, "specs/001-cart-v2/spec.md", first);
+    fixture_file(
+        root,
+        "specs/notes/spec.md",
+        "# Notes\nNo typed claims here.\n",
+    );
+    fixture_file(
+        root,
+        "crates/x/src/cart.rs",
+        "pub fn count(items: &[u8]) -> usize { items.len() }\n",
+    );
+    fixture_file(
+        root,
+        "crates/x/src/lib.rs",
+        &format!(
+            "mod cart;\n#[specmark::spec(verifies = \"{COUNT}\")]\n#[test]\nfn cart_count() {{ assert_eq!(cart::count(&[]), 0); }}\n"
+        ),
+    );
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+    let install = user
+        .vibe()
+        .current_dir(root)
+        .args(["--offline", "install", "--assume-yes", "--registry"])
+        .arg(registry)
+        .output()
+        .unwrap();
+    assert!(install.status.success(), "{install:?}");
+    pickup_report(&user, root, &["dialect", "sync"]);
+    let args = analysis_commands(&card, CART);
+    assert_eq!(args.len(), 6);
+    let graphs = |limits: [bool; 3]| {
+        std::array::from_fn(|i| analysis_query(&user, root, &args[i], limits[i]))
+    };
+    let decision = |reports: &[serde_json::Value; 3], addr: &str, expected: &str| {
+        assert_eq!(trace_finding(reports, addr), expected);
+        assert!(card.contains(&format!("`{expected}`")));
+    };
+    unchanged(&user, root, || {
+        let all = pickup_report(&user, root, &["select", "--where", "kind:req"]);
+        let all = addresses(&all, "results", "uri");
+        assert!(all.contains(&COUNT) && all.contains(&SIBLING));
+        let reports = graphs([false; 3]);
+        assert_eq!(addresses(&reports[0], "units", "address"), [COUNT, CLEAR]);
+        for r in &reports[1..] {
+            assert!(
+                addresses(r, "results", "uri")
+                    .iter()
+                    .all(|uri| uri.starts_with(CART))
+            );
+        }
+        assert!(addresses(&reports[1], "results", "uri").contains(&CLEAR));
+        assert_eq!(
+            addresses(&reports[2], "results", "uri")
+                .iter()
+                .filter(|addr| [COUNT, CLEAR].contains(addr))
+                .copied()
+                .collect::<Vec<_>>(),
+            [CLEAR]
+        );
+        decision(&reports, COUNT, "linked");
+        decision(&reports, CLEAR, "unverified");
+    });
+    for i in [0, 1] {
+        unchanged(&user, root, || {
+            let mut limits = [false; 3];
+            limits[i] = true;
+            let reports = graphs(limits);
+            assert_eq!(
+                reports[i][if i == 0 { "units" } else { "results" }]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1
+            );
+            decision(&reports, COUNT, "truncated");
+        });
+    }
+    let mirror = root.join("vibevm/vibespecs/speckit/001-cart/spec.xml");
+    let parked = root.join("hidden-mirror");
+    fs::rename(&mirror, &parked).unwrap();
+    unchanged(&user, root, || {
+        decision(&graphs([false; 3]), COUNT, "missing-graph-node");
+    });
+    fs::rename(parked, mirror).unwrap();
+    for feature in ["absent", "notes"] {
+        unchanged(&user, root, || {
+            if !root.join("specs").join(feature).is_dir() {
+                assert_eq!(feature, "absent");
+                assert!(card.contains("`missing-feature`"));
+                return;
+            }
+            assert_eq!(feature, "notes");
+            let prefix = format!("spec://org.demo/shop/speckit/{feature}/");
+            let args = analysis_commands(&card, &prefix);
+            let reports = std::array::from_fn(|i| analysis_query(&user, root, &args[i], false));
+            decision(
+                &reports,
+                &format!("{prefix}spec#FR-001"),
+                "zero-typed-units",
+            );
+        });
+    }
+
+    let binding = "verify-bindings.toml";
+    for (enabled, available, expected) in [
+        (None, true, "not-configured"),
+        (Some(false), true, "skipped"),
+        (Some(true), true, "selected"),
+        (Some(true), false, "blocked"),
+    ] {
+        if let Some(enabled) = enabled {
+            fixture_file(
+                root,
+                binding,
+                &format!(
+                    "schema=1\n[[binding]]\nprovider='{LANG}'\nenabled={enabled}\ntarget_args=['cart','cart_count']\n"
+                ),
+            );
+        }
+        unchanged(&user, root, || {
+            let inv: Vec<_> = args[3..]
+                .iter()
+                .map(|a| analysis_query(&user, root, a, false))
+                .collect();
+            assert!(inv[0]["packages"].is_array() && inv[2]["declarations"].is_array());
+            let absent = root.join("unavailable-runner");
+            let runner = if available {
+                Path::new(env!("CARGO"))
+            } else {
+                &absent
+            };
+            assert_eq!(cart_verifier(root, &inv[1], runner), expected);
+            assert!(card.contains(&format!("`{expected}`")));
+            if expected == "blocked" {
+                decision(&graphs([false; 3]), COUNT, "linked");
+            }
+        });
+    }
+    // Observe the actual implementation through an independent behavioral case.
+    // Compile during setup; neither analysis nor the witness writes to the subject.
+    let bin = tempfile::tempdir().unwrap();
+    let exe = bin
+        .path()
+        .join(format!("witness{}", std::env::consts::EXE_SUFFIX));
+    let src = bin.path().join("cart.rs");
+    fs::write(&src,format!("mod subject {{ include!({:?}); }}\n#[test] fn empty_cart() {{ let observed=subject::count(&[]); println!(\"observed={{observed}}\"); assert_eq!(observed,0); }}",root.join("crates/x/src/cart.rs"))).unwrap();
+    let compiled = Command::new("rustc")
+        .arg("--test")
+        .arg(&src)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{compiled:?}");
+    for (case, expected_tests) in [("empty_cart", 1), ("not_a_case", 0)] {
+        unchanged(&user, root, || {
+            let run = Command::new(&exe)
+                .current_dir(root)
+                .args(["--exact", case, "--nocapture"])
+                .output()
+                .unwrap();
+            assert!(run.status.success());
+            let out = String::from_utf8(run.stdout).unwrap();
+            assert!(out.contains(&format!("test result: ok. {expected_tests} passed;")));
+            assert_eq!(out.lines().any(|l| l == "observed=0"), expected_tests == 1);
+            if expected_tests == 0 {
+                assert!(card.contains("`unwitnessed`"));
+            }
+        });
+    }
+    let plan = "specs/001-cart/plan.md";
+    for existing in [false, true] {
+        if existing {
+            fixture_file(
+                root,
+                plan,
+                "Exercise the empty cart and compare its displayed count with zero.",
+            );
+        }
+        unchanged(&user, root, || {
+            let source = document(&root.join("specs/001-cart/spec.md"));
+            assert!(source.contains("FR-001") && source.contains("zero item count"));
+            let covered = fs::read_to_string(root.join(plan))
+                .is_ok_and(|text| text.contains("compare its displayed count with zero"));
+            let action = if covered {
+                "skip-redundant"
+            } else {
+                "propose-check"
+            };
+            let row = checklist
+                .lines()
+                .find(|line| line.contains(&format!("`{action}`")))
+                .unwrap();
+            if existing {
+                assert!(row.contains("point to that evidence or check"));
+            } else {
+                assert!(
+                    row.contains("question, source, observation needed and stopping condition")
+                );
+            }
+        });
+    }
+}
