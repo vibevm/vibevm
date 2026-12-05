@@ -155,6 +155,28 @@ def run_vibe(binary, stage, home, *args):
     require(not run.returncode, run.stderr.strip() or 'Vibe refused staged operation')
 
 
+def rebase_skill_receipt(raw, stage, target, loader, skills):
+    text = raw.decode('utf-8')
+    doc = tomllib.loads(text)
+    require(doc.get('schema') == 4 and 'applying' not in doc, 'unexpected skill receipt schema')
+    stage_prefix, target_prefix = stage.as_posix(), target.as_posix()
+    expected = {f'{stage_prefix}/{loader}/{name}': f'{target_prefix}/{loader}/{name}' for name in skills}
+    seen = set()
+    for binding in doc.get('binding', []):
+        for entry in binding.get('target', []):
+            old = entry.get('path')
+            require(old in expected, f'unexpected skill receipt target: {old}')
+            seen.add(old)
+            entry['path'] = expected[old]
+    require(seen == set(expected), 'incomplete skill receipt target set')
+    for old, new in expected.items():
+        old_line, new_line = f'path = {json.dumps(old)}', f'path = {json.dumps(new)}'
+        require(text.count(old_line) == 1, f'cannot uniquely rebase skill receipt path: {old}')
+        text = text.replace(old_line, new_line, 1)
+    require(stage_prefix not in text and tomllib.loads(text) == doc, 'unsafe skill receipt rebase')
+    return text.encode('utf-8')
+
+
 def effects(target, stage, args, provider, manifest, project, key):
     # Install into an independent consumer: lifecycle, generated agent instructions and
     # updates to unrelated dependencies are not authorized target effects.
@@ -197,7 +219,8 @@ def effects(target, stage, args, provider, manifest, project, key):
             root = f'{loader}/{name}'
             require((stage/root/'SKILL.md').is_file(), f'no named project projection: {name}')
             roots.append(root)
-        outputs['.vibe/package-skills.toml'] = (stage/'.vibe/package-skills.toml').read_bytes()
+        outputs['.vibe/package-skills.toml'] = rebase_skill_receipt(
+            (stage/'.vibe/package-skills.toml').read_bytes(), stage, target, loader, args.skill)
     for root in roots:
         outputs[root] = DIR
         for rel, kind in inventory(stage/root).items():
