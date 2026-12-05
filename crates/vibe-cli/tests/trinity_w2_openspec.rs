@@ -197,3 +197,132 @@ fn w2_classic_setup_respects_external_ownership() {
     assert_eq!(fs::read(foreign.join("SKILL.md")).unwrap(), SENTINEL);
     assert!(!root.join("openspec").exists());
 }
+
+const ENHANCED: &str = "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.0";
+const CONTRACT: &str = "references/bindings-contract.md";
+
+fn assert_binding_documents(slot: &Path) {
+    let contract = slot.join(CONTRACT);
+    let text = fs::read_to_string(&contract).unwrap();
+    let readme = fs::read_to_string(slot.join("README.md")).unwrap();
+    assert!(readme.contains(&format!("]({CONTRACT})")));
+    for (target, fields) in [
+        (
+            "../templates/project-binding.template.md",
+            &[
+                "Source root",
+                "Implementation root",
+                "Full provider identity",
+                "Task authority",
+                "Portable evidence",
+            ][..],
+        ),
+        (
+            "../templates/local-binding.template.md",
+            &[
+                "Project check ID",
+                "Runner and arguments",
+                "<checkout-identity>",
+                "<change-id>",
+                "<context-id>",
+            ][..],
+        ),
+        (
+            "analyst-questions.template.md",
+            &[
+                "Observation and location",
+                "Factual discrepancy",
+                "Analyst response and evidence",
+                "Remaining owner fork",
+                "Recommendation and consequence",
+                "Actual owner selection",
+            ][..],
+        ),
+    ] {
+        assert!(
+            text.contains(&format!("]({target})")),
+            "missing link to {target}"
+        );
+        let doc = fs::read_to_string(contract.parent().unwrap().join(target)).unwrap();
+        for field in fields {
+            assert!(doc.contains(field), "missing {field} in {target}");
+        }
+    }
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-HOST-BOOT")]
+fn w2_bindings_follow_installed_providers() {
+    for (rules, planning) in [(false, false), (true, false), (false, true), (true, true)] {
+        let user = UserScratch::new();
+        let consumer = tempfile::tempdir().unwrap();
+        let root = consumer.path();
+        // Trap accidental discovery of a private runner mapping. Backdate its access
+        // timestamp before install so even a read that ignores parse errors is visible.
+        let private = user.settings.join("vibeopenspec.local.md");
+        fs::write(&private, SENTINEL).unwrap();
+        let file = fs::File::options().write(true).open(&private).unwrap();
+        file.set_times(
+            fs::FileTimes::new()
+                .set_accessed(std::time::UNIX_EPOCH + std::time::Duration::from_secs(946684800)),
+        )
+        .unwrap();
+        drop(file);
+        let before = fs::metadata(&private).unwrap().accessed().unwrap();
+
+        let mut deps = String::from(
+            "[project]\ngroup='org.example'\nname='notes'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.openspec/vibeopenspec'='=1.0.0'\n",
+        );
+        let main = "21-flow-vibeopenspec.xml";
+        let mut expected = vec![main];
+        if rules {
+            deps.push_str("'flow:org.vibevm.world/working-rules'='=1.0.15'\n");
+            expected.push("21a-working-rules.xml");
+        }
+        if planning {
+            deps.push_str("'flow:org.vibevm.world/multi-user-planning'='=1.0.14'\n");
+            expected.push("21b-multi-user-planning.xml");
+        }
+        fs::write(root.join("vibe.toml"), deps).unwrap();
+        user.vibe()
+            .current_dir(root)
+            .args(["--offline", "install", "--assume-yes", "--registry"])
+            .arg(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../vibevm/vibepacks")
+                    .canonicalize()
+                    .unwrap(),
+            )
+            .assert()
+            .success();
+        let index: toml::Table = fs::read_to_string(root.join("vibevm/vibespecs/boot/INDEX.md"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let prefix = format!("{ENHANCED}/");
+        let actual: Vec<_> = index["entry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|row| row["path"].as_str().unwrap().strip_prefix(&prefix))
+            .collect();
+        let slot = root.join(ENHANCED);
+        let boot = "vibevm/vibespecs/boot";
+        assert_eq!(
+            actual,
+            expected
+                .iter()
+                .map(|name| format!("{boot}/{name}"))
+                .collect::<Vec<_>>(),
+            "rules={rules} planning={planning}"
+        );
+        let pointer = fs::read_to_string(slot.join(boot).join(main)).unwrap();
+        assert!(pointer.contains(&format!("{ENHANCED}/{CONTRACT}")));
+        assert_binding_documents(&slot);
+        for name in ["vibeopenspec.project.md", "vibeopenspec.local.md"] {
+            assert!(!root.join(name).exists(), "install instantiated {name}");
+        }
+        assert_eq!(fs::metadata(&private).unwrap().accessed().unwrap(), before);
+        assert_eq!(fs::read(private).unwrap(), SENTINEL);
+    }
+}

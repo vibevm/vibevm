@@ -1,0 +1,22 @@
+[package]
+group = "org.vibevm.openspec"
+name = "vibeopenspec"
+version = "1.0.0"
+kind = "flow"
+epoch = 1
+format = "normal"
+license = "UPL-1.0"
+authors = ["Oleg Chirukhin"]
+description = "Bind an OpenSpec change to the project, checks and evidence used to implement it."
+
+[boot_snippet]
+source = "vibevm/vibespecs/boot/21-flow-vibeopenspec.xml"
+category = "flow"
+
+[[boot_snippet.fragment]]
+source = "vibevm/vibespecs/boot/21a-working-rules.xml"
+when = "installed:org.vibevm.world/working-rules"
+
+[[boot_snippet.fragment]]
+source = "vibevm/vibespecs/boot/21b-multi-user-planning.xml"
+when = "installed:org.vibevm.world/multi-user-planning"
