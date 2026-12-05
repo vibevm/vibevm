@@ -12,6 +12,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initializati
 
 mod app;
 mod detect;
+mod dialect;
 mod doc;
 mod from_flow;
 mod helpers;
@@ -63,6 +64,12 @@ pub fn run(
         InitMode::Project
     };
 
+    if args.dialect.is_some()
+        && (!matches!(mode, InitMode::Project)
+            || args.init_type == Some(crate::cli::InitType::Package))
+    {
+        bail!("--dialect requires a project root, not a package or group");
+    }
     if !matches!(mode, InitMode::Project) && (args.init_type.is_some() || args.group.is_some()) {
         bail!(
             "`--type` and `--group` choose a root declaration; they cannot be combined with legacy `init package` or `init group`"
@@ -160,6 +167,23 @@ pub fn run(
         && !ctx.is_json()
         && !ctx.is_unattended();
 
+    if let Some(dialect) = args.dialect {
+        let root = std::path::absolute(&project_path)?;
+        let preset = dialect::Preset::new(dialect);
+        let plan = preset.plan(ctx, &args, &root, &user_config, interactive)?;
+        if args.plan_only {
+            return preset.preview(ctx, &project_path);
+        }
+        return write_project(
+            ctx,
+            &project_path,
+            &mut user_config,
+            plan,
+            Boot::WithDialect(&preset),
+        )?
+        .report(ctx);
+    }
+
     match mode {
         InitMode::Project if args.detect_stack => {
             stack_choice::run(ctx, &args, &project_path, &mut user_config, interactive)?;
@@ -175,7 +199,8 @@ pub fn run(
                 root_offline,
             )?;
             // Install generates boot artifacts against the installed package world.
-            let created = write_project(ctx, &project_path, &mut user_config, plan, false)?;
+            let created =
+                write_project(ctx, &project_path, &mut user_config, plan, Boot::Deferred)?;
             flow.install_and_apply(ctx, &root, embedded_root, root_offline)?;
             created.report(ctx)?;
         }
@@ -299,7 +324,13 @@ fn create_project(
         std::env::current_dir()?.join(project_path)
     };
     let plan = root_role::plan(ctx, args, &requested_root, user_config, interactive)?;
-    write_project(ctx, project_path, user_config, plan, true)
+    write_project(ctx, project_path, user_config, plan, Boot::Generate)
+}
+
+enum Boot<'a> {
+    Deferred,
+    Generate,
+    WithDialect(&'a dialect::Preset),
 }
 
 fn write_project(
@@ -307,7 +338,7 @@ fn write_project(
     project_path: &Path,
     user_config: &mut UserConfig,
     plan: root_role::RootPlan,
-    generate_boot: bool,
+    boot: Boot<'_>,
 ) -> Result<helpers::ProjectCreation> {
     use helpers::*;
 
@@ -430,7 +461,10 @@ fn write_project(
         outcomes.push(o);
     }
 
-    if generate_boot {
+    if let Boot::WithDialect(preset) = boot {
+        outcomes.push(preset.scaffold(ctx, &path)?);
+    }
+    if !matches!(boot, Boot::Deferred) {
         outcomes.extend(generate_boot_artifacts(ctx, &path)?);
     }
 

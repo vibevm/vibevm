@@ -156,6 +156,214 @@ fn brownfield_init_appends_only_missing_boot_lock_coverage() {
     }
 }
 
+#[test]
+fn dialect_init_seeds_only_the_requested_edition() {
+    use vibe_core::manifest::{
+        Manifest, SourceInterpretation, SourceLoading, SourceRole, SourceSelector,
+    };
+
+    let user = UserScratch::new();
+    for (name, edition, directory, file, dirs) in [
+        (
+            "openspec",
+            "2.2",
+            "openspec",
+            "openspec/config.yaml",
+            &["openspec/specs", "openspec/changes/archive"][..],
+        ),
+        (
+            "speckit",
+            "1.4",
+            ".",
+            ".specify/memory/constitution.md",
+            &["specs"][..],
+        ),
+    ] {
+        let scratch = tempfile::tempdir().unwrap();
+        let cwd = scratch.path().canonicalize().unwrap();
+        let root = cwd.join("project");
+        let settings = cwd.join("settings");
+        let manifest = root.join("vibe.toml");
+        let mount = format!("vibevm/vibespecs/{name}");
+        let init = |target: &Path, args: &[&str], preview: bool| {
+            let mut cmd = command(VIBE, &user, &cwd);
+            cmd.env("VIBE_SETTINGS", &settings)
+                .args([
+                    "init",
+                    "--json",
+                    "--unattended",
+                    "--author",
+                    "Writer",
+                    "--no-registry",
+                    "--path",
+                ])
+                .arg(target)
+                .args(args);
+            if preview {
+                cmd.arg("--plan-only");
+            }
+            cmd.output().unwrap()
+        };
+        let flags = ["--dialect", name];
+        let before = inventory(&cwd);
+        let preview = init(&root, &flags, true);
+        assert!(preview.status.success(), "{preview:?}");
+        let plan: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+        assert_eq!(plan["source"]["edition"], edition);
+        assert_eq!(plan["plan_only"], true);
+        assert_eq!(inventory(&cwd), before);
+        let apply = init(&root, &flags, false);
+        assert!(apply.status.success(), "{apply:?}");
+        let parsed = Manifest::read(&manifest).unwrap();
+        let rows = parsed.project.unwrap().sources.unwrap();
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
+        assert_eq!(row.selector(), &SourceSelector::Directory(directory.into()));
+        assert_eq!(row.media(), "text/markdown");
+        assert_eq!(row.interpretation(), SourceInterpretation::Dialect);
+        assert_eq!(row.role(), SourceRole::Spec);
+        assert_eq!(row.loading(), SourceLoading::Scan);
+        let source = row.dialect().unwrap();
+        assert_eq!(
+            (
+                source.dialect.as_str(),
+                source.edition.as_str(),
+                source.mount.as_str()
+            ),
+            (name, edition, name)
+        );
+        let seed = fs::read_to_string(root.join(file)).unwrap();
+        for dir in dirs {
+            assert!(root.join(dir).is_dir());
+        }
+        if name == "openspec" {
+            assert_eq!(seed, "schema: spec-driven\n");
+            assert!(!root.join("specs").exists() && !root.join(".specify").exists());
+        } else {
+            assert!(seed.lines().any(|line| line == "## Core Principles"));
+            assert!(!root.join("changes").exists() && !root.join("openspec").exists());
+        }
+        assert!(root.join(&mount).join("LOWERED.toml").is_file());
+        let check = command(VIBE, &user, &root)
+            .env("VIBE_SETTINGS", &settings)
+            .args(["dialect", "check"])
+            .output()
+            .unwrap();
+        assert!(check.status.success(), "{check:?}");
+        let index: toml::Table = fs::read_to_string(root.join("vibevm/vibespecs/boot/INDEX.md"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let paths: Vec<_> = index["entry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                "vibevm/vibespecs/boot/00-core.md",
+                "vibevm/vibespecs/boot/90-user.md"
+            ]
+        );
+        let original = format!(
+            "# Authored note\n{}",
+            fs::read_to_string(&manifest).unwrap()
+        );
+        fs::write(&manifest, &original).unwrap();
+        let repeat = init(&root, &flags, false);
+        assert!(repeat.status.success(), "{repeat:?}");
+        assert_eq!(fs::read_to_string(&manifest).unwrap(), original);
+        assert_eq!(fs::read_to_string(root.join(file)).unwrap(), seed);
+
+        let refuse = |target: &Path, flags: &[&str], reason: &str, preview: bool| {
+            let before = inventory(&cwd);
+            let out = init(target, flags, preview);
+            assert!(!out.status.success(), "{out:?}");
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(text.contains(reason), "expected {reason}: {text}");
+            assert_eq!(inventory(&cwd), before);
+        };
+        // Force settings writes to be visible even though a previous apply succeeded.
+        fs::remove_dir_all(&settings).unwrap();
+        let target = cwd.join("other");
+        let both = |flags: &[&str], reason: &str| {
+            for preview in [true, false] {
+                refuse(&target, flags, reason, preview);
+            }
+        };
+        for extra in [
+            &["--type", "package"][..],
+            &["package", "org.example/item"],
+            &["group", "org.example"],
+            &["--from-flow", "org.example/flow"],
+            &["--detect-stack"],
+        ] {
+            both(&[flags.as_slice(), extra].concat(), "--dialect");
+        }
+        refuse(&target, &[], "--plan-only", true);
+        let config = target.join(file);
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, "different").unwrap();
+        both(&flags, "conflicting seed");
+        fs::remove_file(&config).unwrap();
+        fs::create_dir(&config).unwrap();
+        both(&flags, "regular file");
+        fs::remove_dir(&config).unwrap();
+        fs::write(&config, &seed).unwrap();
+        let dir = target.join(dirs[0]);
+        fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        fs::write(&dir, "not a directory").unwrap();
+        both(&flags, "directory");
+        fs::remove_file(dir).unwrap();
+        for dir in dirs {
+            fs::create_dir_all(target.join(dir)).unwrap();
+        }
+        fs::write(
+            target.join("vibe.toml"),
+            "[project]\nname='other'\nversion='1.0.0'\n",
+        )
+        .unwrap();
+        both(&flags, "vibe.toml");
+        fs::remove_file(target.join("vibe.toml")).unwrap();
+        let unowned = target.join(&mount);
+        fs::create_dir_all(&unowned).unwrap();
+        both(&flags, "LOWERED.toml");
+        fs::write(unowned.join("notes.md"), "keep").unwrap();
+        both(&flags, "LOWERED.toml");
+        let marker = unowned.join("LOWERED.toml");
+        fs::create_dir(&marker).unwrap();
+        both(&flags, "regular file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            fs::remove_dir(&marker).unwrap();
+            symlink(&config, &marker).unwrap();
+            both(&flags, "symlink");
+            fs::remove_dir_all(&unowned).unwrap();
+            symlink(&root, &unowned).unwrap();
+            both(&flags, "symlink");
+            fs::remove_file(&unowned).unwrap();
+            fs::remove_file(&config).unwrap();
+            symlink(root.join(file), &config).unwrap();
+            both(&flags, "symlink");
+            fs::remove_file(&config).unwrap();
+            symlink(&manifest, target.join("vibe.toml")).unwrap();
+            both(&flags, "symlink");
+            let redirect = cwd.join("redirect");
+            symlink(&target, &redirect).unwrap();
+            for preview in [true, false] {
+                refuse(&redirect.join("missing"), &flags, "symlink", preview);
+            }
+        }
+    }
+}
+
 const DESCRIPTION: &str = "An example package";
 const METADATA: [&str; 4] = ["--license", "UPL-1.0", "--description", DESCRIPTION];
 
@@ -336,7 +544,14 @@ fn project_metadata_refusal_preserves_nested_package_fields() {
     }
 }
 
-type Inventory = BTreeMap<PathBuf, Option<Vec<u8>>>;
+#[derive(Debug, PartialEq, Eq)]
+enum Entry {
+    Directory,
+    File(Vec<u8>),
+    Link(PathBuf),
+}
+
+type Inventory = BTreeMap<PathBuf, Entry>;
 
 fn inventory(project: &Path) -> Inventory {
     let mut entries = BTreeMap::new();
@@ -349,10 +564,12 @@ fn inventory(project: &Path) -> Inventory {
             let kind = entry.file_type().unwrap(); // Do not follow symlinks.
             let bytes = if kind.is_dir() {
                 dirs.push(path);
-                None
+                Entry::Directory
+            } else if kind.is_symlink() {
+                Entry::Link(fs::read_link(path).unwrap())
             } else {
                 assert!(kind.is_file(), "unexpected file type: {path:?}");
-                Some(fs::read(path).unwrap())
+                Entry::File(fs::read(path).unwrap())
             };
             entries.insert(key, bytes);
         }
@@ -368,17 +585,17 @@ fn assert_no_product_change(project: &Path, before: &Inventory) {
             return true;
         }
         if path == Path::new(".vibe") || path == Path::new(".vibe/lifecycle") {
-            return bytes.is_some(); // Subtract only real directories.
+            return *bytes != Entry::Directory; // Subtract only real directories.
         }
         if path == Path::new(".vibe/lifecycle.lock") {
-            return bytes.as_deref() != Some(&[]);
+            return !matches!(bytes, Entry::File(data) if data.is_empty());
         }
         if path.parent() == Some(Path::new(".vibe/lifecycle"))
             && path
                 .file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(is_valid_run_id)
-            && bytes.is_none()
+            && *bytes == Entry::Directory
         {
             new_runs += 1;
             return false; // Any entries *inside* the run stay in the comparison.

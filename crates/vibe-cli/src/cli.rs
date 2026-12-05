@@ -87,7 +87,7 @@ pub use doc::*;
 pub use explain::*;
 pub use extensions::*;
 pub use flow::*;
-pub use init::{InitAppArchive, InitAppArgs, InitAppWay, InitArgs, InitType};
+pub use init::{InitAppArchive, InitAppArgs, InitAppWay, InitArgs, InitDialect, InitType};
 pub use inspect::*;
 pub use lifecycle::*;
 pub use mcp::*;

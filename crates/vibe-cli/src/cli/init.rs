@@ -13,6 +13,13 @@ pub enum InitType {
     Package,
 }
 
+/// Authored dialect scaffold to seed in a project root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum InitDialect {
+    Openspec,
+    Speckit,
+}
+
 /// How a nested package's boot snippet is linked (PROP-009 `link`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
 pub enum InitLink {
@@ -70,11 +77,19 @@ pub struct InitArgs {
 
     /// Detect the project's stack from its marker files (Cargo.toml,
     /// package.json, tsconfig.json, go.mod) instead of naming it with --stack.
-    #[arg(long = "detect-stack", conflicts_with = "stack")]
+    #[arg(
+        long = "detect-stack",
+        group = "init_preview",
+        conflicts_with = "stack"
+    )]
     pub detect_stack: bool,
 
-    /// With --detect-stack: print what init would detect and write, and write nothing.
-    #[arg(long = "plan-only", requires = "detect_stack")]
+    /// Seed a project with the selected dialect's source declaration and starter files.
+    #[arg(long, group = "init_preview", conflicts_with_all = ["detect_stack", "from_flow"])]
+    pub dialect: Option<InitDialect>,
+
+    /// Preview stack detection or a dialect scaffold without writing anything.
+    #[arg(long = "plan-only", requires = "init_preview")]
     pub plan_only: bool,
 
     /// Root project/package name; defaults to the basename of the target directory.
