@@ -116,6 +116,11 @@ pub fn run(
         path
     };
 
+    // These forms operate on a project without ordinary root-role selection.
+    if matches!(mode, InitMode::Group) || args.detect_stack || args.from_flow.is_some() {
+        root_role::validate_metadata(&args, crate::cli::InitType::Project)?;
+    }
+
     if args.from_flow.is_some() {
         if !matches!(mode, InitMode::Project) {
             bail!("--from-flow requires a project");
@@ -251,6 +256,8 @@ fn ensure_project_exists(
     if !path.join(Manifest::FILENAME).exists() {
         let mut container_args = InitArgs {
             init_type: Some(crate::cli::InitType::Project),
+            license: None,
+            description: None,
             group: if interactive {
                 args.positional
                     .get(1)

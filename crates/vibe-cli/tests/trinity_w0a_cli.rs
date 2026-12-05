@@ -79,6 +79,186 @@ fn stale_home_advisory_respects_output_mode() {
     );
 }
 
+const DESCRIPTION: &str = "An example package";
+const METADATA: [&str; 4] = ["--license", "UPL-1.0", "--description", DESCRIPTION];
+
+fn assert_package_fields(path: &Path) {
+    let manifest = vibe_core::manifest::Manifest::read(path.join("vibe.toml")).unwrap();
+    let package = manifest.require_package().unwrap();
+    assert_eq!(package.group.as_str(), "org.example");
+    assert_eq!(package.name, "demo");
+    assert_eq!(package.description.as_deref(), Some(DESCRIPTION));
+    assert_eq!(package.license.as_deref(), Some("UPL-1.0"));
+}
+
+// Give the selector a controlling terminal. Supply every other field so only
+// the project/package decision needs a key, and bound a missing-prompt failure.
+#[cfg(unix)]
+fn choose_init_role(
+    user: &UserScratch,
+    cwd: &Path,
+    target: &Path,
+    package: bool,
+) -> std::process::Output {
+    let driver = r#"
+import errno, os, pty, select, signal, sys, time
+keys = sys.argv[1].encode()
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[2], sys.argv[2:])
+transcript = bytearray()
+deadline = time.monotonic() + 45
+try:
+    while True:
+        if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
+            raise TimeoutError('role selection timed out')
+        try:
+            data = os.read(fd, 8192)
+        except OSError as exc:
+            if exc.errno != errno.EIO:
+                raise
+            break
+        if not data:
+            break
+        sys.stdout.buffer.write(data)
+        transcript.extend(data)
+        if keys and b'Root declaration' in transcript and b'package' in transcript.split(b'Root declaration')[-1]:
+            os.write(fd, keys)
+            keys = b''
+finally:
+    os.close(fd)
+    if time.monotonic() >= deadline:
+        os.kill(pid, signal.SIGKILL)
+    _, status = os.waitpid(pid, 0)
+if keys:
+    sys.exit('role question never appeared')
+sys.exit(os.waitstatus_to_exitcode(status))
+"#;
+    command("python3", user, cwd)
+        .env("TERM", "xterm")
+        .env_remove("CI")
+        .args([
+            "-IB",
+            "-c",
+            driver,
+            if package { "j " } else { " " },
+            VIBE,
+            "init",
+        ])
+        .arg(target)
+        .args([
+            "--group",
+            "org.example",
+            "--name",
+            "demo",
+            "--version",
+            "0.1.0",
+            "--kind",
+            "tool",
+            "--author",
+            "Interactive",
+            "--format",
+            "normal",
+        ])
+        .args(METADATA)
+        .output()
+        .unwrap()
+}
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-024#INIT-ROOT-ROLE")]
+fn project_metadata_refusal_preserves_nested_package_fields() {
+    let user = UserScratch::new();
+    let scratch = tempfile::tempdir().unwrap();
+    let cwd = scratch.path();
+    let run = |target: &Path, args: &[&str], metadata: &[&str]| {
+        command(VIBE, &user, cwd)
+            .args(["init", "--unattended", "--author", "Writer"])
+            .args(args)
+            .args(metadata)
+            .arg("--path")
+            .arg(target)
+            .output()
+            .unwrap()
+    };
+    let success = |out: std::process::Output| assert!(out.status.success(), "{out:?}");
+    let refusal = |target: &Path, flags: &[&str], invoke: &dyn Fn() -> std::process::Output| {
+        let snapshot = || {
+            (
+                target.exists().then(|| inventory(target)),
+                inventory(&user.settings),
+            )
+        };
+        let before = snapshot();
+        let out = invoke();
+        assert!(!out.status.success(), "{out:?}");
+        let diagnostic = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        for flag in flags.iter().step_by(2).copied().chain(["--type package"]) {
+            assert!(diagnostic.contains(flag), "missing {flag}: {diagnostic}");
+        }
+        assert_eq!(snapshot(), before);
+    };
+
+    let project = cwd.join("project");
+    for flags in [&METADATA[..2], &METADATA[2..], &METADATA[..]] {
+        refusal(&project, flags, &|| {
+            run(&project, &["--type", "project"], flags)
+        });
+    }
+    refusal(&project, &METADATA, &|| run(&project, &[], &METADATA));
+    success(run(&project, &["--type", "project"], &[]));
+    refusal(&project, &METADATA, &|| run(&project, &[], &METADATA));
+    let detect = cwd.join("detect");
+    fs::create_dir(&detect).unwrap();
+    refusal(&detect, &METADATA, &|| {
+        run(&detect, &["--detect-stack", "--plan-only"], &METADATA)
+    });
+
+    let root = cwd.join("root");
+    success(run(
+        &root,
+        &[
+            "--type",
+            "package",
+            "--group",
+            "org.example",
+            "--name",
+            "demo",
+        ],
+        &METADATA,
+    ));
+    assert_package_fields(&root);
+    success(run(&root, &[], &METADATA));
+    assert_package_fields(&root);
+    let container = cwd.join("container");
+    success(run(&container, &["package", "org.example/demo"], &METADATA));
+    let manifest: toml::Table = fs::read_to_string(container.join("vibe.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let project = manifest["project"].as_table().unwrap();
+    assert!(!project.contains_key("license") && !project.contains_key("description"));
+    assert_package_fields(
+        &container
+            .join(vibe_core::layout::current_packages_root())
+            .join("org.example/demo/v0.1.0"),
+    );
+
+    #[cfg(unix)]
+    {
+        let target = cwd.join("interactive");
+        refusal(&target, &METADATA, &|| {
+            choose_init_role(&user, cwd, &target, false)
+        });
+        success(choose_init_role(&user, cwd, &target, true));
+        assert_package_fields(&target);
+    }
+}
+
 type Inventory = BTreeMap<PathBuf, Option<Vec<u8>>>;
 
 fn inventory(project: &Path) -> Inventory {

@@ -87,6 +87,7 @@ pub(super) fn plan(
         })?
     } else {
         let role = args.init_type.unwrap_or(InitType::Project);
+        validate_metadata(args, role)?;
         let mut fields = fields;
         if role == InitType::Package && args.version.is_none() {
             fields.version = "0.1.0".to_string();
@@ -114,6 +115,19 @@ pub(super) fn plan(
         manifest,
         app,
     })
+}
+
+pub(super) fn validate_metadata(args: &InitArgs, role: InitType) -> Result<()> {
+    if role == InitType::Project {
+        let flags = match (args.license.is_some(), args.description.is_some()) {
+            (true, true) => "--license and --description",
+            (true, false) => "--license",
+            (false, true) => "--description",
+            (false, false) => return Ok(()),
+        };
+        bail!("{flags}: package metadata cannot be set on a project; use --type package");
+    }
+    Ok(())
 }
 
 fn require_project(args: &InitArgs, role: InitType) -> Result<()> {
@@ -185,6 +199,7 @@ fn collect_identity(
         None => dialogue.role()?,
     };
     require_project(args, role)?;
+    validate_metadata(args, role)?;
     if role == InitType::Package && args.version.is_none() {
         fields.version = "0.1.0".to_string();
     }
@@ -318,6 +333,7 @@ fn existing(args: &InitArgs, manifest: Manifest) -> Result<RootPlan> {
     if args.init_type.is_some_and(|requested| requested != role) {
         bail!("existing root declaration is {role:?}; init does not convert project/package roles");
     }
+    validate_metadata(args, role)?;
     let requested_group = args
         .group
         .as_deref()
