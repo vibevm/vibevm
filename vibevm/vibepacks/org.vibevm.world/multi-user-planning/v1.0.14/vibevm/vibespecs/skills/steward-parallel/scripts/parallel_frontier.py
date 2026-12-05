@@ -11,13 +11,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 import re
 import runpy
 import sys
 import tomllib
-from typing import Any
 
 
 SCHEMA = 1
@@ -27,17 +25,13 @@ SUPPRESSING_ANCESTOR_STATES = {"blocked", "deferred", "dropped", "superseded"}
 RENDERER = Path(__file__).resolve().parents[2] / "steward-goal/scripts/render_goal.py"
 
 
-class FrontierError(ValueError):
-    """An invalid input, never an empty or permissive frontier."""
-
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
-
-
-def require(condition: bool, code: str, message: str) -> None:
-    if not condition:
-        raise FrontierError(code, message)
+_scopes = runpy.run_path(str(Path(__file__).resolve().with_name("frontier_scopes.py")))
+FrontierError = _scopes["FrontierError"]
+require = _scopes["require"]
+path_key = _scopes["path_key"]
+path_list = _scopes["path_list"]
+declared_scope = _scopes["declared_scope"]
+joined_scope = _scopes["joined_scope"]
 
 
 def effective_dependencies(by_id: dict, key: str) -> list[str]:
@@ -106,72 +100,12 @@ def validate_plan(plan: dict) -> tuple[dict, dict, dict]:
     return by_id, children, dependencies
 
 
-def path_key(raw: str, repo_root: Path) -> tuple[str, ...]:
-    """Normalize aliases and follow existing reparse points without creating paths.
-
-    Every path is a conservative subtree perimeter, including nonexistent paths.
-    Unsupported/glob/external paths fail closed instead of proving disjointness.
-    """
-    require(isinstance(raw, str) and bool(raw), "PATH_UNKNOWN", "empty/non-string path")
-    portable = raw.replace("\\", "/")
-    windows = PureWindowsPath(portable)
-    require(not portable.startswith("/") and not windows.drive,
-            "PATH_UNKNOWN", "absolute paths are outside repository-relative scope")
-    require(not any(character in portable for character in "*?[]:\x00"),
-            "PATH_UNKNOWN", "wildcards, streams or unsupported path syntax")
-    components: list[str] = []
-    for part in portable.split("/"):
-        if part in {"", "."}:
-            continue
-        if part == "..":
-            require(bool(components), "PATH_UNKNOWN", "path escapes repository")
-            components.pop()
-        else:
-            if os.name == "nt":
-                require(not part.endswith((".", " ")) and not PureWindowsPath(part).is_reserved(),
-                        "PATH_UNKNOWN", "ambiguous Windows path component")
-            components.append(part)
-    try:
-        # Preserve '..' until resolution: a reparse point before it can change
-        # the actual target. Lexical containment alone cannot prove isolation.
-        resolved = repo_root.joinpath(*portable.split("/")).resolve(strict=False)
-        root_parts = tuple(os.path.normcase(part) for part in repo_root.parts)
-        parts = tuple(os.path.normcase(part) for part in resolved.parts)
-        require(parts[:len(root_parts)] == root_parts,
-                "PATH_UNKNOWN", "resolved path escapes repository")
-        return parts[len(root_parts):]
-    except (OSError, RuntimeError) as exc:
-        raise FrontierError("PATH_UNKNOWN", "cannot resolve path aliases") from exc
-
-
 def display_path(key: tuple[str, ...]) -> str:
     return "/".join(key) or "."
 
 
 def overlaps(left: tuple, right: tuple) -> bool:
     return left[:len(right)] == right or right[:len(left)] == left
-
-
-def path_list(row: dict, name: str, repo: Path) -> list[tuple]:
-    raw = row.get(name)
-    require(isinstance(raw, list) and all(isinstance(item, str) for item in raw),
-            "PATH_UNKNOWN", f"{name} is missing or not a string array")
-    return sorted(set(path_key(item, repo) for item in raw))
-
-
-def declared_scope(task: Any, repo: Path) -> dict:
-    result = {"origin": "unknown", "reads": [], "writes": [], "resources": None,
-              "issues": []}
-    if not isinstance(task, dict):
-        result["issues"].append("TASK_METADATA_MISSING")
-        return result
-    try:
-        result["reads"] = path_list(task, "read_paths", repo)
-        result["writes"] = path_list(task, "write_paths", repo)
-        result["origin"] = "declared"
-    except FrontierError as exc:
-        result["issues"].append(exc.code)
-    return result
 
 
 def bind_scopes(bindings: dict | None, scopes: dict, plan: dict,
@@ -221,7 +155,7 @@ def bind_scopes(bindings: dict | None, scopes: dict, plan: dict,
                 resource_ids.add(resource["id"])
             resources = sorted((dict(id=item["id"], mode=item["mode"]) for item in resources),
                                key=lambda item: item["id"])
-        scopes[key] = {"origin": "bound", "reads": reads, "writes": writes,
+        scopes[key] = {**outer, "origin": "bound", "reads": reads, "writes": writes,
                        "resources": resources, "issues": []}
 
 
@@ -254,6 +188,7 @@ def public_scope(key: str, scope: dict) -> dict:
     return {
         "id": key,
         "perimeter_origin": scope["origin"],
+        "scope_source": scope["scope_source"],
         "read_paths": [display_path(path) for path in scope["reads"]],
         "write_paths": [display_path(path) for path in scope["writes"]],
         "issues": scope["issues"],
@@ -272,8 +207,9 @@ def analyze(plan: dict, tasks: dict, repo_root: str | Path, bindings: dict | Non
             *, plan_sha256: str | None = None) -> dict:
     """Derive observations without changing inputs or authorizing execution.
 
-    tasks maps existing node ids to metadata with read_paths/write_paths. Missing
-    metadata is unknown. Binding hashes refer to raw TOML bytes, not reserialization.
+    tasks maps node ids to external read_paths/write_paths. Matching inline paths
+    are permitted; absent or incomplete single-source metadata is unknown.
+    Binding hashes refer to raw TOML bytes, not reserialization.
     No worker status, Git state, capacity or authority is inferred from this view.
     This advisory view also excludes suppressed ancestor subtrees; it can be more
     conservative than a legacy ready-nodes projection that checks only dependencies.
@@ -316,13 +252,8 @@ def analyze(plan: dict, tasks: dict, repo_root: str | Path, bindings: dict | Non
               "unsatisfied_completion_gates": [gate for gate in completion_gates(by_id[key])
                                                if by_id[gate]["state"] not in TERMINAL]}
              for key in ordered if completion_gates(by_id[key])]
-    needed = set(ready + active)
-    if isinstance(bindings, dict) and isinstance(bindings.get("tasks"), list):
-        needed.update(row["id"] for row in bindings["tasks"]
-                      if isinstance(row, dict) and isinstance(row.get("id"), str)
-                      and row["id"] in by_id)
-    scopes = {key: declared_scope(tasks.get(key) if key in needed else None, repo)
-              for key in by_id}
+    # Contradictory inputs invalidate the whole report, including on closed nodes.
+    scopes = {key: joined_scope(node, tasks, repo) for key, node in by_id.items()}
     bind_scopes(bindings, scopes, plan, repo, plan_sha256)
     conflicts, collisions, blocked_by_active = [], set(), set()
     for index, left in enumerate(ready):

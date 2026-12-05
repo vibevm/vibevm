@@ -36,6 +36,20 @@ python -B scripts/parallel_frontier.py --plan <plan.toml> --repo <repository-roo
 python -B <installed-scripts>/parallel_frontier.py --resolve --home <steward-home>
 ```
 
+A plan node can declare its outer perimeter inline. Include both arrays, even
+when one is empty. For example, a read-only node can contain:
+
+```toml
+read_paths = ["docs/guide.md"]
+write_paths = []
+```
+
+A task-file row with the same node id can supply the perimeter instead. If both
+sources declare it, their repository-normalized read sets and write sets must
+match. An invalid or unequal pair anywhere in the plan refuses the report with
+`SCOPE_CONFLICT` (exit 2, no batches). Duplicate task-file ids are `TASKS_INVALID`.
+A lone incomplete or invalid declaration is unknown and cannot enter a batch.
+
 @fact:PARALLEL-SKILL-BINDINGS Optional `--bindings <bindings.json>` supplies
 schema 1, `plan_id`, `plan_revision`, `plan_sha256` of the raw plan TOML and
 `tasks` entries with `id`, `read_paths`, `write_paths`, and `resources` entries
@@ -51,7 +65,11 @@ for the current command interface. @status:impl/done
 `completion_gated` is acceptance information only: a node's own
 `completes_after` withholds its acceptance and never its start, its dispatch or
 anything about its descendants, so a gated parent's children stay ready.
-Missing paths or resource bindings remain unknown. `policy_state` is `requires-binding` and
+For each ready or active node, `scope_source` identifies its declaration (`inline`,
+`task-file`, `both` or `none`); `perimeter_origin` describes its effective paths
+(`declared`, `bound` or `unknown`). Narrowing paths changes the origin to `bound`
+without changing the source. Only a verified binding supplies resource demands;
+a shared demand does not establish available capacity. `policy_state` is `requires-binding` and
 `dispatch_authorized` is always `false`, even when explicit perimeters are
 compatible. Before an authorized dispatch, verify actual source snapshots,
 live writers/jobs, semantic independence, current resource capacity and one

@@ -72,6 +72,53 @@ class ParallelFrontierTests(unittest.TestCase):
         self.assertTrue(all(row["perimeter_binding_required"] for row in result["ready"]))
         self.assertTrue(all(row["resource_capacity_unknown"] for row in result["ready"]))
 
+    def test_inline_scopes_report_source_and_refuse_conflicts(self):
+        a, b = self.plan["node"][1:]
+        a.update(metadata(reads=["doc", "notes"], writes=["src/a"]))
+        b.update(metadata())
+        self.tasks = {}
+        report = self.analyze()
+        self.assertEqual(report["proposed_batches"], [["A", "B"]])
+        self.assertEqual([r["scope_source"] for r in report["ready"]], ["inline", "inline"])
+        self.assertFalse(report["dispatch_authorized"])
+
+        self.tasks["A"] = metadata(reads=["./notes", "doc/", "doc"], writes=[r"src\a"])
+        self.tasks["B"] = metadata()
+        del b["read_paths"], b["write_paths"]
+        report = self.analyze(self.binding())
+        self.assertEqual([(r["scope_source"], r["perimeter_origin"]) for r in report["ready"]],
+                         [("both", "bound"), ("task-file", "bound")])
+        del self.tasks["B"]
+        row = self.analyze()["ready"][1]
+        self.assertEqual((row["scope_source"], row["issues"]), ("none", ["TASK_METADATA_MISSING"]))
+        b.update(metadata())
+        self.assertEqual(self.analyze()["proposed_batches"], [["A", "B"]])
+
+        # This accepted leaf is neither in the frontier nor named by a binding.
+        leaf = node("DONE", state="accepted", order=3)
+        self.plan["node"].append(leaf)
+        _, _, _, cli = self.resolved_fixture()
+        plan_path, tasks_path = self.repo / "plan.toml", self.repo / "tasks.json"
+        args = ["--plan", plan_path, "--repo", self.repo, "--task-file", tasks_path]
+        for inline, external in [(metadata(writes=["x"]), metadata(reads=["x"])),
+                                 ({"write_paths": []}, metadata()),
+                                 (metadata(), {"read_paths": []})]:
+            with self.subTest(inline=inline, external=external):
+                self.plan["node"][-1] = dict(leaf, **inline)
+                self.tasks["DONE"] = external
+                with self.assertRaises(frontier.FrontierError) as caught:
+                    self.analyze()
+                self.assertEqual(caught.exception.code, "SCOPE_CONFLICT")
+                plan_path.write_bytes(self.plan_bytes())
+                tasks_path.write_text(json.dumps({"tasks": [dict(id=k, **v)
+                                      for k, v in self.tasks.items()]}), encoding="utf-8")
+                error = cli(*args, expected=2)
+                self.assertEqual(error["error"]["code"], "SCOPE_CONFLICT")
+                self.assertFalse(error["dispatch_authorized"])
+                self.assertFalse(error.get("proposed_batches"))
+        duplicate = cli(*args, "--task-file", tasks_path, expected=2)
+        self.assertEqual(duplicate["error"]["code"], "TASKS_INVALID")
+
     def test_exact_write_and_read_conflicts_are_reported(self):
         self.tasks["B"] = metadata(reads=["src/a.py"], writes=["src/a.py"])
         self.assertEqual(self.codes(), {"WRITE_READ", "WRITE_WRITE"})
