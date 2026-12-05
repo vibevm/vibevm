@@ -488,6 +488,108 @@ def removal_plan(args, journal, items, inputs, skills, recovery):
     return dict(attach=journal['digest'], inputs=inputs, recovery=recovery, items=rows)
 
 
+def known_export_metadata(name, data):
+    """Only exclude records of the known edition at their defined locations."""
+    parts = Path(name).parts
+    archived = len(parts) == 4 and parts[:2] == ('changes', 'archive')
+    active = len(parts) == 3 and parts[0] == 'changes' and parts[1] != 'archive'
+    pin = (active or archived) and parts[-1] == 'vibe-change.toml'
+    if not pin and not (archived and parts[-1] == 'closure.toml'):
+        return False
+    try:
+        doc = tomllib.loads(data.decode('utf-8'))
+    except ValueError:
+        return False
+    if type(doc.get('schema')) is not int or doc['schema'] != 1:
+        return False
+
+    def sha(value):
+        return isinstance(value, str) and re.fullmatch(r'sha256:[0-9a-f]{64}', value)
+
+    if pin:
+        if doc.keys() - {'schema', 'recipe', 'pin'} or doc.get('recipe') != 'openspec/2.2#1':
+            return False
+        rows = doc.get('pin', [])
+        seen = set()
+        if not isinstance(rows, list):
+            return False
+        for row in rows:
+            if not isinstance(row, dict) or row.keys() != {'class', 'key', 'base', 'capability'}:
+                return False
+            if not all(isinstance(v, str) and v for v in row.values()):
+                return False
+            key = row['capability'], row['class'], row['key']
+            if key in seen or not ((key[1] == 'add' and row['base'] == 'absent') or
+                                   (key[1] in ('remove', 'replace', 'rename') and sha(row['base']))):
+                return False
+            seen.add(key)
+        return True
+    if doc.keys() - {'schema', 'change', 'delta_identity', 'operation'} or not sha(doc.get('delta_identity')):
+        return False
+    if doc.get('change') != re.sub(r'^\d{4}-\d{2}-\d{2}-', '', parts[-2]):
+        return False
+    rows = doc.get('operation', [])
+    return isinstance(rows, list) and all(
+        isinstance(row, dict) and not row.keys() - {'id', 'target', 'base', 'result'} and
+        all(isinstance(row.get(k), str) and row[k] for k in ('id', 'target')) and
+        ('base' not in row or row['base'] == 'absent' or sha(row['base'])) and
+        ('result' not in row or sha(row['result'])) for row in rows)
+
+
+def export_destination(args):
+    require('..' not in args.pristine_export.parts, 'parent traversal in export path')
+    dest = plain(args.pristine_export)
+    require(not os.path.lexists(dest) and plain(dest.parent).is_dir(),
+            'export needs a new path in an existing directory')
+    for protected in (args.target, args.registry, args.vibe_bin):
+        require(not dest.is_relative_to(protected) and not protected.is_relative_to(dest),
+                f'overlapping export: {dest}')
+    parent = dest.parent.stat()
+    return dest, (parent.st_dev, parent.st_ino)
+
+
+def pristine_export(args, inputs, attach_digest):
+    dest, parent = export_destination(args)
+    copy, omit, payload = {}, {}, {}
+
+    def visit(directory):
+        for path in sorted(plain(directory).iterdir()):
+            kind = plain(path).lstat().st_mode
+            name = path.relative_to(args.source).as_posix()
+            if stat.S_ISDIR(kind):
+                copy[name] = DIR
+                visit(path)
+                continue
+            require(stat.S_ISREG(kind), f'not a regular export file: {name}')
+            data = path.read_bytes()
+            if known_export_metadata(name, data):
+                omit[name] = digest(data)
+            else:
+                copy[name] = digest(data)
+                if args.apply is not None:
+                    payload[name] = data
+
+    visit(args.source)
+    require(digest(packed(copy | omit)) == inputs['authored'], 'source changed during export scan')
+    plan = dict(operation='pristine-export', inputs=inputs, attach=attach_digest, output=str(dest),
+                parent_identity=parent, copy=copy, omit=omit)
+    reviewed = digest(packed(plan))
+    if args.apply is None:
+        return dict(status='preview', plan=plan, digest=reviewed)
+    require(args.apply == reviewed, 'stale export digest')
+    require(export_destination(args) == (dest, parent), 'export destination changed during review')
+    # Exclusive publication, never an install/uninstall. All bytes were checked before mkdir.
+    dest.mkdir(mode=0o700)
+    for name, kind in copy.items():
+        path = plain(dest/name)
+        if kind == DIR:
+            path.mkdir()
+        else:
+            with path.open('xb') as stream:
+                stream.write(payload[name])
+    return dict(status='complete', plan=plan, digest=reviewed)
+
+
 def detach(args):
     provider, inputs = transition_inputs(args)
     recovery = plain(provider/HELPER)
@@ -495,6 +597,7 @@ def detach(args):
     target, receipt = args.target, plain(args.target/RECEIPT)
     if not receipt.exists():
         require(not any((target/n).exists() for n in (BINDING, SLOT, MIRROR)), 'missing attach receipt')
+        require(args.pristine_export is None, 'export requires the bound attach receipt')
         return dict(status='already detached', retained=[], recovery=str(recovery))
     journal = json.loads(receipt.read_bytes())
     items, skills = receipt_items(args, journal, inputs)
@@ -507,6 +610,8 @@ def detach(args):
         require(state(args.source/'changes'/name/'tasks.md') == expected, f'stale graph-derived tasks: {name}')
         tasks[name] = expected
     inputs['graph_tasks'] = tasks
+    if args.pristine_export is not None:
+        return pristine_export(args, inputs, journal['digest'])
     live = removal_plan(args, journal, items, inputs, skills, str(recovery))
     progress = journal.get('detach')
     if progress is None:
@@ -579,6 +684,7 @@ def main():
             cmd.add_argument('--skill', action='append', default=[])
         else:
             cmd.set_defaults(skill=[])
+            cmd.add_argument('--pristine-export', type=Path, metavar='DIR', help='export a copy instead of removing tooling')
             cmd.add_argument('--graph-tasks', nargs=2, action='append', default=[], metavar=('CHANGE', 'SHA256'))
     args = parser.parse_args()
     try:

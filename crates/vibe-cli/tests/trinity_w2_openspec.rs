@@ -1757,6 +1757,131 @@ fn w2_detach_recovers_only_receipted_effects() {
     assert_eq!(attach_inventory(&root), partial);
 }
 
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-082#CORPUS-UPSTREAM-COMPARISON"
+)]
+fn w2_pristine_export_changes_only_the_copy() {
+    use std::collections::BTreeMap;
+    let scratch = tempfile::tempdir().unwrap();
+    let caller = scratch.path().canonicalize().unwrap();
+    let root = caller.join("consumer");
+    let source = root.join("openspec");
+    let parent = caller.join("exports");
+    fs::create_dir(&parent).unwrap();
+    let output = parent.join("vanilla");
+    let vibe = Path::new(env!("CARGO_BIN_EXE_vibe"))
+        .canonicalize()
+        .unwrap();
+    let call = |op, args: &[&str], success| transition(&root, &caller, &vibe, op, args, success);
+    let export = |path: &Path, approval: Option<&str>, success| {
+        let mut args = vec!["--pristine-export", path.to_str().unwrap()];
+        if let Some(token) = approval {
+            args.extend(["--apply", token]);
+        }
+        call("detach", &args, success)
+    };
+    seed_transition_source(&source);
+    let attach = call("attach", &[], true);
+    call(
+        "attach",
+        &["--apply", attach["digest"].as_str().unwrap()],
+        true,
+    );
+    let pin = "changes/add-notifications/vibe-change.toml";
+    let closure = "changes/archive/0000-00-00-add-notifications/closure.toml";
+    let recorded = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vibe-dialect/tests/corpus/openspec/2.2/new-capability/expected/after-1");
+    fs::create_dir_all(source.join(closure).parent().unwrap()).unwrap();
+    fs::copy(recorded.join(closure), source.join(closure)).unwrap();
+    let spec = "specs/notifications/spec.md";
+    put(&source, spec, "# Revised delivery requirements\r\n");
+    put(
+        &source,
+        "changes/add-notifications/tasks.md",
+        "- [x] Deliver once.\n",
+    );
+    fs::write(
+        source.join("changes/add-notifications/payload"),
+        [255, 0, 1],
+    )
+    .unwrap();
+    put(
+        &source,
+        "changes/archive/other/closure.toml",
+        "owner = 'operator'\n",
+    );
+    put(
+        &source,
+        "changes/other/vibe-change.toml",
+        "schema = 1\nrecipe = 'openspec/2.2#1'\nnotes = 'keep this'\n",
+    );
+    fs::create_dir(source.join("empty")).unwrap();
+    let live = attach_inventory(&root);
+    let mut copied = attach_inventory(&source);
+    let omitted: BTreeMap<_, _> = [pin, closure]
+        .into_iter()
+        .map(|name| (name.to_owned(), copied.remove(name).unwrap()))
+        .collect();
+    let preview = export(&output, None, true);
+    let token = preview["digest"].as_str().unwrap();
+    assert_eq!(preview["plan"]["copy"], serde_json::json!(copied));
+    assert_eq!(preview["plan"]["omit"], serde_json::json!(omitted));
+    assert_eq!(attach_inventory(&root), live);
+    assert!(!output.exists());
+
+    for invalid in [
+        &source.join("nested"),
+        &root.join("nested"),
+        &parent,
+        &parent.join("../escaped"),
+        &parent.join("missing/child"),
+    ] {
+        export(invalid, None, false);
+        export(invalid, Some(token), false);
+    }
+    let other = parent.join("other");
+    export(&other, Some(token), false);
+    assert!(!other.exists() && !caller.join("escaped").exists());
+    let moved = caller.join("original-exports");
+    fs::rename(&parent, &moved).unwrap();
+    fs::create_dir(&parent).unwrap();
+    export(&output, Some(token), false);
+    assert!(!output.exists());
+    fs::remove_dir(&parent).unwrap();
+    fs::rename(&moved, &parent).unwrap();
+    let edited = fs::read(source.join(spec)).unwrap();
+    put(&source, spec, "newer revision\n");
+    let drift = attach_inventory(&root);
+    export(&output, Some(token), false);
+    assert_eq!(attach_inventory(&root), drift);
+    assert!(!output.exists());
+    fs::write(source.join(spec), edited).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let alias = caller.join("alias");
+        symlink(&parent, &alias).unwrap();
+        export(&alias.join("vanilla"), None, false);
+        symlink(parent.join("absent"), &output).unwrap();
+        export(&output, Some(token), false);
+        assert_eq!(fs::read_link(&output).unwrap(), parent.join("absent"));
+        fs::remove_file(&output).unwrap();
+        let link = source.join("outside");
+        symlink(&parent, &link).unwrap();
+        export(&output, Some(token), false);
+        assert!(!output.exists());
+        assert_eq!(fs::read_link(&link).unwrap(), parent);
+        fs::remove_file(link).unwrap();
+    }
+    assert_eq!(attach_inventory(&root), live);
+    assert_eq!(export(&output, Some(token), true)["status"], "complete");
+    assert_eq!(attach_inventory(&output), copied);
+    export(&output, Some(token), false);
+    assert_eq!(attach_inventory(&output), copied);
+    assert_eq!(attach_inventory(&root), live);
+}
+
 fn seed_transition_source(source: &Path) {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../vibe-dialect/tests/corpus/openspec/2.2/new-capability/input");
