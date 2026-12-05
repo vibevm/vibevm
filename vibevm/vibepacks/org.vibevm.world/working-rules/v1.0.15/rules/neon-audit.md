@@ -5,9 +5,15 @@ which choices belong to the owner. Do not edit product code, write normative
 facts or draft execution entries. Revise concept documents only on request.
 
 1. **A0 — Set the baseline.** In `audit/SCOPE.md`, name the question, areas in
-   and out of scope, and the baseline SHA. Define the terms people use for the
-   same behavior in `audit/GLOSSARY.md`. In `audit/BASELINE.md`, record observed gates:
+   and out of scope, and the baseline SHA. In `audit/BASELINE.md`, record observed gates:
    command, result and revision. Mark anything you could not run as unverified.
+
+### Settle a term with a case
+
+In `audit/GLOSSARY.md`, try both meanings on the same case. For example, is a
+paused job “active”? Counting jobs that occupy a slot includes it; counting
+jobs that can make progress excludes it. Record which count the owner means,
+then use that term with the same meaning in scenarios and checks.
 2. **Collect independent observations in parallel.** Give each fresh read-only
    area scout a boundary and the baseline. Ask for claims tied to a path, test
    or reproducible observation. Have a consistency auditor check agreements
@@ -22,13 +28,19 @@ facts or draft execution entries. Revise concept documents only on request.
    rebuttal per contested axis, then record what the evidence settles and what
    remains a choice.
 
+## Decisions ready for the owner
+
+Settle checkout facts at the baseline before asking for a decision. If the
+evidence is unavailable, mark the fact unknown. In `audit/DECISION-SHEET.md`,
+group independent choices for one round. Hold a dependent question until the
+parent answer makes it relevant; discard it if that branch closes. Explain the
+consequence of each option and label your recommendation as advice.
+
 ## Product freeze
 
-Put every unanswered fork in `audit/DECISION-SHEET.md`. Give the owner the
-question, options and their consequences. For each fork, record the owner's
-explicit answer in `CONTRACT.md` beside the question. A recommendation, silence
-or permission to skip a prompt is never a selection. While any selection is
-missing, leave that question open under every control level.
+Record the owner's explicit selection for each live fork beside the question
+in `CONTRACT.md`. Neither advice, silence nor permission to skip a prompt
+counts as a selection. Leave missing selections open at every control level.
 
 Only after all answers are recorded, confirm the resulting contract at a
 separate `architectural` gate. Apply this table before entering Mode 2:

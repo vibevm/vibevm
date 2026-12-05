@@ -11,9 +11,13 @@ contract has not cleared its architectural gate, stop before decomposition.
 2. **Stage D: specify missing norms (optional).** If an outcome depends on a
    rule the specifications do not state, specify it from the confirmed contract.
    Bring new product choices back to the owner rather than choosing by inference.
-3. **F0: system-design review (optional).** When a design spans boundaries,
-   ask an independent reviewer to trace a user path across them. Resolve design
-   conflicts before splitting the affected milestone. F0 cannot clear entries.
+### F0: system-design review (optional)
+
+3. Trace one real caller through the proposed boundary and through direct invocation.
+   Compare the inputs each requires, the failures the caller must handle and the policy
+   it would have to implement if the boundary disappeared. Ask the independent reviewer
+   for a demonstration that distinguishes the two paths. Settle design objections before
+   splitting the milestone. F0 cannot clear entries.
 4. **Decompose each milestone.** Follow the decompose, skeptic and revise
    procedure in [Preparing work for a bounded lead](decomposing.md). Give each
    entry one observable outcome, its read and write areas, exact check, real
@@ -37,12 +41,10 @@ contract has not cleared its architectural gate, stop before decomposition.
 
 ## Where the list lives
 
-With stewardship, the frozen list **is** the bound plan's phase/group/atom tree:
-use phases for milestones, groups for related outcomes and atoms for entries.
-Translate a leaf that `waits for the owner` to `blocked` and put the precise question in its `note`.
+Use the [list route for this binding](decomposing.md#choose-the-next-page).
+For the plan route, use the phase/group/atom tree: phases for milestones,
+groups for related outcomes and atoms for entries. Translate a leaf that
+`waits for the owner` to `blocked` and put the precise question in its `note`.
 `awaiting-owner` is a workflow pause, not a plan state; a blocked leaf does not
-pause the other independent entries.
-
-Without stewardship, freeze the completion list named by the working-rules
-binding. Do not seek or create a private plan. The report points to the one
-list; it does not become another list to maintain.
+pause the other independent entries. The report points to the frozen list;
+it does not become another list to maintain.

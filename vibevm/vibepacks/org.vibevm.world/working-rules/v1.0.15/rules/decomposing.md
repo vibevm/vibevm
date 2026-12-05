@@ -6,9 +6,19 @@ finishing a well-shaped entry and bad at deciding what the entry should be. Do
 all deciding here, before the hand-off. The bounded lead never decomposes,
 never adds entries, and never reads the material you decomposed from.
 
-For a large change, use [Mode 1: Audit](neon-audit.md) when product choices
-are still open, or [Mode 2: Decompose](neon-decompose.md) to turn a confirmed
-contract into executable entries. Small edits need neither card.
+## Choose the next page
+
+Follow only the row that fits the request. An installed planning package alone
+is not a binding. If a claimed binding points elsewhere, stop and ask for the
+correct binding; do not substitute another plan. Small edits need no mode card.
+
+| Request and condition | Read | Stop condition |
+| --- | --- | --- |
+| Audit open product choices | [Mode 1: Audit](neon-audit.md) | Stop before drafting entries. |
+| Decompose a confirmed contract | [Mode 2: Decompose](neon-decompose.md) | Stop if a selection or contract confirmation is missing. |
+| Use the unbound list | [The list](lead-bounded.md#the-list) | Use the named completion list; do not look for a private plan. |
+| Use an exact project and goal binding | [The list is the plan](with-multi-user-planning.md#the-list-is-the-plan) | Stay within the matching plan and goal; stop on mismatch. |
+| Verify either list | [Behavioral witness](lead-bounded.md#behavioral-witness) | Read and report existing evidence. If it is missing, stop; do not delegate a repair or publish. |
 
 ## Why bounded leads spiral
 
@@ -104,8 +114,14 @@ Entries: <entries>
 
 ## Writing an entry
 
-5. **One entry, one observable behaviour.** The `Outcome` line says what a
-   user or a test can see, in one sentence. Not "implement X support".
+### A slice a caller can demonstrate
+
+5. Take the shortest path across the layers from a caller's action to its
+   visible result. Put that result in `Outcome` and its demonstration in
+   `Check`. For example, a reader can reopen a saved bookmark at the same
+   paragraph; creating a storage table alone does not demonstrate that.
+   No predecessors does not mean ready: record missing permission, evidence or
+   human observation in `Note` and continue with a ready entry.
 6. **Name the test before it exists.** Give the test file and test function
    name, and the exact check command filtering to it (for example
    `cargo test -p vibe-install --test uninstall configured_entry_removed`).

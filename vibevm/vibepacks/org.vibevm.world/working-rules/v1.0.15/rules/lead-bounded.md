@@ -51,9 +51,18 @@ policy, the boot lane or old plans to look for more rules.
 
 6. Before each action answer two questions: *which entry does this advance?*
    and *which command will show it?* If you cannot answer both, do not do it.
-7. Run the entry's check before you change anything. It must fail, or run zero
-   tests. If it already passes with real tests, the entry is `accepted` with
-   the note "already true"; change nothing.
+### Behavioral witness
+
+7. Run the entry's check first. If real tests already show the outcome, accept
+   it as "already true" without edits. When a new test is authorized, run it
+   against the old behavior and see the expected caller-visible mismatch, then
+   see the same assertion pass against the candidate. A filter matching zero
+   tests, a harness error or an expectation calculated by the code under test
+   cannot show that difference. For a project-bound language check, consult
+   [Verify binding](#verify-binding); selection alone does not run the test.
+
+### Making the change
+
 8. Change only files in the entry's `Write` area. Make the smallest change that
    makes the check pass. Reuse what exists.
 9. The entry is done when the check ran at least one test, passes, and no
@@ -82,6 +91,31 @@ policy, the boot lane or old plans to look for more rules.
     cannot be regenerated, rewriting history, touching credentials or another
     session's tree. Nothing else needs permission.
 
+## Verify binding
+
+The caller supplies a project TOML file separate from `vibe.toml`. Use integer
+`schema = 1` and one `[[binding]]` per unique `provider` (full `group/name`,
+kind fixed to `lang`). `enabled` is boolean; `target_args` is an ordered array
+of strings. Go takes a package, Rust a package then a test filter, and
+TypeScript a repository-relative test file. For example:
+
+```toml
+schema = 1
+[[binding]]
+provider = "org.vibevm.ai-native/go-ai-native-lang"
+enabled = true
+target_args = ["./cmd/demo"]
+```
+
+Observe `vibe list --kind stack --json`, `vibe list --kind lang --json` and
+`vibe extensions --json` read-only. Take version and hash from the matching
+`vibe.lock` language row. Check installed manifest identity and version,
+released bytes against that hash, and the package-root `verify-capability.toml`
+for the matching read-only capability. Never search a registry or run hooks.
+Missing configuration is `not-configured`. Duplicate providers are `blocked`
+even when disabled; malformed, unsafe or mismatched inputs are also `blocked`.
+A disabled row is `skipped`; a valid enabled match is `selected`, not test evidence.
+
 ## Things you notice
 
 15. When you see other work worth doing, append one line to `BACKLOG.md`
@@ -89,19 +123,31 @@ policy, the boot lane or old plans to look for more rules.
 
 ## Leading executors
 
-16. Give implementation to executors, launched as "Current mode" says. Write
-    each packet from `packet.template.md` beside this page: exact files inside the
-    entry's `Write` area, steps without choices, the entry's check, the commit
-    message. One packet, one fresh session. When the project generates
-    subagent types (a type named `vibe-executor` is in your list of subagent
-    types), start every executor with that type; give a worker that needs the
-    full project context, and has no packet, the type `vibe-worker`. Never
-    start an executor as `vibe-worker`.
-17. When an executor reports `DONE`, run the check yourself and read the diff
-    once. A defect is something wrong in a named file with a finite fix; send
-    it back once. Taste is not a defect.
+### Packet boundary
+
+16. Label each assignment with its input boundary: `bounded-packet` reads only
+    the packet and named files; `full-context` reads the declared project context.
+    Neither the worker nor its report can accept the work. For implementation,
+    use `packet.template.md`: exact files within `Write`, steps, check and commit
+    message. Launch one fresh executor per packet as "Current mode" directs.
+    Where project roles exist, use `vibe-executor` for a bounded packet and
+    `vibe-worker` for full context; never substitute the latter for an executor.
+
+### Review a revision pair
+
+17. On `DONE`, pin `base` and `candidate` to immutable commit IDs. Independently
+    read that pair's diff and run the check on that candidate. If either tip
+    moves, review the new pair and rerun its check before accepting it. Return
+    a concrete defect in a named file once; taste is not a defect.
 18. A failure note comes back to you. Rewrite the packet or do the task
     yourself.
+
+### Integrating into main
+
+Before integrating into `main`, only the coordinator checks the intended
+checkout and branch, expected base and reviewed candidate, and looks for a
+dirty tree or competing changes. Stop integration on any mismatch. Passing
+this check gives no permission to push.
 
 ## Talking and writing
 
