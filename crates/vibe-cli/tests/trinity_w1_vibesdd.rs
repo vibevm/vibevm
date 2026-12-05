@@ -10,6 +10,9 @@ use vibe_test_support::UserScratch;
 
 #[path = "trinity_w1_vibesdd/bridge.rs"]
 mod bridge;
+#[cfg(unix)]
+#[path = "trinity_w1_vibesdd/promotion.rs"]
+mod promotion;
 #[path = "trinity_w1_vibesdd/routes.rs"]
 mod routes;
 
