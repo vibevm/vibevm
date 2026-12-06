@@ -6,7 +6,10 @@ use crate::tracks::import_dialect::ImportPreview;
 use crate::{error::WorkflowErrorCode, model::WorkflowTrack};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use vibe_core::{PackageKind, manifest::LockedPackage};
+use vibe_core::{
+    PackageKind,
+    manifest::{LockedPackage, Manifest, SpecFormat, dialect_rows, mount_directory},
+};
 use vibe_workspace::vibedeps;
 pub(crate) const SDD_GROUP: &str = "org.vibevm.sdd";
 pub(crate) const LEGACY_GROUP: &str = "org.vibevm.world";
@@ -17,7 +20,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-use vibe_core::manifest::{Manifest, dialect_rows, mount_directory};
 use vibe_safefs::{ChildKind, Pinned, Project};
 
 #[derive(Debug, Serialize)]
@@ -515,15 +517,16 @@ fn installed(
         if vibedeps::sha256_bytes(&bytes) != f.sha256 {
             return Some(false);
         }
-        digest.update(f.path.as_bytes());
-        digest.update([0]);
-        digest.update(&bytes);
-        digest.update([0]);
+        for part in [f.path.as_bytes(), &[0], &bytes, &[0]] {
+            digest.update(part);
+        }
         payload.insert(f.path.as_str(), bytes);
     }
-    if format!("sha256:{:x}", digest.finalize()) != row.content_hash.as_str() {
-        return None;
-    }
+    let expected = match record.spec_format {
+        SpecFormat::Mixed => row.content_hash.as_str(),
+        _ => record.derived_hash.as_deref()?,
+    };
+    (format!("sha256:{:x}", digest.finalize()) == expected).then_some(())?;
     for f in &record.files {
         let file = format!("{base}/{}", f.path);
         for parent in Path::new(&file)

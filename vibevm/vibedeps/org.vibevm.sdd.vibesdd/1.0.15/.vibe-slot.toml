@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:4915d78781cd1e5aca8c398b4765b8cd67523da8b9afe6e43001aafed1df0f0d"
+source_hash = "sha256:683300ca4bc168e8f9b7a2fa2df54869747ebc2c80310da64d7e890f1c1d392d"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:a1d137fedd6184632690512b5d7bffee4d792aee128a64313146c8c2422a616d"
+derived_hash = "sha256:7c94417bdd7d8b6fe21bf6ef972428279e5755edd3406e9fa254fbc21f06a52c"
 
 [[file]]
 path = "README.xml"
@@ -29,6 +29,12 @@ disposition = "copied"
 source = "bootstrap/workflow-driver.sh"
 
 [[file]]
+path = "examples/sample.md"
+sha256 = "fb3a4486392654ba3ba61b3c43f3d23b18d7ddc7637b47157eff7ef066ceeee6"
+disposition = "copied"
+source = "examples/sample.md"
+
+[[file]]
 path = "examples/sample.xml"
 sha256 = "413a18a36e8c6f0894d7b677ec8885b12f2be811bd607d32a64159af81ceb8c5"
 disposition = "copied"
@@ -36,7 +42,7 @@ source = "examples/sample.xml"
 
 [[file]]
 path = "skills/openspec-to-vibesdd/SKILL.md"
-sha256 = "63f36cb0ed6b2404c4b1ee8422014ae043ea778a8fbf3960c97a24e27dfa1f29"
+sha256 = "80911f2cd25415c4adb21c71c6a1511aedf2b3870d328d1ace42e42598239286"
 disposition = "copied"
 source = "skills/openspec-to-vibesdd/SKILL.md"
 
@@ -54,7 +60,7 @@ source = "skills/openspec-to-vibesdd/references/review.md"
 
 [[file]]
 path = "skills/speckit-to-vibesdd/SKILL.md"
-sha256 = "d872ed545fec2c84c76a69f629e0f946ca5e59b57985ca76cb345b7f58952796"
+sha256 = "4537e3996e9eebebd17ec5feacce6a5f108416429903871b40b718d60ee9a450"
 disposition = "copied"
 source = "skills/speckit-to-vibesdd/SKILL.md"
 
@@ -198,7 +204,7 @@ source = "vibevm/vibespecs/boot/00-flow-vibesdd.xml"
 
 [[file]]
 path = "vibevm/vibespecs/flows/vibesdd/AUTHORING-GUIDE.xml"
-sha256 = "fbfc4dbf9985f277014add412f25c6dda16c26fd5452aea44c8e9790c65064aa"
+sha256 = "ab652b3d01cfa93bb883e4e8e70708866df4562fb89afd1fe929e44e55d0528d"
 disposition = "copied"
 source = "vibevm/vibespecs/flows/vibesdd/AUTHORING-GUIDE.xml"
 

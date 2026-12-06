@@ -400,26 +400,42 @@ fn finish_preview(
     let manifest = project
         .read_source_bytes("vibe.toml")
         .map_err(unsafe_path)?;
+    let mut spec_format = None;
     if let Some(raw) = manifest {
-        let enrolled = std::str::from_utf8(&raw)
+        let parsed = std::str::from_utf8(&raw)
             .ok()
-            .and_then(|s| vibe_core::manifest::Manifest::parse_str(s).ok())
-            .is_some_and(|m| {
-                m.project.as_ref().and_then(|p| p.process.as_deref()) == Some("vibesdd")
-                    && m.requires.packages.iter().any(|r| {
-                        r.name == "vibesdd"
-                            && r.group
-                                .as_ref()
-                                .is_some_and(|g| crate::diagnose::is_vibesdd_group(g.as_str()))
-                    })
-            });
+            .and_then(|s| vibe_core::manifest::Manifest::parse_str(s).ok());
+        spec_format = parsed
+            .as_ref()
+            .and_then(|m| m.project.as_ref())
+            .and_then(|p| p.spec_format);
+        let enrolled = parsed.is_some_and(|m| {
+            m.project.as_ref().and_then(|p| p.process.as_deref()) == Some("vibesdd")
+                && m.requires.packages.iter().any(|r| {
+                    r.name == "vibesdd"
+                        && r.group
+                            .as_ref()
+                            .is_some_and(|g| crate::diagnose::is_vibesdd_group(g.as_str()))
+                })
+        });
         if !enrolled {
             preview.setup_actions.push("Review adding org.vibevm.sdd/vibesdd and selecting project.process=vibesdd in place, then install. Preserve the existing manifest; do not reinitialize.".into());
         }
     } else {
         preview.setup_actions.push("Separately authorize enrollment: vibe init . --from-flow org.vibevm.sdd/vibesdd@=1.0.15".into());
     }
-    preview.setup_actions.push("If domain.xml is absent, separately authorize create-only: vibe spec new domain.xml --title Domain. Commit the destination and inputs before selecting.".into());
+    let domain_hint = match spec_format {
+        Some(vibe_core::manifest::SpecFormat::Markdown) => {
+            "If domain.md is absent, separately authorize create-only: vibe spec new domain.md --title Domain. Commit the destination and inputs before selecting."
+        }
+        Some(vibe_core::manifest::SpecFormat::Xml) => {
+            "If domain.xml is absent, separately authorize create-only: vibe spec new domain.xml --title Domain. Commit the destination and inputs before selecting."
+        }
+        _ => {
+            "If domain.md or domain.xml is absent, separately authorize create-only: vibe spec new domain.md --title Domain (or domain.xml). Commit the destination and inputs before selecting."
+        }
+    };
+    preview.setup_actions.push(domain_hint.into());
     preview.finish()?;
     Ok(preview)
 }

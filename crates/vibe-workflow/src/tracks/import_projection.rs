@@ -11,6 +11,21 @@ use progress_core::{
 };
 use vibe_requirements::change::{BasePin, OperationClass};
 use vibe_specdoc::doc::{Block, Fact, SpecDoc, StatusEl, Unit};
+pub(super) fn parse_native_baseline(path: &str, bytes: &[u8]) -> Result<SpecDoc> {
+    let text = std::str::from_utf8(bytes).map_err(invalid)?;
+    if path.ends_with(".md") {
+        vibe_specdoc::from_markdown(text).map_err(invalid)
+    } else {
+        vibe_specdoc::from_xml(text).map_err(invalid)
+    }
+}
+pub(super) fn emit_native_baseline(path: &str, doc: &SpecDoc) -> String {
+    if path.ends_with(".md") {
+        vibe_specdoc::to_markdown(doc)
+    } else {
+        vibe_specdoc::to_xml(doc)
+    }
+}
 pub(crate) struct Projection {
     pub target: String,
     pub parent: Option<String>,
@@ -73,8 +88,7 @@ fn enclosing(
 impl promotion::Import {
     pub(crate) fn projection(&self, p: &Project) -> Result<Projection> {
         let bytes = promotion::blob(p, &self.base, &self.path)?;
-        let native = vibe_specdoc::from_xml(std::str::from_utf8(&bytes).map_err(invalid)?)
-            .map_err(invalid)?;
+        let native = parse_native_baseline(&self.path, &bytes)?;
         let (doc, key) = self.split()?;
         let section = self.section()?;
         let Block::Paragraph(mut unit) = section.blocks.first().ok_or(InvalidState)?.block.clone()

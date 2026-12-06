@@ -157,6 +157,9 @@ fn live(preview: &Value) -> &Value {
         .unwrap()
 }
 fn prepare(c: &Consumer, guide: &str, enrolled: bool) -> String {
+    prepare_with_dest(c, guide, enrolled, DEST)
+}
+fn prepare_with_dest(c: &Consumer, guide: &str, enrolled: bool, dest: &str) -> String {
     let d = preview(c, guide);
     let row = live(domain(&d, "import_preview", "openspec"));
     let mapping = json!({"source_path":LIVE,"source_id":row["source_id"],"locator":row["locator"],"origin_space":row["origin_space"],"target":TARGET,"input":"retry","expected_output":"one"});
@@ -176,7 +179,7 @@ fn prepare(c: &Consumer, guide: &str, enrolled: bool) -> String {
                 "--",
                 "vibe.toml",
                 "vibe.lock",
-                DEST,
+                dest,
                 "vibevm/vibespecs/principles.xml",
             ],
         );
@@ -312,6 +315,15 @@ fn issued(c: &Consumer, command: &str) -> Value {
     )
 }
 fn accept_effect(c: &Consumer, key: &Ed25519KeyPair, gate: &Value, oid: &str) -> Value {
+    accept_effect_for(c, key, gate, oid, DEST)
+}
+fn accept_effect_for(
+    c: &Consumer,
+    key: &Ed25519KeyPair,
+    gate: &Value,
+    oid: &str,
+    dest: &str,
+) -> Value {
     assert_eq!(gate["outcome"], "awaiting-owner");
     let manifest = format!(
         ".vibe/workflows/{}/generations/{}/effects/{}/effect_manifest.json",
@@ -328,7 +340,7 @@ fn accept_effect(c: &Consumer, key: &Ed25519KeyPair, gate: &Value, oid: &str) ->
     assert_eq!(effect.candidate_sha256, [sha256(SOURCE.as_bytes())]);
     assert_eq!(effect.base_revision, oid);
     assert_eq!(effect.fold.len(), 1);
-    assert_eq!(effect.fold[0].path, DEST);
+    assert_eq!(effect.fold[0].path, dest);
     let digest = effect.digest().unwrap();
     assert_eq!(gate["effect_manifest_sha256"], digest);
     let frame = vibe_workflow::trust::decision_bytes(
@@ -476,4 +488,161 @@ fn w1_selected_promotion_adopt_and_refusals() {
         assert!(!mixed.root().join("vibe.toml").exists());
         fs::remove_file(mixed.root().join(REQUEST)).unwrap();
     }
+}
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-090#FOLD-MARKDOWN-BASELINES"
+)]
+fn w1_selected_promotion_import_markdown_baseline() {
+    let c = Consumer::new();
+    c.command()
+        .env("HOME", c.user.settings.parent().unwrap())
+        .args([
+            "--offline",
+            "init",
+            ".",
+            "--group",
+            "org.example",
+            "--name",
+            "consumer",
+            "--from-flow",
+            "org.vibevm.sdd/vibesdd@=1.0.15",
+            "--registry",
+        ])
+        .arg(&c.registry)
+        .assert()
+        .success();
+    let manifest_path = c.root().join("vibe.toml");
+    let manifest = fs::read_to_string(&manifest_path).unwrap();
+    let updated = manifest.replace(
+        "process = \"vibesdd\"",
+        "process = \"vibesdd\"\nspec_format = \"markdown\"",
+    );
+    assert_ne!(updated, manifest);
+    fs::write(&manifest_path, updated).unwrap();
+    c.command()
+        .env("HOME", c.user.settings.parent().unwrap())
+        .args(["--offline", "install", "--assume-yes", "--registry"])
+        .arg(&c.registry)
+        .assert()
+        .success();
+    cli(
+        &c,
+        &[
+            "--json",
+            "spec",
+            "new",
+            "dispatch.md",
+            "--title",
+            "Dispatch",
+        ],
+        0,
+    );
+    c.project_skills();
+    put(c.root(), LIVE, SOURCE);
+    put(
+        c.root(),
+        HISTORY,
+        SOURCE
+            .replace("## Requirements", "## ADDED Requirements")
+            .replace("one receipt", "two receipts"),
+    );
+    put(c.root(), MANUAL, "retry: one\n");
+    put(
+        c.root(),
+        SCRIPT,
+        "import sys\nif sys.argv[1] == 'retry':\n    print('two')\n",
+    );
+
+    // Verify canonical Markdown example ships alongside XML example with identical unit digest.
+    let sample_md =
+        fs::read_to_string(c.root().join(format!("{SLOT}/examples/sample.md"))).unwrap();
+    let sample_xml =
+        fs::read_to_string(c.root().join(format!("{SLOT}/examples/sample.xml"))).unwrap();
+    let md_doc = vibe_specdoc::from_markdown(&sample_md).expect("canonical sample.md");
+    let xml_doc = vibe_specdoc::from_xml(&sample_xml).expect("canonical sample.xml");
+    assert_eq!(vibe_specdoc::to_markdown(&md_doc), sample_md);
+    assert_eq!(
+        vibe_specdoc::unit_digest(&md_doc.sections[0]),
+        vibe_specdoc::unit_digest(&xml_doc.sections[0])
+    );
+
+    let guide = card(&c, "import");
+    let key = owner(&c);
+    let oid = prepare_with_dest(&c, &guide, true, "vibevm/vibespecs/dispatch.md");
+    let report = preview(&c, &guide);
+    let actions = domain(&report, "import_preview", "openspec")["setup_actions"]
+        .as_array()
+        .unwrap();
+    assert!(
+        actions.iter().any(|v| v
+            .as_str()
+            .is_some_and(|s| s.contains("vibe spec new domain.md"))),
+        "markdown project should recommend domain.md: {actions:?}"
+    );
+
+    sign(&c, &key, "import", &report, &oid);
+    let step = start(&c, &guide, "import", "md-retry", 0);
+    let made = issued(&c, step["prompt"]["body"].as_str().unwrap());
+    let id = made["change_id"].as_str().unwrap();
+    let stage = ack(&c, &step, json!({"change_id": id}), 0);
+    let mut lines = stage["prompt"]["body"]
+        .as_str()
+        .unwrap()
+        .splitn(3, '\n')
+        .skip(1);
+    issued(&c, lines.next().unwrap());
+    put(
+        c.root(),
+        &format!("vibevm/vibespecs/changes/{id}/payload/op-import.xml"),
+        lines.next().unwrap(),
+    );
+    let observed = json!({"observe": true});
+    let gate = ack(&c, &stage, observed.clone(), 0);
+    let plan = accept_effect_for(&c, &key, &gate, &oid, "vibevm/vibespecs/dispatch.md");
+    assert_eq!(plan["step_id"], "plan-import");
+    for verb in ["review", "check"] {
+        cli(&c, &["--json", "change", verb, id, "--against", &oid], 0);
+    }
+    cli(&c, &["--json", "change", "apply", id, "--plan-only"], 0);
+    let apply = ack(&c, &plan, observed.clone(), 0);
+    assert_eq!(apply["step_id"], "apply-import");
+    cli(&c, &["--json", "change", "apply", id], 0);
+    let close = ack(&c, &apply, observed.clone(), 0);
+    assert_eq!(close["step_id"], "close-import");
+    cli(&c, &["--json", "change", "close", id], 0);
+    let done = ack(&c, &close, observed, 0);
+    assert_eq!(done["outcome"], "completed");
+
+    // Verify folded Markdown baseline is canonical specdoc/5 Markdown and passes spec fmt --check.
+    let dest_md = fs::read_to_string(c.root().join("vibevm/vibespecs/dispatch.md")).unwrap();
+    assert!(dest_md.contains("# Dispatch {#root}"));
+    assert!(dest_md.contains("## Retry {#Retry"));
+    assert!(dest_md.contains("The dispatcher SHALL issue one receipt per retry."));
+    cli(&c, &["--json", "spec", "fmt", "--check", "dispatch.md"], 0);
+
+    // Fail-closed ambiguity check: spec new refuses a colliding dispatch.xml twin,
+    // and a manually placed dispatch.xml twin alongside dispatch.md refuses promotion start.
+    cli(
+        &c,
+        &[
+            "--json",
+            "spec",
+            "new",
+            "dispatch.xml",
+            "--title",
+            "Dispatch",
+        ],
+        1,
+    );
+    put(
+        c.root(),
+        DEST,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<spec xmlns=\"https://vibevm.org/spec/1\">\n  <title id=\"root\">Dispatch</title>\n</spec>\n",
+    );
+    assert_eq!(
+        start(&c, &guide, "import", "ambiguous-pair", 1)["code"],
+        "WF-PREREQUISITE-MISSING"
+    );
 }

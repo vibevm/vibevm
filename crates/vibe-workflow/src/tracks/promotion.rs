@@ -54,7 +54,15 @@ fn destination(p: &Project, target: &str) -> Result<String> {
         .strip_prefix(&format!("spec://{}/", node.coordinate()))
         .ok_or(PrerequisiteMissing)?;
     vibe_safefs::split_relative(key).map_err(|_| UnsafePath)?;
-    Ok(format!("vibevm/vibespecs/{key}.xml"))
+    let xml = format!("vibevm/vibespecs/{key}.xml");
+    let md = format!("vibevm/vibespecs/{key}.md");
+    let has_xml = p.read_source_bytes(&xml).map_err(|_| UnsafePath)?.is_some();
+    let has_md = p.read_source_bytes(&md).map_err(|_| UnsafePath)?.is_some();
+    match (has_xml, has_md) {
+        (true, false) => Ok(xml),
+        (false, true) => Ok(md),
+        _ => Err(PrerequisiteMissing),
+    }
 }
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE"
@@ -82,9 +90,9 @@ pub(crate) fn promotion_prerequisites(root: &Path, target: &str) -> Result<Strin
         }
     }
     let bytes = read(&p, &path)?;
-    let doc = vibe_specdoc::from_xml(std::str::from_utf8(&bytes).map_err(|_| PrerequisiteMissing)?)
-        .map_err(|_| PrerequisiteMissing)?;
-    if vibe_specdoc::to_xml(&doc).as_bytes() != bytes {
+    let doc =
+        super::projection::parse_native_baseline(&path, &bytes).map_err(|_| PrerequisiteMissing)?;
+    if super::projection::emit_native_baseline(&path, &doc).as_bytes() != bytes {
         return Err(PrerequisiteMissing);
     }
     Ok(base)
@@ -335,7 +343,9 @@ impl Import {
             fold: vec![FileEffect {
                 path: doc.path.clone(),
                 before: Some(sha256(&doc.bytes)),
-                after: Some(sha256(vibe_specdoc::to_xml(after).as_bytes())),
+                after: Some(sha256(
+                    super::projection::emit_native_baseline(&doc.path, after).as_bytes(),
+                )),
             }],
             cleanup: vec![],
             deslop_diffs: None,

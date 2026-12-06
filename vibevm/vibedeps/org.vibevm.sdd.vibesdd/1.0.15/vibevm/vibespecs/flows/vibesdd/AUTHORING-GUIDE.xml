@@ -2,9 +2,9 @@
 <spec xmlns="https://vibevm.org/spec/1">
   <title id="root">VibeSDD authoring guide</title>
   <AUTHOR title="Authoring a rule">
-    <p>Give each fact one exact rule and a stable id. For a refusal, name its trigger, diagnostic and unchanged bytes. Use illustrative norms in package-root examples/sample.xml as examples only, never as the baseline.</p>
+    <p>Give each fact one exact rule and a stable id. For a refusal, name its trigger, diagnostic and unchanged bytes. Use illustrative norms in package-root examples/sample.md (canonical Markdown) or examples/sample.xml (canonical XML) as examples only, never as the baseline.</p>
     <p>Intent names the actor, problem and desired behavior. Acceptance names the fixture, action, observable result and a refusal case. Write both before any operation.</p>
-    <p>Create a separate domain document with vibe spec new common/limits.xml --title Limits. Check canonical form with vibe spec fmt --check common/limits.xml; vibe spec fmt common/limits.xml rewrites formatting. Never remove comments silently.</p>
-    <p>With a local change open in org.fixture/demo, run vibe change op add --change ID --target spec://org.fixture/demo/common/limits#CAP --parent spec://org.fixture/demo/common/limits --title Cap --kind req --key Cap --body "Reject values above ten." --pin. Substitute the retained change id for ID. Use retext for wording-only edits; keep children and metadata. Preview the fold before applying.</p>
+    <p>VibeSDD baselines support both canonical Markdown (.md, specdoc/5, PROP-090) and XML (.xml, PROP-045) with identical unit addresses and unit digests; set spec_format = "markdown" (or "mixed" / "xml") in vibe.toml to match the project preference. Create a separate domain document with vibe spec new common/limits.md --title Limits (or common/limits.xml). Check canonical form with vibe spec fmt --check common/limits.md (or common/limits.xml); vibe spec fmt rewrites formatting. Never remove comments silently.</p>
+    <p>With a local change open in org.fixture/demo, run vibe change op add --change ID --target spec://org.fixture/demo/common/limits#CAP --parent spec://org.fixture/demo/common/limits --title Cap --kind req --key Cap --body "Reject values above ten." --pin. Substitute the retained change id for ID. Operation payloads under changes/ID/payload/*.xml fold directly into either a .md or .xml baseline in its own canonical format. Use retext for wording-only edits; keep children and metadata. Preview the fold before applying.</p>
   </AUTHOR>
 </spec>
