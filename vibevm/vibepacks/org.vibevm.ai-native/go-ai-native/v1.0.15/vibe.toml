@@ -20,4 +20,4 @@ requires_kinds = []
 # and version-mirrors the stack. core-ai-native arrives transitively through
 # the -lang stack's own `[requires]`.
 [requires]
-packages = { "lang:org.vibevm.ai-native/go-ai-native-lang" = "=1.0.15", "mcp:org.vibevm.ai-native/go-ai-native-mcp" = "=1.0.13" }
+packages = { "lang:org.vibevm.ai-native/go-ai-native-lang" = "=1.0.15", "mcp:org.vibevm.ai-native/go-ai-native-mcp" = "=1.0.15" }

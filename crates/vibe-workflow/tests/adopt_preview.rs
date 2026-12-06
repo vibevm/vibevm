@@ -155,8 +155,16 @@ fn install(base: &Path) {
     let protocol = "vibevm/vibespecs/mechanisms/BROWNFIELD-PROTOCOL-v0.1.xml";
     let slots = "core-ai-native rust-ai-native rust-ai-native-lang rust-ai-native-mcp";
     for suffix in slots.split_whitespace() {
-        let prefix = "vibevm/vibedeps/org.vibevm.ai-native";
-        let dir = PathBuf::from(format!("{prefix}.{suffix}/1.0.13"));
+        let pkg_dir = format!("vibevm/vibedeps/org.vibevm.ai-native.{suffix}");
+        let mut versions: Vec<_> = fs::read_dir(repo.join(&pkg_dir))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+            .map(|e| e.file_name())
+            .collect();
+        versions.sort();
+        let ver = versions.pop().unwrap();
+        let dir = PathBuf::from(&pkg_dir).join(ver);
         for f in [".vibe-slot.toml", "vibe.toml"] {
             copy(&dir.join(f));
         }
