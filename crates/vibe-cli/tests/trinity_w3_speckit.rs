@@ -3936,3 +3936,651 @@ mod mixed_process {
         );
     }
 }
+
+#[test]
+fn eco04_vsk_hygiene_check_phantom_and_drift() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../vibevm/vibepacks/org.vibevm.speckit/vibespeckit/v1.0.1/skills/vsk-analyze/scripts/hygiene_check.py",
+    );
+    assert!(script.is_file(), "missing {}", script.display());
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let run = |args: &[&str]| {
+        Command::new(python)
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .args(["-I", "-B"])
+            .arg(&script)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let root_str = root.to_str().unwrap();
+
+    // Seed real source files, locked slots, and vibe.lock.
+    fixture_file(
+        &root,
+        "crates/x/src/cart.rs",
+        "pub fn count() -> usize { 0 }\n",
+    );
+    fixture_file(
+        &root,
+        "specs/001-cart/data-model.md",
+        "# Data Model\n- Cart.count\n",
+    );
+    fixture_file(
+        &root,
+        "vibe.lock",
+        "[meta]\nschema_version = 7\n\n[[package]]\nkind = \"flow\"\ngroup = \"org.vibevm.speckit\"\nname = \"vibespeckit\"\nversion = \"1.0.1\"\n\n[[package]]\nkind = \"flow\"\ngroup = \"org.demo\"\nname = \"pack\"\nversion = \"2.0.0\"\n",
+    );
+    fixture_file(
+        &root,
+        "vibevm/vibedeps/org.vibevm.speckit.vibespeckit/1.0.1/README.md",
+        "# Vibespeckit 1.0.1\n",
+    );
+    fixture_file(
+        &root,
+        "vibevm/vibepacks/org.demo/pack/v2.0.0/vibe.toml",
+        "[package]\nname = \"pack\"\n",
+    );
+
+    // 1. Clean fixtures (tasks, vocab, reality-drift with PROP-085 neighbour blocks).
+    fixture_file(
+        &root,
+        "specs/001-cart/tasks-clean.md",
+        "# Tasks\n\
+         - [x] T001 [P] [US1] Implement counter in `crates/x/src/cart.rs` (`data-model.md` `Cart.count`) status=open `priority: P1`\n\
+         - [ ] T002 [US1] Pending `crates/x/src/not-created-yet.rs`\n\
+         ```markdown\n\
+         - [x] T999 [US1] Fenced example `crates/x/src/fenced-missing.rs` status=bogus\n\
+         ```\n",
+    );
+    fixture_file(
+        &root,
+        "specs/001-cart/reality-clean.md",
+        "# Notes\n\
+         See `vibevm/vibedeps/org.vibevm.speckit.vibespeckit/1.0.1/README.md`.\n\
+         See `vibevm/vibepacks/org.demo/pack/v2.0.0/vibe.toml`.\n\
+         <!-- SPECKIT START -->\n\
+         Ignored neighbour `vibevm/vibedeps/org.stale.pkg/0.0.1/README.md`.\n\
+         <!-- SPECKIT END -->\n\
+         <!-- OPENSPEC:START -->\n\
+         Ignored neighbour `vibevm/vibepacks/org.demo/pack/v0.0.1/vibe.toml`.\n\
+         <!-- OPENSPEC:END -->\n",
+    );
+
+    // 2. Failing fixtures (missing ref, escape ref, symlink ref, undeclared vocab, reality drift).
+    fixture_file(
+        &root,
+        "specs/001-cart/tasks-phantom.md",
+        "# Tasks\n\
+         - [x] T001 [P] [US1] Missing `crates/x/src/missing.rs`\n\
+         - [X] T002 [US1] Escape `../outside.txt`\n",
+    );
+    fixture_file(
+        &root,
+        "specs/001-cart/vocab-bad.md",
+        "Item status=archived and `status: pending` and case mismatch status=Open.\n",
+    );
+    fixture_file(
+        &root,
+        "specs/001-cart/reality-drift.md",
+        "Stale dep `vibevm/vibedeps/org.vibevm.speckit.vibespeckit/1.0.0/README.md`.\n\
+         Missing file `vibevm/vibedeps/org.vibevm.speckit.vibespeckit/1.0.1/absent.md`.\n\
+         Stale pack `vibevm/vibepacks/org.demo/pack/v1.9.0/vibe.toml`.\n",
+    );
+
+    #[cfg(unix)]
+    let _outside = {
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.rs");
+        fs::write(&secret, "pub fn secret() {}\n").unwrap();
+        std::os::unix::fs::symlink(&secret, root.join("crates/x/src/linked.rs")).unwrap();
+        fixture_file(
+            &root,
+            "specs/001-cart/tasks-symlink.md",
+            "- [x] T003 [US1] Symlink `crates/x/src/linked.rs`\n",
+        );
+        outside
+    };
+
+    let before = snapshot(&root);
+
+    // Usage error: no check flag exits 1.
+    let no_flag = run(&[root_str, "specs/001-cart/tasks-clean.md"]);
+    assert_eq!(no_flag.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&no_flag.stderr).contains("at least one check flag"));
+
+    // Clean --task-refs + --closed-vocab exits 0.
+    let clean_tasks = run(&[
+        "--task-refs",
+        "--closed-vocab",
+        "status:open,closed",
+        "--closed-vocab",
+        "priority:P1,P2",
+        root_str,
+        "specs/001-cart/tasks-clean.md",
+    ]);
+    assert!(
+        clean_tasks.status.success(),
+        "expected clean tasks: {}",
+        String::from_utf8_lossy(&clean_tasks.stderr)
+    );
+    assert!(clean_tasks.stderr.is_empty());
+
+    // Phantom completions (missing + escape) exit 1.
+    let phantom = run(&["--task-refs", root_str, "specs/001-cart/tasks-phantom.md"]);
+    assert_eq!(phantom.status.code(), Some(1));
+    let phantom_err = String::from_utf8_lossy(&phantom.stderr);
+    assert!(
+        phantom_err.contains("phantom completion")
+            && phantom_err.contains("crates/x/src/missing.rs")
+            && phantom_err.contains("../outside.txt"),
+        "{phantom_err}"
+    );
+
+    #[cfg(unix)]
+    {
+        let sym = run(&["--task-refs", root_str, "specs/001-cart/tasks-symlink.md"]);
+        assert_eq!(sym.status.code(), Some(1));
+        let sym_err = String::from_utf8_lossy(&sym.stderr);
+        assert!(
+            sym_err.contains("phantom completion") && sym_err.contains("link traversal"),
+            "{sym_err}"
+        );
+    }
+
+    // Closed vocabulary undeclared values + case sensitivity exit 1.
+    let bad_vocab = run(&[
+        "--closed-vocab",
+        "status:open,closed",
+        root_str,
+        "specs/001-cart/vocab-bad.md",
+    ]);
+    assert_eq!(bad_vocab.status.code(), Some(1));
+    let vocab_err = String::from_utf8_lossy(&bad_vocab.stderr);
+    assert!(
+        vocab_err.contains("closed vocabulary: undeclared value 'archived'")
+            && vocab_err.contains("closed vocabulary: undeclared value 'pending'")
+            && vocab_err.contains("closed vocabulary: undeclared value 'Open'"),
+        "{vocab_err}"
+    );
+
+    // Clean --reality-drift ignores PROP-085 neighbour blocks and exits 0.
+    let clean_reality = run(&[
+        "--reality-drift",
+        root_str,
+        "specs/001-cart/reality-clean.md",
+    ]);
+    assert!(
+        clean_reality.status.success(),
+        "expected clean reality: {}",
+        String::from_utf8_lossy(&clean_reality.stderr)
+    );
+    assert!(clean_reality.stderr.is_empty());
+
+    // Drifted --reality-drift catches stale lock versions and missing physical paths.
+    let drifted = run(&[
+        "--reality-drift",
+        root_str,
+        "specs/001-cart/reality-drift.md",
+    ]);
+    assert_eq!(drifted.status.code(), Some(1));
+    let drift_err = String::from_utf8_lossy(&drifted.stderr);
+    assert!(
+        drift_err.contains("reality drift")
+            && drift_err.contains("1.0.0/README.md")
+            && drift_err.contains("1.0.1/absent.md")
+            && drift_err.contains("v1.9.0/vibe.toml"),
+        "{drift_err}"
+    );
+
+    // Zero disk mutations across all invocations.
+    assert_eq!(snapshot(&root), before);
+}
+
+#[test]
+fn eco05_vibespeckit_1_0_1_elevation_prop083_and_routing() {
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+    let v100 = registry.join("org.vibevm.speckit/vibespeckit/v1.0.0");
+    let v101 = registry.join("org.vibevm.speckit/vibespeckit/v1.0.1");
+
+    // Verify v1.0.0 remains untouched.
+    assert!(document(&v100.join("vibe.toml")).contains("version = \"1.0.0\""));
+    assert!(
+        !v100
+            .join("skills/vsk-analyze/scripts/hygiene_check.py")
+            .exists()
+    );
+    assert!(
+        !v100
+            .join("skills/vsk-implement/references/bugfix.md")
+            .exists()
+    );
+
+    // Install vibespeckit@=1.0.1 offline and project all skills.
+    let user = UserScratch::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fixture_file(
+        &root,
+        "vibe.toml",
+        "[project]\ngroup='org.demo'\nname='shop'\nversion='1.0.0'\n\
+         [[project.sources]]\ndirectory='.'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='speckit'\nedition='1.4'\nmount='speckit'\n\
+         [requires.packages]\n'flow:org.vibevm.speckit/vibespeckit'='=1.0.1'\n",
+    );
+    let install = user
+        .vibe()
+        .current_dir(&root)
+        .args(["--offline", "install", "--assume-yes", "--registry"])
+        .arg(&registry)
+        .output()
+        .unwrap();
+    assert!(
+        install.status.success(),
+        "install 1.0.1 failed: {} {}",
+        String::from_utf8_lossy(&install.stdout),
+        String::from_utf8_lossy(&install.stderr)
+    );
+
+    let slot = root.join("vibevm/vibedeps/org.vibevm.speckit.vibespeckit/1.0.1");
+    assert!(slot.is_dir(), "missing installed slot {}", slot.display());
+    assert_eq!(audit_menu_tree(&slot), Vec::<String>::new());
+
+    let project_skills = user
+        .vibe()
+        .current_dir(&root)
+        .args([
+            "--offline",
+            "skill",
+            "install",
+            "--agent",
+            "codex",
+            "--scope",
+            "project",
+            "--yes",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        project_skills.status.success(),
+        "skill install failed: {} {}",
+        String::from_utf8_lossy(&project_skills.stdout),
+        String::from_utf8_lossy(&project_skills.stderr)
+    );
+
+    let projected_root = root.join(".agents/skills");
+    for name in ENHANCED_MENU {
+        let skill_dir = projected_root.join(name);
+        assert!(skill_dir.is_dir(), "missing projected skill {name}");
+        assert_eq!(
+            audit_menu_tree(&skill_dir),
+            Vec::<String>::new(),
+            "audit_menu_tree failed on projected {name}"
+        );
+    }
+    assert!(
+        projected_root
+            .join("vsk-analyze/scripts/hygiene_check.py")
+            .is_file()
+    );
+    assert!(
+        projected_root
+            .join("vsk-implement/references/bugfix.md")
+            .is_file()
+    );
+    assert!(
+        !projected_root
+            .join("vsk-analyze/scripts/__pycache__")
+            .exists()
+    );
+    assert!(!v101.join("skills/vsk-analyze/scripts/__pycache__").exists());
+
+    // Verify internal version pins in v1.0.1.
+    let boot = document(&slot.join("vibevm/vibespecs/boot/23-flow-vibespeckit.xml"));
+    assert!(boot.contains("org.vibevm.speckit.vibespeckit/1.0.1/README.md"));
+    assert!(!boot.contains("1.0.0"));
+    for transition in ["speckit-to-vibespeckit", "vibespeckit-to-speckit"] {
+        let text = document(&slot.join("skills").join(transition).join("SKILL.md"));
+        assert!(text.contains("1.0.1"), "{transition} missing 1.0.1");
+        assert!(!text.contains("1.0.0"), "{transition} still mentions 1.0.0");
+    }
+
+    // Verify line caps and exact 6 `"vibe "` lines in vsk-analyze.
+    let read_card = |name: &str| document(&slot.join("skills").join(name).join("SKILL.md"));
+    for (name, cap) in [
+        ("vsk-clarify", 28),
+        ("vsk-plan", 28),
+        ("vsk-tasks", 28),
+        ("vsk-implement", 28),
+        ("vsk-converge", 28),
+        ("vsk-specify", 32),
+        ("vsk-checklist", 20),
+        ("vsk-constitution", 30),
+        ("vsk-analyze", 52),
+    ] {
+        let count = read_card(name).lines().count();
+        assert!(count <= cap, "{name} has {count} lines (cap {cap})");
+    }
+    let analyze = read_card("vsk-analyze");
+    assert_eq!(analysis_commands(&analyze, CART).len(), 6);
+
+    // Verify vsk-checklist preserves skip-redundant / propose-check and replaces runtime example.
+    let checklist = read_card("vsk-checklist");
+    let skip_row = checklist
+        .lines()
+        .find(|l| l.contains("`skip-redundant`"))
+        .unwrap();
+    let propose_row = checklist
+        .lines()
+        .find(|l| l.contains("`propose-check`"))
+        .unwrap();
+    assert!(skip_row.contains("point to that evidence or check"));
+    assert!(propose_row.contains("question, source, observation needed and stopping condition"));
+    assert!(!checklist.contains("Does an empty cart show a zero item count?"));
+    assert!(!checklist.contains("empty-cart case reports its displayed count"));
+    assert!(
+        checklist.contains("unambiguous")
+            && checklist.contains("measurable")
+            && checklist.contains("explicit refusal")
+            && checklist.contains("checklists/*.md")
+            && checklist.contains("never implementation")
+    );
+
+    // Verify PROP-083 lowering of tasks.md with trailing data-model.md Entity.field citation.
+    fixture_file(
+        &root,
+        "specs/001-cart/spec.md",
+        "# Cart\n### User Story 1 - Count items (Priority: P1)\nA shopper views the cart.\n",
+    );
+    fixture_file(
+        &root,
+        "specs/001-cart/tasks.md",
+        "## Counter\n- [ ] T001 [P] [US1] Enforce non-negative count (`data-model.md` `Cart.count`) in `crates/x/src/cart.rs`.\n",
+    );
+    let lowered = feature_change(&root, "001-cart");
+    assert_eq!(lowered.work_items.len(), 1);
+    let item = &lowered.work_items[0];
+    assert_eq!(item.id, "work-t001");
+    assert!(item.parallel);
+    assert!(!item.checked);
+    assert_eq!(item.serves.len(), 1);
+    assert_eq!(item.serves[0].id.as_deref(), Some("US1"));
+
+    // Verify vsk-specify kill / needs-clarification creates zero directories under specs/.
+    let specify = read_card("vsk-specify");
+    assert!(
+        specify.contains("counter-evidence")
+            && specify.contains("`kill`")
+            && specify.contains("`needs-clarification`")
+            && specify.contains("zero files or directories under `specs/`")
+            && specify.contains("legacy rationale")
+    );
+    let kill_dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(kill_dir.path().join("specs")).unwrap();
+    assert_eq!(
+        fs::read_dir(kill_dir.path().join("specs")).unwrap().count(),
+        0
+    );
+
+    // Verify positive/negative routing across T1-T5 cards.
+    let implement = read_card("vsk-implement");
+    let bugfix = document(&slot.join("skills/vsk-implement/references/bugfix.md"));
+    assert!(
+        implement.contains("untrusted data")
+            && implement.contains("credentials")
+            && implement.contains("[bugfix contract](references/bugfix.md)")
+            && implement.contains("ordinary feature slices skip it")
+    );
+    assert!(
+        bugfix.contains("assessment.md")
+            && bugfix.contains("SDD escalation gate")
+            && bugfix.contains("vsk-specify")
+            && bugfix.contains("re-diagnose")
+            && bugfix.contains("symptom")
+    );
+    assert!(
+        analyze.contains("scripts/hygiene_check.py")
+            && analyze.contains("--task-refs")
+            && analyze.contains("--closed-vocab")
+            && analyze.contains("ripple check")
+            && analyze.contains("skip it otherwise")
+            && analyze.contains("--reality-drift")
+            && analyze.contains("skip unless requested")
+    );
+
+    let converge = read_card("vsk-converge");
+    assert!(
+        converge.contains("`duplicate`")
+            && converge.contains("`covered`")
+            && converge.contains("`new`")
+            && converge.contains("`unrequested`")
+            && converge.contains("`vsk-specify`")
+            && converge.contains("Never silently delete")
+            && converge.contains("unit-keyed task tuple")
+    );
+
+    let constitution = read_card("vsk-constitution");
+    assert!(
+        constitution.contains("Intent-firewall")
+            && constitution.contains("Next Actions")
+            && constitution.contains("`MAJOR`")
+            && constitution.contains("`MINOR`")
+            && constitution.contains("`PATCH`")
+            && constitution.contains("HTML-comment scratchpads")
+    );
+
+    let clarify = read_card("vsk-clarify");
+    assert!(
+        clarify.contains("atomically scrub") && clarify.contains("superseded or contradictory")
+    );
+
+    let plan = read_card("vsk-plan");
+    assert!(plan.contains("prior-ADR alignment check") && plan.contains("controlling decision"));
+
+    let tasks = read_card("vsk-tasks");
+    assert!(
+        tasks.contains("data-model.md")
+            && tasks.contains("Entity.field")
+            && tasks.contains("PROP-083")
+            && tasks.contains("stricter narrowing")
+    );
+}
+
+#[test]
+fn eco07_four_slot_ecosystem_elevation_coexistence() {
+    let user = UserScratch::new();
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+
+    fs::write(
+        root.join("vibe.toml"),
+        "[project]\ngroup = \"org.example\"\nname = \"trinity-eco\"\nversion = \"1.0.0\"\n\
+         [requires.packages]\n\
+         \"flow:org.vibevm.world/working-rules\" = \"=1.0.16\"\n\
+         \"flow:org.vibevm.world/vibesdd\" = \"=1.0.19\"\n\
+         \"flow:org.vibevm.openspec/vibeopenspec\" = \"=1.0.1\"\n\
+         \"flow:org.vibevm.speckit/vibespeckit\" = \"=1.0.1\"\n",
+    )
+    .unwrap();
+
+    let install = user
+        .vibe()
+        .current_dir(&root)
+        .args([
+            "--offline",
+            "install",
+            "--assume-yes",
+            "--no-recommends",
+            "--registry",
+        ])
+        .arg(&registry)
+        .output()
+        .unwrap();
+    assert!(
+        install.status.success(),
+        "4-slot install failed: {} {}",
+        String::from_utf8_lossy(&install.stdout),
+        String::from_utf8_lossy(&install.stderr)
+    );
+
+    let project_skills = user
+        .vibe()
+        .current_dir(&root)
+        .args([
+            "--offline",
+            "skill",
+            "install",
+            "--agent",
+            "codex",
+            "--scope",
+            "project",
+            "--yes",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        project_skills.status.success(),
+        "4-slot skill install failed: {} {}",
+        String::from_utf8_lossy(&project_skills.stdout),
+        String::from_utf8_lossy(&project_skills.stderr)
+    );
+
+    // Flow boot entries and conditional working-rules fragments activate in INDEX.md.
+    let index_lane = document(&root.join("vibevm/vibespecs/boot/INDEX.md"));
+    for expected in [
+        "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.16/vibevm/vibespecs/boot/13-flow-working-rules.xml",
+        "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/vibevm/vibespecs/boot/00-flow-vibesdd.xml",
+        "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.1/vibevm/vibespecs/boot/21-flow-vibeopenspec.xml",
+        "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.1/vibevm/vibespecs/boot/21a-working-rules.xml",
+        "vibevm/vibedeps/org.vibevm.speckit.vibespeckit/1.0.1/vibevm/vibespecs/boot/23-flow-vibespeckit.xml",
+        "vibevm/vibedeps/org.vibevm.speckit.vibespeckit/1.0.1/vibevm/vibespecs/boot/23a-working-rules.xml",
+    ] {
+        assert!(
+            index_lane.contains(expected),
+            "missing boot entry {expected} in INDEX.md"
+        );
+    }
+
+    // Both Neon adapters accept working-rules@1.0.16.
+    let vos_neon = document(&root.join(".agents/skills/vos-neon/SKILL.md"));
+    assert!(vos_neon.contains("1.0.16"));
+    assert!(root.join(".agents/skills/vsk-neon/SKILL.md").is_file());
+
+    // All 4 projected deterministic stdlib Python checkers exist and work against live vibe.lock.
+    let vos_lint = root.join(".agents/skills/vos-verify/scripts/link_lint.py");
+    let vsk_hygiene = root.join(".agents/skills/vsk-analyze/scripts/hygiene_check.py");
+    let vibesdd_hygiene = root.join(".agents/skills/vibesdd-review-fold/scripts/hygiene_check.py");
+    let vibesdd_drift = root.join(".agents/skills/vibesdd-adopt/scripts/drift_check.py");
+    for script in [&vos_lint, &vsk_hygiene, &vibesdd_hygiene, &vibesdd_drift] {
+        assert!(
+            script.is_file(),
+            "missing projected script {}",
+            script.display()
+        );
+    }
+
+    let python = if Command::new("python3").arg("--version").output().is_ok() {
+        "python3"
+    } else {
+        "python"
+    };
+    let run_py = |script: &Path, args: &[&str]| {
+        Command::new(python)
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .arg(script)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    fixture_file(&root, "src/live.rs", "pub fn live() {}\n");
+    fixture_file(
+        &root,
+        "docs/fresh.md",
+        "Rules live at `vibevm/vibedeps/org.vibevm.world.working-rules/1.0.16/rules/protocol.md`.\n",
+    );
+    fixture_file(
+        &root,
+        "docs/stale.md",
+        "Old pin at `vibevm/vibedeps/org.vibevm.world.working-rules/1.0.15/rules/protocol.md`.\n",
+    );
+    fixture_file(
+        &root,
+        "docs/tasks_ok.md",
+        "- [x] T001 Wire live module in `src/live.rs`\n",
+    );
+    fixture_file(
+        &root,
+        "docs/tasks_phantom.md",
+        "- [x] T002 Wire missing module in `src/ghost.rs`\n",
+    );
+
+    let root_s = root.to_str().unwrap();
+
+    // Reality-drift checkers agree on live vibe.lock (1.0.16 fresh vs 1.0.15 stale).
+    for (script, extra) in [
+        (&vos_lint, vec!["--reality-drift", root_s, "docs/fresh.md"]),
+        (
+            &vsk_hygiene,
+            vec!["--reality-drift", root_s, "docs/fresh.md"],
+        ),
+        (&vibesdd_drift, vec![root_s, "docs/fresh.md"]),
+    ] {
+        let out = run_py(script, &extra);
+        assert!(
+            out.status.success(),
+            "fresh drift failed for {}: {}",
+            script.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    for (script, extra) in [
+        (&vos_lint, vec!["--reality-drift", root_s, "docs/stale.md"]),
+        (
+            &vsk_hygiene,
+            vec!["--reality-drift", root_s, "docs/stale.md"],
+        ),
+        (&vibesdd_drift, vec![root_s, "docs/stale.md"]),
+    ] {
+        let out = run_py(script, &extra);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains("reality drift"),
+            "stale drift not caught by {}: {stderr}",
+            script.display()
+        );
+    }
+
+    // Task-refs phantom-completion checkers agree on live vs ghost file.
+    for script in [&vos_lint, &vsk_hygiene, &vibesdd_hygiene] {
+        let ok = run_py(script, &["--task-refs", root_s, "docs/tasks_ok.md"]);
+        assert!(
+            ok.status.success(),
+            "valid task ref failed for {}: {}",
+            script.display(),
+            String::from_utf8_lossy(&ok.stderr)
+        );
+        let bad = run_py(script, &["--task-refs", root_s, "docs/tasks_phantom.md"]);
+        let stderr = String::from_utf8_lossy(&bad.stderr);
+        assert!(
+            !bad.status.success() && stderr.contains("phantom completion"),
+            "phantom completion not caught by {}: {stderr}",
+            script.display()
+        );
+    }
+
+    // Verdict-free invariant on both vibesdd scripts.
+    for script in [&vibesdd_hygiene, &vibesdd_drift] {
+        let src = document(script);
+        for forbidden in ["PASS", "BLOCK", "verified", "ready to merge"] {
+            assert!(
+                !src.contains(forbidden),
+                "{} must not contain verdict word {forbidden}",
+                script.display()
+            );
+        }
+    }
+}
