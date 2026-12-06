@@ -1,10 +1,19 @@
 schema = 1
 
 [aliases]
+bounded = "org.vibevm.sdd/bounded"
 claude = "org.vibevm.claude/claude-code"
 codex = "org.vibevm.codex/codex"
 hermes = "org.vibevm.hermes/hermes"
 opencode = "org.vibevm.opencode/opencode"
+openspec = "org.vibevm.sdd/openspec"
+openspec-cli = "org.vibevm.sdd/openspec-cli"
 pi = "org.vibevm.pi/pi"
+quickplan = "org.vibevm.sdd/quickplan"
 qwen = "org.vibevm.qwen/qwen-code"
 qwen-code = "org.vibevm.qwen/qwen-code"
+specify-cli = "org.vibevm.sdd/specify-cli"
+speckit = "org.vibevm.sdd/speckit"
+vibeopenspec = "org.vibevm.sdd/vibeopenspec"
+vibesdd = "org.vibevm.sdd/vibesdd"
+vibespeckit = "org.vibevm.sdd/vibespeckit"

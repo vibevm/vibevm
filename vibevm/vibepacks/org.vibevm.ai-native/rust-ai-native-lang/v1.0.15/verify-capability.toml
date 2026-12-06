@@ -1,0 +1,10 @@
+schema = 1
+provider = "org.vibevm.ai-native/rust-ai-native-lang"
+version = "1.0.15"
+marker_syntax = "specmark"
+
+[verify]
+read_only = true
+working_dir = "."
+evidence_kind = "nonzero-test-run"
+command = ["cargo", "test", "--locked", "--offline", "-p", "{package}", "{test}"]
