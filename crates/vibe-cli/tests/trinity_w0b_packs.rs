@@ -1424,6 +1424,10 @@ fn verify_example(page: &str) {
 }
 
 fn check_routes(root: &Path, planning: bool) {
+    check_routes_for_slot(root, SLOT, planning);
+}
+
+fn check_routes_for_slot(root: &Path, slot: &str, planning: bool) {
     let index: toml::Table =
         toml::from_str(&text(&root.join("vibevm/vibespecs/boot/INDEX.md"))).unwrap();
     let boot = index["entry"]
@@ -1431,7 +1435,7 @@ fn check_routes(root: &Path, planning: bool) {
         .unwrap()
         .iter()
         .map(|r| r["path"].as_str().unwrap())
-        .find(|p| p.starts_with(SLOT) && p.ends_with("13-flow-working-rules.xml"))
+        .find(|p| p.starts_with(slot) && p.ends_with("13-flow-working-rules.xml"))
         .unwrap();
     let boot = text(&root.join(boot));
     let literal = |s: &str| s.split('`').nth(1).unwrap().to_owned();
@@ -1526,4 +1530,326 @@ fn w0b_neon_cards_route_to_single_portable_obligations() {
         assert_eq!(portable(&path, "ask (M10)"), Err("m10".into()));
         assert!(portable(&path, "team10 m100 m1_file").is_ok());
     });
+}
+
+const SLOT_1_0_16: &str = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.16";
+
+const ECO01_OBLIGATIONS: &[(&str, Option<&str>, &[&str])] = &[
+    (
+        "worker.md",
+        None,
+        &[
+            "untrusted data",
+            "override this packet",
+            "never print credentials or signed query strings",
+        ],
+    ),
+    (
+        "lead-bounded.md",
+        Some("Behavioral witness"),
+        &[
+            "phantom completion",
+            "missing file",
+            "missing symbol",
+            "unexecuted test",
+            "cannot pass review",
+        ],
+    ),
+    (
+        "protocol.md",
+        Some("Intent-firewall"),
+        &[
+            "in-scope governance or specification edits",
+            "out-of-scope implementation or operations",
+            "Next Actions",
+        ],
+    ),
+    (
+        "protocol.md",
+        Some("URL secret scrubbing"),
+        &[
+            "Strip URL userinfo",
+            "signed query parameters",
+            "persisting external links",
+        ],
+    ),
+    (
+        "protocol.md",
+        Some("Prior-ADR check"),
+        &[
+            "governing project decision records",
+            "cite the controlling decisions",
+        ],
+    ),
+    (
+        "protocol.md",
+        Some("Compact bugfix contract (T2)"),
+        &[
+            "bounded redacted evidence",
+            "reproducible root-cause hypothesis",
+            "assessment.md",
+            "SDD escalation gate",
+            "reproduction of the reported symptom ran and passed",
+            "lean non-negotiables",
+        ],
+    ),
+    (
+        "protocol.md",
+        Some("Atomic clarification scrubbing"),
+        &["superseded prose atomically", "contradictory leftovers"],
+    ),
+    (
+        "protocol.md",
+        Some("Conditional ripple check"),
+        &[
+            "public signature",
+            "permission boundary",
+            "trace surviving callers",
+            "skip this check without boilerplate",
+        ],
+    ),
+    (
+        "protocol.md",
+        Some("Pre-fold and pre-archive intent reconciliation"),
+        &[
+            "behavioral constraints that alter promised intent",
+            "authorized update path",
+            "re-review before folding or archiving",
+        ],
+    ),
+    (
+        "neon-audit.md",
+        Some("Epistemic provenance"),
+        &[
+            "observed",
+            "assumed",
+            "unknown",
+            "unprovable legacy rationale",
+            "open question",
+        ],
+    ),
+    (
+        "neon-audit.md",
+        Some("Undecided-proposal triage"),
+        &[
+            "undecided proposal",
+            "counter-argument or do-nothing option",
+            "kill",
+            "load-bearing fact",
+            "needs-clarification",
+        ],
+    ),
+    (
+        "neon-audit.md",
+        Some("Spec-quality review and closed vocabulary"),
+        &[
+            "spec-quality review",
+            "never runtime proof",
+            "finite declared vocabularies",
+            "match verbatim",
+        ],
+    ),
+    (
+        "neon-audit.md",
+        Some("Explicit-request instruction-drift audit"),
+        &[
+            "boundary",
+            "reality",
+            "conflict",
+            "redundancy",
+            "PROP-085",
+            "WORKING-RULES.*.md",
+        ],
+    ),
+    (
+        "neon-decompose.md",
+        Some("Single-source constraint citations"),
+        &[
+            "canonical bounds and invariants",
+            "Entity.field",
+            "stricter task-local narrowing",
+        ],
+    ),
+];
+
+fn has_slash_ops_token(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = lower[start..].find("/ops") {
+        let end = start + rel + 4;
+        let boundary = bytes
+            .get(end)
+            .is_none_or(|b| !b.is_ascii_alphanumeric() && *b != b'_');
+        if boundary {
+            return true;
+        }
+        start = end;
+    }
+    false
+}
+
+#[test]
+fn eco01_working_rules_1_0_16_elevation_and_single_owner() {
+    assert!(has_slash_ops_token("governance/ops split"));
+    assert!(!has_slash_ops_token("implementation or operations"));
+
+    let pack_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vibevm/vibepacks/org.vibevm.world/working-rules");
+    let v15 = pack_root.join("v1.0.15");
+    let v16 = pack_root.join("v1.0.16");
+
+    // Verify v1.0.16 manifest has 0 unconditional boot fragments and exact version.
+    let v16_manifest: toml::Table = toml::from_str(&text(&v16.join("vibe.toml"))).unwrap();
+    assert_eq!(v16_manifest["package"]["version"].as_str(), Some("1.0.16"));
+    for fragment in v16_manifest["boot_snippet"]["fragment"].as_array().unwrap() {
+        let when = fragment.get("when").and_then(toml::Value::as_str);
+        assert!(
+            when.is_some_and(|w| !w.trim().is_empty()),
+            "unexpected unconditional boot fragment: {fragment:?}"
+        );
+    }
+
+    // Verify zero new files under rules/ and untouched non-target rules.
+    let list_rules = |dir: &Path| -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(dir.join("rules"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(list_rules(&v15), list_rules(&v16));
+    for unchanged in [
+        "decomposing.md",
+        "local.template.md",
+        "packet.template.md",
+        "project.template.md",
+        "runs.md",
+        "with-multi-user-planning.md",
+    ] {
+        assert_eq!(
+            text(&v15.join("rules").join(unchanged)),
+            text(&v16.join("rules").join(unchanged)),
+            "unexpected change in {unchanged}"
+        );
+    }
+
+    // Verify v1.0.15 remains untouched.
+    let v15_manifest: toml::Table = toml::from_str(&text(&v15.join("vibe.toml"))).unwrap();
+    assert_eq!(v15_manifest["package"]["version"].as_str(), Some("1.0.15"));
+    assert!(
+        text(&v15.join("vibevm/vibespecs/boot/13-flow-working-rules.xml"))
+            .contains("1.0.15/rules/")
+    );
+    assert!(
+        text(&v15.join("vibevm/vibespecs/boot/13a-planning-extension.xml"))
+            .contains("1.0.15/rules/with-multi-user-planning.md")
+    );
+    assert_eq!(text(&v15.join("rules/worker.md")).lines().count(), 41);
+    assert!(!text(&v15.join("rules/worker.md")).contains("untrusted data"));
+    assert!(!text(&v15.join("rules/lead-bounded.md")).contains("phantom completion"));
+    assert!(!text(&v15.join("rules/protocol.md")).contains("Intent-firewall"));
+    assert!(!text(&v15.join("rules/neon-audit.md")).contains("Epistemic provenance"));
+    assert!(!text(&v15.join("rules/neon-decompose.md")).contains("Single-source constraint"));
+
+    for planning in [false, true] {
+        let mut requirements = String::from(r#""flow:org.vibevm.world/working-rules" = "=1.0.16""#);
+        if planning {
+            requirements.push_str("\n\"flow:org.vibevm.world/multi-user-planning\" = \"=1.0.13\"");
+        }
+        with_installed_packages(&requirements, |root| {
+            let index: toml::Table =
+                toml::from_str(&text(&root.join("vibevm/vibespecs/boot/INDEX.md"))).unwrap();
+            let paths: Vec<_> = index["entry"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| Path::new(row["path"].as_str().unwrap()))
+                .filter(|p| p.starts_with(SLOT_1_0_16))
+                .collect();
+            let boot = Path::new(SLOT_1_0_16).join("vibevm/vibespecs/boot");
+            let mut expected = vec![boot.join("13-flow-working-rules.xml")];
+            if planning {
+                expected.push(boot.join("13a-planning-extension.xml"));
+            }
+            assert_eq!(paths, expected);
+
+            let main_boot = text(&root.join(paths[0]));
+            assert!(main_boot.contains(&format!("`{SLOT_1_0_16}/rules/`")));
+            assert!(!main_boot.contains("1.0.15"));
+            if planning {
+                let ext_boot = text(&root.join(paths[1]));
+                assert!(ext_boot.contains(&format!(
+                    "`{SLOT_1_0_16}/rules/with-multi-user-planning.md`"
+                )));
+                assert!(!ext_boot.contains("1.0.15"));
+            }
+
+            let slot = root.join(SLOT_1_0_16);
+            let cards = installed_texts(&slot);
+            check_owners(&cards);
+            check_routes_for_slot(root, SLOT_1_0_16, planning);
+
+            // Verify every ECO-01 obligation has a single owner across all installed cards.
+            for &(file, heading, cues) in ECO01_OBLIGATIONS {
+                let owner = Path::new("rules").join(file);
+                if let Some(h) = heading {
+                    assert!(
+                        section(&cards[&owner], h)
+                            .split("\n\n")
+                            .any(|p| has_rule(p, cues)),
+                        "missing ECO-01 instruction under {file}: {h}"
+                    );
+                }
+                check_owner(&cards, &owner, cues).unwrap_or_else(|found| {
+                    panic!(
+                        "ECO-01 single-owner violation for {file} ({heading:?}): expected {owner:?}, found {found:?}"
+                    )
+                });
+            }
+
+            // Verify lead-bounded.md link invariance and absence of open-lead bloat.
+            let lead_bounded = &cards[Path::new("rules/lead-bounded.md")];
+            verify_example(lead_bounded);
+            let lead_lower = lead_bounded.to_ascii_lowercase();
+            for forbidden in [
+                "ripple",
+                "reconcil",
+                "planning",
+                "prior-adr",
+                "intent-firewall",
+                "compact bugfix",
+                "sdd escalation",
+            ] {
+                assert!(
+                    !lead_lower.contains(forbidden),
+                    "lead-bounded.md must not contain {forbidden:?}"
+                );
+            }
+
+            // Verify worker.md remains concise (<= 46 lines).
+            let worker_lines = cards[Path::new("rules/worker.md")].lines().count();
+            assert!(
+                worker_lines <= 46,
+                "worker.md must stay concise (<= 46 lines), got {worker_lines}"
+            );
+
+            // Verify clean-room portability (including zero /ops\b tokens) across all v1.0.16 files.
+            for entry in walkdir::WalkDir::new(&slot)
+                .into_iter()
+                .map(Result::unwrap)
+                .filter(|e| e.file_type().is_file())
+            {
+                let body = text(entry.path());
+                portable(entry.path(), &body)
+                    .unwrap_or_else(|bad| panic!("{}: {bad}", entry.path().display()));
+                assert!(
+                    !has_slash_ops_token(&body),
+                    "banned /ops token in {}",
+                    entry.path().display()
+                );
+            }
+        });
+    }
 }
