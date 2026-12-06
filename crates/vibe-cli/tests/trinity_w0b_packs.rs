@@ -89,26 +89,23 @@ fn assert_adapter_example(adapter: &str) {
 }
 
 #[test]
-fn w0b_host_roles_match_locked_working_rules() {
+fn w0b_host_roles_match_locked_bounded() {
     let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let lock: toml::Table = toml::from_str(&text(&host.join("vibe.lock"))).unwrap();
     let mut packages = lock["package"].as_array().unwrap().iter().filter(|row| {
         row["kind"].as_str() == Some("flow")
-            && row["group"].as_str() == Some("org.vibevm.world")
-            && row["name"].as_str() == Some("working-rules")
+            && row["group"].as_str() == Some("org.vibevm.sdd")
+            && row["name"].as_str() == Some("bounded")
     });
-    let version = packages.next().expect("locked working-rules flow")["version"]
+    let version = packages.next().expect("locked bounded flow")["version"]
         .as_str()
         .unwrap();
-    assert!(
-        packages.next().is_none(),
-        "ambiguous working-rules lock row"
-    );
-    let requirements = format!(r#""flow:org.vibevm.world/working-rules" = "={version}""#);
+    assert!(packages.next().is_none(), "ambiguous bounded lock row");
+    let requirements = format!(r#""flow:org.vibevm.sdd/bounded" = "={version}""#);
     with_installed_packages(&requirements, |scratch| {
         let dispatcher = text(&host.join("WORKING-RULES.md"));
         let policy = text(&host.join("WORKING-RULES.project.md"));
-        let installed = "vibevm/vibedeps/org.vibevm.world.working-rules/";
+        let installed = "vibevm/vibedeps/org.vibevm.sdd.bounded/";
         let check_page = |site: &str, body: &str, page: &str| {
             let expected = format!("{installed}{version}/rules/{page}");
             let paths: Vec<_> = body
@@ -117,11 +114,7 @@ fn w0b_host_roles_match_locked_working_rules() {
                 .step_by(2)
                 .filter(|s| s.starts_with(installed))
                 .collect();
-            assert_eq!(
-                paths,
-                [expected.as_str()],
-                "working-rules reference at {site}"
-            );
+            assert_eq!(paths, [expected.as_str()], "bounded reference at {site}");
             assert!(
                 scratch.join(paths[0]).is_file(),
                 "not installed: {expected}"
@@ -145,7 +138,7 @@ fn w0b_host_roles_match_locked_working_rules() {
         ] {
             check_page(heading, section(&policy, heading), page);
         }
-        let registry = "vibevm/vibepacks/org.vibevm.world/working-rules/";
+        let registry = "vibevm/vibepacks/org.vibevm.sdd/bounded/";
         let refinement = section(&policy, "Trial use and continuous improvement");
         let sources: Vec<_> = refinement
             .split('`')

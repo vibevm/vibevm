@@ -10,14 +10,14 @@ authors = ["Oleg Chirukhin"]
 
 [requires.packages]
 "flow:org.vibevm.world/omnichannel" = "^1.0.13"
-"flow:org.vibevm.world/working-rules" = "=1.0.14"
-"flow:org.vibevm.world/vibesdd" = "=1.0.15"
+"flow:org.vibevm.sdd/bounded" = "=1.0.15"
+"flow:org.vibevm.sdd/vibesdd" = "=1.0.15"
 "org.vibevm.doc/web" = "^1.0.13"
-"stack:org.vibevm.ai-native/rust-ai-native" = "^1.0.13"
-"stack:org.vibevm.ai-native/typescript-ai-native" = "^1.0.13"
+"stack:org.vibevm.ai-native/rust-ai-native" = "^1.0.15"
+"stack:org.vibevm.ai-native/typescript-ai-native" = "^1.0.15"
 
-[requires.packages."flow:org.vibevm.world/multi-user-planning"]
-version = "^1.0.13"
+[requires.packages."flow:org.vibevm.sdd/quickplan"]
+version = "=1.0.15"
 link = "static-transitive"
 
 [requires.packages."org.vibevm.world/redbook"]
@@ -29,7 +29,7 @@ exclude = [
 ]
 
 # vibevm is its own bootstrap project — the tool itself, and now the first
-# consumer of packages it authors: flow:multi-user-planning above resolves from
+# consumer of packages it authors: flow:quickplan above resolves from
 # the local vibevm/vibepacks/ tree. The `[[registry]]` blocks below
 # configure remote registry resolution for this project.
 #
@@ -52,7 +52,7 @@ naming = "name"
 
 # redbook@1 is immutable and its dormant wal-specspaces member fragment names
 # the WAL concept. This consumer deliberately excludes that whole continuity
-# family in favour of multi-user-planning, so silence only that known legacy
+# family in favour of quickplan, so silence only that known legacy
 # concept warning at the root; no package bytes or edition roster are rewritten.
 [visibility]
 ignore-concept-warnings = ["WAL"]

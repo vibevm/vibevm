@@ -25,8 +25,8 @@ Every worker/supervisor has an explicit task packet and remains non-central.
 Credential isolation in the portable protocol is mandatory before any external
 launch, including research.
 
-Roles and lead profiles are defined in the working-rules protocol,
-`vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/protocol.md`, "Roles and
+Roles and lead profiles are defined in the bounded working-rules protocol,
+`vibevm/vibedeps/org.vibevm.sdd.bounded/1.0.15/rules/protocol.md`, "Roles and
 profiles". The local binding records the role and profile of each session and
 lane. When the builder is an executor, the architect holds implementation
 leadership, integration and worker dispatch for as long as that binding stands;
@@ -90,7 +90,7 @@ project authority and does not remove safety requirements.
 ## Trial use and continuous improvement
 
 Owner directive, 2026-11-15: exercise this arrangement on real project work. The
-general rules are now the package `org.vibevm.world/working-rules`, installed as a
+general rules are now the package `org.vibevm.sdd/bounded`, installed as a
 dependency of this project; this policy and the local binding stay project-owned
 files at the project root. The architect may improve these collaboration rules
 when observed friction, ambiguity or failure demonstrates a need, and coordinate
@@ -102,7 +102,7 @@ floors; changes to owner-only decisions still require explicit approval.
 For each refinement, identify the observed problem, explain the change and check
 that it preserves existing authority and constraints. Changes to the protocol and
 the templates are made in the package source,
-`vibevm/vibepacks/org.vibevm.world/working-rules/v1.0.14/`, and reach each checkout
+`vibevm/vibepacks/org.vibevm.sdd/bounded/v1.0.15/`, and reach each checkout
 by reinstalling dependencies; the installed copies under `vibevm/vibedeps/` are
 never edited by hand. Send the exact file changes and content hashes to the
 builder for review and synchronization; each session writes only in its own
@@ -153,7 +153,7 @@ are separate operations, not consequences of source synchronization.
 
 ## Managed execution resources
 
-`vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/rules/runs.md` is the
+`vibevm/vibedeps/org.vibevm.sdd.bounded/1.0.15/rules/runs.md` is the
 authoritative provider-neutral operational contract for run ownership,
 retention, dialogue closure and cleanup. Read it before designing,
 reviewing or applying managed-run cleanup. The local binding carries machine-specific
@@ -266,4 +266,4 @@ Do not store project decisions only in personal harness memory.
 
 This separation of protocol, policy and machine binding preserves the owner's
 current permissions. The protocol and templates ship as the package
-`org.vibevm.world/working-rules`; publishing it requires owner authorization.
+`org.vibevm.sdd/bounded`; publishing it requires owner authorization.

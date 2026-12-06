@@ -27,9 +27,9 @@
   A-SURFACE-SECRET-IS-A-VALUE-THAT-MUST-NEVER-APPEAR → org-vibevm-world-%2Dsecrets-hygiene-%2DA-SURFACE-SECRET-IS-A-VALUE-THAT-MUST-NEVER-APPEAR (org.vibevm.world/secrets-hygiene)
   A-VALID-MESSAGE-CAN-STILL-VIOLATE-THE-ATOMIC-RULE → org-vibevm-world-%2Dgit-conventional-commits-%2DA-VALID-MESSAGE-CAN-STILL-VIOLATE-THE-ATOMIC-RULE (org.vibevm.world/git-conventional-commits)
   A-WEB-UI-MERGE-IS-NOT-INTEGRATED-UNTIL-BROUGHT-HOME → org-vibevm-world-%2Dsource-mirrors-%2DA-WEB-UI-MERGE-IS-NOT-INTEGRATED-UNTIL-BROUGHT-HOME (org.vibevm.world/source-mirrors)
-  ACCEPTANCE-NEVER-TRANSFERS → org-vibevm-world-%2Dmulti-user-planning-%2DACCEPTANCE-NEVER-TRANSFERS (org.vibevm.world/multi-user-planning)
-  ADVISORY-CUSTODY → org-vibevm-world-%2Dmulti-user-planning-%2DADVISORY-CUSTODY (org.vibevm.world/multi-user-planning)
-  AFFECTED-TARGETS-FIRST → org-vibevm-world-%2Dmulti-user-planning-%2DAFFECTED-TARGETS-FIRST (org.vibevm.world/multi-user-planning)
+  ACCEPTANCE-NEVER-TRANSFERS → org-vibevm-sdd-%2Dquickplan-%2DACCEPTANCE-NEVER-TRANSFERS (org.vibevm.sdd/quickplan)
+  ADVISORY-CUSTODY → org-vibevm-sdd-%2Dquickplan-%2DADVISORY-CUSTODY (org.vibevm.sdd/quickplan)
+  AFFECTED-TARGETS-FIRST → org-vibevm-sdd-%2Dquickplan-%2DAFFECTED-TARGETS-FIRST (org.vibevm.sdd/quickplan)
   AGENT-CANNOT-ASK-VASYA → org-vibevm-world-%2Ddecision-records-%2DAGENT-CANNOT-ASK-VASYA (org.vibevm.world/decision-records)
   AGENT-READS-THE-TREE-COLD-EVERY-SESSION → org-vibevm-world-%2Dspec-genres-%2DAGENT-READS-THE-TREE-COLD-EVERY-SESSION (org.vibevm.world/spec-genres)
   AI-PROCESS-IS-OPTIMIZED-FOR → org-vibevm-world-%2Dtwo-process-model-%2DAI-PROCESS-IS-OPTIMIZED-FOR (org.vibevm.world/two-process-model)
@@ -48,11 +48,11 @@
   BOUNDARY-REFRESH-THE-STATUS-LINE → org-vibevm-world-%2Dcampaign-plans-%2DBOUNDARY-REFRESH-THE-STATUS-LINE (org.vibevm.world/campaign-plans)
   BOUNDARY-RUN-THE-FULL-GATE-PANEL → org-vibevm-world-%2Dcampaign-plans-%2DBOUNDARY-RUN-THE-FULL-GATE-PANEL (org.vibevm.world/campaign-plans)
   BOUNDARY-WRITE-THE-COMMIT-MAP-ENTRY → org-vibevm-world-%2Dcampaign-plans-%2DBOUNDARY-WRITE-THE-COMMIT-MAP-ENTRY (org.vibevm.world/campaign-plans)
-  CAMPAIGNS-END → org-vibevm-world-%2Dmulti-user-planning-%2DCAMPAIGNS-END (org.vibevm.world/multi-user-planning)
+  CAMPAIGNS-END → org-vibevm-sdd-%2Dquickplan-%2DCAMPAIGNS-END (org.vibevm.sdd/quickplan)
   CASE-THE-USER-EDITED-CODE-DIRECTLY → org-vibevm-world-%2Dsync-from-code-%2DCASE-THE-USER-EDITED-CODE-DIRECTLY (org.vibevm.world/sync-from-code)
   CASE-THE-USER-GAVE-AN-IMPERATIVE-CHAT-COMMAND → org-vibevm-world-%2Dsync-from-code-%2DCASE-THE-USER-GAVE-AN-IMPERATIVE-CHAT-COMMAND (org.vibevm.world/sync-from-code)
-  CASUAL-CONTINUATION → org-vibevm-world-%2Dmulti-user-planning-%2DCASUAL-CONTINUATION (org.vibevm.world/multi-user-planning)
-  CENTRAL-ONLY → org-vibevm-world-%2Dmulti-user-planning-%2DCENTRAL-ONLY (org.vibevm.world/multi-user-planning)
+  CASUAL-CONTINUATION → org-vibevm-sdd-%2Dquickplan-%2DCASUAL-CONTINUATION (org.vibevm.sdd/quickplan)
+  CENTRAL-ONLY → org-vibevm-sdd-%2Dquickplan-%2DCENTRAL-ONLY (org.vibevm.sdd/quickplan)
   CITE-SPEC-URIS-WHERE-RELEVANT → org-vibevm-world-%2Dgit-conventional-commits-%2DCITE-SPEC-URIS-WHERE-RELEVANT (org.vibevm.world/git-conventional-commits)
   CLIMB-THE-LADDER-BEFORE-CHOOSING-A-CONSERVATIVE-DEFAULT → org-vibevm-world-%2Dconflict-protocol-%2DCLIMB-THE-LADDER-BEFORE-CHOOSING-A-CONSERVATIVE-DEFAULT (org.vibevm.world/conflict-protocol)
   CODE-MUST-CONFORM-TO-THE-SPEC → org-vibevm-world-%2Dconflict-protocol-%2DCODE-MUST-CONFORM-TO-THE-SPEC (org.vibevm.world/conflict-protocol)
@@ -73,7 +73,7 @@
   CONVENTIONAL-COMMITS-IS-THE-FORMAT-THIS-FLOW-IS-THE-ATOMICITY → org-vibevm-world-%2Dgit-atomic-commits-%2DCONVENTIONAL-COMMITS-IS-THE-FORMAT-THIS-FLOW-IS-THE-ATOMICITY (org.vibevm.world/git-atomic-commits)
   COPIES-ARE-KEPT-IN-STEP-UNDER-A-SINGLE-WRITER-MODEL → org-vibevm-world-%2Dsource-mirrors-%2DCOPIES-ARE-KEPT-IN-STEP-UNDER-A-SINGLE-WRITER-MODEL (org.vibevm.world/source-mirrors)
   CORRECTION-CITES-THE-VIOLATED-ANCHOR → org-vibevm-world-%2Daddressable-specs-%2DCORRECTION-CITES-THE-VIOLATED-ANCHOR (org.vibevm.world/addressable-specs)
-  CREATE-COMMAND-OUTPUT → org-vibevm-world-%2Dmulti-user-planning-%2DCREATE-COMMAND-OUTPUT (org.vibevm.world/multi-user-planning)
+  CREATE-COMMAND-OUTPUT → org-vibevm-sdd-%2Dquickplan-%2DCREATE-COMMAND-OUTPUT (org.vibevm.sdd/quickplan)
   CRITICAL-CONSTRAINTS-LIVE-AT-THE-START-OR-END → org-vibevm-world-%2Daddressable-specs-%2DCRITICAL-CONSTRAINTS-LIVE-AT-THE-START-OR-END (org.vibevm.world/addressable-specs)
   DEPLOYMENT-REPLACES-THE-HELPFUL-ASSISTANT-FRAME → org-vibevm-world-%2Ddiscovery-prompt-%2DDEPLOYMENT-REPLACES-THE-HELPFUL-ASSISTANT-FRAME (org.vibevm.world/discovery-prompt)
   DO-NOT-POSTPONE-IT-DRIFT-ACCUMULATES → org-vibevm-world-%2Dsync-from-code-%2DDO-NOT-POSTPONE-IT-DRIFT-ACCUMULATES (org.vibevm.world/sync-from-code)
@@ -88,19 +88,19 @@
   EVERY-LATER-PHASE-ENDS-GREEN-AND-EVERY-BOUNDARY-IS-A-SAFE-STOP → org-vibevm-world-%2Dcampaign-plans-%2DEVERY-LATER-PHASE-ENDS-GREEN-AND-EVERY-BOUNDARY-IS-A-SAFE-STOP (org.vibevm.world/campaign-plans)
   EVERY-NORMATIVE-STATEMENT-IS-ADDRESSABLE → org-vibevm-world-%2Daddressable-specs-%2DEVERY-NORMATIVE-STATEMENT-IS-ADDRESSABLE (org.vibevm.world/addressable-specs)
   EVERY-SETUP-TOUCHING-CHANGE-UPDATES-THE-DOC-IN-THE-SAME-COMMIT → org-vibevm-world-%2Ddev-runtime-docs-%2DEVERY-SETUP-TOUCHING-CHANGE-UPDATES-THE-DOC-IN-THE-SAME-COMMIT (org.vibevm.world/dev-runtime-docs)
-  EXECUTION-WINDOW → org-vibevm-world-%2Dmulti-user-planning-%2DEXECUTION-WINDOW (org.vibevm.world/multi-user-planning)
-  EXPLICIT-HANDOFF-ONLY → org-vibevm-world-%2Dmulti-user-planning-%2DEXPLICIT-HANDOFF-ONLY (org.vibevm.world/multi-user-planning)
+  EXECUTION-WINDOW → org-vibevm-sdd-%2Dquickplan-%2DEXECUTION-WINDOW (org.vibevm.sdd/quickplan)
+  EXPLICIT-HANDOFF-ONLY → org-vibevm-sdd-%2Dquickplan-%2DEXPLICIT-HANDOFF-ONLY (org.vibevm.sdd/quickplan)
   FACT-IS-RECOVERABLE-FROM-THE-CODE → org-vibevm-world-%2Ddecision-records-%2DFACT-IS-RECOVERABLE-FROM-THE-CODE (org.vibevm.world/decision-records)
   FORMAT-DOES-NOT-ENFORCE-ATOMICITY → org-vibevm-world-%2Dgit-conventional-commits-%2DFORMAT-DOES-NOT-ENFORCE-ATOMICITY (org.vibevm.world/git-conventional-commits)
-  FULL-PROTOCOL-POINTER → org-vibevm-world-%2Dmulti-user-planning-%2DFULL-PROTOCOL-POINTER (org.vibevm.world/multi-user-planning)
+  FULL-PROTOCOL-POINTER → org-vibevm-sdd-%2Dquickplan-%2DFULL-PROTOCOL-POINTER (org.vibevm.sdd/quickplan)
   GENRE-TYPING-ASSIGNS-AUTHORITY-WITHOUT-ASKING → org-vibevm-world-%2Dspec-genres-%2DGENRE-TYPING-ASSIGNS-AUTHORITY-WITHOUT-ASKING (org.vibevm.world/spec-genres)
-  GOAL-MUST-BE-CURRENT → org-vibevm-world-%2Dmulti-user-planning-%2DGOAL-MUST-BE-CURRENT (org.vibevm.world/multi-user-planning)
+  GOAL-MUST-BE-CURRENT → org-vibevm-sdd-%2Dquickplan-%2DGOAL-MUST-BE-CURRENT (org.vibevm.sdd/quickplan)
   GOVERNING-SPEC-SECTION-IS-THE-RECORD → org-vibevm-world-%2Ddecision-records-%2DGOVERNING-SPEC-SECTION-IS-THE-RECORD (org.vibevm.world/decision-records)
   HEADER-SCOPE-IS-THE-NARROWEST-ACCURATE-SUBSYSTEM → org-vibevm-world-%2Dgit-conventional-commits-%2DHEADER-SCOPE-IS-THE-NARROWEST-ACCURATE-SUBSYSTEM (org.vibevm.world/git-conventional-commits)
   HEADER-SUBJECT-LENGTH-MOOD-AND-CASE → org-vibevm-world-%2Dgit-conventional-commits-%2DHEADER-SUBJECT-LENGTH-MOOD-AND-CASE (org.vibevm.world/git-conventional-commits)
   HEADER-THE-ALLOWED-TYPE-SET → org-vibevm-world-%2Dgit-conventional-commits-%2DHEADER-THE-ALLOWED-TYPE-SET (org.vibevm.world/git-conventional-commits)
   HISTORY-REACHES-A-HOST-ONLY-THROUGH-THE-FAN-OUT → org-vibevm-world-%2Dsource-mirrors-%2DHISTORY-REACHES-A-HOST-ONLY-THROUGH-THE-FAN-OUT (org.vibevm.world/source-mirrors)
-  HOME-IS-PLANNING-TRUTH → org-vibevm-world-%2Dmulti-user-planning-%2DHOME-IS-PLANNING-TRUTH (org.vibevm.world/multi-user-planning)
+  HOME-IS-PLANNING-TRUTH → org-vibevm-sdd-%2Dquickplan-%2DHOME-IS-PLANNING-TRUTH (org.vibevm.sdd/quickplan)
   HUMAN-MAY-CHANGE-THE-SPEC-AND-NOBODY-ELSE-MAY-SILENTLY → org-vibevm-world-%2Dconflict-protocol-%2DHUMAN-MAY-CHANGE-THE-SPEC-AND-NOBODY-ELSE-MAY-SILENTLY (org.vibevm.world/conflict-protocol)
   HUMAN-PROCESS-IS-OPTIMIZED-FOR → org-vibevm-world-%2Dtwo-process-model-%2DHUMAN-PROCESS-IS-OPTIMIZED-FOR (org.vibevm.world/two-process-model)
   IF-YOU-BELIEVE-THE-SPEC-IS-WRONG-IMPLEMENT-IT-ANYWAY → org-vibevm-world-%2Dconflict-protocol-%2DIF-YOU-BELIEVE-THE-SPEC-IS-WRONG-IMPLEMENT-IT-ANYWAY (org.vibevm.world/conflict-protocol)
@@ -120,8 +120,8 @@
   LAW-SHORT-NAMES-RESOLVE-ONLY-AT-THE-BOUNDARY → org-vibevm-world-%2Dqualified-naming-%2DLAW-SHORT-NAMES-RESOLVE-ONLY-AT-THE-BOUNDARY (org.vibevm.world/qualified-naming)
   LAW-THE-RE-FETCH-LIST → org-vibevm-world-%2Dcomparative-research-%2DLAW-THE-RE-FETCH-LIST (org.vibevm.world/comparative-research)
   LAW-TWO-WAY-GAPS → org-vibevm-world-%2Dcomparative-research-%2DLAW-TWO-WAY-GAPS (org.vibevm.world/comparative-research)
-  LIVE-CONFLICT-STOPS → org-vibevm-world-%2Dmulti-user-planning-%2DLIVE-CONFLICT-STOPS (org.vibevm.world/multi-user-planning)
-  LOCAL-DOES-NOT-GRANT → org-vibevm-world-%2Dmulti-user-planning-%2DLOCAL-DOES-NOT-GRANT (org.vibevm.world/multi-user-planning)
+  LIVE-CONFLICT-STOPS → org-vibevm-sdd-%2Dquickplan-%2DLIVE-CONFLICT-STOPS (org.vibevm.sdd/quickplan)
+  LOCAL-DOES-NOT-GRANT → org-vibevm-sdd-%2Dquickplan-%2DLOCAL-DOES-NOT-GRANT (org.vibevm.sdd/quickplan)
   MEMBER-ADDRESSABLE-SPECS → org-vibevm-world-%2Dredbook-%2DMEMBER-ADDRESSABLE-SPECS (org.vibevm.world/redbook)
   MEMBER-ATOMIC-COMMITS → org-vibevm-world-%2Dredbook-%2DMEMBER-ATOMIC-COMMITS (org.vibevm.world/redbook)
   MEMBER-ATTRIBUTION-POLICY → org-vibevm-world-%2Dredbook-%2DMEMBER-ATTRIBUTION-POLICY (org.vibevm.world/redbook)
@@ -145,7 +145,7 @@
   MEMBER-TWO-PROCESS-MODEL → org-vibevm-world-%2Dredbook-%2DMEMBER-TWO-PROCESS-MODEL (org.vibevm.world/redbook)
   MEMBERS-MAY-MOVE-AHEAD-BETWEEN-EDITIONS → org-vibevm-world-%2Dredbook-%2DMEMBERS-MAY-MOVE-AHEAD-BETWEEN-EDITIONS (org.vibevm.world/redbook)
   MODES-CHANGE-CONFIRMATION-BEHAVIOUR-NOT-WHAT-IS-OFF-LIMITS → org-vibevm-world-%2Doperating-modes-%2DMODES-CHANGE-CONFIRMATION-BEHAVIOUR-NOT-WHAT-IS-OFF-LIMITS (org.vibevm.world/operating-modes)
-  MUTATION-IS-SUSPICION-TRIGGERED → org-vibevm-world-%2Dmulti-user-planning-%2DMUTATION-IS-SUSPICION-TRIGGERED (org.vibevm.world/multi-user-planning)
+  MUTATION-IS-SUSPICION-TRIGGERED → org-vibevm-sdd-%2Dquickplan-%2DMUTATION-IS-SUSPICION-TRIGGERED (org.vibevm.sdd/quickplan)
   NAME-THE-GENRE-BEFORE-WRITING-ANY-DOCUMENT → org-vibevm-world-%2Dspec-genres-%2DNAME-THE-GENRE-BEFORE-WRITING-ANY-DOCUMENT (org.vibevm.world/spec-genres)
   NEITHER-SUBORDINATE-NOR-TOOL → org-vibevm-world-%2Dtwo-process-model-%2DNEITHER-SUBORDINATE-NOR-TOOL (org.vibevm.world/two-process-model)
   NEVER-ACT-ON-AN-UNCATALOGUED-CODEWORD → org-vibevm-world-%2Doperating-modes-%2DNEVER-ACT-ON-AN-UNCATALOGUED-CODEWORD (org.vibevm.world/operating-modes)
@@ -243,14 +243,14 @@
   NO-CODEWORD-CAN-BE-DEFINED-THAT-ERODES-THIS → org-vibevm-world-%2Doperating-modes-%2DNO-CODEWORD-CAN-BE-DEFINED-THAT-ERODES-THIS (org.vibevm.world/operating-modes)
   NO-HOST-IS-PRIMARY → org-vibevm-world-%2Dsource-mirrors-%2DNO-HOST-IS-PRIMARY (org.vibevm.world/source-mirrors)
   NO-SEPARATE-ADR-DIRECTORY → org-vibevm-world-%2Ddecision-records-%2DNO-SEPARATE-ADR-DIRECTORY (org.vibevm.world/decision-records)
-  NO-SILENT-LOSS → org-vibevm-world-%2Dmulti-user-planning-%2DNO-SILENT-LOSS (org.vibevm.world/multi-user-planning)
+  NO-SILENT-LOSS → org-vibevm-sdd-%2Dquickplan-%2DNO-SILENT-LOSS (org.vibevm.sdd/quickplan)
   NON-ROUTINE-WORK-STOPS-FOR-EXPLICIT-CONFIRMATION → org-vibevm-world-%2Doperating-modes-%2DNON-ROUTINE-WORK-STOPS-FOR-EXPLICIT-CONFIRMATION (org.vibevm.world/operating-modes)
   ON-EXPOSURE-STOP-AND-DO-NOT-PROPAGATE → org-vibevm-world-%2Dsecrets-hygiene-%2DON-EXPOSURE-STOP-AND-DO-NOT-PROPAGATE (org.vibevm.world/secrets-hygiene)
   ON-FIRING-ACKNOWLEDGE-THE-ACTIVE-MODE → org-vibevm-world-%2Doperating-modes-%2DON-FIRING-ACKNOWLEDGE-THE-ACTIVE-MODE (org.vibevm.world/operating-modes)
   ON-FIRING-APPLY-THE-OPERATIVE-RULES → org-vibevm-world-%2Doperating-modes-%2DON-FIRING-APPLY-THE-OPERATIVE-RULES (org.vibevm.world/operating-modes)
   ON-FIRING-DROP-BACK-WHEN-THE-CYCLE-ENDS → org-vibevm-world-%2Doperating-modes-%2DON-FIRING-DROP-BACK-WHEN-THE-CYCLE-ENDS (org.vibevm.world/operating-modes)
   ON-SUSPECTED-EXPOSURE-ROTATE-FIRST → org-vibevm-world-%2Dsecrets-hygiene-%2DON-SUSPECTED-EXPOSURE-ROTATE-FIRST (org.vibevm.world/secrets-hygiene)
-  ONE-CENTRAL-HOLDER → org-vibevm-world-%2Dmulti-user-planning-%2DONE-CENTRAL-HOLDER (org.vibevm.world/multi-user-planning)
+  ONE-CENTRAL-HOLDER → org-vibevm-sdd-%2Dquickplan-%2DONE-CENTRAL-HOLDER (org.vibevm.sdd/quickplan)
   ONE-COMMIT-EQUALS-ONE-LOGICAL-CHANGE → org-vibevm-world-%2Dgit-atomic-commits-%2DONE-COMMIT-EQUALS-ONE-LOGICAL-CHANGE (org.vibevm.world/git-atomic-commits)
   ONE-COMMIT-ONE-IDEA-AND-THE-MESSAGE-EXPLAINS-WHY → org-vibevm-world-%2Dgit-atomic-commits-%2DONE-COMMIT-ONE-IDEA-AND-THE-MESSAGE-EXPLAINS-WHY (org.vibevm.world/git-atomic-commits)
   ONE-DATED-SECTION-PER-RUN-EACH-FINDING-CARRYING-FIVE-FIELDS → org-vibevm-world-%2Dhealth-audit-%2DONE-DATED-SECTION-PER-RUN-EACH-FINDING-CARRYING-FIVE-FIELDS (org.vibevm.world/health-audit)
@@ -258,17 +258,17 @@
   ONE-STATED-PRODUCT-LICENCE → org-vibevm-world-%2Dlicensing-%2DONE-STATED-PRODUCT-LICENCE (org.vibevm.world/licensing)
   OPEN-A-CHAPTER-WHEN-A-PHILOSOPHY-QUESTION-ARISES → org-vibevm-world-%2Dredbook-%2DOPEN-A-CHAPTER-WHEN-A-PHILOSOPHY-QUESTION-ARISES (org.vibevm.world/redbook)
   OWNER-RE-RUNS-AT-WILL-AND-NO-CALENDAR-CRON-IS-FIXED → org-vibevm-world-%2Dhealth-audit-%2DOWNER-RE-RUNS-AT-WILL-AND-NO-CALENDAR-CRON-IS-FIXED (org.vibevm.world/health-audit)
-  PARALLEL-PACKETS → org-vibevm-world-%2Dmulti-user-planning-%2DPARALLEL-PACKETS (org.vibevm.world/multi-user-planning)
+  PARALLEL-PACKETS → org-vibevm-sdd-%2Dquickplan-%2DPARALLEL-PACKETS (org.vibevm.sdd/quickplan)
   PHASE-ZERO-COMMITS-NOTHING-AND-GATES-EVERYTHING-AFTER → org-vibevm-world-%2Dcampaign-plans-%2DPHASE-ZERO-COMMITS-NOTHING-AND-GATES-EVERYTHING-AFTER (org.vibevm.world/campaign-plans)
-  PLAN-IS-HIERARCHICAL → org-vibevm-world-%2Dmulti-user-planning-%2DPLAN-IS-HIERARCHICAL (org.vibevm.world/multi-user-planning)
+  PLAN-IS-HIERARCHICAL → org-vibevm-sdd-%2Dquickplan-%2DPLAN-IS-HIERARCHICAL (org.vibevm.sdd/quickplan)
   POINTER-PACKAGING-LESSONS → org-vibevm-world-%2Dtool-design-lessons-%2DPOINTER-PACKAGING-LESSONS (org.vibevm.world/tool-design-lessons)
   POINTER-SELF-UPDATING-TOOLS → org-vibevm-world-%2Dtool-design-lessons-%2DPOINTER-SELF-UPDATING-TOOLS (org.vibevm.world/tool-design-lessons)
   POINTER-THE-AUTHORING-RULES → org-vibevm-world-%2Daddressable-specs-%2DPOINTER-THE-AUTHORING-RULES (org.vibevm.world/addressable-specs)
   POINTER-THE-PROTOCOL → org-vibevm-world-%2Daddressable-specs-%2DPOINTER-THE-PROTOCOL (org.vibevm.world/addressable-specs)
   POINTER-THE-SPEC-TREE-LAYOUT → org-vibevm-world-%2Daddressable-specs-%2DPOINTER-THE-SPEC-TREE-LAYOUT (org.vibevm.world/addressable-specs)
   PRINT-THE-SOURCE-NEVER-THE-VALUE → org-vibevm-world-%2Dsecrets-hygiene-%2DPRINT-THE-SOURCE-NEVER-THE-VALUE (org.vibevm.world/secrets-hygiene)
-  PRODUCT-OUTCOME-FIRST-POINTER → org-vibevm-world-%2Dmulti-user-planning-%2DPRODUCT-OUTCOME-FIRST-POINTER (org.vibevm.world/multi-user-planning)
-  PROFILE-QUALITY-FLOOR → org-vibevm-world-%2Dmulti-user-planning-%2DPROFILE-QUALITY-FLOOR (org.vibevm.world/multi-user-planning)
+  PRODUCT-OUTCOME-FIRST-POINTER → org-vibevm-sdd-%2Dquickplan-%2DPRODUCT-OUTCOME-FIRST-POINTER (org.vibevm.sdd/quickplan)
+  PROFILE-QUALITY-FLOOR → org-vibevm-sdd-%2Dquickplan-%2DPROFILE-QUALITY-FLOOR (org.vibevm.sdd/quickplan)
   PROJECT-BUILDS-A-TOOL-THAT-MANAGES-ITSELF → org-vibevm-world-%2Dtool-design-lessons-%2DPROJECT-BUILDS-A-TOOL-THAT-MANAGES-ITSELF (org.vibevm.world/tool-design-lessons)
   PROJECT-DOCUMENTS-ARE-GENRE-TYPED → org-vibevm-world-%2Dspec-genres-%2DPROJECT-DOCUMENTS-ARE-GENRE-TYPED (org.vibevm.world/spec-genres)
   PROJECT-FOLLOWS-THE-REDBOOK → org-vibevm-world-%2Dredbook-%2DPROJECT-FOLLOWS-THE-REDBOOK (org.vibevm.world/redbook)
@@ -287,10 +287,10 @@
   READ-THE-PROTOCOL-BEFORE-WRITING-INTO-A-SHARED-FILE → org-vibevm-world-%2Dmanaged-blocks-%2DREAD-THE-PROTOCOL-BEFORE-WRITING-INTO-A-SHARED-FILE (org.vibevm.world/managed-blocks)
   READ-THE-RECORD-BEFORE-CHANGING-THE-VALUE → org-vibevm-world-%2Ddecision-records-%2DREAD-THE-RECORD-BEFORE-CHANGING-THE-VALUE (org.vibevm.world/decision-records)
   REASON-IS-LOST-UNLESS-WRITTEN-DOWN → org-vibevm-world-%2Ddecision-records-%2DREASON-IS-LOST-UNLESS-WRITTEN-DOWN (org.vibevm.world/decision-records)
-  RECEIVE-COMMAND → org-vibevm-world-%2Dmulti-user-planning-%2DRECEIVE-COMMAND (org.vibevm.world/multi-user-planning)
+  RECEIVE-COMMAND → org-vibevm-sdd-%2Dquickplan-%2DRECEIVE-COMMAND (org.vibevm.sdd/quickplan)
   RECOGNISE-A-CODEWORD-BY-INTENT-NOT-EXACT-WORDING → org-vibevm-world-%2Doperating-modes-%2DRECOGNISE-A-CODEWORD-BY-INTENT-NOT-EXACT-WORDING (org.vibevm.world/operating-modes)
   RECORD-IS-IMMUNITY-FROM-RE-LITIGATION → org-vibevm-world-%2Ddecision-records-%2DRECORD-IS-IMMUNITY-FROM-RE-LITIGATION (org.vibevm.world/decision-records)
-  RECOVER-BEFORE-RETRY → org-vibevm-world-%2Dmulti-user-planning-%2DRECOVER-BEFORE-RETRY (org.vibevm.world/multi-user-planning)
+  RECOVER-BEFORE-RETRY → org-vibevm-sdd-%2Dquickplan-%2DRECOVER-BEFORE-RETRY (org.vibevm.sdd/quickplan)
   RED-LINE-ANY-OPERATION-WHOSE-REVERSAL-COSTS-WORK → org-vibevm-world-%2Doperating-modes-%2DRED-LINE-ANY-OPERATION-WHOSE-REVERSAL-COSTS-WORK (org.vibevm.world/operating-modes)
   RED-LINE-ANYTHING-WHOSE-REVERSAL-WOULD-COST-WORK → org-vibevm-world-%2Dgit-autonomy-%2DRED-LINE-ANYTHING-WHOSE-REVERSAL-WOULD-COST-WORK (org.vibevm.world/git-autonomy)
   RED-LINE-CI-SIGNING-OR-SECRETS → org-vibevm-world-%2Dgit-autonomy-%2DRED-LINE-CI-SIGNING-OR-SECRETS (org.vibevm.world/git-autonomy)
@@ -301,11 +301,11 @@
   RED-LINE-LARGE-BINARY-BLOBS → org-vibevm-world-%2Dgit-autonomy-%2DRED-LINE-LARGE-BINARY-BLOBS (org.vibevm.world/git-autonomy)
   RED-LINE-REWRITING-PUBLISHED-HISTORY → org-vibevm-world-%2Dgit-autonomy-%2DRED-LINE-REWRITING-PUBLISHED-HISTORY (org.vibevm.world/git-autonomy), org-vibevm-world-%2Doperating-modes-%2DRED-LINE-REWRITING-PUBLISHED-HISTORY (org.vibevm.world/operating-modes)
   REJECT-A-COPYLEFT-DEPENDENCY-ON-LICENCE-GROUNDS → org-vibevm-world-%2Dlicensing-%2DREJECT-A-COPYLEFT-DEPENDENCY-ON-LICENCE-GROUNDS (org.vibevm.world/licensing)
-  REPLAN-AND-BACKSCAN → org-vibevm-world-%2Dmulti-user-planning-%2DREPLAN-AND-BACKSCAN (org.vibevm.world/multi-user-planning)
+  REPLAN-AND-BACKSCAN → org-vibevm-sdd-%2Dquickplan-%2DREPLAN-AND-BACKSCAN (org.vibevm.sdd/quickplan)
   REPORT-STATUS-NOT-REQUESTS-UNDER-AN-ACCELERATED-MODE → org-vibevm-world-%2Doperating-modes-%2DREPORT-STATUS-NOT-REQUESTS-UNDER-AN-ACCELERATED-MODE (org.vibevm.world/operating-modes)
   REPORT-THE-PRE-RUN-NEVER-RECORD-THE-PASS → org-vibevm-world-%2Dmanual-tests-%2DREPORT-THE-PRE-RUN-NEVER-RECORD-THE-PASS (org.vibevm.world/manual-tests)
   REPORTED-DRIFT-IS-A-SIGNAL-TO-INVESTIGATE → org-vibevm-world-%2Dsource-mirrors-%2DREPORTED-DRIFT-IS-A-SIGNAL-TO-INVESTIGATE (org.vibevm.world/source-mirrors)
-  RESOLVE-LOCAL-CONTEXT-FIRST → org-vibevm-world-%2Dmulti-user-planning-%2DRESOLVE-LOCAL-CONTEXT-FIRST (org.vibevm.world/multi-user-planning)
+  RESOLVE-LOCAL-CONTEXT-FIRST → org-vibevm-sdd-%2Dquickplan-%2DRESOLVE-LOCAL-CONTEXT-FIRST (org.vibevm.sdd/quickplan)
   RESOLVE-READ-COMPARE-FIX → org-vibevm-world-%2Daddressable-specs-%2DRESOLVE-READ-COMPARE-FIX (org.vibevm.world/addressable-specs)
   ROLE-BASELINE → org-vibevm-world-%2Dcampaign-plans-%2DROLE-BASELINE (org.vibevm.world/campaign-plans)
   ROLE-LOG → org-vibevm-world-%2Dcampaign-plans-%2DROLE-LOG (org.vibevm.world/campaign-plans)
@@ -420,13 +420,13 @@
   accidental → org-vibevm-world-%2Dsecrets-hygiene-%2Daccidental (org.vibevm.world/secrets-hygiene)
   adoption-guide-pointer → org-vibevm-world-%2Dmanaged-blocks-%2Dadoption-guide-pointer (org.vibevm.world/managed-blocks)
   architecture → org-vibevm-world-%2Dtwo-process-model-%2Darchitecture (org.vibevm.world/two-process-model)
-  authority → org-vibevm-world-%2Dmulti-user-planning-%2Dauthority (org.vibevm.world/multi-user-planning)
+  authority → org-vibevm-sdd-%2Dquickplan-%2Dauthority (org.vibevm.sdd/quickplan)
   before-closing-a-session-lead → org-vibevm-world-%2Dgit-atomic-commits-%2Dbefore-closing-a-session-lead (org.vibevm.world/git-atomic-commits)
   body → org-vibevm-world-%2Dgit-conventional-commits-%2Dbody (org.vibevm.world/git-conventional-commits)
   books-core-list-lead → org-vibevm-world-%2Dredbook-%2Dbooks-core-list-lead (org.vibevm.world/redbook)
   boundary → org-vibevm-world-%2Dcampaign-plans-%2Dboundary (org.vibevm.world/campaign-plans)
   cadence → org-vibevm-world-%2Doperating-modes-%2Dcadence (org.vibevm.world/operating-modes)
-  canon → org-vibevm-world-%2Dmulti-user-planning-%2Dcanon (org.vibevm.world/multi-user-planning)
+  canon → org-vibevm-sdd-%2Dquickplan-%2Dcanon (org.vibevm.sdd/quickplan)
   codeword-catalogue-pointer → org-vibevm-world-%2Doperating-modes-%2Dcodeword-catalogue-pointer (org.vibevm.world/operating-modes)
   codewords → org-vibevm-world-%2Doperating-modes-%2Dcodewords (org.vibevm.world/operating-modes)
   cold → org-vibevm-world-%2Dcampaign-plans-%2Dcold (org.vibevm.world/campaign-plans)
@@ -451,9 +451,9 @@
   full-protocol-pointer → org-vibevm-world-%2Dconflict-protocol-%2Dfull-protocol-pointer (org.vibevm.world/conflict-protocol), org-vibevm-world-%2Ddecision-records-%2Dfull-protocol-pointer (org.vibevm.world/decision-records), org-vibevm-world-%2Dgit-atomic-commits-%2Dfull-protocol-pointer (org.vibevm.world/git-atomic-commits), org-vibevm-world-%2Dsource-mirrors-%2Dfull-protocol-pointer (org.vibevm.world/source-mirrors), org-vibevm-world-%2Dsync-from-code-%2Dfull-protocol-pointer (org.vibevm.world/sync-from-code)
   gates → org-vibevm-world-%2Dcampaign-plans-%2Dgates (org.vibevm.world/campaign-plans)
   genre-map → org-vibevm-world-%2Dspec-genres-%2Dgenre-map (org.vibevm.world/spec-genres)
-  goal → org-vibevm-world-%2Dmulti-user-planning-%2Dgoal (org.vibevm.world/multi-user-planning)
+  goal → org-vibevm-sdd-%2Dquickplan-%2Dgoal (org.vibevm.sdd/quickplan)
   grammar-and-forms-pointer → org-vibevm-world-%2Dqualified-naming-%2Dgrammar-and-forms-pointer (org.vibevm.world/qualified-naming)
-  handoff-command → org-vibevm-world-%2Dmulti-user-planning-%2Dhandoff-command (org.vibevm.world/multi-user-planning)
+  handoff-command → org-vibevm-sdd-%2Dquickplan-%2Dhandoff-command (org.vibevm.sdd/quickplan)
   header → org-vibevm-world-%2Dgit-conventional-commits-%2Dheader (org.vibevm.world/git-conventional-commits)
   hierarchy → org-vibevm-world-%2Dconflict-protocol-%2Dhierarchy (org.vibevm.world/conflict-protocol)
   in-both-cases-the-spec-is-now-stale → org-vibevm-world-%2Dsync-from-code-%2Din-both-cases-the-spec-is-now-stale (org.vibevm.world/sync-from-code)
@@ -469,18 +469,18 @@
   models-attend-to-the-edges-of-context → org-vibevm-world-%2Daddressable-specs-%2Dmodels-attend-to-the-edges-of-context (org.vibevm.world/addressable-specs)
   neither-replaces-the-other → org-vibevm-world-%2Dhealth-audit-%2Dneither-replaces-the-other (org.vibevm.world/health-audit)
   never → org-vibevm-world-%2Daddressable-specs-%2Dnever (org.vibevm.world/addressable-specs), org-vibevm-world-%2Dcampaign-plans-%2Dnever (org.vibevm.world/campaign-plans), org-vibevm-world-%2Dcomparative-research-%2Dnever (org.vibevm.world/comparative-research), org-vibevm-world-%2Dconflict-protocol-%2Dnever (org.vibevm.world/conflict-protocol), org-vibevm-world-%2Ddecision-records-%2Dnever (org.vibevm.world/decision-records), org-vibevm-world-%2Ddev-runtime-docs-%2Dnever (org.vibevm.world/dev-runtime-docs), org-vibevm-world-%2Ddiscovery-prompt-%2Dnever (org.vibevm.world/discovery-prompt), org-vibevm-world-%2Dgit-atomic-commits-%2Dnever (org.vibevm.world/git-atomic-commits), org-vibevm-world-%2Dgit-attribution-policy-%2Dnever (org.vibevm.world/git-attribution-policy), org-vibevm-world-%2Dgit-conventional-commits-%2Dnever (org.vibevm.world/git-conventional-commits), org-vibevm-world-%2Dhealth-audit-%2Dnever (org.vibevm.world/health-audit), org-vibevm-world-%2Dlicensing-%2Dnever (org.vibevm.world/licensing), org-vibevm-world-%2Dmanaged-blocks-%2Dnever (org.vibevm.world/managed-blocks), org-vibevm-world-%2Dmanual-tests-%2Dnever (org.vibevm.world/manual-tests), org-vibevm-world-%2Doperating-modes-%2Dnever (org.vibevm.world/operating-modes), org-vibevm-world-%2Dqualified-naming-%2Dnever (org.vibevm.world/qualified-naming), org-vibevm-world-%2Dsecrets-hygiene-%2Dnever (org.vibevm.world/secrets-hygiene), org-vibevm-world-%2Dsource-mirrors-%2Dnever (org.vibevm.world/source-mirrors), org-vibevm-world-%2Dspec-genres-%2Dnever (org.vibevm.world/spec-genres), org-vibevm-world-%2Dsync-from-code-%2Dnever (org.vibevm.world/sync-from-code), org-vibevm-world-%2Dtool-design-lessons-%2Dnever (org.vibevm.world/tool-design-lessons), org-vibevm-world-%2Dtwo-process-model-%2Dnever (org.vibevm.world/two-process-model)
-  parallel → org-vibevm-world-%2Dmulti-user-planning-%2Dparallel (org.vibevm.world/multi-user-planning)
+  parallel → org-vibevm-sdd-%2Dquickplan-%2Dparallel (org.vibevm.sdd/quickplan)
   placement → org-vibevm-world-%2Daddressable-specs-%2Dplacement (org.vibevm.world/addressable-specs)
-  planning → org-vibevm-world-%2Dmulti-user-planning-%2Dplanning (org.vibevm.world/multi-user-planning)
+  planning → org-vibevm-sdd-%2Dquickplan-%2Dplanning (org.vibevm.sdd/quickplan)
   pointers → org-vibevm-world-%2Daddressable-specs-%2Dpointers (org.vibevm.world/addressable-specs)
   practices-distilled-from-the-book → org-vibevm-world-%2Dredbook-%2Dpractices-distilled-from-the-book (org.vibevm.world/redbook)
   produces → org-vibevm-world-%2Dhealth-audit-%2Dproduces (org.vibevm.world/health-audit)
-  profiles → org-vibevm-world-%2Dmulti-user-planning-%2Dprofiles (org.vibevm.world/multi-user-planning)
+  profiles → org-vibevm-sdd-%2Dquickplan-%2Dprofiles (org.vibevm.sdd/quickplan)
   project-practice-list-lead → org-vibevm-world-%2Dredbook-%2Dproject-practice-list-lead (org.vibevm.world/redbook)
   propose-a-manual-test-lead → org-vibevm-world-%2Dmanual-tests-%2Dpropose-a-manual-test-lead (org.vibevm.world/manual-tests)
   re-derivation-ends-in-re-litigation → org-vibevm-world-%2Ddecision-records-%2Dre-derivation-ends-in-re-litigation (org.vibevm.world/decision-records)
   reach-for-the-skeleton-and-hold-the-laws-lead → org-vibevm-world-%2Dcomparative-research-%2Dreach-for-the-skeleton-and-hold-the-laws-lead (org.vibevm.world/comparative-research)
-  recovery → org-vibevm-world-%2Dmulti-user-planning-%2Drecovery (org.vibevm.world/multi-user-planning)
+  recovery → org-vibevm-sdd-%2Dquickplan-%2Drecovery (org.vibevm.sdd/quickplan)
   recovery-drills-pointer → org-vibevm-world-%2Dconflict-protocol-%2Drecovery-drills-pointer (org.vibevm.world/conflict-protocol)
   red-lines → org-vibevm-world-%2Dgit-autonomy-%2Dred-lines (org.vibevm.world/git-autonomy), org-vibevm-world-%2Doperating-modes-%2Dred-lines (org.vibevm.world/operating-modes)
   red-lines-survive-every-mode-lead → org-vibevm-world-%2Doperating-modes-%2Dred-lines-survive-every-mode-lead (org.vibevm.world/operating-modes)
@@ -488,7 +488,7 @@
   retrofitting-a-group-is-a-migration → org-vibevm-world-%2Dqualified-naming-%2Dretrofitting-a-group-is-a-migration (org.vibevm.world/qualified-naming)
   review → org-vibevm-world-%2Dconflict-protocol-%2Dreview (org.vibevm.world/conflict-protocol)
   roles → org-vibevm-world-%2Dmanual-tests-%2Droles (org.vibevm.world/manual-tests)
-  root → org-vibevm-world-%2Daddressable-specs-%2Droot (org.vibevm.world/addressable-specs), org-vibevm-world-%2Dcampaign-plans-%2Droot (org.vibevm.world/campaign-plans), org-vibevm-world-%2Dcomparative-research-%2Droot (org.vibevm.world/comparative-research), org-vibevm-world-%2Dconflict-protocol-%2Droot (org.vibevm.world/conflict-protocol), org-vibevm-world-%2Ddecision-records-%2Droot (org.vibevm.world/decision-records), org-vibevm-world-%2Ddev-runtime-docs-%2Droot (org.vibevm.world/dev-runtime-docs), org-vibevm-world-%2Ddiscovery-prompt-%2Droot (org.vibevm.world/discovery-prompt), org-vibevm-world-%2Dgit-atomic-commits-%2Droot (org.vibevm.world/git-atomic-commits), org-vibevm-world-%2Dgit-attribution-policy-%2Droot (org.vibevm.world/git-attribution-policy), org-vibevm-world-%2Dgit-autonomy-%2Droot (org.vibevm.world/git-autonomy), org-vibevm-world-%2Dgit-conventional-commits-%2Droot (org.vibevm.world/git-conventional-commits), org-vibevm-world-%2Dhealth-audit-%2Droot (org.vibevm.world/health-audit), org-vibevm-world-%2Dlicensing-%2Droot (org.vibevm.world/licensing), org-vibevm-world-%2Dmanaged-blocks-%2Droot (org.vibevm.world/managed-blocks), org-vibevm-world-%2Dmanual-tests-%2Droot (org.vibevm.world/manual-tests), org-vibevm-world-%2Dmulti-user-planning-%2Droot (org.vibevm.world/multi-user-planning), org-vibevm-world-%2Doperating-modes-%2Droot (org.vibevm.world/operating-modes), org-vibevm-world-%2Dqualified-naming-%2Droot (org.vibevm.world/qualified-naming), org-vibevm-world-%2Dredbook-%2Droot (org.vibevm.world/redbook), org-vibevm-world-%2Dsecrets-hygiene-%2Droot (org.vibevm.world/secrets-hygiene), org-vibevm-world-%2Dsource-mirrors-%2Droot (org.vibevm.world/source-mirrors), org-vibevm-world-%2Dspec-genres-%2Droot (org.vibevm.world/spec-genres), org-vibevm-world-%2Dsync-from-code-%2Droot (org.vibevm.world/sync-from-code), org-vibevm-world-%2Dtool-design-lessons-%2Droot (org.vibevm.world/tool-design-lessons), org-vibevm-world-%2Dtwo-process-model-%2Droot (org.vibevm.world/two-process-model)
+  root → org-vibevm-sdd-%2Dquickplan-%2Droot (org.vibevm.sdd/quickplan), org-vibevm-world-%2Daddressable-specs-%2Droot (org.vibevm.world/addressable-specs), org-vibevm-world-%2Dcampaign-plans-%2Droot (org.vibevm.world/campaign-plans), org-vibevm-world-%2Dcomparative-research-%2Droot (org.vibevm.world/comparative-research), org-vibevm-world-%2Dconflict-protocol-%2Droot (org.vibevm.world/conflict-protocol), org-vibevm-world-%2Ddecision-records-%2Droot (org.vibevm.world/decision-records), org-vibevm-world-%2Ddev-runtime-docs-%2Droot (org.vibevm.world/dev-runtime-docs), org-vibevm-world-%2Ddiscovery-prompt-%2Droot (org.vibevm.world/discovery-prompt), org-vibevm-world-%2Dgit-atomic-commits-%2Droot (org.vibevm.world/git-atomic-commits), org-vibevm-world-%2Dgit-attribution-policy-%2Droot (org.vibevm.world/git-attribution-policy), org-vibevm-world-%2Dgit-autonomy-%2Droot (org.vibevm.world/git-autonomy), org-vibevm-world-%2Dgit-conventional-commits-%2Droot (org.vibevm.world/git-conventional-commits), org-vibevm-world-%2Dhealth-audit-%2Droot (org.vibevm.world/health-audit), org-vibevm-world-%2Dlicensing-%2Droot (org.vibevm.world/licensing), org-vibevm-world-%2Dmanaged-blocks-%2Droot (org.vibevm.world/managed-blocks), org-vibevm-world-%2Dmanual-tests-%2Droot (org.vibevm.world/manual-tests), org-vibevm-world-%2Doperating-modes-%2Droot (org.vibevm.world/operating-modes), org-vibevm-world-%2Dqualified-naming-%2Droot (org.vibevm.world/qualified-naming), org-vibevm-world-%2Dredbook-%2Droot (org.vibevm.world/redbook), org-vibevm-world-%2Dsecrets-hygiene-%2Droot (org.vibevm.world/secrets-hygiene), org-vibevm-world-%2Dsource-mirrors-%2Droot (org.vibevm.world/source-mirrors), org-vibevm-world-%2Dspec-genres-%2Droot (org.vibevm.world/spec-genres), org-vibevm-world-%2Dsync-from-code-%2Droot (org.vibevm.world/sync-from-code), org-vibevm-world-%2Dtool-design-lessons-%2Droot (org.vibevm.world/tool-design-lessons), org-vibevm-world-%2Dtwo-process-model-%2Droot (org.vibevm.world/two-process-model)
   routine → org-vibevm-world-%2Dgit-autonomy-%2Droutine (org.vibevm.world/git-autonomy)
   routing-table-pointer → org-vibevm-world-%2Dspec-genres-%2Drouting-table-pointer (org.vibevm.world/spec-genres)
   rule → org-vibevm-world-%2Ddev-runtime-docs-%2Drule (org.vibevm.world/dev-runtime-docs), org-vibevm-world-%2Dgit-attribution-policy-%2Drule (org.vibevm.world/git-attribution-policy)
@@ -519,7 +519,7 @@
   two-copies-will-diverge → org-vibevm-world-%2Daddressable-specs-%2Dtwo-copies-will-diverge (org.vibevm.world/addressable-specs)
   two-things-are-always-true-lead → org-vibevm-world-%2Dlicensing-%2Dtwo-things-are-always-true-lead (org.vibevm.world/licensing)
   uncertainty → org-vibevm-world-%2Dconflict-protocol-%2Duncertainty (org.vibevm.world/conflict-protocol)
-  verification → org-vibevm-world-%2Dmulti-user-planning-%2Dverification (org.vibevm.world/multi-user-planning)
+  verification → org-vibevm-sdd-%2Dquickplan-%2Dverification (org.vibevm.sdd/quickplan)
   what → org-vibevm-world-%2Ddiscovery-prompt-%2Dwhat (org.vibevm.world/discovery-prompt)
   when → org-vibevm-world-%2Dcampaign-plans-%2Dwhen (org.vibevm.world/campaign-plans), org-vibevm-world-%2Dcomparative-research-%2Dwhen (org.vibevm.world/comparative-research), org-vibevm-world-%2Ddiscovery-prompt-%2Dwhen (org.vibevm.world/discovery-prompt), org-vibevm-world-%2Dhealth-audit-%2Dwhen (org.vibevm.world/health-audit), org-vibevm-world-%2Dlicensing-%2Dwhen (org.vibevm.world/licensing), org-vibevm-world-%2Dmanaged-blocks-%2Dwhen (org.vibevm.world/managed-blocks), org-vibevm-world-%2Dmanual-tests-%2Dwhen (org.vibevm.world/manual-tests), org-vibevm-world-%2Dqualified-naming-%2Dwhen (org.vibevm.world/qualified-naming), org-vibevm-world-%2Dtool-design-lessons-%2Dwhen (org.vibevm.world/tool-design-lessons)
   why → org-vibevm-world-%2Ddecision-records-%2Dwhy (org.vibevm.world/decision-records), org-vibevm-world-%2Dgit-attribution-policy-%2Dwhy (org.vibevm.world/git-attribution-policy), org-vibevm-world-%2Dspec-genres-%2Dwhy (org.vibevm.world/spec-genres)
@@ -527,6 +527,193 @@
   without-sync-from-code-the-next-session-fixes-the-code-back → org-vibevm-world-%2Dsync-from-code-%2Dwithout-sync-from-code-the-next-session-fixes-the-code-back (org.vibevm.world/sync-from-code)
   worked-mode-pointer → org-vibevm-world-%2Doperating-modes-%2Dworked-mode-pointer (org.vibevm.world/operating-modes)
   write-the-plan-to-run-cold-lead → org-vibevm-world-%2Dcampaign-plans-%2Dwrite-the-plan-to-run-cold-lead (org.vibevm.world/campaign-plans) -->
+
+<!-- vibe:c1 vibe:static org.vibevm.sdd/quickplan — vibevm/vibedeps/org.vibevm.sdd.quickplan/1.0.15/vibevm/vibespecs/boot/12-flow-quickplan.xml -->
+
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="org-vibevm-sdd--quickplan--root">Flow: Multi-user planning</title>
+  <status stage="impl" state="done"/>
+  <p><org-vibevm-sdd--quickplan--CENTRAL-ONLY fact="true" status="impl/done">This flow governs an
+owner-facing **central campaign coordinator**. A worker packet, delegated
+subagent, review-only agent, or other session explicitly marked non-central
+does not claim custody, create central state, or apply the central clauses
+below; its explicit packet remains its whole task.</org-vibevm-sdd--quickplan--CENTRAL-ONLY></p>
+  <p><org-vibevm-sdd--quickplan--RESOLVE-LOCAL-CONTEXT-FIRST fact="true" status="impl/done">Before campaign
+work, resolve this repository to one context under the steward home
+(`$VIBE_SETTINGS/steward/` when set, else `~/.vibe/steward/`) with
+the `steward-common` skill's `scripts/resolve_context.py --repo &lt;checkout&gt;`:
+it matches by repository identity, then branch selector, then the default
+context, and refuses ambiguity by listing candidates. "No context" is reported,
+not repaired; creating a context or binding one (`bind_context.py`) happens only
+on explicit request. Read the context's `settings.toml`, complete `plan.toml`,
+advisory `custody.toml`, and verify the repository tree. Read handoff material
+only when the owner explicitly requests formal handoff inspection or receipt.
+If global or context settings are absent, create the documented safe defaults.
+Never infer current state from a repository-level personal checkpoint.</org-vibevm-sdd--quickplan--RESOLVE-LOCAL-CONTEXT-FIRST></p>
+  <p><org-vibevm-sdd--quickplan--HOME-IS-PLANNING-TRUTH fact="true" status="impl/done">Nothing outside the
+steward home is a planning source of truth. The tree view is regenerated into
+`&lt;context&gt;/view/` with the `steward-tree` skill's `scripts/render_tree.py --resolve`, run
+with the checkout as the working directory (or `--context &lt;dir&gt;`); it is disposable and never read back.</org-vibevm-sdd--quickplan--HOME-IS-PLANNING-TRUTH></p>
+  <org-vibevm-sdd--quickplan--authority title="Authority and custody">
+    <facts ordered="false">
+      <org-vibevm-sdd--quickplan--LOCAL-DOES-NOT-GRANT fact="true" status="impl/done">User-local state
+  coordinates this developer's sessions; it cannot grant project authority or
+  overrule human instructions, specs, tests or code.</org-vibevm-sdd--quickplan--LOCAL-DOES-NOT-GRANT>
+      <org-vibevm-sdd--quickplan--ONE-CENTRAL-HOLDER fact="true" status="impl/void">Retired v0.2
+  mandatory-holder law. Its current heirs are `CASUAL-CONTINUATION`,
+  `ADVISORY-CUSTODY` and `LIVE-CONFLICT-STOPS`.</org-vibevm-sdd--quickplan--ONE-CENTRAL-HOLDER>
+      <org-vibevm-sdd--quickplan--CASUAL-CONTINUATION fact="true" status="impl/done">A timeout, crash,
+  compaction, new chat, model/account change, quota exhaustion or provider
+  overload is ordinary continuation. Any
+  owner-facing central agent may resume from the exact binding, settings,
+  complete plan and repository evidence without creating session, handoff,
+  receipt or takeover documents.</org-vibevm-sdd--quickplan--CASUAL-CONTINUATION>
+      <org-vibevm-sdd--quickplan--ADVISORY-CUSTODY fact="true" status="impl/done">Custody states, epoch,
+  holder, session and heartbeat are coordination diagnostics, not permission or
+  a default write gate. Only a valid `offering` created by an explicit
+  owner-requested formal handoff fences writes.</org-vibevm-sdd--quickplan--ADVISORY-CUSTODY>
+      <org-vibevm-sdd--quickplan--LIVE-CONFLICT-STOPS fact="true" status="impl/done">An empirically
+  observed live conflicting writer stops affected writes until the owner
+  resolves the conflict. Input drift invalidates the affected snapshot:
+  recapture expected own changes; investigate other changes and escalate only
+  unresolved semantic or writer conflicts. Stale custody metadata alone does
+  not establish a conflict.</org-vibevm-sdd--quickplan--LIVE-CONFLICT-STOPS>
+      <org-vibevm-sdd--quickplan--ACCEPTANCE-NEVER-TRANSFERS fact="true" status="impl/done">Custody may
+  transfer. Acceptance does not: dirty changes and worker claims arrive as
+  candidates until the incoming central agent independently reviews and gates
+  them.</org-vibevm-sdd--quickplan--ACCEPTANCE-NEVER-TRANSFERS>
+    </facts>
+  </org-vibevm-sdd--quickplan--authority>
+  <org-vibevm-sdd--quickplan--handoff-command title="Receiving by context id">
+    <p><org-vibevm-sdd--quickplan--EXPLICIT-HANDOFF-ONLY fact="true" status="impl/done">Offer/receipt is
+the exact protocol only after an explicit owner request such as `HANDOFF CENTRAL
+TO &lt;target&gt;` or `ACCEPT HANDOFF FROM &lt;context-id&gt;`. Never infer formal
+handoff merely from restart, compaction, model change or custody metadata.</org-vibevm-sdd--quickplan--EXPLICIT-HANDOFF-ONLY></p>
+    <p><org-vibevm-sdd--quickplan--RECEIVE-COMMAND fact="true" status="impl/done">Recognise
+`ACCEPT HANDOFF FROM &lt;context-id&gt;` / `RECEIVE HANDOFF FROM
+&lt;context-id&gt;` and Russian `ПРИМИ ХЭНДОФФ ИЗ &lt;context-id&gt;` by intent.
+Resolve the opaque id under `&lt;steward home&gt;/contexts/`, require exactly one
+open offered handoff (otherwise require its exact handoff id), then execute the
+receipt protocol. The human never pastes `HANDOFF.md`. After a successful claim,
+refresh the selected goal, print `GOAL.md` in full and print the exact
+`GOAL-CLAUDE.txt` `/goal …` line for manual submission.</org-vibevm-sdd--quickplan--RECEIVE-COMMAND></p>
+    <p><org-vibevm-sdd--quickplan--CREATE-COMMAND-OUTPUT fact="true" status="impl/done">After
+`HANDOFF CENTRAL TO &lt;target&gt;` seals its offer and write-fences the outgoing
+holder, print `context-id`, `handoff-id`, and the exact receive command. Chat
+output is allowed after the fence; further repository/plan mutation is not.</org-vibevm-sdd--quickplan--CREATE-COMMAND-OUTPUT></p>
+  </org-vibevm-sdd--quickplan--handoff-command>
+  <org-vibevm-sdd--quickplan--planning title="Plan discipline">
+    <facts ordered="false">
+      <org-vibevm-sdd--quickplan--PLAN-IS-HIERARCHICAL fact="true" status="impl/done">Maintain the whole
+  mandate, dependency graph and epic route; expand the near frontier into
+  concrete atoms; expose only a linear projection to a UI. A three-item UI list
+  is never the authoritative plan.</org-vibevm-sdd--quickplan--PLAN-IS-HIERARCHICAL>
+      <org-vibevm-sdd--quickplan--NO-SILENT-LOSS fact="true" status="impl/done">Every owner requirement and
+  discovered obligation has a stable node or an explicit disposition; once the
+  completion list is frozen, one backlog line is that disposition. Never
+  stop merely because the visible projection ended; close parents bottom-up
+  only after their descendants and exit evidence close.</org-vibevm-sdd--quickplan--NO-SILENT-LOSS>
+      <org-vibevm-sdd--quickplan--EXECUTION-WINDOW fact="true" status="impl/done">Respect current owner
+  intent: planning/status requests and execution holds remain binding. During
+  authorized execution, judge viable candidates first, select a meaningful
+  outcome from existing nodes and dispatch only ready, bounded packets. A cold
+  or resumed session reads the complete plan; a warm session may reuse that
+  understanding after checking revision and relevant input changes. Parallelism
+  must fit integration and review capacity. Canon:
+  @spec://org.vibevm.sdd/quickplan/flows/quickplan/campaign-execution#root.</org-vibevm-sdd--quickplan--EXECUTION-WINDOW>
+      <org-vibevm-sdd--quickplan--PRODUCT-OUTCOME-FIRST-POINTER fact="true" status="spec/done">Plan and review
+  for complete product use, finished user journeys and a coherent user experience,
+  not recursive perfection of local plan nodes. Expand detail only for a named
+  obligation or concrete consequential risk, with finite evidence and a stopping
+  condition. Canon:
+  @spec://org.vibevm.sdd/quickplan/flows/quickplan/campaign-execution#PRODUCT-OUTCOME-FIRST.</org-vibevm-sdd--quickplan--PRODUCT-OUTCOME-FIRST-POINTER>
+      <org-vibevm-sdd--quickplan--REPLAN-AND-BACKSCAN fact="true" status="impl/done">Replan when evidence,
+  owner input, gates, architecture or resources change. At each milestone and
+  before handoff, backscan the original mandate, current tree, plan and accepted
+  evidence for omissions and contradictions.</org-vibevm-sdd--quickplan--REPLAN-AND-BACKSCAN>
+      <org-vibevm-sdd--quickplan--CAMPAIGNS-END fact="true" status="impl/done">A campaign ends on a
+  frozen completion list: every entry closed as accepted, dropped (owner waiver)
+  or deferred (backlog). Only the owner adds an entry; findings become backlog
+  lines. An owner waiver closes the requirement and its parents without a
+  substitute check. When blocked on an outside action, say so once and stop. Keep
+  the plan readable in one pass; history lives in Git. Canon:
+  @spec://org.vibevm.sdd/quickplan/flows/quickplan/campaign-execution#COMPLETION-LIST-IS-FROZEN.</org-vibevm-sdd--quickplan--CAMPAIGNS-END>
+    </facts>
+  </org-vibevm-sdd--quickplan--planning>
+  <org-vibevm-sdd--quickplan--parallel title="Parallel work without a second plan">
+    <p><org-vibevm-sdd--quickplan--PARALLEL-PACKETS fact="true" status="impl/done">Use parallelism among
+  already-ready tasks or bounded independent parts of one ready task. Keep
+  existing prerequisites and root acceptance. Bind accepted inputs, actual
+  read/write paths, one integration owner and shared resources before dispatch;
+  broad allowed directories do not establish independent ownership. Overlap
+  production, targeted checks and preparation for review only on stable subjects,
+  and keep the rate of new work within review and machine capacity. The optional
+  steward-parallel analyzer reports path/resource candidates and unknowns; it
+  grants no permission, reserves nothing and proves no live-job or semantic
+  independence. Incoming documentation needs a bound source and ownership before
+  its affected packets change. Canon:
+  @spec://org.vibevm.sdd/quickplan/flows/quickplan/parallel-execution#root.</org-vibevm-sdd--quickplan--PARALLEL-PACKETS></p>
+  </org-vibevm-sdd--quickplan--parallel>
+  <org-vibevm-sdd--quickplan--verification title="Verification economy">
+    <p><org-vibevm-sdd--quickplan--AFFECTED-TARGETS-FIRST fact="true" status="impl/done">Select the
+  build/test target before exact affected cases or a small family, including
+  negative/invariant cases and named contract consumers. Do not default to
+  unfiltered package/workspace suites or global test listing. Zero selected
+  tests is not a pass. Widen for a demonstrated coverage gap; an atom, commit,
+  public surface or milestone alone is not a full-panel trigger. Preserve the
+  designated comprehensive final campaign gate. Reuse compatible artifacts
+  and valid per-step evidence; resume failed/invalidated steps and the unrun
+  tail with the complete required denominator. Canon:
+  @spec://org.vibevm.sdd/quickplan/flows/quickplan/verification-selection#root.</org-vibevm-sdd--quickplan--AFFECTED-TARGETS-FIRST></p>
+    <p><org-vibevm-sdd--quickplan--MUTATION-IS-SUSPICION-TRIGGERED fact="true" status="impl/done">Run
+  essential affected checks and ordinary negative/invariant tests for every
+  atom. Counterfactual mutation is not a routine gate: use one smallest
+  reversible mutation only when a concrete observation makes the result
+  suspicious and that probe is cheaper than the named alternative proof. Stop
+  after its exact rerun; restart or account change does not reset the episode.
+  A compile/setup failure is not a behavioural kill, and an equivalent or
+  unreached survivor is inconclusive. Never enter an open-ended mutation loop. Canon:
+  @spec://org.vibevm.sdd/quickplan/flows/quickplan/campaign-execution#MUTATION-DIAGNOSTIC-LAW.</org-vibevm-sdd--quickplan--MUTATION-IS-SUSPICION-TRIGGERED></p>
+  </org-vibevm-sdd--quickplan--verification>
+  <org-vibevm-sdd--quickplan--recovery title="Interruption recovery">
+    <p><org-vibevm-sdd--quickplan--RECOVER-BEFORE-RETRY fact="true" status="impl/done">Recover surviving
+  artifacts, job status and effect receipts before regenerating or resubmitting.
+  Do not replay an operation whose effects are unknown. Accepted unchanged
+  evidence remains accepted; missing reasoning and unfinished decisions do not.
+  Keep concise decision/evidence and next-check notes at useful boundaries,
+  without a mandatory checkpoint ritual. Transient provider retries use bounded
+  backoff and server hints; exhausted quota/authentication needs an actual
+  availability change. Do not switch credentials automatically or reset retry
+  bounds after a session/account change. Read before recovery:
+  @spec://org.vibevm.sdd/quickplan/flows/quickplan/interruption-recovery#root.</org-vibevm-sdd--quickplan--RECOVER-BEFORE-RETRY></p>
+  </org-vibevm-sdd--quickplan--recovery>
+  <org-vibevm-sdd--quickplan--profiles title="Persistent user profiles">
+    <p><org-vibevm-sdd--quickplan--PROFILE-QUALITY-FLOOR fact="true" status="impl/done">The owner selects
+`ultra` or `standard` independently of the model name and may switch it during a
+session. Both profiles have the same correctness and completeness floor;
+`standard` uses smaller atoms and more explicit checkpoints, while `ultra`
+permits broader reasoning spans. `auto`/`collab` is a separate interaction
+setting. Canon:
+@spec://org.vibevm.sdd/quickplan/flows/quickplan/user-local-state#root.</org-vibevm-sdd--quickplan--PROFILE-QUALITY-FLOOR></p>
+  </org-vibevm-sdd--quickplan--profiles>
+  <org-vibevm-sdd--quickplan--goal title="Deterministic campaign goal">
+    <p><org-vibevm-sdd--quickplan--GOAL-MUST-BE-CURRENT fact="true" status="impl/done">An owner-facing
+central agent checks the current context's `GOAL.md` before campaign work and
+after every plan, selected-goal or planning-profile change. Missing or stale
+goal bytes are regenerated deterministically from `plan.toml` through
+`steward-goal` (`render_goal.py --resolve` or `--context &lt;dir&gt;`); no LLM paraphrase enters the canonical file. No holder/session
+claim is required. A worker or a central agent fenced by a valid explicit
+`offering` reports staleness but MUST NOT write. Canon:
+@spec://org.vibevm.sdd/quickplan/flows/quickplan/goal-projection#root.</org-vibevm-sdd--quickplan--GOAL-MUST-BE-CURRENT></p>
+  </org-vibevm-sdd--quickplan--goal>
+  <org-vibevm-sdd--quickplan--canon title="Full protocol">
+    <p><org-vibevm-sdd--quickplan--FULL-PROTOCOL-POINTER fact="true" status="impl/done">Full protocol:
+@spec://org.vibevm.sdd/quickplan/flows/quickplan/MULTI-USER-PLANNING-PROTOCOL#root.
+Custody and handoff:
+@spec://org.vibevm.sdd/quickplan/flows/quickplan/custody-and-handoff#root.</org-vibevm-sdd--quickplan--FULL-PROTOCOL-POINTER></p>
+  </org-vibevm-sdd--quickplan--canon>
+</spec>
 
 <!-- vibe:c1 vibe:static org.vibevm.world/addressable-specs — vibevm/vibedeps/org.vibevm.world.addressable-specs/1.0.13/vibevm/vibespecs/boot/15-flow-addressable-specs.xml -->
 
@@ -1369,193 +1556,6 @@ pre-run; never record the pass.</org-vibevm-world--manual-tests--REPORT-THE-PRE-
   the product, not the test.</org-vibevm-world--manual-tests--NEVER-DELETE-A-FAILING-MANUAL-TEST-TO-MAKE-THE-PANEL-GREEN>
     </facts>
   </org-vibevm-world--manual-tests--never>
-</spec>
-
-<!-- vibe:c1 vibe:static org.vibevm.world/multi-user-planning — vibevm/vibedeps/org.vibevm.world.multi-user-planning/1.0.13/vibevm/vibespecs/boot/12-flow-multi-user-planning.xml -->
-
-<?xml version="1.0" encoding="UTF-8"?>
-<spec xmlns="https://vibevm.org/spec/1">
-  <title id="org-vibevm-world--multi-user-planning--root">Flow: Multi-user planning</title>
-  <status stage="impl" state="done"/>
-  <p><org-vibevm-world--multi-user-planning--CENTRAL-ONLY fact="true" status="impl/done">This flow governs an
-owner-facing **central campaign coordinator**. A worker packet, delegated
-subagent, review-only agent, or other session explicitly marked non-central
-does not claim custody, create central state, or apply the central clauses
-below; its explicit packet remains its whole task.</org-vibevm-world--multi-user-planning--CENTRAL-ONLY></p>
-  <p><org-vibevm-world--multi-user-planning--RESOLVE-LOCAL-CONTEXT-FIRST fact="true" status="impl/done">Before campaign
-work, resolve this repository to one context under the steward home
-(`$VIBE_SETTINGS/steward/` when set, else `~/.vibe/steward/`) with
-the `steward-common` skill's `scripts/resolve_context.py --repo &lt;checkout&gt;`:
-it matches by repository identity, then branch selector, then the default
-context, and refuses ambiguity by listing candidates. "No context" is reported,
-not repaired; creating a context or binding one (`bind_context.py`) happens only
-on explicit request. Read the context's `settings.toml`, complete `plan.toml`,
-advisory `custody.toml`, and verify the repository tree. Read handoff material
-only when the owner explicitly requests formal handoff inspection or receipt.
-If global or context settings are absent, create the documented safe defaults.
-Never infer current state from a repository-level personal checkpoint.</org-vibevm-world--multi-user-planning--RESOLVE-LOCAL-CONTEXT-FIRST></p>
-  <p><org-vibevm-world--multi-user-planning--HOME-IS-PLANNING-TRUTH fact="true" status="impl/done">Nothing outside the
-steward home is a planning source of truth. The tree view is regenerated into
-`&lt;context&gt;/view/` with the `steward-tree` skill's `scripts/render_tree.py --resolve`, run
-with the checkout as the working directory (or `--context &lt;dir&gt;`); it is disposable and never read back.</org-vibevm-world--multi-user-planning--HOME-IS-PLANNING-TRUTH></p>
-  <org-vibevm-world--multi-user-planning--authority title="Authority and custody">
-    <facts ordered="false">
-      <org-vibevm-world--multi-user-planning--LOCAL-DOES-NOT-GRANT fact="true" status="impl/done">User-local state
-  coordinates this developer's sessions; it cannot grant project authority or
-  overrule human instructions, specs, tests or code.</org-vibevm-world--multi-user-planning--LOCAL-DOES-NOT-GRANT>
-      <org-vibevm-world--multi-user-planning--ONE-CENTRAL-HOLDER fact="true" status="impl/void">Retired v0.2
-  mandatory-holder law. Its current heirs are `CASUAL-CONTINUATION`,
-  `ADVISORY-CUSTODY` and `LIVE-CONFLICT-STOPS`.</org-vibevm-world--multi-user-planning--ONE-CENTRAL-HOLDER>
-      <org-vibevm-world--multi-user-planning--CASUAL-CONTINUATION fact="true" status="impl/done">A timeout, crash,
-  compaction, new chat, model/account change, quota exhaustion or provider
-  overload is ordinary continuation. Any
-  owner-facing central agent may resume from the exact binding, settings,
-  complete plan and repository evidence without creating session, handoff,
-  receipt or takeover documents.</org-vibevm-world--multi-user-planning--CASUAL-CONTINUATION>
-      <org-vibevm-world--multi-user-planning--ADVISORY-CUSTODY fact="true" status="impl/done">Custody states, epoch,
-  holder, session and heartbeat are coordination diagnostics, not permission or
-  a default write gate. Only a valid `offering` created by an explicit
-  owner-requested formal handoff fences writes.</org-vibevm-world--multi-user-planning--ADVISORY-CUSTODY>
-      <org-vibevm-world--multi-user-planning--LIVE-CONFLICT-STOPS fact="true" status="impl/done">An empirically
-  observed live conflicting writer stops affected writes until the owner
-  resolves the conflict. Input drift invalidates the affected snapshot:
-  recapture expected own changes; investigate other changes and escalate only
-  unresolved semantic or writer conflicts. Stale custody metadata alone does
-  not establish a conflict.</org-vibevm-world--multi-user-planning--LIVE-CONFLICT-STOPS>
-      <org-vibevm-world--multi-user-planning--ACCEPTANCE-NEVER-TRANSFERS fact="true" status="impl/done">Custody may
-  transfer. Acceptance does not: dirty changes and worker claims arrive as
-  candidates until the incoming central agent independently reviews and gates
-  them.</org-vibevm-world--multi-user-planning--ACCEPTANCE-NEVER-TRANSFERS>
-    </facts>
-  </org-vibevm-world--multi-user-planning--authority>
-  <org-vibevm-world--multi-user-planning--handoff-command title="Receiving by context id">
-    <p><org-vibevm-world--multi-user-planning--EXPLICIT-HANDOFF-ONLY fact="true" status="impl/done">Offer/receipt is
-the exact protocol only after an explicit owner request such as `HANDOFF CENTRAL
-TO &lt;target&gt;` or `ACCEPT HANDOFF FROM &lt;context-id&gt;`. Never infer formal
-handoff merely from restart, compaction, model change or custody metadata.</org-vibevm-world--multi-user-planning--EXPLICIT-HANDOFF-ONLY></p>
-    <p><org-vibevm-world--multi-user-planning--RECEIVE-COMMAND fact="true" status="impl/done">Recognise
-`ACCEPT HANDOFF FROM &lt;context-id&gt;` / `RECEIVE HANDOFF FROM
-&lt;context-id&gt;` and Russian `ПРИМИ ХЭНДОФФ ИЗ &lt;context-id&gt;` by intent.
-Resolve the opaque id under `&lt;steward home&gt;/contexts/`, require exactly one
-open offered handoff (otherwise require its exact handoff id), then execute the
-receipt protocol. The human never pastes `HANDOFF.md`. After a successful claim,
-refresh the selected goal, print `GOAL.md` in full and print the exact
-`GOAL-CLAUDE.txt` `/goal …` line for manual submission.</org-vibevm-world--multi-user-planning--RECEIVE-COMMAND></p>
-    <p><org-vibevm-world--multi-user-planning--CREATE-COMMAND-OUTPUT fact="true" status="impl/done">After
-`HANDOFF CENTRAL TO &lt;target&gt;` seals its offer and write-fences the outgoing
-holder, print `context-id`, `handoff-id`, and the exact receive command. Chat
-output is allowed after the fence; further repository/plan mutation is not.</org-vibevm-world--multi-user-planning--CREATE-COMMAND-OUTPUT></p>
-  </org-vibevm-world--multi-user-planning--handoff-command>
-  <org-vibevm-world--multi-user-planning--planning title="Plan discipline">
-    <facts ordered="false">
-      <org-vibevm-world--multi-user-planning--PLAN-IS-HIERARCHICAL fact="true" status="impl/done">Maintain the whole
-  mandate, dependency graph and epic route; expand the near frontier into
-  concrete atoms; expose only a linear projection to a UI. A three-item UI list
-  is never the authoritative plan.</org-vibevm-world--multi-user-planning--PLAN-IS-HIERARCHICAL>
-      <org-vibevm-world--multi-user-planning--NO-SILENT-LOSS fact="true" status="impl/done">Every owner requirement and
-  discovered obligation has a stable node or an explicit disposition; once the
-  completion list is frozen, one backlog line is that disposition. Never
-  stop merely because the visible projection ended; close parents bottom-up
-  only after their descendants and exit evidence close.</org-vibevm-world--multi-user-planning--NO-SILENT-LOSS>
-      <org-vibevm-world--multi-user-planning--EXECUTION-WINDOW fact="true" status="impl/done">Respect current owner
-  intent: planning/status requests and execution holds remain binding. During
-  authorized execution, judge viable candidates first, select a meaningful
-  outcome from existing nodes and dispatch only ready, bounded packets. A cold
-  or resumed session reads the complete plan; a warm session may reuse that
-  understanding after checking revision and relevant input changes. Parallelism
-  must fit integration and review capacity. Canon:
-  @spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/campaign-execution#root.</org-vibevm-world--multi-user-planning--EXECUTION-WINDOW>
-      <org-vibevm-world--multi-user-planning--PRODUCT-OUTCOME-FIRST-POINTER fact="true" status="spec/done">Plan and review
-  for complete product use, finished user journeys and a coherent user experience,
-  not recursive perfection of local plan nodes. Expand detail only for a named
-  obligation or concrete consequential risk, with finite evidence and a stopping
-  condition. Canon:
-  @spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/campaign-execution#PRODUCT-OUTCOME-FIRST.</org-vibevm-world--multi-user-planning--PRODUCT-OUTCOME-FIRST-POINTER>
-      <org-vibevm-world--multi-user-planning--REPLAN-AND-BACKSCAN fact="true" status="impl/done">Replan when evidence,
-  owner input, gates, architecture or resources change. At each milestone and
-  before handoff, backscan the original mandate, current tree, plan and accepted
-  evidence for omissions and contradictions.</org-vibevm-world--multi-user-planning--REPLAN-AND-BACKSCAN>
-      <org-vibevm-world--multi-user-planning--CAMPAIGNS-END fact="true" status="impl/done">A campaign ends on a
-  frozen completion list: every entry closed as accepted, dropped (owner waiver)
-  or deferred (backlog). Only the owner adds an entry; findings become backlog
-  lines. An owner waiver closes the requirement and its parents without a
-  substitute check. When blocked on an outside action, say so once and stop. Keep
-  the plan readable in one pass; history lives in Git. Canon:
-  @spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/campaign-execution#COMPLETION-LIST-IS-FROZEN.</org-vibevm-world--multi-user-planning--CAMPAIGNS-END>
-    </facts>
-  </org-vibevm-world--multi-user-planning--planning>
-  <org-vibevm-world--multi-user-planning--parallel title="Parallel work without a second plan">
-    <p><org-vibevm-world--multi-user-planning--PARALLEL-PACKETS fact="true" status="impl/done">Use parallelism among
-  already-ready tasks or bounded independent parts of one ready task. Keep
-  existing prerequisites and root acceptance. Bind accepted inputs, actual
-  read/write paths, one integration owner and shared resources before dispatch;
-  broad allowed directories do not establish independent ownership. Overlap
-  production, targeted checks and preparation for review only on stable subjects,
-  and keep the rate of new work within review and machine capacity. The optional
-  steward-parallel analyzer reports path/resource candidates and unknowns; it
-  grants no permission, reserves nothing and proves no live-job or semantic
-  independence. Incoming documentation needs a bound source and ownership before
-  its affected packets change. Canon:
-  @spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/parallel-execution#root.</org-vibevm-world--multi-user-planning--PARALLEL-PACKETS></p>
-  </org-vibevm-world--multi-user-planning--parallel>
-  <org-vibevm-world--multi-user-planning--verification title="Verification economy">
-    <p><org-vibevm-world--multi-user-planning--AFFECTED-TARGETS-FIRST fact="true" status="impl/done">Select the
-  build/test target before exact affected cases or a small family, including
-  negative/invariant cases and named contract consumers. Do not default to
-  unfiltered package/workspace suites or global test listing. Zero selected
-  tests is not a pass. Widen for a demonstrated coverage gap; an atom, commit,
-  public surface or milestone alone is not a full-panel trigger. Preserve the
-  designated comprehensive final campaign gate. Reuse compatible artifacts
-  and valid per-step evidence; resume failed/invalidated steps and the unrun
-  tail with the complete required denominator. Canon:
-  @spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/verification-selection#root.</org-vibevm-world--multi-user-planning--AFFECTED-TARGETS-FIRST></p>
-    <p><org-vibevm-world--multi-user-planning--MUTATION-IS-SUSPICION-TRIGGERED fact="true" status="impl/done">Run
-  essential affected checks and ordinary negative/invariant tests for every
-  atom. Counterfactual mutation is not a routine gate: use one smallest
-  reversible mutation only when a concrete observation makes the result
-  suspicious and that probe is cheaper than the named alternative proof. Stop
-  after its exact rerun; restart or account change does not reset the episode.
-  A compile/setup failure is not a behavioural kill, and an equivalent or
-  unreached survivor is inconclusive. Never enter an open-ended mutation loop. Canon:
-  @spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/campaign-execution#MUTATION-DIAGNOSTIC-LAW.</org-vibevm-world--multi-user-planning--MUTATION-IS-SUSPICION-TRIGGERED></p>
-  </org-vibevm-world--multi-user-planning--verification>
-  <org-vibevm-world--multi-user-planning--recovery title="Interruption recovery">
-    <p><org-vibevm-world--multi-user-planning--RECOVER-BEFORE-RETRY fact="true" status="impl/done">Recover surviving
-  artifacts, job status and effect receipts before regenerating or resubmitting.
-  Do not replay an operation whose effects are unknown. Accepted unchanged
-  evidence remains accepted; missing reasoning and unfinished decisions do not.
-  Keep concise decision/evidence and next-check notes at useful boundaries,
-  without a mandatory checkpoint ritual. Transient provider retries use bounded
-  backoff and server hints; exhausted quota/authentication needs an actual
-  availability change. Do not switch credentials automatically or reset retry
-  bounds after a session/account change. Read before recovery:
-  @spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/interruption-recovery#root.</org-vibevm-world--multi-user-planning--RECOVER-BEFORE-RETRY></p>
-  </org-vibevm-world--multi-user-planning--recovery>
-  <org-vibevm-world--multi-user-planning--profiles title="Persistent user profiles">
-    <p><org-vibevm-world--multi-user-planning--PROFILE-QUALITY-FLOOR fact="true" status="impl/done">The owner selects
-`ultra` or `standard` independently of the model name and may switch it during a
-session. Both profiles have the same correctness and completeness floor;
-`standard` uses smaller atoms and more explicit checkpoints, while `ultra`
-permits broader reasoning spans. `auto`/`collab` is a separate interaction
-setting. Canon:
-@spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/user-local-state#root.</org-vibevm-world--multi-user-planning--PROFILE-QUALITY-FLOOR></p>
-  </org-vibevm-world--multi-user-planning--profiles>
-  <org-vibevm-world--multi-user-planning--goal title="Deterministic campaign goal">
-    <p><org-vibevm-world--multi-user-planning--GOAL-MUST-BE-CURRENT fact="true" status="impl/done">An owner-facing
-central agent checks the current context's `GOAL.md` before campaign work and
-after every plan, selected-goal or planning-profile change. Missing or stale
-goal bytes are regenerated deterministically from `plan.toml` through
-`steward-goal` (`render_goal.py --resolve` or `--context &lt;dir&gt;`); no LLM paraphrase enters the canonical file. No holder/session
-claim is required. A worker or a central agent fenced by a valid explicit
-`offering` reports staleness but MUST NOT write. Canon:
-@spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/goal-projection#root.</org-vibevm-world--multi-user-planning--GOAL-MUST-BE-CURRENT></p>
-  </org-vibevm-world--multi-user-planning--goal>
-  <org-vibevm-world--multi-user-planning--canon title="Full protocol">
-    <p><org-vibevm-world--multi-user-planning--FULL-PROTOCOL-POINTER fact="true" status="impl/done">Full protocol:
-@spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/MULTI-USER-PLANNING-PROTOCOL#root.
-Custody and handoff:
-@spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/custody-and-handoff#root.</org-vibevm-world--multi-user-planning--FULL-PROTOCOL-POINTER></p>
-  </org-vibevm-world--multi-user-planning--canon>
 </spec>
 
 <!-- vibe:c1 vibe:static org.vibevm.world/operating-modes — vibevm/vibedeps/org.vibevm.world.operating-modes/1.0.13/vibevm/vibespecs/boot/45-flow-operating-modes.xml -->

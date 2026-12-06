@@ -331,7 +331,31 @@ fn host_resolves_sealed_flow_pair() {
             assert_eq!(v, &expected_paths[k], "generated path mismatch: {k}");
         }
     }
-    assert_eq!(r["lock_sha256"], digest(host, "vibe.lock"));
+    let anchor_oid = git(
+        host,
+        &[
+            "log",
+            "--first-parent",
+            "--diff-merges=first-parent",
+            "--no-renames",
+            "--reverse",
+            "--diff-filter=A",
+            "--format=%H",
+            "HEAD",
+            "--",
+            RECEIPT,
+        ],
+    );
+    let anchor_oid = anchor_oid
+        .lines()
+        .next()
+        .expect("historical Wave-1 enrollment anchor commit");
+    let anchor_lock = output(
+        Command::new("git")
+            .current_dir(host)
+            .args(["show", &format!("{anchor_oid}:vibe.lock")]),
+    );
+    assert_eq!(r["lock_sha256"], hash(&anchor_lock));
     assert_eq!(r["selected"], json!(selected));
     assert_eq!(r["unrelated_lock"], json!(old));
     assert_eq!(r["integration"]["provenance"], "lead-integration-gate");

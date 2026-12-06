@@ -130,6 +130,16 @@ impl Accepted {
         ensure!(receipt == self.receipt, "replaced receipt");
         verify_sources(root, &self.rows)
     }
+    /// Verify the immutable Wave-1 historical anchor commit's lockfile bytes, the
+    /// on-disk historical receipt, and the preserved historical `org.vibevm.world/*`
+    /// package sources after the live host has moved on to successor `org.vibevm.sdd/*`.
+    fn verify_historical_anchor(&self, repo: &Path, oid: &str) -> Result<()> {
+        let anchor_lock = show(repo, oid, "vibe.lock")?;
+        let receipt = fs::read(repo.join(RECEIPT))?;
+        ensure!(anchor_lock == self.lock, "changed lock bytes");
+        ensure!(receipt == self.receipt, "replaced receipt");
+        verify_sources(repo, &self.rows)
+    }
     fn controls(&self, copy: &Path) -> Result<()> {
         write(copy, "vibe.lock", &self.lock)?;
         write(copy, RECEIPT, &self.receipt)?;
@@ -239,7 +249,7 @@ fn wave1_lock_and_source_identity() -> Result<()> {
     };
     let snapshot = tempfile::tempdir()?;
     let accepted = Accepted::load(repo, &oid, snapshot.path())?;
-    accepted.verify(repo)?;
+    accepted.verify_historical_anchor(repo, &oid)?;
     accepted.controls(snapshot.path())?;
     let subject = text(repo, &["rev-parse", "HEAD"])?;
     writeln!(

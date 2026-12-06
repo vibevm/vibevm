@@ -13192,9 +13192,9 @@
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/closure.rs",
       "item_kind": "fn",
-      "line": 150,
+      "line": 168,
       "symbol": "vibe_agent_projection::pkgskill::projection::closure::DeclaredSkillProjection::unresolved_references",
-      "end_line": 168,
+      "end_line": 186,
       "fingerprint": "tok1:a5ec2ac1811ee3710b9b8436e3509276c3fcb7168a2be57714a6fa54ccd7cd2b"
     },
     {
@@ -13237,45 +13237,45 @@
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "item_kind": "fn",
-      "line": 157,
+      "line": 172,
       "symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::activation",
-      "end_line": 230,
+      "end_line": 245,
       "fingerprint": "tok1:38f453269be2bb04d1730b68b2b040801e871bb58f261e6b32520b29cc2301e1"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "item_kind": "fn",
-      "line": 67,
+      "line": 91,
       "symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::activation_intent",
-      "end_line": 155,
-      "fingerprint": "tok1:7c149b1d6d38773a649dbe40ff8b071b8161b666fb925a142d05b30239eb57ee"
+      "end_line": 170,
+      "fingerprint": "tok1:342ad52836a3a567ca83c48339f9e2ba3d4b384cdf9e83d99e5fafcd6ac498ab"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "item_kind": "fn",
-      "line": 7,
+      "line": 30,
       "symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::install",
-      "end_line": 65,
-      "fingerprint": "tok1:fab07604e9177dfdb1cde447a53477ea2a65f93bf15509aa0ebd767f6d70f195"
+      "end_line": 89,
+      "fingerprint": "tok1:c6604f93c20304ee44dbec92ca604fc5a330dd8f56c0d621f8ff833646ff9742"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "item_kind": "fn",
-      "line": 232,
+      "line": 247,
       "symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::uninstall",
-      "end_line": 287,
-      "fingerprint": "tok1:69b8b36ff3bfd6dfbf1685ea83e80abc043c1b35c58c21e8089717eba41f91b8"
+      "end_line": 303,
+      "fingerprint": "tok1:bb622508463b3421dd27b5b6f9616b21bb9849dcbaa07b6f36bac247bb39753d"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "item_kind": "fn",
-      "line": 322,
+      "line": 338,
       "symbol": "vibe_agent_projection::pkgskill::projection::operations::declared_skill_activation_status",
-      "end_line": 373,
+      "end_line": 389,
       "fingerprint": "tok1:ac138a7d7bf9f69cc130ed666bdeb99d6c23d62f17fad3b857c337c9b2ab2ce2"
     },
     {
@@ -21796,45 +21796,45 @@
       "crate_name": "vibe-check",
       "file": "crates/vibe-check/src/lib.rs",
       "item_kind": "fn",
-      "line": 237,
+      "line": 241,
       "symbol": "vibe_check::CheckId::all",
-      "end_line": 273,
-      "fingerprint": "tok1:42c4d8ee5437f4f1a0a9f1731ab8fb9022e6c4a5a61c06179de684d9bb332940"
+      "end_line": 278,
+      "fingerprint": "tok1:72ed92fbb874a470d02fdce989e06d4c039042496c17ca201b429e4ff291521d"
     },
     {
       "crate_name": "vibe-check",
       "file": "crates/vibe-check/src/lib.rs",
       "item_kind": "fn",
-      "line": 202,
+      "line": 205,
       "symbol": "vibe_check::CheckId::as_str",
-      "end_line": 235,
-      "fingerprint": "tok1:b1dc38c33c6324d867b5fd34ca0ce9e43142ea7e634aa8598aa081ff8797b00a"
+      "end_line": 239,
+      "fingerprint": "tok1:7183f447f4f021dd034f29a8cb327b594212c8db2af6c3f571b27b1c60a5036c"
     },
     {
       "crate_name": "vibe-check",
       "file": "crates/vibe-check/src/lib.rs",
       "item_kind": "fn",
-      "line": 293,
+      "line": 298,
       "symbol": "vibe_check::Severity::as_str",
-      "end_line": 300,
+      "end_line": 305,
       "fingerprint": "tok1:5084964fd27fa61d8bf62de99e5307dda15646ed14625de3065d06295eb4f792"
     },
     {
       "crate_name": "vibe-check",
       "file": "crates/vibe-check/src/lib.rs",
       "item_kind": "fn",
-      "line": 454,
+      "line": 459,
       "symbol": "vibe_check::all_checks",
-      "end_line": 498,
-      "fingerprint": "tok1:d59f6cdec30eceb045867ccc576bd16ce7ac8e022f040e74a170f5a2aaf050b4"
+      "end_line": 504,
+      "fingerprint": "tok1:d50b5e46eebbca3f1352dadee67517efe1420db14a433421ce50e0a3f50e089d"
     },
     {
       "crate_name": "vibe-check",
       "file": "crates/vibe-check/src/lib.rs",
       "item_kind": "fn",
-      "line": 500,
+      "line": 506,
       "symbol": "vibe_check::check_project",
-      "end_line": 537,
+      "end_line": 543,
       "fingerprint": "tok1:960a450b6cb89ad0c8e2457c40c868e245fdb18f7befe0f36973b3633020ce89"
     },
     {
@@ -21877,9 +21877,9 @@
       "crate_name": "vibe-check",
       "file": "crates/vibe-check/src/checks/boot_directory.rs",
       "item_kind": "fn",
-      "line": 202,
+      "line": 223,
       "symbol": "vibe_check::checks::boot_directory::is_generated_system_prompt_file",
-      "end_line": 219,
+      "end_line": 240,
       "fingerprint": "tok1:349d9ab6d7d02e111a96152bb8ce826aa2bb02ae9acb7629641b0ea8530028b3"
     },
     {
@@ -21890,6 +21890,15 @@
       "symbol": "vibe_check::checks::boot_directory::tracked_prompt",
       "end_line": 9,
       "fingerprint": "tok1:348fd628b622f241bb2987d38178cc3528845095ff43816608498975e6a96898"
+    },
+    {
+      "crate_name": "vibe-check",
+      "file": "crates/vibe-check/src/checks/boot_index.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_check::checks::boot_index",
+      "end_line": 2,
+      "fingerprint": "tok1:44188de8817061e89a8fea2587fc323cf219b03997d3256d856b25b5d0126ea0"
     },
     {
       "crate_name": "vibe-check",
@@ -22453,18 +22462,18 @@
       "crate_name": "vibe-check",
       "file": "crates/vibe-check/tests/check_cells_oracle.rs",
       "item_kind": "fn",
-      "line": 235,
+      "line": 242,
       "symbol": "vibe_check::tests::check_cells_oracle::manifest_validity_accepts_a_builtin_log_extension",
-      "end_line": 257,
+      "end_line": 264,
       "fingerprint": "tok1:1bb9559ff442c4d3bdf6613ad4da5b70ef9d21dfcd3d732eb94d7173e402a89c"
     },
     {
       "crate_name": "vibe-check",
       "file": "crates/vibe-check/tests/check_cells_oracle.rs",
       "item_kind": "fn",
-      "line": 259,
+      "line": 266,
       "symbol": "vibe_check::tests::check_cells_oracle::manifest_validity_names_an_unknown_nested_extension_field",
-      "end_line": 283,
+      "end_line": 290,
       "fingerprint": "tok1:307bee487325b2e6643a537b13a395fe11badbdb943d64507667a65a5107747a"
     },
     {
@@ -22933,6 +22942,15 @@
       "line": 6,
       "symbol": "vibe_cli::cli::mcp",
       "end_line": 6,
+      "fingerprint": "tok1:a8e48b73f01b9a810d8ea1405031076906e5684cf132420c9894b573034757ab"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/cli/mcp_inventory_tests.rs",
+      "item_kind": "mod",
+      "line": 9,
+      "symbol": "vibe_cli::cli::mcp_inventory_tests",
+      "end_line": 9,
       "fingerprint": "tok1:a8e48b73f01b9a810d8ea1405031076906e5684cf132420c9894b573034757ab"
     },
     {
@@ -25333,9 +25351,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/clean.rs",
       "item_kind": "fn",
-      "line": 128,
+      "line": 132,
       "symbol": "vibe_cli::commands::clean::apply_wipe",
-      "end_line": 180,
+      "end_line": 184,
       "fingerprint": "tok1:f8864d7b939744e4bc6d4b8cc79e66526099e06189552b7a300e4acea6e94651"
     },
     {
@@ -25344,8 +25362,8 @@
       "item_kind": "fn",
       "line": 94,
       "symbol": "vibe_cli::commands::clean::confirm_wipe",
-      "end_line": 126,
-      "fingerprint": "tok1:c0868312b40db90ad47018cdeb8880d4efea5ea26123999314a0258abe639a81"
+      "end_line": 130,
+      "fingerprint": "tok1:50878505efd8f1ee176bca539f694a148414a3e2cd50e9e852d41e056bc1d3e2"
     },
     {
       "crate_name": "vibe-cli",
@@ -25409,6 +25427,15 @@
       "symbol": "vibe_cli::commands::compile_trace::quiet",
       "end_line": 21,
       "fingerprint": "tok1:07184da7149c2c3a749de11ebb4b8b7c6707b20dc3a815d03c890158349b6df2"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/consent.rs",
+      "item_kind": "mod",
+      "line": 10,
+      "symbol": "vibe_cli::commands::consent",
+      "end_line": 10,
+      "fingerprint": "tok1:3d17a49e51ebae39705b51735a7cfe625fc43cc0555f031c6d6adb0735534ccb"
     },
     {
       "crate_name": "vibe-cli",
@@ -25756,28 +25783,28 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/dialect.rs",
       "item_kind": "fn",
-      "line": 147,
+      "line": 152,
       "symbol": "vibe_cli::commands::dialect::CheckReport::print",
-      "end_line": 189,
+      "end_line": 194,
       "fingerprint": "tok1:3b76fb3c6cdf93ea496df11d6f2a43ef2c0ba541c528d4811853629cfcc0a371"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/dialect.rs",
       "item_kind": "fn",
-      "line": 71,
+      "line": 76,
       "symbol": "vibe_cli::commands::dialect::check",
-      "end_line": 80,
-      "fingerprint": "tok1:37a6aff9a8c094fdc707073efbe440c339decdb9353e71b4f27fc14d16f29a30"
+      "end_line": 85,
+      "fingerprint": "tok1:e0c4a313bafc83cd333ec0b2389c4364176f0bd57430b7581987246f8a8286a4"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/dialect.rs",
       "item_kind": "fn",
-      "line": 58,
+      "line": 59,
       "symbol": "vibe_cli::commands::dialect::run",
-      "end_line": 69,
-      "fingerprint": "tok1:19bf1fa3c1c54b77907c9c7c652995b28a6dadd5ebc4885b4fac8764f6aa4e88"
+      "end_line": 74,
+      "fingerprint": "tok1:a4921ad3b1fbabdf320702871212e25ecc74eab319a65e6b2ad448a804736e6c"
     },
     {
       "crate_name": "vibe-cli",
@@ -26420,6 +26447,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/init/helpers.rs",
+      "item_kind": "fn",
+      "line": 395,
+      "symbol": "vibe_cli::commands::init::helpers::ensure_boot_lock_gitignored",
+      "end_line": 435,
+      "fingerprint": "tok1:d6b5dc882154e961e1753fc8f87698a187cb8c6421a295c8b916ee257e89f380"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/init/kinds.rs",
       "item_kind": "mod",
       "line": 12,
@@ -26496,53 +26532,53 @@
       "item_kind": "fn",
       "line": 32,
       "symbol": "vibe_cli::commands::init::root_role::plan",
-      "end_line": 117,
-      "fingerprint": "tok1:2aed7dd4c993c92bb92f1b2690e45c6a6ba9c60c305d554d9d1f7dff8c8adbed"
+      "end_line": 118,
+      "fingerprint": "tok1:d8f5ce0e3625decdbb9b8503be08b96645195292e5ebbf5b84544d89e099eb3e"
     },
     {
       "crate_name": "vibe-cli",
-      "file": "crates/vibe-cli/src/commands/init/root_role.rs",
+      "file": "crates/vibe-cli/src/commands/init/root_role_tests.rs",
       "item_kind": "fn",
-      "line": 501,
-      "symbol": "vibe_cli::commands::init::root_role::tests::foundation_init_dialogue_fresh_names_and_legacy_manifest",
-      "end_line": 520,
+      "line": 139,
+      "symbol": "vibe_cli::commands::init::root_role_tests::foundation_init_dialogue_fresh_names_and_legacy_manifest",
+      "end_line": 158,
       "fingerprint": "tok1:8fdbbd8f87b0c84a480800e2244cb3796525463c0e7c8d11d9109670671f26cf"
     },
     {
       "crate_name": "vibe-cli",
-      "file": "crates/vibe-cli/src/commands/init/root_role.rs",
+      "file": "crates/vibe-cli/src/commands/init/root_role_tests.rs",
       "item_kind": "fn",
-      "line": 441,
-      "symbol": "vibe_cli::commands::init::root_role::tests::foundation_init_dialogue_prefill_and_override",
-      "end_line": 463,
+      "line": 79,
+      "symbol": "vibe_cli::commands::init::root_role_tests::foundation_init_dialogue_prefill_and_override",
+      "end_line": 101,
       "fingerprint": "tok1:c3ec3694f22531532b224d5f827b237862e1ec455baaee42937516b02dfa12bb"
     },
     {
       "crate_name": "vibe-cli",
-      "file": "crates/vibe-cli/src/commands/init/root_role.rs",
+      "file": "crates/vibe-cli/src/commands/init/root_role_tests.rs",
       "item_kind": "fn",
-      "line": 465,
-      "symbol": "vibe_cli::commands::init::root_role::tests::foundation_init_dialogue_supplied_identity_skips_questions",
-      "end_line": 481,
+      "line": 103,
+      "symbol": "vibe_cli::commands::init::root_role_tests::foundation_init_dialogue_supplied_identity_skips_questions",
+      "end_line": 119,
       "fingerprint": "tok1:b9d67fedcf843d6c54e2a4f15e7708b1736137520d302c905d050c27a2a91098"
     },
     {
       "crate_name": "vibe-cli",
-      "file": "crates/vibe-cli/src/commands/init/root_role.rs",
+      "file": "crates/vibe-cli/src/commands/init/root_role_tests.rs",
       "item_kind": "fn",
-      "line": 526,
-      "symbol": "vibe_cli::commands::init::root_role::tests::from_flow_refuses_interactive_package",
-      "end_line": 538,
+      "line": 164,
+      "symbol": "vibe_cli::commands::init::root_role_tests::from_flow_refuses_interactive_package",
+      "end_line": 176,
       "fingerprint": "tok1:781f717cc12a48e1bfa1072ed638b02f5258d52475deaafefc5c2389159eadf5"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/init/mod.rs",
       "item_kind": "fn",
-      "line": 46,
+      "line": 47,
       "symbol": "vibe_cli::commands::init::run",
-      "end_line": 229,
-      "fingerprint": "tok1:f99570578f487d1502973a845b7642f02415a49242b7bb6935f41e51ab3af0fd"
+      "end_line": 259,
+      "fingerprint": "tok1:70a1781b3b80f87c3b74aec0cdd32bcc2a422b4f1c071b5666a0dbefc5c32f8f"
     },
     {
       "crate_name": "vibe-cli",
@@ -27214,9 +27250,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/lifecycle.rs",
       "item_kind": "fn",
-      "line": 458,
+      "line": 457,
       "symbol": "vibe_cli::commands::lifecycle::classify_outcome",
-      "end_line": 484,
+      "end_line": 483,
       "fingerprint": "tok1:7c20d881f62d5ed35ea08f49c1c195f8b44c6f07f1d4efb1ee672ed8a4e1b5e7"
     },
     {
@@ -27279,16 +27315,16 @@
       "item_kind": "fn",
       "line": 169,
       "symbol": "vibe_cli::commands::lifecycle::execute",
-      "end_line": 443,
-      "fingerprint": "tok1:187e08facfbeb12e1389ec3d7893e8b71f5d20beeae27d5be717353b284a04ad"
+      "end_line": 442,
+      "fingerprint": "tok1:d49d30d8b0f57c59b913d2c88f55230cc42a4628357f2dbf958eeb20109f860a"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/lifecycle.rs",
       "item_kind": "fn",
-      "line": 507,
+      "line": 506,
       "symbol": "vibe_cli::commands::lifecycle::lifecycle_family",
-      "end_line": 550,
+      "end_line": 549,
       "fingerprint": "tok1:56efa5057582bc49d49b370e3d7c6362e1ce569d8744672ecb71fa6c6572b0ad"
     },
     {
@@ -27325,7 +27361,7 @@
       "line": 63,
       "symbol": "vibe_cli::commands::lifecycle::run",
       "end_line": 166,
-      "fingerprint": "tok1:fcbb76f1c25454499c64e9dc72dc036265dc68e0b38e8acde2ec08bbe1bdffc3"
+      "fingerprint": "tok1:37a05c32a1f39b4d13d3e869c56791dcd59ff91b037368ec91a3805d58728d88"
     },
     {
       "crate_name": "vibe-cli",
@@ -30229,19 +30265,19 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/requirements.rs",
       "item_kind": "mod",
-      "line": 26,
+      "line": 25,
       "symbol": "vibe_cli::commands::requirements",
-      "end_line": 26,
+      "end_line": 25,
       "fingerprint": "tok1:d1de19b63e0a8cdb6a2a5ff9def97b374762a6cf81b3031e96d12bbd453f1e48"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/requirements.rs",
       "item_kind": "fn",
-      "line": 36,
+      "line": 34,
       "symbol": "vibe_cli::commands::requirements::run",
-      "end_line": 84,
-      "fingerprint": "tok1:7302ef07cea5ccc00764d4460f8cd9049e426c95fabd9ebce421456bc683b4b5"
+      "end_line": 93,
+      "fingerprint": "tok1:b3f28ddf6416ae0cfcf40dab25d96f7d6d4a243d5c93426a38aa392df4c22496"
     },
     {
       "crate_name": "vibe-cli",
@@ -30830,6 +30866,24 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/spec/compose.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::spec::compose",
+      "end_line": 1,
+      "fingerprint": "tok1:88a948fbb309b8b724d821858b8c075a282dc3e78e839f9374f3abc2bae7bfc4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/spec/compose.rs",
+      "item_kind": "fn",
+      "line": 325,
+      "symbol": "vibe_cli::commands::spec::compose::run",
+      "end_line": 402,
+      "fingerprint": "tok1:2ffc1950afd175bcc0c0e41a7ff76736f13221b11cda0b0df21bf0367eb705ce"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/spec/fmt.rs",
       "item_kind": "mod",
       "line": 1,
@@ -30994,10 +31048,10 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/spec/mod.rs",
       "item_kind": "fn",
-      "line": 8,
+      "line": 9,
       "symbol": "vibe_cli::commands::spec::run",
-      "end_line": 14,
-      "fingerprint": "tok1:4ad5dca2418b86ada62a9760663eeed65bf66b4b750730f2c7051a9798bad45e"
+      "end_line": 16,
+      "fingerprint": "tok1:085da2e7ddb6468572b5aff7da0db1f5332fc03a517d5d550afe8c2eead8cafd"
     },
     {
       "crate_name": "vibe-cli",
@@ -31039,36 +31093,36 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/spec/mod.rs",
       "item_kind": "fn",
-      "line": 46,
+      "line": 48,
       "symbol": "vibe_cli::commands::spec::tests::foundation_spec_admission_legacy",
-      "end_line": 72,
+      "end_line": 74,
       "fingerprint": "tok1:45d3b3ad60384bf87409f21dc956e381642dcbe10ee4b175ae26a98888cf2061"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/spec/mod.rs",
       "item_kind": "fn",
-      "line": 140,
+      "line": 142,
       "symbol": "vibe_cli::commands::spec::tests::foundation_spec_admission_linked_project_and_ancestor",
-      "end_line": 162,
+      "end_line": 164,
       "fingerprint": "tok1:83f7c84a8e04633085ba51d7654e9e55de3d53eae83007fc44218008bb92bd87"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/spec/mod.rs",
       "item_kind": "fn",
-      "line": 117,
+      "line": 119,
       "symbol": "vibe_cli::commands::spec::tests::foundation_spec_admission_links",
-      "end_line": 139,
+      "end_line": 141,
       "fingerprint": "tok1:e08268571c314092186a54432ec4a27b3d5085d72219cead9c565ef773ebd348"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/spec/mod.rs",
       "item_kind": "fn",
-      "line": 73,
+      "line": 75,
       "symbol": "vibe_cli::commands::spec::tests::foundation_spec_admission_policy_and_paths",
-      "end_line": 116,
+      "end_line": 118,
       "fingerprint": "tok1:e3711960f8f456f8e786decfffd48f7d6d5ecbcd71f4fe910bec24c35e16dfa7"
     },
     {
@@ -32265,8 +32319,8 @@
       "item_kind": "fn",
       "line": 32,
       "symbol": "vibe_cli::commands::uninstall::run",
-      "end_line": 251,
-      "fingerprint": "tok1:f0224bbc21df05e9ae0b7ea540335b0c747f3cdc8083ec99feaf47b4c1552ca6"
+      "end_line": 254,
+      "fingerprint": "tok1:6b722758821c01625868bb72e38255dc0787067910551e7489ac875d943c4e53"
     },
     {
       "crate_name": "vibe-cli",
@@ -34693,10 +34747,10 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workflow/mod.rs",
       "item_kind": "fn",
-      "line": 70,
+      "line": 86,
       "symbol": "vibe_cli::commands::workflow::execute",
-      "end_line": 252,
-      "fingerprint": "tok1:99fbfd23b626f2e52f083f7b3fd2fcd8a9751ff070de3f13db88471a967a05af"
+      "end_line": 271,
+      "fingerprint": "tok1:ce5438134103125cdb11e2d47b1469d627bfde9fa59e17527b97f19b282eb316"
     },
     {
       "crate_name": "vibe-cli",
@@ -38861,9 +38915,9 @@
       "file": "crates/vibe-cli/tests/cli_init/init_gitignore.rs",
       "item_kind": "fn",
       "line": 48,
-      "symbol": "vibe_cli::tests::cli_init::init_gitignore::init_keeps_existing_ignore_files_except_the_local_settings_append",
-      "end_line": 84,
-      "fingerprint": "tok1:d84db061e1ad404eec8d3f36de4cdf3c9e34397d4c391df038cfe0b9a365980f"
+      "symbol": "vibe_cli::tests::cli_init::init_gitignore::init_only_appends_missing_local_settings_and_boot_lock_rules_to_existing_root_ignore",
+      "end_line": 85,
+      "fingerprint": "tok1:0c12369d317bc1e23bc5d2b30a0bc960a368115a1dd721e60a74627e92d0a5a8"
     },
     {
       "crate_name": "vibe-cli",
@@ -41918,6 +41972,240 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w0a_boot.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::tests::trinity_w0a_boot",
+      "end_line": 2,
+      "fingerprint": "tok1:44188de8817061e89a8fea2587fc323cf219b03997d3256d856b25b5d0126ea0"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w0a_cli.rs",
+      "item_kind": "fn",
+      "line": 453,
+      "symbol": "vibe_cli::tests::trinity_w0a_cli::project_metadata_refusal_preserves_nested_package_fields",
+      "end_line": 545,
+      "fingerprint": "tok1:63741d06a5fc1462266a80fe556c3270988d439d495b61ad022cfbd68228b236"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w0a_dialect.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::tests::trinity_w0a_dialect",
+      "end_line": 2,
+      "fingerprint": "tok1:33aeab22d8e87f7eb996ab82c64bca95d9d06c128b35a8c12c5fc75da54e1267"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w0a_dialect.rs",
+      "item_kind": "fn",
+      "line": 209,
+      "symbol": "vibe_cli::tests::trinity_w0a_dialect::human_requirements_and_units_pair_unicode_title_with_exact_uri",
+      "end_line": 331,
+      "fingerprint": "tok1:0582b649fac9ba0f6a203b841987b2e1c8e99b66a8549ebb0e7a3556a11de76d"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w0a_dialect.rs",
+      "item_kind": "fn",
+      "line": 97,
+      "symbol": "vibe_cli::tests::trinity_w0a_dialect::openspec_explains_unapplied_delta_without_blocking",
+      "end_line": 207,
+      "fingerprint": "tok1:1a830adce763d7acfadf87984dd61d220ae79f1991f93d46c5b642192bc3453e"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd/bridge.rs",
+      "item_kind": "fn",
+      "line": 118,
+      "symbol": "vibe_cli::tests::trinity_w1_vibesdd::bridge::w1_bridge_pair_control",
+      "end_line": 216,
+      "fingerprint": "tok1:2f6927b4b4f97288419d1fe9c59356c920f32953fb096d10e75bb3977a2705f0"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd/promotion.rs",
+      "item_kind": "fn",
+      "line": 441,
+      "symbol": "vibe_cli::tests::trinity_w1_vibesdd::promotion::w1_selected_promotion_adopt_and_refusals",
+      "end_line": 479,
+      "fingerprint": "tok1:61b0ec0c890006a8c7dea26c2903c6c2bb380381665afbb63e504235ad2a3119"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd/promotion.rs",
+      "item_kind": "fn",
+      "line": 369,
+      "symbol": "vibe_cli::tests::trinity_w1_vibesdd::promotion::w1_selected_promotion_import",
+      "end_line": 440,
+      "fingerprint": "tok1:8615d94a6a8dced7e0f801ad9bfbbd07a19c4df6ba35e71b425570050f7b1878"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd.rs",
+      "item_kind": "fn",
+      "line": 1337,
+      "symbol": "vibe_cli::tests::trinity_w1_vibesdd::w1_build_evidence_boundary",
+      "end_line": 1527,
+      "fingerprint": "tok1:20bf3642951777206ef656dd2da35ef072dced63f5b8c958c24422163ad276f6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd.rs",
+      "item_kind": "fn",
+      "line": 1641,
+      "symbol": "vibe_cli::tests::trinity_w1_vibesdd::w1_inspect_preserves_axes",
+      "end_line": 1867,
+      "fingerprint": "tok1:18a492cc284d67bb0481f6a3f568d6cff8dd0debfff515efbe9c33085c1ce756"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd.rs",
+      "item_kind": "fn",
+      "line": 777,
+      "symbol": "vibe_cli::tests::trinity_w1_vibesdd::w1_recover_native_fold",
+      "end_line": 997,
+      "fingerprint": "tok1:42f9f22b5290b6c95f739cce66748747ade52567f7d0c416b2343b3625b9277f"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 2900,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::family::w2_offline_family_registration_and_coexistence",
+      "end_line": 2907,
+      "fingerprint": "tok1:8e3995996c78ba32c059cfaa66486d0c6586c1ca4e38faa63162e5e90363ed76"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 832,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_apply_and_verify_distinguish_execution_from_trace",
+      "end_line": 993,
+      "fingerprint": "tok1:37bc9defa279ccfe7f61c69732574374f23a6275be2d5e57043fdcfb1f208a0e"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 1448,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_attach_journals_only_reviewed_effects",
+      "end_line": 1567,
+      "fingerprint": "tok1:d1b97e66c1520b868a0a3343f4076b4242d9e35688e83f6e2429a4bc71ca8ae5"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 382,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_authoring_routes_stop_at_the_artifact_frontier",
+      "end_line": 591,
+      "fingerprint": "tok1:8b4960303f6b615675fd20b32c74a77bdedf7976a3b48eaa636e2f41255ebaa6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 253,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_bindings_follow_installed_providers",
+      "end_line": 328,
+      "fingerprint": "tok1:6f2bb2be762a36ba9d77c00233daadce36fb3e21c74ec6e7e5622d7bebd32675"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 116,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_classic_setup_respects_external_ownership",
+      "end_line": 199,
+      "fingerprint": "tok1:0d39421e476e4cae61a431d5df568fe811fffe183a60f9a787e5691baff191d9"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 1642,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_detach_recovers_only_receipted_effects",
+      "end_line": 1784,
+      "fingerprint": "tok1:98adbbbf7052df932bb35a3b78996073d08761472eebbe0cf443678d7c099f1f"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 1949,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_graduation_rechecks_authority_source_and_target",
+      "end_line": 2419,
+      "fingerprint": "tok1:3a5dce85d87ba006d6f64b74a9d6a386b6af8be146d5e375e7b153dfa2201bf4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 3337,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_installed_reverse_only_round_trip",
+      "end_line": 3343,
+      "fingerprint": "tok1:bdf63c8b7fbb32b1d28c95b5486b379fed54b0528397360bba6969206c440b98"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 1294,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_neon_resolves_rule_owner_and_reconciles_portable_tasks",
+      "end_line": 1416,
+      "fingerprint": "tok1:e0f1adcc2bc8cfde8cd8165d2a485e9590be446f0a66c69a5db8e44b25fbc396"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 3345,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_pinned_upstream_continues_after_detach",
+      "end_line": 3418,
+      "fingerprint": "tok1:00946625a29c4248c0c96bd63e5a566294769df3ee984e515424f70bffbe4ae4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 1786,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_pristine_export_changes_only_the_copy",
+      "end_line": 1909,
+      "fingerprint": "tok1:4928150932c137f97419beff370a46114f8117522b4006f8fecd4fe6e31a0cba"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "item_kind": "fn",
+      "line": 1132,
+      "symbol": "vibe_cli::tests::trinity_w2_openspec::w2_sync_preview_and_one_finalizer_have_distinct_effects",
+      "end_line": 1235,
+      "fingerprint": "tok1:03e0ddf9a7076a46640772243bf02ed7ed1f87a0a79db1d71e928adad06f61c4"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w3_speckit.rs",
+      "item_kind": "fn",
+      "line": 3744,
+      "symbol": "vibe_cli::tests::trinity_w3_speckit::mixed_process::w3_five_flows_obey_subject_and_process_precedence",
+      "end_line": 3927,
+      "fingerprint": "tok1:15c154cd4ebcff51e7b5436152e39e998df04c8be55f9cd95ac407e1b044c045"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_w3_speckit.rs",
+      "item_kind": "fn",
+      "line": 2887,
+      "symbol": "vibe_cli::tests::trinity_w3_speckit::w3_graduation_preserves_source_identity_and_blocks_loss",
+      "end_line": 2917,
+      "fingerprint": "tok1:11c9f6498e766bc682a6b1aba7ba07d49cca154f3bca6f643f90a9bc92e89a85"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/tests/upgrade_support/mod.rs",
       "item_kind": "mod",
       "line": 2,
@@ -42905,6 +43193,15 @@
       "symbol": "vibe_cli::tests::workflow_mcp_parity::seven_tools_match_cli_bytes_and_authority",
       "end_line": 384,
       "fingerprint": "tok1:7adcd28857f233bfe4bedfd747fde1fdaa13f0cba01c6244fc35abb17c5435a5"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/workflow_mcp_parity.rs",
+      "item_kind": "fn",
+      "line": 460,
+      "symbol": "vibe_cli::tests::workflow_mcp_parity::verdict_input_next_parity_and_decide_requires_detached_proof",
+      "end_line": 580,
+      "fingerprint": "tok1:3e949cc9d9224a99dafdab21da8295e92a8122fc8b2e688affffb7e483a0925b"
     },
     {
       "crate_name": "vibe-cli",
@@ -54745,10 +55042,10 @@
       "crate_name": "vibe-dialect",
       "file": "crates/vibe-dialect/src/diagnostic.rs",
       "item_kind": "const",
-      "line": 144,
+      "line": 146,
       "symbol": "vibe_dialect::diagnostic::ALL_CODES",
-      "end_line": 186,
-      "fingerprint": "tok1:3b1f0769e46e077cbd4e5dd1ca3f365e131836c56e0ca5cedfab09285c575375"
+      "end_line": 189,
+      "fingerprint": "tok1:195c5d5a89134618b87ed02bdcc6a4a9c95d3952a61652a7622ddf79cf14ecc8"
     },
     {
       "crate_name": "vibe-dialect",
@@ -54772,9 +55069,9 @@
       "crate_name": "vibe-dialect",
       "file": "crates/vibe-dialect/src/diagnostic.rs",
       "item_kind": "fn",
-      "line": 188,
+      "line": 191,
       "symbol": "vibe_dialect::diagnostic::sort_diagnostics",
-      "end_line": 216,
+      "end_line": 219,
       "fingerprint": "tok1:ce1ea7a0289c2f1bfc261bad23d4e42092452100f75d9551849f0b02a45aeb42"
     },
     {
@@ -54790,9 +55087,9 @@
       "crate_name": "vibe-dialect",
       "file": "crates/vibe-dialect/src/diagnostic/tests.rs",
       "item_kind": "fn",
-      "line": 79,
+      "line": 80,
       "symbol": "vibe_dialect::diagnostic::tests::foundation_vocabulary_matches_normative_table",
-      "end_line": 126,
+      "end_line": 127,
       "fingerprint": "tok1:805c0d0e20a6e9832968dc8236de6a2f4356261a5641e455a2f9abfb91f398a7"
     },
     {
@@ -55143,16 +55440,16 @@
       "item_kind": "fn",
       "line": 130,
       "symbol": "vibe_dialect::openspec::change::document::delta_text_rules",
-      "end_line": 195,
-      "fingerprint": "tok1:d016be42b088e600f4050337309a4eb138e35c1b82fd27c81e789c368dc2244f"
+      "end_line": 213,
+      "fingerprint": "tok1:4cfabf4cb074acb7f4125db2583b0936f361bb2a763a0c5d7189e86e59c0b09b"
     },
     {
       "crate_name": "vibe-dialect",
       "file": "crates/vibe-dialect/src/openspec/change/document.rs",
       "item_kind": "fn",
-      "line": 197,
+      "line": 215,
       "symbol": "vibe_dialect::openspec::change::document::misplaced_deltas",
-      "end_line": 227,
+      "end_line": 245,
       "fingerprint": "tok1:a618198d4b4df5bac68d0a5a238409e9d58e33cb5da280b7fa29ff9534d097a2"
     },
     {
@@ -69622,36 +69919,36 @@
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/lib.rs",
       "item_kind": "fn",
-      "line": 223,
+      "line": 224,
       "symbol": "vibe_mcp::Server<T>::new",
-      "end_line": 240,
+      "end_line": 241,
       "fingerprint": "tok1:3de51a7375902a5aba37a938686db28df6f749ae39146ecb4e083b85efb3ea4e"
     },
     {
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/lib.rs",
       "item_kind": "fn",
-      "line": 256,
+      "line": 257,
       "symbol": "vibe_mcp::Server<T>::run",
-      "end_line": 284,
+      "end_line": 285,
       "fingerprint": "tok1:de98e277fadaa29af478f76d82f8e0619a0aa4bd87f6bdc5d983638137479d4c"
     },
     {
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/lib.rs",
       "item_kind": "enum",
-      "line": 315,
+      "line": 316,
       "symbol": "vibe_mcp::ServerError",
-      "end_line": 340,
+      "end_line": 341,
       "fingerprint": "tok1:c391eeaf135e87c17945b45ae95430ec58e1df93c51caf0b62d0b153b9a2600f"
     },
     {
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/lib.rs",
       "item_kind": "enum",
-      "line": 103,
+      "line": 104,
       "symbol": "vibe_mcp::ToolError",
-      "end_line": 191,
+      "end_line": 192,
       "fingerprint": "tok1:7eb9a1770c7e9e98c891cb0d9e96d61ff9d3e5fe3afea6555c8b9ecdc4aefb88"
     },
     {
@@ -69991,9 +70288,9 @@
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/lib.rs",
       "item_kind": "fn",
-      "line": 342,
+      "line": 343,
       "symbol": "vibe_mcp::dispatch_one",
-      "end_line": 361,
+      "end_line": 362,
       "fingerprint": "tok1:8476c935d59dabbb33c9d971272804f279001a84458f301763d43057e108b317"
     },
     {
@@ -70009,10 +70306,10 @@
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/dispatcher.rs",
       "item_kind": "impl",
-      "line": 13,
+      "line": 21,
       "symbol": "vibe_mcp::dispatcher::<impl Dispatcher>",
-      "end_line": 123,
-      "fingerprint": "tok1:dbfdbf6671b95299d86cdb200337389e52467b4de967e316d71a1647fb6b5bf4"
+      "end_line": 137,
+      "fingerprint": "tok1:a2536bf6fac41c8e635fc21442f6a25051edc39df33a571d5a21062a4cb587f7"
     },
     {
       "crate_name": "vibe-mcp",
@@ -70459,36 +70756,36 @@
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/tools.rs",
       "item_kind": "struct",
-      "line": 147,
+      "line": 153,
       "symbol": "vibe_mcp::tools::ListToolsMcpTool",
-      "end_line": 165,
+      "end_line": 171,
       "fingerprint": "tok1:8ed20c9530a1a10762d79b551887a68f5a912ed5309f2837097639fab337ec32"
     },
     {
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/tools.rs",
       "item_kind": "struct",
-      "line": 356,
+      "line": 362,
       "symbol": "vibe_mcp::tools::MaterialiseSubskillMcpTool",
-      "end_line": 366,
+      "end_line": 372,
       "fingerprint": "tok1:7a65232d99728dda7430a8f91d406bd4b6db0c79bece520d3c6c61700a8c63d0"
     },
     {
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/tools.rs",
       "item_kind": "trait",
-      "line": 69,
+      "line": 71,
       "symbol": "vibe_mcp::tools::McpTool",
-      "end_line": 105,
-      "fingerprint": "tok1:e3c3c257a7147ae7766f7d2a2df84242f4b3d02216a89b0558a7542c4e64ae16"
+      "end_line": 111,
+      "fingerprint": "tok1:acabef08d2dd2a68d9bb7ddf520cfd049643a1770e8a206b99eefd09e57aef6e"
     },
     {
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/tools.rs",
       "item_kind": "struct",
-      "line": 199,
+      "line": 205,
       "symbol": "vibe_mcp::tools::ReadSubskillMcpTool",
-      "end_line": 208,
+      "end_line": 214,
       "fingerprint": "tok1:fb755a2dc3313eba121e287265c26e3d4c3769203e53433e864657da436cd68a"
     },
     {
@@ -70508,6 +70805,60 @@
       "symbol": "vibe_mcp::tools::agentic_explain::AgenticExplainMcpTool",
       "end_line": 27,
       "fingerprint": "tok1:bb751a7ac693f9ebf04766449fa37569b5ef2770f50134a0d2254a810d6b39e3"
+    },
+    {
+      "crate_name": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "item_kind": "mod",
+      "line": 4,
+      "symbol": "vibe_mcp::tools::annotations",
+      "end_line": 4,
+      "fingerprint": "tok1:bcb9e0f42dd9e427eb3f20c398c7cacec69be4b8d1cb18bb876c63642f7b8738"
+    },
+    {
+      "crate_name": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "item_kind": "struct",
+      "line": 9,
+      "symbol": "vibe_mcp::tools::annotations::ToolAnnotations",
+      "end_line": 37,
+      "fingerprint": "tok1:a80b6962e8ccbcbbc771c46bff6e92a2d037e69cbc30dc5b11fdbf46bc46adbe"
+    },
+    {
+      "crate_name": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "item_kind": "fn",
+      "line": 88,
+      "symbol": "vibe_mcp::tools::annotations::ToolAnnotations::destructive",
+      "end_line": 112,
+      "fingerprint": "tok1:9b78a0f436e224fced035903b4d666481b4d9117da0e59276476f1595dd652b7"
+    },
+    {
+      "crate_name": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "item_kind": "fn",
+      "line": 62,
+      "symbol": "vibe_mcp::tools::annotations::ToolAnnotations::mutating",
+      "end_line": 86,
+      "fingerprint": "tok1:095f724a3beb9f28d1b3083d602b5ea98431e60c645ad5b0a3dad9dce2e9e819"
+    },
+    {
+      "crate_name": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "item_kind": "fn",
+      "line": 40,
+      "symbol": "vibe_mcp::tools::annotations::ToolAnnotations::read_only",
+      "end_line": 60,
+      "fingerprint": "tok1:b836047d070f463fc8ca52948d91ccf13f3b3e5ef69b40b44520c15faa576064"
+    },
+    {
+      "crate_name": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "item_kind": "fn",
+      "line": 115,
+      "symbol": "vibe_mcp::tools::annotations::builtin_annotations",
+      "end_line": 169,
+      "fingerprint": "tok1:31e8d8ff4c63f58d757f8a4c1c4a9ff7c190b8fd98466f06d69bf5b8664379e9"
     },
     {
       "crate_name": "vibe-mcp",
@@ -70612,9 +70963,9 @@
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/tools.rs",
       "item_kind": "fn",
-      "line": 107,
+      "line": 113,
       "symbol": "vibe_mcp::tools::default_tools",
-      "end_line": 139,
+      "end_line": 145,
       "fingerprint": "tok1:4d257a1c984fb6fc51d5b1c8ed5e9eb8f7861d7fa7f01ca4cc542b4b0d5c544d"
     },
     {
@@ -71116,10 +71467,10 @@
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/tools/workflow/mutate.rs",
       "item_kind": "impl",
-      "line": 30,
+      "line": 41,
       "symbol": "vibe_mcp::tools::workflow::mutate::<impl McpTool for Mutation>",
-      "end_line": 86,
-      "fingerprint": "tok1:af0b5c41ddf740f541b3840b747073fc7868997f5996ed6b0858119c66f4c3b3"
+      "end_line": 104,
+      "fingerprint": "tok1:ba487d78815210c22cd98dd4795bc7da70481f8d42368829fa147dbd5cfc3f02"
     },
     {
       "crate_name": "vibe-mcp",
@@ -71146,7 +71497,7 @@
       "line": 20,
       "symbol": "vibe_mcp::tools::workflow::register",
       "end_line": 46,
-      "fingerprint": "tok1:259c9e7cb58f0b5942296652fb368e5d2c8e12ceb0f6f336b542ce447ae5e413"
+      "fingerprint": "tok1:c28f9588b9edbbaceb46ebf8e9c062554961aad990b05dd9346dc1e739e33f38"
     },
     {
       "crate_name": "vibe-mcp",
@@ -81936,8 +82287,8 @@
       "item_kind": "fn",
       "line": 53,
       "symbol": "vibe_requirements::change::fold::dialect::plan_dialect_fold",
-      "end_line": 117,
-      "fingerprint": "tok1:8fa09713b46a929db1c5462c39458f98a1361078847286bf145d2785a3f489f4"
+      "end_line": 138,
+      "fingerprint": "tok1:96268108efe812c295303121b9f62b3cd9e42da7ca4014c1b86a6d0941772ab5"
     },
     {
       "crate_name": "vibe-requirements",
@@ -84355,19 +84706,19 @@
       "crate_name": "vibe-requirements",
       "file": "crates/vibe-requirements/src/query.rs",
       "item_kind": "fn",
-      "line": 53,
+      "line": 55,
       "symbol": "vibe_requirements::query::RequirementsQuery::try_new",
-      "end_line": 67,
+      "end_line": 69,
       "fingerprint": "tok1:fa576d8fdf2a4c66e61206b817f4ca0557ba481f2ccb296c98ce25b7331c9693"
     },
     {
       "crate_name": "vibe-requirements",
       "file": "crates/vibe-requirements/src/query.rs",
       "item_kind": "fn",
-      "line": 114,
+      "line": 116,
       "symbol": "vibe_requirements::query::query",
-      "end_line": 262,
-      "fingerprint": "tok1:1621d710fd50780bd62ad1333403268839fe27e91cf327eef0f352a0f9c24274"
+      "end_line": 130,
+      "fingerprint": "tok1:49b31c79241a356f7126f1edd43513369d335c129eeffc986826faa6674e442a"
     },
     {
       "crate_name": "vibe-requirements",
@@ -92779,9 +93130,9 @@
       "crate_name": "vibe-specdoc",
       "file": "crates/vibe-specdoc/src/lib.rs",
       "item_kind": "fn",
-      "line": 185,
+      "line": 192,
       "symbol": "vibe_specdoc::Error::at",
-      "end_line": 192,
+      "end_line": 199,
       "fingerprint": "tok1:c4c5cb799f733d955a22c6fe6aca188d702651b1cb3e6703df07de16dda0bd40"
     },
     {
@@ -92891,6 +93242,15 @@
       "symbol": "vibe_specdoc::commonmark::tests::exact_sections_nested_fence_and_links_are_from_original_bytes",
       "end_line": 51,
       "fingerprint": "tok1:655d3677b9245b5bbb34557041239d219f2dcd8786904d9d53574e7d88a22834"
+    },
+    {
+      "crate_name": "vibe-specdoc",
+      "file": "crates/vibe-specdoc/src/compose.rs",
+      "item_kind": "mod",
+      "line": 19,
+      "symbol": "vibe_specdoc::compose",
+      "end_line": 19,
+      "fingerprint": "tok1:88a948fbb309b8b724d821858b8c075a282dc3e78e839f9374f3abc2bae7bfc4"
     },
     {
       "crate_name": "vibe-specdoc",
@@ -94939,18 +95299,18 @@
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "item_kind": "fn",
-      "line": 278,
+      "line": 282,
       "symbol": "vibe_workflow::diagnose::diagnose",
-      "end_line": 283,
+      "end_line": 287,
       "fingerprint": "tok1:c706e0b19f2eb5273ae9047cc9d7a82b1dcc8e32258951a09be3c7ffd1f78f5c"
     },
     {
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "item_kind": "fn",
-      "line": 284,
+      "line": 288,
       "symbol": "vibe_workflow::diagnose::diagnose_held",
-      "end_line": 454,
+      "end_line": 458,
       "fingerprint": "tok1:9c8a1d38891b6c71a6828e3bc53c2f8ceba84a4fb5e8fafa7b236c1b0f628073"
     },
     {
@@ -94997,6 +95357,87 @@
       "symbol": "vibe_workflow::error",
       "end_line": 4,
       "fingerprint": "tok1:59142bbae695a56f4d48d60630a24654edc948f3068c1d8fbba9600bb6c3ab14"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/exec/mod.rs",
+      "item_kind": "mod",
+      "line": 12,
+      "symbol": "vibe_workflow::exec",
+      "end_line": 12,
+      "fingerprint": "tok1:0446ccce08c10e4a2bd17c3abab5fd4b96fdba293de286f6957889d92c6466c5"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/exec/handler.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_workflow::exec::handler",
+      "end_line": 2,
+      "fingerprint": "tok1:df22acba4eed19ef3181da369b92e89fe3a2581f908cf934b6a915d85f85e689"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/exec/handler.rs",
+      "item_kind": "fn",
+      "line": 152,
+      "symbol": "vibe_workflow::exec::handler::project_process_steps",
+      "end_line": 325,
+      "fingerprint": "tok1:fc630f10de935f2b6901afac0799a4b5c73b513a5625eb5274e151ee78d00cc5"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/exec/runner.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_workflow::exec::runner",
+      "end_line": 2,
+      "fingerprint": "tok1:0446ccce08c10e4a2bd17c3abab5fd4b96fdba293de286f6957889d92c6466c5"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/exec/runner.rs",
+      "item_kind": "fn",
+      "line": 418,
+      "symbol": "vibe_workflow::exec::runner::ExecutionRunner<'a>::replay_forward",
+      "end_line": 460,
+      "fingerprint": "tok1:c99a882f899deac27b6bc0bf04bc038ad209cdc79f61091183027ff55395137a"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/exec/runner.rs",
+      "item_kind": "fn",
+      "line": 79,
+      "symbol": "vibe_workflow::exec::runner::ExecutionRunner<'a>::start_with_tree",
+      "end_line": 161,
+      "fingerprint": "tok1:2efef0eef81e4da253132ae15e7dba8b75890f79d335023eddce1621c04d8d37"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/exec/runner.rs",
+      "item_kind": "fn",
+      "line": 163,
+      "symbol": "vibe_workflow::exec::runner::ExecutionRunner<'a>::step",
+      "end_line": 416,
+      "fingerprint": "tok1:0133e9c9799bd49d0dd33ab18649b6cbb1a5fdbdafbc1eac3097b061c5ae2341"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/exec/tree.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_workflow::exec::tree",
+      "end_line": 2,
+      "fingerprint": "tok1:0446ccce08c10e4a2bd17c3abab5fd4b96fdba293de286f6957889d92c6466c5"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/exec/tree.rs",
+      "item_kind": "enum",
+      "line": 18,
+      "symbol": "vibe_workflow::exec::tree::ExecError",
+      "end_line": 64,
+      "fingerprint": "tok1:766e7b2cd1079ab1fc0cf0999ae96ac7b7e9de0b6ef7e257002574a7d26b4223"
     },
     {
       "crate_name": "vibe-workflow",
@@ -95049,8 +95490,8 @@
       "item_kind": "fn",
       "line": 216,
       "symbol": "vibe_workflow::frontier::next_with_upgrade",
-      "end_line": 271,
-      "fingerprint": "tok1:398f8110aa166e22be7a5ec16392ee8bb223fb306d7bd74c2bbf516687d4295a"
+      "end_line": 272,
+      "fingerprint": "tok1:c04da7ae824fb273bd37f1556ef5e77ff02cf39e153233ec9684c6b3c328cace"
     },
     {
       "crate_name": "vibe-workflow",
@@ -95128,9 +95569,9 @@
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/frontier.rs",
       "item_kind": "fn",
-      "line": 272,
+      "line": 273,
       "symbol": "vibe_workflow::frontier::submit_decision",
-      "end_line": 304,
+      "end_line": 305,
       "fingerprint": "tok1:55d6550ca6ac728c55ad58176481dcf65568f6569b8909fc456803ff4298510d"
     },
     {
@@ -95146,18 +95587,18 @@
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/frontier/tests.rs",
       "item_kind": "fn",
-      "line": 141,
+      "line": 142,
       "symbol": "vibe_workflow::frontier::tests::frontier_uses_observations_and_halts",
-      "end_line": 370,
+      "end_line": 371,
       "fingerprint": "tok1:969bfbd3f055444a416f3eb9bf6fc6664757db7b63f313e17ffe61b8a034b41d"
     },
     {
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/frontier.rs",
       "item_kind": "fn",
-      "line": 504,
+      "line": 505,
       "symbol": "vibe_workflow::frontier::verify_managed_apply",
-      "end_line": 598,
+      "end_line": 599,
       "fingerprint": "tok1:cb643cb82480f547428b2fbaebf06e2f057bdc49e45c067f342c7e9535df71c1"
     },
     {
@@ -95227,9 +95668,9 @@
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/model.rs",
       "item_kind": "mod",
-      "line": 3,
+      "line": 4,
       "symbol": "vibe_workflow::model",
-      "end_line": 3,
+      "end_line": 4,
       "fingerprint": "tok1:59142bbae695a56f4d48d60630a24654edc948f3068c1d8fbba9600bb6c3ab14"
     },
     {
@@ -95310,8 +95751,8 @@
       "item_kind": "fn",
       "line": 121,
       "symbol": "vibe_workflow::publication::tests::shared_start_consumes_exact_preview",
-      "end_line": 314,
-      "fingerprint": "tok1:414eaf7d331cc5a190e215ffdc301942f732d212390e6e06b9830dcb66491381"
+      "end_line": 316,
+      "fingerprint": "tok1:f02d27678029942da439fde7654bd4c724f01a20efc1fe3a5fc32d08eebcd7e9"
     },
     {
       "crate_name": "vibe-workflow",
@@ -95632,10 +96073,19 @@
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/tests/diagnose_distinguishes_consumer_domains.rs",
       "item_kind": "fn",
-      "line": 151,
+      "line": 196,
       "symbol": "vibe_workflow::tests::diagnose_distinguishes_consumer_domains::diagnose_distinguishes_consumer_domains",
-      "end_line": 347,
+      "end_line": 392,
       "fingerprint": "tok1:83e934e5813dd2e32153d3a3ce62855ad8482a169d59331bc318a461997eb77e"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/diagnose_distinguishes_consumer_domains.rs",
+      "item_kind": "fn",
+      "line": 415,
+      "symbol": "vibe_workflow::tests::diagnose_distinguishes_consumer_domains::diagnose_supports_sdd_and_legacy_vibesdd_and_detects_cross_group_drift",
+      "end_line": 489,
+      "fingerprint": "tok1:4a8e967db260ce52680f334233550b6bace3a2280f102aa4feeb3b7ff1524c59"
     },
     {
       "crate_name": "vibe-workflow",
@@ -95654,6 +96104,51 @@
       "symbol": "vibe_workflow::tests::effect_digest_and_gate_matrix::effect_digest_and_gate_matrix",
       "end_line": 330,
       "fingerprint": "tok1:42e66170cfc082be2d0c8cfbc2b831bd152f34cde01bafad0dc34ad63222a948"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/exec.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_workflow::tests::exec",
+      "end_line": 2,
+      "fingerprint": "tok1:0446ccce08c10e4a2bd17c3abab5fd4b96fdba293de286f6957889d92c6466c5"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/exec.rs",
+      "item_kind": "fn",
+      "line": 165,
+      "symbol": "vibe_workflow::tests::exec::authored_prop_088_process_projects_into_execution_tree",
+      "end_line": 266,
+      "fingerprint": "tok1:0e1631ba8b475172d147f7fb49200eae9bf5595ae473f1619d326c60a9d80810"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/exec.rs",
+      "item_kind": "fn",
+      "line": 91,
+      "symbol": "vibe_workflow::tests::exec::execution_tree_canonical_serialization_and_wire_allowlist",
+      "end_line": 163,
+      "fingerprint": "tok1:e1ab3a9b79d4351b692a461372394162f2ef40c9bd75a78a397c7e21ad88e00d"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/exec.rs",
+      "item_kind": "fn",
+      "line": 458,
+      "symbol": "vibe_workflow::tests::exec::operation_next_verdict_input_preserves_legacy_canonical_digest",
+      "end_line": 596,
+      "fingerprint": "tok1:f0e79a27b94d1e394ddeede3a702c887e4ba0f22e24c661fe9bd08bac4272031"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/exec.rs",
+      "item_kind": "fn",
+      "line": 268,
+      "symbol": "vibe_workflow::tests::exec::runner_deterministic_forward_only_replay_over_store_transact",
+      "end_line": 456,
+      "fingerprint": "tok1:b8bd719fc010d5877b3e137bc0108374a532d36a27eb2efcbf4b0a11b17a0859"
     },
     {
       "crate_name": "vibe-workflow",
@@ -95758,9 +96253,9 @@
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/tests/model.rs",
       "item_kind": "fn",
-      "line": 116,
+      "line": 119,
       "symbol": "vibe_workflow::tests::model::closed_workflow_tokens_and_prompt",
-      "end_line": 149,
+      "end_line": 152,
       "fingerprint": "tok1:444c9e555ec7f38fc36d6f1ee8ceb2ef4de3c73dedbc06f37d3eabe5667105e8"
     },
     {
@@ -96067,7 +96562,7 @@
       "line": 510,
       "symbol": "vibe_workflow::tracks::deslop::release::ack_deslop",
       "end_line": 541,
-      "fingerprint": "tok1:04686686f0379003c71b38862bc4877be6d6a1590e9acfbcccfb4091bbb97b09"
+      "fingerprint": "tok1:d1dfd8ad2ca995c5c93e3c7bd325721a5b9ec7ed0db11fb6eaf325f8b6a2031d"
     },
     {
       "crate_name": "vibe-workflow",
@@ -96238,7 +96733,7 @@
       "line": 59,
       "symbol": "vibe_workflow::tracks::promotion::promotion_prerequisites",
       "end_line": 91,
-      "fingerprint": "tok1:e5c00d350e9faba8906a1d1edd065f4e8e83dbb35af0da88beeeca1c1c7ba5db"
+      "fingerprint": "tok1:8803c8b3f603c3efc190a848d894bc804712aab7afd2d884acbf2e63f0c82d6f"
     },
     {
       "crate_name": "vibe-workflow",
@@ -98208,16 +98703,16 @@
       "item_kind": "fn",
       "line": 19,
       "symbol": "vibe_workspace::install::bootgen::own_boot::PreparedNodeBoot::prepare",
-      "end_line": 85,
-      "fingerprint": "tok1:ffc6a9fdea3c053f17584295db5c3ae7a73b3f149fcb6a72f09704bf281a1a5a"
+      "end_line": 91,
+      "fingerprint": "tok1:3cf9d551fc07fc73420cb77c95fe2462af13328782b9fd6bbb57392598ac67f5"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/install/bootgen/own_boot.rs",
       "item_kind": "fn",
-      "line": 100,
+      "line": 106,
       "symbol": "vibe_workspace::install::bootgen::own_boot::PreparedNodeBoot::simple",
-      "end_line": 139,
+      "end_line": 145,
       "fingerprint": "tok1:b3b24cf6f8774ef47a768596ce2a0bdeb87d973a907500404425f7c55eccce1c"
     },
     {
@@ -98458,10 +98953,19 @@
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/install/dialect_mirror.rs",
       "item_kind": "mod",
-      "line": 4,
+      "line": 3,
       "symbol": "vibe_workspace::install::dialect_mirror",
-      "end_line": 4,
+      "end_line": 3,
       "fingerprint": "tok1:318e4a223f75f986a99853345f3e170060d7bfc729a7aff3bc9e63f220c69fe9"
+    },
+    {
+      "crate_name": "vibe-workspace",
+      "file": "crates/vibe-workspace/src/install/dialect_mirror.rs",
+      "item_kind": "fn",
+      "line": 66,
+      "symbol": "vibe_workspace::install::dialect_mirror::sync_node_dialect_mirrors",
+      "end_line": 82,
+      "fingerprint": "tok1:c3028cc8739f068cbe888b86ab72eba1be39b87e0e6b1612e31726681c9e6e5d"
     },
     {
       "crate_name": "vibe-workspace",
@@ -98476,10 +98980,10 @@
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/install/dialect_mirror.rs",
       "item_kind": "fn",
-      "line": 54,
+      "line": 84,
       "symbol": "vibe_workspace::install::dialect_mirror::write_host_mirrors",
-      "end_line": 122,
-      "fingerprint": "tok1:89c468f449deb77b98c43d58ba8cce54308f5ff516a155fc62c71982eefcc4c8"
+      "end_line": 94,
+      "fingerprint": "tok1:90851f1d023303ab5533972fb8f22ae94918ba592a7bcdd6faddbd11ce347c9a"
     },
     {
       "crate_name": "vibe-workspace",
@@ -100195,36 +100699,36 @@
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "item_kind": "enum",
-      "line": 44,
+      "line": 56,
       "symbol": "vibe_workspace::system_prompt::agent_types::AgentTypeBody",
-      "end_line": 59,
-      "fingerprint": "tok1:b72216247afccb79b0367ecea3dcbbdf14b57952cea07f07aeebe584424b63d8"
+      "end_line": 73,
+      "fingerprint": "tok1:34dc24ff9adf66cd24f2e286206e3903d318167171f1bc57b58939f212c6dd75"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "item_kind": "struct",
-      "line": 61,
+      "line": 75,
       "symbol": "vibe_workspace::system_prompt::agent_types::AgentTypeSpec",
-      "end_line": 73,
+      "end_line": 87,
       "fingerprint": "tok1:d84fff87fc9f29692e798a906588f4e2c9f0f0b974699ba68fa2bd6315f7dd79"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "item_kind": "fn",
-      "line": 82,
+      "line": 96,
       "symbol": "vibe_workspace::system_prompt::agent_types::AgentTypeSpec::file",
-      "end_line": 86,
+      "end_line": 100,
       "fingerprint": "tok1:f46f2ed181504b4a436b83d6be9b415d15c14684b35dde108a1b6ffb828a10b7"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "item_kind": "fn",
-      "line": 76,
+      "line": 90,
       "symbol": "vibe_workspace::system_prompt::agent_types::AgentTypeSpec::type_name",
-      "end_line": 80,
+      "end_line": 94,
       "fingerprint": "tok1:b086a0e630ce3c159e1524c4a0d3d32d1495e47ae9f4a89e8bde178608d1c20d"
     },
     {
@@ -100248,6 +100752,15 @@
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
+      "item_kind": "struct",
+      "line": 44,
+      "symbol": "vibe_workspace::system_prompt::agent_types::PackageFileTarget",
+      "end_line": 54,
+      "fingerprint": "tok1:f0e2eda4682deccfb478d47cad49e0a8893caf6913c32dcc5ebc0d03c604f7bc"
+    },
+    {
+      "crate_name": "vibe-workspace",
+      "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "item_kind": "const",
       "line": 22,
       "symbol": "vibe_workspace::system_prompt::agent_types::WORKER_PREFACE",
@@ -100258,27 +100771,27 @@
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "item_kind": "fn",
-      "line": 89,
+      "line": 103,
       "symbol": "vibe_workspace::system_prompt::agent_types::builtin_agent_types",
-      "end_line": 110,
-      "fingerprint": "tok1:7dd0425b16452a0a5ddb8aec4ba6b8c3afcdaeef5092504f439b9eed7de00085"
+      "end_line": 129,
+      "fingerprint": "tok1:0b1360bc979ca470b4f903857f7c8fe173951070ad61f359824f76d8f5d13411"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "item_kind": "fn",
-      "line": 145,
+      "line": 164,
       "symbol": "vibe_workspace::system_prompt::agent_types::is_generated_agent_type",
-      "end_line": 180,
+      "end_line": 199,
       "fingerprint": "tok1:35d57b9d40b812afdf6f4f4f29745871c5eeba93021693685b628c5efc54186e"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "item_kind": "fn",
-      "line": 112,
+      "line": 131,
       "symbol": "vibe_workspace::system_prompt::agent_types::render_claude_agent_type",
-      "end_line": 143,
+      "end_line": 162,
       "fingerprint": "tok1:a163ef9f20afaa3ea827a220f86a7ecdd9d8bb3564c67a35d588aa9f654971d7"
     },
     {
@@ -100305,8 +100818,8 @@
       "item_kind": "fn",
       "line": 35,
       "symbol": "vibe_workspace::system_prompt::agent_types::sources::AgentTypeSources::resolve",
-      "end_line": 80,
-      "fingerprint": "tok1:867841931597be98eaf9f072f1c5fcba4d4d2f37cedb56b66050eaf1434ad639"
+      "end_line": 95,
+      "fingerprint": "tok1:bb19e0a4df404bdbbfb4222462d25647bf53e055b5425d4494f48b96fde46aac"
     },
     {
       "crate_name": "vibe-workspace",
@@ -100331,18 +100844,36 @@
       "file": "crates/vibe-workspace/src/system_prompt/agent_types/sources_tests.rs",
       "item_kind": "fn",
       "line": 11,
-      "symbol": "vibe_workspace::system_prompt::agent_types::sources_tests::executor_rules_come_from_the_locked_working_rules_slot",
-      "end_line": 43,
-      "fingerprint": "tok1:8809c01480fa1fa6d19ec55655a276d24f309fb49470c8874f4b890e7e24146c"
+      "symbol": "vibe_workspace::system_prompt::agent_types::sources_tests::executor_rules_come_from_the_locked_sdd_bounded_slot",
+      "end_line": 46,
+      "fingerprint": "tok1:11526ed7d2b363d503e6517e4588fa702b4398b08b61f60ea69a9a0f21ab9b37"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt/agent_types/sources_tests.rs",
       "item_kind": "fn",
-      "line": 45,
+      "line": 48,
+      "symbol": "vibe_workspace::system_prompt::agent_types::sources_tests::executor_rules_fall_back_to_legacy_working_rules_slot",
+      "end_line": 75,
+      "fingerprint": "tok1:04f2b4c7299b0a43bfb2775be48078ffa808e7252cda2292edbc217e13c5a143"
+    },
+    {
+      "crate_name": "vibe-workspace",
+      "file": "crates/vibe-workspace/src/system_prompt/agent_types/sources_tests.rs",
+      "item_kind": "fn",
+      "line": 77,
+      "symbol": "vibe_workspace::system_prompt::agent_types::sources_tests::executor_rules_prefer_sdd_bounded_when_both_are_locked",
+      "end_line": 116,
+      "fingerprint": "tok1:265bdb444ab4176b59a398e57bbef4c1ab2a1b2530af679df1f4a0f2ce6c28a5"
+    },
+    {
+      "crate_name": "vibe-workspace",
+      "file": "crates/vibe-workspace/src/system_prompt/agent_types/sources_tests.rs",
+      "item_kind": "fn",
+      "line": 118,
       "symbol": "vibe_workspace::system_prompt::agent_types::sources_tests::missing_package_and_missing_lane_are_unavailable",
-      "end_line": 83,
-      "fingerprint": "tok1:2f32b2ffb32c9205152a80d4f2bb01383b9b14299f225d017610e755bc910a4e"
+      "end_line": 156,
+      "fingerprint": "tok1:d9001f84c37b4cafcea1efb850c5a251846c3dde8dab2119828011fe9969f7f1"
     },
     {
       "crate_name": "vibe-workspace",
@@ -102236,182 +102767,191 @@
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 217,
+      "line": 165,
       "symbol": "xtask batch-review",
-      "end_line": 253,
+      "end_line": 201,
       "fingerprint": "tok1:00e684f2005ecb848847cf6e1ee7ea1e19253177e110afb38bc835bb1f258d90"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 82,
+      "line": 21,
       "symbol": "xtask bridge",
-      "end_line": 86,
+      "end_line": 25,
       "fingerprint": "tok1:8cfd10eaeceaf70f40a6e5dba5fc8c30b368cda1a5e1d58ad4caa88661af3b58"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 96,
+      "line": 35,
       "symbol": "xtask check-codegen",
-      "end_line": 99,
+      "end_line": 38,
       "fingerprint": "tok1:d800278ef3f770088e10b0ea59143b537c12f916ad3a33cde8b02198dd24b41a"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 88,
+      "line": 27,
       "symbol": "xtask codegen",
-      "end_line": 90,
+      "end_line": 29,
       "fingerprint": "tok1:a8c95198f3d9ea255bd2445ac9b73c21871ea614c1549947e7686f72d174d3ad"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 167,
+      "line": 115,
       "symbol": "xtask codemod",
-      "end_line": 176,
+      "end_line": 124,
       "fingerprint": "tok1:c1502dc23893f8e35cd27740aad23873066ac2bf0effdb366d5aec16cfb076cf"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 160,
+      "line": 99,
       "symbol": "xtask conform",
-      "end_line": 165,
+      "end_line": 104,
       "fingerprint": "tok1:4e941408f9f69f15e7ebc1f9bb5686d4398bcefe20f7885aa90afdc7dc9195ff"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 281,
+      "line": 229,
       "symbol": "xtask dist",
-      "end_line": 285,
+      "end_line": 233,
       "fingerprint": "tok1:fadd4445179ea33d8127982a992ee12d36fb406c36b36c6ad8da4552d38eebee"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 267,
+      "line": 215,
       "symbol": "xtask embed-doc-shell",
-      "end_line": 279,
+      "end_line": 227,
       "fingerprint": "tok1:3db3ce106ed2c87ee9d916b94af6dc3fd0b7256ccdc16ee7b682e945c35b3e42"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 178,
+      "line": 126,
       "symbol": "xtask fast-loop",
-      "end_line": 196,
+      "end_line": 144,
       "fingerprint": "tok1:b683101ef149ce33aab0fd679cbafad95404e35085f5c1d668f81309c85a1360"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 198,
+      "line": 106,
+      "symbol": "xtask fs-guard",
+      "end_line": 113,
+      "fingerprint": "tok1:2e9a6bb78af05ada3ff98ecf03039d0190ca8c68418847bffdd8064d4db5df63"
+    },
+    {
+      "crate_name": "xtask",
+      "file": "xtask/src/cli.rs",
+      "item_kind": "command",
+      "line": 146,
       "symbol": "xtask health",
-      "end_line": 215,
+      "end_line": 163,
       "fingerprint": "tok1:3f9b61e475369cfd2cd41ee7d7d3df8bcd011e8a62192aaf1d70b28f4cf12db6"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 287,
+      "line": 235,
       "symbol": "xtask mirror",
-      "end_line": 314,
+      "end_line": 262,
       "fingerprint": "tok1:86fb03587718c4a12872fc3e2c02b427bcf673c6b3f49176d4f9e4631659e6e7"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 92,
+      "line": 31,
       "symbol": "xtask opencode-bases",
-      "end_line": 94,
+      "end_line": 33,
       "fingerprint": "tok1:1a80da118596cbbcc80a66583860eda59d372c7d0223d8b7defcc986c0437eb5"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 316,
+      "line": 264,
       "symbol": "xtask rebuild",
-      "end_line": 335,
+      "end_line": 283,
       "fingerprint": "tok1:5cfb41e1b381215fe1ee383ec7e302eb7f30b1f30aac00dcf8703cf4e6d75472"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 101,
+      "line": 40,
       "symbol": "xtask specmap",
-      "end_line": 108,
+      "end_line": 47,
       "fingerprint": "tok1:fbe6c584e566b7fd87173656bdef1b872922db27e427c512494a9ea4afb78535"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 255,
+      "line": 203,
       "symbol": "xtask sync-engines",
-      "end_line": 265,
+      "end_line": 213,
       "fingerprint": "tok1:c547faf34c7c53c98f0e817d328ba77a2e332e79699bd15623d21d15caed4255"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 110,
+      "line": 49,
       "symbol": "xtask test-gate",
-      "end_line": 117,
+      "end_line": 56,
       "fingerprint": "tok1:9085bdbdfb85320e9fdf4f484410b364700d00459cbaacef9094732519989d36"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 153,
+      "line": 92,
       "symbol": "xtask trace",
-      "end_line": 158,
+      "end_line": 97,
       "fingerprint": "tok1:de63ddcbaf0c10f572c2be2b59c2f0c9381f0a17f23163b8d82191812116fc58"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 119,
+      "line": 58,
       "symbol": "xtask tripwire",
-      "end_line": 131,
+      "end_line": 70,
       "fingerprint": "tok1:8c04426dd6b299c86bb9889ab642fdac03057111c350768e8b110d4d07aff898"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 133,
+      "line": 72,
       "symbol": "xtask vibenvm-conform",
-      "end_line": 151,
+      "end_line": 90,
       "fingerprint": "tok1:c7c30f65edc689e8005b38284f5f0927b22f651f2f72c3027dea34b076557b10"
     },
     {
       "crate_name": "xtask",
-      "file": "xtask/src/main.rs",
+      "file": "xtask/src/cli.rs",
       "item_kind": "command",
-      "line": 337,
+      "line": 285,
       "symbol": "xtask wire-diff",
-      "end_line": 355,
+      "end_line": 303,
       "fingerprint": "tok1:33e27340871ff436017c9a6166b256a5a5cb70a6cf12c6f5e66bd4f6c78d9de1"
     },
     {
@@ -105078,7 +105618,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/closure.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::closure::DeclaredSkillProjection::unresolved_references",
-      "line": 152,
+      "line": 170,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-INSTALL",
       "verb": "implements"
@@ -105118,7 +105658,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::activation",
-      "line": 157,
+      "line": 172,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
       "verb": "documents"
@@ -105126,7 +105666,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::activation_intent",
-      "line": 67,
+      "line": 91,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
       "verb": "documents"
@@ -105134,7 +105674,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::install",
-      "line": 7,
+      "line": 30,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-INSTALL",
       "verb": "implements"
@@ -105142,7 +105682,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::uninstall",
-      "line": 232,
+      "line": 247,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-UNINSTALL",
       "verb": "implements"
@@ -105150,7 +105690,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::operations::declared_skill_activation_status",
-      "line": 323,
+      "line": 339,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
       "verb": "documents"
@@ -112879,7 +113419,7 @@
     {
       "file": "crates/vibe-check/src/lib.rs",
       "from_symbol": "vibe_check::CheckId::all",
-      "line": 241,
+      "line": 245,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter",
       "verb": "implements"
@@ -112887,7 +113427,7 @@
     {
       "file": "crates/vibe-check/src/lib.rs",
       "from_symbol": "vibe_check::CheckId::as_str",
-      "line": 202,
+      "line": 205,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter",
       "verb": "implements"
@@ -112895,7 +113435,7 @@
     {
       "file": "crates/vibe-check/src/lib.rs",
       "from_symbol": "vibe_check::Severity::as_str",
-      "line": 293,
+      "line": 298,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter",
       "verb": "implements"
@@ -112903,7 +113443,7 @@
     {
       "file": "crates/vibe-check/src/lib.rs",
       "from_symbol": "vibe_check::all_checks",
-      "line": 466,
+      "line": 471,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter",
       "verb": "implements"
@@ -112911,7 +113451,7 @@
     {
       "file": "crates/vibe-check/src/lib.rs",
       "from_symbol": "vibe_check::check_project",
-      "line": 520,
+      "line": 526,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter",
       "verb": "implements"
@@ -112951,7 +113491,7 @@
     {
       "file": "crates/vibe-check/src/checks/boot_directory.rs",
       "from_symbol": "vibe_check::checks::boot_directory::is_generated_system_prompt_file",
-      "line": 204,
+      "line": 225,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-ARTIFACTS-NOT-TRACKED",
       "verb": "implements"
@@ -112962,6 +113502,14 @@
       "line": 9,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-ARTIFACTS-NOT-TRACKED",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-check/src/checks/boot_index.rs",
+      "from_symbol": "vibe_check::checks::boot_index",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-HOST-BOOT",
       "verb": "implements"
     },
     {
@@ -113505,7 +114053,7 @@
     {
       "file": "crates/vibe-check/tests/check_cells_oracle.rs",
       "from_symbol": "vibe_check::tests::check_cells_oracle::manifest_validity_accepts_a_builtin_log_extension",
-      "line": 236,
+      "line": 243,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#CONTRIB-GRAMMAR",
       "verb": "verifies"
@@ -113513,7 +114061,7 @@
     {
       "file": "crates/vibe-check/tests/check_cells_oracle.rs",
       "from_symbol": "vibe_check::tests::check_cells_oracle::manifest_validity_names_an_unknown_nested_extension_field",
-      "line": 260,
+      "line": 267,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#CONTRIB-GRAMMAR",
       "verb": "verifies"
@@ -113933,6 +114481,14 @@
       "file": "crates/vibe-cli/src/cli/mcp.rs",
       "from_symbol": "vibe_cli::cli::mcp",
       "line": 6,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/cli/mcp_inventory_tests.rs",
+      "from_symbol": "vibe_cli::cli::mcp_inventory_tests",
+      "line": 9,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary",
       "verb": "implements"
@@ -116128,7 +116684,7 @@
     {
       "file": "crates/vibe-cli/src/commands/clean.rs",
       "from_symbol": "vibe_cli::commands::clean::apply_wipe",
-      "line": 128,
+      "line": 132,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-053#CLEAN-REMOVES-DERIVED",
       "verb": "implements"
@@ -116195,6 +116751,14 @@
       "line": 21,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#OBS-TRACE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/consent.rs",
+      "from_symbol": "vibe_cli::commands::consent",
+      "line": 10,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#cli-surface",
       "verb": "implements"
     },
     {
@@ -116504,7 +117068,7 @@
     {
       "file": "crates/vibe-cli/src/commands/dialect.rs",
       "from_symbol": "vibe_cli::commands::dialect::CheckReport::print",
-      "line": 147,
+      "line": 152,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CHECK-TEXT",
       "verb": "implements"
@@ -116512,7 +117076,7 @@
     {
       "file": "crates/vibe-cli/src/commands/dialect.rs",
       "from_symbol": "vibe_cli::commands::dialect::check",
-      "line": 71,
+      "line": 76,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CHECK-REPORT",
       "verb": "implements"
@@ -116520,7 +117084,7 @@
     {
       "file": "crates/vibe-cli/src/commands/dialect.rs",
       "from_symbol": "vibe_cli::commands::dialect::run",
-      "line": 60,
+      "line": 61,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-COMMANDS",
       "verb": "implements"
@@ -117096,6 +117660,14 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/init/helpers.rs",
+      "from_symbol": "vibe_cli::commands::init::helpers::ensure_boot_lock_gitignored",
+      "line": 397,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-085#INIT-NEVER-REWRITES-AN-EXISTING-GITIGNORE",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/init/kinds.rs",
       "from_symbol": "vibe_cli::commands::init::kinds",
       "line": 12,
@@ -117168,33 +117740,33 @@
       "verb": "implements"
     },
     {
-      "file": "crates/vibe-cli/src/commands/init/root_role.rs",
-      "from_symbol": "vibe_cli::commands::init::root_role::tests::foundation_init_dialogue_fresh_names_and_legacy_manifest",
-      "line": 502,
+      "file": "crates/vibe-cli/src/commands/init/root_role_tests.rs",
+      "from_symbol": "vibe_cli::commands::init::root_role_tests::foundation_init_dialogue_fresh_names_and_legacy_manifest",
+      "line": 140,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#INIT-MINUTE-ZERO",
       "verb": "verifies"
     },
     {
-      "file": "crates/vibe-cli/src/commands/init/root_role.rs",
-      "from_symbol": "vibe_cli::commands::init::root_role::tests::foundation_init_dialogue_prefill_and_override",
-      "line": 442,
+      "file": "crates/vibe-cli/src/commands/init/root_role_tests.rs",
+      "from_symbol": "vibe_cli::commands::init::root_role_tests::foundation_init_dialogue_prefill_and_override",
+      "line": 80,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#INIT-GROUP-PRECEDENCE",
       "verb": "verifies"
     },
     {
-      "file": "crates/vibe-cli/src/commands/init/root_role.rs",
-      "from_symbol": "vibe_cli::commands::init::root_role::tests::foundation_init_dialogue_supplied_identity_skips_questions",
-      "line": 466,
+      "file": "crates/vibe-cli/src/commands/init/root_role_tests.rs",
+      "from_symbol": "vibe_cli::commands::init::root_role_tests::foundation_init_dialogue_supplied_identity_skips_questions",
+      "line": 104,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#INIT-GROUP-PRECEDENCE",
       "verb": "verifies"
     },
     {
-      "file": "crates/vibe-cli/src/commands/init/root_role.rs",
-      "from_symbol": "vibe_cli::commands::init::root_role::tests::from_flow_refuses_interactive_package",
-      "line": 527,
+      "file": "crates/vibe-cli/src/commands/init/root_role_tests.rs",
+      "from_symbol": "vibe_cli::commands::init::root_role_tests::from_flow_refuses_interactive_package",
+      "line": 165,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-088#INIT-FROM-FLOW",
       "verb": "verifies"
@@ -117202,7 +117774,7 @@
     {
       "file": "crates/vibe-cli/src/commands/init/mod.rs",
       "from_symbol": "vibe_cli::commands::init::run",
-      "line": 46,
+      "line": 47,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initialization",
       "verb": "implements"
@@ -117803,7 +118375,7 @@
     {
       "file": "crates/vibe-cli/src/commands/lifecycle.rs",
       "from_symbol": "vibe_cli::commands::lifecycle::classify_outcome",
-      "line": 462,
+      "line": 461,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#ENGINE-ALGORITHM",
       "verb": "implements"
@@ -117867,7 +118439,7 @@
     {
       "file": "crates/vibe-cli/src/commands/lifecycle.rs",
       "from_symbol": "vibe_cli::commands::lifecycle::lifecycle_family",
-      "line": 512,
+      "line": 511,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#ENGINE-ALGORITHM",
       "verb": "implements"
@@ -120495,7 +121067,7 @@
     {
       "file": "crates/vibe-cli/src/commands/requirements.rs",
       "from_symbol": "vibe_cli::commands::requirements",
-      "line": 26,
+      "line": 25,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#FACT-QUERY-CONTRACT",
       "verb": "implements"
@@ -120503,7 +121075,7 @@
     {
       "file": "crates/vibe-cli/src/commands/requirements.rs",
       "from_symbol": "vibe_cli::commands::requirements::run",
-      "line": 37,
+      "line": 35,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#FACT-QUERY-CONTRACT",
       "verb": "implements"
@@ -121038,6 +121610,22 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/spec/compose.rs",
+      "from_symbol": "vibe_cli::commands::spec::compose",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-045#ORDINARY-COMMONMARK-PARSER",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/spec/compose.rs",
+      "from_symbol": "vibe_cli::commands::spec::compose::run",
+      "line": 325,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-045#ORDINARY-COMMONMARK-PARSER",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/spec/fmt.rs",
       "from_symbol": "vibe_cli::commands::spec::fmt",
       "line": 1,
@@ -121184,7 +121772,7 @@
     {
       "file": "crates/vibe-cli/src/commands/spec/mod.rs",
       "from_symbol": "vibe_cli::commands::spec::run",
-      "line": 8,
+      "line": 9,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-COMMAND",
       "verb": "implements"
@@ -121224,7 +121812,7 @@
     {
       "file": "crates/vibe-cli/src/commands/spec/mod.rs",
       "from_symbol": "vibe_cli::commands::spec::tests::foundation_spec_admission_legacy",
-      "line": 47,
+      "line": 49,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-CREATE-ONLY",
       "verb": "verifies"
@@ -121232,7 +121820,7 @@
     {
       "file": "crates/vibe-cli/src/commands/spec/mod.rs",
       "from_symbol": "vibe_cli::commands::spec::tests::foundation_spec_admission_linked_project_and_ancestor",
-      "line": 142,
+      "line": 144,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-COMMAND",
       "verb": "verifies"
@@ -121240,7 +121828,7 @@
     {
       "file": "crates/vibe-cli/src/commands/spec/mod.rs",
       "from_symbol": "vibe_cli::commands::spec::tests::foundation_spec_admission_links",
-      "line": 119,
+      "line": 121,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-COMMAND",
       "verb": "verifies"
@@ -121248,7 +121836,7 @@
     {
       "file": "crates/vibe-cli/src/commands/spec/mod.rs",
       "from_symbol": "vibe_cli::commands::spec::tests::foundation_spec_admission_policy_and_paths",
-      "line": 74,
+      "line": 76,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-COMMAND",
       "verb": "verifies"
@@ -124578,7 +125166,7 @@
     {
       "file": "crates/vibe-cli/src/commands/workflow/mod.rs",
       "from_symbol": "vibe_cli::commands::workflow::execute",
-      "line": 70,
+      "line": 86,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONTROL-LEVELS",
       "verb": "implements"
@@ -128454,7 +129042,7 @@
     },
     {
       "file": "crates/vibe-cli/tests/cli_init/init_gitignore.rs",
-      "from_symbol": "vibe_cli::tests::cli_init::init_gitignore::init_keeps_existing_ignore_files_except_the_local_settings_append",
+      "from_symbol": "vibe_cli::tests::cli_init::init_gitignore::init_only_appends_missing_local_settings_and_boot_lock_rules_to_existing_root_ignore",
       "line": 49,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-085#INIT-NEVER-REWRITES-AN-EXISTING-GITIGNORE",
@@ -131538,6 +132126,230 @@
       "verb": "verifies"
     },
     {
+      "file": "crates/vibe-cli/tests/trinity_w0a_boot.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w0a_boot",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-HOST-BOOT",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w0a_cli.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w0a_cli::project_metadata_refusal_preserves_nested_package_fields",
+      "line": 454,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#INIT-ROOT-ROLE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w0a_dialect.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w0a_dialect",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-COMMANDS",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w0a_dialect.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w0a_dialect::human_requirements_and_units_pair_unicode_title_with_exact_uri",
+      "line": 210,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-079#TITLE-CODEC-DECODE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w0a_dialect.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w0a_dialect::openspec_explains_unapplied_delta_without_blocking",
+      "line": 98,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-082#UNAPPLIED-CONTENT",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd/bridge.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w1_vibesdd::bridge::w1_bridge_pair_control",
+      "line": 119,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd/promotion.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w1_vibesdd::promotion::w1_selected_promotion_adopt_and_refusals",
+      "line": 442,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-091#VIBESDD-SKILL-ADOPT",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd/promotion.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w1_vibesdd::promotion::w1_selected_promotion_import",
+      "line": 370,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w1_vibesdd::w1_build_evidence_boundary",
+      "line": 1338,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-091#VIBESDD-SKILL-BUILD",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w1_vibesdd::w1_inspect_preserves_axes",
+      "line": 1642,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-091#VIBESDD-SKILL-INSPECT",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w1_vibesdd.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w1_vibesdd::w1_recover_native_fold",
+      "line": 778,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-091#VIBESDD-SKILL-REVIEW",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::family::w2_offline_family_registration_and_coexistence",
+      "line": 2901,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-SELECTION",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_apply_and_verify_distinguish_execution_from_trace",
+      "line": 833,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-STATES",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_attach_journals_only_reviewed_effects",
+      "line": 1449,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-082#CORPUS-UPSTREAM-COMPARISON",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_authoring_routes_stop_at_the_artifact_frontier",
+      "line": 383,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-088#GATES-DO-NOT-CHANGE-STATE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_bindings_follow_installed_providers",
+      "line": 254,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-HOST-BOOT",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_classic_setup_respects_external_ownership",
+      "line": 117,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-018#skill-decl",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_detach_recovers_only_receipted_effects",
+      "line": 1643,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-082#CORPUS-UPSTREAM-COMPARISON",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_graduation_rechecks_authority_source_and_target",
+      "line": 1951,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_installed_reverse_only_round_trip",
+      "line": 3338,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-082#FOLD-CLOSURE-FOR-OPENSPEC",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_neon_resolves_rule_owner_and_reconciles_portable_tasks",
+      "line": 1295,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-088#GATES-DO-NOT-CHANGE-STATE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_pinned_upstream_continues_after_detach",
+      "line": 3347,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-082#CORPUS-UPSTREAM-COMPARISON",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_pristine_export_changes_only_the_copy",
+      "line": 1787,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-082#CORPUS-UPSTREAM-COMPARISON",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w2_openspec.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w2_openspec::w2_sync_preview_and_one_finalizer_have_distinct_effects",
+      "line": 1133,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-082#FOLD-CLOSURE-FOR-OPENSPEC",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w3_speckit.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w3_speckit::mixed_process::w3_five_flows_obey_subject_and_process_precedence",
+      "line": 3745,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-084#STATUS-CHANGE-SELECTION",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w3_speckit.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w3_speckit::mixed_process::w3_five_flows_obey_subject_and_process_precedence",
+      "line": 3747,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-RESOLUTION",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w3_speckit.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w3_speckit::mixed_process::w3_five_flows_obey_subject_and_process_precedence",
+      "line": 3746,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-088#PROCESS-SELECTION",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_w3_speckit.rs",
+      "from_symbol": "vibe_cli::tests::trinity_w3_speckit::w3_graduation_preserves_source_identity_and_blocks_loss",
+      "line": 2889,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE",
+      "verb": "verifies"
+    },
+    {
       "file": "crates/vibe-cli/tests/upgrade_support/mod.rs",
       "from_symbol": "vibe_cli::tests::upgrade_support",
       "line": 2,
@@ -132529,6 +133341,22 @@
       "file": "crates/vibe-cli/tests/workflow_mcp_parity.rs",
       "from_symbol": "vibe_cli::tests::workflow_mcp_parity::seven_tools_match_cli_bytes_and_authority",
       "line": 222,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/workflow_mcp_parity.rs",
+      "from_symbol": "vibe_cli::tests::workflow_mcp_parity::verdict_input_next_parity_and_decide_requires_detached_proof",
+      "line": 463,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-DIGEST-APPROVAL",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/workflow_mcp_parity.rs",
+      "from_symbol": "vibe_cli::tests::workflow_mcp_parity::verdict_input_next_parity_and_decide_requires_detached_proof",
+      "line": 462,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
       "verb": "verifies"
@@ -143129,7 +143957,7 @@
     {
       "file": "crates/vibe-dialect/src/diagnostic.rs",
       "from_symbol": "vibe_dialect::diagnostic::ALL_CODES",
-      "line": 145,
+      "line": 147,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST",
       "verb": "implements"
@@ -143153,7 +143981,7 @@
     {
       "file": "crates/vibe-dialect/src/diagnostic.rs",
       "from_symbol": "vibe_dialect::diagnostic::sort_diagnostics",
-      "line": 191,
+      "line": 194,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIAGNOSTIC-ORDER",
       "verb": "implements"
@@ -143169,7 +143997,7 @@
     {
       "file": "crates/vibe-dialect/src/diagnostic/tests.rs",
       "from_symbol": "vibe_dialect::diagnostic::tests::foundation_vocabulary_matches_normative_table",
-      "line": 80,
+      "line": 81,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST",
       "verb": "verifies"
@@ -143489,7 +144317,7 @@
     {
       "file": "crates/vibe-dialect/src/openspec/change/document.rs",
       "from_symbol": "vibe_dialect::openspec::change::document::misplaced_deltas",
-      "line": 197,
+      "line": 215,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-082#RULE-MISPLACED-DELTA",
       "verb": "implements"
@@ -156801,7 +157629,7 @@
     {
       "file": "crates/vibe-mcp/src/lib.rs",
       "from_symbol": "vibe_mcp::Server<T>::new",
-      "line": 223,
+      "line": 224,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#server",
       "verb": "implements"
@@ -156809,7 +157637,7 @@
     {
       "file": "crates/vibe-mcp/src/lib.rs",
       "from_symbol": "vibe_mcp::Server<T>::run",
-      "line": 259,
+      "line": 260,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#server",
       "verb": "implements"
@@ -156817,7 +157645,7 @@
     {
       "file": "crates/vibe-mcp/src/lib.rs",
       "from_symbol": "vibe_mcp::ServerError",
-      "line": 325,
+      "line": 326,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#errors",
       "verb": "implements"
@@ -156825,7 +157653,7 @@
     {
       "file": "crates/vibe-mcp/src/lib.rs",
       "from_symbol": "vibe_mcp::ToolError",
-      "line": 114,
+      "line": 115,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#errors",
       "verb": "implements"
@@ -157142,7 +157970,7 @@
     {
       "file": "crates/vibe-mcp/src/lib.rs",
       "from_symbol": "vibe_mcp::dispatch_one",
-      "line": 354,
+      "line": 355,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#server",
       "verb": "implements"
@@ -157158,7 +157986,7 @@
     {
       "file": "crates/vibe-mcp/src/dispatcher.rs",
       "from_symbol": "vibe_mcp::dispatcher::<impl Dispatcher>",
-      "line": 13,
+      "line": 21,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
       "verb": "implements"
@@ -157616,7 +158444,7 @@
     {
       "file": "crates/vibe-mcp/src/tools.rs",
       "from_symbol": "vibe_mcp::tools::ListToolsMcpTool",
-      "line": 164,
+      "line": 170,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
       "verb": "implements"
@@ -157624,7 +158452,7 @@
     {
       "file": "crates/vibe-mcp/src/tools.rs",
       "from_symbol": "vibe_mcp::tools::MaterialiseSubskillMcpTool",
-      "line": 365,
+      "line": 371,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
       "verb": "implements"
@@ -157632,7 +158460,7 @@
     {
       "file": "crates/vibe-mcp/src/tools.rs",
       "from_symbol": "vibe_mcp::tools::McpTool",
-      "line": 80,
+      "line": 82,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
       "verb": "implements"
@@ -157640,7 +158468,7 @@
     {
       "file": "crates/vibe-mcp/src/tools.rs",
       "from_symbol": "vibe_mcp::tools::ReadSubskillMcpTool",
-      "line": 207,
+      "line": 213,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
       "verb": "implements"
@@ -157659,6 +158487,54 @@
       "line": 26,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-018#transports",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "from_symbol": "vibe_mcp::tools::annotations",
+      "line": 4,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "from_symbol": "vibe_mcp::tools::annotations::ToolAnnotations",
+      "line": 24,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "from_symbol": "vibe_mcp::tools::annotations::ToolAnnotations::destructive",
+      "line": 99,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "from_symbol": "vibe_mcp::tools::annotations::ToolAnnotations::mutating",
+      "line": 73,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "from_symbol": "vibe_mcp::tools::annotations::ToolAnnotations::read_only",
+      "line": 51,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-mcp/src/tools/annotations.rs",
+      "from_symbol": "vibe_mcp::tools::annotations::builtin_annotations",
+      "line": 124,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
       "verb": "implements"
     },
     {
@@ -157752,7 +158628,7 @@
     {
       "file": "crates/vibe-mcp/src/tools.rs",
       "from_symbol": "vibe_mcp::tools::default_tools",
-      "line": 109,
+      "line": 115,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-015#tools",
       "verb": "implements"
@@ -158214,7 +159090,7 @@
     {
       "file": "crates/vibe-mcp/src/tools/workflow/mutate.rs",
       "from_symbol": "vibe_mcp::tools::workflow::mutate::<impl McpTool for Mutation>",
-      "line": 30,
+      "line": 41,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
       "verb": "implements"
@@ -170296,7 +171172,7 @@
     {
       "file": "crates/vibe-requirements/src/query.rs",
       "from_symbol": "vibe_requirements::query::RequirementsQuery::try_new",
-      "line": 54,
+      "line": 56,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#FACT-QUERY-CONTRACT",
       "verb": "implements"
@@ -170304,7 +171180,7 @@
     {
       "file": "crates/vibe-requirements/src/query.rs",
       "from_symbol": "vibe_requirements::query::query",
-      "line": 121,
+      "line": 123,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#FACT-QUERY-CONTRACT",
       "verb": "implements"
@@ -177984,7 +178860,7 @@
     {
       "file": "crates/vibe-specdoc/src/lib.rs",
       "from_symbol": "vibe_specdoc::Error::at",
-      "line": 186,
+      "line": 193,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-045#root",
       "verb": "implements"
@@ -178087,6 +178963,14 @@
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-045#ORDINARY-COMMONMARK-PARSER",
       "verb": "verifies",
       "pinned_r": 1
+    },
+    {
+      "file": "crates/vibe-specdoc/src/compose.rs",
+      "from_symbol": "vibe_specdoc::compose",
+      "line": 19,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-045#ORDINARY-COMMONMARK-PARSER",
+      "verb": "implements"
     },
     {
       "file": "crates/vibe-specdoc/src/convert.rs",
@@ -180002,7 +180886,7 @@
     {
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "from_symbol": "vibe_workflow::diagnose::diagnose",
-      "line": 279,
+      "line": 283,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
       "verb": "implements"
@@ -180010,7 +180894,7 @@
     {
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "from_symbol": "vibe_workflow::diagnose::diagnose_held",
-      "line": 285,
+      "line": 289,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
       "verb": "implements"
@@ -180053,6 +180937,78 @@
       "line": 4,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CRATE-LAYERING",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/exec/mod.rs",
+      "from_symbol": "vibe_workflow::exec",
+      "line": 12,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/exec/handler.rs",
+      "from_symbol": "vibe_workflow::exec::handler",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-CYCLE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/exec/handler.rs",
+      "from_symbol": "vibe_workflow::exec::handler::project_process_steps",
+      "line": 164,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-CYCLE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/exec/runner.rs",
+      "from_symbol": "vibe_workflow::exec::runner",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/exec/runner.rs",
+      "from_symbol": "vibe_workflow::exec::runner::ExecutionRunner<'a>::replay_forward",
+      "line": 421,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/exec/runner.rs",
+      "from_symbol": "vibe_workflow::exec::runner::ExecutionRunner<'a>::start_with_tree",
+      "line": 80,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/exec/runner.rs",
+      "from_symbol": "vibe_workflow::exec::runner::ExecutionRunner<'a>::step",
+      "line": 165,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/exec/tree.rs",
+      "from_symbol": "vibe_workflow::exec::tree",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/exec/tree.rs",
+      "from_symbol": "vibe_workflow::exec::tree::ExecError",
+      "line": 20,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
       "verb": "implements"
     },
     {
@@ -180170,7 +181126,7 @@
     {
       "file": "crates/vibe-workflow/src/frontier.rs",
       "from_symbol": "vibe_workflow::frontier::submit_decision",
-      "line": 276,
+      "line": 277,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
       "verb": "implements"
@@ -180186,7 +181142,7 @@
     {
       "file": "crates/vibe-workflow/src/frontier/tests.rs",
       "from_symbol": "vibe_workflow::frontier::tests::frontier_uses_observations_and_halts",
-      "line": 142,
+      "line": 143,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
       "verb": "verifies"
@@ -180194,7 +181150,7 @@
     {
       "file": "crates/vibe-workflow/src/frontier.rs",
       "from_symbol": "vibe_workflow::frontier::verify_managed_apply",
-      "line": 505,
+      "line": 506,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-DIALECT-BRIDGE",
       "verb": "implements"
@@ -180258,7 +181214,7 @@
     {
       "file": "crates/vibe-workflow/src/model.rs",
       "from_symbol": "vibe_workflow::model",
-      "line": 3,
+      "line": 4,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CRATE-LAYERING",
       "verb": "implements"
@@ -180619,7 +181575,15 @@
     {
       "file": "crates/vibe-workflow/tests/diagnose_distinguishes_consumer_domains.rs",
       "from_symbol": "vibe_workflow::tests::diagnose_distinguishes_consumer_domains::diagnose_distinguishes_consumer_domains",
-      "line": 152,
+      "line": 197,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/diagnose_distinguishes_consumer_domains.rs",
+      "from_symbol": "vibe_workflow::tests::diagnose_distinguishes_consumer_domains::diagnose_supports_sdd_and_legacy_vibesdd_and_detects_cross_group_drift",
+      "line": 416,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
       "verb": "verifies"
@@ -180638,6 +181602,46 @@
       "line": 42,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-DIGEST-APPROVAL",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/exec.rs",
+      "from_symbol": "vibe_workflow::tests::exec",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/exec.rs",
+      "from_symbol": "vibe_workflow::tests::exec::authored_prop_088_process_projects_into_execution_tree",
+      "line": 166,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-088#AUTHORED-PROCESS-CYCLE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/exec.rs",
+      "from_symbol": "vibe_workflow::tests::exec::execution_tree_canonical_serialization_and_wire_allowlist",
+      "line": 92,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-PORTABLE-STATE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/exec.rs",
+      "from_symbol": "vibe_workflow::tests::exec::operation_next_verdict_input_preserves_legacy_canonical_digest",
+      "line": 459,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/exec.rs",
+      "from_symbol": "vibe_workflow::tests::exec::runner_deterministic_forward_only_replay_over_store_transact",
+      "line": 269,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER",
       "verb": "verifies"
     },
     {
@@ -180731,7 +181735,7 @@
     {
       "file": "crates/vibe-workflow/tests/model.rs",
       "from_symbol": "vibe_workflow::tests::model::closed_workflow_tokens_and_prompt",
-      "line": 117,
+      "line": 120,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CRATE-LAYERING",
       "verb": "verifies"
@@ -182983,7 +183987,7 @@
     {
       "file": "crates/vibe-workspace/src/install/bootgen/own_boot.rs",
       "from_symbol": "vibe_workspace::install::bootgen::own_boot::PreparedNodeBoot::simple",
-      "line": 100,
+      "line": 106,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-HOST-BOOT",
       "verb": "implements"
@@ -183214,9 +184218,17 @@
     {
       "file": "crates/vibe-workspace/src/install/dialect_mirror.rs",
       "from_symbol": "vibe_workspace::install::dialect_mirror",
-      "line": 4,
+      "line": 3,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#HOST-MIRROR-WRITE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workspace/src/install/dialect_mirror.rs",
+      "from_symbol": "vibe_workspace::install::dialect_mirror::sync_node_dialect_mirrors",
+      "line": 67,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-COMMANDS",
       "verb": "implements"
     },
     {
@@ -183230,7 +184242,7 @@
     {
       "file": "crates/vibe-workspace/src/install/dialect_mirror.rs",
       "from_symbol": "vibe_workspace::install::dialect_mirror::write_host_mirrors",
-      "line": 57,
+      "line": 84,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#HOST-MIRROR-WRITE",
       "verb": "implements"
@@ -184823,7 +185835,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "from_symbol": "vibe_workspace::system_prompt::agent_types::AgentTypeBody",
-      "line": 46,
+      "line": 58,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
       "verb": "documents"
@@ -184831,7 +185843,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "from_symbol": "vibe_workspace::system_prompt::agent_types::AgentTypeSpec",
-      "line": 63,
+      "line": 77,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
       "verb": "documents"
@@ -184839,7 +185851,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "from_symbol": "vibe_workspace::system_prompt::agent_types::AgentTypeSpec::file",
-      "line": 83,
+      "line": 97,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
       "verb": "implements"
@@ -184847,7 +185859,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "from_symbol": "vibe_workspace::system_prompt::agent_types::AgentTypeSpec::type_name",
-      "line": 77,
+      "line": 91,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
       "verb": "implements"
@@ -184870,6 +185882,14 @@
     },
     {
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
+      "from_symbol": "vibe_workspace::system_prompt::agent_types::PackageFileTarget",
+      "line": 46,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
+      "verb": "documents"
+    },
+    {
+      "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "from_symbol": "vibe_workspace::system_prompt::agent_types::WORKER_PREFACE",
       "line": 23,
       "provenance": "authored",
@@ -184879,7 +185899,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "from_symbol": "vibe_workspace::system_prompt::agent_types::builtin_agent_types",
-      "line": 90,
+      "line": 104,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
       "verb": "implements"
@@ -184887,7 +185907,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "from_symbol": "vibe_workspace::system_prompt::agent_types::is_generated_agent_type",
-      "line": 164,
+      "line": 183,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
       "verb": "implements"
@@ -184895,7 +185915,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt/agent_types.rs",
       "from_symbol": "vibe_workspace::system_prompt::agent_types::render_claude_agent_type",
-      "line": 129,
+      "line": 148,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
       "verb": "implements"
@@ -184942,7 +185962,7 @@
     },
     {
       "file": "crates/vibe-workspace/src/system_prompt/agent_types/sources_tests.rs",
-      "from_symbol": "vibe_workspace::system_prompt::agent_types::sources_tests::executor_rules_come_from_the_locked_working_rules_slot",
+      "from_symbol": "vibe_workspace::system_prompt::agent_types::sources_tests::executor_rules_come_from_the_locked_sdd_bounded_slot",
       "line": 12,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
@@ -184950,8 +185970,24 @@
     },
     {
       "file": "crates/vibe-workspace/src/system_prompt/agent_types/sources_tests.rs",
+      "from_symbol": "vibe_workspace::system_prompt::agent_types::sources_tests::executor_rules_fall_back_to_legacy_working_rules_slot",
+      "line": 49,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workspace/src/system_prompt/agent_types/sources_tests.rs",
+      "from_symbol": "vibe_workspace::system_prompt::agent_types::sources_tests::executor_rules_prefer_sdd_bounded_when_both_are_locked",
+      "line": 78,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workspace/src/system_prompt/agent_types/sources_tests.rs",
       "from_symbol": "vibe_workspace::system_prompt::agent_types::sources_tests::missing_package_and_missing_lane_are_unavailable",
-      "line": 46,
+      "line": 119,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES",
       "verb": "verifies"
@@ -188153,6 +189189,15 @@
       "heading": "**«move fast and break things»** ([PROP-006 §2](../common/PROP-006-operating-modes.xml#mfbt)) — pre-authorised heads-down execution. Maximum scope, testable phases, no mid-work confirmations, full reasoning depth. The four `CLAUDE.md` rules survive unchanged; only Rule 4's \"ask before routine large changes\" is suspended. Non-routine red lines (force-push, history rewrite, large blobs, CI / signing / secrets, irreversible ops) STILL require explicit owner confirmation when active. @status:impl/done",
       "line": 128,
       "uri": "spec://org.vibevm.core/vibevm/boot/90-user#CODEWORD-MFBT"
+    },
+    {
+      "anchor": "PRE-RELEASE-1015-VERSION-FREEZE",
+      "content_hash": "sha256:0a5ba3161dc6b22b7929fb2d368fd9680e84a9aa6ee6378a436d0b2d8345ca17",
+      "doc_path": "boot/90-user",
+      "file": "vibevm/vibespecs/boot/90-user.xml",
+      "heading": "**Pre-release `1.0.15` version freeze (owner directive, 2026-12-06; self-expiring).** Active ONLY while Git tag `v1.0.15` does not exist and `org.vibevm.sdd/*@1.0.15` is unpublished: all subsequent pre-release edits to the migrated and new packages (`org.vibevm.sdd/*@1.0.15` and `org.vibevm.ai-native/*@1.0.15`) MUST stay in place at `v1.0.15/` — NEVER bump past `1.0.15` until the synchronized `1.0.15` release is officially cut and published. Enforced in CI by `sdd_prerelease_1_0_15_version_freeze_guard`. **Automatically VOID once `v1.0.15` is tagged/published — delete this section on release cut.** @status:impl/done",
+      "line": 132,
+      "uri": "spec://org.vibevm.core/vibevm/boot/90-user#PRE-RELEASE-1015-VERSION-FREEZE"
     },
     {
       "anchor": "evals",
@@ -219301,7 +220346,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:2cdd4e4167f2ba2d946a676230a6a1a01f2d029f320a14caa5ca7f1b6195cfaa",
+      "content_hash": "sha256:474cf025f4afe1c390ea97116fb482340c0631468b55db1b73c048697999e81e",
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "PROP-081 — Dialects: declared sources, lowering recipes, lowered trees and patching",
@@ -219598,7 +220643,7 @@
     },
     {
       "anchor": "diagnostics",
-      "content_hash": "sha256:96b5c88434e9cd2017778a45990eb55e6753625a0b5408ad6087eab6f6e2d961",
+      "content_hash": "sha256:4a605051c2609e1df4e107c857da7d914043d851a9ea3988e67ff698fdc966f9",
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "4. Diagnostics",
@@ -219643,10 +220688,10 @@
     },
     {
       "anchor": "DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST",
-      "content_hash": "sha256:105755a3dfc5249b3005d2e3e6c7c5406bcf2573fbf2164b8619da88f048e4b1",
+      "content_hash": "sha256:dbd65383d6a0cb6139d4a58f7f5d594bcdeca0e9d36d18d078d94a05d689e5c2",
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
-      "heading": "The table below is the closed `Diagnostic.code` vocabulary for POLYGLOT-PLATFORM and VIBESDD-PLATFORM. Its 37 codes comprise the original 28 and nine additions. A reader refusal kind (for example `duplicate-id` or `bad-gate`), coverage state, preview state or compatibility classification is not automatically a diagnostic code. A value used in both roles, such as `kind-changed`, is a code only where its producer emits the corresponding diagnostic. A further code enters only by an amendment of this fact. `crates/vibe-dialect/src/diagnostic.rs` defines one `pub const` of type `&str` per code, named by the code in upper case with `-` replaced by `_` — for example `pub const CARRIED_MIRROR_MISMATCH: &str = \"carried-mirror-mismatch\";` — and `pub const ALL_CODES: [&str; 37]`, holding all 37 codes in byte order. The producing command supplies an actionable fix for a refusal; informational no-ops do not require a fix. A unit test of the crate asserts that `ALL_CODES` is sorted, has no duplicate and equals the codes of the table. The column Severity gives the severity a producer uses; where it says \"as stated\", the producing fact states it. @status:impl/done",
+      "heading": "The table below is the closed `Diagnostic.code` vocabulary for POLYGLOT-PLATFORM and VIBESDD-PLATFORM. It contains 38 codes. A reader refusal kind (for example `duplicate-id` or `bad-gate`), coverage state, preview state or compatibility classification is not automatically a diagnostic code. A value used in both roles, such as `kind-changed`, is a code only where its producer emits the corresponding diagnostic. A further code enters only by an amendment of this fact. `crates/vibe-dialect/src/diagnostic.rs` defines one `pub const` of type `&str` per code, named by the code in upper case with `-` replaced by `_` — for example `pub const CARRIED_MIRROR_MISMATCH: &str = \"carried-mirror-mismatch\";` — and `pub const ALL_CODES: [&str; 38]`, holding all 38 codes in byte order. The producing command supplies an actionable fix for a refusal; informational no-ops do not require a fix. A unit test of the crate asserts that `ALL_CODES` is sorted, has no duplicate and equals the codes of the table. The column Severity gives the severity a producer uses; where it says \"as stated\", the producing fact states it. @status:impl/done",
       "line": 186,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST"
     },
@@ -219656,7 +220701,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "Text that a recipe does not understand stays in the lowered document, in source order. It becomes blocks of the nearest enclosing unit — the unit whose line range, as its edition defines it, contains the text — or blocks of the document preamble when no unit contains it. The lines that carry the construct the recipe does not understand, such as a heading line of an unknown form, are carried verbatim as a `Fence` with info string `text`; the ordinary CommonMark below them is lowered with `lower_blocks`. The recipe reports one diagnostic with code `unsupported-construct` whose `start_line` and `end_line` cover that text. A recipe never invents a unit to hold such text, never gives it an id, never guesses a kind for it and never drops it. A whole file that the edition does not lower is not text of a document: RECIPE-NEVER-FAILS states what happens to it. @status:impl/done",
-      "line": 379,
+      "line": 384,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#NOTHING-DROPPED-SILENTLY"
     },
     {
@@ -219665,7 +220710,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "An error type in code that enforces a rule of this document cites the fact it enforces, in the house form `violates REQ spec://org.vibevm.core/vibevm/common/PROP-081#<FACT> ; fix: <what to do>`. A refusal that carries a code of DIAGNOSTIC-CODES-ARE-A-CLOSED-LIST starts its message with that code followed by `: `; the messages given in this document are the text after that prefix. @status:impl/done",
-      "line": 380,
+      "line": 385,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#REFUSALS-CITE-THIS-DOCUMENT"
     },
     {
@@ -219674,7 +220719,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "5. Lowering block content",
-      "line": 382,
+      "line": 387,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#block-content"
     },
     {
@@ -219683,7 +220728,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The body of a unit in a dialect file is ordinary CommonMark. One shared function turns it into pivot blocks: `pub fn lower_blocks(markdown: &str, file: &str, first_line: u32) -> (Vec<BlockNode>, Vec<Diagnostic>)` in `crates/vibe-dialect/src/blocks.rs`, called as `vibe_dialect::blocks::lower_blocks`. `markdown` is the body text. `file` is its source file, relative to the declared directory. `first_line` is the line of `file` on which `markdown` begins, so that the returned diagnostics name lines of the file. Every recipe uses this one function for body text; no edition parses CommonMark blocks in a second way. The function parses with `pulldown-cmark` at the workspace pin, through its offset iterator, with `Options::ENABLE_TABLES` and no other option, and it renders no HTML. It is pure and never panics. Every returned `BlockNode` has `when: None`. @status:impl/done",
-      "line": 383,
+      "line": 388,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#BLOCK-LOWERING"
     },
     {
@@ -219692,7 +220737,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "`lower_blocks` maps each top-level block of the body, in source order. A paragraph becomes `Block::Paragraph` with a `Unit` whose `fact` is `None` and whose `text` is the source lines of the paragraph, each without its leading whitespace, joined by line feeds and trimmed at both ends; inline text stays literal Markdown and is never rendered or rewritten. A list becomes `Block::List { ordered, items }` when every item holds exactly one paragraph and nothing else and, for an ordered list, the first number is 1; `ordered` is true for the markers `N.` and `N)`; each item is a `Unit` with `fact: None` whose `text` is formed from the item's paragraph like the text of a paragraph. A table becomes `Block::Table { rows }`, header row first, with one `Unit` per cell whose `text` is the cell's source text trimmed; the delimiter row is not a row. A fenced code block becomes `Block::Fence { lang, fact: None, text }`: `lang` is the info string trimmed, or `None` when that is empty; `text` is the content between the fence lines, verbatim, without the line feed that ends its last line. A block quote that holds exactly one paragraph becomes `Block::Quote` with a `Unit` whose `text` is that paragraph without its `>` markers, formed like the text of a paragraph. Blank lines between blocks are layout and produce no block. @status:impl/done",
-      "line": 384,
+      "line": 389,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#BLOCK-MAPPING"
     },
     {
@@ -219701,7 +220746,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "Every other block is carried verbatim. That is: an HTML block, a heading of any level, an indented code block, a thematic break, a list that breaks the list rule of BLOCK-MAPPING, a block quote that holds anything but one paragraph, a table whose cell text would hold a `|` or a line break, and a paragraph, list, table or block quote that FACT-TOKENS-NEVER-MINTED names. Such a block becomes a `Block::Fence` whose `lang` holds the string `text`, whose `fact` is `None`, and whose `text` is the source lines the block covers, from the start of its first line to the end of its last line, verbatim, joined by line feeds, without a final line feed. For each such block `lower_blocks` returns one diagnostic with code `opaque-block`, severity `Info`, the given `file`, the lines the block covers, no address, no fix, and one of these messages: ``an HTML block is kept verbatim as text`` for an HTML block; ``a heading inside the body of a unit is kept verbatim as text`` for a heading; ``a block that begins like a Vibe fact is kept verbatim as text, so that no reader mints a fact from it`` for a block named by FACT-TOKENS-NEVER-MINTED; ``a block that the lowered model cannot hold is kept verbatim as text`` for every other case. @status:impl/done",
-      "line": 385,
+      "line": 390,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#OPAQUE-BLOCKS"
     },
     {
@@ -219710,7 +220755,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "Dialect text never mints a fact. The Markdown reader of Vibe — the progress-core scanner behind `vibe_specdoc::from_markdown`, which also reads the Markdown projection of every XML document — reads certain line starts as fact syntax. So a paragraph, a list, a table or a block quote is carried as an opaque block (OPAQUE-BLOCKS) when one of its texts begins with `@fact:`, `@fact/`, `@status:` or `@requires:`, or with `##` followed by an ASCII letter. Its texts are: each line of a paragraph; each line of a list item, its first line taken after the list marker; the text of each table cell; and each line of a block quote, taken after its `>` markers. Leading whitespace is ignored. A recipe never writes a fact element, a `fact` attribute or a `<status>` element into a lowered document, except the `void` status of a tombstone (PROP-079#TOMBSTONE-FORM). A lowered document therefore yields no fact row, neither when it is read as XML nor through its projection; its only rows are the rows of its kinded sections (PROP-078#REQUIREMENT-ROWS-FOR-KINDED-SECTIONS). @status:impl/done",
-      "line": 386,
+      "line": 391,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#FACT-TOKENS-NEVER-MINTED"
     },
     {
@@ -219719,7 +220764,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "6. Dependencies: lowering at materialisation",
-      "line": 388,
+      "line": 393,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#dependencies"
     },
     {
@@ -219728,7 +220773,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "A dependency's lowered tree is derived when its slot is materialised. Owner: `crates/vibe-workspace/src/vibedeps/derived/dialect.rs`, one step that every route of `materialise_with_spec_format_report` in `crates/vibe-workspace/src/vibedeps/derived/materialise.rs` runs when the package manifest has at least one dialect row. The routes are the declared walk `prepare` of `crates/vibe-workspace/src/vibedeps/derived/declared.rs`, for a package with explicit source policy, and the mixed copy and the transformed walk, for a package without it. A package whose `sources` hold only dialect rows has no explicit source policy (DIALECT-ROW-DOES-NOT-CLASSIFY), so it takes the second kind of route. The route does four things inside its one finite preparation, before anything is published, so that a refusal writes nothing. One: it copies every file outside the mount directories exactly as it would without the dialect rows; the files of a declared directory are among them. Two: it copies no file inside a mount directory (CARRIED-MIRROR-UNTRUSTED). Three: for each dialect row, in manifest order, it builds the source tree through the same held source observation that the copy uses (DIALECT-SOURCE-TREE), takes `recipe(dialect, edition)` — refusing with `unsupported-edition` when there is none (UNSUPPORTED-EDITION-REFUSES) — calls `lower`, calls `render_tree` with the recipe's id and the row's `directory`, and adds each rendered file at `<mount directory>/<path>` as a converted output (SLOT-RECORD-ROWS). Four: every rendered path enters the route's set of output paths, and the declared walk also reserves the address `spec://<group>/<name>/<mount>/<document path>` of every lowered document in its set of native document addresses; a collision refuses with the route's existing collision refusal. Diagnostics of the lowering, whatever their severity, never refuse materialisation and are not stored in the slot. The adoption overlay of the consumer is never applied to a lowered document: the slot holds exactly the rendered bytes. `preflight_declared_derivation` runs the same preparation, so a prospective facts adoption sees the same lowered tree. @status:impl/done",
-      "line": 389,
+      "line": 394,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#SLOT-LOWERING"
     },
     {
@@ -219737,7 +220782,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The slot record `.vibe-slot.toml` (PROP-054#SLOT-RECORD) lists the lowered tree like every other output of the materialiser. A lowered document has a row with `path` set to `<mount directory>/<document path>.xml`, `sha256` set to the 64 hexadecimal digits of its bytes, `source` set to the node path of the document's `source` (DIALECT-SOURCE-TREE) — the dialect file, relative to the package root — and `disposition = \"converted\"`. `LOWERED.toml` has a row with `path` set to `<mount directory>/LOWERED.toml`, `source` set to the row's `directory` — or to `vibe.toml` when that directory is `.`, because a path of the record cannot be `.` — and `disposition = \"converted\"`. These rows have the same form in a mixed record and in a transformed record. The dialect files keep the rows they would have without the dialect row; as copied files they have, in a transformed record, `source` equal to their own path and `disposition = \"copied\"`, and in a mixed record neither `source` nor `disposition`. The validator of the record, `validate_mixed_shape` in `crates/vibe-workspace/src/vibedeps/slot_record.rs`, changes in one point: a row of a mixed record either omits both `source` and `disposition`, or has both with `disposition = \"converted\"`. A mixed record still omits `converter_recipe`, `derived_hash` and `overlay_hash`. The `source_hash` of every record stays the hash of the source form, and the lowered files never enter it (PROP-045#HASH-LAW); in a transformed record `derived_hash` covers the lowered rows like every other row. @status:impl/done",
-      "line": 390,
+      "line": 395,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#SLOT-RECORD-ROWS"
     },
     {
@@ -219746,7 +220791,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The installed read of a declared slot — `prepare` in `crates/vibe-workspace/src/vibedeps/declared_read.rs`, behind `prepare_declared_slot_read` and `prepare_declared_query_read` — treats every row whose `path` lies inside the mount directory of a dialect row of the observed manifest as a lowered row. A lowered row has `disposition = \"converted\"`, and its `path` is `<mount directory>/LOWERED.toml` or ends in `.xml`; any other row there is refused with the existing message ``invalid source/output disposition for `{source}` ``. In a mixed record a lowered row is the only kind of row that carries a `source`. A lowered document becomes one `PreparedOutputRow` whose `source_path` and `output_path` both equal its `path`, whose `interpretation` is `Some(SourceInterpretation::VibeSpec)`, whose `media` is `application/xml` and whose `native_address` is `vibe_spec::canonical_doc_path(path)`: it is read as the native XML document it is, and its address comes from its path. The row of `LOWERED.toml` becomes a `PreparedOutputRow` with the same two paths, `interpretation` `None`, `media` `application/toml` and no `native_address`. The validator of prepared bindings, `prepared` in `crates/vibe-spec/src/resolver/declared/validate.rs`, checks exactly these values for a row inside a mount directory, instead of comparing it with a selected descriptor, which `select_source_rows` does not give there (MOUNT-IS-NOT-A-SOURCE). It keeps every other check, and a `native_address` stays unique across all rows. The dialect files of the slot keep the rows they would have without the dialect row. So the facts observer and the address resolver find a lowered document of a dependency at its address, and a dialect file never answers an address. A slot of a package without explicit source policy has no prepared binding: its lowered documents lie below the specs root of the slot, and the legacy suffix walk reads them like every other XML spec document there. @status:impl/done",
-      "line": 391,
+      "line": 396,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#SLOT-LOWERED-READ"
     },
     {
@@ -219755,7 +220800,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The lowered trees of a slot are current when every dialect row of the package manifest at the slot root, `vibe.toml`, passes four checks: the slot holds `<mount directory>/LOWERED.toml` and it parses (LOWERED-MANIFEST-READER); its `recipe` equals the `Display` form of the id of `recipe(dialect, edition)`; its `converter_recipe` equals `vibe_specdoc::CONVERTER_RECIPE`; and its `source_directory` equals the row's `directory`. A row for which the registry has no recipe is not current, and materialising it again then refuses (UNSUPPORTED-EDITION-REFUSES). A slot whose `vibe.toml` is absent or has no dialect row is current under this rule; a present `vibe.toml` that does not parse is not. The check is one function, `pub fn lowered_trees_are_current(slot: &Path) -> bool` in `crates/vibe-workspace/src/vibedeps/derived/dialect.rs`, re-exported from `vibe_workspace::vibedeps`. Every decision that trusts a present slot without materialising it again consults it. When it returns false, `format_is_current` in `crates/vibe-workspace/src/vibedeps/derived.rs` returns false for every spec format, and the `verify` integrity strategy, `RegistrySlotVerifier::verify_record` in `crates/vibe-install/src/slot_verify.rs`, returns `SlotCheck::DivergedDetail` with the reason ``lowered tree is not current for this vibe``. So a new revision of a recipe, a new converter recipe or a missing lowered tree makes the slot materialise again at the next install. @status:impl/done",
-      "line": 392,
+      "line": 397,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#SLOT-CURRENCY"
     },
     {
@@ -219764,7 +220809,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "A lowered tree found in a package source is never trusted. The files of the source inside the mount directory of a dialect row form the carried mirror of that row. They are never copied into the slot and never read as sources; the lowered tree of the slot is always rendered by the consumer. When the carried mirror holds a `LOWERED.toml` that parses and whose `recipe` and `converter_recipe` equal the consumer's current ones, the carried mirror must hold exactly the rendered files: the same set of paths inside the mount directory and the same bytes at each path. Otherwise materialisation refuses with code `carried-mirror-mismatch` and the message ``the package carries a lowered tree `{directory}` from the recipe `{recipe}` that differs from the tree this vibe derives, first at `{path}`; publish the package with a current mirror or without one``, where `{path}` is the first differing path in byte order; it writes nothing. When the carried `LOWERED.toml` is absent, does not parse, or names another recipe or converter recipe, the carried files are ignored and not compared. A carried mount directory that exists without `LOWERED.toml` holds authored files (PROP-079#MOUNT-DIRECTORY-IS-GENERATED): materialisation refuses with the message ``the directory `{directory}` exists but holds no LOWERED.toml; vibe writes a lowered tree only into a directory it generated``. @status:impl/done",
-      "line": 393,
+      "line": 398,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#CARRIED-MIRROR-UNTRUSTED"
     },
     {
@@ -219773,7 +220818,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "A dialect row whose dialect and edition have no recipe in the registry — `recipe(dialect, edition)` returns `None` — is refused wherever it would be lowered, with code `unsupported-edition` and the message ``the source row for `{directory}` names the dialect edition `{dialect}/{edition}`, which this vibe does not read; `vibe dialect list` shows the editions it reads``. Materialisation of a dependency refuses before it publishes anything. `vibe install` and `vibe reinstall` refuse before they write a mirror or a boot artifact. The facts observation of the selected node fails with a refusal whose message contains the code and this text, so a query answers with a refusal instead of an incomplete result. `vibe dialect check` reports the row as a diagnostic of severity `Error` and does not refuse; `vibe check` reports it as an Error finding (MIRROR-CHECK). Nothing guesses a neighbouring edition. @status:impl/done",
-      "line": 394,
+      "line": 399,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#UNSUPPORTED-EDITION-REFUSES"
     },
     {
@@ -219782,7 +220827,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "Materialisation of a package that declares at least one dialect row into a slot whose `spec_format` is `markdown` holds the lowered tree exactly as an `xml` slot does: the lowered documents are the `.xml` files of LOWERED-TREE, the dialect files stay Markdown files, because they are not native documents and the converter never reads them, and the rows of the record are as in SLOT-RECORD-ROWS. The native documents of the package that the route transforms are written in the specdoc/5 Markdown form (PROP-090#HEADING-BRACE-BLOCK-GRAMMAR), so a document with model attributes no longer refuses (PROP-078#MARKDOWN-FORM-UNSUPPORTED). Materialisation refuses before it publishes anything, with code `unsupported-target-format`, only when a transformed native document of the package cannot be carried by the form: when its emission to Markdown and re-parse give a different pivot IR (PROP-090#CONVERSION-LOSSLESS). For example, the XML reader accepts the legacy section id `R kind=req`, but that id does not round-trip through a Markdown heading. Both the inferred and the declared native-source routes refuse it during preparation. The formats `mixed` and `xml` hold a lowered tree as before. @status:impl/done",
-      "line": 395,
+      "line": 400,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#MARKDOWN-TARGET-REFUSES"
     },
     {
@@ -219791,7 +220836,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "7. The project: queries read sources, the mirror is for files",
-      "line": 397,
+      "line": 402,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#host-project"
     },
     {
@@ -219800,7 +220845,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "A dialect row of the selected node is a `[[project.sources]]` row of a project, or a `[[package.sources]]` row when the selected node is a package that is being developed. For such a row every query lowers the row's source tree in memory, from the bytes the query captured, each time it runs. The queries are `vibe requirements`, `vibe units`, the MCP tools that answer the same questions, and the `vibe change` commands that read changes: `list`, `show`, `check`, `pin`, `apply` and `close`. Such a query never reads the files of the mirror and never writes them. Its answer therefore follows the source files even when the mirror is stale or absent. A reader that resolves an address to a file reads the mirror instead, because it reads files only: the address resolver of `crates/vibe-spec`, the specmap engine and an agent. MIRROR-CHECK says when that copy no longer matches the sources. @status:impl/done",
-      "line": 398,
+      "line": 403,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#HOST-QUERIES-READ-SOURCES"
     },
     {
@@ -219809,7 +220854,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The source scan of `crates/vibe-facts` has one dialect branch, in `crates/vibe-facts/src/scan/dialect.rs`, and it serves the selected node. The existing routes of the scan — the legacy suffix walk of `crates/vibe-facts/src/scan.rs` and the declared host route of `crates/vibe-facts/src/scan/host.rs` — read the node's files as they would without its dialect rows (DIALECT-ROW-DOES-NOT-CLASSIFY) and skip its mount directories (MOUNT-IS-NOT-A-SOURCE). After them, on either route, the dialect branch captures the source tree of each dialect row (DIALECT-SOURCE-TREE), lowers it with the row's recipe, and reads the lowered documents from memory. The address prefix of a lowered document is `address_prefix(coordinate, \"<specs root>/<mount>/<document path>.xml\")`: it comes from the lowered document path, never from the path of the dialect file. The rows are those of `authored_facts`, which for a lowered document are the rows of its kinded sections (PROP-078#REQUIREMENT-ROWS-FOR-KINDED-SECTIONS) and no fact row (FACT-TOKENS-NEVER-MINTED). The captured dialect files join the witnesses of the observation. A lowered address equal to a native document address of the same node makes the observation `Invalid` with the existing duplicate-address issue. A diagnostic of a recipe, of any severity, never makes an observation `Invalid`. A dependency needs no dialect branch and is never lowered at query time: the lowered documents of its slot are native XML documents at their paths, read on the installed route of `crates/vibe-facts/src/scan/installed.rs` through their binding rows (SLOT-LOWERED-READ) or by the legacy suffix walk of the slot, so their addresses also come from their paths. @status:impl/done",
-      "line": 399,
+      "line": 404,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#SOURCE-SCAN-DIALECT-BRANCH"
     },
     {
@@ -219818,7 +220863,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The units report (PROP-078#UNITS-REPORT) gets the units of dialect rows from the same branch. The `space` of a unit is the space of its lowered document. Its `origin` has `dialect` and `edition` from the dialect row, `file` equal to the node path of the document's `source` (DIALECT-SOURCE-TREE), and the lines of its `UnitOrigin` — for a dependency, the lines of its `[[document.unit]]` row in the slot's `LOWERED.toml` (LOWERED-MANIFEST). The report's member `diagnostics` holds the lowering diagnostics of the selected node's dialect rows, each `file` replaced by its node path, in the order of the rows and then of DIAGNOSTIC-ORDER. The lowering diagnostics of a dependency are not repeated, because the slot does not store them; they belong to its author's `vibe dialect check`. When the `LOWERED.toml` of a slot names another recipe id or converter recipe than the current ones, or the registry has no recipe for its row, the report gets one diagnostic with code `lowered-stale`, severity `Warning`, no file and the message ``the lowered tree `{mount}` of `{group}/{name}` was produced by `{recipe}`; run `vibe install` to derive it again``, and the units of that tree are read as they are. @status:impl/done",
-      "line": 400,
+      "line": 405,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#UNITS-FROM-DIALECT-SOURCES"
     },
     {
@@ -219827,7 +220872,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "`vibe install` and `vibe reinstall` write the mirror of every dialect row of every workspace node they regenerate (for a single-project workspace, the selected node) before they regenerate the boot artifacts. Owner: `crates/vibe-workspace/src/install/dialect_mirror.rs`. Before it writes anything, the command refuses when a row names an unsupported edition (UNSUPPORTED-EDITION-REFUSES), or when a mount directory exists without `LOWERED.toml`, with the second message of CARRIED-MIRROR-UNTRUSTED. Then, for each row in manifest order, it builds the source tree from captured bytes, lowers it, renders it with `render_tree`, and makes the mount directory hold exactly the rendered files. It creates the directory when it is absent. It writes each rendered file that is absent or whose bytes differ, and leaves a file with equal bytes untouched. It deletes every other regular file inside the directory, and then every directory inside it that became empty. Diagnostics of the lowering do not stop the write; for a row that has diagnostics of severity `Error` the command prints one line ``dialect source `{directory}`: {count} error diagnostics; run `vibe dialect check` `` on standard error. A mount directory whose row was removed from the manifest is left as it is: vibe neither reads it nor deletes it, and the project deletes it. @status:impl/done",
-      "line": 401,
+      "line": 406,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#HOST-MIRROR-WRITE"
     },
     {
@@ -219836,7 +220881,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The mirror is tracked in git by default. vibe writes no ignore rule for it, and the templates of `vibe init` do not ignore anything under `vibevm/vibespecs/`. A project commits its mirror as it commits its boot artifacts. The mirror is derived data: an edit by hand is lost at the next `vibe install` or `vibe reinstall`, and until then the cell `lowered_mirror` reports it. Because the mirror is tracked, a package published from such a project carries its mirror, and CARRIED-MIRROR-UNTRUSTED governs what a consumer does with it. @status:impl/done",
-      "line": 402,
+      "line": 407,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#HOST-MIRROR-IS-TRACKED"
     },
     {
@@ -219845,7 +220890,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "`vibe check` gains the cell `lowered_mirror`, with the wire name `lowered_mirror` and the `CheckId` variant `LoweredMirror`, in `crates/vibe-check/src/checks/lowered_mirror.rs`. For each dialect row of the selected node the cell lowers the source tree in memory, renders it, and compares the result with the mount directory: the same set of regular files, and the same bytes in each. A missing directory, a missing file, an extra file or different bytes give one finding per row: severity Warning; `path` the mount directory, for example `vibevm/vibespecs/openspec`; no line; the message exactly ``stale lowered mirror `{mount}`; run `vibe reinstall` ``; the fix exactly ``run vibe reinstall``. A mount directory that exists without `LOWERED.toml` gives an Error instead, with the same path, no fix, and the message ``the directory `{directory}` exists but holds no LOWERED.toml; move its files out, then run `vibe reinstall` ``. A row with an unsupported edition gives an Error whose `path` is the row's `directory` and whose message is the text of the message of UNSUPPORTED-EDITION-REFUSES. The cell writes nothing. A node without a dialect row gets no finding from it. @status:impl/done",
-      "line": 403,
+      "line": 408,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#MIRROR-CHECK"
     },
     {
@@ -219854,7 +220899,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "8. Writing dialect files",
-      "line": 405,
+      "line": 410,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#patching"
     },
     {
@@ -219863,7 +220908,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "Writing a dialect file is the job of a patch backend. Owner: `vibe_dialect::patch`, in `crates/vibe-dialect/src/patch.rs`. An edition that supports writing implements the trait below, and `patch_backend(dialect, edition)` of the registry returns it. A backend is pure like a recipe (RECIPE-IS-PURE): `plan` reads only its arguments. It returns the text edits that turn the source tree into one whose lowering holds the result of the operations, or the diagnostics that say why it cannot. When it cannot express an operation — a class or a shape for which the edition has no text — it returns a diagnostic with code `unsupported-target-format` that names the operation, and the fold refuses every operation on that document (PROP-080#FOLD-WRITE-DIALECT). In this campaign only the edition `openspec/2.2` implements `PatchBackend`. For every other edition `patch_backend` returns `None`, and a fold of its documents refuses with `unsupported-target-format`. @status:impl/done",
-      "line": 407,
+      "line": 412,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#PATCH-BACKEND"
     },
     {
@@ -219872,7 +220917,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "`PlannedOperation` is the input of `plan`, defined in `crates/vibe-dialect/src/patch.rs` as in the code below and deriving `Debug`, `Clone`, `PartialEq` and `Eq`. The fold builds one value for each operation it will apply — neither refused nor already applied — after step 6 of PROP-080#FOLD-STEPS, and passes the values in the order of PROP-080#FOLD-ORDER. The fields follow PROP-080#OPERATION-FIELDS, except that a target and a parent are named, as in `LoweredOperation`, by the document path below the mount and the unit id, because a backend knows neither the coordinate nor the mount. `payload` is the unit as the fold planned it. `source`, `start_line` and `end_line` are copied from the `LoweredOperation` of the same operation: the source file of the entry that produced the operation, relative to the declared directory, and the first and the last line of that entry. The patch backend of `openspec/2.2` reads the raw text of an ADDED or MODIFIED block from them (PROP-082#PATCH-EDITS). `input` of `plan` is the source tree of the dialect row, built as in DIALECT-SOURCE-TREE from the bytes the fold read in its step 1. @status:impl/done",
-      "line": 412,
+      "line": 417,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#PLANNED-OPERATION"
     },
     {
@@ -219881,7 +220926,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "A `TextEdit` replaces the bytes from offset `start` up to offset `end` of the file `path` by `replacement`. `path` is relative to the declared directory, like a path of the source tree. These rules hold for every set of edits, and all of them are checked before any edit is applied. For a file of the input tree, `start` is at most `end`, `end` is at most the length of the file, and both offsets lie on boundaries of UTF-8 characters. The edits of one file do not overlap: sorted by `start`, each edit starts at or after the `end` of the edit before it, and no two edits of one file have the same `start`. An edit whose `path` names no file of the input creates that file; its `start` and `end` are 0, and it is the only edit for that path. After the edits every file is valid UTF-8. An edit never deletes, renames or moves a file; an edition whose fold moves files, such as an archive step, states that step in its own PROP (PROP-082). One function applies edits: `pub fn apply_edits(input: &SourceTree, edits: &[TextEdit]) -> Result<SourceTree, Vec<Diagnostic>>` in `crates/vibe-dialect/src/patch.rs`. It checks every rule first, then applies the edits of each file from the end of the file to its start, in descending order of `start`, so that the offsets of the edits not yet applied stay valid, and returns the new tree sorted by path. When a rule is broken it applies nothing and returns one diagnostic per broken rule, with code `invalid-text-edit`, severity `Error`, `file` set to the path of the edit, and a message that names the rule and the offsets. The fold then refuses every operation on that file with `invalid-text-edit`. @status:impl/done",
-      "line": 427,
+      "line": 432,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#TEXT-EDIT-RULES"
     },
     {
@@ -219890,7 +220935,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The fold verifies a dialect write by lowering, never by comparing text, and it does so twice. Before writing, it applies the edits in memory with `apply_edits` and lowers the edited tree with the edition's recipe. It then checks three things: every unit touched by an `add`, `replace`, `retext` or `move`, and the renamed unit of a `rename`, has the digest planned in step 6 of PROP-080#FOLD-STEPS; no live unit keeps the old id of a `remove` or of a `rename`; and every unit of a target document that is not affected keeps its unit digest. The affected units are the target of each operation and every section inside it, the parent of each `add` and `move`, the parent that a moved unit leaves, and every section that contains one of these. A difference refuses the fold with `post-verify-mismatch` before any file is written. After writing, the fold reads the written files back, lowers the tree again and runs PROP-080#FOLD-POST-VERIFY, which restores the files from their kept bytes when a digest differs. A tombstone that an edition derives from files its fold moves after the patch (PROP-082) is checked only in this second comparison. A file is written whole, and a file whose bytes do not change is not written. @status:impl/done",
-      "line": 428,
+      "line": 433,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#PATCH-POST-VERIFY"
     },
     {
@@ -219899,7 +220944,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "9. Conformance with the upstream tool",
-      "line": 430,
+      "line": 435,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#conformance"
     },
     {
@@ -219908,7 +220953,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The conformance corpus of an edition lives in `crates/vibe-dialect/tests/corpus/<dialect>/<edition>/<case>/`, for example `crates/vibe-dialect/tests/corpus/openspec/2.2/rename-then-modify/`. A case name matches `[a-z0-9][a-z0-9-]*`. A case holds `input/`, the source tree: exactly the files of one declared directory. It holds `expected/`, what vibe must produce: `expected/lowered/` is the lowered tree that `render_tree` writes for `input/`, that is `LOWERED.toml` and the document files, and `expected/diagnostics.json` is the JSON array of the diagnostics of the lowering, in the order of DIAGNOSTIC-ORDER and the form of DIAGNOSTIC-JSON. Only where the case is compared with the upstream tool, it holds `upstream/`: the files recorded from the pinned upstream version, and `upstream/UPSTREAM.toml`. An edition may add further files to a case, such as the operations and the patched tree of a fold case; its PROP names them and says how its tests read them. Every file of the corpus is committed, and no test writes into the corpus. @status:impl/done",
-      "line": 432,
+      "line": 437,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#CONFORMANCE-CORPUS"
     },
     {
@@ -219917,7 +220962,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The tests of an edition's corpus live in `crates/vibe-dialect/tests/<dialect>_corpus.rs`, for example `crates/vibe-dialect/tests/openspec_corpus.rs`. For every case of the edition they build the source tree from `input/` — every regular file, with its path relative to `input/`, sorted — lower it with `recipe(dialect, edition)`, and render it with `render_tree` and the source directory `input`, so every `expected/lowered/LOWERED.toml` says `source_directory = \"input\"`. They assert three things: the rendered files equal the files of `expected/lowered/`, as a set of paths and byte for byte; the diagnostics in the form of DIAGNOSTIC-JSON equal the parsed JSON value of `expected/diagnostics.json`, with paths relative to `input/` as a recipe writes them; and every expected document satisfies LOWERED-DOCUMENT-ROUND-TRIP. A case with `upstream/` also compares vibe's result with the recorded files, in the way the edition's PROP states. @status:impl/done",
-      "line": 441,
+      "line": 446,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#CORPUS-TESTS"
     },
     {
@@ -219926,7 +220971,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The upstream tool is a recorded oracle. `upstream/UPSTREAM.toml` names the recording with these keys and no other, all strings: `tool`, the name of the upstream tool as its package registry spells it, for example `@fission-ai/openspec`; `version`, its exact version, for example `2.2.0`; `command`, the exact command line that produced the recorded files, run in a copy of `input/`; `recorded_at`, the time of the recording in RFC 3339, in UTC; and `sha256`, optional, `sha256:` followed by 64 lowercase hexadecimal digits of the archive of the tool that was run, present when that hash is known. The corpus test reads this file and fails on an unknown key or a missing required key. No test downloads, installs or starts an upstream tool, and no test uses the network: a test only reads recorded files. Recording `upstream/` is a lead step that needs the owner's word, because it needs the network. The recording script is not part of the product, is never run by a test, and starts the tool with an empty environment and a temporary home (PROP-085#UPSTREAM-TOOLS-ARE-NOT-STARTED). @status:impl/done",
-      "line": 442,
+      "line": 447,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#UPSTREAM-RECORDED-NOT-RUN"
     },
     {
@@ -219935,25 +220980,25 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "A case without `upstream/` proves only vibe's own behaviour. Its `expected/` files were written by hand or by vibe; they show what the edition does, not what the upstream tool does. A fact, a trial or a report that claims agreement with the upstream tool names cases that have `upstream/`. This document promises no behaviour of an upstream tool beyond the recorded files of the corpus. @status:impl/done",
-      "line": 449,
+      "line": 454,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#CASE-WITHOUT-UPSTREAM"
     },
     {
       "anchor": "commands",
-      "content_hash": "sha256:3685e2a914cb7ccdd9f0f00a56efd5b411bc4c8df6cd813a3d1d4af5b554d6b2",
+      "content_hash": "sha256:f95af61bfb8734f6b684b7de038d68c3ec64d401b72a04f01d78951424f917b5",
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "10. Commands",
-      "line": 451,
+      "line": 456,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#commands"
     },
     {
       "anchor": "DIALECT-COMMANDS",
-      "content_hash": "sha256:a1d7854f07d41f807fb8fde7e0da3249e6e34dccd84d27536a5d78c7a0ca7f33",
+      "content_hash": "sha256:5042eaf1003a5a4dc8210ac973eebf3a6e2632b271f3c80b1c2932c5e8253833",
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
-      "heading": "`dialect` is a new top-level command with two subcommands, in `crates/vibe-cli/src/commands/dialect.rs`. `vibe dialect list` prints the recipes of the registry, one per line, each as `<dialect>/<edition>#<revision>`, in the order of `recipes()`, and exits with code 0; with an empty registry it prints nothing. It takes no argument and no option beyond the global ones. `vibe dialect check [--path <project>] [--json]` lowers every dialect row of the selected node in memory — the node at `--path`, by default the current directory — and prints the diagnostics of the lowering. It reads no dependency, needs no lock and writes no file. Its exit code is 0 when no diagnostic has severity `Error`; 1 when at least one has; 1 when the command refuses because the manifest cannot be read or the path is not a project, and then it prints one error line on standard error and no report; 2 on a usage error. A row with an unsupported edition is not a refusal: it gives a diagnostic with code `unsupported-edition` and severity `Error` (UNSUPPORTED-EDITION-REFUSES). @status:impl/done",
-      "line": 452,
+      "heading": "`dialect` is a top-level command with three subcommands, in `crates/vibe-cli/src/commands/dialect.rs`. `vibe dialect list` prints the recipes of the registry, one per line, each as `<dialect>/<edition>#<revision>`, in the order of `recipes()`, and exits with code 0; with an empty registry it prints nothing. It takes no argument and no option beyond the global ones. `vibe dialect check [--path <project>] [--json]` lowers every dialect row of the selected node in memory — the node at `--path`, by default the current directory — and prints the diagnostics of the lowering. It reads no dependency, needs no lock and writes no file. Its exit code is 0 when no diagnostic has severity `Error`; 1 when at least one has; 1 when the command refuses because the manifest cannot be read or the path is not a project, and then it prints one error line on standard error and no report; 2 on a usage error. A row with an unsupported edition is not a refusal: it gives a diagnostic with code `unsupported-edition` and severity `Error` (UNSUPPORTED-EDITION-REFUSES). `vibe dialect sync [--path ROOT]` defaults to `.` and refreshes only the declared mounts of that node, without installing dependencies or regenerating boot. Before publishing any row, it checks ownership and confinement for all selected rows: an absent mount may be created; an existing mount must be a real directory containing a regular `LOWERED.toml`. A redirected mount, ancestor or rendered destination is refused. Traversal and mutations stay beneath the node through real directories, without following links. Human output names the mounts in declaration order and gives totals; quiet output gives only the summary on stdout. With `--json`, the object contains `mounts` in declaration order plus aggregate `written` and `removed` sums. Each row gives the declared `mount`, `written` (new or replaced regular files, including the marker), `removed` (stale files and empty directories actually deleted), and `status`: `synced` if either count is positive, otherwise `unchanged`. Byte-equal files retain their timestamps. A node without dialect rows succeeds with an empty list and zero totals. @status:impl/done",
+      "line": 457,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-COMMANDS"
     },
     {
@@ -219962,7 +221007,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "With `--json`, `vibe dialect check` prints one JSON document and nothing else on standard output. It is a Rust-owned serde document, not registered in `formats/REGISTRY.toml`, without a JTD schema. Its members, in this order: `protocol`, the string `vibe-dialect-check/1`; `sources`, an array with one object per dialect row of the node, in manifest order; `diagnostics`, an array of diagnostics in the form of DIAGNOSTIC-JSON — the diagnostics of the first row, then those of the second, and so on, each row's in the order of DIAGNOSTIC-ORDER, each `file` replaced by its node path (DIALECT-SOURCE-TREE). Each object of `sources` has these members, in this order: `directory`, `dialect`, `edition` and `mount`, strings from the row; `recipe`, the recipe id as a string, or `null` when the registry has no recipe for the row; `files`, the number of files of the row's source tree; `documents`, the number of lowered documents; `changes`, the number of lowered changes. For a row without a recipe `documents` and `changes` are 0. A node without a dialect row gives empty `sources` and `diagnostics`. No member of the document means valid, done or verified; the exit code alone summarises the severities. @status:impl/done",
-      "line": 453,
+      "line": 458,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CHECK-REPORT"
     },
     {
@@ -219971,7 +221016,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "Without `--json`, `vibe dialect check` prints a header line `dialect-check: sources=<count> diagnostics=<count> errors=<count>`, where `errors` counts the diagnostics of severity `Error`. Then it prints one line per row, in manifest order: `<mount> recipe=<id> files=<count> documents=<count> changes=<count>`, with the word `none` in place of `<id>` when the registry has no recipe for the row. Then it prints one line per diagnostic, in the order of the report: `<severity> <code> <location> <message>`. `<severity>` is `error`, `warning` or `info`. `<location>` is `<file>:<start_line>-<end_line>` when the diagnostic has lines, `<file>` when it has a file and no lines, and `-` when it has no file. Fields are separated by exactly one space, and the message is the last thing on its line. With the global flag `--quiet` only the header line is printed. The text form carries nothing that the JSON form lacks. @status:impl/done",
-      "line": 473,
+      "line": 478,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CHECK-TEXT"
     },
     {
@@ -219980,7 +221025,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "11. Where the code lives",
-      "line": 478,
+      "line": 483,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#code-layout"
     },
     {
@@ -219989,7 +221034,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The items of this document live at the paths of the table below, so that entries written in parallel fit together. An entry may add a child module below a listed file when the 600-line budget of `conform.toml` requires it; it never moves a listed item elsewhere. The table lists every file of `crates/vibe-dialect` and the files of other crates that facts of this document name. @status:impl/done",
-      "line": 479,
+      "line": 484,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CODE-LAYOUT"
     },
     {
@@ -219998,7 +221043,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "12. Amendments to existing units",
-      "line": 567,
+      "line": 572,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#amendments"
     },
     {
@@ -220007,7 +221052,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The entry that implements DIALECT-ROW-FIELD-RULES appends this sentence to `PROP-072#SOURCE-DESCRIPTOR-GRAMMAR`: ``A sixth interpretation, `dialect`, admits only a `directory` row with media `text/markdown`, role `spec` and loading `scan`, requires the three further fields `dialect`, `edition` and `mount`, which every other interpretation refuses, and alone may name the manifest's own root as `directory = \".\"`; such a row declares a directory to lower and classifies no file (PROP-081#DIALECT-SOURCE-ROW).`` @status:impl/done",
-      "line": 569,
+      "line": 574,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#AMEND-PROP-072-SOURCE-DESCRIPTOR-GRAMMAR"
     },
     {
@@ -220016,7 +221061,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The entry that implements DIALECT-ROW-DOES-NOT-CLASSIFY appends this sentence to `PROP-072#SOURCE-PACKAGE-OPT-IN`, whose opt-in rule would otherwise switch a node to explicit classification as soon as it declares a dialect row: ``A source row whose interpretation is `dialect` does not count for this opt-in, in `[[package.sources]]` as in `[[project.sources]]`: a list whose rows are all dialect rows has the policy of an absent list, and a list with other rows has the policy of those rows alone (PROP-081#DIALECT-ROW-DOES-NOT-CLASSIFY).`` @status:impl/done",
-      "line": 570,
+      "line": 575,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#AMEND-PROP-072-SOURCE-PACKAGE-OPT-IN"
     },
     {
@@ -220025,7 +221070,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The entry that implements SOURCE-SCAN-DIALECT-BRANCH appends this sentence to `PROP-072#SOURCE-OBSERVATION-LAW`: ``A registered dialect edition is a supported interpretation that may produce units and requirement rows, but only through the lowered documents of a declared dialect directory (PROP-081#SOURCE-SCAN-DIALECT-BRANCH); a dialect row classifies no file, so every file keeps the reader it has without that row, and ordinary Markdown stays inert.`` @status:impl/done",
-      "line": 571,
+      "line": 576,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#AMEND-PROP-072-SOURCE-OBSERVATION-LAW"
     },
     {
@@ -220034,7 +221079,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The entry that implements SLOT-LOWERED-READ appends this sentence to `PROP-072#SOURCE-QUERY-READ-LAW`, whose rule that original logical document paths determine fact addresses would otherwise contradict it: ``For a lowered document of a dialect row, the path of the lowered document in the slot, not the path of the dialect file, determines the address (PROP-081#SLOT-LOWERED-READ).`` @status:impl/done",
-      "line": 572,
+      "line": 577,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#AMEND-PROP-072-SOURCE-QUERY-READ-LAW"
     },
     {
@@ -220043,7 +221088,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The entry that implements SLOT-LOWERING appends this sentence to `PROP-072#SOURCE-DECLARED-MATERIALIZATION-LAW`: ``A dialect row selects no file, so every file is copied as it would be without that row; the lowered tree derived from its declared directory is a further set of converted outputs inside the mount directory, and its addresses come from the lowered document paths (PROP-081#SLOT-LOWERING).`` @status:impl/done",
-      "line": 573,
+      "line": 578,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#AMEND-PROP-072-SOURCE-DECLARED-MATERIALIZATION-LAW"
     },
     {
@@ -220052,7 +221097,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The entry that implements BLOCK-LOWERING appends this sentence to `PROP-045#ORDINARY-COMMONMARK-LAW`: ``This law is unchanged for every Markdown file, and the file keeps this reader when it has it; a file in the area of a declared dialect directory is in addition read by the recipe of its edition, which may produce units, and its block content is lowered by `vibe_dialect::blocks::lower_blocks` with the same pulldown-cmark pin and with tables enabled (PROP-081#BLOCK-LOWERING).`` @status:impl/done",
-      "line": 574,
+      "line": 579,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#AMEND-PROP-045-ORDINARY-COMMONMARK-LAW"
     },
     {
@@ -220061,7 +221106,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "The entry that implements SLOT-RECORD-ROWS appends this sentence to `PROP-054#SLOT-RECORD`, which is `impl/done` and stays so: ``A slot of a package that declares a dialect source also records its lowered tree: each lowered document and its `LOWERED.toml` is a row with `disposition = \"converted\"` and a `source`, in a mixed record as in a transformed one, while every other row of a mixed record still omits both fields (PROP-081#SLOT-RECORD-ROWS).`` @status:impl/done",
-      "line": 575,
+      "line": 580,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#AMEND-PROP-054-SLOT-RECORD"
     },
     {
@@ -220070,7 +221115,7 @@
       "doc_path": "common/PROP-081",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "heading": "13. What this document does not define",
-      "line": 577,
+      "line": 582,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-081#boundaries"
     },
     {
@@ -222496,7 +223541,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:255720ae8a64e67af4fc4c8a52a2d389305827722f39132b9b85396d004deed8",
+      "content_hash": "sha256:1b026494a228988751aa8c8219955a00d9bd32cca4859d5725b0f05e124d9642",
       "doc_path": "common/PROP-085",
       "file": "vibevm/vibespecs/common/PROP-085-guest-coexistence.xml",
       "heading": "PROP-085 — Sharing a project with other spec tools: the managed block, neighbours and .vibe/skills",
@@ -222622,7 +223667,7 @@
     },
     {
       "anchor": "vibe-directory",
-      "content_hash": "sha256:2c180023649b62cc6bd449be7e27c099e721d8203ec2944f323473fd3204e9db",
+      "content_hash": "sha256:c10a69ada1b244ad5964a8bf9f270e31fb70c119bc69eb72a0ce0c9573838fd0",
       "doc_path": "common/PROP-085",
       "file": "vibevm/vibespecs/common/PROP-085-guest-coexistence.xml",
       "heading": "4. The .vibe directory and another agent's skills",
@@ -222667,10 +223712,10 @@
     },
     {
       "anchor": "INIT-NEVER-REWRITES-AN-EXISTING-GITIGNORE",
-      "content_hash": "sha256:5266b0e11c8e7aac31916941d6a2ded97d9262ace3edc0858a8342982e67e41e",
+      "content_hash": "sha256:6d18ca98908aeb993b8e9cbf22f9952cbb2a3e56faf1941d59b0a1b140950ccc",
       "doc_path": "common/PROP-085",
       "file": "vibevm/vibespecs/common/PROP-085-guest-coexistence.xml",
-      "heading": "`vibe init` writes each of the two files only when that file does not exist. It never changes the `.vibe` patterns of an existing `.gitignore`, neither in the project root nor in `.vibe/`. The existing rule of PROP-040 that appends the two `*.local.toml` lines to a root `.gitignore` that lacks them is unchanged; it is the only edit `vibe init` makes to an existing `.gitignore`. A project created before this document learns about its patterns from `vibe check` and edits the files itself. @status:impl/done",
+      "heading": "`vibe init` leaves an existing `.vibe/.gitignore` byte-for-byte unchanged. For an existing root `.gitignore`, it preserves all existing bytes and permits only two appends, in order: the local-settings section specified by PROP-040 when missing, then `**/.vibe-boot-*` when recursive boot-lock coverage is missing. Both `**/.vibe-boot-*` and the basename rule `.vibe-boot-*` provide coverage; a comment does not, and a later cancelling negation takes precedence. Init separates the appended boot rule from an unterminated line with a newline. A project that needs different skills patterns learns about them from `vibe check` and edits the files itself. @status:impl/done",
       "line": 41,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-085#INIT-NEVER-REWRITES-AN-EXISTING-GITIGNORE"
     },
@@ -282629,6 +283674,12 @@
     },
     {
       "code": "overloaded-item",
+      "file": "crates/vibe-cli/tests/trinity_w3_speckit.rs",
+      "line": 3745,
+      "message": "`vibe_cli::tests::trinity_w3_speckit::mixed_process::w3_five_flows_obey_subject_and_process_precedence` realises 3 distinct spec points (threshold 3); it likely does too much, or the spec is sliced too fine"
+    },
+    {
+      "code": "overloaded-item",
       "file": "crates/vibe-cli/tests/vibesdd_core_install.rs",
       "line": 7,
       "message": "`vibe_cli::tests::vibesdd_core_install::starter_accepts_first_pin` realises 4 distinct spec points (threshold 3); it likely does too much, or the spec is sliced too fine"
@@ -283105,7 +284156,7 @@
       "code": "long-section",
       "file": "vibevm/vibespecs/common/PROP-081-dialects-and-lowering.xml",
       "line": 161,
-      "message": "section `4. Diagnostics` spans 221 lines (threshold 120) — long sections read poorly and churn often; split into smaller leaves"
+      "message": "section `4. Diagnostics` spans 226 lines (threshold 120) — long sections read poorly and churn often; split into smaller leaves"
     },
     {
       "code": "long-section",

@@ -25,25 +25,25 @@ path = "vibevm/vibedeps/org.vibevm.ai-native.core-ai-native/1.0.13/vibevm/vibesp
 kind = "static"
 
 [[entry]]
-path = "vibevm/vibedeps/org.vibevm.ai-native.rust-ai-native-lang/1.0.13/vibevm/vibespecs/boot/20-stack-rust-ai-native-lang.xml"
+path = "vibevm/vibedeps/org.vibevm.ai-native.rust-ai-native-lang/1.0.15/vibevm/vibespecs/boot/20-stack-rust-ai-native-lang.xml"
 kind = "static"
 
 [[entry]]
-path = "vibevm/vibedeps/org.vibevm.ai-native.typescript-ai-native-lang/1.0.13/vibevm/vibespecs/boot/20-stack-typescript-ai-native-lang.xml"
+path = "vibevm/vibedeps/org.vibevm.ai-native.typescript-ai-native-lang/1.0.15/vibevm/vibespecs/boot/20-stack-typescript-ai-native-lang.xml"
+kind = "static"
+
+[[entry]]
+path = "vibevm/vibedeps/org.vibevm.sdd.bounded/1.0.15/vibevm/vibespecs/boot/13-flow-bounded.xml"
+kind = "static"
+
+[[entry]]
+path = "vibevm/vibedeps/org.vibevm.sdd.bounded/1.0.15/vibevm/vibespecs/boot/13a-planning-extension.xml"
+kind = "static"
+
+[[entry]]
+path = "vibevm/vibedeps/org.vibevm.sdd.vibesdd/1.0.15/vibevm/vibespecs/boot/00-flow-vibesdd.xml"
 kind = "static"
 
 [[entry]]
 path = "vibevm/vibedeps/org.vibevm.world.omnichannel/1.0.13/vibevm/vibespecs/boot/68-flow-omnichannel.xml"
-kind = "static"
-
-[[entry]]
-path = "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/vibevm/vibespecs/boot/00-flow-vibesdd.xml"
-kind = "static"
-
-[[entry]]
-path = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/vibevm/vibespecs/boot/13-flow-working-rules.xml"
-kind = "static"
-
-[[entry]]
-path = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.14/vibevm/vibespecs/boot/13a-planning-extension.xml"
 kind = "static"

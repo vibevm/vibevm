@@ -17,7 +17,7 @@ any position. A delivered file sits between two lines:
 1. A file with both lines in your context is read. Do not read it again. If
    the same pair appears twice the copies are identical; follow one.
 2. A file with a begin line and no end line was cut short. Read it from disk.
-3. The expected id of `vibevm/vibespecs/boot/STATIC.xml` is `68391a21dcfc`. If its lane lines
+3. The expected id of `vibevm/vibespecs/boot/STATIC.xml` is `fbb05e424b16`. If its lane lines
    carry another id the delivered copy is out of date: read the whole
    lane from disk.
 4. A lane file with no lane lines in your context, and which you have
@@ -63,7 +63,7 @@ Boot is pure file-reading — there is nothing to execute.
 
 # vibevm — read this first
 
-Every session in this repository begins by reading this file, then the boot lane in the order the generated block at the top of this file prescribes (the generated static lane `vibevm/vibespecs/boot/STATIC.xml` — or `STATIC.md` in a Markdown-lane project — first and in full, then every file `vibevm/vibespecs/boot/INDEX.md` names), then any relevant PROP/FEAT documents under `vibevm/vibespecs/common/` and `vibevm/vibespecs/modules/` for the task at hand. An owner-facing central session additionally resolves its exact user-local context under `~/.vibe/steward/` as the installed multi-user-planning flow prescribes; a worker packet never claims that context. Only after that, start work.
+Every session in this repository begins by reading this file, then the boot lane in the order the generated block at the top of this file prescribes (the generated static lane `vibevm/vibespecs/boot/STATIC.xml` — or `STATIC.md` in a Markdown-lane project — first and in full, then every file `vibevm/vibespecs/boot/INDEX.md` names), then any relevant PROP/FEAT documents under `vibevm/vibespecs/common/` and `vibevm/vibespecs/modules/` for the task at hand. An owner-facing central session additionally resolves its exact user-local context under `~/.vibe/steward/` as the installed quickplan flow prescribes; a worker packet never claims that context. Only after that, start work.
 
 **A task carrying `##subagent-quiet-clause` does not run that sequence.** A delegated worker, a review-only agent or a consulted subagent reads exactly the files its packet names — including whichever standing rules bind that particular task, named file by file — and its packet is the rest of its instruction surface. Selecting those files is the packet author's job, not the worker's: a worker that needs a rule its packet did not name reports a packet defect rather than reading the lane itself. The full lane costs roughly 145k tokens before such a session reaches its first instruction, and nearly all of it governs decisions a worker never makes.
 
@@ -252,7 +252,7 @@ handoff is receipted and its explicit owner value has been preserved locally.
 Workers and reviewers do not read, create or claim formal central custody. They always
 follow their explicit packet and `##subagent-quiet-clause`; worker reports are
 evidence, never acceptance. Canon:
-`spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/MULTI-USER-PLANNING-PROTOCOL#root`.
+`spec://org.vibevm.sdd/quickplan/flows/quickplan/MULTI-USER-PLANNING-PROTOCOL#root`.
 
 ## Harness-scoped ChatGPT campaign runner
 
@@ -335,7 +335,7 @@ agent uses the separate two-phase handoff below.
 
 Only an explicit owner request to create, receive, cancel or recover a formal
 handoff uses `steward-handoff` and
-`spec://org.vibevm.world/multi-user-planning/flows/multi-user-planning/custody-and-handoff#root`.
+`spec://org.vibevm.sdd/quickplan/flows/quickplan/custody-and-handoff#root`.
 Outgoing: verify and backscan, write/hash an immutable offer plus comprehensive
 `HANDOFF.md`, set custody `offering`, then become repository/plan read-only.
 Incoming: read cold, verify hashes and tree, classify every candidate, write a
