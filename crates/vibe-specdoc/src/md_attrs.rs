@@ -7,10 +7,17 @@ use progress_core::model::{Stage, State};
 use specmark::spec;
 use std::ops::Range;
 
+fn is_preprocessor_directive(line: &str) -> bool {
+    ["#embed", "#use", "#source"].iter().any(|kw| {
+        line.strip_prefix(kw)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+    })
+}
+
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-090#STATUS-RELATES-PLACEMENT")]
 pub(crate) fn escape_prefix(line: &str) -> bool {
     let tail = line.trim_start_matches('\\');
-    tail.starts_with('#')
+    (tail.starts_with('#') && !is_preprocessor_directive(tail))
         || tail.starts_with("@status:")
         || tail.starts_with("@relates:")
         || (tail.len() != line.len() && tail.starts_with('@'))

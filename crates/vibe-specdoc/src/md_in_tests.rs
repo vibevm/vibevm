@@ -159,6 +159,14 @@ fn specdoc5_reserved_prefixes() {
         r#"<spec xmlns="https://vibevm.org/spec/1"><R title="R"><p>## Fake {#Fake}</p></R></spec>"#,
         "## R {#R}\n\n\\## Fake {#Fake}\n\n",
     );
+    verify(
+        r#"<spec xmlns="https://vibevm.org/spec/1"><R title="R"><p>#use spec://org.example/dep/rule#root
+#embed spec://org.example/dep/snip#body
+#source spec://org.example/dep/impl#fn
+\#use spec://org.example/literal/only#root
+#use-case is not a directive</p></R></spec>"#,
+        "## R {#R}\n\n#use spec://org.example/dep/rule#root\n#embed spec://org.example/dep/snip#body\n#source spec://org.example/dep/impl#fn\n\\#use spec://org.example/literal/only#root\n\\#use-case is not a directive\n\n",
+    );
 }
 
 #[test]

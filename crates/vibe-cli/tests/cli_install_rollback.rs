@@ -147,3 +147,99 @@ fn a_failed_static_compile_leaves_manifest_lock_slots_and_boot_untouched() {
         describe_difference(&before, &after)
     );
 }
+
+#[test]
+fn xml_authored_missing_use_refuses_under_xml_and_markdown_spec_formats() {
+    for (spec_format, expected_lane) in [("xml", "STATIC.xml"), ("markdown", "STATIC.md")] {
+        let user = UserScratch::new();
+        let outer = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let registry = outer.path().join("registry");
+        write_package(&registry, "kept", "", "# Kept\n\nkept rule.\n");
+        let dir = registry
+            .join("org.example")
+            .join("broken-xml")
+            .join("v1.0.0");
+        let boot_rel = common::boot_rel("broken-xml.xml");
+        let boot_path = dir.join(&boot_rel);
+        fs::create_dir_all(boot_path.parent().unwrap()).unwrap();
+        fs::write(
+            dir.join("vibe.toml"),
+            format!(
+                "[package]\ngroup = \"org.example\"\nname = \"broken-xml\"\nkind = \"flow\"\n\
+                 version = \"1.0.0\"\nformat = \"normal\"\n\n[boot_snippet]\nsource = \"{boot_rel}\"\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            &boot_path,
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <spec xmlns=\"https://vibevm.org/spec/1\">\n\
+               <title id=\"root\">Broken XML</title>\n\
+               <p>#use spec://org.example/ghost/boot/base#root\nBROKEN</p>\n\
+             </spec>\n",
+        )
+        .unwrap();
+        write_package(
+            &registry,
+            "wrapper-xml",
+            "\n[requires.packages]\n\"org.example/broken-xml\" = { version = \"^1.0\", link = \"static\" }\n",
+            "# Wrapper\n\nwrapper rule.\n",
+        );
+        fs::write(
+            user.settings.join("registry.toml"),
+            format!(
+                "[[registry]]\nname = \"machine\"\nurl = \"{}\"\n",
+                file_url(&registry)
+            ),
+        )
+        .unwrap();
+        user.init_project(project.path());
+        let manifest_path = project.path().join("vibe.toml");
+        let manifest = fs::read_to_string(&manifest_path).unwrap();
+        fs::write(
+            &manifest_path,
+            manifest.replacen(
+                "[project]\n",
+                &format!("[project]\nspec_format = \"{spec_format}\"\n"),
+                1,
+            ),
+        )
+        .unwrap();
+        user.vibe()
+            .args(["install", "org.example/kept", "--assume-yes", "--path"])
+            .arg(project.path())
+            .assert()
+            .success();
+
+        let before = snapshot(project.path());
+        let output = user
+            .vibe()
+            .args([
+                "install",
+                "org.example/wrapper-xml",
+                "--assume-yes",
+                "--path",
+            ])
+            .arg(project.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success(),
+            "spec_format={spec_format} must refuse missing #use\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+        let all = format!("{stdout}{stderr}");
+        assert!(
+            all.contains(expected_lane),
+            "spec_format={spec_format} refusal should name {expected_lane}: {all}"
+        );
+        let after = snapshot(project.path());
+        assert!(
+            after == before,
+            "spec_format={spec_format} must leave project untouched; {}",
+            describe_difference(&before, &after)
+        );
+    }
+}
