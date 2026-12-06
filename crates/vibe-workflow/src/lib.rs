@@ -35,6 +35,14 @@ pub mod envelope;
 /// ```
 pub mod error;
 
+/// Deterministic forward-only execution tree, PROP-088 process bridge, and replay runner.
+/// ```
+/// use vibe_workflow::exec::{ExecutionTree, EXECUTION_TREE_FILE};
+/// assert_eq!(EXECUTION_TREE_FILE, "execution_tree.json");
+/// assert_eq!(ExecutionTree::new("wf-demo", "desk", None).journal_index, 0);
+/// ```
+pub mod exec;
+
 /// Resolve workflow policy for a project without modifying its files.
 ///
 /// ```

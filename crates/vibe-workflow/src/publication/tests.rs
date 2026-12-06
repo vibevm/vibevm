@@ -213,6 +213,7 @@ fn shared_start_consumes_exact_preview() {
                 action: NextAction::Issue,
                 evidence_sha256: None,
                 selections: Default::default(),
+                verdict_input: None,
             },
         };
         assert_eq!(preview, store.transact(&next, 0, None, forbidden).unwrap());
@@ -269,6 +270,7 @@ fn shared_start_consumes_exact_preview() {
                 action: NextAction::Ack,
                 evidence_sha256: None,
                 selections: Default::default(),
+                verdict_input: None,
             },
             ..next
         };

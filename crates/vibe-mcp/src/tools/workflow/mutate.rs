@@ -9,6 +9,7 @@ use vibe_workflow::{
     control::ProjectPolicy,
     error::WorkflowErrorCode::*,
     frontier,
+    model::VerdictInput,
     prompt::StepPrompt,
     state::{MutationRequest, NextAction, Operation, Store, session_id, sha256},
 };
@@ -18,6 +19,16 @@ fn field(k: &str) -> Value {
     match k {
         "issued_generation" => json!({"type":"integer","minimum":0}),
         "adopt_import" => json!({"type":"boolean"}),
+        "verdict_input" => json!({
+            "type": "object",
+            "required": ["verdict"],
+            "properties": {
+                "verdict": {"type": "string"},
+                "summary": {"type": "string"},
+                "evidence": {"type": "object"}
+            },
+            "additionalProperties": false
+        }),
         "to" | "storage" => json!({"type":"string","enum":["private","shared","custom"]}),
         "track" => json!({"type":"string","enum":["bridge","upgrade","deslop","import","adopt"]}),
         "control_level" => json!({"type":"string","enum":["strict","yolo-arch-guard","yolo"]}),
@@ -52,6 +63,7 @@ impl McpTool for Mutation {
             let valid = match spec["type"].as_str() {
                 Some("integer") => v.is_u64(),
                 Some("boolean") => v.is_boolean(),
+                Some("object") => v.is_object(),
                 _ => v.is_string() && spec["enum"].as_array().is_none_or(|vs| vs.contains(v)),
             };
             if !valid {
@@ -68,8 +80,14 @@ impl McpTool for Mutation {
         if adopt && has("ack") {
             return Err(invalid("adopt_import conflicts with ack"));
         }
+        if adopt && has("verdict_input") {
+            return Err(invalid("adopt_import conflicts with verdict_input"));
+        }
         if adopt != has("commit_digest") {
             return Err(invalid("commit_digest and adopt_import require each other"));
+        }
+        if has("verdict_input") && !has("ack") {
+            return Err(invalid("verdict_input requires ack"));
         }
         if has("ack") != has("evidence") {
             return Err(invalid("ack and evidence require each other"));
@@ -170,10 +188,19 @@ impl Mutation {
                 }
                 let path = Path::new(s("evidence").ok_or(InvalidState)?);
                 let bytes = grant.read(path, 1 << 20, PrerequisiteMissing)?;
+                let verdict_input: Option<VerdictInput> = a
+                    .get("verdict_input")
+                    .cloned()
+                    .map(parse::<VerdictInput>)
+                    .transpose()?;
+                if let Some(vi) = &verdict_input {
+                    vi.validate()?;
+                }
                 let op = Operation::Next {
                     action: NextAction::Ack,
                     evidence_sha256: Some(sha256(&bytes)),
                     selections: Default::default(),
+                    verdict_input,
                 };
                 let req = req(id, s("ack").map(str::to_owned), op);
                 deliver(frontier::next(store, &req, n, Some(&bytes), &today)?)

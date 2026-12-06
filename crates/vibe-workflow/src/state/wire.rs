@@ -60,7 +60,7 @@ pub(crate) fn canonical(v: &impl Serialize) -> Result<Vec<u8>> {
 /// Semantic arguments; delivery paths and formatting never enter the digest.
 /// ```
 /// use vibe_workflow::state::{Operation, NextAction};
-/// let op = Operation::Next { action: NextAction::Issue, evidence_sha256: None, selections: Default::default() };
+/// let op = Operation::Next { action: NextAction::Issue, evidence_sha256: None, selections: Default::default(), verdict_input: None };
 /// assert_eq!(serde_json::to_value(op).unwrap()["op"], "next");
 /// ```
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -84,6 +84,8 @@ pub enum Operation {
         evidence_sha256: Option<String>,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         selections: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        verdict_input: Option<VerdictInput>,
     },
     Decide {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -193,13 +195,17 @@ impl MutationRequest {
                 action,
                 evidence_sha256,
                 selections,
+                verdict_input,
             } => {
                 evidence_sha256.as_deref().is_none_or(digest)
                     && (!matches!(action, NextAction::Issue)
-                        || (evidence_sha256.is_none() && selections.is_empty()))
+                        || (evidence_sha256.is_none()
+                            && selections.is_empty()
+                            && verdict_input.is_none()))
                     && selections
                         .iter()
                         .all(|(k, v)| !k.is_empty() && !v.is_empty())
+                    && verdict_input.as_ref().is_none_or(VerdictInput::is_valid)
             }
             Operation::Decide {
                 actor,
@@ -303,6 +309,7 @@ pub(super) fn workflow_payload(b: &Bundle, id: &str) -> Result<Workflow> {
         "candidates.toml",
         "effect_manifest.json",
         "receipt.json",
+        "execution_tree.json",
     ]);
     let mut ids = BTreeSet::new();
     for row in &c.candidates {

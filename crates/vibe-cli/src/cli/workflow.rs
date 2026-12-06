@@ -53,9 +53,12 @@ pub enum WorkflowVerb {
         ack: Option<String>,
         #[arg(long, requires = "ack")]
         evidence: Option<PathBuf>,
+        /// Structured headless verdict JSON object or `@path/to/file.json` (never accepted on `decide`).
+        #[arg(long, requires = "ack")]
+        verdict_input: Option<String>,
         #[arg(long)]
         issued_generation: Option<u64>,
-        #[arg(long, conflicts_with_all=["ack", "evidence", "relay"], requires_all=["issued_generation", "commit_digest"])]
+        #[arg(long, conflicts_with_all=["ack", "evidence", "relay", "verdict_input"], requires_all=["issued_generation", "commit_digest"])]
         adopt_import: bool,
         #[arg(long, requires = "adopt_import")]
         commit_digest: Option<String>,

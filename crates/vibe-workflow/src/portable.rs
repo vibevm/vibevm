@@ -291,6 +291,7 @@ fn declared(path: &str, evidence: &std::collections::BTreeSet<String>) -> bool {
             | "commit.json"
             | "effect_manifest.json"
             | "receipt.json"
+            | "execution_tree.json"
     ) || evidence.contains(path)
 }
 fn sensitive(text: &str) -> bool {

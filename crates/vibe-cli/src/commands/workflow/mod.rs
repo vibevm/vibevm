@@ -17,7 +17,7 @@ use vibe_workflow::{
     control::ProjectPolicy,
     error::{WorkflowErrorCode::*, WorkflowRefusal},
     frontier,
-    model::{StorageKind, WorkflowTrack},
+    model::{StorageKind, VerdictInput, WorkflowTrack},
     state::{MutationRequest, NextAction, Operation, Store, session_id, sha256},
 };
 type Result<T> = std::result::Result<T, WorkflowRefusal>;
@@ -58,6 +58,22 @@ fn request(
 }
 fn generation(view: &Value) -> Result<u64> {
     view["generation"].as_u64().ok_or(InvalidState.into())
+}
+fn parse_verdict_input(raw: Option<String>) -> Result<Option<VerdictInput>> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let parsed: VerdictInput = if let Some(path) = raw.strip_prefix('@') {
+        if path.is_empty() {
+            return Err(InvalidState.into());
+        }
+        let bytes = std::fs::read(path).map_err(|_| PrerequisiteMissing)?;
+        serde_json::from_slice(&bytes).map_err(|_| InvalidState)?
+    } else {
+        serde_json::from_str(&raw).map_err(|_| InvalidState)?
+    };
+    parsed.validate()?;
+    Ok(Some(parsed))
 }
 fn destination_id(storage: StorageKind) -> String {
     match storage {
@@ -193,6 +209,7 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
             session,
             ack,
             evidence,
+            verdict_input,
             issued_generation,
             adopt_import,
             commit_digest,
@@ -212,7 +229,7 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
                 return store.adopt_import(&req, n, None, None);
             }
             if ack.is_none() {
-                return if issued_generation.is_none() {
+                return if issued_generation.is_none() && verdict_input.is_none() {
                     Ok(view)
                 } else {
                     Err(InvalidState.into())
@@ -223,6 +240,7 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
             }
             let bytes =
                 std::fs::read(evidence.ok_or(InvalidState)?).map_err(|_| PrerequisiteMissing)?;
+            let verdict_input = parse_verdict_input(verdict_input)?;
             let req = request(
                 session,
                 ack,
@@ -231,6 +249,7 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
                     action: NextAction::Ack,
                     evidence_sha256: Some(sha256(&bytes)),
                     selections: Default::default(),
+                    verdict_input,
                 },
             );
             if req.expected_predecessor.as_deref()

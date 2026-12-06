@@ -229,6 +229,7 @@ pub fn next_with_upgrade(
         action,
         evidence_sha256,
         selections,
+        ..
     } = &req.op
     else {
         return Err(InvalidState.into());
@@ -241,31 +242,31 @@ pub fn next_with_upgrade(
         return Err(InvalidState.into());
     }
     let response = store.transact(req, observed, None, |b| {
-        let b=b.ok_or(SessionNotFound)?;
-        let mut w: Workflow=toml::from_str(&text(b, "workflow.toml")?).map_err(|_|InvalidState)?;
-        if w.track != WorkflowTrack::Upgrade {return advance(store,req,b,evidence,today,None)}
-        let mut c:Cursor=decode(b.get(CURSOR).ok_or(InvalidState)?)?;
-        if c.change.is_some() {return advance(store,req,b,evidence,today,None)}
-        let p=store.consumer();
-        let (_,path)=store.frontier_placement(req)?;
-        let snapshot=area::SourceSnapshot::capture(p,&req.session_id,path.as_deref())?;
-        c.snapshot.check_write_area(&snapshot,&w.prompt.as_ref().ok_or(StalePredecessor)?.write_area)?;
-        let input=decode(evidence.ok_or(PrerequisiteMissing)?)?;
-        let mut next_bundle=b.clone();
-        match crate::tracks::upgrade::advance(local.ok_or(PrerequisiteMissing)?,p,&w.step_id,&mut c.evidence,&input)? {
-            Some((name,body,area)) => issue(&mut w,&name,body,area,"Review with {review: SHA256 of plan JSON}, or return the verified effect evidence."),
-            None if w.step_id=="semantic-review" => {
-                let selected=&c.evidence["input"]["semantic_fold"];
-                c.change=recipe::select(p,&req.session_id,"inspect",&json!({"change_id":selected}))?;
-                let (dest,_) = store.frontier_placement(req)?;
-                w.base_revision=recipe::gate(p,req,dest,"owner").observe()?.manifest().base_revision.clone();
-                recipe::evaluate(store,req,&mut next_bundle,&mut w,&mut c,&input,today,None)?;
+        let b = b.ok_or(SessionNotFound)?;
+        let mut w: Workflow = toml::from_str(&text(b, "workflow.toml")?).map_err(|_| InvalidState)?;
+        if w.track != WorkflowTrack::Upgrade {return crate::exec::record_frontier_step(b, req, observed, advance(store, req, b, evidence, today, None)?);}
+        let mut c: Cursor = decode(b.get(CURSOR).ok_or(InvalidState)?)?;
+        if c.change.is_some() {return crate::exec::record_frontier_step(b, req, observed, advance(store, req, b, evidence, today, None)?);}
+        let p = store.consumer();
+        let (_, path) = store.frontier_placement(req)?;
+        let snapshot = area::SourceSnapshot::capture(p, &req.session_id, path.as_deref())?;
+        c.snapshot.check_write_area(&snapshot, &w.prompt.as_ref().ok_or(StalePredecessor)?.write_area)?;
+        let input = decode(evidence.ok_or(PrerequisiteMissing)?)?;
+        let mut next_bundle = b.clone();
+        match crate::tracks::upgrade::advance(local.ok_or(PrerequisiteMissing)?, p, &w.step_id, &mut c.evidence, &input)? {
+            Some((name, body, area)) => issue(&mut w, &name, body, area, "Review with {review: SHA256 of plan JSON}, or return the verified effect evidence."),
+            None if w.step_id == "semantic-review" => {
+                let selected = &c.evidence["input"]["semantic_fold"];
+                c.change = recipe::select(p, &req.session_id, "inspect", &json!({"change_id":selected}))?;
+                let (dest, _) = store.frontier_placement(req)?;
+                w.base_revision = recipe::gate(p, req, dest, "owner").observe()?.manifest().base_revision.clone();
+                recipe::evaluate(store, req, &mut next_bundle, &mut w, &mut c, &input, today, None)?;
             }
-            None => {w.outcome=StepOutcome::Completed;w.prompt=None;}
+            None => {w.outcome = StepOutcome::Completed; w.prompt = None;}
         }
-        c.snapshot=snapshot;
-        c.manifest=recipe::file_hash(p,"vibe.toml")?;
-        save(next_bundle,&w,&c)
+        c.snapshot = snapshot;
+        c.manifest = recipe::file_hash(p, "vibe.toml")?;
+        crate::exec::record_frontier_step(b, req, observed, save(next_bundle, &w, &c)?)
     })?;
     Ok(recipe::render(response))
 }

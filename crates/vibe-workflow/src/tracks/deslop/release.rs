@@ -519,7 +519,7 @@ pub fn ack_deslop(
     today: &str,
 ) -> Result<Value, crate::error::WorkflowRefusal> {
     use crate::tracks::deslop::release::APPLY;
-    if !matches!(&req.op,Operation::Next{action:NextAction::Ack,evidence_sha256:Some(h),selections} if *h==sha256(input) && selections.is_empty())
+    if !matches!(&req.op,Operation::Next{action:NextAction::Ack,evidence_sha256:Some(h),selections,..} if *h==sha256(input) && selections.is_empty())
         || req.expected_predecessor.as_deref() != Some(APPLY)
         || req.issued_generation.is_none()
     {

@@ -29,7 +29,7 @@ pub(super) fn register(tools: &mut Vec<Box<dyn McpTool>>) {
         Mutation(
             "next",
             "session",
-            "ack issued_generation evidence adopt_import commit_digest destination",
+            "ack issued_generation evidence verdict_input adopt_import commit_digest destination",
         ),
         Mutation(
             "decide",

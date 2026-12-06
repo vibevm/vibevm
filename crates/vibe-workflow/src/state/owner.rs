@@ -93,6 +93,32 @@ impl Store<'_> {
         }
         Ok(confirm(actual, level, digest, actor, proof)?)
     }
+    pub(crate) fn read_bundle_member(
+        &self,
+        session_id: &str,
+        member: &str,
+    ) -> Result<Option<Vec<u8>>> {
+        let local = self.local(session_id)?;
+        let Some(selected) = self.selected(session_id, &local)? else {
+            return Err(SessionNotFound.into());
+        };
+        Ok(selected.bundle.get(member).cloned())
+    }
+    pub(crate) fn is_latest_request(&self, req: &MutationRequest) -> Result<bool> {
+        let local = self.local(&req.session_id)?;
+        let Some(selected) = self.selected(&req.session_id, &local)? else {
+            return Ok(false);
+        };
+        let hash = sha256(&req.canonical_bytes()?);
+        Ok(!selected.imported_generation() && selected.commit.last_request_sha256 == hash)
+    }
+    pub(crate) fn current_generation_and_step(&self, session_id: &str) -> Result<(u64, String)> {
+        let local = self.local(session_id)?;
+        let Some(selected) = self.selected(session_id, &local)? else {
+            return Err(SessionNotFound.into());
+        };
+        Ok((selected.commit.generation, selected.workflow.step_id))
+    }
 }
 pub(super) fn sheet(s: &Selected, v: &mut Value) -> Result<()> {
     if s.workflow.outcome == StepOutcome::AwaitingOwner

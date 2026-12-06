@@ -126,6 +126,7 @@ fn ack(store: &Store, v: &Value, e: Value) -> Transition<Value> {
             action: NextAction::Ack,
             evidence_sha256: Some(sha256(&bytes)),
             selections: Default::default(),
+            verdict_input: None,
         },
     };
     next(

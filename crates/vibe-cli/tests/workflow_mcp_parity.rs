@@ -456,3 +456,125 @@ fn read_tools_match_cli_without_effects() {
     fs::write(locator, loc.to_string()).unwrap();
     f.paired(&status, args, Some("WF-UNSAFE-PATH"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-DIGEST-APPROVAL")]
+fn verdict_input_next_parity_and_decide_requires_detached_proof() {
+    use vibe_workflow::exec::{EXECUTION_TREE_FILE, ExecutionTree, NodeStatus};
+
+    let f = Fixture::new();
+    let id = f.start();
+    fs::write(f.root.join(".vibe/evidence.json"), br#"{"change_id":null}"#).unwrap();
+    let verdict_obj =
+        json!({"verdict":"pass","summary":"ready for change","evidence":{"checks":2}});
+    fs::write(f.root.join(".vibe/verdict.json"), verdict_obj.to_string()).unwrap();
+    let run_paired = |verb, a: Value, err| {
+        let v = argv(verb, &a);
+        f.paired(&v.iter().map(String::as_str).collect::<Vec<_>>(), a, err)
+    };
+
+    // Schema & argument validation on `workflow_next` `verdict_input` (and rejected on `decide`).
+    f.malformed(
+        "next",
+        json!({"session":id,"ack":"inspect","issued_generation":1,"evidence":".vibe/evidence.json","verdict_input":"pass"}),
+        "verdict_input",
+    );
+    f.malformed(
+        "next",
+        json!({"session":id,"verdict_input":verdict_obj}),
+        "verdict_input",
+    );
+    f.malformed(
+        "decide",
+        json!({"session":id,"step":"inspect","issued_generation":1,"verdict_input":verdict_obj}),
+        "verdict_input",
+    );
+    for bad in [
+        json!({"verdict":""}),
+        json!({"verdict":"pass","unknown":true}),
+    ] {
+        run_paired(
+            "next",
+            json!({"session":id,"ack":"inspect","issued_generation":1,"evidence":".vibe/evidence.json","verdict_input":bad}),
+            Some("WF-INVALID-STATE"),
+        );
+    }
+
+    // Snapshot pre-advance session state so CLI inline, CLI @path, and MCP run from identical state.
+    let wf_dir = f.root.join(format!(".vibe/workflows/{id}"));
+    let local_dir = f.root.join(format!(".vibe/workflow-local/{id}"));
+    let gen2_tree = wf_dir.join(format!("generations/2/{EXECUTION_TREE_FILE}"));
+    let saved_commit = fs::read(wf_dir.join("commit.json")).unwrap();
+    let saved_intent = fs::read(local_dir.join("intent.json")).unwrap();
+    let reset_gen2 = || {
+        let g2 = wf_dir.join("generations/2");
+        if g2.exists() {
+            fs::remove_dir_all(&g2).unwrap();
+        }
+        fs::write(wf_dir.join("commit.json"), &saved_commit).unwrap();
+        fs::write(local_dir.join("intent.json"), &saved_intent).unwrap();
+    };
+
+    // 1. CLI inline JSON `--verdict-input`, 2. CLI `@path`, 3. MCP `workflow_next` object parity.
+    let next_args = json!({"session":id,"ack":"inspect","issued_generation":1,"evidence":".vibe/evidence.json","verdict_input":verdict_obj});
+    let cli_argv = argv("next", &next_args);
+    let cli_bytes = f.cli(&cli_argv.iter().map(String::as_str).collect::<Vec<_>>(), 0);
+    let cli_tree_bytes = fs::read(&gen2_tree).unwrap();
+
+    reset_gen2();
+    let at_bytes = f.cli(
+        &[
+            "next",
+            "--session",
+            &id,
+            "--ack",
+            "inspect",
+            "--issued-generation",
+            "1",
+            "--evidence",
+            ".vibe/evidence.json",
+            "--verdict-input",
+            "@.vibe/verdict.json",
+        ],
+        0,
+    );
+    assert_eq!(at_bytes, cli_bytes);
+    assert_eq!(fs::read(&gen2_tree).unwrap(), cli_tree_bytes);
+
+    reset_gen2();
+    let mcp_report = f.compare("next", next_args, &cli_bytes, None);
+    assert_eq!(mcp_report["step_id"], "create-change");
+    assert_eq!(mcp_report["verdict_input"]["verdict"], "pass");
+    assert_eq!(fs::read(&gen2_tree).unwrap(), cli_tree_bytes);
+    let tree = ExecutionTree::from_json_bytes(&cli_tree_bytes).unwrap();
+    assert_eq!(tree.journal_index, 2);
+    assert_eq!(tree.node("inspect").unwrap().status, NodeStatus::Completed);
+    assert_eq!(
+        tree.node("inspect")
+            .unwrap()
+            .verdict
+            .as_ref()
+            .unwrap()
+            .verdict,
+        "pass"
+    );
+
+    // 4. `workflow decide` STILL requires a valid Ed25519 DetachedProof; `next --verdict-input` cannot bypass it.
+    fs::create_dir_all(f.root.join("vibevm/workflows")).unwrap();
+    let mv = json!({"to":"shared","session":id,"step":"create-change","issued_generation":2});
+    let issued = f.call("move", mv.clone());
+    let gate = run_paired("move", mv, None);
+    assert_eq!(issued["structuredContent"], gate);
+    run_paired(
+        "decide",
+        json!({"session":id,"step":gate["step_id"],"issued_generation":gate["issued_generation"],"actor":"human","confirm_digest":gate["effect_manifest_sha256"]}),
+        Some("WF-APPROVAL-REQUIRED"),
+    );
+    run_paired(
+        "next",
+        json!({"session":id,"ack":gate["step_id"],"issued_generation":gate["issued_generation"],"evidence":".vibe/evidence.json","verdict_input":verdict_obj}),
+        Some("WF-APPROVAL-REQUIRED"),
+    );
+}
