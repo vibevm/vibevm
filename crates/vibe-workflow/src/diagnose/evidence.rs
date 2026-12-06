@@ -259,12 +259,17 @@ pub(super) fn native(d: &Domain<'_>, manifest: &Manifest, row: &mut DomainRow) {
         .requires
         .packages
         .iter()
-        .filter(|r| r.name == "vibesdd" && r.group.as_ref().is_some_and(|g| g.as_str() == GROUP))
+        .filter(|r| {
+            r.name == "vibesdd"
+                && r.group
+                    .as_ref()
+                    .is_some_and(|g| is_vibesdd_group(g.as_str()))
+        })
         .collect();
     let pins: Vec<_> = parsed
         .iter()
         .flat_map(|l| &l.packages)
-        .filter(|p| p.name == "vibesdd" && p.group.as_str() == GROUP)
+        .filter(|p| p.name == "vibesdd" && is_vibesdd_group(p.group.as_str()))
         .collect();
     let mut paths = Vec::new();
     let mut footprint = BTreeMap::new();
@@ -322,7 +327,8 @@ pub(super) fn native(d: &Domain<'_>, manifest: &Manifest, row: &mut DomainRow) {
             } else {
                 match pins.as_slice() {
                     [] if parsed.is_some() => "L6",
-                    [p] if !req.version.matches(&p.version)
+                    [p] if req.group.as_ref() != Some(&p.group)
+                        || !req.version.matches(&p.version)
                         || first.as_ref().is_some_and(|v| p.version < *v)
                         || current == Some(false) =>
                     {

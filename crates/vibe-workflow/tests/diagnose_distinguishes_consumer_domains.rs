@@ -93,28 +93,70 @@ fn git(root: &Path, args: &[&str]) -> String {
     String::from_utf8(o.stdout).unwrap().trim_end().into()
 }
 fn record(root: &Path) {
-    let slot = root.join("vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15");
-    let inputs=[(root,"vibe.toml"),(root,"vibe.lock"),(root,"specmap.toml"),(&slot,"vibe.toml"),(&slot,"specmap.toml")].map(|(r,p)|serde_json::json!({"root":r,"path":p,"sha256":fs::read(r.join(p)).ok().map(|b|format!("{:x}",Sha256::digest(b)))}));
-    put(root,".vibe/specmap-authority.json",serde_json::json!({"schema":1,"selected_node":".","workspace_root":root,"self_coordinate":"org.example/pilot","self_namespace":"org.example/pilot","node_roots":{},"dependencies":[{"coordinate":"org.vibevm.world/vibesdd","version":"1.0.15","root":root.join("vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15"),"spec_roots":[root.join("vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15/vibevm/vibespecs")]}],"inputs":inputs}).to_string());
+    record_for(root, "org.vibevm.world");
+}
+fn record_for(root: &Path, group: &str) {
+    let slot = root.join(format!("vibevm/vibedeps/{group}.vibesdd/1.0.15"));
+    let coord = format!("{group}/vibesdd");
+    let inputs = [
+        (root, "vibe.toml"),
+        (root, "vibe.lock"),
+        (root, "specmap.toml"),
+        (&slot, "vibe.toml"),
+        (&slot, "specmap.toml"),
+    ]
+    .map(|(r, p)| {
+        serde_json::json!({"root":r,"path":p,"sha256":fs::read(r.join(p)).ok().map(|b|format!("{:x}",Sha256::digest(b)))})
+    });
+    put(
+        root,
+        ".vibe/specmap-authority.json",
+        serde_json::json!({
+            "schema": 1,
+            "selected_node": ".",
+            "workspace_root": root,
+            "self_coordinate": "org.example/pilot",
+            "self_namespace": "org.example/pilot",
+            "node_roots": {},
+            "dependencies": [{
+                "coordinate": coord,
+                "version": "1.0.15",
+                "root": slot,
+                "spec_roots": [slot.join("vibevm/vibespecs")]
+            }],
+            "inputs": inputs
+        })
+        .to_string(),
+    );
     git(root, &["add", "."]);
     let tree = git(root, &["write-tree"]);
     let id = git(root, &["commit-tree", &tree, "-m", "fixture"]);
     git(root, &["update-ref", "HEAD", &id]);
 }
 fn package(root: &Path) {
+    package_for(root, "org.vibevm.world");
+}
+fn package_for(root: &Path, group: &str) {
     let catalog = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.15");
-    let slot = root.join("vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.15");
+    let slot = root.join(format!("vibevm/vibedeps/{group}.vibesdd/1.0.15"));
     let mut hasher = Sha256::new();
     let mut rows = String::new();
     for (p, bytes) in snapshot(&catalog) {
-        let Some(bytes) = bytes else { continue };
+        let Some(mut bytes) = bytes else { continue };
         let path = p
             .strip_prefix(&catalog)
             .unwrap()
             .to_str()
             .unwrap()
             .replace('\\', "/");
+        if path == "vibe.toml" && group != "org.vibevm.world" {
+            let text = String::from_utf8(bytes).unwrap().replace(
+                "group = \"org.vibevm.world\"",
+                &format!("group = \"{group}\""),
+            );
+            bytes = text.into_bytes();
+        }
         hasher.update(path.as_bytes());
         hasher.update([0]);
         hasher.update(&bytes);
@@ -138,13 +180,16 @@ fn package(root: &Path) {
         root,
         "vibe.lock",
         format!(
-            "{LOCK}root_dependencies=['flow:org.vibevm.world/vibesdd@=1.0.15']\n[[package]]\nkind='flow'\ngroup='org.vibevm.world'\nname='vibesdd'\nversion='1.0.15'\nsource_url='file:///fixture'\ncontent_hash='{hash}'\n"
+            "{LOCK}root_dependencies=['flow:{group}/vibesdd@=1.0.15']\n[[package]]\nkind='flow'\ngroup='{group}'\nname='vibesdd'\nversion='1.0.15'\nsource_url='file:///fixture'\ncontent_hash='{hash}'\n"
         ),
     );
 }
 fn traced(id: &str) -> String {
+    traced_for(id, "org.vibevm.world")
+}
+fn traced_for(id: &str, group: &str) -> String {
     format!(
-        "#[spec(informs = \"spec://org.example/pilot/D#{id}\")]\nfn f() {{}}\n#[spec(implements = \"spec://org.vibevm.world/vibesdd/D#Foreign\")]\nfn g() {{}}\n"
+        "#[spec(informs = \"spec://org.example/pilot/D#{id}\")]\nfn f() {{}}\n#[spec(implements = \"spec://{group}/vibesdd/D#Foreign\")]\nfn g() {{}}\n"
     )
 }
 
@@ -344,4 +389,101 @@ fn diagnose_distinguishes_consumer_domains() {
             .collect::<Vec<_>>(),
         ["L5", "L4a"]
     );
+}
+
+fn setup_vibesdd_fixture(p: &Path, manifest_group: &str, lock_group: &str) {
+    put(p, DOC, FACTS);
+    put(
+        p,
+        "vibe.toml",
+        SEED.replace("org.vibevm.world", manifest_group),
+    );
+    package_for(p, lock_group);
+    put(p, ".gitignore", "/vibevm/vibedeps/\n/.agents/\n");
+    put(p, SRC, traced_for("Rule", lock_group));
+    put(
+        p,
+        "specmap.toml",
+        format!(
+            "namespace='org.example/pilot'\nscan_roots=['crates/x']\nspec_roots=['vibevm/vibespecs']\n[[external_specs]]\nnamespace='{lock_group}/vibesdd'\nroot='vibevm/vibedeps/{lock_group}.vibesdd/1.0.15/vibevm/vibespecs'\n"
+        ),
+    );
+    git(p, &["init", "-q"]);
+    record_for(p, lock_group);
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE")]
+fn diagnose_supports_sdd_and_legacy_vibesdd_and_detects_cross_group_drift() {
+    if std::env::var_os("DIAGNOSE_ISOLATED").is_none() {
+        let o = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "diagnose_supports_sdd_and_legacy_vibesdd_and_detects_cross_group_drift",
+                "--exact",
+            ])
+            .env("DIAGNOSE_ISOLATED", "1")
+            .env_remove("HOME")
+            .env_remove("USERPROFILE")
+            .env_remove("VIBE_SETTINGS")
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "{} {}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        return;
+    }
+    // Catalog scans both org.vibevm.sdd/vibesdd and org.vibevm.world/vibesdd, matching each
+    // directory's expected group and sorting published entries deterministically.
+    let catalog = tempfile::tempdir().unwrap();
+    put(catalog.path(), "src/a.rs", "");
+    let sdd_cat = "vibevm/vibepacks/org.vibevm.sdd/vibesdd/v1.0.15/vibe.toml";
+    let legacy_cat = "vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.15/vibe.toml";
+    let mismatched_cat = "vibevm/vibepacks/org.vibevm.sdd/vibesdd/v1.0.14/vibe.toml";
+    put(
+        catalog.path(),
+        sdd_cat,
+        "[package]\nname='vibesdd'\ngroup='org.vibevm.sdd'\nversion='1.0.15'\nkind='flow'\n",
+    );
+    put(
+        catalog.path(),
+        legacy_cat,
+        "[package]\nname='vibesdd'\ngroup='org.vibevm.world'\nversion='1.0.15'\nkind='flow'\n",
+    );
+    put(
+        catalog.path(),
+        mismatched_cat,
+        "[package]\nname='vibesdd'\ngroup='org.vibevm.world'\nversion='1.0.14'\nkind='flow'\n",
+    );
+    assert_eq!(one(catalog.path(), "L0a").published, [sdd_cat, legacy_cat]);
+
+    // (a) Primary org.vibevm.sdd/vibesdd@1.0.15 classifies as L7.
+    let sdd = tempfile::tempdir().unwrap();
+    setup_vibesdd_fixture(sdd.path(), "org.vibevm.sdd", "org.vibevm.sdd");
+    let sdd_row = one(sdd.path(), "L7");
+    counts(&sdd_row, 0);
+    assert_eq!(h(&sdd_row), (Some(0), Some(1)));
+    assert_eq!(sdd_row.installed.len(), 7);
+
+    // (b) Legacy org.vibevm.world/vibesdd@1.0.15 continues to classify as L7.
+    let legacy = tempfile::tempdir().unwrap();
+    setup_vibesdd_fixture(legacy.path(), "org.vibevm.world", "org.vibevm.world");
+    let legacy_row = one(legacy.path(), "L7");
+    counts(&legacy_row, 0);
+    assert_eq!(h(&legacy_row), (Some(0), Some(1)));
+
+    // (c) Cross-group drift: manifest requires org.vibevm.sdd/vibesdd@=1.0.15 while lock holds
+    // org.vibevm.world/vibesdd@1.0.15 -> MUST classify as L6 (drift), never L7.
+    let drift = tempfile::tempdir().unwrap();
+    setup_vibesdd_fixture(drift.path(), "org.vibevm.sdd", "org.vibevm.world");
+    let drift_row = one(drift.path(), "L6");
+    counts(&drift_row, 0);
+
+    // Reverse cross-group drift also classifies as L6.
+    let rev_drift = tempfile::tempdir().unwrap();
+    setup_vibesdd_fixture(rev_drift.path(), "org.vibevm.world", "org.vibevm.sdd");
+    let rev_drift_row = one(rev_drift.path(), "L6");
+    counts(&rev_drift_row, 0);
 }

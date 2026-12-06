@@ -197,11 +197,11 @@ mod tests {
                 name: "vibe-executor".into(),
                 file: ".claude/agents/vibe-executor.md".into(),
                 status: AgentTypeStatus::Unavailable,
-                reason: Some("`org.vibevm.world/working-rules` is not installed here".into()),
+                reason: Some("`org.vibevm.sdd/bounded` is not installed here".into()),
             },
         ];
         let expected = format!(
-            "✓ {:<33}[created]\n○ {:<33}[unavailable]\n  └ org.vibevm.world/working-rules is not installed here",
+            "✓ {:<33}[created]\n○ {:<33}[unavailable]\n  └ org.vibevm.sdd/bounded is not installed here",
             ".claude/agents/vibe-worker.md", ".claude/agents/vibe-executor.md"
         );
         assert_eq!(type_list(&outcomes).render_at(100), expected);

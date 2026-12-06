@@ -46,25 +46,40 @@ impl AgentTypeSources {
     /// ```
     #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES")]
     pub fn resolve(&self, body: &AgentTypeBody) -> Result<Vec<u8>, String> {
-        let AgentTypeBody::PackageFile { group, name, path } = body else {
+        let AgentTypeBody::PackageFile {
+            group,
+            name,
+            path,
+            fallback,
+        } = body
+        else {
             return self.lane.clone();
         };
         let locked = self.locked.as_ref().map_err(Clone::clone)?;
-        let slot = locked
-            .iter()
-            .find(|slot| slot.group.as_str() == group && slot.name == *name)
+        let (slot, file_path) = std::iter::once((group.as_str(), name.as_str(), path.as_str()))
+            .chain(
+                fallback
+                    .iter()
+                    .map(|item| (item.group.as_str(), item.name.as_str(), item.path.as_str())),
+            )
+            .find_map(|(cand_group, cand_name, cand_path)| {
+                locked
+                    .iter()
+                    .find(|slot| slot.group.as_str() == cand_group && slot.name == cand_name)
+                    .map(|slot| (slot, cand_path))
+            })
             .ok_or_else(|| {
                 format!(
                     "`{group}/{name}` is not installed in this project, so this type has no body; installing it provides one"
                 )
             })?;
         let root = &self.workspace_root;
-        let mut file = if vibedeps::is_in_place_slot(root, &slot.group, name) {
-            vibedeps::in_place_slot_abs_path(root, &slot.group, name)
+        let mut file = if vibedeps::is_in_place_slot(root, &slot.group, &slot.name) {
+            vibedeps::in_place_slot_abs_path(root, &slot.group, &slot.name)
         } else {
-            vibedeps::slot_abs_path(root, &slot.group, name, &slot.version)
+            vibedeps::slot_abs_path(root, &slot.group, &slot.name, &slot.version)
         };
-        for segment in path.split('/') {
+        for segment in file_path.split('/') {
             file.push(segment);
         }
         std::fs::read(&file).map_err(|error| {

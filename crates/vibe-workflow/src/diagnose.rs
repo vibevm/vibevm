@@ -8,7 +8,11 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use vibe_core::{PackageKind, manifest::LockedPackage};
 use vibe_workspace::vibedeps;
-const GROUP: &str = "org.vibevm.world";
+pub(crate) const SDD_GROUP: &str = "org.vibevm.sdd";
+pub(crate) const LEGACY_GROUP: &str = "org.vibevm.world";
+pub(crate) fn is_vibesdd_group(group: &str) -> bool {
+    group == SDD_GROUP || group == LEGACY_GROUP
+}
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -462,22 +466,24 @@ const SKILLS: [&str; 6] = [
 ];
 
 fn catalog(d: &Domain<'_>, row: &mut DomainRow) {
-    let base = join(d.root, "vibevm/vibepacks/org.vibevm.world/vibesdd");
-    let Ok(dir) = d.project.dir(&base.split('/').collect::<Vec<_>>(), false) else {
-        return;
-    };
-    for version in d.project.child_names(&dir).unwrap_or_default() {
-        let path = format!("{base}/{version}/vibe.toml");
-        if d.text(&path)
-            .and_then(|s| Manifest::parse_str(&s).ok()?.package)
-            .is_some_and(|p| {
-                p.group.as_str() == GROUP
-                    && p.name == "vibesdd"
-                    && p.kind == PackageKind::Flow
-                    && version == format!("v{}", p.version)
-            })
-        {
-            row.published.push(path);
+    for group in [SDD_GROUP, LEGACY_GROUP] {
+        let base = join(d.root, &format!("vibevm/vibepacks/{group}/vibesdd"));
+        let Ok(dir) = d.project.dir(&base.split('/').collect::<Vec<_>>(), false) else {
+            continue;
+        };
+        for version in d.project.child_names(&dir).unwrap_or_default() {
+            let path = format!("{base}/{version}/vibe.toml");
+            if d.text(&path)
+                .and_then(|s| Manifest::parse_str(&s).ok()?.package)
+                .is_some_and(|p| {
+                    p.group.as_str() == group
+                        && p.name == "vibesdd"
+                        && p.kind == PackageKind::Flow
+                        && version == format!("v{}", p.version)
+                })
+            {
+                row.published.push(path);
+            }
         }
     }
 }

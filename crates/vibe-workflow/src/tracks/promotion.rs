@@ -68,7 +68,7 @@ pub(crate) fn promotion_prerequisites(root: &Path, target: &str) -> Result<Strin
         r.name == "vibesdd"
             && r.group
                 .as_ref()
-                .is_some_and(|g| g.as_str() == "org.vibevm.world")
+                .is_some_and(|g| crate::diagnose::is_vibesdd_group(g.as_str()))
     }) || !crate::diagnose::diagnose_held(&p)?.domains.iter().any(|r| {
         r.domain == "."
             && !r.installed.is_empty()

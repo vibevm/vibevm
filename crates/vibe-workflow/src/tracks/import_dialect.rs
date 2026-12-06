@@ -410,14 +410,14 @@ fn finish_preview(
                         r.name == "vibesdd"
                             && r.group
                                 .as_ref()
-                                .is_some_and(|g| g.as_str() == "org.vibevm.world")
+                                .is_some_and(|g| crate::diagnose::is_vibesdd_group(g.as_str()))
                     })
             });
         if !enrolled {
-            preview.setup_actions.push("Review adding org.vibevm.world/vibesdd and selecting project.process=vibesdd in place, then install. Preserve the existing manifest; do not reinitialize.".into());
+            preview.setup_actions.push("Review adding org.vibevm.sdd/vibesdd and selecting project.process=vibesdd in place, then install. Preserve the existing manifest; do not reinitialize.".into());
         }
     } else {
-        preview.setup_actions.push("Separately authorize enrollment: vibe init . --from-flow org.vibevm.world/vibesdd@=1.0.15".into());
+        preview.setup_actions.push("Separately authorize enrollment: vibe init . --from-flow org.vibevm.sdd/vibesdd@=1.0.15".into());
     }
     preview.setup_actions.push("If domain.xml is absent, separately authorize create-only: vibe spec new domain.xml --title Domain. Commit the destination and inputs before selecting.".into());
     preview.finish()?;
