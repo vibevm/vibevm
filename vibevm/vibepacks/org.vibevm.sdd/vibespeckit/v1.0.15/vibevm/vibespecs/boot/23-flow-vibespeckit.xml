@@ -1,0 +1,4 @@
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">Ordinary Spec Kit feature work</title>
+  <p>For a request about a feature, start at `vibevm/vibedeps/org.vibevm.sdd.vibespeckit/1.0.15/README.md` in the consumer. Ask which project node, mount and feature are in scope. Use the ordinary workflow even when no optional role provider is present. Installation selects no feature, process, policy or runner.</p>
+</spec>

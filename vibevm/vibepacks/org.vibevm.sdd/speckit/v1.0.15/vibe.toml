@@ -1,0 +1,25 @@
+[package]
+name = "speckit"
+group = "org.vibevm.sdd"
+version = "1.0.15"
+kind = "flow"
+epoch = 1
+format = "normal"
+license = "UPL-1.0"
+authors = ["Oleg Chirukhin"]
+description = "Identify an upstream Spec Kit checkout without initializing it"
+
+[compatibility]
+min_vibe_version = "1.0.15"
+requires_kinds = []
+
+[boot_snippet]
+source = "vibevm/vibespecs/boot/22-flow-speckit-classic.xml"
+category = "flow"
+concepts = ["classic Spec Kit discovery"]
+
+[[skill]]
+name = "speckit-classic-setup"
+path = "skills/speckit-classic-setup"
+description = "Check a supplied Spec Kit executable and inspect its project before any setup."
+include = ["SKILL.md", "references/**"]

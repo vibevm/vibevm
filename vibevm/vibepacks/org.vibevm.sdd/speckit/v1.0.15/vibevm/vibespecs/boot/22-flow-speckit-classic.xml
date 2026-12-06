@@ -1,0 +1,4 @@
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">Classic Spec Kit</title>
+  <p>For a request to identify an upstream Spec Kit project, read `vibevm/vibedeps/org.vibevm.sdd.speckit/1.0.15/skills/speckit-classic-setup/SKILL.md` in the Vibe consumer. The card works without an agent loader. Installation alone requests no discovery, initialization, feature selection or extension activation.</p>
+</spec>

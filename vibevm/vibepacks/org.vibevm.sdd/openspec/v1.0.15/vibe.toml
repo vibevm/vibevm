@@ -1,0 +1,26 @@
+[package]
+name = "openspec"
+group = "org.vibevm.sdd"
+version = "1.0.15"
+kind = "flow"
+epoch = 1
+format = "normal"
+authors = ["Oleg Chirukhin"]
+license = "UPL-1.0"
+description = "Preview project-local setup with an existing OpenSpec installation."
+keywords = ["openspec", "setup"]
+
+[compatibility]
+min_vibe_version = "1.0.15"
+requires_kinds = []
+
+[boot_snippet]
+source = "vibevm/vibespecs/boot/20-flow-openspec-classic.xml"
+category = "flow"
+concepts = ["OpenSpec classic setup"]
+
+[[skill]]
+name = "openspec-classic-setup"
+path = "skills/openspec-classic-setup"
+description = "Check a local OpenSpec installation and preview its project loader entries."
+include = ["SKILL.md", "references/**"]
