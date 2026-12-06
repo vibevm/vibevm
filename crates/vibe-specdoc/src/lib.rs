@@ -78,6 +78,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-045#root");
 
 pub mod commonmark;
+pub mod compose;
 pub mod doc;
 pub mod load;
 pub mod names;
@@ -116,6 +117,8 @@ pub use xml_annotations::{XmlCommentScanError, XmlCommentSpan, xml_comment_spans
 mod xml_support;
 
 #[cfg(test)]
+mod compose_tests;
+#[cfg(test)]
 mod convert_tests;
 #[cfg(test)]
 mod md_in_tests;
@@ -142,6 +145,10 @@ mod xml_out_tests;
 #[cfg(test)]
 mod xml_relates_tests;
 
+pub use compose::{
+    ComposeError, ComposeLayer, ComposePlan, ComposeStrategy, LayerDisposition, LayerPlan,
+    LineEnding, PlaceholderMatch, SectionMatch, compose, compose_plan,
+};
 pub use convert::{Conversion, Direction, convert, convert_with};
 pub use doc::{Relation, RelationVerb, UnitKind, Vocabulary, is_unit_key, is_unit_label};
 pub use load::{

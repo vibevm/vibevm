@@ -14,6 +14,48 @@ pub enum SpecSubcommand {
     New(SpecNewArgs),
     /// Check or format editable native specs as one batch.
     Fmt(SpecFmtArgs),
+    /// Compose a base Markdown document with one or more overlay layers.
+    Compose(SpecComposeArgs),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum SpecComposeStrategyArg {
+    Replace,
+    Prepend,
+    Append,
+    Wrap,
+    #[value(name = "replace-section")]
+    ReplaceSection,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct SpecComposeArgs {
+    /// Base Markdown file to compose onto.
+    #[arg(long, value_name = "PATH")]
+    pub base: PathBuf,
+    /// Overlay/patch Markdown file (repeatable; applied in order).
+    #[arg(
+        long = "layer",
+        value_name = "PATH",
+        required = true,
+        action = clap::ArgAction::Append
+    )]
+    pub layers: Vec<PathBuf>,
+    /// Composition strategy applied to the layer(s).
+    #[arg(long, value_enum)]
+    pub strategy: SpecComposeStrategyArg,
+    /// ATX heading text or slug (required when --strategy replace-section).
+    #[arg(long, value_name = "TEXT")]
+    pub selector: Option<String>,
+    /// Wrapper placeholder token (used when --strategy wrap).
+    #[arg(long, value_name = "TEXT", default_value = "{{body}}")]
+    pub placeholder: String,
+    /// Write composed Markdown atomically to this path instead of stdout.
+    #[arg(long, value_name = "PATH")]
+    pub output: Option<PathBuf>,
+    /// Compute and report the composition plan without writing --output.
+    #[arg(long)]
+    pub plan_only: bool,
 }
 
 #[derive(Debug, clap::Args)]
