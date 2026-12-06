@@ -1,0 +1,210 @@
+[package]
+name = "specify-cli"
+group = "org.vibevm.speckit"
+kind = "app"
+version = "1.4.8"
+epoch = 1
+format = "normal"
+authors = ["Oleg Chirukhin"]
+license = "MIT"
+description = "GitHub Spec Kit 1.4.8 CLI (specify), installed in an isolated Python virtual environment as a portable Vibe application putting specify on PATH"
+keywords = ["speckit", "specify", "sdd", "cli", "application"]
+homepage = "https://github.com/github/spec-kit"
+
+[compatibility]
+min_vibe_version = "1.0.14"
+requires_kinds = []
+
+[application]
+id = "specify-cli"
+keywords = ["speckit", "specify", "sdd", "cli"]
+
+[[installer_options]]
+id = "linux-x64"
+name = "Spec Kit 1.4.8 CLI (requires Python 3.11+)"
+platform = "linux"
+platform_name = "Linux"
+arch = "x86_64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://github.com/github/spec-kit/archive/refs/tags/v1.4.8.tar.gz"
+sha256 = "178924b275c6f21be3d18c7cee3cdaaa2b1ebd2b8a28ec248e1fa8bfb875e73f"
+size = 5686244
+extract = true
+
+[[installer_options.installation.sources]]
+name = "uv"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f"
+extract = true
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "Spec Kit CLI"
+executable = "bin/specify"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "specify"
+launcher = "main"
+
+[[installer_options]]
+id = "linux-arm64"
+name = "Spec Kit 1.4.8 CLI (requires Python 3.11+)"
+platform = "linux"
+platform_name = "Linux"
+arch = "aarch64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://github.com/github/spec-kit/archive/refs/tags/v1.4.8.tar.gz"
+sha256 = "178924b275c6f21be3d18c7cee3cdaaa2b1ebd2b8a28ec248e1fa8bfb875e73f"
+size = 5686244
+extract = true
+
+[[installer_options.installation.sources]]
+name = "uv"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-aarch64-unknown-linux-gnu.tar.gz"
+sha256 = "4bb69cf95ed13f23713bb7bc09f241896ea0c75b7c557e615a20604b82f9c403"
+extract = true
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "Spec Kit CLI"
+executable = "bin/specify"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "specify"
+launcher = "main"
+
+[[installer_options]]
+id = "macos-x64"
+name = "Spec Kit 1.4.8 CLI (requires Python 3.11+)"
+platform = "macos"
+platform_name = "macOS"
+arch = "x86_64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://github.com/github/spec-kit/archive/refs/tags/v1.4.8.tar.gz"
+sha256 = "178924b275c6f21be3d18c7cee3cdaaa2b1ebd2b8a28ec248e1fa8bfb875e73f"
+size = 5686244
+extract = true
+
+[[installer_options.installation.sources]]
+name = "uv"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-apple-darwin.tar.gz"
+sha256 = "b0f52b0e3945b4107d89024ea38e625683011fbfc05a0d98f9fa2d6dcee28c66"
+extract = true
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "Spec Kit CLI"
+executable = "bin/specify"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "specify"
+launcher = "main"
+
+[[installer_options]]
+id = "macos-arm64"
+name = "Spec Kit 1.4.8 CLI (requires Python 3.11+)"
+platform = "macos"
+platform_name = "macOS"
+arch = "aarch64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://github.com/github/spec-kit/archive/refs/tags/v1.4.8.tar.gz"
+sha256 = "178924b275c6f21be3d18c7cee3cdaaa2b1ebd2b8a28ec248e1fa8bfb875e73f"
+size = 5686244
+extract = true
+
+[[installer_options.installation.sources]]
+name = "uv"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-aarch64-apple-darwin.tar.gz"
+sha256 = "743f85035a1996ecb350659e01cd9faea9709829be09b1b4b03c73eaf3c9cd73"
+extract = true
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "Spec Kit CLI"
+executable = "bin/specify"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "specify"
+launcher = "main"
+
+[[installer_options]]
+id = "windows-x64"
+name = "Spec Kit 1.4.8 CLI (requires Python 3.11+)"
+platform = "windows"
+platform_name = "Windows"
+arch = "x86_64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://github.com/github/spec-kit/archive/refs/tags/v1.4.8.tar.gz"
+sha256 = "178924b275c6f21be3d18c7cee3cdaaa2b1ebd2b8a28ec248e1fa8bfb875e73f"
+size = 5686244
+extract = true
+
+[[installer_options.installation.sources]]
+name = "uv"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-x86_64-pc-windows-msvc.zip"
+sha256 = "a38b8d1902b7cfbc76b423ba1bb456f623f42064cdc72628b6075b89afd1019a"
+extract = true
+
+[installer_options.installation.recipe]
+script = "install.ps1"
+interpreter = "windows_powershell"
+
+[[installer_options.launchers]]
+id = "main"
+name = "Spec Kit CLI"
+executable = "bin/specify.cmd"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "specify"
+launcher = "main"

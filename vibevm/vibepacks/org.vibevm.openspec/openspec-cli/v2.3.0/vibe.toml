@@ -1,0 +1,180 @@
+[package]
+name = "openspec-cli"
+group = "org.vibevm.openspec"
+kind = "app"
+version = "2.3.0"
+epoch = 1
+format = "normal"
+authors = ["Oleg Chirukhin"]
+license = "MIT"
+description = "OpenSpec 2.3.0 CLI (@fission-ai/openspec), installed into an isolated Vibe application root putting openspec on PATH"
+keywords = ["openspec", "sdd", "cli", "application"]
+homepage = "https://github.com/Fission-AI/OpenSpec"
+
+[compatibility]
+min_vibe_version = "1.0.14"
+requires_kinds = []
+
+[application]
+id = "openspec-cli"
+keywords = ["openspec", "sdd", "cli"]
+
+[[installer_options]]
+id = "linux-x64"
+name = "OpenSpec 2.3.0 CLI (requires Node.js >= 22.20.0)"
+platform = "linux"
+platform_name = "Linux"
+arch = "x86_64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://registry.npmjs.org/@fission-ai/openspec/-/openspec-2.3.0.tgz"
+sha256 = "34d86d3a2e4f9104493a2d8c31093fd8bc52a6016edb088d073e7c679b3c54b0"
+size = 681550
+extract = false
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "OpenSpec CLI"
+executable = "bin/openspec"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "openspec"
+launcher = "main"
+
+[[installer_options]]
+id = "linux-arm64"
+name = "OpenSpec 2.3.0 CLI (requires Node.js >= 22.20.0)"
+platform = "linux"
+platform_name = "Linux"
+arch = "aarch64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://registry.npmjs.org/@fission-ai/openspec/-/openspec-2.3.0.tgz"
+sha256 = "34d86d3a2e4f9104493a2d8c31093fd8bc52a6016edb088d073e7c679b3c54b0"
+size = 681550
+extract = false
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "OpenSpec CLI"
+executable = "bin/openspec"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "openspec"
+launcher = "main"
+
+[[installer_options]]
+id = "macos-x64"
+name = "OpenSpec 2.3.0 CLI (requires Node.js >= 22.20.0)"
+platform = "macos"
+platform_name = "macOS"
+arch = "x86_64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://registry.npmjs.org/@fission-ai/openspec/-/openspec-2.3.0.tgz"
+sha256 = "34d86d3a2e4f9104493a2d8c31093fd8bc52a6016edb088d073e7c679b3c54b0"
+size = 681550
+extract = false
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "OpenSpec CLI"
+executable = "bin/openspec"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "openspec"
+launcher = "main"
+
+[[installer_options]]
+id = "macos-arm64"
+name = "OpenSpec 2.3.0 CLI (requires Node.js >= 22.20.0)"
+platform = "macos"
+platform_name = "macOS"
+arch = "aarch64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://registry.npmjs.org/@fission-ai/openspec/-/openspec-2.3.0.tgz"
+sha256 = "34d86d3a2e4f9104493a2d8c31093fd8bc52a6016edb088d073e7c679b3c54b0"
+size = 681550
+extract = false
+
+[installer_options.installation.recipe]
+script = "install.sh"
+interpreter = "posix_sh"
+
+[[installer_options.launchers]]
+id = "main"
+name = "OpenSpec CLI"
+executable = "bin/openspec"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "openspec"
+launcher = "main"
+
+[[installer_options]]
+id = "windows-x64"
+name = "OpenSpec 2.3.0 CLI (requires Node.js >= 22.20.0)"
+platform = "windows"
+platform_name = "Windows"
+arch = "x86_64"
+
+[installer_options.installation]
+type = "source_build"
+
+[[installer_options.installation.sources]]
+name = "source"
+url = "https://registry.npmjs.org/@fission-ai/openspec/-/openspec-2.3.0.tgz"
+sha256 = "34d86d3a2e4f9104493a2d8c31093fd8bc52a6016edb088d073e7c679b3c54b0"
+size = 681550
+extract = false
+
+[installer_options.installation.recipe]
+script = "install.ps1"
+interpreter = "windows_powershell"
+
+[[installer_options.launchers]]
+id = "main"
+name = "OpenSpec CLI"
+executable = "bin/openspec.cmd"
+kind = "command"
+default = true
+
+[[installer_options.public_commands]]
+name = "openspec"
+launcher = "main"

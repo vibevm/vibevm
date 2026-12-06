@@ -2,7 +2,7 @@
 
 Install `flow:org.vibevm.openspec/openspec` at `=1.0.0` for the [setup skill](skills/openspec-classic-setup/SKILL.md). Its [first-run card](skills/openspec-classic-setup/references/first-run.md) helps you preview what your local `@fission-ai/openspec` 2.3.0 would write. That pin identifies the external program, not the Vibe OpenSpec dialect edition (2.2).
 
-Installing this flow does not initialize `openspec/`, install the external program, or register its workflows. Removing the setup skill does not undo a separate upstream installation.
+Installing this flow does not initialize `openspec/`, install the external program, or register its workflows. To install the pinned upstream `@fission-ai/openspec` 2.3.0 CLI through Vibe as a separate app package, run `vibe install -g org.vibevm.openspec/openspec-cli@=2.3.0`. Removing the setup skill does not undo a separate upstream installation.
 
 ## Related skills, by owner
 

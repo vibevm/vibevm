@@ -27,6 +27,6 @@ Upstream provides nine agent intents. The loader chooses their spelling (for exa
 | implement | Carry out the selected tasks. |
 | converge | Compare delivered behavior with intent and record remaining work. |
 
-This bridge is UPL-1.0. GitHub Spec Kit is separately licensed under MIT; supply its tool yourself. This pack contains no upstream runtime, templates, prompts or scripts. It does not choose a Vibe process or install upstream extensions.
+This bridge is UPL-1.0. GitHub Spec Kit is separately licensed under MIT; supply its tool yourself. To install the pinned upstream `specify` 1.4.8 CLI through Vibe as a separate app package, run `vibe install -g org.vibevm.speckit/specify-cli@=1.4.8`. This flow pack itself contains no upstream runtime, templates, prompts or scripts. It does not choose a Vibe process or install upstream extensions.
 
 For enhanced attachment, the owner is `speckit-to-vibespeckit` in `org.vibevm.speckit/vibespeckit@1.0.0`. For direct native graduation, the owner is `speckit-to-vibesdd` in `org.vibevm.world/vibesdd@1.0.18`. Neither is needed for classic discovery or called by this pack.
