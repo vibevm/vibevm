@@ -97,13 +97,13 @@ pub(crate) fn confirm_updates(
     held: &[String],
 ) -> Result<bool> {
     if ctx.is_json() {
-        return Ok(true);
+        return Ok(ctx.legacy_json_consent(assume_yes, "vibe update"));
     }
     let l = current_lang();
     if !rows.is_empty() {
         ctx.block(&render_table(rows, held, l));
     }
-    if assume_yes || ctx.is_unattended() {
+    if ctx.explicit_consent(assume_yes) {
         return Ok(true);
     }
     if !console::user_attended() {

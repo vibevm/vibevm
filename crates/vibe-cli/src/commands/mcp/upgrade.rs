@@ -88,7 +88,7 @@ pub(super) fn run_upgrade(ctx: &output::Context, args: McpUpgradeArgs) -> Result
         // non-TTY scripts pre-date the confirm prompt and must
         // continue to work without `--yes`).
         let approved =
-            if args.yes || ctx.is_unattended() || ctx.is_json() || !console::user_attended() {
+            if ctx.legacy_json_consent(args.yes, "vibe mcp upgrade") || !console::user_attended() {
                 true
             } else {
                 print_upgrade_results(ctx, true, &preview_results, &preview_skill);

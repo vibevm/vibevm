@@ -149,7 +149,7 @@ pub fn run(ctx: &output::Context, args: UninstallArgs) -> Result<()> {
         ctx.hint(&format!("{intended}{retention}"));
     }
     let interactive = console::user_attended() && !ctx.is_json() && !ctx.is_unattended();
-    let opted_in = args.assume_yes || ctx.is_unattended();
+    let opted_in = ctx.explicit_consent(args.assume_yes);
     let mut requires_confirmation = false;
     // Every planned slot is guarded before staging even the first one.
     for row in &plan.removed {
@@ -163,12 +163,15 @@ pub fn run(ctx: &output::Context, args: UninstallArgs) -> Result<()> {
             DestructiveGuard::Proceed => {}
         }
     }
-    let approved = if requires_confirmation
-        || !(args.assume_yes || ctx.is_unattended() || ctx.is_json())
-    {
+    let approved = if requires_confirmation || !opted_in {
+        if ctx.is_json() {
+            bail!(
+                "`--json` does not imply consent for `vibe uninstall`; re-run with `--assume-yes` or `--unattended` to uninstall non-interactively"
+            );
+        }
         if !interactive {
             bail!(
-                "no TTY available for confirmation; re-run with `--assume-yes` to uninstall non-interactively"
+                "no TTY available for confirmation; re-run with `--assume-yes` or `--unattended` to uninstall non-interactively"
             );
         }
         ctx.suspend_progress(|| {

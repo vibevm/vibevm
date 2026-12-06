@@ -279,7 +279,11 @@ fn consent(
     version: &str,
     pin: &Pin,
 ) -> Result<()> {
-    if args.assume_yes || env.unattended || env.json {
+    if ctx.explicit_consent(args.assume_yes || env.unattended) {
+        return Ok(());
+    }
+    if ctx.is_json() || env.json {
+        crate::commands::consent::warn_legacy_json_consent("vibe doc shell install");
         return Ok(());
     }
     ctx.suspend_progress(|| -> Result<()> {

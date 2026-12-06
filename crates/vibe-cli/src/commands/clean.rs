@@ -100,11 +100,15 @@ pub(crate) fn confirm_wipe(
     if plan.slot_count == 0 && plan.generated.is_empty() {
         return Ok(());
     }
-    let approved = if assume_yes || ctx.is_unattended() || ctx.is_json() {
+    let approved = if ctx.explicit_consent(assume_yes) {
         true
+    } else if ctx.is_json() {
+        bail!(
+            "`--json` does not imply consent for `vibe clean`; re-run with `--assume-yes` or `--unattended` to clean non-interactively"
+        );
     } else if !console::user_attended() {
         bail!(
-            "no TTY available for confirmation; re-run with `--assume-yes` to clean non-interactively"
+            "no TTY available for confirmation; re-run with `--assume-yes` or `--unattended` to clean non-interactively"
         );
     } else {
         ctx.suspend_progress(|| {

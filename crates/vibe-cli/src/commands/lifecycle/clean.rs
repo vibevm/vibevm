@@ -291,7 +291,7 @@ fn effective_clean_offline(root_offline: bool) -> Result<bool> {
 }
 
 fn metadata_assume_yes(ctx: &output::Context, explicit: bool) -> bool {
-    explicit || ctx.is_unattended() || ctx.is_json()
+    ctx.explicit_consent(explicit)
 }
 
 #[cfg(test)]

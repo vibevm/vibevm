@@ -105,7 +105,7 @@ fn prepare_direct_install(
         requested: requested.to_string(),
         chain,
         offline,
-        assume_yes: args.assume_yes || ctx.is_unattended() || ctx.is_json(),
+        assume_yes: ctx.explicit_consent(args.assume_yes),
         agent_mode: ctx.agent_mode(),
         force: args.force,
         // The EFFECTIVE bit the selector computed — an adopted run's sticky

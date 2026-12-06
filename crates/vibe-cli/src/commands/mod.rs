@@ -42,6 +42,7 @@ pub mod clean;
 /// `pub`: nothing outside the CLI may hold a recorder, and the four report
 /// consumers that will use it are all in this crate.
 pub(crate) mod compile_trace;
+pub(crate) mod consent;
 pub(crate) mod contrib;
 pub mod coverage;
 pub mod deploy;

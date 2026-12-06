@@ -144,7 +144,7 @@ pub(super) fn confirmation_refusal(force: bool) -> String {
 /// contract: `--assume-yes`, `--unattended`, and `--json` all imply yes;
 /// a non-TTY with none of those set is a hard error.
 pub(super) fn confirm(ctx: &output::Context, args: &ReinstallArgs, prompt: &str) -> Result<bool> {
-    if args.assume_yes || ctx.is_unattended() || ctx.is_json() {
+    if ctx.legacy_json_consent(args.assume_yes, "vibe reinstall") {
         return Ok(true);
     }
     if !console::user_attended() || !std::io::stdin().is_terminal() {

@@ -82,7 +82,7 @@ pub fn run(
     // install, which must never load its own.
     let user_config = UserConfig::load().context("loading user config for lifecycle envelope")?;
     let policy = install_args.policy(root_offline, ctx.no_recommends(), &user_config);
-    let assume_yes = install_args.assume_yes || ctx.is_unattended() || ctx.is_json();
+    let assume_yes = ctx.explicit_consent(install_args.assume_yes);
     // Stage two: the ONE snapshot, identity and DERIVED chain — all inside
     // the cell, none of it suppliable here.
     let prepared = vibe_orchestrator::prepare_default_lifecycle(
@@ -208,8 +208,7 @@ fn execute(
         root_offline || install_args.offline,
         user_config.net.offline,
     );
-    let assume_yes =
-        clean_assume_yes || install_args.assume_yes || ctx.is_unattended() || ctx.is_json();
+    let assume_yes = ctx.explicit_consent(clean_assume_yes || install_args.assume_yes);
     // The durable identity is chosen ONCE, here, after the project/state root
     // is known and before anything is allocated: a resume of a parked run
     // adopts its id and original start, every other invocation gets one fresh

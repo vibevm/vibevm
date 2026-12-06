@@ -117,9 +117,9 @@ impl<'a> CliConfirmGate<'a> {
         matches!(
             self.scope,
             ConfirmationScope::Project | ConfirmationScope::ProjectApplications
-        ) && !self.assume_yes
-            && !self.ctx.is_unattended()
-            && !self.ctx.is_json()
+        ) && !self
+            .ctx
+            .legacy_json_consent(self.assume_yes, "vibe install")
     }
 }
 

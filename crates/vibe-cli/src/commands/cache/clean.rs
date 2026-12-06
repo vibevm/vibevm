@@ -8,7 +8,7 @@
 //!
 //! Confirmation follows the established uninstall contract: `--all`
 //! prompts (a mass deletion must never happen silently), with
-//! `--assume-yes` / `--unattended` / `--json` implying yes and a
+//! `--assume-yes` / `--unattended` implying yes and `--json` or a
 //! non-TTY without them a hard error. The targeted branches
 //! (`--package`, `--older-than`) name exactly what dies already, so
 //! they run unprompted — the operator's specificity is the consent.
@@ -55,12 +55,17 @@ pub(crate) fn run(ctx: &output::Context, args: CacheCleanArgs) -> Result<()> {
 /// `--all` — confirm, then remove every entry. The store root itself
 /// survives (empty); a foreign file in it is not ours to touch.
 fn clean_all(ctx: &output::Context, assume_yes: bool, root: &std::path::Path) -> Result<()> {
-    let approved = if assume_yes || ctx.is_unattended() || ctx.is_json() {
+    let approved = if ctx.explicit_consent(assume_yes) {
         true
+    } else if ctx.is_json() {
+        bail!(
+            "`--json` does not imply consent for `vibe cache clean --all`; re-run with \
+             `--assume-yes` or `--unattended` to clean the whole store non-interactively"
+        );
     } else if !console::user_attended() {
         bail!(
-            "no TTY available for confirmation; re-run with `--assume-yes` to clean the \
-             whole store non-interactively"
+            "no TTY available for confirmation; re-run with `--assume-yes` or `--unattended` \
+             to clean the whole store non-interactively"
         );
     } else {
         ctx.suspend_progress(|| {

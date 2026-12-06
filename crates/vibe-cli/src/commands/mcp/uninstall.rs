@@ -77,28 +77,29 @@ pub(super) fn run_uninstall(ctx: &output::Context, args: McpUninstallArgs) -> Re
 
     if !args.dry_run && needs_change {
         // Same TTY-only confirm policy as install / upgrade.
-        let approved =
-            if args.yes || ctx.is_unattended() || ctx.is_json() || !console::user_attended() {
-                true
-            } else {
-                print_uninstall_results(ctx, true, &preview_results, &preview_skill);
-                let to_remove = preview_results
+        let approved = if ctx.legacy_json_consent(args.yes, "vibe mcp uninstall")
+            || !console::user_attended()
+        {
+            true
+        } else {
+            print_uninstall_results(ctx, true, &preview_results, &preview_skill);
+            let to_remove = preview_results
+                .iter()
+                .filter(|r| r.status == "would-remove")
+                .count()
+                + preview_skill
                     .iter()
                     .filter(|r| r.status == "would-remove")
-                    .count()
-                    + preview_skill
-                        .iter()
-                        .filter(|r| r.status == "would-remove")
-                        .count();
-                crate::output::prompts::confirm(
-                    &format!(
-                        "Remove {to_remove} entr{}?",
-                        if to_remove == 1 { "y" } else { "ies" }
-                    ),
-                    false,
-                )
-                .context("reading user confirmation")?
-            };
+                    .count();
+            crate::output::prompts::confirm(
+                &format!(
+                    "Remove {to_remove} entr{}?",
+                    if to_remove == 1 { "y" } else { "ies" }
+                ),
+                false,
+            )
+            .context("reading user confirmation")?
+        };
         if !approved {
             return Err(InstallError::UserDeclined.into());
         }
@@ -198,9 +199,7 @@ fn run_selected_uninstall(ctx: &output::Context, args: McpUninstallArgs) -> Resu
         );
     }
     if !args.dry_run
-        && !args.yes
-        && !ctx.is_unattended()
-        && !ctx.is_json()
+        && !ctx.legacy_json_consent(args.yes, "vibe mcp uninstall")
         && console::user_attended()
     {
         for row in &preview {

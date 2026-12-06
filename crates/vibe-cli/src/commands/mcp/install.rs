@@ -210,10 +210,8 @@ pub(super) fn run_install(ctx: &output::Context, args: McpInstallArgs) -> Result
         // baseline; we never break those scripts). Show the
         // interactive prompt only on a real TTY without an
         // explicit skip-flag.
-        let approved = if args.yes
-            || ctx.is_unattended()
-            || args.auto
-            || ctx.is_json()
+        let approved = if args.auto
+            || ctx.legacy_json_consent(args.yes, "vibe mcp install")
             || !console::user_attended()
         {
             true
@@ -371,9 +369,7 @@ fn run_selected_install(ctx: &output::Context, args: McpInstallArgs) -> Result<(
         .any(|r| matches!(r.status, "would-create" | "would-update" | "would-adopt"));
     if changes
         && !args.dry_run
-        && !args.yes
-        && !ctx.is_unattended()
-        && !ctx.is_json()
+        && !ctx.legacy_json_consent(args.yes, "vibe mcp install")
         && console::user_attended()
     {
         for row in &preview {

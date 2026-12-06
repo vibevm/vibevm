@@ -125,7 +125,9 @@ fn execute(
     if !plan.blockers.is_empty() {
         return render_plan(ctx, plan);
     }
-    if !assume_yes && !ctx.is_json() && matches!(prepared.mode, ScrapeMode::InPlace) {
+    if matches!(prepared.mode, ScrapeMode::InPlace)
+        && !ctx.legacy_json_consent(assume_yes, "vibe scrape")
+    {
         ctx.suspend_progress(|| print_full_plan(&plan))?;
         confirm(ctx, &plan)?;
     }
