@@ -69,7 +69,10 @@ fn verify_binary(user: &UserScratch, cwd: &Path) {
         let out = cmd.current_dir(cwd).arg("--version").output().unwrap();
         assert_exit(&out, 0, &["--version"]);
         let version = std::str::from_utf8(&out.stdout).unwrap();
-        assert_eq!(version.trim(), "vibe 1.0.14");
+        assert_eq!(
+            version.trim(),
+            format!("vibe {}", env!("CARGO_PKG_VERSION"))
+        );
     });
 }
 

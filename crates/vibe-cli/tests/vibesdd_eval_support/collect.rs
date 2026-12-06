@@ -82,7 +82,7 @@ impl Tools {
             ensure!(out.status.success() && !version.is_empty());
             pins[name] = json!({"sha256":sha,"version":version});
         }
-        ensure!(pins["vibe"]["version"] == "vibe 1.0.14");
+        ensure!(pins["vibe"]["version"] == format!("vibe {}", env!("CARGO_PKG_VERSION")));
         Ok(pins)
     }
 }

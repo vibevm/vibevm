@@ -87,7 +87,10 @@ fn registration_and_layering() {
         deps["vibe-workflow"]["path"].as_str(),
         Some("crates/vibe-workflow")
     );
-    assert_eq!(deps["vibe-workflow"]["version"].as_str(), Some("1.0.14"));
+    assert_eq!(
+        deps["vibe-workflow"]["version"].as_str(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
     assert!(
         conform["rust"]["gated"]
             .as_array()

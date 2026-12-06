@@ -62,7 +62,7 @@ pub(super) fn check_first_hour() {
         std::str::from_utf8(&version.get_output().stdout)
             .unwrap()
             .trim_end(),
-        "vibe 1.0.14"
+        format!("vibe {}", env!("CARGO_PKG_VERSION"))
     );
     user.vibe()
         .current_dir(root)

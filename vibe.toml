@@ -2,7 +2,7 @@
 process = "vibesdd"
 name = "vibevm"
 group = "org.vibevm.core"
-version = "1.0.14"
+version = "1.0.15"
 # PROP-045: материализация спек зависимостей — XML (слово владельца 2026-08-22,
 # догфуд сценария №0: исходники MD, слоты XML).
 spec_format = "xml"
