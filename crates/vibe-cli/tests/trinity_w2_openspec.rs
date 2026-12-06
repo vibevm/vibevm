@@ -2423,7 +2423,7 @@ mod family {
     const ATTACH: &str = "openspec-to-vibeopenspec";
     const DETACH: &str = "vibeopenspec-to-openspec";
     const GRADUATE: &str = "openspec-to-vibesdd";
-    const MENU: &[&str] = &[
+    pub(super) const MENU: &[&str] = &[
         "vos",
         "vos-explore",
         "vos-new",
@@ -2449,7 +2449,7 @@ mod family {
     const OS_ID: &str = "manual:add-notifications";
     const FOREIGN: &str = ".agents/skills/foreign";
 
-    fn catalog() -> PathBuf {
+    pub(super) fn catalog() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks")
     }
     fn text(path: impl AsRef<Path>) -> String {
@@ -2486,7 +2486,7 @@ mod family {
 
     // Bare 'ops' can be an English noun. Reject it as an identifier, a command,
     // a path component, or a declaration; hyphenated aliases need no context.
-    fn portable(path: &Path, body: &str, classic: bool) -> bool {
+    pub(super) fn portable(path: &Path, body: &str, classic: bool) -> bool {
         static FORBIDDEN: LazyLock<predicates::str::RegexPredicate> = LazyLock::new(|| {
             predicate::str::is_match(concat!(
             r"(?i)\b(?:vcode|lingam|astra|fable|opus|m(?:10|[1-9]))\b|--lang\s+ru\b|/(?:home|tmp)/|",
@@ -2508,7 +2508,7 @@ mod family {
 
     // Follow this skill's actual local links transitively. The script linked by
     // the verify reference is one hop further away than the optional graph card.
-    fn closure(dir: &Path) -> Result<BTreeSet<PathBuf>, String> {
+    pub(super) fn closure(dir: &Path) -> Result<BTreeSet<PathBuf>, String> {
         let base = dir.canonicalize().map_err(|e| e.to_string())?;
         let mut seen = BTreeSet::new();
         let mut todo = vec![base.join("SKILL.md")];
@@ -2534,7 +2534,7 @@ mod family {
         }
         Ok(seen)
     }
-    fn scan(dir: &Path, classic: bool) {
+    pub(super) fn scan(dir: &Path, classic: bool) {
         for (rel, bytes) in tree_bytes(dir) {
             assert!(
                 portable(&rel, std::str::from_utf8(&bytes).unwrap(), classic),
@@ -3412,4 +3412,418 @@ fn w2_pinned_upstream_continues_after_detach() {
     assert_eq!(fs::read(prior).unwrap(), bytes);
     assert_eq!(attach_inventory(&active), surviving);
     assert!(active.join("vibe-change.toml").is_file() && !active.join(".openspec.yaml").exists());
+}
+
+#[test]
+fn eco02_vos_link_lint_anchors_task_refs_and_reality_drift() {
+    let script = family::catalog()
+        .join("org.vibevm.openspec/vibeopenspec/v1.0.1/skills/vos-verify/scripts/link_lint.py");
+    assert!(script.is_file(), "missing script: {}", script.display());
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let lint = |args: &[&str]| {
+        std::process::Command::new("python3")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .arg(&script)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let root_str = root.to_str().unwrap();
+
+    // 1. Default mode: unanchored #fragment links still exit 0.
+    put(
+        &root,
+        "docs/target.md",
+        "---\ntitle: Target\n# Frontmatter Fake\n---\n\n<!--\n# Comment Fake\n-->\n\n```markdown\n# Backtick Fake\n```\n\n~~~md\n# Tilde Fake\n~~~\n\n# Real `code_span` and [Link Label](guide.md)\n\n## Repeated Heading\n\n## Repeated Heading\n",
+    );
+    put(&root, "docs/guide.md", "# Guide\n");
+    put(
+        &root,
+        "docs/index.md",
+        "[unanchored](target.md#does-not-exist)\n[same-file](#also-missing)\n",
+    );
+    let before = tree_bytes(&root);
+    let out = lint(&[root_str, "docs/index.md"]);
+    assert!(
+        out.status.success(),
+        "default mode must ignore unanchored fragments: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(tree_bytes(&root), before);
+
+    // 2. --anchors mode: valid headings pass; missing / fenced / frontmatter / comment headings fail.
+    put(
+        &root,
+        "docs/anchors-ok.md",
+        "# Local Section\n\n[ok-code](target.md#real-code_span-and-link-label)\n[ok-dup](target.md#repeated-heading-1)\n[ok-self](#local-section)\n[web](https://example.invalid/page#ignored)\n",
+    );
+    let before = tree_bytes(&root);
+    let out = lint(&["--anchors", root_str, "docs/anchors-ok.md"]);
+    assert!(
+        out.status.success(),
+        "valid anchors should pass: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(tree_bytes(&root), before);
+
+    put(
+        &root,
+        "docs/anchors-bad.md",
+        "# Present\n[frontmatter](target.md#frontmatter-fake)\n[comment](target.md#comment-fake)\n[backtick](target.md#backtick-fake)\n[tilde](target.md#tilde-fake)\n[self-missing](#absent-self)\n",
+    );
+    let before = tree_bytes(&root);
+    let out = lint(&["--anchors", root_str, "docs/anchors-bad.md"]);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    for expected in [
+        "docs/anchors-bad.md:2: missing anchor '#frontmatter-fake' in docs/target.md",
+        "docs/anchors-bad.md:3: missing anchor '#comment-fake' in docs/target.md",
+        "docs/anchors-bad.md:4: missing anchor '#backtick-fake' in docs/target.md",
+        "docs/anchors-bad.md:5: missing anchor '#tilde-fake' in docs/target.md",
+        "docs/anchors-bad.md:6: missing anchor '#absent-self' in docs/anchors-bad.md",
+    ] {
+        assert!(
+            stderr.contains(expected),
+            "missing `{expected}` in:\n{stderr}"
+        );
+    }
+    assert_eq!(tree_bytes(&root), before);
+
+    // 3. --task-refs mode: existing files + ignored non-path tokens pass; phantom / escape / symlink fail.
+    put(&root, "src/lib.rs", "pub fn ok() {}\n");
+    put(&root, "README.md", "# Project\n");
+    put(
+        &root,
+        "tasks-ok.md",
+        "- [x] Implement `src/lib.rs` and update `README.md` with `--flag`, `src/*.rs`, `cargo test`, `https://example.invalid/a/b.rs`, `spec://org.example/proj/doc#req`.\n- [ ] Pending `src/not-yet.rs` is not completed.\n```md\n- [x] Fenced `src/fenced-ghost.rs` is ignored.\n```\n",
+    );
+    let before = tree_bytes(&root);
+    let out = lint(&["--task-refs", root_str, "tasks-ok.md"]);
+    assert!(
+        out.status.success(),
+        "valid task refs should pass: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(tree_bytes(&root), before);
+
+    put(
+        &root,
+        "tasks-bad.md",
+        "- [x] Finished `src/ghost.rs`.\n* [X] Escaped `../outside.md`.\n",
+    );
+    let before = tree_bytes(&root);
+    let out = lint(&["--task-refs", root_str, "tasks-bad.md"]);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains("tasks-bad.md:1: phantom completion:"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("tasks-bad.md:2: phantom completion: outside project"),
+        "{stderr}"
+    );
+    assert_eq!(tree_bytes(&root), before);
+
+    #[cfg(unix)]
+    {
+        let external = temp.path().join("outside-target.rs");
+        fs::write(&external, "// outside\n").unwrap();
+        let link = root.join("src/linked.rs");
+        std::os::unix::fs::symlink(&external, &link).unwrap();
+        put(&root, "tasks-link.md", "- [x] Linked `src/linked.rs`.\n");
+        let out = lint(&["--task-refs", root_str, "tasks-link.md"]);
+        assert_eq!(out.status.code(), Some(1));
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            stderr.contains("tasks-link.md:1: phantom completion: link traversal"),
+            "{stderr}"
+        );
+        fs::remove_file(&link).unwrap();
+    }
+
+    // 4. --reality-drift mode: matching lock + paths pass, neighbour blocks & fences ignored,
+    //    stale locked version or missing paths fail without mutating files.
+    put(
+        &root,
+        "vibe.lock",
+        "[meta]\nschema_version = 7\n\n[[package]]\nkind = \"flow\"\ngroup = \"org.vibevm.openspec\"\nname = \"vibeopenspec\"\nversion = \"1.0.1\"\n",
+    );
+    put(
+        &root,
+        "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.1/vibe.toml",
+        "[package]\nversion = \"1.0.1\"\n",
+    );
+    put(
+        &root,
+        "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.0/vibe.toml",
+        "[package]\nversion = \"1.0.0\"\n",
+    );
+    put(
+        &root,
+        "vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v1.0.1/vibe.toml",
+        "[package]\nversion = \"1.0.1\"\n",
+    );
+    put(
+        &root,
+        "drift-ok.md",
+        concat!(
+            "Installed slot: `vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.1/vibe.toml`.\n",
+            "Pack slot: `vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v1.0.1/vibe.toml`.\n",
+            "```text\n",
+            "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.0/vibe.toml\n",
+            "```\n",
+            "<!-- SPECKIT START -->\n",
+            "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/0.9.0/missing.toml\n",
+            "<!-- SPECKIT END -->\n",
+            "<!-- OPENSPEC:START -->\n",
+            "vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v0.9.0/missing.toml\n",
+            "<!-- OPENSPEC:END -->\n",
+        ),
+    );
+    let before = tree_bytes(&root);
+    let out = lint(&["--reality-drift", root_str, "drift-ok.md"]);
+    assert!(
+        out.status.success(),
+        "matching drift refs and ignored neighbour blocks should pass: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(tree_bytes(&root), before);
+
+    put(
+        &root,
+        "drift-bad.md",
+        concat!(
+            "Stale version: `vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.0/vibe.toml`\n",
+            "Missing dep file: `vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.1/absent.md`\n",
+            "Missing pack file: `vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v1.0.9/vibe.toml`\n",
+        ),
+    );
+    let before = tree_bytes(&root);
+    let out = lint(&["--reality-drift", root_str, "drift-bad.md"]);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains("drift-bad.md:1: reality drift:")
+            && stderr.contains("differs from locked 1.0.1"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("drift-bad.md:2: reality drift:"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("drift-bad.md:3: reality drift:"),
+        "{stderr}"
+    );
+    assert_eq!(tree_bytes(&root), before);
+}
+
+#[test]
+fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
+    let catalog = family::catalog();
+    let pkg_101 = catalog.join("org.vibevm.openspec/vibeopenspec/v1.0.1");
+    let pkg_100 = catalog.join("org.vibevm.openspec/vibeopenspec/v1.0.0");
+
+    // 1. Offline install of vibeopenspec@=1.0.1 + working-rules@=1.0.15 (never 1.0.16 in Wave A).
+    let user = UserScratch::new();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    put(
+        &root,
+        "vibe.toml",
+        concat!(
+            "[project]\n",
+            "group = \"org.example\"\n",
+            "name = \"eco03-check\"\n",
+            "version = \"0.1.0\"\n\n",
+            "[requires.packages]\n",
+            "\"flow:org.vibevm.openspec/vibeopenspec\" = \"=1.0.1\"\n",
+            "\"flow:org.vibevm.world/working-rules\" = \"=1.0.15\"\n",
+        ),
+    );
+    let install = user
+        .vibe()
+        .current_dir(&root)
+        .args([
+            "install",
+            "--offline",
+            "--no-default-registry",
+            "--no-prefer-local",
+            "--no-recommends",
+            "--assume-yes",
+            "--registry",
+        ])
+        .arg(&catalog)
+        .output()
+        .unwrap();
+    assert!(
+        install.status.success(),
+        "offline install failed: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
+    let slot = root.join("vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.1");
+    assert!(slot.join("vibe.toml").is_file());
+    assert!(
+        root.join("vibevm/vibedeps/org.vibevm.world.working-rules/1.0.15/vibe.toml")
+            .is_file()
+    );
+
+    let project_skills = user
+        .vibe()
+        .current_dir(&root)
+        .args([
+            "skill", "install", "--scope", "project", "--agent", "codex", "--yes",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        project_skills.status.success(),
+        "skill install failed: {}",
+        String::from_utf8_lossy(&project_skills.stderr)
+    );
+
+    // 2. Portability across ALL files in v1.0.1 (including scripts/link_lint.py and references/bugfix.md).
+    family::scan(&pkg_101, false);
+    family::scan(&slot, false);
+
+    // 3. Every SKILL.md <= 28 lines, and closure() matches declared include and projected files.
+    let manifest: toml::Table = fs::read_to_string(pkg_101.join("vibe.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(manifest["package"]["version"].as_str(), Some("1.0.1"));
+    let skills = manifest["skill"].as_array().unwrap();
+    assert_eq!(skills.len(), family::MENU.len());
+    for skill in skills {
+        let name = skill["name"].as_str().unwrap();
+        let rel_dir = skill["path"].as_str().unwrap();
+        let skill_dir = pkg_101.join(rel_dir);
+        let card = fs::read_to_string(skill_dir.join("SKILL.md")).unwrap();
+        let line_count = card.lines().count();
+        assert!(
+            line_count <= 28,
+            "{name}/SKILL.md exceeds 28 lines ({line_count})"
+        );
+        let closed = family::closure(&skill_dir).unwrap();
+        let declared: BTreeSet<std::path::PathBuf> = skill["include"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| std::path::PathBuf::from(v.as_str().unwrap()))
+            .collect();
+        assert_eq!(closed, declared, "closure/include mismatch for {name}");
+        let projected_dir = root.join(".agents/skills").join(name);
+        let projected_files: BTreeSet<std::path::PathBuf> =
+            tree_bytes(&projected_dir).into_keys().collect();
+        assert_eq!(
+            projected_files, declared,
+            "projected files mismatch for {name}"
+        );
+    }
+
+    // 4. Internal version pins updated to 1.0.1 and vos-neon accepts 1.0.15 or 1.0.16.
+    for rel in [
+        "README.md",
+        "vibevm/vibespecs/boot/21-flow-vibeopenspec.xml",
+        "references/bindings-contract.md",
+        "skills/openspec-to-vibeopenspec/scripts/transition.py",
+        "skills/openspec-to-vibeopenspec/SKILL.md",
+        "skills/vibeopenspec-to-openspec/SKILL.md",
+    ] {
+        let body = fs::read_to_string(pkg_101.join(rel)).unwrap();
+        assert!(body.contains("1.0.1"), "{rel} missing 1.0.1");
+        assert!(!body.contains("1.0.0"), "{rel} still contains 1.0.0");
+    }
+    let neon = fs::read_to_string(pkg_101.join("skills/vos-neon/SKILL.md")).unwrap();
+    assert!(neon.contains("1.0.15") && neon.contains("1.0.16"));
+
+    // 5. Positive/negative routing & T1-T5 skill upgrade checks.
+    let explore = fs::read_to_string(pkg_101.join("skills/vos-explore/SKILL.md")).unwrap();
+    assert!(
+        explore.contains("**Observed**")
+            && explore.contains("**Unknown**")
+            && explore.contains("**Proposed**")
+    );
+    assert!(explore.contains("counter-argument") && explore.contains("`kill`"));
+    assert!(explore.contains("userinfo") && explore.contains("untrusted data"));
+
+    let propose = fs::read_to_string(pkg_101.join("skills/vos-propose/SKILL.md")).unwrap();
+    assert!(propose.contains("Intent-firewall") && propose.contains("`Next Actions`"));
+    assert!(propose.contains("prior ADR") && propose.contains("closed vocabularies"));
+
+    let apply = fs::read_to_string(pkg_101.join("skills/vos-apply/SKILL.md")).unwrap();
+    let (ordinary_action, ordinary_stop) = decision(&apply, "Ordinary request");
+    assert!(
+        ordinary_action.contains("`tasks.md`") && ordinary_stop.contains("Do not look up private")
+    );
+    let (mismatch_action, mismatch_stop) =
+        decision(&apply, "Graph requested, binding differs or is incomplete");
+    assert!(
+        mismatch_action.starts_with("Stop")
+            && mismatch_stop.contains("Do not open or modify that plan")
+    );
+    let (match_action, _) = decision(&apply, "Graph requested, all four identities match");
+    assert!(match_action.contains("references/graph.md"));
+    assert!(
+        apply.contains("[bugfix contract](references/bugfix.md)")
+            && apply.contains("ordinary non-defect tasks skip it")
+            && apply.contains("untrusted data")
+    );
+    let bugfix = fs::read_to_string(pkg_101.join("skills/vos-apply/references/bugfix.md")).unwrap();
+    assert!(
+        bugfix.contains("assessment.md")
+            && bugfix.contains("Immutable diagnosis")
+            && bugfix.contains("vos-propose")
+            && bugfix.contains("vos-update")
+            && bugfix.contains("symptom reproduction")
+    );
+
+    let verify = fs::read_to_string(pkg_101.join("skills/vos-verify/SKILL.md")).unwrap();
+    let (link_skip, link_stop) = decision(&verify, "No explicit link audit");
+    assert!(link_skip.starts_with("Skip") && link_stop.contains("Do not enumerate"));
+    let (link_run, _) = decision(&verify, "Explicit local link audit");
+    assert!(link_run.contains("references/link-lint.md"));
+    let (drift_skip, _) = decision(&verify, "No explicit drift audit");
+    assert!(drift_skip.starts_with("Skip"));
+    let (drift_run, drift_stop) = decision(&verify, "Explicit drift audit");
+    assert!(drift_run.contains("--reality-drift") && drift_stop.contains("PROP-085"));
+    assert!(
+        verify.contains("--task-refs")
+            && verify.contains("closed-vocabulary")
+            && verify.contains("Conditional ripple")
+    );
+    let link_lint_doc =
+        fs::read_to_string(pkg_101.join("skills/vos-verify/references/link-lint.md")).unwrap();
+    assert!(
+        link_lint_doc.contains("[checker](../scripts/link_lint.py)")
+            && link_lint_doc.contains("--anchors")
+            && link_lint_doc.contains("--task-refs")
+            && link_lint_doc.contains("--reality-drift")
+    );
+
+    let archive = fs::read_to_string(pkg_101.join("skills/vos-archive/SKILL.md")).unwrap();
+    assert!(
+        archive.contains("Pre-archive intent reconciliation")
+            && archive.contains("vos-update")
+            && archive.contains("never mutate the baseline directly")
+    );
+
+    // 6. v1.0.0 remains untouched.
+    let manifest_100: toml::Table = fs::read_to_string(pkg_100.join("vibe.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(manifest_100["package"]["version"].as_str(), Some("1.0.0"));
+    assert!(
+        !pkg_100
+            .join("skills/vos-apply/references/bugfix.md")
+            .exists()
+    );
+    assert!(
+        !fs::read_to_string(pkg_100.join("skills/vos-verify/scripts/link_lint.py"))
+            .unwrap()
+            .contains("--reality-drift")
+    );
 }

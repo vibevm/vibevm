@@ -1,0 +1,118 @@
+[package]
+group = "org.vibevm.openspec"
+name = "vibeopenspec"
+version = "1.0.1"
+kind = "flow"
+epoch = 1
+format = "normal"
+license = "UPL-1.0"
+authors = ["Oleg Chirukhin"]
+description = "Bind an OpenSpec change to the project, checks and evidence used to implement it."
+
+[boot_snippet]
+source = "vibevm/vibespecs/boot/21-flow-vibeopenspec.xml"
+category = "flow"
+
+[[boot_snippet.fragment]]
+source = "vibevm/vibespecs/boot/21a-working-rules.xml"
+when = "installed:org.vibevm.world/working-rules"
+
+[[boot_snippet.fragment]]
+source = "vibevm/vibespecs/boot/21b-multi-user-planning.xml"
+when = "installed:org.vibevm.world/multi-user-planning"
+
+[[skill]]
+name = "vos"
+path = "skills/vos"
+description = "Answer questions about an OpenSpec change or route an explicit request to its installed skill."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-explore"
+path = "skills/vos-explore"
+description = "Investigate an OpenSpec question against the full scenarios and the implementation without editing either."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-new"
+path = "skills/vos-new"
+description = "Scaffold one explicitly named OpenSpec change and identify its first drafting target."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-continue"
+path = "skills/vos-continue"
+description = "Find and advance one concrete missing output of the selected OpenSpec change."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-propose"
+path = "skills/vos-propose"
+description = "Turn an agreed OpenSpec change into a proposal, capability deltas, design and demonstrable tasks."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-ff"
+path = "skills/vos-ff"
+description = "Draft the missing apply prerequisites in dependency order only when the author requests a batch."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-update"
+path = "skills/vos-update"
+description = "Preview revisions to an existing OpenSpec plan and reopen only decisions those revisions invalidate."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-apply"
+path = "skills/vos-apply"
+description = "Implement one authorized OpenSpec task and show its behavioral witness."
+include = ["SKILL.md", "references/graph.md", "references/bugfix.md"]
+
+[[skill]]
+name = "vos-sync"
+path = "skills/vos-sync"
+description = "Refresh a node's derived mirrors, or preview a change against authored specs without closing it."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-verify"
+path = "skills/vos-verify"
+description = "Review a selected change without editing it; distinguish execution, requirement links and readiness."
+include = ["SKILL.md", "references/link-lint.md", "scripts/link_lint.py"]
+
+[[skill]]
+name = "vos-archive"
+path = "skills/vos-archive"
+description = "Review one OpenSpec change against its original checkpoint and choose one spec finalizer."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-bulk-archive"
+path = "skills/vos-bulk-archive"
+description = "Order a selected set of OpenSpec closures and review the remaining changes after each fold."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-onboard"
+path = "skills/vos-onboard"
+description = "Walk through one small change with the owner, from a read-only baseline to an independently witnessed result."
+include = ["SKILL.md"]
+
+[[skill]]
+name = "vos-neon"
+path = "skills/vos-neon"
+description = "Coordinate an explicitly requested Neon audit, decomposition or bounded delivery for one OpenSpec change."
+include = ["SKILL.md", "references/openspec-artifacts.md"]
+
+[[skill]]
+name = "openspec-to-vibeopenspec"
+path = "skills/openspec-to-vibeopenspec"
+description = "[Transition] Preview and explicitly attach enhanced tooling to an existing OpenSpec project."
+include = ["SKILL.md", "scripts/transition.py"]
+
+[[skill]]
+name = "vibeopenspec-to-openspec"
+path = "skills/vibeopenspec-to-openspec"
+description = "[Transition] Preview and explicitly detach receipted tooling from an OpenSpec project."
+include = ["SKILL.md"]
