@@ -170,75 +170,75 @@ fn w0b_host_roles_match_locked_working_rules() {
 fn w0b_planning_frontier_resolves_from_installed_sibling() {
     use std::process::Command;
 
-    with_installed_packages(
-        r#""flow:org.vibevm.world/multi-user-planning" = "=1.0.14""#,
-        |root| {
-            let skills = root.join("vibevm/vibedeps/org.vibevm.world.multi-user-planning/1.0.14/vibevm/vibespecs/skills");
-            let frontier = skills.join("steward-parallel/scripts");
-            let case = "test_parallel_frontier.ParallelFrontierTests.test_resolved_frontier_reports_stale_cursor_without_writes";
-            let run = Command::new("python3")
-                .current_dir(&frontier)
-                .args(["-B", "-m", "unittest", "-v", case])
-                .output()
-                .unwrap();
-            let report = String::from_utf8_lossy(&run.stderr);
-            assert!(
-                run.status.success() && report.contains("Ran 1 test") && report.contains(case),
-                "{run:?}"
-            );
+    with_installed_packages(r#""flow:org.vibevm.sdd/quickplan" = "=1.0.15""#, |root| {
+        let slot = root.join("vibevm/vibedeps/org.vibevm.sdd.quickplan/1.0.15");
+        assert!(
+            slot.join("vibevm/vibespecs/boot/12-flow-quickplan.xml")
+                .is_file()
+        );
+        assert!(slot.join("vibevm/vibespecs/flows/quickplan").is_dir());
+        let skills = slot.join("vibevm/vibespecs/skills");
+        let frontier = skills.join("steward-parallel/scripts");
+        let case = "test_parallel_frontier.ParallelFrontierTests.test_resolved_frontier_reports_stale_cursor_without_writes";
+        let run = Command::new("python3")
+            .current_dir(&frontier)
+            .args(["-B", "-m", "unittest", "-v", case])
+            .output()
+            .unwrap();
+        let report = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            run.status.success() && report.contains("Ran 1 test") && report.contains(case),
+            "{run:?}"
+        );
 
-            let cwd = tempfile::tempdir().unwrap();
-            let plan = serde_json::json!({"schema": 1, "plan_id": "example", "revision": 0,
+        let cwd = tempfile::tempdir().unwrap();
+        let plan = serde_json::json!({"schema": 1, "plan_id": "example", "revision": 0,
             "current_node": "R", "root_node": "R", "mandate": [], "node": [{"id": "R",
             "parent": "", "title": "Root", "order": 0, "kind": "campaign", "state": "planned",
             "mandates": [], "depends_on": [], "acceptance": [], "evidence": []}]});
-            let probe = r#"import json, runpy, sys
+        let probe = r#"import json, runpy, sys
 from pathlib import Path
 renderer, frontier, plan = sys.argv[1:]
 assert Path(frontier) not in map(Path, sys.path)
 verdict = runpy.run_path(renderer)['protocol_verdict'](json.loads(plan))
 assert verdict['status'] == 'valid', verdict
 "#;
-            let run = Command::new("python3")
-                .current_dir(cwd.path())
-                .args(["-I", "-B", "-c", probe])
-                .arg(skills.join("steward-tree/scripts/render_tree.py"))
-                .arg(frontier)
-                .arg(plan.to_string())
-                .output()
-                .unwrap();
-            assert!(run.status.success(), "{run:?}");
-        },
-    );
+        let run = Command::new("python3")
+            .current_dir(cwd.path())
+            .args(["-I", "-B", "-c", probe])
+            .arg(skills.join("steward-tree/scripts/render_tree.py"))
+            .arg(frontier)
+            .arg(plan.to_string())
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+    });
 }
 
 #[test]
 fn w0b_installed_coordinator_exports_private_node() {
-    with_installed_packages(
-        r#""flow:org.vibevm.world/multi-user-planning" = "=1.0.14""#,
-        |root| {
-            let slot = root.join("vibevm/vibedeps/org.vibevm.world.multi-user-planning/1.0.14");
-            let skill = slot.join("vibevm/vibespecs/skills/steward-parallel");
-            for page in [slot.join("README.md"), skill.join("SKILL.md")] {
-                assert!(text(&page).contains("export_worker_context.py"));
-            }
-            let case = "test_export_worker_context.WorkerContextTests.test_only_bound_node_is_exported_privately";
-            let run = std::process::Command::new("python3")
-                .current_dir(skill.join("scripts"))
-                .args(["-B", "-m", "unittest", "-v", case])
-                .output()
-                .unwrap();
-            let report = String::from_utf8_lossy(&run.stderr);
-            assert!(
-                run.status.success()
-                    && report.contains(case)
-                    && report.contains(" ... ok")
-                    && report.contains("Ran 1 test")
-                    && report.trim_end().ends_with("OK"),
-                "{run:?}"
-            );
-        },
-    );
+    with_installed_packages(r#""flow:org.vibevm.sdd/quickplan" = "=1.0.15""#, |root| {
+        let slot = root.join("vibevm/vibedeps/org.vibevm.sdd.quickplan/1.0.15");
+        let skill = slot.join("vibevm/vibespecs/skills/steward-parallel");
+        for page in [slot.join("README.md"), skill.join("SKILL.md")] {
+            assert!(text(&page).contains("export_worker_context.py"));
+        }
+        let case = "test_export_worker_context.WorkerContextTests.test_only_bound_node_is_exported_privately";
+        let run = std::process::Command::new("python3")
+            .current_dir(skill.join("scripts"))
+            .args(["-B", "-m", "unittest", "-v", case])
+            .output()
+            .unwrap();
+        let report = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            run.status.success()
+                && report.contains(case)
+                && report.contains(" ... ok")
+                && report.contains("Ran 1 test")
+                && report.trim_end().ends_with("OK"),
+            "{run:?}"
+        );
+    });
 }
 
 const GO_PROVIDER: &str = "org.vibevm.ai-native/go-ai-native-lang";
@@ -610,7 +610,7 @@ fn w0b_direct_language_binding_selects_verified_sidecar() {
         .join(GO_PROVIDER)
         .join("v1.0.13");
     let predecessor_before = project_snapshot(&predecessor);
-    for version in ["1.0.14", "1.0.13"] {
+    for version in ["1.0.15", "1.0.13"] {
         with_installed_packages(&format!(r#""lang:{GO_PROVIDER}" = "={version}""#), |root| {
             let root = root.canonicalize().unwrap();
             let slot = root
@@ -647,7 +647,7 @@ fn w0b_direct_language_binding_selects_verified_sidecar() {
                 Discovery::Selected(Capability {
                     schema: 1,
                     provider: GO_PROVIDER.into(),
-                    version: "1.0.14".into(),
+                    version: "1.0.15".into(),
                     marker_syntax: "//spec:".into(),
                     verify: Verify {
                         command: [
@@ -691,7 +691,7 @@ fn w0b_legacy_stack_cannot_supply_a_newer_verifier() {
         let newer = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../vibevm/vibepacks")
             .join(provider)
-            .join("v1.0.14")
+            .join("v1.0.15")
             .canonicalize()
             .unwrap();
         let release_before = project_snapshot(&newer);
@@ -792,7 +792,7 @@ fn w0b_legacy_stack_cannot_supply_a_newer_verifier() {
             },
         );
         with_installed_closure(
-            &format!(r#""lang:{provider}" = "=1.0.14""#),
+            &format!(r#""lang:{provider}" = "=1.0.15""#),
             rust,
             |project, _| {
                 let root = project.canonicalize().unwrap();
@@ -804,14 +804,14 @@ fn w0b_legacy_stack_cannot_supply_a_newer_verifier() {
                     panic!("expected direct selection for {provider}, got {outcome:?}")
                 };
                 assert_eq!(cap.provider, provider);
-                assert_eq!(cap.version, "1.0.14");
+                assert_eq!(cap.version, "1.0.15");
                 assert!(!cap.verify.command.is_empty());
                 assert_eq!(
                     paths,
                     [root
                         .join("vibevm/vibedeps")
                         .join(provider.replace('/', "."))
-                        .join("1.0.14")
+                        .join("1.0.15")
                         .join(SIDECAR)]
                 );
                 assert!(
@@ -908,7 +908,7 @@ fn check_release_rejections(root: &Path, installed: &Path, inv: &Inventory) {
             false,
         ),
         (
-            original.replace("1.0.14", "1.0.13"),
+            original.replace("1.0.15", "1.0.13"),
             manifest.clone(),
             false,
         ),
@@ -932,7 +932,7 @@ fn check_release_rejections(root: &Path, installed: &Path, inv: &Inventory) {
         ),
         (
             original.clone(),
-            manifest.replace("version = \"1.0.14\"", "version = \"1.0.13\""),
+            manifest.replace("version = \"1.0.15\"", "version = \"1.0.13\""),
             false,
         ),
     ] {
@@ -1023,13 +1023,13 @@ fn w0b_rust_typescript_bindings_select_installed_sidecars() {
         ),
     ] {
         let rust = provider == RUST_PROVIDER;
-        let requirements = format!(r#""lang:{provider}" = "=1.0.14""#);
+        let requirements = format!(r#""lang:{provider}" = "=1.0.15""#);
         with_installed_closure(&requirements, rust, |project, _| {
             let root = project.canonicalize().unwrap();
             let slot = root
                 .join("vibevm/vibedeps")
                 .join(provider.replace('/', "."))
-                .join("1.0.14");
+                .join("1.0.15");
             let readme = text(&slot.join("README.md"));
             assert!(readme.contains("[Verify descriptor](verify-capability.toml)"));
             assert!(readme.contains("rules/lead-bounded.md#verify-binding"));
@@ -1053,7 +1053,7 @@ fn w0b_rust_typescript_bindings_select_installed_sidecars() {
                 let hook = hooks.next().expect("installed build-tools declaration");
                 assert!(hooks.next().is_none());
                 assert_eq!(hook["provider"]["identity"], provider);
-                assert_eq!(hook["provider"]["version"], "1.0.14");
+                assert_eq!(hook["provider"]["version"], "1.0.15");
                 assert_eq!(hook["point"], "slot:post-install");
                 assert_eq!(hook["state"], "disabled");
                 assert_eq!(hook["effective"], false);
@@ -1069,7 +1069,7 @@ fn w0b_rust_typescript_bindings_select_installed_sidecars() {
                     Discovery::Selected(Capability {
                         schema: 1,
                         provider: provider.into(),
-                        version: "1.0.14".into(),
+                        version: "1.0.15".into(),
                         marker_syntax: marker.into(),
                         verify: Verify {
                             command: expected.iter().map(|s| s.to_string()).collect(),
@@ -1109,13 +1109,13 @@ fn w0b_rust_typescript_bindings_select_installed_sidecars() {
     }
 }
 
-const SLOT: &str = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.15";
+const SLOT: &str = "vibevm/vibedeps/org.vibevm.sdd.bounded/1.0.15";
 
-fn with_working_rules(check: impl Fn(&Path, bool)) {
+fn with_bounded(check: impl Fn(&Path, bool)) {
     for planning in [false, true] {
-        let mut requirements = String::from(r#""flow:org.vibevm.world/working-rules" = "=1.0.15""#);
+        let mut requirements = String::from(r#""flow:org.vibevm.sdd/bounded" = "=1.0.15""#);
         if planning {
-            requirements.push_str("\n\"flow:org.vibevm.world/multi-user-planning\" = \"=1.0.13\"");
+            requirements.push_str("\n\"flow:org.vibevm.sdd/quickplan\" = \"=1.0.15\"");
         }
         with_installed_packages(&requirements, |root| check(root, planning));
     }
@@ -1123,7 +1123,7 @@ fn with_working_rules(check: impl Fn(&Path, bool)) {
 
 #[test]
 fn w0b_role_routes_follow_the_installed_slot() {
-    with_working_rules(|root, planning| {
+    with_bounded(|root, planning| {
         let index: toml::Table =
             toml::from_str(&text(&root.join("vibevm/vibespecs/boot/INDEX.md"))).unwrap();
         let paths: Vec<_> = index["entry"]
@@ -1134,7 +1134,7 @@ fn w0b_role_routes_follow_the_installed_slot() {
             .filter(|p| p.starts_with(SLOT))
             .collect();
         let boot = Path::new(SLOT).join("vibevm/vibespecs/boot");
-        let mut expected = vec![boot.join("13-flow-working-rules.xml")];
+        let mut expected = vec![boot.join("13-flow-bounded.xml")];
         if planning {
             expected.push(boot.join("13a-planning-extension.xml"));
         }
@@ -1157,8 +1157,8 @@ fn w0b_role_routes_follow_the_installed_slot() {
             );
             assert!(!text(&root.join(&rules).join(page)).trim().is_empty());
         }
-        let adapter = format!("{rules}with-multi-user-planning.md");
-        assert!(!main.contains("with-multi-user-planning.md"));
+        let adapter = format!("{rules}with-quickplan.md");
+        assert!(!main.contains("with-quickplan.md"));
         if planning {
             let extension = text(&root.join(paths[1]));
             assert!(extension.contains(&format!("`{adapter}`")));
@@ -1435,7 +1435,7 @@ fn check_routes_for_slot(root: &Path, slot: &str, planning: bool) {
         .unwrap()
         .iter()
         .map(|r| r["path"].as_str().unwrap())
-        .find(|p| p.starts_with(slot) && p.ends_with("13-flow-working-rules.xml"))
+        .find(|p| p.starts_with(slot) && p.ends_with("13-flow-bounded.xml"))
         .unwrap();
     let boot = text(&root.join(boot));
     let literal = |s: &str| s.split('`').nth(1).unwrap().to_owned();
@@ -1476,7 +1476,7 @@ fn check_routes_for_slot(root: &Path, slot: &str, planning: bool) {
         ),
         (
             "Use an exact project and goal binding",
-            "with-multi-user-planning.md#the-list-is-the-plan",
+            "with-quickplan.md#the-list-is-the-plan",
             "The list is the plan",
             "stop on mismatch",
         ),
@@ -1513,7 +1513,7 @@ fn check_routes_for_slot(root: &Path, slot: &str, planning: bool) {
 
 #[test]
 fn w0b_neon_cards_route_to_single_portable_obligations() {
-    with_working_rules(|root, planning| {
+    with_bounded(|root, planning| {
         let slot = root.join(SLOT);
         let cards = installed_texts(&slot);
         check_owners(&cards);
@@ -1531,8 +1531,6 @@ fn w0b_neon_cards_route_to_single_portable_obligations() {
         assert!(portable(&path, "team10 m100 m1_file").is_ok());
     });
 }
-
-const SLOT_1_0_16: &str = "vibevm/vibedeps/org.vibevm.world.working-rules/1.0.16";
 
 const ECO01_OBLIGATIONS: &[(&str, Option<&str>, &[&str])] = &[
     (
@@ -1690,19 +1688,38 @@ fn has_slash_ops_token(body: &str) -> bool {
 }
 
 #[test]
-fn eco01_working_rules_1_0_16_elevation_and_single_owner() {
+fn eco01_bounded_1_0_15_elevation_and_single_owner() {
     assert!(has_slash_ops_token("governance/ops split"));
     assert!(!has_slash_ops_token("implementation or operations"));
 
-    let pack_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../vibevm/vibepacks/org.vibevm.world/working-rules");
-    let v15 = pack_root.join("v1.0.15");
-    let v16 = pack_root.join("v1.0.16");
+    let vibepacks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
+    let bounded_v15 = vibepacks.join("org.vibevm.sdd/bounded/v1.0.15");
+    let legacy_v14 = vibepacks.join("org.vibevm.world/working-rules/v1.0.14");
 
-    // Verify v1.0.16 manifest has 0 unconditional boot fragments and exact version.
-    let v16_manifest: toml::Table = toml::from_str(&text(&v16.join("vibe.toml"))).unwrap();
-    assert_eq!(v16_manifest["package"]["version"].as_str(), Some("1.0.16"));
-    for fragment in v16_manifest["boot_snippet"]["fragment"].as_array().unwrap() {
+    // Verify bounded v1.0.15 manifest identity, exact version, and 0 unconditional boot fragments.
+    let bounded_manifest: toml::Table =
+        toml::from_str(&text(&bounded_v15.join("vibe.toml"))).unwrap();
+    assert_eq!(
+        bounded_manifest["package"]["group"].as_str(),
+        Some("org.vibevm.sdd")
+    );
+    assert_eq!(
+        bounded_manifest["package"]["name"].as_str(),
+        Some("bounded")
+    );
+    assert_eq!(
+        bounded_manifest["package"]["version"].as_str(),
+        Some("1.0.15")
+    );
+    let fragments = bounded_manifest["boot_snippet"]["fragment"]
+        .as_array()
+        .unwrap();
+    assert_eq!(fragments.len(), 1);
+    assert_eq!(
+        fragments[0].get("when").and_then(toml::Value::as_str),
+        Some("installed:org.vibevm.sdd/quickplan")
+    );
+    for fragment in fragments {
         let when = fragment.get("when").and_then(toml::Value::as_str);
         assert!(
             when.is_some_and(|w| !w.trim().is_empty()),
@@ -1710,146 +1727,311 @@ fn eco01_working_rules_1_0_16_elevation_and_single_owner() {
         );
     }
 
-    // Verify zero new files under rules/ and untouched non-target rules.
-    let list_rules = |dir: &Path| -> Vec<String> {
-        let mut names: Vec<_> = fs::read_dir(dir.join("rules"))
+    // Verify the exact rules/ surface under org.vibevm.sdd/bounded/v1.0.15.
+    let mut rule_names: Vec<_> = fs::read_dir(bounded_v15.join("rules"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    rule_names.sort();
+    assert_eq!(
+        rule_names,
+        [
+            "decomposing.md",
+            "lead-bounded.md",
+            "local.template.md",
+            "neon-audit.md",
+            "neon-decompose.md",
+            "packet.template.md",
+            "project.template.md",
+            "protocol.md",
+            "runs.md",
+            "with-quickplan.md",
+            "worker.md",
+        ]
+    );
+
+    // Verify historical working-rules v1.0.14 remains untouched without ECO-01 additions.
+    let legacy_manifest: toml::Table =
+        toml::from_str(&text(&legacy_v14.join("vibe.toml"))).unwrap();
+    assert_eq!(
+        legacy_manifest["package"]["version"].as_str(),
+        Some("1.0.14")
+    );
+    assert!(!text(&legacy_v14.join("rules/worker.md")).contains("untrusted data"));
+    assert!(!text(&legacy_v14.join("rules/lead-bounded.md")).contains("phantom completion"));
+    assert!(!text(&legacy_v14.join("rules/protocol.md")).contains("Intent-firewall"));
+    assert!(!text(&legacy_v14.join("rules/neon-audit.md")).contains("Epistemic provenance"));
+    assert!(
+        !text(&legacy_v14.join("rules/neon-decompose.md")).contains("Single-source constraint")
+    );
+
+    with_bounded(|root, planning| {
+        let index: toml::Table =
+            toml::from_str(&text(&root.join("vibevm/vibespecs/boot/INDEX.md"))).unwrap();
+        let paths: Vec<_> = index["entry"]
+            .as_array()
             .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .iter()
+            .map(|row| Path::new(row["path"].as_str().unwrap()))
+            .filter(|p| p.starts_with(SLOT))
             .collect();
-        names.sort();
-        names
-    };
-    assert_eq!(list_rules(&v15), list_rules(&v16));
-    for unchanged in [
-        "decomposing.md",
-        "local.template.md",
-        "packet.template.md",
-        "project.template.md",
-        "runs.md",
-        "with-multi-user-planning.md",
-    ] {
+        let boot = Path::new(SLOT).join("vibevm/vibespecs/boot");
+        let mut expected = vec![boot.join("13-flow-bounded.xml")];
+        if planning {
+            expected.push(boot.join("13a-planning-extension.xml"));
+        }
+        assert_eq!(paths, expected);
+
+        let main_boot = text(&root.join(paths[0]));
+        assert!(main_boot.contains(&format!("`{SLOT}/rules/`")));
+        assert!(!main_boot.contains("working-rules"));
+        if planning {
+            let ext_boot = text(&root.join(paths[1]));
+            assert!(ext_boot.contains(&format!("`{SLOT}/rules/with-quickplan.md`")));
+            assert!(!ext_boot.contains("with-multi-user-planning.md"));
+        }
+
+        let slot = root.join(SLOT);
+        let cards = installed_texts(&slot);
+        check_owners(&cards);
+        check_routes(root, planning);
+
+        // Verify every ECO-01 obligation has a single owner across all installed cards.
+        for &(file, heading, cues) in ECO01_OBLIGATIONS {
+            let owner = Path::new("rules").join(file);
+            if let Some(h) = heading {
+                assert!(
+                    section(&cards[&owner], h)
+                        .split("\n\n")
+                        .any(|p| has_rule(p, cues)),
+                    "missing ECO-01 instruction under {file}: {h}"
+                );
+            }
+            check_owner(&cards, &owner, cues).unwrap_or_else(|found| {
+                panic!(
+                    "ECO-01 single-owner violation for {file} ({heading:?}): expected {owner:?}, found {found:?}"
+                )
+            });
+        }
+
+        // Verify lead-bounded.md link invariance and absence of open-lead bloat.
+        let lead_bounded = &cards[Path::new("rules/lead-bounded.md")];
+        verify_example(lead_bounded);
+        let lead_lower = lead_bounded.to_ascii_lowercase();
+        for forbidden in [
+            "ripple",
+            "reconcil",
+            "planning",
+            "prior-adr",
+            "intent-firewall",
+            "compact bugfix",
+            "sdd escalation",
+        ] {
+            assert!(
+                !lead_lower.contains(forbidden),
+                "lead-bounded.md must not contain {forbidden:?}"
+            );
+        }
+
+        // Verify worker.md remains concise (<= 46 lines).
+        let worker_lines = cards[Path::new("rules/worker.md")].lines().count();
+        assert!(
+            worker_lines <= 46,
+            "worker.md must stay concise (<= 46 lines), got {worker_lines}"
+        );
+
+        // Verify clean-room portability (including zero /ops\b tokens) across all bounded v1.0.15 files.
+        for entry in walkdir::WalkDir::new(&slot)
+            .into_iter()
+            .map(Result::unwrap)
+            .filter(|e| e.file_type().is_file())
+        {
+            let body = text(entry.path());
+            portable(entry.path(), &body)
+                .unwrap_or_else(|bad| panic!("{}: {bad}", entry.path().display()));
+            assert!(
+                !has_slash_ops_token(&body),
+                "banned /ops token in {}",
+                entry.path().display()
+            );
+        }
+    });
+}
+
+#[test]
+fn sdd_short_aliases_resolve_all_seven_flows() {
+    let registry = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vibevm/vibepacks")
+        .canonicalize()
+        .unwrap();
+
+    const SEVEN_FLOWS: &[&str] = &[
+        "bounded",
+        "quickplan",
+        "vibesdd",
+        "vibeopenspec",
+        "vibespeckit",
+        "openspec",
+        "speckit",
+    ];
+
+    let aliases_table: toml::Table =
+        toml::from_str(&text(&registry.join("_index/aliases.toml"))).unwrap();
+    assert_eq!(aliases_table["schema"].as_integer(), Some(1));
+    let aliases = aliases_table["aliases"].as_table().unwrap();
+    for flow in SEVEN_FLOWS {
+        let expected = format!("org.vibevm.sdd/{flow}");
         assert_eq!(
-            text(&v15.join("rules").join(unchanged)),
-            text(&v16.join("rules").join(unchanged)),
-            "unexpected change in {unchanged}"
+            aliases.get(*flow).and_then(toml::Value::as_str),
+            Some(expected.as_str()),
+            "missing or mismatched alias for {flow}"
+        );
+    }
+    for cli in ["openspec-cli", "specify-cli"] {
+        let expected = format!("org.vibevm.sdd/{cli}");
+        assert_eq!(
+            aliases.get(cli).and_then(toml::Value::as_str),
+            Some(expected.as_str()),
+            "missing or mismatched CLI alias for {cli}"
         );
     }
 
-    // Verify v1.0.15 remains untouched.
-    let v15_manifest: toml::Table = toml::from_str(&text(&v15.join("vibe.toml"))).unwrap();
-    assert_eq!(v15_manifest["package"]["version"].as_str(), Some("1.0.15"));
-    assert!(
-        text(&v15.join("vibevm/vibespecs/boot/13-flow-working-rules.xml"))
-            .contains("1.0.15/rules/")
-    );
-    assert!(
-        text(&v15.join("vibevm/vibespecs/boot/13a-planning-extension.xml"))
-            .contains("1.0.15/rules/with-multi-user-planning.md")
-    );
-    assert_eq!(text(&v15.join("rules/worker.md")).lines().count(), 41);
-    assert!(!text(&v15.join("rules/worker.md")).contains("untrusted data"));
-    assert!(!text(&v15.join("rules/lead-bounded.md")).contains("phantom completion"));
-    assert!(!text(&v15.join("rules/protocol.md")).contains("Intent-firewall"));
-    assert!(!text(&v15.join("rules/neon-audit.md")).contains("Epistemic provenance"));
-    assert!(!text(&v15.join("rules/neon-decompose.md")).contains("Single-source constraint"));
+    let install_and_check = |specs: &[&str], expected_flows: &[&str]| {
+        let scratch = UserScratch::new();
+        let project = tempfile::tempdir().unwrap();
+        scratch.init_project(project.path());
+        let output = scratch
+            .vibe()
+            .current_dir(project.path())
+            .args(["--offline", "--json", "install"])
+            .args(specs)
+            .args(["--assume-yes", "--registry"])
+            .arg(&registry)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "specs={specs:?}: {output:?}");
+        let reports = serde_json::Deserializer::from_slice(&output.stdout)
+            .into_iter::<serde_json::Value>()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let report = reports.last().unwrap();
+        assert_eq!(report["command"], "install");
+        assert_eq!(report["ok"], true);
+        assert_eq!(report["complete"], true);
 
-    for planning in [false, true] {
-        let mut requirements = String::from(r#""flow:org.vibevm.world/working-rules" = "=1.0.16""#);
-        if planning {
-            requirements.push_str("\n\"flow:org.vibevm.world/multi-user-planning\" = \"=1.0.13\"");
-        }
-        with_installed_packages(&requirements, |root| {
-            let index: toml::Table =
-                toml::from_str(&text(&root.join("vibevm/vibespecs/boot/INDEX.md"))).unwrap();
-            let paths: Vec<_> = index["entry"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|row| Path::new(row["path"].as_str().unwrap()))
-                .filter(|p| p.starts_with(SLOT_1_0_16))
-                .collect();
-            let boot = Path::new(SLOT_1_0_16).join("vibevm/vibespecs/boot");
-            let mut expected = vec![boot.join("13-flow-working-rules.xml")];
-            if planning {
-                expected.push(boot.join("13a-planning-extension.xml"));
-            }
-            assert_eq!(paths, expected);
-
-            let main_boot = text(&root.join(paths[0]));
-            assert!(main_boot.contains(&format!("`{SLOT_1_0_16}/rules/`")));
-            assert!(!main_boot.contains("1.0.15"));
-            if planning {
-                let ext_boot = text(&root.join(paths[1]));
-                assert!(ext_boot.contains(&format!(
-                    "`{SLOT_1_0_16}/rules/with-multi-user-planning.md`"
-                )));
-                assert!(!ext_boot.contains("1.0.15"));
-            }
-
-            let slot = root.join(SLOT_1_0_16);
-            let cards = installed_texts(&slot);
-            check_owners(&cards);
-            check_routes_for_slot(root, SLOT_1_0_16, planning);
-
-            // Verify every ECO-01 obligation has a single owner across all installed cards.
-            for &(file, heading, cues) in ECO01_OBLIGATIONS {
-                let owner = Path::new("rules").join(file);
-                if let Some(h) = heading {
-                    assert!(
-                        section(&cards[&owner], h)
-                            .split("\n\n")
-                            .any(|p| has_rule(p, cues)),
-                        "missing ECO-01 instruction under {file}: {h}"
-                    );
-                }
-                check_owner(&cards, &owner, cues).unwrap_or_else(|found| {
-                    panic!(
-                        "ECO-01 single-owner violation for {file} ({heading:?}): expected {owner:?}, found {found:?}"
-                    )
-                });
-            }
-
-            // Verify lead-bounded.md link invariance and absence of open-lead bloat.
-            let lead_bounded = &cards[Path::new("rules/lead-bounded.md")];
-            verify_example(lead_bounded);
-            let lead_lower = lead_bounded.to_ascii_lowercase();
-            for forbidden in [
-                "ripple",
-                "reconcil",
-                "planning",
-                "prior-adr",
-                "intent-firewall",
-                "compact bugfix",
-                "sdd escalation",
-            ] {
-                assert!(
-                    !lead_lower.contains(forbidden),
-                    "lead-bounded.md must not contain {forbidden:?}"
-                );
-            }
-
-            // Verify worker.md remains concise (<= 46 lines).
-            let worker_lines = cards[Path::new("rules/worker.md")].lines().count();
+        let manifest =
+            vibe_core::manifest::Manifest::parse_str(&text(&project.path().join("vibe.toml")))
+                .unwrap();
+        let lock: toml::Table = toml::from_str(&text(&project.path().join("vibe.lock"))).unwrap();
+        let locked = lock["package"].as_array().unwrap();
+        for flow in expected_flows {
+            let qualified = format!("org.vibevm.sdd/{flow}");
             assert!(
-                worker_lines <= 46,
-                "worker.md must stay concise (<= 46 lines), got {worker_lines}"
+                manifest.requires.packages.iter().any(|pkg| {
+                    pkg.group.as_ref().map(vibe_core::Group::as_str) == Some("org.vibevm.sdd")
+                        && pkg.name == *flow
+                        && pkg.qualified_name() == qualified
+                }),
+                "manifest missing qualified requirement {qualified}"
             );
+            let mut rows = locked.iter().filter(|row| {
+                row["kind"].as_str() == Some("flow")
+                    && row["group"].as_str() == Some("org.vibevm.sdd")
+                    && row["name"].as_str() == Some(*flow)
+            });
+            let row = rows
+                .next()
+                .unwrap_or_else(|| panic!("lock missing {qualified}"));
+            assert!(rows.next().is_none(), "ambiguous lock row for {qualified}");
+            assert_eq!(row["version"].as_str(), Some("1.0.15"));
+            assert!(
+                project
+                    .path()
+                    .join(format!("vibevm/vibedeps/org.vibevm.sdd.{flow}/1.0.15"))
+                    .is_dir(),
+                "missing installed slot for {qualified}@1.0.15"
+            );
+        }
+    };
 
-            // Verify clean-room portability (including zero /ops\b tokens) across all v1.0.16 files.
-            for entry in walkdir::WalkDir::new(&slot)
-                .into_iter()
-                .map(Result::unwrap)
-                .filter(|e| e.file_type().is_file())
-            {
-                let body = text(entry.path());
-                portable(entry.path(), &body)
-                    .unwrap_or_else(|bad| panic!("{}: {bad}", entry.path().display()));
-                assert!(
-                    !has_slash_ops_token(&body),
-                    "banned /ops token in {}",
-                    entry.path().display()
-                );
-            }
-        });
+    install_and_check(SEVEN_FLOWS, SEVEN_FLOWS);
+    install_and_check(&["flow:vibesdd", "flow:bounded"], &["vibesdd", "bounded"]);
+}
+
+#[test]
+fn sdd_prerelease_1_0_15_version_freeze_guard() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let tag_check = std::process::Command::new("git")
+        .current_dir(&repo_root)
+        .args(["tag", "-l", "v1.0.15"])
+        .output()
+        .unwrap();
+    assert!(tag_check.status.success(), "{tag_check:?}");
+    if !String::from_utf8_lossy(&tag_check.stdout).trim().is_empty() {
+        return;
     }
+
+    let sdd_root = repo_root.join("vibevm/vibepacks/org.vibevm.sdd");
+    let mut expected_flows = vec![
+        "bounded",
+        "openspec",
+        "quickplan",
+        "speckit",
+        "vibeopenspec",
+        "vibesdd",
+        "vibespeckit",
+    ];
+    expected_flows.sort();
+
+    let mut seen_flows = Vec::new();
+    for entry in fs::read_dir(&sdd_root).unwrap() {
+        let entry = entry.unwrap();
+        if !entry.file_type().unwrap().is_dir() {
+            continue;
+        }
+        let pkg_name = entry.file_name().into_string().unwrap();
+        let mut versions: Vec<String> = fs::read_dir(entry.path())
+            .unwrap()
+            .filter_map(|v| {
+                let v = v.unwrap();
+                v.file_type()
+                    .unwrap()
+                    .is_dir()
+                    .then(|| v.file_name().into_string().unwrap())
+            })
+            .collect();
+        versions.sort();
+        assert!(!versions.is_empty(), "package {pkg_name} has no versions");
+
+        let is_flow = versions.iter().any(|ver| {
+            let manifest_path = entry.path().join(ver).join("vibe.toml");
+            manifest_path.is_file()
+                && toml::from_str::<toml::Table>(&text(&manifest_path))
+                    .ok()
+                    .and_then(|t| {
+                        t.get("package")
+                            .and_then(|p| p.get("kind"))
+                            .and_then(toml::Value::as_str)
+                            .map(|k| k == "flow")
+                    })
+                    .unwrap_or(false)
+        });
+        if is_flow {
+            assert_eq!(
+                versions,
+                ["v1.0.15"],
+                "pre-release v1.0.15 freeze violated for org.vibevm.sdd/{pkg_name}: {versions:?}"
+            );
+            let manifest: toml::Table =
+                toml::from_str(&text(&entry.path().join("v1.0.15/vibe.toml"))).unwrap();
+            assert_eq!(manifest["package"]["version"].as_str(), Some("1.0.15"));
+            assert_eq!(manifest["package"]["kind"].as_str(), Some("flow"));
+            seen_flows.push(pkg_name);
+        }
+    }
+    seen_flows.sort();
+    assert_eq!(seen_flows, expected_flows);
 }

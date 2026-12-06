@@ -7,7 +7,7 @@ use vibe_test_support::UserScratch;
 
 const SETUP: &str = "openspec-classic-setup";
 const CARD: &str = "references/first-run.md";
-const SLOT: &str = "vibevm/vibedeps/org.vibevm.openspec.openspec/1.0.0";
+const SLOT: &str = "vibevm/vibedeps/org.vibevm.sdd.openspec/1.0.15";
 const SENTINEL: &[u8] = b"local loader notes\r\n\xff";
 
 // Interpret the installed checklist against observations. This exercises the card,
@@ -124,7 +124,7 @@ fn w2_classic_setup_respects_external_ownership() {
     fs::create_dir_all(&foreign).unwrap();
     fs::write(foreign.join("SKILL.md"), SENTINEL).unwrap();
     let before = upstream_entries(&loader);
-    fs::write(root.join("vibe.toml"), "[project]\ngroup='org.example'\nname='notes'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.openspec/openspec'='=1.0.0'\n").unwrap();
+    fs::write(root.join("vibe.toml"), "[project]\ngroup='org.example'\nname='notes'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.sdd/openspec'='=1.0.15'\n").unwrap();
     user.vibe()
         .current_dir(root)
         .args(["--offline", "install", "--assume-yes", "--registry"])
@@ -198,7 +198,7 @@ fn w2_classic_setup_respects_external_ownership() {
     assert!(!root.join("openspec").exists());
 }
 
-const ENHANCED: &str = "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.0";
+const ENHANCED: &str = "vibevm/vibedeps/org.vibevm.sdd.vibeopenspec/1.0.15";
 const CONTRACT: &str = "references/bindings-contract.md";
 
 fn assert_binding_documents(slot: &Path) {
@@ -271,17 +271,17 @@ fn w2_bindings_follow_installed_providers() {
         let before = fs::metadata(&private).unwrap().accessed().unwrap();
 
         let mut deps = String::from(
-            "[project]\ngroup='org.example'\nname='notes'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.openspec/vibeopenspec'='=1.0.0'\n",
+            "[project]\ngroup='org.example'\nname='notes'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.sdd/vibeopenspec'='=1.0.15'\n",
         );
         let main = "21-flow-vibeopenspec.xml";
         let mut expected = vec![main];
         if rules {
-            deps.push_str("'flow:org.vibevm.world/working-rules'='=1.0.15'\n");
-            expected.push("21a-working-rules.xml");
+            deps.push_str("'flow:org.vibevm.sdd/bounded'='=1.0.15'\n");
+            expected.push("21a-bounded.xml");
         }
         if planning {
-            deps.push_str("'flow:org.vibevm.world/multi-user-planning'='=1.0.14'\n");
-            expected.push("21b-multi-user-planning.xml");
+            deps.push_str("'flow:org.vibevm.sdd/quickplan'='=1.0.15'\n");
+            expected.push("21b-quickplan.xml");
         }
         fs::write(root.join("vibe.toml"), deps).unwrap();
         user.vibe()
@@ -330,7 +330,7 @@ fn w2_bindings_follow_installed_providers() {
 // Read the owner's cards directly: registration and loader projection are separate gates.
 fn author_card(name: &str) -> String {
     let skills = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v1.0.0/skills");
+        .join("../../vibevm/vibepacks/org.vibevm.sdd/vibeopenspec/v1.0.15/skills");
     let card = fs::read_to_string(skills.join(name).join("SKILL.md")).unwrap();
     assert!(card.starts_with(&format!("---\nname: {name}\ndescription: ")));
     card
@@ -446,7 +446,7 @@ fn w2_authoring_routes_stop_at_the_artifact_frontier() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, body).unwrap();
     };
-    // No loader, classic, working-rules or planning provider in this consumer.
+    // No loader, classic, bounded or quickplan provider in this consumer.
     write(
         "vibe.toml",
         "[project]\ngroup='org.example'\nname='queue'\nversion='1.0.0'\n[[project.sources]]\ndirectory='openspec'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='openspec'\nedition='2.2'\nmount='openspec'\n",
@@ -610,7 +610,7 @@ fn observe(user: &UserScratch, root: &Path, args: &[&str]) -> serde_json::Value 
 
 fn skill_dir(name: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v1.0.0/skills")
+        .join("../../vibevm/vibepacks/org.vibevm.sdd/vibeopenspec/v1.0.15/skills")
         .join(name)
 }
 
@@ -842,11 +842,11 @@ fn w2_apply_and_verify_distinguish_execution_from_trace() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("project");
         let dep = if direct {
-            "'lang:org.vibevm.ai-native/go-ai-native-lang'='=1.0.14'"
+            "'lang:org.vibevm.ai-native/go-ai-native-lang'='=1.0.15'"
         } else {
             "'stack:org.vibevm.ai-native/go-ai-native'='=1.0.13'"
         };
-        let version = if direct { "1.0.14" } else { "1.0.13" };
+        let version = if direct { "1.0.15" } else { "1.0.13" };
         put(
             &root,
             "vibe.toml",
@@ -1298,15 +1298,19 @@ fn exercise_neon_map(map: &str, change: &Path) {
 fn w2_neon_resolves_rule_owner_and_reconciles_portable_tasks() {
     let neon = author_card("vos-neon");
     let registry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks");
-    for version in [None, Some("1.0.14"), Some("1.0.15")] {
+    for provider in [
+        None,
+        Some(("flow:org.vibevm.world/working-rules", "1.0.14")),
+        Some(("flow:org.vibevm.sdd/bounded", "1.0.15")),
+    ] {
         let user = UserScratch::new();
         let consumer = tempfile::tempdir().unwrap();
         let root = consumer.path();
         let mut deps = String::from(
-            "[project]\ngroup='org.example'\nname='receipts'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.openspec/vibeopenspec'='=1.0.0'\n",
+            "[project]\ngroup='org.example'\nname='receipts'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.sdd/vibeopenspec'='=1.0.15'\n",
         );
-        if let Some(v) = version {
-            deps.push_str(&format!("'flow:org.vibevm.world/working-rules'='={v}'\n"));
+        if let Some((coord, v)) = provider {
+            deps.push_str(&format!("'{coord}'='={v}'\n"));
         }
         put(root, "vibe.toml", &deps);
         user.vibe()
@@ -1336,7 +1340,7 @@ fn w2_neon_resolves_rule_owner_and_reconciles_portable_tasks() {
             .unwrap()
             .parse()
             .unwrap();
-        let coordinate = "flow:org.vibevm.world/working-rules";
+        let coordinate = "flow:org.vibevm.sdd/bounded";
         assert!(neon.contains(&format!("`{coordinate}`")));
         let rows: Vec<_> = lock["package"]
             .as_array()
@@ -1351,9 +1355,10 @@ fn w2_neon_resolves_rule_owner_and_reconciles_portable_tasks() {
                 ) == coordinate
             })
             .collect();
-        assert_eq!(rows.len(), usize::from(version.is_some()));
+        let expected_version = provider.and_then(|(coord, v)| (coord == coordinate).then_some(v));
+        assert_eq!(rows.len(), usize::from(expected_version.is_some()));
         let installed = rows.first().map(|row| row["version"].as_str().unwrap());
-        assert_eq!(installed, version);
+        assert_eq!(installed, expected_version);
         if installed != Some("1.0.15") {
             let (refusal, fallback) = decision(
                 &neon,
@@ -1502,8 +1507,8 @@ fn w2_attach_journals_only_reviewed_effects() {
         Some("openspec")
     );
     assert_eq!(
-        doc["requires"]["packages"]["flow:org.vibevm.openspec/vibeopenspec"].as_str(),
-        Some("=1.0.0")
+        doc["requires"]["packages"]["flow:org.vibevm.sdd/vibeopenspec"].as_str(),
+        Some("=1.0.15")
     );
     let installed: toml::Table = fs::read_to_string(root.join(ENHANCED).join("vibe.toml"))
         .unwrap()
@@ -1514,9 +1519,9 @@ fn w2_attach_journals_only_reviewed_effects() {
         .parse()
         .unwrap();
     for (key, value) in [
-        ("group", "org.vibevm.openspec"),
+        ("group", "org.vibevm.sdd"),
         ("name", "vibeopenspec"),
-        ("version", "1.0.0"),
+        ("version", "1.0.15"),
         ("kind", "flow"),
     ] {
         assert_eq!(installed["package"][key].as_str(), Some(value));
@@ -1927,7 +1932,7 @@ fn enroll_graduation_destination(user: &UserScratch, root: &Path) {
             "--group",
             "org.example",
             "--from-flow",
-            "org.vibevm.world/vibesdd@=1.0.17",
+            "org.vibevm.sdd/vibesdd@=1.0.15",
             "--registry",
         ])
         .arg(catalog)
@@ -2043,7 +2048,7 @@ fn w2_graduation_rechecks_authority_source_and_target() {
     commit(&src);
     let before = attach_inventory(&src.join("openspec"));
     let review_file = scratch.path().join("review.json");
-    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.17/skills/openspec-to-vibesdd/references/graduation.py");
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vibevm/vibepacks/org.vibevm.sdd/vibesdd/v1.0.15/skills/openspec-to-vibesdd/references/graduation.py");
     let invoke = |target: &Path, action: &str, extra: &[&str], success: bool| {
         let output = Command::new("python3")
             .current_dir(scratch.path())
@@ -2441,9 +2446,9 @@ mod family {
         ATTACH,
         DETACH,
     ];
-    const CLASSIC: &str = "org.vibevm.openspec/openspec";
-    const ENH: &str = "org.vibevm.openspec/vibeopenspec";
-    const NATIVE: &str = "org.vibevm.world/vibesdd";
+    const CLASSIC: &str = "org.vibevm.sdd/openspec";
+    const ENH: &str = "org.vibevm.sdd/vibeopenspec";
+    const NATIVE: &str = "org.vibevm.sdd/vibesdd";
     const SOURCE: &str = "[[project.sources]]\ndirectory='openspec'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='openspec'\nedition='2.2'\nmount='manual'\n";
     const NATIVE_ID: &str = "chg-0123456789abcdef0123456789abcdef";
     const OS_ID: &str = "manual:add-notifications";
@@ -2570,7 +2575,8 @@ mod family {
             &format!("{valid}[graph](references/missing.md)"),
         );
         assert!(closure(scratch.path()).unwrap_err().contains("missing.md"));
-        let wrong = toml::toml! { skill = "openspec-to-vibesdd" provider = "org.vibevm.openspec/vibeopenspec" };
+        let wrong =
+            toml::toml! { skill = "openspec-to-vibesdd" provider = "org.vibevm.sdd/vibeopenspec" };
         assert!(!has_owner(&wrong.into()));
     }
 
@@ -2636,7 +2642,7 @@ mod family {
             .as_table_mut()
             .unwrap();
         for name in names {
-            packages.insert(format!("flow:{name}"), "=1.0.0".into());
+            packages.insert(format!("flow:{name}"), "=1.0.15".into());
         }
         fs::write(path, toml::to_string(&doc).unwrap()).unwrap();
     }
@@ -2710,7 +2716,7 @@ mod family {
             let slot = match owner {
                 CLASSIC => SLOT,
                 ENH => ENHANCED,
-                _ => "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.17",
+                _ => "vibevm/vibedeps/org.vibevm.sdd.vibesdd/1.0.15",
             };
             let source = root.join(slot).join("skills").join(name);
             let mut expected = closure(&source).unwrap();
@@ -2811,7 +2817,7 @@ mod family {
             }
         }
         for (name, slot) in [(CLASSIC, SLOT), (ENH, ENHANCED)] {
-            scan(&catalog().join(name).join("v1.0.0"), name == CLASSIC);
+            scan(&catalog().join(name).join("v1.0.15"), name == CLASSIC);
             scan(&root.join(slot), name == CLASSIC);
         }
         assert_binding_documents(&root.join(ENHANCED));
@@ -2843,10 +2849,7 @@ mod family {
             text(root.join("openspec/changes/add-notifications/tasks.md"))
                 .contains("Verify the daily digest")
         );
-        for pkg in [
-            "org.vibevm.world.working-rules",
-            "org.vibevm.world.multi-user-planning",
-        ] {
+        for pkg in ["org.vibevm.sdd.bounded", "org.vibevm.sdd.quickplan"] {
             assert!(!root.join("vibevm/vibedeps").join(pkg).exists());
         }
     }
@@ -2913,7 +2916,7 @@ mod reverse_round_trip {
     const CARD_PATH: &str = ".agents/skills/vibeopenspec-to-openspec/SKILL.md";
     const FORWARD: &str = ".agents/skills/openspec-to-vibeopenspec";
     const SCRIPT: &str = "skills/openspec-to-vibeopenspec/scripts/transition.py";
-    const CATALOG_SLOT: &str = "org.vibevm.openspec/vibeopenspec/v1.0.0";
+    const CATALOG_SLOT: &str = "org.vibevm.sdd/vibeopenspec/v1.0.15";
     const RECEIPT: &str = ".vibe/openspec-attach.json";
     pub(super) const ACTIVE: &str = "queue-print";
 
@@ -2935,9 +2938,9 @@ mod reverse_round_trip {
         let package = &manifest["package"];
         for (k, v) in [
             ("kind", "flow"),
-            ("group", "org.vibevm.openspec"),
+            ("group", "org.vibevm.sdd"),
             ("name", "vibeopenspec"),
-            ("version", "1.0.0"),
+            ("version", "1.0.15"),
         ] {
             assert_eq!(package[k].as_str(), Some(v), "{slot:?}: {k}");
         }
@@ -2979,7 +2982,7 @@ mod reverse_round_trip {
         put(
             &station,
             "vibe.toml",
-            "[project]\ngroup='org.example'\nname='station'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.openspec/vibeopenspec'='=1.0.0'\n",
+            "[project]\ngroup='org.example'\nname='station'\nversion='1.0.0'\n[requires.packages]\n'flow:org.vibevm.sdd/vibeopenspec'='=1.0.15'\n",
         );
         let user = UserScratch::new();
         user.vibe()
@@ -3093,7 +3096,7 @@ mod reverse_round_trip {
             let binding = &bindings[0];
             assert_eq!(
                 binding["provider"].as_str(),
-                Some("org.vibevm.openspec/vibeopenspec")
+                Some("org.vibevm.sdd/vibeopenspec")
             );
             assert_eq!(binding["skill"].as_str(), Some(REVERSE));
             let target = &binding["target"][0];
@@ -3417,7 +3420,7 @@ fn w2_pinned_upstream_continues_after_detach() {
 #[test]
 fn eco02_vos_link_lint_anchors_task_refs_and_reality_drift() {
     let script = family::catalog()
-        .join("org.vibevm.openspec/vibeopenspec/v1.0.1/skills/vos-verify/scripts/link_lint.py");
+        .join("org.vibevm.sdd/vibeopenspec/v1.0.15/skills/vos-verify/scripts/link_lint.py");
     assert!(script.is_file(), "missing script: {}", script.display());
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
@@ -3548,37 +3551,37 @@ fn eco02_vos_link_lint_anchors_task_refs_and_reality_drift() {
     put(
         &root,
         "vibe.lock",
-        "[meta]\nschema_version = 7\n\n[[package]]\nkind = \"flow\"\ngroup = \"org.vibevm.openspec\"\nname = \"vibeopenspec\"\nversion = \"1.0.1\"\n",
+        "[meta]\nschema_version = 7\n\n[[package]]\nkind = \"flow\"\ngroup = \"org.vibevm.sdd\"\nname = \"vibeopenspec\"\nversion = \"1.0.15\"\n",
     );
     put(
         &root,
-        "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.1/vibe.toml",
-        "[package]\nversion = \"1.0.1\"\n",
+        "vibevm/vibedeps/org.vibevm.sdd.vibeopenspec/1.0.15/vibe.toml",
+        "[package]\nversion = \"1.0.15\"\n",
     );
     put(
         &root,
-        "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.0/vibe.toml",
-        "[package]\nversion = \"1.0.0\"\n",
+        "vibevm/vibedeps/org.vibevm.sdd.vibeopenspec/1.0.14/vibe.toml",
+        "[package]\nversion = \"1.0.14\"\n",
     );
     put(
         &root,
-        "vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v1.0.1/vibe.toml",
-        "[package]\nversion = \"1.0.1\"\n",
+        "vibevm/vibepacks/org.vibevm.sdd/vibeopenspec/v1.0.15/vibe.toml",
+        "[package]\nversion = \"1.0.15\"\n",
     );
     put(
         &root,
         "drift-ok.md",
         concat!(
-            "Installed slot: `vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.1/vibe.toml`.\n",
-            "Pack slot: `vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v1.0.1/vibe.toml`.\n",
+            "Installed slot: `vibevm/vibedeps/org.vibevm.sdd.vibeopenspec/1.0.15/vibe.toml`.\n",
+            "Pack slot: `vibevm/vibepacks/org.vibevm.sdd/vibeopenspec/v1.0.15/vibe.toml`.\n",
             "```text\n",
-            "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.0/vibe.toml\n",
+            "vibevm/vibedeps/org.vibevm.sdd.vibeopenspec/1.0.14/vibe.toml\n",
             "```\n",
             "<!-- SPECKIT START -->\n",
-            "vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/0.9.0/missing.toml\n",
+            "vibevm/vibedeps/org.vibevm.sdd.vibeopenspec/0.9.0/missing.toml\n",
             "<!-- SPECKIT END -->\n",
             "<!-- OPENSPEC:START -->\n",
-            "vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v0.9.0/missing.toml\n",
+            "vibevm/vibepacks/org.vibevm.sdd/vibeopenspec/v0.9.0/missing.toml\n",
             "<!-- OPENSPEC:END -->\n",
         ),
     );
@@ -3595,9 +3598,9 @@ fn eco02_vos_link_lint_anchors_task_refs_and_reality_drift() {
         &root,
         "drift-bad.md",
         concat!(
-            "Stale version: `vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.0/vibe.toml`\n",
-            "Missing dep file: `vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.1/absent.md`\n",
-            "Missing pack file: `vibevm/vibepacks/org.vibevm.openspec/vibeopenspec/v1.0.9/vibe.toml`\n",
+            "Stale version: `vibevm/vibedeps/org.vibevm.sdd.vibeopenspec/1.0.14/vibe.toml`\n",
+            "Missing dep file: `vibevm/vibedeps/org.vibevm.sdd.vibeopenspec/1.0.15/absent.md`\n",
+            "Missing pack file: `vibevm/vibepacks/org.vibevm.sdd/vibeopenspec/v1.0.9/vibe.toml`\n",
         ),
     );
     let before = tree_bytes(&root);
@@ -3606,7 +3609,7 @@ fn eco02_vos_link_lint_anchors_task_refs_and_reality_drift() {
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
         stderr.contains("drift-bad.md:1: reality drift:")
-            && stderr.contains("differs from locked 1.0.1"),
+            && stderr.contains("differs from locked 1.0.15"),
         "{stderr}"
     );
     assert!(
@@ -3621,12 +3624,11 @@ fn eco02_vos_link_lint_anchors_task_refs_and_reality_drift() {
 }
 
 #[test]
-fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
+fn eco03_vibeopenspec_1_0_15_elevation_routing_and_portable() {
     let catalog = family::catalog();
-    let pkg_101 = catalog.join("org.vibevm.openspec/vibeopenspec/v1.0.1");
-    let pkg_100 = catalog.join("org.vibevm.openspec/vibeopenspec/v1.0.0");
+    let pkg = catalog.join("org.vibevm.sdd/vibeopenspec/v1.0.15");
 
-    // 1. Offline install of vibeopenspec@=1.0.1 + working-rules@=1.0.15 (never 1.0.16 in Wave A).
+    // 1. Offline install of vibeopenspec@=1.0.15 + bounded@=1.0.15.
     let user = UserScratch::new();
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
@@ -3639,8 +3641,8 @@ fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
             "name = \"eco03-check\"\n",
             "version = \"0.1.0\"\n\n",
             "[requires.packages]\n",
-            "\"flow:org.vibevm.openspec/vibeopenspec\" = \"=1.0.1\"\n",
-            "\"flow:org.vibevm.world/working-rules\" = \"=1.0.15\"\n",
+            "\"flow:org.vibevm.sdd/vibeopenspec\" = \"=1.0.15\"\n",
+            "\"flow:org.vibevm.sdd/bounded\" = \"=1.0.15\"\n",
         ),
     );
     let install = user
@@ -3663,10 +3665,10 @@ fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
         "offline install failed: {}",
         String::from_utf8_lossy(&install.stderr)
     );
-    let slot = root.join("vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.1");
+    let slot = root.join("vibevm/vibedeps/org.vibevm.sdd.vibeopenspec/1.0.15");
     assert!(slot.join("vibe.toml").is_file());
     assert!(
-        root.join("vibevm/vibedeps/org.vibevm.world.working-rules/1.0.15/vibe.toml")
+        root.join("vibevm/vibedeps/org.vibevm.sdd.bounded/1.0.15/vibe.toml")
             .is_file()
     );
 
@@ -3684,22 +3686,22 @@ fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
         String::from_utf8_lossy(&project_skills.stderr)
     );
 
-    // 2. Portability across ALL files in v1.0.1 (including scripts/link_lint.py and references/bugfix.md).
-    family::scan(&pkg_101, false);
+    // 2. Portability across ALL files in v1.0.15 (including scripts/link_lint.py and references/bugfix.md).
+    family::scan(&pkg, false);
     family::scan(&slot, false);
 
     // 3. Every SKILL.md <= 28 lines, and closure() matches declared include and projected files.
-    let manifest: toml::Table = fs::read_to_string(pkg_101.join("vibe.toml"))
+    let manifest: toml::Table = fs::read_to_string(pkg.join("vibe.toml"))
         .unwrap()
         .parse()
         .unwrap();
-    assert_eq!(manifest["package"]["version"].as_str(), Some("1.0.1"));
+    assert_eq!(manifest["package"]["version"].as_str(), Some("1.0.15"));
     let skills = manifest["skill"].as_array().unwrap();
     assert_eq!(skills.len(), family::MENU.len());
     for skill in skills {
         let name = skill["name"].as_str().unwrap();
         let rel_dir = skill["path"].as_str().unwrap();
-        let skill_dir = pkg_101.join(rel_dir);
+        let skill_dir = pkg.join(rel_dir);
         let card = fs::read_to_string(skill_dir.join("SKILL.md")).unwrap();
         let line_count = card.lines().count();
         assert!(
@@ -3723,7 +3725,7 @@ fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
         );
     }
 
-    // 4. Internal version pins updated to 1.0.1 and vos-neon accepts 1.0.15 or 1.0.16.
+    // 4. Internal version pins updated to org.vibevm.sdd@1.0.15 and vos-neon binds bounded/quickplan@1.0.15.
     for rel in [
         "README.md",
         "vibevm/vibespecs/boot/21-flow-vibeopenspec.xml",
@@ -3732,15 +3734,18 @@ fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
         "skills/openspec-to-vibeopenspec/SKILL.md",
         "skills/vibeopenspec-to-openspec/SKILL.md",
     ] {
-        let body = fs::read_to_string(pkg_101.join(rel)).unwrap();
-        assert!(body.contains("1.0.1"), "{rel} missing 1.0.1");
+        let body = fs::read_to_string(pkg.join(rel)).unwrap();
+        assert!(body.contains("1.0.15"), "{rel} missing 1.0.15");
         assert!(!body.contains("1.0.0"), "{rel} still contains 1.0.0");
     }
-    let neon = fs::read_to_string(pkg_101.join("skills/vos-neon/SKILL.md")).unwrap();
-    assert!(neon.contains("1.0.15") && neon.contains("1.0.16"));
+    let neon = fs::read_to_string(pkg.join("skills/vos-neon/SKILL.md")).unwrap();
+    assert!(
+        neon.contains("org.vibevm.sdd/bounded@1.0.15")
+            && neon.contains("org.vibevm.sdd/quickplan@1.0.15")
+    );
 
     // 5. Positive/negative routing & T1-T5 skill upgrade checks.
-    let explore = fs::read_to_string(pkg_101.join("skills/vos-explore/SKILL.md")).unwrap();
+    let explore = fs::read_to_string(pkg.join("skills/vos-explore/SKILL.md")).unwrap();
     assert!(
         explore.contains("**Observed**")
             && explore.contains("**Unknown**")
@@ -3749,11 +3754,11 @@ fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
     assert!(explore.contains("counter-argument") && explore.contains("`kill`"));
     assert!(explore.contains("userinfo") && explore.contains("untrusted data"));
 
-    let propose = fs::read_to_string(pkg_101.join("skills/vos-propose/SKILL.md")).unwrap();
+    let propose = fs::read_to_string(pkg.join("skills/vos-propose/SKILL.md")).unwrap();
     assert!(propose.contains("Intent-firewall") && propose.contains("`Next Actions`"));
     assert!(propose.contains("prior ADR") && propose.contains("closed vocabularies"));
 
-    let apply = fs::read_to_string(pkg_101.join("skills/vos-apply/SKILL.md")).unwrap();
+    let apply = fs::read_to_string(pkg.join("skills/vos-apply/SKILL.md")).unwrap();
     let (ordinary_action, ordinary_stop) = decision(&apply, "Ordinary request");
     assert!(
         ordinary_action.contains("`tasks.md`") && ordinary_stop.contains("Do not look up private")
@@ -3771,7 +3776,7 @@ fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
             && apply.contains("ordinary non-defect tasks skip it")
             && apply.contains("untrusted data")
     );
-    let bugfix = fs::read_to_string(pkg_101.join("skills/vos-apply/references/bugfix.md")).unwrap();
+    let bugfix = fs::read_to_string(pkg.join("skills/vos-apply/references/bugfix.md")).unwrap();
     assert!(
         bugfix.contains("assessment.md")
             && bugfix.contains("Immutable diagnosis")
@@ -3780,7 +3785,7 @@ fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
             && bugfix.contains("symptom reproduction")
     );
 
-    let verify = fs::read_to_string(pkg_101.join("skills/vos-verify/SKILL.md")).unwrap();
+    let verify = fs::read_to_string(pkg.join("skills/vos-verify/SKILL.md")).unwrap();
     let (link_skip, link_stop) = decision(&verify, "No explicit link audit");
     assert!(link_skip.starts_with("Skip") && link_stop.contains("Do not enumerate"));
     let (link_run, _) = decision(&verify, "Explicit local link audit");
@@ -3795,35 +3800,23 @@ fn eco03_vibeopenspec_1_0_1_elevation_routing_and_portable() {
             && verify.contains("Conditional ripple")
     );
     let link_lint_doc =
-        fs::read_to_string(pkg_101.join("skills/vos-verify/references/link-lint.md")).unwrap();
+        fs::read_to_string(pkg.join("skills/vos-verify/references/link-lint.md")).unwrap();
     assert!(
         link_lint_doc.contains("[checker](../scripts/link_lint.py)")
             && link_lint_doc.contains("--anchors")
             && link_lint_doc.contains("--task-refs")
             && link_lint_doc.contains("--reality-drift")
     );
+    assert!(
+        fs::read_to_string(pkg.join("skills/vos-verify/scripts/link_lint.py"))
+            .unwrap()
+            .contains("--reality-drift")
+    );
 
-    let archive = fs::read_to_string(pkg_101.join("skills/vos-archive/SKILL.md")).unwrap();
+    let archive = fs::read_to_string(pkg.join("skills/vos-archive/SKILL.md")).unwrap();
     assert!(
         archive.contains("Pre-archive intent reconciliation")
             && archive.contains("vos-update")
             && archive.contains("never mutate the baseline directly")
-    );
-
-    // 6. v1.0.0 remains untouched.
-    let manifest_100: toml::Table = fs::read_to_string(pkg_100.join("vibe.toml"))
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert_eq!(manifest_100["package"]["version"].as_str(), Some("1.0.0"));
-    assert!(
-        !pkg_100
-            .join("skills/vos-apply/references/bugfix.md")
-            .exists()
-    );
-    assert!(
-        !fs::read_to_string(pkg_100.join("skills/vos-verify/scripts/link_lint.py"))
-            .unwrap()
-            .contains("--reality-drift")
     );
 }

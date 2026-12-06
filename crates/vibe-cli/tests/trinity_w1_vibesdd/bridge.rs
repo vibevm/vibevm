@@ -6,12 +6,14 @@ use vibe_registry::{RecipeId, compute_content_hash_with};
 use vibe_workflow::state::sha256;
 
 const PATHS: [&str; 2] = ["vibe.lock", "vibe.toml"];
-const KEYS: [&str; 2] = [
-    "flow:org.vibevm.world/vibesdd",
-    "flow:org.vibevm.world/working-rules",
+const HISTORICAL: [(&str, &str); 2] = [
+    ("flow:org.vibevm.world/vibesdd", "1.0.15"),
+    ("flow:org.vibevm.world/working-rules", "1.0.14"),
 ];
-const HISTORICAL: [&str; 2] = ["1.0.15", "1.0.14"];
-const SUCCESSOR: [&str; 2] = ["1.0.16", "1.0.15"];
+const SUCCESSOR: [(&str, &str); 2] = [
+    ("flow:org.vibevm.sdd/vibesdd", "1.0.15"),
+    ("flow:org.vibevm.sdd/bounded", "1.0.15"),
+];
 
 fn install_offline(c: &Consumer) {
     c.command()
@@ -45,7 +47,7 @@ fn mixed_root() -> Consumer {
     c
 }
 
-fn resolve(root: &Consumer, versions: [&str; 2]) -> Consumer {
+fn resolve(root: &Consumer, pair: [(&str, &str); 2]) -> Consumer {
     let stage = Consumer::new();
     let mut request = table(root.root().join("vibe.toml"));
     request["project"]
@@ -53,7 +55,7 @@ fn resolve(root: &Consumer, versions: [&str; 2]) -> Consumer {
         .unwrap()
         .insert("process".into(), "vibesdd".into());
     let packages = request["requires"]["packages"].as_table_mut().unwrap();
-    for (key, version) in KEYS.into_iter().zip(versions) {
+    for (key, version) in pair {
         packages.insert(key.into(), format!("={version}").into());
     }
     fs::write(
@@ -64,7 +66,7 @@ fn resolve(root: &Consumer, versions: [&str; 2]) -> Consumer {
     install_offline(&stage);
     assert_eq!(table(stage.root().join("vibe.toml")), request);
     let lock = Lockfile::read(stage.root().join("vibe.lock")).unwrap();
-    for (key, version) in KEYS.into_iter().zip(versions) {
+    for (key, version) in pair {
         let coord = key.strip_prefix("flow:").unwrap();
         let mut rows = lock
             .packages
@@ -146,8 +148,12 @@ fn w1_bridge_pair_control() {
     let successor = resolve(&c, SUCCESSOR);
     let historical = resolve(&c, HISTORICAL);
     let mut normalized = table(successor.root().join("vibe.toml"));
-    for (key, version) in KEYS.into_iter().zip(HISTORICAL) {
-        normalized["requires"]["packages"][key] = format!("={version}").into();
+    let reqs = normalized["requires"]["packages"].as_table_mut().unwrap();
+    for (key, _) in SUCCESSOR {
+        reqs.remove(key);
+    }
+    for (key, version) in HISTORICAL {
+        reqs.insert(key.into(), format!("={version}").into());
     }
     assert_eq!(normalized, table(historical.root().join("vibe.toml")));
 

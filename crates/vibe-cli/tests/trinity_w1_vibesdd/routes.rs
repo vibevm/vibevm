@@ -256,7 +256,7 @@ fn w1_route_authority_boundary_local() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|p| p["name"].as_str() == Some("multi-user-planning"))
+            .any(|p| p["name"].as_str() == Some("quickplan"))
     );
     guide.skill(
         "Status for an explicitly matched Track L campaign",

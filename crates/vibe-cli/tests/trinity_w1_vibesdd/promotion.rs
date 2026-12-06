@@ -75,7 +75,7 @@ fn consumer(enrolled: bool) -> Consumer {
                 "--name",
                 "consumer",
                 "--from-flow",
-                "org.vibevm.world/vibesdd@=1.0.16",
+                "org.vibevm.sdd/vibesdd@=1.0.15",
                 "--registry",
             ])
             .arg(&c.registry)

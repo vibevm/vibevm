@@ -16,8 +16,8 @@ mod promotion;
 #[path = "trinity_w1_vibesdd/routes.rs"]
 mod routes;
 
-const PACKAGE: &str = "org.vibevm.world/vibesdd";
-const SLOT: &str = "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.16";
+const PACKAGE: &str = "org.vibevm.sdd/vibesdd";
+const SLOT: &str = "vibevm/vibedeps/org.vibevm.sdd.vibesdd/1.0.15";
 const SKILLS: [&str; 6] = [
     "vibesdd-change",
     "vibesdd-build",
@@ -26,6 +26,7 @@ const SKILLS: [&str; 6] = [
     "vibesdd-adopt",
     "vibe-workflow-driver",
 ];
+const TRANSITION_SKILLS: [&str; 2] = ["openspec-to-vibesdd", "speckit-to-vibesdd"];
 
 struct Consumer {
     project: TempDir,
@@ -54,7 +55,7 @@ group = "org.example"
 name = "consumer"
 version = "1.0.0"
 [requires.packages]
-"flow:org.vibevm.world/vibesdd" = "=1.0.16"
+"flow:org.vibevm.sdd/vibesdd" = "=1.0.15"
 "#,
         )
         .unwrap();
@@ -118,17 +119,17 @@ fn w1_slot_projects_six() {
     let lock = table(consumer.root().join("vibe.lock"));
     let mut locked = lock["package"].as_array().unwrap().iter().filter(|row| {
         row["kind"].as_str() == Some("flow")
-            && row["group"].as_str() == Some("org.vibevm.world")
+            && row["group"].as_str() == Some("org.vibevm.sdd")
             && row["name"].as_str() == Some("vibesdd")
     });
-    assert_eq!(locked.next().unwrap()["version"].as_str(), Some("1.0.16"));
+    assert_eq!(locked.next().unwrap()["version"].as_str(), Some("1.0.15"));
     assert!(locked.next().is_none());
 
     let slot = consumer.root().join(SLOT);
     let manifest = table(slot.join("vibe.toml"));
     assert_eq!(
         manifest["compatibility"]["min_vibe_version"].as_str(),
-        Some("1.0.14")
+        Some("1.0.15")
     );
     let requirements = manifest["requires"]["packages"].as_table().unwrap();
     assert_eq!(requirements.len(), 1);
@@ -139,16 +140,17 @@ fn w1_slot_projects_six() {
     let strings = |values: &[&str]| toml::Value::try_from(values).unwrap();
     assert_eq!(
         manifest["recommends"]["packages"],
-        strings(&["org.vibevm.world/multi-user-planning@1.0.14"])
+        strings(&["org.vibevm.sdd/quickplan@1.0.15"])
     );
     let declarations = manifest["skill"].as_array().unwrap();
-    assert_eq!(declarations.len(), SKILLS.len());
+    let expected_skills: BTreeSet<_> = SKILLS.into_iter().chain(TRANSITION_SKILLS).collect();
+    assert_eq!(declarations.len(), expected_skills.len());
     assert_eq!(
         declarations
             .iter()
             .map(|s| s["name"].as_str().unwrap())
             .collect::<BTreeSet<_>>(),
-        BTreeSet::from(SKILLS)
+        expected_skills
     );
     let driver = declarations
         .iter()
@@ -163,13 +165,14 @@ fn w1_slot_projects_six() {
     assert_eq!(boot, "vibevm/vibespecs/boot/00-flow-vibesdd.xml");
     assert!(slot.join(boot).is_file());
     let provider = consumer.registry.join(PACKAGE);
+    let historical = consumer.registry.join("org.vibevm.world/vibesdd");
     for file in [
         "bootstrap/principles.xml",
         "vibevm/vibespecs/processes/vibesdd.toml",
     ] {
         assert_eq!(
             fs::read(slot.join(file)).unwrap(),
-            fs::read(provider.join("v1.0.15").join(file)).unwrap(),
+            fs::read(historical.join("v1.0.15").join(file)).unwrap(),
             "changed {file}"
         );
     }
@@ -184,7 +187,7 @@ fn w1_slot_projects_six() {
         );
         let file = projected.join(name).join("SKILL.md");
         let expected = provider
-            .join("v1.0.16")
+            .join("v1.0.15")
             .join(row["path"].as_str().unwrap())
             .join("SKILL.md");
         assert_eq!(
@@ -357,15 +360,15 @@ fn w1_flagship_contrasts() {
     use vibe_mcp::agents::{Agent, Scope};
     let c = Consumer::new();
     let pins = [
-        ("vibesdd", "1.0.16"),
-        ("working-rules", "1.0.15"),
-        ("multi-user-planning", "1.0.14"),
+        ("vibesdd", "1.0.15"),
+        ("bounded", "1.0.15"),
+        ("quickplan", "1.0.15"),
     ];
     let mut manifest = String::from(
         "[project]\ngroup = 'org.example'\nname = 'consumer'\nversion = '1.0.0'\nprocess = 'vibesdd'\n[requires.packages]\n",
     );
     for (name, version) in pins {
-        manifest.push_str(&format!("'flow:org.vibevm.world/{name}' = '={version}'\n"));
+        manifest.push_str(&format!("'flow:org.vibevm.sdd/{name}' = '={version}'\n"));
     }
     fs::write(c.root().join("vibe.toml"), manifest).unwrap();
     c.command()
@@ -381,7 +384,7 @@ fn w1_flagship_contrasts() {
             .iter()
             .filter(|p| {
                 p["kind"].as_str() == Some("flow")
-                    && p["group"].as_str() == Some("org.vibevm.world")
+                    && p["group"].as_str() == Some("org.vibevm.sdd")
                     && p["name"].as_str() == Some(name)
             })
             .map(|p| p["version"].as_str().unwrap())
@@ -1179,10 +1182,10 @@ fn check_inventory(recipe: &str, artifacts: &Path) {
     let config = format!(
         "schema=1\n[[binding]]\nprovider='{RUST_LANG}'\nenabled=true\ntarget_args=['receipts','tests::cap']\n"
     );
-    let direct = format!("'lang:{RUST_LANG}'='=1.0.14'");
+    let direct = format!("'lang:{RUST_LANG}'='=1.0.15'");
     let legacy = "'stack:org.vibevm.ai-native/rust-ai-native'='=1.0.13'";
     for (req, state, ver) in [
-        (&direct[..], "selected", "1.0.14"),
+        (&direct[..], "selected", "1.0.15"),
         (legacy, "not-configured", "1.0.13"),
     ] {
         let c = build_consumer(req, None);
@@ -1239,10 +1242,10 @@ fn check_inventory(recipe: &str, artifacts: &Path) {
     }
     // Install a disposable, self-consistent release so rejection is for unsafe argv, not stale hash.
     let registry = artifacts.join("registry");
-    let slot = registry.join(RUST_LANG).join("v1.0.14");
+    let slot = registry.join(RUST_LANG).join("v1.0.15");
     fs::create_dir_all(&slot).unwrap();
-    let src = Consumer::new().registry.join(RUST_LANG).join("v1.0.14");
-    fs::write(slot.join("vibe.toml"), "[package]\ngroup='org.vibevm.ai-native'\nname='rust-ai-native-lang'\nkind='lang'\nversion='1.0.14'\n").unwrap();
+    let src = Consumer::new().registry.join(RUST_LANG).join("v1.0.15");
+    fs::write(slot.join("vibe.toml"), "[package]\ngroup='org.vibevm.ai-native'\nname='rust-ai-native-lang'\nkind='lang'\nversion='1.0.15'\n").unwrap();
     let unsafe_descriptor = fs::read_to_string(src.join("verify-capability.toml"))
         .unwrap()
         .replace("\"test\"", "\"fix\"");
@@ -1531,7 +1534,7 @@ const INSPECT_SOURCE: &str = "crates/receipts/src/lib.rs";
 
 fn inspect_fixture(c: &Consumer, scratch: &Path) -> (String, String, String) {
     let registry = scratch.join("registry");
-    let dependencies = format!("'flow:{PACKAGE}'='=1.0.16'\n'lang:{RUST_LANG}'='=1.0.14'");
+    let dependencies = format!("'flow:{PACKAGE}'='=1.0.15'\n'lang:{RUST_LANG}'='=1.0.15'");
     let direct = build_consumer(&dependencies, None);
     // Bootstrap a local registry from the exact selected source releases, not slot receipts.
     for row in table(direct.root().join("vibe.lock"))["package"]
@@ -1547,21 +1550,21 @@ fn inspect_fixture(c: &Consumer, scratch: &Path) -> (String, String, String) {
             fs::write(dest, bytes).unwrap();
         }
     }
-    let other = registry.join(INSPECT_OTHER).join("v1.0.14");
+    let other = registry.join(INSPECT_OTHER).join("v1.0.15");
     fs::create_dir_all(&other).unwrap();
     fs::write(
         other.join("vibe.toml"),
-        "[package]\ngroup='org.example'\nname='receipt-language'\nkind='lang'\nversion='1.0.14'\n",
+        "[package]\ngroup='org.example'\nname='receipt-language'\nkind='lang'\nversion='1.0.15'\n",
     )
     .unwrap();
     fs::copy(
         registry
             .join(RUST_LANG)
-            .join("v1.0.14/verify-capability.toml"),
+            .join("v1.0.15/verify-capability.toml"),
         other.join("verify-capability.toml"),
     )
     .unwrap();
-    fs::write(c.root().join("vibe.toml"), format!("[project]\ngroup='org.example'\nname='consumer'\nversion='1.0.0'\nprocess='vibesdd'\n[requires.packages]\n{dependencies}\n'lang:{INSPECT_OTHER}'='=1.0.14'\n[extensions]\ndisable=['{RUST_LANG}#build-tools']\n")).unwrap();
+    fs::write(c.root().join("vibe.toml"), format!("[project]\ngroup='org.example'\nname='consumer'\nversion='1.0.0'\nprocess='vibesdd'\n[requires.packages]\n{dependencies}\n'lang:{INSPECT_OTHER}'='=1.0.15'\n[extensions]\ndisable=['{RUST_LANG}#build-tools']\n")).unwrap();
     let source = c.root().join(INSPECT_SOURCE);
     fs::create_dir_all(source.parent().unwrap()).unwrap();
     fs::write(
@@ -1922,10 +1925,8 @@ fn assert_clean_portable(path: &Path, text: &str) {
 }
 
 #[test]
-fn eco06_vibesdd_1_0_19_elevation_no_verdict_and_hygiene() {
+fn eco06_vibesdd_elevation_no_verdict_and_hygiene() {
     use vibe_mcp::agents::{Agent, Scope};
-
-    const SLOT_19: &str = "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19";
 
     let c = Consumer::new();
     fs::write(
@@ -1937,7 +1938,7 @@ version = "1.0.0"
 process = "vibesdd"
 
 [requires.packages]
-"flow:org.vibevm.world/vibesdd" = "=1.0.19"
+"flow:org.vibevm.sdd/vibesdd" = "=1.0.15"
 "#,
     )
     .unwrap();
@@ -1954,23 +1955,25 @@ process = "vibesdd"
         .iter()
         .filter(|row| {
             row["kind"].as_str() == Some("flow")
-                && row["group"].as_str() == Some("org.vibevm.world")
+                && row["group"].as_str() == Some("org.vibevm.sdd")
                 && row["name"].as_str() == Some("vibesdd")
         })
         .map(|row| row["version"].as_str().unwrap())
         .collect();
-    assert_eq!(locked_vibesdd, ["1.0.19"]);
+    assert_eq!(locked_vibesdd, ["1.0.15"]);
 
-    let slot = c.root().join(SLOT_19);
+    let slot = c.root().join(SLOT);
     let manifest = table(slot.join("vibe.toml"));
-    assert_eq!(manifest["package"]["version"].as_str(), Some("1.0.19"));
+    assert_eq!(manifest["package"]["version"].as_str(), Some("1.0.15"));
 
-    // Zero [requires.packages] on working-rules.
+    // Zero [requires.packages] on working-rules or bounded.
     let requires = manifest["requires"]["packages"].as_table().unwrap();
     assert_eq!(requires.len(), 1);
     assert!(
-        !requires.keys().any(|k| k.contains("working-rules")),
-        "unexpected working-rules dependency: {requires:?}"
+        !requires
+            .keys()
+            .any(|k| k.contains("working-rules") || k.contains("bounded")),
+        "unexpected working-rules/bounded dependency: {requires:?}"
     );
     assert_eq!(
         requires["flow:org.vibevm.world/git-practices"].as_str(),
@@ -2011,31 +2014,27 @@ process = "vibesdd"
     assert!(
         fs::read_to_string(slot.join("README.md"))
             .unwrap()
-            .contains("Version `1.0.19`")
+            .contains("Package `org.vibevm.sdd/vibesdd` version `1.0.15`")
     );
     assert!(
         fs::read_to_string(slot.join("bootstrap/workflow-driver.md"))
             .unwrap()
-            .contains(
-                "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/bootstrap/workflow-driver.sh"
-            )
+            .contains("vibevm/vibedeps/org.vibevm.sdd.vibesdd/1.0.15/bootstrap/workflow-driver.sh")
     );
     assert!(
         fs::read_to_string(slot.join("skills/vibe-workflow-driver/SKILL.md"))
             .unwrap()
-            .contains(
-                "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/bootstrap/workflow-driver.sh"
-            )
+            .contains("vibevm/vibedeps/org.vibevm.sdd.vibesdd/1.0.15/bootstrap/workflow-driver.sh")
     );
     assert!(
         fs::read_to_string(slot.join("skills/speckit-to-vibesdd/SKILL.md"))
             .unwrap()
-            .contains("org.vibevm.world/vibesdd@=1.0.19")
+            .contains("org.vibevm.sdd/vibesdd@=1.0.15")
     );
     assert!(
         fs::read_to_string(slot.join("skills/openspec-to-vibesdd/SKILL.md"))
             .unwrap()
-            .contains("org.vibevm.world/vibesdd@=1.0.19")
+            .contains("org.vibevm.sdd/vibesdd@=1.0.15")
     );
 
     // Project all skills for all agents and verify zero unresolved references.
@@ -2062,7 +2061,7 @@ process = "vibesdd"
         .collect();
     assert!(
         unresolved.is_empty(),
-        "unresolved flagship references in 1.0.19: {unresolved:?}"
+        "unresolved flagship references in 1.0.15: {unresolved:?}"
     );
 
     let results = report["results"].as_array().unwrap();
@@ -2084,15 +2083,13 @@ process = "vibesdd"
         }
     }
 
-    // Portable clean-room check across every text file in v1.0.19 slot (including .py scripts).
+    // Portable clean-room check across every text file in org.vibevm.sdd/vibesdd v1.0.15 slot (including .py scripts).
     for (rel, bytes) in project_files(&slot) {
         if let Ok(text) = std::str::from_utf8(&bytes) {
             assert_clean_portable(&rel, text);
             assert!(
-                !text.contains("vibesdd/1.0.17")
-                    && !text.contains("vibesdd/1.0.18")
-                    && !text.contains("vibesdd@=1.0.17")
-                    && !text.contains("vibesdd@=1.0.18"),
+                !text.contains("org.vibevm.world.vibesdd/")
+                    && !text.contains("org.vibevm.world/vibesdd@="),
                 "stale vibesdd version pin in {}",
                 rel.display()
             );
@@ -2355,35 +2352,35 @@ process = "vibesdd"
         d_root.join("vibe.lock"),
         r#"[[package]]
 kind = "flow"
-group = "org.vibevm.world"
+group = "org.vibevm.sdd"
 name = "vibesdd"
-version = "1.0.19"
+version = "1.0.15"
 "#,
     )
     .unwrap();
-    let live_dep = d_root.join("vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/bootstrap");
+    let live_dep = d_root.join("vibevm/vibedeps/org.vibevm.sdd.vibesdd/1.0.15/bootstrap");
     fs::create_dir_all(&live_dep).unwrap();
     fs::write(live_dep.join("workflow-driver.sh"), "#!/bin/sh\n").unwrap();
-    let live_pack = d_root.join("vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.19");
+    let live_pack = d_root.join("vibevm/vibepacks/org.vibevm.sdd/vibesdd/v1.0.15");
     fs::create_dir_all(&live_pack).unwrap();
-    fs::write(live_pack.join("vibe.toml"), "version = \"1.0.19\"\n").unwrap();
+    fs::write(live_pack.join("vibe.toml"), "version = \"1.0.15\"\n").unwrap();
 
     fs::write(
         d_root.join("clean.md"),
-        "Run `vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/bootstrap/workflow-driver.sh`.\n\
-         Source: `vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.19/vibe.toml`.\n\
+        "Run `vibevm/vibedeps/org.vibevm.sdd.vibesdd/1.0.15/bootstrap/workflow-driver.sh`.\n\
+         Source: `vibevm/vibepacks/org.vibevm.sdd/vibesdd/v1.0.15/vibe.toml`.\n\
          <!-- SPECKIT START -->\n\
-         Legacy `vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.17/bootstrap/workflow-driver.sh`\n\
+         Legacy `vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.14/bootstrap/workflow-driver.sh`\n\
          <!-- SPECKIT END -->\n\
          <!-- OPENSPEC:START -->\n\
-         Legacy `vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.17/vibe.toml`\n\
+         Legacy `vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.14/vibe.toml`\n\
          <!-- OPENSPEC:END -->\n",
     )
     .unwrap();
     fs::write(
         d_root.join("drifted.md"),
-        "Stale dep: `vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.17/bootstrap/workflow-driver.sh`\n\
-         Missing pack: `vibevm/vibepacks/org.vibevm.world/vibesdd/v9.9.9/vibe.toml`\n",
+        "Stale dep: `vibevm/vibedeps/org.vibevm.sdd.vibesdd/1.0.14/bootstrap/workflow-driver.sh`\n\
+         Missing pack: `vibevm/vibepacks/org.vibevm.sdd/vibesdd/v9.9.9/vibe.toml`\n",
     )
     .unwrap();
 
@@ -2396,7 +2393,7 @@ version = "1.0.19"
         .unwrap();
         fs::write(
             d_root.join("sym_drift.md"),
-            "Sym: `vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/bootstrap/link-driver.sh`\n",
+            "Sym: `vibevm/vibedeps/org.vibevm.sdd.vibesdd/1.0.15/bootstrap/link-driver.sh`\n",
         )
         .unwrap();
     }
@@ -2416,8 +2413,8 @@ version = "1.0.19"
     assert!(d_bad.stdout.is_empty());
     let d_bad_err = String::from_utf8(d_bad.stderr).unwrap();
     assert!(
-        d_bad_err.contains("drifted.md:1: reality drift: vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.17/bootstrap/workflow-driver.sh")
-            && d_bad_err.contains("drifted.md:2: reality drift: vibevm/vibepacks/org.vibevm.world/vibesdd/v9.9.9/vibe.toml"),
+        d_bad_err.contains("drifted.md:1: reality drift: vibevm/vibedeps/org.vibevm.sdd.vibesdd/1.0.14/bootstrap/workflow-driver.sh")
+            && d_bad_err.contains("drifted.md:2: reality drift: vibevm/vibepacks/org.vibevm.sdd/vibesdd/v9.9.9/vibe.toml"),
         "{d_bad_err}"
     );
     assert_no_script_verdict_tokens(&d_bad_err, "drift_check drifted");
@@ -2440,23 +2437,18 @@ version = "1.0.19"
         "drift_check.py mutated files"
     );
 
-    // Verify v1.0.18 remains untouched in the registry.
-    let v18 = c.registry.join(PACKAGE).join("v1.0.18");
+    // Verify historical org.vibevm.world/vibesdd v1.0.15 remains untouched in the registry.
+    let v15 = c.registry.join("org.vibevm.world/vibesdd/v1.0.15");
     assert_eq!(
-        table(v18.join("vibe.toml"))["package"]["version"].as_str(),
-        Some("1.0.18")
+        table(v15.join("vibe.toml"))["package"]["version"].as_str(),
+        Some("1.0.15")
     );
     assert!(
-        fs::read_to_string(v18.join("README.md"))
-            .unwrap()
-            .contains("Version `1.0.18`")
-    );
-    assert!(
-        !v18.join("skills/vibesdd-review-fold/scripts/hygiene_check.py")
+        !v15.join("skills/vibesdd-review-fold/scripts/hygiene_check.py")
             .exists()
     );
     assert!(
-        !v18.join("skills/vibesdd-adopt/scripts/drift_check.py")
+        !v15.join("skills/vibesdd-adopt/scripts/drift_check.py")
             .exists()
     );
 }
