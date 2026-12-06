@@ -1862,3 +1862,601 @@ fn w1_inspect_preserves_axes() {
         assert!(!sentinel.exists());
     }
 }
+
+fn assert_no_verdict_tokens(text: &str, context: &str) {
+    for word in ["PASS", "BLOCK", "ready to merge"] {
+        assert!(
+            !text.contains(word),
+            "{context}: unexpected verdict token `{word}` in:\n{text}"
+        );
+    }
+}
+
+fn assert_no_script_verdict_tokens(text: &str, context: &str) {
+    assert_no_verdict_tokens(text, context);
+    let lower = text.to_ascii_lowercase();
+    for word in ["verified", "ready to merge"] {
+        assert!(
+            !lower.contains(word),
+            "{context}: unexpected verdict token `{word}` in:\n{text}"
+        );
+    }
+    for tok in lower.split(|c: char| !c.is_ascii_alphanumeric()) {
+        assert!(
+            !matches!(tok, "pass" | "block"),
+            "{context}: unexpected verdict word `{tok}` in:\n{text}"
+        );
+    }
+}
+
+fn assert_clean_portable(path: &Path, text: &str) {
+    let lower = text.to_ascii_lowercase();
+    for forbidden in [
+        "vcode",
+        "lingam",
+        "astra",
+        "fable",
+        "opus",
+        "--lang ru",
+        "/home/",
+        "/tmp/",
+    ] {
+        assert!(
+            !lower.contains(forbidden),
+            "{}: forbidden token `{forbidden}`",
+            path.display()
+        );
+    }
+    assert!(
+        !text.contains("/ops/") && !text.ends_with("/ops"),
+        "{}: forbidden `/ops` token",
+        path.display()
+    );
+    for word in text.split(|c: char| !c.is_alphanumeric() && c != '_') {
+        assert!(
+            !matches!(word.as_bytes(), [b'm', b'1'..=b'9'] | b"m10"),
+            "{}: forbidden token `{word}`",
+            path.display()
+        );
+    }
+}
+
+#[test]
+fn eco06_vibesdd_1_0_19_elevation_no_verdict_and_hygiene() {
+    use vibe_mcp::agents::{Agent, Scope};
+
+    const SLOT_19: &str = "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19";
+
+    let c = Consumer::new();
+    fs::write(
+        c.root().join("vibe.toml"),
+        r#"[project]
+group = "org.example"
+name = "consumer"
+version = "1.0.0"
+process = "vibesdd"
+
+[requires.packages]
+"flow:org.vibevm.world/vibesdd" = "=1.0.19"
+"#,
+    )
+    .unwrap();
+    c.command()
+        .args(["--offline", "install", "--assume-yes", "--registry"])
+        .arg(&c.registry)
+        .assert()
+        .success();
+
+    let lock = table(c.root().join("vibe.lock"));
+    let locked_vibesdd: Vec<_> = lock["package"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| {
+            row["kind"].as_str() == Some("flow")
+                && row["group"].as_str() == Some("org.vibevm.world")
+                && row["name"].as_str() == Some("vibesdd")
+        })
+        .map(|row| row["version"].as_str().unwrap())
+        .collect();
+    assert_eq!(locked_vibesdd, ["1.0.19"]);
+
+    let slot = c.root().join(SLOT_19);
+    let manifest = table(slot.join("vibe.toml"));
+    assert_eq!(manifest["package"]["version"].as_str(), Some("1.0.19"));
+
+    // Zero [requires.packages] on working-rules.
+    let requires = manifest["requires"]["packages"].as_table().unwrap();
+    assert_eq!(requires.len(), 1);
+    assert!(
+        !requires.keys().any(|k| k.contains("working-rules")),
+        "unexpected working-rules dependency: {requires:?}"
+    );
+    assert_eq!(
+        requires["flow:org.vibevm.world/git-practices"].as_str(),
+        Some("=1.0.13")
+    );
+
+    // Boot snippet <= 500 tokens.
+    let boot = fs::read_to_string(slot.join("vibevm/vibespecs/boot/00-flow-vibesdd.xml")).unwrap();
+    let boot_tokens = boot.split_whitespace().count();
+    assert!(
+        boot_tokens <= 500,
+        "00-flow-vibesdd.xml exceeds 500 tokens: {boot_tokens}"
+    );
+
+    // Include lists for the two new scripts.
+    let strings = |values: &[&str]| toml::Value::try_from(values).unwrap();
+    let skill_decl = |name: &str| {
+        manifest["skill"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"].as_str() == Some(name))
+            .unwrap_or_else(|| panic!("missing skill declaration {name}"))
+    };
+    assert_eq!(
+        skill_decl("vibesdd-review-fold")["include"],
+        strings(&["SKILL.md", "references/**", "scripts/hygiene_check.py"])
+    );
+    assert_eq!(
+        skill_decl("vibesdd-adopt")["include"],
+        strings(&["SKILL.md", "references/**", "scripts/drift_check.py"])
+    );
+
+    // Updated internal version pins (ESK-001) and status-first check.
+    for file in ["README.md", "bootstrap/workflow-driver.md"] {
+        assert_status_first(&slot, file);
+    }
+    assert!(
+        fs::read_to_string(slot.join("README.md"))
+            .unwrap()
+            .contains("Version `1.0.19`")
+    );
+    assert!(
+        fs::read_to_string(slot.join("bootstrap/workflow-driver.md"))
+            .unwrap()
+            .contains(
+                "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/bootstrap/workflow-driver.sh"
+            )
+    );
+    assert!(
+        fs::read_to_string(slot.join("skills/vibe-workflow-driver/SKILL.md"))
+            .unwrap()
+            .contains(
+                "vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/bootstrap/workflow-driver.sh"
+            )
+    );
+    assert!(
+        fs::read_to_string(slot.join("skills/speckit-to-vibesdd/SKILL.md"))
+            .unwrap()
+            .contains("org.vibevm.world/vibesdd@=1.0.19")
+    );
+    assert!(
+        fs::read_to_string(slot.join("skills/openspec-to-vibesdd/SKILL.md"))
+            .unwrap()
+            .contains("org.vibevm.world/vibesdd@=1.0.19")
+    );
+
+    // Project all skills for all agents and verify zero unresolved references.
+    let output = c
+        .command()
+        .args([
+            "--json", "skill", "install", "--agent", "all", "--scope", "project", "--yes",
+        ])
+        .assert()
+        .success();
+    let report: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    let unresolved: Vec<_> = report["unresolved_references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["skill"].as_str().unwrap(),
+                r["file"].as_str().unwrap(),
+                r["reference"].as_str().unwrap(),
+            )
+        })
+        .filter(|(skill, _, _)| SKILLS.contains(skill))
+        .collect();
+    assert!(
+        unresolved.is_empty(),
+        "unresolved flagship references in 1.0.19: {unresolved:?}"
+    );
+
+    let results = report["results"].as_array().unwrap();
+    for name in SKILLS {
+        let source = slot.join(skill_decl(name)["path"].as_str().unwrap());
+        let mut audited = BTreeSet::new();
+        for agent in Agent::ALL {
+            let row = results
+                .iter()
+                .find(|r| r["skill"] == name && r["agent"] == agent.as_str())
+                .unwrap_or_else(|| panic!("missing {agent:?} result for {name}"));
+            if let Some(base) = agent.skills_root(Scope::Project, Some(c.root())).unwrap() {
+                let target = base.join(name);
+                assert_eq!(row["status"], "created", "{row}");
+                if audited.insert(target.clone()) {
+                    audit_flagship_tree(&target, &source, name == "vibe-workflow-driver");
+                }
+            }
+        }
+    }
+
+    // Portable clean-room check across every text file in v1.0.19 slot (including .py scripts).
+    for (rel, bytes) in project_files(&slot) {
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            assert_clean_portable(&rel, text);
+            assert!(
+                !text.contains("vibesdd/1.0.17")
+                    && !text.contains("vibesdd/1.0.18")
+                    && !text.contains("vibesdd@=1.0.17")
+                    && !text.contains("vibesdd@=1.0.18"),
+                "stale vibesdd version pin in {}",
+                rel.display()
+            );
+        }
+    }
+
+    // Line caps on T1-T5 SKILL.md files.
+    let projected = c.root().join(".claude/skills");
+    for (skill, cap) in [
+        ("vibesdd-change", 26usize),
+        ("vibesdd-build", 26),
+        ("vibesdd-review-fold", 26),
+        ("vibesdd-inspect", 10),
+        ("vibesdd-adopt", 26),
+    ] {
+        let card = fs::read_to_string(projected.join(skill).join("SKILL.md")).unwrap();
+        let count = card.lines().count();
+        assert!(
+            count <= cap,
+            "{skill}/SKILL.md has {count} lines (cap {cap})"
+        );
+    }
+
+    // T4: vibesdd-inspect remains strictly verdict-free with exact 5 headings & 11 commands.
+    let inspect_card = fs::read_to_string(projected.join("vibesdd-inspect/SKILL.md")).unwrap();
+    let inspect_report =
+        fs::read_to_string(projected.join("vibesdd-inspect/references/report.md")).unwrap();
+    assert_no_verdict_tokens(&inspect_card, "vibesdd-inspect/SKILL.md");
+    assert_no_verdict_tokens(&inspect_report, "vibesdd-inspect/references/report.md");
+    let inspect_headings: Vec<_> = inspect_report
+        .lines()
+        .filter(|l| l.starts_with("## "))
+        .collect();
+    assert_eq!(
+        inspect_headings,
+        [
+            "## 1. Change review",
+            "## 2. Coverage of expected addresses",
+            "## 3. Process status with gates",
+            "## 4. Reverse context for touched files",
+            "## 5. Project health"
+        ]
+    );
+    assert_eq!(examples(&inspect_report).len(), 11);
+    assert!(inspect_report.contains("closed-vocabulary or anchor citation mismatch"));
+    assert!(inspect_report.contains("phantom completion"));
+
+    // T5: vibesdd-adopt stays strictly 2 phases with drift observation in Phase 1 (Observe).
+    let adopt_card = fs::read_to_string(projected.join("vibesdd-adopt/SKILL.md")).unwrap();
+    let adopt_headings: Vec<_> = adopt_card
+        .lines()
+        .filter(|l| l.starts_with("## "))
+        .collect();
+    assert_eq!(adopt_headings, ["## Observe", "## Promote"]);
+    let observe_sec = section(&adopt_card, "## Observe");
+    for needle in [
+        "boundary",
+        "reality",
+        "conflict",
+        "redundancy",
+        "scripts/drift_check.py",
+        "PROP-085",
+        "WORKING-RULES.*.md",
+        "not gated on Track L",
+    ] {
+        assert!(
+            observe_sec.contains(needle),
+            "vibesdd-adopt Observe missing `{needle}`"
+        );
+    }
+
+    // T1: vibesdd-change positive/negative routing & Intent-Firewall.
+    let change_card = fs::read_to_string(projected.join("vibesdd-change/SKILL.md")).unwrap();
+    let change_start =
+        fs::read_to_string(projected.join("vibesdd-change/references/start.md")).unwrap();
+    assert!(
+        section(&change_card, "## Start").contains("`vibe change new --title \"Limit retries\"`")
+    );
+    assert!(change_card.contains("Intent-Firewall"));
+    let explore_sec = section(&change_start, "## Explore");
+    assert!(explore_sec.contains("open question"));
+    assert!(explore_sec.contains("counter-argument"));
+    assert!(explore_sec.contains("`kill`"));
+    let start_sec = section(&change_start, "## Start");
+    assert!(start_sec.contains("Intent-Firewall"));
+    assert!(start_sec.contains("Next Actions"));
+    assert!(start_sec.contains("ADR"));
+    assert!(start_sec.contains("closed-vocabulary"));
+    assert!(start_sec.contains("single source"));
+
+    // T2: vibesdd-build diagnosis hygiene, immutable diagnosis, SDD escalation, honest repro.
+    let build_card = fs::read_to_string(projected.join("vibesdd-build/SKILL.md")).unwrap();
+    let build_ev =
+        fs::read_to_string(projected.join("vibesdd-build/references/evidence.md")).unwrap();
+    let diag_sec = section(&build_card, "## Diagnose an unexpected result");
+    assert!(diag_sec.contains("untrusted data"));
+    assert!(diag_sec.contains("URL credentials"));
+    assert!(diag_sec.contains("immutable"));
+    assert!(diag_sec.contains("vibesdd-change"));
+    assert!(diag_sec.contains("references/evidence.md#diagnose-and-escalate"));
+    let escalate_sec = section(&build_ev, "## Diagnose and escalate");
+    assert!(escalate_sec.contains("SDD escalation gate"));
+    assert!(escalate_sec.contains("breaking API or CLI"));
+    assert!(escalate_sec.contains("schema or wire-format migration"));
+    assert!(escalate_sec.contains("cross-module policy"));
+    assert!(escalate_sec.contains("principle conflict"));
+    assert!(escalate_sec.contains("symptom reproduction"));
+
+    // T3: vibesdd-review-fold exact 5 review commands, phantom objection, ripple, ZERO-BYPASS.
+    let review_card = fs::read_to_string(projected.join("vibesdd-review-fold/SKILL.md")).unwrap();
+    let review_rec =
+        fs::read_to_string(projected.join("vibesdd-review-fold/references/reconcile.md")).unwrap();
+    assert!(review_card.contains("scripts/hygiene_check.py"));
+    assert!(review_card.contains("ZERO-BYPASS"));
+    assert!(review_card.contains("`vibesdd-change` (`Update`)"));
+    assert_eq!(examples(section(&review_rec, "## Review")).len(), 5);
+    assert_eq!(examples(section(&review_rec, "## Reconcile")).len(), 1);
+    assert_eq!(
+        examples(section(&review_rec, "## Recover after response loss")).len(),
+        3
+    );
+    assert!(review_rec.contains("phantom-completion"));
+    assert!(review_rec.contains("Conditional ripple check"));
+    assert!(review_rec.contains("Pre-fold intent reconciliation"));
+
+    // Exercise scripts/hygiene_check.py (projected copy).
+    let hygiene_script = projected.join("vibesdd-review-fold/scripts/hygiene_check.py");
+    assert!(hygiene_script.is_file());
+    let h_fixture = TempDir::new().unwrap();
+    let h_root = h_fixture.path();
+    fs::create_dir_all(h_root.join("src")).unwrap();
+    fs::create_dir_all(h_root.join("docs")).unwrap();
+    fs::write(h_root.join("src/ok.rs"), "pub fn ok() {}\n").unwrap();
+    fs::write(
+        h_root.join("docs/target.md"),
+        "# Target Guide\n\n## Alpha Section\n\nDetails.\n",
+    )
+    .unwrap();
+    fs::write(
+        h_root.join("docs/valid.md"),
+        "# Valid\n\n## Local Heading\n\n\
+         - [x] implemented `src/ok.rs` and [guide](target.md#alpha-section)\n\
+         - [ ] planned `src/not_yet.rs`\n\n\
+         See [local](#local-heading) and [ext](target.md#alpha-section).\n",
+    )
+    .unwrap();
+    fs::write(
+        h_root.join("docs/broken.md"),
+        "# Broken\n\n\
+         - [x] completed `src/ghost.rs`\n\n\
+         See [bad local](#no-such-heading) and [bad ext](target.md#missing-sec).\n",
+    )
+    .unwrap();
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(h_root.join("src/ok.rs"), h_root.join("src/link.rs")).unwrap();
+        std::os::unix::fs::symlink(
+            h_root.join("docs/target.md"),
+            h_root.join("docs/link_target.md"),
+        )
+        .unwrap();
+        fs::write(
+            h_root.join("docs/symlink_ref.md"),
+            "# Sym\n\n- [x] linked `src/link.rs`\n\nSee [sym](link_target.md#alpha-section).\n",
+        )
+        .unwrap();
+    }
+
+    let run_py = |script: &Path, args: &[&str]| {
+        std::process::Command::new("python3")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .arg("-IB")
+            .arg(script)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let h_before = project_files(h_root);
+    let h_ok = run_py(
+        &hygiene_script,
+        &[
+            "--task-refs",
+            "--anchors",
+            h_root.to_str().unwrap(),
+            "docs/valid.md",
+        ],
+    );
+    assert!(
+        h_ok.status.success(),
+        "valid hygiene check failed: {}",
+        String::from_utf8_lossy(&h_ok.stderr)
+    );
+    assert!(h_ok.stdout.is_empty());
+    assert!(h_ok.stderr.is_empty());
+
+    let h_bad_refs = run_py(
+        &hygiene_script,
+        &["--task-refs", h_root.to_str().unwrap(), "docs/broken.md"],
+    );
+    assert_eq!(h_bad_refs.status.code(), Some(1));
+    assert!(h_bad_refs.stdout.is_empty());
+    let h_bad_refs_err = String::from_utf8(h_bad_refs.stderr).unwrap();
+    assert!(
+        h_bad_refs_err.contains("docs/broken.md:3: phantom completion: src/ghost.rs"),
+        "{h_bad_refs_err}"
+    );
+    assert_no_script_verdict_tokens(&h_bad_refs_err, "hygiene_check --task-refs");
+
+    let h_bad_anchors = run_py(
+        &hygiene_script,
+        &["--anchors", h_root.to_str().unwrap(), "docs/broken.md"],
+    );
+    assert_eq!(h_bad_anchors.status.code(), Some(1));
+    assert!(h_bad_anchors.stdout.is_empty());
+    let h_bad_anchors_err = String::from_utf8(h_bad_anchors.stderr).unwrap();
+    assert!(
+        h_bad_anchors_err.contains("docs/broken.md:5: missing anchor: #no-such-heading")
+            && h_bad_anchors_err
+                .contains("docs/broken.md:5: missing anchor: target.md#missing-sec"),
+        "{h_bad_anchors_err}"
+    );
+    assert_no_script_verdict_tokens(&h_bad_anchors_err, "hygiene_check --anchors");
+
+    #[cfg(unix)]
+    {
+        let h_sym = run_py(
+            &hygiene_script,
+            &[
+                "--task-refs",
+                "--anchors",
+                h_root.to_str().unwrap(),
+                "docs/symlink_ref.md",
+            ],
+        );
+        assert_eq!(h_sym.status.code(), Some(1));
+        assert!(h_sym.stdout.is_empty());
+        let h_sym_err = String::from_utf8(h_sym.stderr).unwrap();
+        assert!(
+            h_sym_err.contains("phantom completion: src/link.rs")
+                && h_sym_err.contains("missing anchor: link_target.md#alpha-section")
+                && h_sym_err.contains("symlink"),
+            "{h_sym_err}"
+        );
+        assert_no_script_verdict_tokens(&h_sym_err, "hygiene_check symlink");
+    }
+    assert_eq!(
+        project_files(h_root),
+        h_before,
+        "hygiene_check.py mutated files"
+    );
+
+    // Exercise scripts/drift_check.py (projected copy).
+    let drift_script = projected.join("vibesdd-adopt/scripts/drift_check.py");
+    assert!(drift_script.is_file());
+    let d_fixture = TempDir::new().unwrap();
+    let d_root = d_fixture.path();
+    fs::write(
+        d_root.join("vibe.lock"),
+        r#"[[package]]
+kind = "flow"
+group = "org.vibevm.world"
+name = "vibesdd"
+version = "1.0.19"
+"#,
+    )
+    .unwrap();
+    let live_dep = d_root.join("vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/bootstrap");
+    fs::create_dir_all(&live_dep).unwrap();
+    fs::write(live_dep.join("workflow-driver.sh"), "#!/bin/sh\n").unwrap();
+    let live_pack = d_root.join("vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.19");
+    fs::create_dir_all(&live_pack).unwrap();
+    fs::write(live_pack.join("vibe.toml"), "version = \"1.0.19\"\n").unwrap();
+
+    fs::write(
+        d_root.join("clean.md"),
+        "Run `vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/bootstrap/workflow-driver.sh`.\n\
+         Source: `vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.19/vibe.toml`.\n\
+         <!-- SPECKIT START -->\n\
+         Legacy `vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.17/bootstrap/workflow-driver.sh`\n\
+         <!-- SPECKIT END -->\n\
+         <!-- OPENSPEC:START -->\n\
+         Legacy `vibevm/vibepacks/org.vibevm.world/vibesdd/v1.0.17/vibe.toml`\n\
+         <!-- OPENSPEC:END -->\n",
+    )
+    .unwrap();
+    fs::write(
+        d_root.join("drifted.md"),
+        "Stale dep: `vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.17/bootstrap/workflow-driver.sh`\n\
+         Missing pack: `vibevm/vibepacks/org.vibevm.world/vibesdd/v9.9.9/vibe.toml`\n",
+    )
+    .unwrap();
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            live_dep.join("workflow-driver.sh"),
+            live_dep.join("link-driver.sh"),
+        )
+        .unwrap();
+        fs::write(
+            d_root.join("sym_drift.md"),
+            "Sym: `vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.19/bootstrap/link-driver.sh`\n",
+        )
+        .unwrap();
+    }
+
+    let d_before = project_files(d_root);
+    let d_ok = run_py(&drift_script, &[d_root.to_str().unwrap(), "clean.md"]);
+    assert!(
+        d_ok.status.success(),
+        "clean drift check failed: {}",
+        String::from_utf8_lossy(&d_ok.stderr)
+    );
+    assert!(d_ok.stdout.is_empty());
+    assert!(d_ok.stderr.is_empty());
+
+    let d_bad = run_py(&drift_script, &[d_root.to_str().unwrap(), "drifted.md"]);
+    assert_eq!(d_bad.status.code(), Some(1));
+    assert!(d_bad.stdout.is_empty());
+    let d_bad_err = String::from_utf8(d_bad.stderr).unwrap();
+    assert!(
+        d_bad_err.contains("drifted.md:1: reality drift: vibevm/vibedeps/org.vibevm.world.vibesdd/1.0.17/bootstrap/workflow-driver.sh")
+            && d_bad_err.contains("drifted.md:2: reality drift: vibevm/vibepacks/org.vibevm.world/vibesdd/v9.9.9/vibe.toml"),
+        "{d_bad_err}"
+    );
+    assert_no_script_verdict_tokens(&d_bad_err, "drift_check drifted");
+
+    #[cfg(unix)]
+    {
+        let d_sym = run_py(&drift_script, &[d_root.to_str().unwrap(), "sym_drift.md"]);
+        assert_eq!(d_sym.status.code(), Some(1));
+        assert!(d_sym.stdout.is_empty());
+        let d_sym_err = String::from_utf8(d_sym.stderr).unwrap();
+        assert!(
+            d_sym_err.contains("sym_drift.md:1: reality drift:") && d_sym_err.contains("symlink"),
+            "{d_sym_err}"
+        );
+        assert_no_script_verdict_tokens(&d_sym_err, "drift_check symlink");
+    }
+    assert_eq!(
+        project_files(d_root),
+        d_before,
+        "drift_check.py mutated files"
+    );
+
+    // Verify v1.0.18 remains untouched in the registry.
+    let v18 = c.registry.join(PACKAGE).join("v1.0.18");
+    assert_eq!(
+        table(v18.join("vibe.toml"))["package"]["version"].as_str(),
+        Some("1.0.18")
+    );
+    assert!(
+        fs::read_to_string(v18.join("README.md"))
+            .unwrap()
+            .contains("Version `1.0.18`")
+    );
+    assert!(
+        !v18.join("skills/vibesdd-review-fold/scripts/hygiene_check.py")
+            .exists()
+    );
+    assert!(
+        !v18.join("skills/vibesdd-adopt/scripts/drift_check.py")
+            .exists()
+    );
+}
