@@ -1,7 +1,0 @@
-<boot-snippet>
-  <title>Classic Spec Kit</title>
-  <p>For a request to identify an upstream Spec Kit project, read
-  <code>vibevm/vibedeps/org.vibevm.speckit.speckit/1.0.0/skills/speckit-classic-setup/SKILL.md</code>
-  in the Vibe consumer. The card works without an agent loader. Installation alone
-  requests no discovery, initialization, feature selection or extension activation.</p>
-</boot-snippet>

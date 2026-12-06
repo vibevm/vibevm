@@ -1,3 +1,0 @@
-<spec xmlns="https://vibevm.org/spec/1">
-  <p>For OpenSpec changes in dialect openspec/2.2, the ordinary enhanced entry is vos. On request, resolve org.vibevm.openspec/vibeopenspec@1.0.0 against the project's lock and installed manifest; its binding contract is vibevm/vibedeps/org.vibevm.openspec.vibeopenspec/1.0.0/references/bindings-contract.md relative to the project root.</p>
-</spec>

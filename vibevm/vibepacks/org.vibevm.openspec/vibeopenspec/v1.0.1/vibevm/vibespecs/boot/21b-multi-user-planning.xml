@@ -1,3 +1,0 @@
-<spec xmlns="https://vibevm.org/spec/1">
-  <p>The installed org.vibevm.world/multi-user-planning flow can supply a task graph if the coordinator explicitly binds it to this project, worktree and change. Without that association the change's tasks.md remains the task list.</p>
-</spec>

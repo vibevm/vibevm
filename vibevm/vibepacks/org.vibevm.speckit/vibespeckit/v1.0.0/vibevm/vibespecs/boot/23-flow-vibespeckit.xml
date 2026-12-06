@@ -1,4 +1,0 @@
-<boot-snippet>
-  <title>Ordinary Spec Kit feature work</title>
-  <p>For a request about a feature, start at <code>vibevm/vibedeps/org.vibevm.speckit.vibespeckit/1.0.0/README.md</code> in the consumer. Ask which project node, mount and feature are in scope. Use the ordinary workflow even when no optional role provider is present. Installation selects no feature, process, policy or runner.</p>
-</boot-snippet>
