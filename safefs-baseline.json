@@ -1,0 +1,1541 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/exec_mode.rs",
+      "op": "set_permissions",
+      "count": 1
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
+      "op": "remove_dir_all",
+      "count": 3
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/projection/documentation.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/snapshot.rs",
+      "op": "create_dir_all",
+      "count": 2
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/snapshot.rs",
+      "op": "read",
+      "count": 2
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/snapshot.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/snapshot.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/standalone.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/standalone.rs",
+      "op": "read_dir",
+      "count": 2
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/standalone.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/standalone.rs",
+      "op": "remove_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/standalone.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/lease.rs",
+      "op": "File::create_new",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/lease.rs",
+      "op": "File::open",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/lease.rs",
+      "op": "remove_file",
+      "count": 3
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/lease.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/contain.rs",
+      "op": "File::open",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/contain.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/contain.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/plugin/artifact.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/plugin/marketplace.rs",
+      "op": "copy",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/plugin/marketplace.rs",
+      "op": "create_dir",
+      "count": 2
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/plugin/marketplace.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/plugin/marketplace.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/plugin/marketplace.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/plugin/opencode.rs",
+      "op": "remove_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/skill/entry.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/skill/entry.rs",
+      "op": "remove_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/state.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/deploy/state.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/plugin/shape.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/skill.rs",
+      "op": "metadata",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/vibebin.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/vibebin/store.rs",
+      "op": "copy",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/vibebin/store.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/vibebin/store.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/mechanism/vibebin/store.rs",
+      "op": "set_permissions",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/native/helper.rs",
+      "op": "DirBuilder::new",
+      "count": 2
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/native/helper.rs",
+      "op": "remove_dir_all",
+      "count": 5
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/native/path.rs",
+      "op": "File::open",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/native/path.rs",
+      "op": "OpenOptions::new",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/native/path.rs",
+      "op": "create_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/native/path.rs",
+      "op": "hard_link",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/native/path.rs",
+      "op": "metadata",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/native/path.rs",
+      "op": "remove_file",
+      "count": 2
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/process/mod.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/process/observe.rs",
+      "op": "File::open",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/process/scratch.rs",
+      "op": "OpenOptions::new",
+      "count": 2
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/process/scratch.rs",
+      "op": "create_dir",
+      "count": 5
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/process/scratch.rs",
+      "op": "remove_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/process/scratch.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/process/scratch.rs",
+      "op": "remove_file",
+      "count": 2
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/state/fingerprint.rs",
+      "op": "read",
+      "count": 2
+    },
+    {
+      "crate": "vibe-lifecycle",
+      "file": "crates/vibe-lifecycle/src/state/fingerprint/inputs.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/agent_config.rs",
+      "op": "read_to_string",
+      "count": 2
+    },
+    {
+      "crate": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/agentic.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/agentic.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/agentic.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/agentic.rs",
+      "op": "write",
+      "count": 3
+    },
+    {
+      "crate": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/install.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/tools.rs",
+      "op": "copy",
+      "count": 1
+    },
+    {
+      "crate": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/tools.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/tools.rs",
+      "op": "read",
+      "count": 2
+    },
+    {
+      "crate": "vibe-mcp",
+      "file": "crates/vibe-mcp/src/tools/read_doc.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-package-source",
+      "file": "crates/vibe-package-source/src/transport/installation.rs",
+      "op": "OpenOptions::new",
+      "count": 1
+    },
+    {
+      "crate": "vibe-package-source",
+      "file": "crates/vibe-package-source/src/transport/installation.rs",
+      "op": "canonicalize",
+      "count": 1
+    },
+    {
+      "crate": "vibe-package-source",
+      "file": "crates/vibe-package-source/src/transport/installation.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-package-source",
+      "file": "crates/vibe-package-source/src/transport/installation.rs",
+      "op": "metadata",
+      "count": 1
+    },
+    {
+      "crate": "vibe-package-source",
+      "file": "crates/vibe-package-source/src/transport/installation.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/compat/baseline.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/compat/layout_baseline.rs",
+      "op": "read_dir",
+      "count": 2
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/git_publish/payload.rs",
+      "op": "create_dir_all",
+      "count": 3
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/git_publish/payload.rs",
+      "op": "read_dir",
+      "count": 2
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/git_publish/payload.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/git_publish/payload.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/git_publish/process.rs",
+      "op": "File::create",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/git_publish/process.rs",
+      "op": "File::open",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/git_publish/process.rs",
+      "op": "set_permissions",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/git_tree.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/git_tree.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/index_plan.rs",
+      "op": "copy",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/index_plan.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/index_plan.rs",
+      "op": "read",
+      "count": 2
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/index_plan.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/index_plan.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/localdir.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/localdir.rs",
+      "op": "remove_dir_all",
+      "count": 2
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/localdir.rs",
+      "op": "rename",
+      "count": 4
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/layout_publish/monorepo.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-publish",
+      "file": "crates/vibe-publish/src/token.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/embedded_source/cache.rs",
+      "op": "create_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/embedded_source/cache.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/embedded_source/cache.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/embedded_source/cache.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/embedded_source/cache.rs",
+      "op": "remove_dir_all",
+      "count": 5
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/embedded_source/cache.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/embedded_source/cache.rs",
+      "op": "write",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission.rs",
+      "op": "metadata",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/capture.rs",
+      "op": "canonicalize",
+      "count": 4
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/capture.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/capture.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/child_layout.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/context.rs",
+      "op": "create_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/context.rs",
+      "op": "write",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/gitlinks.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/gitlinks.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation.rs",
+      "op": "create_dir",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation.rs",
+      "op": "create_dir_all",
+      "count": 3
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation.rs",
+      "op": "read",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation.rs",
+      "op": "remove_dir_all",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation.rs",
+      "op": "write",
+      "count": 10
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation/witness.rs",
+      "op": "File::open",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation/witness.rs",
+      "op": "copy",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation/witness.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation/witness.rs",
+      "op": "metadata",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation/witness.rs",
+      "op": "read",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation/witness.rs",
+      "op": "read_link",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/materialisation/witness.rs",
+      "op": "set_permissions",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/object_cache.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/object_cache.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/operation_inputs.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/preparation.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/preparation.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/ssh.rs",
+      "op": "OpenOptions::new",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/ssh.rs",
+      "op": "metadata",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/ssh.rs",
+      "op": "write",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/ssh_config.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/ssh_config/inputs.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/ssh_config/inputs.rs",
+      "op": "write",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/ssh_config/witness.rs",
+      "op": "OpenOptions::new",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/native_admission/ssh_config/witness.rs",
+      "op": "metadata",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/prepared.rs",
+      "op": "canonicalize",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/prepared.rs",
+      "op": "create_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/prepared.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/prepared.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/shell/prepared.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/verbatim.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/verbatim.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_backend/verbatim.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/fetch/bring.rs",
+      "op": "create_dir_all",
+      "count": 3
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/fetch/bring.rs",
+      "op": "remove_dir_all",
+      "count": 3
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/fetch/bring.rs",
+      "op": "rename",
+      "count": 4
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/fetch/prepared.rs",
+      "op": "create_dir_all",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/fetch/prepared.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/fetch/prepared.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/fetch/prepared/acquisition.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/fetch/prepared/retained.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/lookup.rs",
+      "op": "read",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/mod.rs",
+      "op": "create_dir_all",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_package_registry/template/native.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_registry.rs",
+      "op": "create_dir_all",
+      "count": 3
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_registry.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_registry.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_registry/acquire.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_registry/acquire.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_registry/native_cache.rs",
+      "op": "File::open",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_registry/native_cache.rs",
+      "op": "OpenOptions::new",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_registry/native_cache.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_registry/native_cache.rs",
+      "op": "read_link",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/git_registry/native_cache.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/local_registry.rs",
+      "op": "read_dir",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/local_registry/short_name.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/local_registry/short_name.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/multi_registry_resolver/home_refresh.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/multi_registry_resolver/mod.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/multi_registry_resolver/mod.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/multi_registry_resolver/redirect_follow.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/search/cache.rs",
+      "op": "File::create",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/search/cache.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/search/cache.rs",
+      "op": "metadata",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/search/cache.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/search/cache.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/shippable.rs",
+      "op": "copy",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/shippable.rs",
+      "op": "create_dir_all",
+      "count": 3
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/shippable.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/access_source.rs",
+      "op": "File::open",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/keyring.rs",
+      "op": "OpenOptions::new",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/keyring.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/protection.rs",
+      "op": "read",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/protection.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/store.rs",
+      "op": "OpenOptions::new",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/store.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/store.rs",
+      "op": "metadata",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/store.rs",
+      "op": "read",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/store.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/store.rs",
+      "op": "read_to_string",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/store.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/store.rs",
+      "op": "remove_file",
+      "count": 4
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/store.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/accounts/store.rs",
+      "op": "set_permissions",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/catalog/backend.rs",
+      "op": "copy",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/catalog/backend.rs",
+      "op": "create_dir_all",
+      "count": 3
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/copy/source.rs",
+      "op": "canonicalize",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/daemon/client.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/daemon/server.rs",
+      "op": "File::options",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/daemon/server.rs",
+      "op": "create_dir_all",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/daemon/server.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/manager/gc.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/manager/gc.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/manager/repo_ops.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/restore.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/torrent/engine.rs",
+      "op": "File::open",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/torrent/engine.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/transport/grammers_session.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/transport/mock_file.rs",
+      "op": "OpenOptions::new",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/transport/mock_file.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/transport/mock_file.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/transport/mock_file.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/transport/mock_file.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/wire/archive.rs",
+      "op": "create_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/wire/archive.rs",
+      "op": "create_dir_all",
+      "count": 3
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/wire/archive.rs",
+      "op": "metadata",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/wire/archive.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/wire/archive.rs",
+      "op": "set_permissions",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/wire/archive.rs",
+      "op": "write",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/wire/image_convert.rs",
+      "op": "File::open",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/spot/wire/preview.rs",
+      "op": "OpenOptions::new",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store.rs",
+      "op": "create_dir_all",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store.rs",
+      "op": "metadata",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store.rs",
+      "op": "read_dir",
+      "count": 5
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store.rs",
+      "op": "remove_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store.rs",
+      "op": "remove_dir_all",
+      "count": 6
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store.rs",
+      "op": "remove_file",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store.rs",
+      "op": "rename",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store/refresh.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/store/refresh.rs",
+      "op": "remove_file",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/cache.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/cache.rs",
+      "op": "read",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/cache.rs",
+      "op": "read_to_string",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/cache.rs",
+      "op": "write",
+      "count": 3
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/discovery.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/discovery.rs",
+      "op": "read_to_string",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/fetch/local.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/materialise.rs",
+      "op": "copy",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/materialise.rs",
+      "op": "create_dir_all",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/materialise.rs",
+      "op": "read_dir",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/materialise.rs",
+      "op": "read_to_string",
+      "count": 2
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/materialise.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/materialise.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/templates/snapshot.rs",
+      "op": "read_to_string",
+      "count": 3
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/vendor.rs",
+      "op": "copy",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/vendor.rs",
+      "op": "create_dir_all",
+      "count": 4
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/vendor.rs",
+      "op": "remove_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-registry",
+      "file": "crates/vibe-registry/src/vendor.rs",
+      "op": "write",
+      "count": 1
+    },
+    {
+      "crate": "vibe-settings",
+      "file": "crates/vibe-settings/src/loader.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-settings",
+      "file": "crates/vibe-settings/src/persist/write.rs",
+      "op": "create_dir_all",
+      "count": 1
+    },
+    {
+      "crate": "vibe-settings",
+      "file": "crates/vibe-settings/src/persist/write.rs",
+      "op": "read_to_string",
+      "count": 1
+    },
+    {
+      "crate": "vibe-settings",
+      "file": "crates/vibe-settings/src/persist/write.rs",
+      "op": "rename",
+      "count": 1
+    },
+    {
+      "crate": "vibe-settings",
+      "file": "crates/vibe-settings/src/persist/write.rs",
+      "op": "write",
+      "count": 1
+    }
+  ]
+}

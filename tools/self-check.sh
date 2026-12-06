@@ -30,7 +30,7 @@ done
 
 cd "$(dirname "$0")/.." || exit 2
 
-STEP_TOTAL=9
+STEP_TOTAL=10
 STEP_NO=0
 OVERALL=0
 
@@ -133,6 +133,8 @@ run_step "vibe --version under a 1 MiB stack" \
   check_small_stack || OVERALL=$?
 run_step "cargo xtask conform check" \
   cargo xtask conform check || OVERALL=$?
+run_step "cargo xtask fs-guard check" \
+  cargo xtask fs-guard check || OVERALL=$?
 run_step "cargo xtask check-codegen" \
   cargo xtask check-codegen || OVERALL=$?
 run_step "cargo xtask wire-diff" \
