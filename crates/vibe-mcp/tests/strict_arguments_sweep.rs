@@ -173,7 +173,7 @@ fn every_default_tool_refuses_an_unknown_member() {
         if name.starts_with("workflow_") {
             let schema = tool.descriptor().input_schema;
             let extra = match name {
-                "workflow_next" => "adopt_import commit_digest",
+                "workflow_next" => "adopt_import commit_digest verdict_input",
                 "workflow_start" => "destination",
                 "workflow_slop" => "baseline scope",
                 _ => "",

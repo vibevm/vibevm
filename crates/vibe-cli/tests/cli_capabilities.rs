@@ -48,6 +48,7 @@ fn capabilities_json_reads_as_its_generated_type() {
             .iter()
             .any(|f| f.id == "cli-capabilities" && f.epoch == 1)
     );
+    assert!(report.features.iter().any(|f| f == "mcp-tool-annotations"));
     assert_eq!(serde_json::to_value(report).unwrap(), value);
 }
 

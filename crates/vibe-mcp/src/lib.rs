@@ -66,6 +66,7 @@ pub mod workflow_grant;
 pub use agents::{Agent, ConfigFormat, ConfigPayload, SKILL_NAME, Scope, What, detect_agents};
 pub use context::ServerContext;
 pub use jsonrpc::{JsonRpcError, JsonRpcMessage, JsonRpcRequest, JsonRpcResponse};
+pub use tools::annotations::ToolAnnotations;
 pub use tools::{McpTool, ToolOutput, default_tools};
 pub use transport::{LineSink, MemoryTransport, StdioTransport, Transport};
 

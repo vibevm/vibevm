@@ -10,6 +10,8 @@ use vibe_core::{
     Group, PackageRef, cancellation::CancellationToken, machine_json_path, progress::Progress,
 };
 
+pub mod annotations;
+pub use annotations::ToolAnnotations;
 mod query_package;
 pub use query_package::QueryPackageMcpTool;
 pub mod migration_operation;
@@ -81,6 +83,10 @@ impl CallControl {
 pub trait McpTool {
     /// The tool's `tools/list` descriptor.
     fn descriptor(&self) -> ToolDescriptor;
+    /// MCP tool-behaviour hints emitted under `"annotations"` in `tools/list`.
+    fn annotations(&self) -> Option<ToolAnnotations> {
+        annotations::builtin_annotations(&self.descriptor().name)
+    }
     /// Run the tool against parsed `arguments` and the server context.
     ///
     /// `Ok(ToolOutput)` means the operation **executed** — ordinary

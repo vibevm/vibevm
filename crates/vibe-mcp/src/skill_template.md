@@ -230,6 +230,25 @@ cannot do:
   `vibe show section --json` prints. Use it instead of guessing a
   `vibedeps` path.
 
+Workflow sessions (workspace-bound delivery transitions and read-only checks):
+
+- **`workflow_start(track, creation_key, control_level?, storage?, destination?, request?)`** —
+  create or replay a workflow session within the granted workspace.
+- **`workflow_next(session, ack?, issued_generation?, evidence?, verdict_input?, adopt_import?, commit_digest?, destination?)`** —
+  read, acknowledge, or advance the outstanding workflow step, or adopt an
+  imported snapshot.
+- **`workflow_decide(session, step, issued_generation, actor?, confirm_digest?, proof?)`** —
+  submit the human decision proof over an exact effect manifest for a pending
+  gate.
+- **`workflow_move(session, to, step, issued_generation, destination?)`** —
+  relocate a committed workflow session between storage destinations.
+- **`workflow_status(session, destination?)`** — read a committed workflow
+  session without advancing it (read-only).
+- **`workflow_diagnose()`** — inspect workspace evidence without starting a
+  session (read-only).
+- **`workflow_slop(auto_control?, baseline?, scope?)`** — compare workflow
+  telemetry without changing the workspace (read-only).
+
 If the user asks about installed packages — what's installed, what
 version, what features are active, what files a package contributed
 — call `query_package` first. Don't infer.

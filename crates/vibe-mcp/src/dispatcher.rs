@@ -7,8 +7,16 @@ use specmark::spec;
 
 use crate::{
     Dispatcher, JsonRpcError, JsonRpcMessage, JsonRpcRequest, JsonRpcResponse, PROTOCOL_VERSION,
-    SERVER_NAME, SERVER_VERSION, ToolDescriptor, ToolError, progress_notify,
+    SERVER_NAME, SERVER_VERSION, ToolAnnotations, ToolDescriptor, ToolError, progress_notify,
 };
+
+#[derive(serde::Serialize)]
+struct WireToolDescriptor {
+    #[serde(flatten)]
+    descriptor: ToolDescriptor,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    annotations: Option<ToolAnnotations>,
+}
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
 impl Dispatcher {
@@ -50,8 +58,14 @@ impl Dispatcher {
     }
 
     fn handle_tools_list(&self, req: JsonRpcRequest) -> JsonRpcResponse {
-        let descriptors: Vec<ToolDescriptor> =
-            self.tools.values().map(|t| t.descriptor()).collect();
+        let descriptors: Vec<WireToolDescriptor> = self
+            .tools
+            .values()
+            .map(|t| WireToolDescriptor {
+                descriptor: t.descriptor(),
+                annotations: t.annotations(),
+            })
+            .collect();
         let result = serde_json::json!({
             "tools": descriptors,
         });

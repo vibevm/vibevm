@@ -6,6 +6,7 @@ use crate::{cli::Cli, composition::cancellation::stop_route};
 pub(crate) enum Probe {
     Parses,
     StopFile,
+    McpAnnotations,
 }
 
 pub(crate) struct Feature {
@@ -60,6 +61,11 @@ const FEATURES: &[Feature] = &[
         probe: Probe::StopFile,
         argv: &[&["install", "-g", "example"]],
     },
+    Feature {
+        name: "mcp-tool-annotations",
+        probe: Probe::McpAnnotations,
+        argv: &[],
+    },
 ];
 
 fn probe(prefix: &[&str], argv: &[&str]) -> Result<Cli, clap::Error> {
@@ -73,13 +79,15 @@ fn probe(prefix: &[&str], argv: &[&str]) -> Result<Cli, clap::Error> {
 pub(crate) fn advertised() -> Vec<String> {
     FEATURES
         .iter()
-        .filter(|feature| {
-            feature.argv.iter().all(|argv| match feature.probe {
-                Probe::Parses => probe(&[], argv).is_ok(),
-                Probe::StopFile => {
-                    probe(STOP_PREFIX, argv).is_ok_and(|cli| stop_route(&cli.command).is_some())
-                }
-            })
+        .filter(|feature| match feature.probe {
+            Probe::Parses => feature.argv.iter().all(|argv| probe(&[], argv).is_ok()),
+            Probe::StopFile => feature.argv.iter().all(|argv| {
+                probe(STOP_PREFIX, argv).is_ok_and(|cli| stop_route(&cli.command).is_some())
+            }),
+            Probe::McpAnnotations => {
+                let tools = vibe_mcp::default_tools();
+                !tools.is_empty() && tools.iter().all(|tool| tool.annotations().is_some())
+            }
         })
         .map(|feature| feature.name.to_owned())
         .collect()
@@ -95,6 +103,7 @@ mod tests {
             let prefix = match feature.probe {
                 Probe::Parses => &[][..],
                 Probe::StopFile => STOP_PREFIX,
+                Probe::McpAnnotations => continue,
             };
             for argv in feature.argv {
                 let result = probe(prefix, argv);
@@ -137,8 +146,21 @@ mod tests {
                 "activation",
                 "self-import-no-profile",
                 "stop-file:project",
-                "stop-file:app"
+                "stop-file:app",
+                "mcp-tool-annotations",
             ]
+        );
+    }
+
+    #[test]
+    fn mcp_tool_annotations_probe_matches_default_tools() {
+        let tools = vibe_mcp::default_tools();
+        assert!(!tools.is_empty());
+        assert!(tools.iter().all(|tool| tool.annotations().is_some()));
+        assert!(
+            advertised()
+                .iter()
+                .any(|name| name == "mcp-tool-annotations")
         );
     }
 }

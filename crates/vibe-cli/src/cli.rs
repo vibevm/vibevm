@@ -443,3 +443,7 @@ mod tests;
 #[cfg(test)]
 #[path = "cli/app_tests.rs"]
 mod app_tests;
+
+#[cfg(test)]
+#[path = "cli/mcp_inventory_tests.rs"]
+mod mcp_inventory_tests;
