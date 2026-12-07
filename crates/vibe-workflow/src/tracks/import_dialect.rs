@@ -9,7 +9,7 @@ use progress_core::model::{ArtifactRequirements, Audience, Stage, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specmark::spec;
-use std::{collections::BTreeMap, path::Path};
+use std::{cell::OnceCell, collections::BTreeMap, path::Path};
 use vibe_dialect::{AreaPath, SourceFile, SourceTree, Space, UnitOrigin};
 use vibe_safefs::{ChildKind, Pinned, Project};
 use vibe_specdoc::{UnitKind, doc::Section};
@@ -338,6 +338,48 @@ pub fn preview_dialect(
     let domain = domain.to_str().ok_or(Error::UnsafePath)?;
     held_preview(&project, domain, (dialect, edition))
 }
+type RootManifest = Option<(Option<vibe_core::manifest::SpecFormat>, bool)>;
+
+#[derive(Default)]
+pub(crate) struct PreviewContext {
+    head: OnceCell<Result<Option<String>>>,
+    root_manifest: OnceCell<Result<RootManifest>>,
+}
+impl PreviewContext {
+    fn head(&self, project: &Project) -> Result<Option<String>> {
+        self.head.get_or_init(|| head(project)).clone()
+    }
+    fn root_manifest(&self, project: &Project) -> Result<RootManifest> {
+        *self
+            .root_manifest
+            .get_or_init(|| read_root_manifest(project))
+    }
+}
+fn read_root_manifest(project: &Project) -> Result<RootManifest> {
+    let Some(raw) = project
+        .read_source_bytes("vibe.toml")
+        .map_err(unsafe_path)?
+    else {
+        return Ok(None);
+    };
+    let parsed = std::str::from_utf8(&raw)
+        .ok()
+        .and_then(|s| vibe_core::manifest::Manifest::parse_str(s).ok());
+    let spec_format = parsed
+        .as_ref()
+        .and_then(|m| m.project.as_ref())
+        .and_then(|p| p.spec_format);
+    let enrolled = parsed.is_some_and(|m| {
+        m.project.as_ref().and_then(|p| p.process.as_deref()) == Some("vibesdd")
+            && m.requires.packages.iter().any(|r| {
+                r.name == "vibesdd"
+                    && r.group
+                        .as_ref()
+                        .is_some_and(|g| crate::diagnose::is_vibesdd_group(g.as_str()))
+            })
+    });
+    Ok(Some((spec_format, enrolled)))
+}
 pub(crate) fn held_preview(
     project: &Project,
     domain: &str,
@@ -351,6 +393,21 @@ pub(crate) fn held_with_schemas<'a>(
     domain: &str,
     recipe_id: Option<(&str, &str)>,
     paths: impl Iterator<Item = &'a str>,
+) -> Result<Option<ImportPreview>> {
+    held_with_schemas_cached(
+        project,
+        domain,
+        recipe_id,
+        paths,
+        &PreviewContext::default(),
+    )
+}
+pub(crate) fn held_with_schemas_cached<'a>(
+    project: &Project,
+    domain: &str,
+    recipe_id: Option<(&str, &str)>,
+    paths: impl Iterator<Item = &'a str>,
+    ctx: &PreviewContext,
 ) -> Result<Option<ImportPreview>> {
     let domain = if domain == "." { "" } else { domain };
     let mut files = Vec::new();
@@ -381,14 +438,15 @@ pub(crate) fn held_with_schemas<'a>(
     };
     preview.add_schemas(&files);
     preview.domain = if domain.is_empty() { "." } else { domain }.into();
-    finish_preview(project, &dir, preview).map(Some)
+    finish_preview(project, &dir, preview, ctx).map(Some)
 }
 fn finish_preview(
     project: &Project,
     dir: &Pinned,
     mut preview: ImportPreview,
+    ctx: &PreviewContext,
 ) -> Result<ImportPreview> {
-    preview.subject_revision = head(project)?;
+    preview.subject_revision = ctx.head(project)?;
     let observations = project
         .read_source_bytes_in(dir, "observations/import.json")
         .map_err(unsafe_path)?;
@@ -397,33 +455,18 @@ fn finish_preview(
             .map_err(invalid)?
             .apply(project, &mut preview)?;
     }
-    let manifest = project
-        .read_source_bytes("vibe.toml")
-        .map_err(unsafe_path)?;
-    let mut spec_format = None;
-    if let Some(raw) = manifest {
-        let parsed = std::str::from_utf8(&raw)
-            .ok()
-            .and_then(|s| vibe_core::manifest::Manifest::parse_str(s).ok());
-        spec_format = parsed
-            .as_ref()
-            .and_then(|m| m.project.as_ref())
-            .and_then(|p| p.spec_format);
-        let enrolled = parsed.is_some_and(|m| {
-            m.project.as_ref().and_then(|p| p.process.as_deref()) == Some("vibesdd")
-                && m.requires.packages.iter().any(|r| {
-                    r.name == "vibesdd"
-                        && r.group
-                            .as_ref()
-                            .is_some_and(|g| crate::diagnose::is_vibesdd_group(g.as_str()))
-                })
-        });
-        if !enrolled {
-            preview.setup_actions.push("Review adding org.vibevm.sdd/vibesdd and selecting project.process=vibesdd in place, then install. Preserve the existing manifest; do not reinitialize.".into());
+    let spec_format = match ctx.root_manifest(project)? {
+        Some((spec_format, enrolled)) => {
+            if !enrolled {
+                preview.setup_actions.push("Review adding org.vibevm.sdd/vibesdd and selecting project.process=vibesdd in place, then install. Preserve the existing manifest; do not reinitialize.".into());
+            }
+            spec_format
         }
-    } else {
-        preview.setup_actions.push("Separately authorize enrollment: vibe init . --from-flow org.vibevm.sdd/vibesdd@=1.0.15".into());
-    }
+        None => {
+            preview.setup_actions.push("Separately authorize enrollment: vibe init . --from-flow org.vibevm.sdd/vibesdd@=1.0.15".into());
+            None
+        }
+    };
     let domain_hint = match spec_format {
         Some(vibe_core::manifest::SpecFormat::Markdown) => {
             "If domain.md is absent, separately authorize create-only: vibe spec new domain.md --title Domain. Commit the destination and inputs before selecting."

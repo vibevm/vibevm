@@ -3,26 +3,26 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAG
 mod evidence;
 mod import;
 pub(crate) mod tree;
-use crate::tracks::import_dialect::ImportPreview;
+use crate::tracks::import_dialect::{ImportPreview, PreviewContext};
 use crate::{error::WorkflowErrorCode, model::WorkflowTrack};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 use tree::{Domain, Partition, Tree, cargo_workspace_matches, cargo_workspace_members, ignored};
 use vibe_core::{
     PackageKind,
     manifest::{LockedPackage, Manifest, SpecFormat, dialect_rows, mount_directory},
 };
+use vibe_safefs::{ChildKind, Project};
 use vibe_workspace::vibedeps;
 pub(crate) const SDD_GROUP: &str = "org.vibevm.sdd";
 pub(crate) const LEGACY_GROUP: &str = "org.vibevm.world";
 pub(crate) fn is_vibesdd_group(group: &str) -> bool {
     group == SDD_GROUP || group == LEGACY_GROUP
 }
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-};
-use vibe_safefs::Project;
 
 #[derive(Debug, Serialize)]
 pub struct Diagnosis {
@@ -31,7 +31,7 @@ pub struct Diagnosis {
     pub mixed: bool,
     pub domains: Vec<DomainRow>,
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct DomainRow {
     pub domain: String,
     pub level: String,
@@ -87,23 +87,10 @@ fn local<'a>(root: &str, path: &'a str) -> Option<&'a str> {
 impl DomainRow {
     fn new(root: &str) -> Self {
         Self {
-            domain: if root.is_empty() {
-                ".".into()
-            } else {
-                root.into()
-            },
+            domain: if root.is_empty() { "." } else { root }.into(),
             level: "unknown".into(),
-            witnesses: vec![],
-            missing: vec![],
-            published: vec![],
-            installed: vec![],
-            project_process: None,
-            change_overrides: BTreeMap::new(),
             health: vec![Measurement::new("unresolved-host-edges", None)],
-            snapshot: None,
-            routes: vec![],
-            import_preview: None,
-            adopt_preview: None,
+            ..Self::default()
         }
     }
     fn external(&mut self, markers: Vec<(&str, Vec<String>)>) {
@@ -138,21 +125,70 @@ impl DomainRow {
     }
 }
 
+fn resolve_domain<'a>(project: &Project, raw: &'a str) -> Result<&'a str, WorkflowErrorCode> {
+    use WorkflowErrorCode::{PrerequisiteMissing, UnsafePath};
+    if raw == "." {
+        return Ok("");
+    }
+    let (parents, leaf) = vibe_safefs::split_relative(raw).map_err(|_| UnsafePath)?;
+    if parents
+        .iter()
+        .chain(std::iter::once(&leaf))
+        .any(|seg| ignored(seg) || crate::slop::excluded(seg))
+    {
+        return Err(UnsafePath);
+    }
+    let refs: Vec<&str> = parents.iter().map(String::as_str).collect();
+    let Some(parent) = project.dir_if_present(&refs).map_err(|_| UnsafePath)? else {
+        return Err(PrerequisiteMissing);
+    };
+    match parent.child_kind(&leaf).map_err(|_| UnsafePath)? {
+        Some(ChildKind::Directory) => Ok(raw),
+        Some(ChildKind::Link | ChildKind::Special) => Err(UnsafePath),
+        None | Some(ChildKind::Regular) => Err(PrerequisiteMissing),
+    }
+}
+
 /// Observe exactly the supplied consumer and its nested domains, without starting a route.
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE")]
 pub fn diagnose(root: &Path) -> Result<Diagnosis, WorkflowErrorCode> {
+    diagnose_domain(root, None)
+}
+/// Observe a consumer or one validated relative domain, without starting a route.
+/// ```
+/// use std::path::Path;
+/// use vibe_workflow::{diagnose::diagnose_domain, error::WorkflowErrorCode};
+/// assert!(matches!(diagnose_domain(Path::new("."), Some("../escape")), Err(WorkflowErrorCode::UnsafePath)));
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE")]
+pub fn diagnose_domain(root: &Path, domain: Option<&str>) -> Result<Diagnosis, WorkflowErrorCode> {
     let project = Project::open(root).map_err(|_| WorkflowErrorCode::UnsafePath)?;
-    diagnose_held(&project)
+    diagnose_held_domain(&project, domain)
 }
 /// Diagnose a consumer using its existing workspace grant.
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
 pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> {
+    diagnose_held_domain(project, None)
+}
+/// Diagnose a consumer or one validated relative domain using its existing workspace grant.
+/// ```
+/// use std::path::Path;
+/// use vibe_workflow::{diagnose::diagnose_held_domain, error::WorkflowErrorCode};
+/// if let Ok(p) = vibe_safefs::Project::open(Path::new(".")) {
+///     assert!(matches!(diagnose_held_domain(&p, Some("../escape")), Err(WorkflowErrorCode::UnsafePath)));
+/// }
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE")]
+pub fn diagnose_held_domain(
+    project: &Project,
+    domain: Option<&str>,
+) -> Result<Diagnosis, WorkflowErrorCode> {
+    use WorkflowErrorCode::UnsafePath;
     if !project.original_ancestry_matches() {
-        return Err(WorkflowErrorCode::UnsafePath);
+        return Err(UnsafePath);
     }
-    let dir = project
-        .root_dir()
-        .map_err(|_| WorkflowErrorCode::UnsafePath)?;
+    let selected = domain.map(|raw| resolve_domain(project, raw)).transpose()?;
+    let dir = project.root_dir().map_err(|_| UnsafePath)?;
     let mut tree = Tree::default();
     tree.walk(project, &dir, "");
     let mut roots = BTreeSet::from([String::new()]);
@@ -186,26 +222,19 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
         }
     }
     for d in &tree.dirs {
-        for cand in [
-            d.strip_suffix("/openspec"),
-            d.strip_suffix("/.specify"),
-            d.strip_suffix("/.kiro/specs"),
-        ]
-        .into_iter()
-        .flatten()
+        for cand in ["/openspec", "/.specify", "/.kiro/specs"]
+            .into_iter()
+            .filter_map(|s| d.strip_suffix(s))
+            .filter(|c| !tree.markers(c).is_empty())
         {
-            if !tree.markers(cand).is_empty() {
-                other_triggers.insert(cand.to_owned());
-                roots.insert(cand.to_owned());
-            }
+            other_triggers.insert(cand.to_owned());
+            roots.insert(cand.to_owned());
         }
     }
-    let mut workspaces = BTreeMap::new();
-    for ws_root in &cargo_dirs {
-        if let Some(ws) = cargo_workspace_members(project, ws_root) {
-            workspaces.insert(ws_root.clone(), ws);
-        }
-    }
+    let workspaces: BTreeMap<_, _> = cargo_dirs
+        .iter()
+        .filter_map(|r| Some((r.clone(), cargo_workspace_members(project, r)?)))
+        .collect();
     for dir in cargo_dirs {
         if dir.is_empty() || other_triggers.contains(&dir) {
             roots.insert(dir);
@@ -223,56 +252,52 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
     let mut mounts: BTreeMap<String, Vec<(&str, Vec<String>)>> = BTreeMap::new();
     let mut bindings = BTreeMap::<_, Vec<_>>::new();
     let mut boundaries = roots.clone();
-    for (base, manifest) in &native {
-        if let Some(m) = manifest {
-            for (selector, dialect) in dialect_rows(m) {
-                let source = join(base, selector.selector().path());
-                let mount = join(base, &mount_directory(&dialect.mount));
-                let level = match dialect.dialect.as_str() {
-                    "openspec" => "L4a",
-                    "speckit" => "L4b",
-                    "kiro" => "L4c",
-                    _ => "unknown",
-                };
-                let physical = if source == *base {
-                    tree.markers(base)
-                        .into_iter()
-                        .find(|r| r.0 == level)
-                        .map(|r| r.1)
-                        .unwrap_or_default()
-                } else if tree.dirs.contains(&source) {
-                    vec![source.clone()]
-                } else {
-                    vec![]
-                };
-                let effective = if physical.is_empty() {
-                    "unknown"
-                } else {
-                    level
-                };
-                let key = if source == *base {
-                    mount.clone()
-                } else {
-                    source.clone()
-                };
-                let marker = source == *base && level == "L4a";
-                let directory = join(&source, if marker { "openspec" } else { "." });
-                let binding = (directory, dialect);
-                bindings.entry(key.clone()).or_default().push(binding);
-                mounts.entry(key).or_default().push((
-                    effective,
-                    [vec![join(base, "vibe.toml"), source.clone()], physical].concat(),
-                ));
-                if source != *base {
-                    boundaries.insert(source);
-                }
-                boundaries.insert(mount);
+    for (base, m) in native.iter().filter_map(|(b, m)| Some((b, m.as_ref()?))) {
+        for (selector, dialect) in dialect_rows(m) {
+            let source = join(base, selector.selector().path());
+            let mount = join(base, &mount_directory(&dialect.mount));
+            let level = match dialect.dialect.as_str() {
+                "openspec" => "L4a",
+                "speckit" => "L4b",
+                "kiro" => "L4c",
+                _ => "unknown",
+            };
+            let physical = if source == *base {
+                tree.markers(base)
+                    .into_iter()
+                    .find(|r| r.0 == level)
+                    .map(|r| r.1)
+                    .unwrap_or_default()
+            } else if tree.dirs.contains(&source) {
+                vec![source.clone()]
+            } else {
+                vec![]
+            };
+            let effective = if physical.is_empty() {
+                "unknown"
+            } else {
+                level
+            };
+            let key = if source == *base { &mount } else { &source }.clone();
+            let marker = source == *base && level == "L4a";
+            let directory = join(&source, if marker { "openspec" } else { "." });
+            bindings
+                .entry(key.clone())
+                .or_default()
+                .push((directory, dialect));
+            mounts.entry(key).or_default().push((
+                effective,
+                [vec![join(base, "vibe.toml"), source.clone()], physical].concat(),
+            ));
+            if source != *base {
+                boundaries.insert(source);
             }
+            boundaries.insert(mount);
         }
     }
     let partition = Partition::build(&tree, &boundaries);
-    let mut domains = Vec::new();
-    for base in &roots {
+    let preview_ctx = PreviewContext::default();
+    let root_row = |base: &str, markers: Vec<(&str, Vec<String>)>| {
         let d = Domain {
             project,
             root: base,
@@ -281,11 +306,6 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
             partition: &partition,
         };
         let mut row = DomainRow::new(base);
-        let markers = tree.markers(base);
-        if !native.contains_key(base) && mounts.contains_key(base) {
-            mounts.entry(base.clone()).or_default().extend(markers);
-            continue;
-        }
         row.missing.extend(d.errors().map(str::to_owned));
         if row.missing.is_empty() {
             if let Some(m) = native.get(base) {
@@ -300,22 +320,24 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
             } else {
                 row.level = d.source_level(&mut row).into();
             }
-            import::attach(&d, &mut row, &markers, |source| {
-                bindings.values().flatten().any(|(s, _)| s == source)
-            });
+            import::attach(
+                &d,
+                &mut row,
+                &markers,
+                |source| bindings.values().flatten().any(|(s, _)| s == source),
+                &preview_ctx,
+            );
         }
         crate::tracks::adopt::attach(project, base, &tree.files, &mut row);
         catalog(&d, &mut row);
         row.finish();
-        domains.push(row);
-    }
-    let scoped = native.len() + mounts.len();
-    let mounted = !mounts.is_empty();
-    for (id, m) in mounts {
-        let mut row = DomainRow::new(&id);
+        row
+    };
+    let mount_row = |id: &str, m: Vec<(&str, Vec<String>)>| {
+        let mut row = DomainRow::new(id);
         row.external(m);
         if matches!(row.level.as_str(), "L4a" | "L4b" | "L4c")
-            && let Some([(source, d)]) = bindings.get(&id).map(Vec::as_slice)
+            && let Some([(source, d)]) = bindings.get(id).map(Vec::as_slice)
         {
             let domain = Domain {
                 project,
@@ -324,13 +346,46 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
                 boundaries: &boundaries,
                 partition: &partition,
             };
-            import::preview(&domain, &mut row, source, Some((&d.dialect, &d.edition)));
+            import::preview(
+                &domain,
+                &mut row,
+                source,
+                Some((&d.dialect, &d.edition)),
+                &preview_ctx,
+            );
         }
         if row.level == "unknown" && row.missing.is_empty() {
             row.missing.push("unconfirmed dialect declaration".into());
         }
         row.finish();
-        domains.push(row);
+        row
+    };
+    let scoped = native.len() + mounts.len();
+    let mounted = !mounts.is_empty();
+    let mut domains = Vec::new();
+    if let Some(target) = selected {
+        if !native.contains_key(target)
+            && let Some(mut m) = mounts.remove(target)
+        {
+            if roots.contains(target) {
+                m.extend(tree.markers(target));
+            }
+            domains.push(mount_row(target, m));
+        } else {
+            domains.push(root_row(target, tree.markers(target)));
+        }
+    } else {
+        for base in &roots {
+            let markers = tree.markers(base);
+            if !native.contains_key(base) && mounts.contains_key(base) {
+                mounts.entry(base.clone()).or_default().extend(markers);
+                continue;
+            }
+            domains.push(root_row(base, markers));
+        }
+        for (id, m) in mounts {
+            domains.push(mount_row(&id, m));
+        }
     }
     if domains.len() <= 1 {
         if let Some(row) = domains.first_mut() {
@@ -342,28 +397,23 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
             .map(usize::from)
             .unwrap_or(1)
             .min(domains.len());
-        let domain_names: Vec<&str> = domains.iter().map(|d| d.domain.as_str()).collect();
-        let results: Vec<Vec<(usize, Result<crate::slop::SlopSnapshot, WorkflowErrorCode>)>> =
-            std::thread::scope(|s| {
-                let mut handles = Vec::with_capacity(workers);
-                for _ in 0..workers {
-                    handles.push(s.spawn(|| {
-                        let mut out = Vec::new();
-                        loop {
+        let names: Vec<&str> = domains.iter().map(|d| d.domain.as_str()).collect();
+        let results: Vec<_> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..workers)
+                .map(|_| {
+                    s.spawn(|| {
+                        std::iter::from_fn(|| {
                             let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let Some(&domain) = domain_names.get(idx) else {
-                                break;
-                            };
-                            out.push((idx, crate::slop::snapshot_held(project, domain, "")));
-                        }
-                        out
-                    }));
-                }
-                handles.into_iter().filter_map(|h| h.join().ok()).collect()
-            });
-        let mut flat: Vec<_> = results.into_iter().flatten().collect();
-        flat.sort_by_key(|(idx, _)| *idx);
-        for (idx, res) in flat {
+                            let &name = names.get(idx)?;
+                            Some((idx, crate::slop::snapshot_held(project, name, "")))
+                        })
+                        .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        for (idx, res) in results.into_iter().flatten() {
             if let Some(row) = domains.get_mut(idx) {
                 match res {
                     Ok(snapshot) => row.snapshot = Some(snapshot),
@@ -373,11 +423,12 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
         }
     }
     domains.sort_by(|a, b| a.domain.cmp(&b.domain));
-    let mixed = scoped > 1
-        || mounted && domains.len() > 1
-        || domains.windows(2).any(|s| s[0].level != s[1].level);
+    let mixed = selected.is_none()
+        && (scoped > 1
+            || mounted && domains.len() > 1
+            || domains.windows(2).any(|s| s[0].level != s[1].level));
     if !project.original_ancestry_matches() {
-        return Err(WorkflowErrorCode::UnsafePath);
+        return Err(UnsafePath);
     }
     Ok(Diagnosis {
         schema: 1,
