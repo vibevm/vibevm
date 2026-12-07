@@ -599,12 +599,12 @@ sunset = "none"
 
 # ── User-local application durable/exchange records, PROP-059 ───────────────
 [format.application-index]
-epoch = 7
-schema = "schemas/application/e7/index.jtd.json"
+epoch = 8
+schema = "schemas/application/e8/index.jtd.json"
 recoverable = false
 foreign_parsers = "none"
 unknown_fields = "deny"
-corpus = "formats/corpora/application/e7"
+corpus = "formats/corpora/application/e8"
 sunset = "none"
 
 # The version files the home's installed applications declare
@@ -2192,6 +2192,15 @@ recoverable = false
 foreign_parsers = "many"
 unknown_fields = "deny"
 corpus = "formats/corpora/migration-application-journal/e1"
+sunset = "none"
+
+[format.application-index-v8]
+epoch = 7
+schema = "schemas/application/e7/index.jtd.json"
+recoverable = false
+foreign_parsers = "none"
+unknown_fields = "deny"
+corpus = "formats/corpora/application/e7"
 sunset = "none"
 
 [format.application-index-v7]

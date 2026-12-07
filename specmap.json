@@ -4402,6 +4402,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema",
+      "line": 1,
+      "symbol": "index",
+      "end_line": 1215
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/compiler_trace_index/e1/index.jtd.json",
       "item_kind": "schema",
       "line": 1,
@@ -4451,6 +4459,14 @@
     {
       "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 81,
+      "symbol": "index::accepted_license",
+      "end_line": 96
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
       "item_kind": "schema-def",
       "line": 81,
       "symbol": "index::accepted_license",
@@ -4514,6 +4530,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 635,
+      "symbol": "index::authored_commands",
+      "end_line": 670
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e2/index.jtd.json",
       "item_kind": "schema-def",
       "line": 88,
@@ -4555,6 +4579,14 @@
     {
       "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 231,
+      "symbol": "index::env_entry",
+      "end_line": 274
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
       "item_kind": "schema-def",
       "line": 231,
       "symbol": "index::env_entry",
@@ -4610,6 +4642,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 212,
+      "symbol": "index::env_op",
+      "end_line": 221
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
       "item_kind": "schema-def",
       "line": 953,
@@ -4618,11 +4658,27 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 979,
+      "symbol": "index::extras_outcome",
+      "end_line": 989
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
       "item_kind": "schema-def",
       "line": 964,
       "symbol": "index::extras_record",
       "end_line": 1033
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 990,
+      "symbol": "index::extras_record",
+      "end_line": 1059
     },
     {
       "crate_name": "<schema>",
@@ -4667,6 +4723,14 @@
     {
       "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 348,
+      "symbol": "index::icon_set",
+      "end_line": 400
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
       "item_kind": "schema-def",
       "line": 348,
       "symbol": "index::icon_set",
@@ -4722,6 +4786,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 671,
+      "symbol": "index::installation",
+      "end_line": 978
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e6/index.jtd.json",
       "item_kind": "schema-def",
       "line": 935,
@@ -4735,6 +4807,14 @@
       "line": 1034,
       "symbol": "index::installation_template",
       "end_line": 1082
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 1060,
+      "symbol": "index::installation_template",
+      "end_line": 1108
     },
     {
       "crate_name": "<schema>",
@@ -4779,6 +4859,14 @@
     {
       "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 59,
+      "symbol": "index::interpreter",
+      "end_line": 68
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
       "item_kind": "schema-def",
       "line": 59,
       "symbol": "index::interpreter",
@@ -4850,6 +4938,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 442,
+      "symbol": "index::launcher",
+      "end_line": 618
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e2/index.jtd.json",
       "item_kind": "schema-def",
       "line": 137,
@@ -4891,6 +4987,14 @@
     {
       "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 401,
+      "symbol": "index::launcher_action",
+      "end_line": 441
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
       "item_kind": "schema-def",
       "line": 401,
       "symbol": "index::launcher_action",
@@ -4946,6 +5050,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 329,
+      "symbol": "index::launcher_kind",
+      "end_line": 338
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e2/index.jtd.json",
       "item_kind": "schema-def",
       "line": 122,
@@ -4987,6 +5099,14 @@
     {
       "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 339,
+      "symbol": "index::launcher_source",
+      "end_line": 347
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
       "item_kind": "schema-def",
       "line": 339,
       "symbol": "index::launcher_source",
@@ -5042,6 +5162,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 156,
+      "symbol": "index::mark",
+      "end_line": 164
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e2/index.jtd.json",
       "item_kind": "schema-def",
       "line": 21,
@@ -5090,6 +5218,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 45,
+      "symbol": "index::method",
+      "end_line": 58
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e6/index.jtd.json",
       "item_kind": "schema-def",
       "line": 984,
@@ -5103,6 +5239,14 @@
       "line": 1083,
       "symbol": "index::migration_entry",
       "end_line": 1115
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 1109,
+      "symbol": "index::migration_entry",
+      "end_line": 1141
     },
     {
       "crate_name": "<schema>",
@@ -5122,6 +5266,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 1154,
+      "symbol": "index::migration_outcome",
+      "end_line": 1213
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e6/index.jtd.json",
       "item_kind": "schema-def",
       "line": 1017,
@@ -5135,6 +5287,14 @@
       "line": 1116,
       "symbol": "index::migration_result",
       "end_line": 1127
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 1142,
+      "symbol": "index::migration_result",
+      "end_line": 1153
     },
     {
       "crate_name": "<schema>",
@@ -5186,6 +5346,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 69,
+      "symbol": "index::outcome",
+      "end_line": 80
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e2/index.jtd.json",
       "item_kind": "schema-def",
       "line": 104,
@@ -5227,6 +5395,14 @@
     {
       "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 275,
+      "symbol": "index::package",
+      "end_line": 294
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
       "item_kind": "schema-def",
       "line": 275,
       "symbol": "index::package",
@@ -5306,6 +5482,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 147,
+      "symbol": "index::phase",
+      "end_line": 155
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/compiler_trace_index/e1/index.jtd.json",
       "item_kind": "schema-def",
       "line": 45,
@@ -5362,6 +5546,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 619,
+      "symbol": "index::public_command",
+      "end_line": 634
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e2/index.jtd.json",
       "item_kind": "schema-def",
       "line": 66,
@@ -5403,6 +5595,14 @@
     {
       "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 174,
+      "symbol": "index::requirement",
+      "end_line": 211
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
       "item_kind": "schema-def",
       "line": 174,
       "symbol": "index::requirement",
@@ -5459,6 +5659,14 @@
     {
       "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 165,
+      "symbol": "index::scope",
+      "end_line": 173
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
       "item_kind": "schema-def",
       "line": 165,
       "symbol": "index::scope",
@@ -5538,6 +5746,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 295,
+      "symbol": "index::slot",
+      "end_line": 328
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e2/index.jtd.json",
       "item_kind": "schema-def",
       "line": 40,
@@ -5586,6 +5802,14 @@
     },
     {
       "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 97,
+      "symbol": "index::step_record",
+      "end_line": 146
+    },
+    {
+      "crate_name": "<schema>",
       "file": "schemas/application/e2/index.jtd.json",
       "item_kind": "schema-def",
       "line": 84,
@@ -5627,6 +5851,14 @@
     {
       "crate_name": "<schema>",
       "file": "schemas/application/e7/index.jtd.json",
+      "item_kind": "schema-def",
+      "line": 222,
+      "symbol": "index::value_kind",
+      "end_line": 230
+    },
+    {
+      "crate_name": "<schema>",
+      "file": "schemas/application/e8/index.jtd.json",
       "item_kind": "schema-def",
       "line": 222,
       "symbol": "index::value_kind",
@@ -103928,6 +104160,14 @@
     },
     {
       "file": "schemas/application/e7/index.jtd.json",
+      "from_symbol": "index",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#index",
+      "verb": "implements"
+    },
+    {
+      "file": "schemas/application/e8/index.jtd.json",
       "from_symbol": "index",
       "line": 1,
       "provenance": "authored",

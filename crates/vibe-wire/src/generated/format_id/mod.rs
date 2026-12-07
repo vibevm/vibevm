@@ -36,6 +36,7 @@ pub enum FormatId {
     ApplicationIndexV5,
     ApplicationIndexV6,
     ApplicationIndexV7,
+    ApplicationIndexV8,
     ApplicationRun,
     ApplicationSteps,
     ApplicationStepsV1,
