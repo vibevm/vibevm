@@ -72,6 +72,7 @@ pub(super) fn launcher_from_wire(launcher: wire::Launcher) -> LauncherDecl {
         terminal: Some(launcher.terminal),
         default: launcher.default,
         menu: Some(launcher.menu),
+        system_launcher: None,
         categories: launcher.categories,
         keywords: launcher.keywords,
         generic_name: launcher.generic_name,
@@ -79,6 +80,7 @@ pub(super) fn launcher_from_wire(launcher: wire::Launcher) -> LauncherDecl {
         mime_types: launcher.mime_types,
         names: launcher.names,
         descriptions: launcher.descriptions,
+        env: Default::default(),
         icon: icon_from_wire(launcher.icon, launcher.icon_set),
         actions: launcher
             .actions

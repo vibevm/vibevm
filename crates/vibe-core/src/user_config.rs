@@ -55,8 +55,10 @@ use specmark::spec;
 
 pub(crate) mod artifacts;
 mod init;
+mod launchers;
 mod proxy;
 pub use init::InitConfig;
+pub use launchers::{LauncherModeConfig, LaunchersConfig};
 mod location;
 pub(crate) use location::config_file_candidates;
 use location::warn_once_about_a_left_behind_config;
@@ -162,6 +164,10 @@ pub struct UserConfig {
     /// here (PROP-075 `#VERSIONS-SELECT`).
     #[serde(default, skip_serializing_if = "VersionsConfig::is_default")]
     pub versions: VersionsConfig,
+    /// `[launchers]` — launcher generation mode (`binary` vs `script`) and
+    /// system-launcher registration defaults.
+    #[serde(default, skip_serializing_if = "LaunchersConfig::is_default")]
+    pub launchers: LaunchersConfig,
     /// `[slot.<slot>]` — the user's own per-slot settings, today just
     /// their per-ecosystem extras list (PROP-075 `#SLOT-EXTRAS`). Keyed by
     /// the application slot id; a slot nothing installs is kept, because a
@@ -446,6 +452,7 @@ impl UserConfig {
         if self.versions.select.is_none() {
             self.versions.select = site.versions.select;
         }
+        self.launchers = std::mem::take(&mut self.launchers).over(&site.launchers);
         self
     }
 

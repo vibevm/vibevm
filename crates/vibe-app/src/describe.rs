@@ -443,6 +443,7 @@ fn describe_step(step: &StepDecl) -> wire::Step {
             row.mode = mode.as_ref().and_then(to_value);
             row.required = Some(*required);
         }
+        StepKind::Wrapper(_) => {}
     }
     row
 }

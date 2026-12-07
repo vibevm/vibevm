@@ -135,6 +135,7 @@ impl LauncherDecl {
         }
         validate_localised(&self.names, &table, "names", at)?;
         validate_localised(&self.descriptions, &table, "descriptions", at)?;
+        validate_launcher_env(&self.env, &table, at)?;
         if let Some(icon) = &self.icon {
             validate_icon(icon, &format!("{table} icon"), true, &at.field("icon"))?;
         }
@@ -355,6 +356,39 @@ fn validate_localised(
                 format!("{table} {field}.{tag} must be nonempty text"),
             ));
         }
+    }
+    Ok(())
+}
+
+/// Environment overrides on a launcher row: keys must be nonempty valid env
+/// names (no `=`, no NUL/control chars) and values may use the launcher
+/// template variables (`$app_root`, `$app_bin`, `$project_root`, `$vibe_home`).
+fn validate_launcher_env(
+    env: &std::collections::BTreeMap<String, String>,
+    table: &str,
+    at: &FieldPath,
+) -> Result<(), FieldError> {
+    for (key, value) in env {
+        let entry_at = at.table("env").field(key);
+        if key.is_empty()
+            || key.contains('=')
+            || key.contains('\0')
+            || key.chars().any(char::is_control)
+        {
+            return Err(FieldError::new(
+                entry_at,
+                format!(
+                    "{table} env key `{key}` must be a nonempty environment variable name without `=` or control characters"
+                ),
+            ));
+        }
+        if value.chars().any(char::is_control) {
+            return Err(FieldError::new(
+                entry_at,
+                format!("{table} env.{key} must not contain control characters"),
+            ));
+        }
+        validate_template(LAUNCHER_TABLE, value, "env", false, &entry_at)?;
     }
     Ok(())
 }

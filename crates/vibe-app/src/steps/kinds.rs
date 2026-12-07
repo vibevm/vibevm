@@ -344,6 +344,17 @@ pub(super) fn run_selected(
         // `PROP-064`): they need the plan, the hooks and the run record;
         // env steps (`super::env`) need the user environment and the key.
         StepKind::Agent { .. } | StepKind::Env { .. } => {}
+        StepKind::Wrapper(_) => {
+            return Err(io(
+                "running wrapper step",
+                &out,
+                std::io::Error::new(
+                    std::io::ErrorKind::Unsupported,
+                    format!("{what} is not yet implemented"),
+                ),
+            )
+            .into());
+        }
     }
     Ok(AuthoredCommands::default())
 }

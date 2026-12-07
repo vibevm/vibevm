@@ -25,6 +25,7 @@ mod version_file;
 mod version_file_validation;
 mod wizard;
 mod wizard_validation;
+mod wrapper;
 
 pub use ecosystem::{
     ECOSYSTEM_MIGRATION_PREFIX, EcosystemDecl, EcosystemRecommendDecl, EcosystemScope,
@@ -56,6 +57,7 @@ pub use version_file::{
 pub use wizard::{
     ChoiceDecl, LicenseDecl, ParameterDecl, ParameterType, ParameterValue, ProfileDecl,
 };
+pub use wrapper::WrapperStepDecl;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -243,6 +245,10 @@ pub struct LauncherDecl {
     /// Listed in a graphical client's start menu (`PROP-059#menu`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu: Option<bool>,
+    /// Per-launcher override for whether vibe also installs a system-visible
+    /// launcher; `None` falls back to `[application].system_launcher`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_launcher: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -259,6 +265,9 @@ pub struct LauncherDecl {
     /// Localised descriptions by language tag (`Comment[xx]`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub descriptions: BTreeMap<String, String>,
+    /// Extra environment variables applied when running this launcher.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<IconDecl>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -402,6 +411,10 @@ pub struct ApplicationDecl {
     /// entries under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu_group: Option<String>,
+    /// Package-wide default for whether launchers are also installed as
+    /// system-visible launchers; `None` defers to higher layers or `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_launcher: Option<bool>,
     /// Default categories of every launcher that names none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<String>,

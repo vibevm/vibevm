@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Deserializer, Serialize};
 use specmark::spec;
 
-use super::{RequirementDecl, ShellInterpreter, SourceInputDecl};
+use super::{RequirementDecl, ShellInterpreter, SourceInputDecl, WrapperStepDecl};
 
 /// One `[[installer_options.features]]` row a user selects, with its place
 /// in the feature tree and its relations (`PROP-065#feature-tree`).
@@ -290,6 +290,9 @@ pub enum StepKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         required: bool,
     },
+    /// Declarative wrapper binary written into `$VIBE_OUT`; always a `prepare` step.
+    #[serde(rename = "wrapper")]
+    Wrapper(WrapperStepDecl),
 }
 
 impl StepKind {
@@ -305,6 +308,7 @@ impl StepKind {
             Self::Native { .. } => "native",
             Self::Copy { .. } => "copy",
             Self::Agent { .. } => "agent",
+            Self::Wrapper(_) => "wrapper",
         }
     }
 
@@ -313,7 +317,7 @@ impl StepKind {
     pub fn writes_out(&self) -> bool {
         matches!(
             self,
-            Self::Archive { .. } | Self::Recipe { .. } | Self::Copy { .. }
+            Self::Archive { .. } | Self::Recipe { .. } | Self::Copy { .. } | Self::Wrapper(_)
         )
     }
 }

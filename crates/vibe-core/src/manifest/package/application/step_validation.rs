@@ -421,5 +421,6 @@ fn validate_kind(kind: &StepKind, names: &Names<'_>, site: &Site<'_>) -> Result<
                 format!("{table} must declare exactly one nonempty prompt or prompt_file"),
             )),
         },
+        StepKind::Wrapper(wrapper) => wrapper.validate(site),
     }
 }

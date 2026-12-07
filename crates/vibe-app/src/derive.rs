@@ -123,6 +123,7 @@ pub(crate) fn entry_launcher(
         terminal: Some(kind.terminal()),
         default: false,
         menu: Some(file.boolean(main, "NoDisplay") != Some(true)),
+        system_launcher: None,
         categories,
         keywords: file.list(main, "Keywords"),
         generic_name: file.string(main, "GenericName"),
@@ -130,6 +131,7 @@ pub(crate) fn entry_launcher(
         mime_types: file.list(main, "MimeType"),
         names: file.localised(main, "Name"),
         descriptions: file.localised(main, "Comment"),
+        env: Default::default(),
         icon: file
             .string(main, "Icon")
             .and_then(|icon| icon_of(&icon, app_root)),
@@ -338,10 +340,12 @@ fn overlay(mut base: LauncherDecl, row: &LauncherDecl) -> LauncherDecl {
     take(&mut base.description, &row.description);
     take(&mut base.working_directory, &row.working_directory);
     take(&mut base.menu, &row.menu);
+    take(&mut base.system_launcher, &row.system_launcher);
     take(&mut base.generic_name, &row.generic_name);
     take(&mut base.window_class, &row.window_class);
     take(&mut base.icon, &row.icon);
     take_list(&mut base.args, &row.args, row.args.is_empty());
+    take_list(&mut base.env, &row.env, row.env.is_empty());
     take_list(
         &mut base.categories,
         &row.categories,
