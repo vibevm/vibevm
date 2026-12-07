@@ -86,3 +86,58 @@ fn is_fallback_os_error(code: Option<i32>) -> bool {
         )
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        CapabilityCache, CopyProgress, LinkOptions, ProgressSink, TreeCoverage, TreeRun,
+        link_tree_with,
+    };
+    #[derive(Default)]
+    struct Log(std::sync::Mutex<Vec<CopyProgress>>);
+    impl ProgressSink for Log {
+        fn update(&self, p: CopyProgress) {
+            self.0.lock().unwrap().push(p);
+        }
+    }
+    #[test]
+    fn opaque_clone_does_not_invent_inventory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("payload"), b"hi").unwrap();
+        // Only assert the fast path on a volume which accepts the native directory syscall.
+        let probe = tmp.path().join("probe");
+        if !matches!(clonefile_entry(&src, &probe), CloneOutcome::Cloned) {
+            return;
+        }
+        let dst = tmp.path().join("parent/dst");
+        let log = Log::default();
+        let run = TreeRun {
+            progress: Some(&log),
+            ..TreeRun::default()
+        };
+        let cache = CapabilityCache::default();
+        let summary = link_tree_with(&src, &dst, LinkOptions::default(), &cache, &run).unwrap();
+        assert_eq!(summary.coverage, TreeCoverage::OpaqueSubtrees);
+        assert_eq!(summary.cloned_trees, 1);
+        assert_eq!(summary.known, Default::default());
+        assert!(cache.is_empty());
+        let snapshots = log.0.into_inner().unwrap();
+        let p = snapshots.last().unwrap();
+        assert_eq!(
+            (p.cloned_trees, p.files_total, p.bytes_total),
+            (1, None, None)
+        );
+        assert_eq!(fs::read(dst.join("payload")).unwrap(), b"hi");
+        let legacy = crate::link_tree(
+            &src,
+            &tmp.path().join("legacy"),
+            LinkOptions::default(),
+            &cache,
+        )
+        .unwrap();
+        assert_eq!(legacy.files, 1);
+    }
+}

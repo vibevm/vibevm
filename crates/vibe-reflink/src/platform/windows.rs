@@ -81,15 +81,15 @@ pub(crate) fn reflink_file(
     }
 
     let file_size = src_meta.len();
-    if file_size > 0 {
-        if let Err(err) = clone_extents_chunked(&src_file, &dst_file, dst, file_size) {
-            drop(dst_file);
-            let _ = fs::remove_file(dst);
-            if is_fallback_win32_error(err.raw_os_error()) {
-                return CloneOutcome::Unsupported(err.to_string());
-            }
-            return CloneOutcome::Error(err);
+    if file_size > 0
+        && let Err(err) = clone_extents_chunked(&src_file, &dst_file, dst, file_size)
+    {
+        drop(dst_file);
+        let _ = fs::remove_file(dst);
+        if is_fallback_win32_error(err.raw_os_error()) {
+            return CloneOutcome::Unsupported(err.to_string());
         }
+        return CloneOutcome::Error(err);
     }
 
     if let Err(err) = apply_file_metadata(&dst_file, src_meta, preserve_mtime) {

@@ -93,7 +93,7 @@ fn resolve_following_symlinks(path: &Path, hops_left: usize) -> Result<PathBuf, 
             Component::Normal(seg) => {
                 resolved.push(seg);
                 match fs::symlink_metadata(&resolved) {
-                    Ok(meta) if meta.file_type().is_symlink() => {
+                    Ok(meta) if crate::is_symlink_or_junction(&meta) => {
                         let link_target = fs::read_link(&resolved)
                             .map_err(|err| LinkError::io(&resolved, err))?;
                         let next_base = if link_target.is_absolute() {
@@ -128,4 +128,17 @@ pub(crate) fn strip_windows_verbatim(path: &Path) -> PathBuf {
         }
     }
     path.to_path_buf()
+}
+
+/// Normalize overlapping inputs before mutating either tree.
+pub(crate) fn check_disjoint(src: &Path, dst: &Path) -> Result<(), LinkError> {
+    let src = resolve_following_symlinks(&absolutize(src)?, MAX_SYMLINK_HOPS)?;
+    let dst = resolve_following_symlinks(&absolutize(dst)?, MAX_SYMLINK_HOPS)?;
+    if dst.starts_with(&src) || src.starts_with(&dst) {
+        return Err(LinkError::InvalidTarget {
+            path: dst,
+            reason: "source and destination trees must be disjoint".to_owned(),
+        });
+    }
+    Ok(())
 }

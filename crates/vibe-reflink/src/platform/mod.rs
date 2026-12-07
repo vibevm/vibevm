@@ -12,8 +12,23 @@ mod fallback;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod priority;
 #[cfg(windows)]
 mod windows;
+pub(crate) use priority::with_background_io;
+
+/// Directory probe is independent of cached per-file capability.
+pub(crate) fn try_clone_dir(src: &Path, dst: &Path) -> CloneOutcome {
+    #[cfg(target_os = "macos")]
+    {
+        macos::clonefile_entry(src, dst)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (src, dst);
+        CloneOutcome::Unsupported(String::new())
+    }
+}
 
 /// Outcome of a single-file CoW reflink attempt.
 pub(crate) enum CloneOutcome {

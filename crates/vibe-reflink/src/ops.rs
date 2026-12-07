@@ -2,11 +2,9 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::Path;
-
-use walkdir::WalkDir;
 
 use crate::path_guard::absolutize;
 use crate::platform::{self, CloneOutcome};
@@ -79,6 +77,18 @@ pub fn link_file(
     opts: LinkOptions,
     cache: &CapabilityCache,
 ) -> Result<CopyStats, LinkError> {
+    link_file_using(src, dst, opts, cache, |src, dst, opts| {
+        crate::copy_job::copy_file(src, dst, opts, None)
+    })
+}
+
+pub(crate) fn link_file_using(
+    src: &Path,
+    dst: &Path,
+    opts: LinkOptions,
+    cache: &CapabilityCache,
+    copy: impl FnOnce(&Path, &Path, LinkOptions) -> Result<CopyStats, LinkError>,
+) -> Result<CopyStats, LinkError> {
     let src_meta = match fs::symlink_metadata(src) {
         Ok(meta) => meta,
         Err(err) if err.kind() == io::ErrorKind::NotFound && opts.tolerate_vanished => {
@@ -90,7 +100,7 @@ pub fn link_file(
         Err(err) => return Err(LinkError::io(src, err)),
     };
 
-    if src_meta.file_type().is_symlink() {
+    if crate::is_symlink_or_junction(&src_meta) {
         return preserve_symlink(src, dst, opts);
     }
     if src_meta.is_dir() {
@@ -114,13 +124,7 @@ pub fn link_file(
                 ..CopyStats::default()
             })
         }
-        LinkMode::Copy => copy_regular_file(
-            src,
-            dst,
-            &src_meta,
-            opts.preserve_mtime,
-            opts.tolerate_vanished,
-        ),
+        LinkMode::Copy => copy(src, dst, opts),
         LinkMode::Hardlink => hardlink_regular_file(
             src,
             dst,
@@ -129,7 +133,10 @@ pub fn link_file(
             opts.tolerate_vanished,
         ),
         LinkMode::Reflink => reflink_strict(src, dst, &src_meta, opts, cache),
-        LinkMode::Auto => reflink_or_copy(src, dst, &src_meta, opts, cache),
+        LinkMode::Auto => match reflink_strict(src, dst, &src_meta, opts, cache) {
+            Err(LinkError::ReflinkUnsupported { .. }) => copy(src, dst, opts),
+            other => other,
+        },
     }
 }
 
@@ -151,7 +158,18 @@ pub(crate) fn preserve_symlink(
 
     prepare_destination(dst, opts.force_overwrite)?;
     ensure_parent_dir(dst)?;
-    let target_is_dir = fs::metadata(src).map(|m| m.is_dir()).unwrap_or(false);
+    #[cfg(windows)]
+    let target_is_dir = {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
+        fs::symlink_metadata(src)
+            .map_err(|e| LinkError::io(src, e))?
+            .file_attributes()
+            & FILE_ATTRIBUTE_DIRECTORY
+            != 0
+    };
+    #[cfg(not(windows))]
+    let target_is_dir = false;
     platform::create_symlink_os(dst, &raw_target, target_is_dir)
         .map_err(|err| LinkError::io(dst, err))?;
 
@@ -178,7 +196,9 @@ pub(crate) fn prepare_destination(dst: &Path, force_overwrite: bool) -> Result<(
 }
 
 pub(crate) fn remove_existing_entry(path: &Path, meta: &fs::Metadata) -> Result<(), LinkError> {
-    if meta.file_type().is_symlink() {
+    if crate::is_symlink_or_junction(meta) {
+        #[cfg(windows)]
+        fs::read_link(path).map_err(|err| LinkError::io(path, err))?;
         let res = if cfg!(windows) {
             fs::remove_dir(path).or_else(|_| fs::remove_file(path))
         } else {
@@ -187,7 +207,7 @@ pub(crate) fn remove_existing_entry(path: &Path, meta: &fs::Metadata) -> Result<
         return res.map_err(|err| LinkError::io(path, err));
     }
     if meta.is_dir() {
-        make_tree_writable(path);
+        make_tree_writable(path)?;
         return fs::remove_dir_all(path).map_err(|err| LinkError::io(path, err));
     }
     let mut perms = meta.permissions();
@@ -199,6 +219,8 @@ pub(crate) fn remove_existing_entry(path: &Path, meta: &fs::Metadata) -> Result<
         }
         #[cfg(not(unix))]
         {
+            // This branch is never compiled on Unix.
+            #[allow(clippy::permissions_set_readonly_false)]
             perms.set_readonly(false);
         }
         let _ = fs::set_permissions(path, perms);
@@ -220,6 +242,8 @@ pub(crate) fn make_dir_owner_writable(dir: &Path, meta: &fs::Metadata) -> Result
     {
         let mut perms = meta.permissions();
         if perms.readonly() {
+            // This branch is never compiled on Unix.
+            #[allow(clippy::permissions_set_readonly_false)]
             perms.set_readonly(false);
             fs::set_permissions(dir, perms).map_err(|err| LinkError::io(dir, err))?;
         }
@@ -305,116 +329,6 @@ fn reflink_strict(
     }
 }
 
-fn reflink_or_copy(
-    src: &Path,
-    dst: &Path,
-    src_meta: &fs::Metadata,
-    opts: LinkOptions,
-    cache: &CapabilityCache,
-) -> Result<CopyStats, LinkError> {
-    let src_vol = volume_id(src)?;
-    let dst_vol = volume_id(dst)?;
-
-    if src_vol != dst_vol {
-        cache.record(src_vol, dst_vol, false);
-        return copy_regular_file(
-            src,
-            dst,
-            src_meta,
-            opts.preserve_mtime,
-            opts.tolerate_vanished,
-        );
-    }
-
-    if cache.get(src_vol, dst_vol) == Some(false) {
-        return copy_regular_file(
-            src,
-            dst,
-            src_meta,
-            opts.preserve_mtime,
-            opts.tolerate_vanished,
-        );
-    }
-
-    match platform::reflink_file(src, dst, src_meta, opts.preserve_mtime) {
-        CloneOutcome::Cloned => {
-            cache.record(src_vol, dst_vol, true);
-            Ok(CopyStats {
-                files: 1,
-                bytes: src_meta.len(),
-                reflinked_files: 1,
-                ..CopyStats::default()
-            })
-        }
-        CloneOutcome::Unsupported(_) => {
-            cache.record(src_vol, dst_vol, false);
-            copy_regular_file(
-                src,
-                dst,
-                src_meta,
-                opts.preserve_mtime,
-                opts.tolerate_vanished,
-            )
-        }
-        CloneOutcome::Error(err) => {
-            if err.kind() == io::ErrorKind::NotFound && opts.tolerate_vanished {
-                return Ok(CopyStats {
-                    skipped: 1,
-                    ..CopyStats::default()
-                });
-            }
-            Err(LinkError::io(dst, err))
-        }
-    }
-}
-
-fn copy_regular_file(
-    src: &Path,
-    dst: &Path,
-    src_meta: &fs::Metadata,
-    preserve_mtime: bool,
-    tolerate_vanished: bool,
-) -> Result<CopyStats, LinkError> {
-    let mut src_file = match File::open(src) {
-        Ok(file) => file,
-        Err(err) if err.kind() == io::ErrorKind::NotFound && tolerate_vanished => {
-            return Ok(CopyStats {
-                skipped: 1,
-                ..CopyStats::default()
-            });
-        }
-        Err(err) => return Err(LinkError::io(src, err)),
-    };
-
-    let mut dst_file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(dst)
-        .map_err(|err| LinkError::io(dst, err))?;
-
-    let copied_bytes = match io::copy(&mut src_file, &mut dst_file) {
-        Ok(n) => n,
-        Err(err) => {
-            drop(dst_file);
-            let _ = fs::remove_file(dst);
-            return Err(LinkError::io(dst, err));
-        }
-    };
-
-    if let Err(err) = platform::apply_file_metadata(&dst_file, src_meta, preserve_mtime) {
-        drop(dst_file);
-        let _ = fs::remove_file(dst);
-        return Err(LinkError::io(dst, err));
-    }
-
-    Ok(CopyStats {
-        files: 1,
-        bytes: copied_bytes,
-        copied_files: 1,
-        ..CopyStats::default()
-    })
-}
-
 fn hardlink_regular_file(
     src: &Path,
     dst: &Path,
@@ -451,17 +365,31 @@ fn hardlink_regular_file(
     }
 }
 
-fn make_tree_writable(root: &Path) {
-    for entry in WalkDir::new(root).follow_links(false).into_iter().flatten() {
-        if let Ok(meta) = fs::symlink_metadata(entry.path())
-            && !meta.file_type().is_symlink()
-        {
-            let _ = make_dir_owner_writable(entry.path(), &meta);
+fn make_tree_writable(root: &Path) -> Result<(), LinkError> {
+    let mut pending = vec![root.to_owned()];
+    while let Some(path) = pending.pop() {
+        let meta = fs::symlink_metadata(&path).map_err(|e| LinkError::io(&path, e))?;
+        if crate::is_symlink_or_junction(&meta) {
+            #[cfg(windows)]
+            fs::read_link(&path).map_err(|e| LinkError::io(&path, e))?;
+            continue;
+        }
+        if meta.is_dir() {
+            make_dir_owner_writable(&path, &meta)?;
+            for entry in fs::read_dir(&path).map_err(|e| LinkError::io(&path, e))? {
+                pending.push(entry.map_err(|e| LinkError::io(&path, e))?.path());
+            }
+        } else {
+            #[cfg(windows)]
+            if meta.permissions().readonly() {
+                make_dir_owner_writable(&path, &meta)?;
+            }
         }
     }
+    Ok(())
 }
 
-fn ensure_parent_dir(path: &Path) -> Result<(), LinkError> {
+pub(crate) fn ensure_parent_dir(path: &Path) -> Result<(), LinkError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
