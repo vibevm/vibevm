@@ -5,9 +5,11 @@ use std::fs;
 use std::path::Path;
 use std::str::FromStr;
 
+#[cfg(unix)]
+use vibe_reflink::ensure_path_within_root;
 use vibe_reflink::{
     CapabilityCache, CopyStats, LinkError, LinkMode, LinkOptions, VolumeId, create_dir_junction,
-    ensure_path_within_root, link_file, link_tree, same_volume, volume_id,
+    link_file, link_tree, same_volume, volume_id,
 };
 
 #[test]

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::Value;
+use vibe_wt::git::canonicalize_with_parents;
 use vibe_wt::ops_trash::{drain_trash, remove_tree_nofollow, trash_lock_path};
 
 fn vwt_bin() -> PathBuf {
@@ -51,6 +52,7 @@ fn init_std_repo(dir: &Path) {
     run_git(dir, &["init", "-q", "-b", "main"]);
     run_git(dir, &["config", "user.email", "dev@example.com"]);
     run_git(dir, &["config", "user.name", "Dev"]);
+    run_git(dir, &["config", "core.autocrlf", "false"]);
     fs::write(dir.join("README.md"), "root\n").expect("write README");
     run_git(dir, &["add", "README.md"]);
     run_git(dir, &["commit", "-q", "-m", "initial"]);
@@ -163,7 +165,7 @@ fn e2e_external_orca_init_and_hidden_bare_repo() {
         String::from_utf8_lossy(&sw.stderr)
     );
     let sw_json: Value = serde_json::from_slice(&sw.stdout).expect("parse bare switch json");
-    let expected_bare_wt = fs::canonicalize(bare_container.join("feat-bare")).expect("canon wt");
+    let expected_bare_wt = canonicalize_with_parents(&bare_container.join("feat-bare"));
     assert_eq!(
         PathBuf::from(sw_json["target_path"].as_str().expect("target_path")),
         expected_bare_wt
@@ -227,7 +229,7 @@ fn e2e_switch_shorthands_clobber_overlap_and_execute_cd() {
     let caret_json: Value = serde_json::from_slice(&sw_caret.stdout).expect("caret json");
     assert_eq!(
         PathBuf::from(caret_json["target_path"].as_str().unwrap()),
-        fs::canonicalize(&repo).unwrap()
+        canonicalize_with_parents(&repo)
     );
 
     let sw_dash = run_vwt(&repo, &xdg, &["switch", "-", "--json"], &[]);
@@ -292,22 +294,24 @@ fn e2e_switch_shorthands_clobber_overlap_and_execute_cd() {
 
     // `-x` executes directly inside target worktree with scrubbed GIT_DIR; if child removes target, CD directive is withdrawn!
     let marker = tmp.path().join("exec-out.txt");
+    #[cfg(not(windows))]
+    let (shell, flag, script) = (
+        "sh",
+        "-c",
+        r#"printf '%s|%s' "$PWD" "${GIT_DIR:-SCRUBBED}" > "$TEST_MARKER""#,
+    );
+    #[cfg(windows)]
+    let (shell, flag, script) = (
+        "powershell",
+        "-Command",
+        "if (Test-Path Env:GIT_DIR) { exit 1 }; [IO.File]::WriteAllText($env:TEST_MARKER, ($PWD.Path + '|SCRUBBED'))",
+    );
     let sw_exec = run_vwt(
         &repo,
         &xdg,
+        &["switch", "feat-a", "-x", shell, "--", flag, script],
         &[
-            "switch",
-            "feat-a",
-            "-x",
-            "sh",
-            "--",
-            "-c",
-            &format!(
-                "printf '%s|%s' \"$PWD\" \"${{GIT_DIR:-SCRUBBED}}\" > {}",
-                marker.display()
-            ),
-        ],
-        &[
+            ("TEST_MARKER", marker.to_str().unwrap()),
             ("GIT_DIR", "/bogus/inherited/git-dir"),
             ("VWT_DIRECTIVE_CD_FILE", &cd_str),
         ],
@@ -425,8 +429,10 @@ fn e2e_remove_all_six_gates_backup_ref_and_nofollow_trash_drain() {
     assert!(String::from_utf8_lossy(&rm_dirty.stderr).contains("uncommitted changes"));
 
     // With --force, creates recoverable `refs/vwt-backup/feat-gates`, drains via no-follow, and preserves external_precious!
+    let subdir = wt.join("remove-from-here");
+    fs::create_dir(&subdir).unwrap();
     let rm_force = run_vwt(
-        &repo,
+        &subdir,
         &xdg,
         &["remove", "feat-gates", "--force", "--foreground", "--json"],
         &[],
@@ -487,15 +493,14 @@ fn e2e_remove_all_six_gates_backup_ref_and_nofollow_trash_drain() {
     assert!(non_blocking.already_running);
     held.unlock().unwrap();
 
+    let root_link = tmp.path().join("root-link");
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::symlink;
-        let root_sym = tmp.path().join("root-symlink");
-        symlink(&external_precious, &root_sym).unwrap();
-        remove_tree_nofollow(&root_sym).expect("unlink root symlink");
-        assert!(fs::symlink_metadata(&root_sym).is_err());
-        assert!(external_precious.join("treasure.txt").exists());
-    }
+    std::os::unix::fs::symlink(&external_precious, &root_link).unwrap();
+    #[cfg(windows)]
+    vibe_reflink::create_dir_junction(&root_link, &external_precious).unwrap();
+    remove_tree_nofollow(&root_link).expect("unlink root directory link");
+    assert!(fs::symlink_metadata(&root_link).is_err());
+    assert!(external_precious.join("treasure.txt").exists());
 }
 
 #[test]
@@ -676,13 +681,13 @@ fn e2e_hooks_approval_fail_closed_ephemeral_yes_and_inspect_commands() {
     init_std_repo(&repo2);
 
     let hook_marker = tmp.path().join("hook-ran.txt");
-    let hook_cmd = format!(
-        "printf '%s|%s' \"$VWT_HOOK_PHASE\" \"${{GIT_DIR:-SCRUBBED}}\" > {}",
-        hook_marker.display()
-    );
+    #[cfg(not(windows))]
+    let hook_cmd = r#"printf '%s|%s' "$VWT_HOOK_PHASE" "${GIT_DIR:-SCRUBBED}" > ../hook-ran.txt"#;
+    #[cfg(windows)]
+    let hook_cmd = r"if not defined GIT_DIR echo %VWT_HOOK_PHASE%^|SCRUBBED>..\hook-ran.txt";
     let toml_body = format!(
         "[hooks]\npost_init = [{}]\n",
-        serde_json::to_string(&hook_cmd).unwrap()
+        serde_json::to_string(hook_cmd).unwrap()
     );
     commit_file(&repo1, ".vwt.toml", &toml_body, "add hook");
 
@@ -705,7 +710,9 @@ fn e2e_hooks_approval_fail_closed_ephemeral_yes_and_inspect_commands() {
         String::from_utf8_lossy(&yes_run.stderr)
     );
     assert_eq!(
-        fs::read_to_string(&hook_marker).expect("hook marker"),
+        fs::read_to_string(&hook_marker)
+            .expect("hook marker")
+            .trim_end_matches(['\r', '\n']),
         "post-init|SCRUBBED"
     );
     assert!(!xdg.join("vwt/approvals.toml").exists());
@@ -756,18 +763,22 @@ fn e2e_hooks_approval_fail_closed_ephemeral_yes_and_inspect_commands() {
 
     // `for-each`: direct argv with JSON context on stdin + scrubbed GIT_DIR
     let fe_out = tmp.path().join("foreach.jsonl");
+    #[cfg(not(windows))]
+    let (shell, flag, script) = ("sh", "-c", r#"{ cat; echo; } >> "$TEST_MARKER""#);
+    #[cfg(windows)]
+    let (shell, flag, script) = (
+        "powershell",
+        "-Command",
+        "[IO.File]::AppendAllText($env:TEST_MARKER, ([Console]::In.ReadToEnd() + [Environment]::NewLine))",
+    );
     let fe = run_vwt(
         &repo1,
         &xdg,
+        &["for-each", "--json", "--", shell, flag, script],
         &[
-            "for-each",
-            "--json",
-            "--",
-            "sh",
-            "-c",
-            &format!("cat >> {}; echo >> {}", fe_out.display(), fe_out.display()),
+            ("GIT_DIR", "/bogus/git-dir"),
+            ("TEST_MARKER", fe_out.to_str().unwrap()),
         ],
-        &[("GIT_DIR", "/bogus/git-dir")],
     );
     assert!(
         fe.status.success(),

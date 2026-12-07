@@ -139,7 +139,25 @@ pub fn stage_to_trash(
     fs::create_dir_all(&root).map_err(|err| WtError::io(&root, err))?;
 
     let staged_path = allocate_unique_trash_path(&root, reg_id);
-    match fs::rename(worktree_path, &staged_path) {
+    let rename = || fs::rename(worktree_path, &staged_path);
+    let result = rename();
+    // Scanners may briefly hold a handle without FILE_SHARE_DELETE. Never
+    // fall back to deletion for these errors; return the last rename error.
+    #[cfg(windows)]
+    let result = {
+        let mut result = result;
+        for _ in 0..5 {
+            if !result.as_ref().is_err_and(|err| {
+                err.kind() == io::ErrorKind::PermissionDenied || err.raw_os_error() == Some(32)
+            }) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+            result = rename();
+        }
+        result
+    };
+    match result {
         Ok(()) => {
             let placeholder_path = if leave_placeholder {
                 if fs::create_dir(worktree_path).is_ok() {

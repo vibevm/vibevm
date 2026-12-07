@@ -206,6 +206,17 @@ pub(crate) fn remove_worktree_with_plan(
         None
     };
 
+    // A Windows process holds a directory handle on its actual CWD. The
+    // caller's `cwd` argument may differ, and --no-cd only governs the shell.
+    #[cfg(windows)]
+    {
+        let process_cwd = std::env::current_dir().map_err(|err| WtError::io(cwd, err))?;
+        if canonicalize_with_parents(&process_cwd).starts_with(&canon_wt) {
+            std::env::set_current_dir(&repo.git_common_dir)
+                .map_err(|err| WtError::io(&repo.git_common_dir, err))?;
+        }
+    }
+
     let leave_placeholder = removing_current && !opts.foreground;
     let staged = stage_to_trash(
         &repo.git_common_dir,
