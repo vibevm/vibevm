@@ -3,10 +3,17 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+mod completion;
+mod install;
+mod paths;
+mod wrappers;
+pub use completion::complete;
+pub use install::configure;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use wrappers::*;
 
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
@@ -323,12 +330,13 @@ pub fn preserve_subdir(
 )]
 pub fn shell_init(shell: ShellKind, cmd_name: &str) -> WtResult<String> {
     validate_cmd_name(cmd_name)?;
-    Ok(match shell {
+    let wrapper = match shell {
         ShellKind::Bash => render_bash(cmd_name),
         ShellKind::Zsh => render_zsh(cmd_name),
         ShellKind::Fish => render_fish(cmd_name),
         ShellKind::Pwsh => render_pwsh(cmd_name),
-    })
+    };
+    Ok(wrapper + &registration(shell, cmd_name))
 }
 
 fn validate_cmd_name(cmd_name: &str) -> WtResult<()> {
@@ -346,117 +354,4 @@ fn validate_cmd_name(cmd_name: &str) -> WtResult<()> {
         });
     }
     Ok(())
-}
-
-fn render_bash(cmd: &str) -> String {
-    format!(
-        r#"{cmd}() {{
-    if [[ -n "${{COMPLETE:-}}" ]]; then
-        command {cmd} "$@"
-        return $?
-    fi
-    local __vwt_cd_file __vwt_exit __vwt_cd_target
-    __vwt_cd_file="$(mktemp "${{TMPDIR:-/tmp}}/vwt-cd.XXXXXX")" || return 1
-    VWT_DIRECTIVE_CD_FILE="$__vwt_cd_file" VWT_SHELL_CWD="$PWD" command {cmd} "$@"
-    __vwt_exit=$?
-    if [[ -s "$__vwt_cd_file" ]]; then
-        IFS= read -r __vwt_cd_target < "$__vwt_cd_file"
-        if [[ -n "$__vwt_cd_target" ]]; then
-            builtin cd -- "$__vwt_cd_target" || {{ rm -f -- "$__vwt_cd_file"; return 1; }}
-        fi
-    fi
-    rm -f -- "$__vwt_cd_file"
-    return $__vwt_exit
-}}
-"#
-    )
-}
-
-fn render_zsh(cmd: &str) -> String {
-    format!(
-        r#"{cmd}() {{
-    if [[ -n "${{COMPLETE:-}}" ]]; then
-        command {cmd} "$@"
-        return $?
-    fi
-    local __vwt_cd_file __vwt_exit __vwt_cd_target
-    __vwt_cd_file="$(mktemp "${{TMPDIR:-/tmp}}/vwt-cd.XXXXXX")" || return 1
-    VWT_DIRECTIVE_CD_FILE="$__vwt_cd_file" VWT_SHELL_CWD="$PWD" command {cmd} "$@"
-    __vwt_exit=$?
-    if [[ -s "$__vwt_cd_file" ]]; then
-        IFS= read -r __vwt_cd_target < "$__vwt_cd_file"
-        if [[ -n "$__vwt_cd_target" ]]; then
-            builtin cd -- "$__vwt_cd_target" || {{ rm -f -- "$__vwt_cd_file"; return 1; }}
-        fi
-    fi
-    rm -f -- "$__vwt_cd_file"
-    return $__vwt_exit
-}}
-"#
-    )
-}
-
-fn render_fish(cmd: &str) -> String {
-    format!(
-        r#"function {cmd}
-    if set -q COMPLETE; and test -n "$COMPLETE"
-        command {cmd} $argv
-        return $status
-    end
-    set -l __vwt_cd_file (mktemp (set -q TMPDIR; and echo "$TMPDIR"; or echo "/tmp")"/vwt-cd.XXXXXX")
-    or return 1
-    env VWT_DIRECTIVE_CD_FILE="$__vwt_cd_file" VWT_SHELL_CWD="$PWD" command {cmd} $argv
-    set -l __vwt_exit $status
-    if test -s "$__vwt_cd_file"
-        set -l __vwt_cd_target (head -n 1 -- "$__vwt_cd_file")
-        if test -n "$__vwt_cd_target"
-            builtin cd -- "$__vwt_cd_target"
-            or begin
-                rm -f -- "$__vwt_cd_file"
-                return 1
-            end
-        end
-    end
-    rm -f -- "$__vwt_cd_file"
-    return $__vwt_exit
-end
-"#
-    )
-}
-
-fn render_pwsh(cmd: &str) -> String {
-    format!(
-        r#"function {cmd} {{
-    $vwtBin = (Get-Command -Name '{cmd}' -CommandType Application | Select-Object -First 1).Source
-    if ($env:COMPLETE) {{
-        & $vwtBin @args
-        return
-    }}
-    $cdFile = [System.IO.Path]::GetTempFileName()
-    $prevCdFile = $env:VWT_DIRECTIVE_CD_FILE
-    $prevShellCwd = $env:VWT_SHELL_CWD
-    $exitCode = 0
-    try {{
-        $env:VWT_DIRECTIVE_CD_FILE = $cdFile
-        $env:VWT_SHELL_CWD = (Get-Location).ProviderPath
-        & $vwtBin @args
-        $exitCode = $LASTEXITCODE
-        if (Test-Path -LiteralPath $cdFile) {{
-            $cdTarget = [System.IO.File]::ReadAllText($cdFile).TrimEnd("`r", "`n")
-            if ($cdTarget.Length -gt 0) {{
-                Set-Location -LiteralPath $cdTarget
-                if (-not $? -and $exitCode -eq 0) {{
-                    $exitCode = 1
-                }}
-            }}
-        }}
-    }} finally {{
-        if ($null -eq $prevCdFile) {{ Remove-Item Env:VWT_DIRECTIVE_CD_FILE -ErrorAction SilentlyContinue }} else {{ $env:VWT_DIRECTIVE_CD_FILE = $prevCdFile }}
-        if ($null -eq $prevShellCwd) {{ Remove-Item Env:VWT_SHELL_CWD -ErrorAction SilentlyContinue }} else {{ $env:VWT_SHELL_CWD = $prevShellCwd }}
-        Remove-Item -LiteralPath $cdFile -Force -ErrorAction SilentlyContinue
-    }}
-    $global:LASTEXITCODE = $exitCode
-}}
-"#
-    )
 }
