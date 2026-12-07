@@ -7,7 +7,13 @@ use progress_core::{
     parse::parse_document,
     terminal::{fact_address, fact_marker, resolve_terminal},
 };
-use std::{path::Component, process::Command};
+use ring::digest::{Context, SHA1_FOR_LEGACY_USE_ONLY};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Component,
+    process::Command,
+};
 use vibe_core::{PackageKind, manifest::Lockfile};
 use vibe_workspace::vibedeps;
 const SPECS: &str = "vibevm/vibespecs";
@@ -31,42 +37,57 @@ fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_ALLOW_PROTOCOL", "")
         .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .args([
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.untrackedCache=false",
-        ])
+        .args(["-c", "core.fsmonitor=false"])
+        .args(["-c", "core.untrackedCache=false"])
         .args(args)
         .output()
         .ok()?;
     out.status.success().then_some(out.stdout)
 }
 fn revision(root: &Path) -> Option<String> {
-    if !git(
-        root,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--",
-            ".",
-        ],
-    )?
-    .is_empty()
+    let status = [
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--",
+        ".",
+    ];
+    if !git(root, &status)?.is_empty()
         || git(root, &["ls-files", "-v", "-z", "--", "."])?
             .split(|b| *b == 0)
             .any(|s| !s.is_empty() && !s.starts_with(b"H "))
     {
         return None;
     }
-    Some(
-        String::from_utf8(git(root, &["rev-parse", "--verify", "HEAD^{commit}"])?)
-            .ok()?
-            .trim_end()
-            .into(),
-    )
+    let head = git(root, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+    Some(String::from_utf8(head).ok()?.trim_end().into())
+}
+fn matches_git_blob_oid(kind: &str, mode: u32, oid: &str, bytes: &[u8]) -> bool {
+    if kind != "blob" || !matches!(mode, 0o100644 | 0o100755) {
+        return false;
+    }
+    let header = format!("blob {}\0", bytes.len());
+    match oid.len() {
+        40 => {
+            let mut ctx = Context::new(&SHA1_FOR_LEGACY_USE_ONLY);
+            ctx.update(header.as_bytes());
+            ctx.update(bytes);
+            let d = ctx.finish();
+            d.as_ref()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+                == oid
+        }
+        64 => {
+            let mut hasher = Sha256::new();
+            hasher.update(header.as_bytes());
+            hasher.update(bytes);
+            format!("{:x}", hasher.finalize()) == oid
+        }
+        _ => false,
+    }
 }
 fn health(
     d: &Domain<'_>,
@@ -87,13 +108,14 @@ fn health(
             && !s.contains(['\\', ':'])
             && d.owns(&join(d.root, s))
     };
-    for key in [
+    let keys = [
         "scan_roots",
         "spec_roots",
         "root_spec_docs",
         "schema_roots",
         "schema_vocabulary",
-    ] {
+    ];
+    for key in keys {
         if let Some(v) = cfg.get(key) {
             let paths = v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
             for p in paths {
@@ -121,16 +143,19 @@ fn health(
     for row in tree.split(|b| *b == 0).filter(|r| !r.is_empty()) {
         let (fields, name) = std::str::from_utf8(row).ok()?.split_once('\t')?;
         let mut f = fields.split(' ');
-        entries.insert(name, (u32::from_str_radix(f.next()?, 8).ok()?, f.nth(1)?));
+        let mode = u32::from_str_radix(f.next()?, 8).ok()?;
+        entries.insert(name, (mode, f.next()?, f.next()?));
     }
-    let matches_blob = |p: &str, bytes: &[u8]| -> Option<bool> {
-        Some(git(root, &["cat-file", "blob", entries.get(p)?.1])? == bytes)
+    let matches_blob = |p: &str, bytes: &[u8]| -> bool {
+        entries
+            .get(p)
+            .is_some_and(|&(mode, kind, oid)| matches_git_blob_oid(kind, mode, oid, bytes))
     };
-    if !matches_blob("specmap.toml", &config)? || !matches_blob("vibe.toml", manifest.as_bytes())? {
+    if !matches_blob("specmap.toml", &config) || !matches_blob("vibe.toml", manifest.as_bytes()) {
         return None;
     }
     if let Some(lock) = lock
-        && !matches_blob("vibe.lock", lock.as_bytes())?
+        && !matches_blob("vibe.lock", lock.as_bytes())
     {
         return None;
     }
@@ -150,9 +175,9 @@ fn health(
                 if (m.is_dir() || m.is_file())
                     && *seen == m.file_type().into()
                     && (derived.get(s).is_some_and(|v| v.is_none() == m.is_dir())
-                        || entries
-                            .get(s)
-                            .is_some_and(|(mode, _)| matches!(mode, 0o040000) == m.is_dir())) =>
+                        || entries.get(s).is_some_and(|(mode, _, _)| {
+                            matches!(mode, 0o040000) == m.is_dir()
+                        })) =>
             {
                 children.entry(p.parent()?).or_default().insert(p);
             }
@@ -164,50 +189,57 @@ fn health(
             _ => return None,
         }
     }
+    let mut by_parent = HashMap::<&Path, BTreeSet<&Path>>::new();
+    let all = entries
+        .keys()
+        .map(Path::new)
+        .chain(derived.keys().map(Path::new));
+    for p in all {
+        if let Some(parent) = p.parent() {
+            by_parent.entry(parent).or_default().insert(p);
+        }
+    }
+    let empty = BTreeSet::<&Path>::new();
     let mut dirs = BTreeSet::new();
     for dir in &w.directories {
         if !dirs.insert(dir) {
             return None;
         }
-        let held = project
-            .dir(&dir.to_str()?.split('/').collect::<Vec<_>>(), false)
-            .ok()?;
-        let got = project
+        let segs: Vec<_> = dir.to_str()?.split('/').collect();
+        let held = project.dir(&segs, false).ok()?;
+        let got: BTreeSet<_> = project
             .child_names(&held)
             .ok()?
             .into_iter()
             .map(|n| dir.join(n))
-            .collect::<BTreeSet<_>>();
-        let recorded = children.get(dir.as_path()).cloned().unwrap_or_default();
-        if got.iter().map(|p| p.as_path()).collect::<BTreeSet<_>>() != recorded
-            || entries
-                .keys()
-                .map(Path::new)
-                .chain(derived.keys().map(Path::new))
-                .filter(|p| p.parent() == Some(dir))
-                .collect::<BTreeSet<_>>()
-                != recorded
+            .collect();
+        let recorded = children.get(dir.as_path()).unwrap_or(&empty);
+        if got.iter().map(|p| p.as_path()).collect::<BTreeSet<_>>() != *recorded
+            || by_parent.get(dir.as_path()).unwrap_or(&empty) != recorded
         {
             return None;
         }
     }
+    let mut verified_blobs = HashSet::<(&str, &str, Option<u32>)>::new();
     for b in &w.blobs {
         let p = b.path.to_str()?;
+        let key = (p, b.sha256.as_str(), b.mode);
+        if verified_blobs.contains(&key) {
+            continue;
+        }
         let bytes = project.read_source_bytes(p).ok()??;
         if !safe(p)
             || vibedeps::sha256_bytes(&bytes) != b.sha256
             || !match derived.get(p) {
                 Some(Some(hash)) => *hash == b.sha256,
-                _ => b.mode? == entries.get(p)?.0 && matches_blob(p, &bytes)?,
+                _ => b.mode? == entries.get(p)?.0 && matches_blob(p, &bytes),
             }
         {
             return None;
         }
+        verified_blobs.insert(key);
     }
-    let mut h = Health::default();
-    let mut total = 0;
-    let mut missing = 0;
-    let mut units = BTreeMap::new();
+    let (mut h, mut total, mut missing, mut units) = (Health::default(), 0, 0, BTreeMap::new());
     for u in map.specUnits.iter().filter(|u| u.uri.starts_with(&prefix)) {
         if units
             .insert(&u.uri, format!("{}#{}", u.file, u.anchor))
@@ -229,9 +261,6 @@ fn health(
             missing += 1;
         }
     }
-    if revision(root)?.as_str() != rev {
-        return None;
-    }
     if total > 0 {
         h.counts = Some((join(d.root, "specmap.toml"), missing, total));
     }
@@ -244,32 +273,32 @@ pub(super) fn native(d: &Domain<'_>, manifest: &Manifest, row: &mut DomainRow) {
         return;
     };
     row.project_process = node.process.clone();
-    let Ok(project) = d
-        .project
-        .subproject(&d.root.split_terminator('/').collect::<Vec<_>>())
-    else {
+    let parts: Vec<_> = d.root.split_terminator('/').collect();
+    let Ok(project) = d.project.subproject(&parts) else {
         return;
     };
     let root = project.root_path();
-    let rev = revision(root);
-    let man = d.text(&join(d.root, "vibe.toml"));
-    let lock = d.text(&join(d.root, "vibe.lock"));
-    let parsed = lock.as_deref().and_then(|s| Lockfile::parse_str(s).ok());
-    let requirements: Vec<_> = manifest
-        .requires
+    let reqs = &manifest.requires;
+    let is_sdd = |name: &str, g: &str| name == "vibesdd" && is_vibesdd_group(g);
+    let requirements: Vec<_> = reqs
         .packages
         .iter()
         .filter(|r| {
-            r.name == "vibesdd"
-                && r.group
-                    .as_ref()
-                    .is_some_and(|g| is_vibesdd_group(g.as_str()))
+            r.group
+                .as_ref()
+                .is_some_and(|g| is_sdd(&r.name, g.as_str()))
         })
         .collect();
+    let has_specmap = d.tree.files.contains(&join(d.root, "specmap.toml"));
+    let need_rev = !requirements.is_empty() || has_specmap;
+    let rev = need_rev.then(|| revision(root)).flatten();
+    let man = d.text(&join(d.root, "vibe.toml"));
+    let lock = d.text(&join(d.root, "vibe.lock"));
+    let parsed = lock.as_deref().and_then(|s| Lockfile::parse_str(s).ok());
     let pins: Vec<_> = parsed
         .iter()
         .flat_map(|l| &l.packages)
-        .filter(|p| p.name == "vibesdd" && is_vibesdd_group(p.group.as_str()))
+        .filter(|p| is_sdd(&p.name, p.group.as_str()))
         .collect();
     let mut paths = Vec::new();
     let mut footprint = BTreeMap::new();
@@ -284,7 +313,8 @@ pub(super) fn native(d: &Domain<'_>, manifest: &Manifest, row: &mut DomainRow) {
         .unwrap_or_default();
     let mut again = Vec::new();
     let mut after = BTreeMap::new();
-    let stable = snapshot(&mut again, &mut after) == current
+    let stable = need_rev
+        && snapshot(&mut again, &mut after) == current
         && after == footprint
         && again == paths
         && man == d.text(&join(d.root, "vibe.toml"))
@@ -305,16 +335,8 @@ pub(super) fn native(d: &Domain<'_>, manifest: &Manifest, row: &mut DomainRow) {
     let first = "1.0.15".parse().ok();
     let level = match requirements.as_slice() {
         [] if d.tree.dirs.contains(&specs)
-            && manifest
-                .requires
-                .path_packages
-                .iter()
-                .all(|p| p.name != "vibesdd")
-            && manifest
-                .requires
-                .git_packages
-                .iter()
-                .all(|p| p.name != "vibesdd") =>
+            && reqs.path_packages.iter().all(|p| p.name != "vibesdd")
+            && reqs.git_packages.iter().all(|p| p.name != "vibesdd") =>
         {
             row.witnesses.push(specs);
             "L5"
@@ -451,18 +473,14 @@ fn xml_facts(mut text: &str) -> Option<String> {
     let mut out = String::new();
     let mut stack = Vec::new();
     let mut rooted = false;
+    let mut scratch = String::new();
     while let Some((_, tail)) = text.split_once('<') {
         text = tail;
-        if let Some(s) = text.strip_prefix("!--") {
-            text = s.split_once("-->")?.1;
-            continue;
-        }
-        if let Some(s) = text.strip_prefix("![CDATA[") {
-            text = s.split_once("]]>")?.1;
-            continue;
-        }
-        if let Some(s) = text.strip_prefix('?') {
-            text = s.split_once("?>")?.1;
+        if let Some(rest) = [("!--", "-->"), ("![CDATA[", "]]>"), ("?", "?>")]
+            .into_iter()
+            .find_map(|(o, c)| text.strip_prefix(o).map(|s| s.split_once(c)))
+        {
+            text = rest?.1;
             continue;
         }
         let end = text
@@ -486,8 +504,25 @@ fn xml_facts(mut text: &str) -> Option<String> {
             }
             rooted = true;
         }
-        let tag = format!("<status{}", text[end..].get(..tag_end(&text[end..])?)?);
-        let attrs = progress_core::element::lex_element(&tag, 0)?;
+        let tail = &text[end..];
+        if name != "fact"
+            && let Some(after) = tail.strip_prefix('>')
+        {
+            text = after;
+            stack.push(name);
+            continue;
+        }
+        if name != "fact"
+            && let Some(after) = tail.strip_prefix("/>")
+        {
+            text = after;
+            continue;
+        }
+        let slice = tail.get(..tag_end(tail)?)?;
+        scratch.clear();
+        scratch.push_str("<status");
+        scratch.push_str(slice);
+        let attrs = progress_core::element::lex_element(&scratch, 0)?;
         if !attrs.errors.is_empty() {
             return None;
         }
@@ -527,4 +562,22 @@ fn tag_end(s: &str) -> Option<usize> {
         }
     }
     None
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn matches_git_blob_oid_checks_sha1_sha256_and_rejects_non_blobs() {
+        let sha1 = "b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0";
+        let sha256 = format!("{:x}", Sha256::digest(b"blob 5\0hello"));
+        assert!(matches_git_blob_oid("blob", 0o100644, sha1, b"hello"));
+        assert!(matches_git_blob_oid("blob", 0o100755, &sha256, b"hello"));
+        assert!(!matches_git_blob_oid("tree", 0o100644, sha1, b"hello"));
+        for m in [0o120000, 0o040000, 0o160000] {
+            assert!(!matches_git_blob_oid("blob", m, sha1, b"hello"));
+        }
+        assert!(!matches_git_blob_oid("blob", 0o100644, sha1, b"world"));
+        assert!(!matches_git_blob_oid("blob", 0o100644, &sha256, b"world"));
+        assert!(!matches_git_blob_oid("blob", 0o100644, "dead", b"hello"));
+    }
 }
