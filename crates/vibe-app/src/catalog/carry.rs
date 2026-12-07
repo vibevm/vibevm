@@ -11,7 +11,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime
 use super::events::{EventKind, HomeEvent};
 use super::usage::{LauncherUsage, Usage};
 use super::user::UserLaunchers;
-use crate::error::StateError;
+use crate::error::AppError;
 use crate::index::Installation;
 use crate::settings::SettingsRoot;
 
@@ -98,7 +98,7 @@ pub(crate) fn carry_over(
     settings: &SettingsRoot,
     from: &Installation,
     to: &Installation,
-) -> Result<(), StateError> {
+) -> Result<(), AppError> {
     if from.package.key() == to.package.key() {
         return Ok(());
     }
@@ -111,7 +111,7 @@ pub(crate) fn carry_over_ids(
     from: &str,
     ids: &[String],
     to: &Installation,
-) -> Result<(), StateError> {
+) -> Result<(), AppError> {
     if from == to.package.key() {
         return Ok(());
     }
@@ -134,8 +134,7 @@ fn carry_rewrite(
     settings: &SettingsRoot,
     to: &Installation,
     rewrite: &Rewrite,
-) -> Result<(), StateError> {
-    crate::export::rekey(settings, rewrite)?;
+) -> Result<(), AppError> {
     let mut layer = UserLaunchers::load(settings)?;
     let mut usage = Usage::load(settings)?;
     if apply(&mut layer, &mut usage, rewrite) {
@@ -146,6 +145,7 @@ fn carry_rewrite(
             &HomeEvent::about(EventKind::LaunchersChanged, to.package.key()),
         )?;
     }
+    crate::export::rekey_and_refresh(settings, to, rewrite)?;
     Ok(())
 }
 

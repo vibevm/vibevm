@@ -119,7 +119,14 @@ pub fn relocate(
         environment,
         lock,
     )?;
+    // Refresh direct exported `exe-runner` targets from `runners.toml` before
+    // deleting the old payload root so canonical path matching succeeds.
+    let refresh_notices =
+        crate::export::refresh_for_move_locked(settings, &key, &source, &target, lock)?;
     let mut message = format!("moved {key} from library `{from}` to `{to}`");
+    for notice in refresh_notices {
+        message.push_str(&format!("; {notice}"));
+    }
     if let Err(error) = fs::remove_dir_all(&source) {
         message.push_str(&format!(
             "; the source directory `{}` could not be removed ({error}) and `vibe storage gc` reports it",

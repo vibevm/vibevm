@@ -230,6 +230,8 @@ codes!(RUNNER, RunnerError [] {
     UnsafePath => "wrapper_path_unsafe", Refusal, "a wrapper step output or relative path would escape $VIBE_OUT";
     ReceiptInvalid => "runners_receipt_invalid", Failure, "applications/runners.toml is malformed or has an unsupported schema";
     ReceiptIo => "runners_receipt_io", Failure, "reading or writing applications/runners.toml failed";
+    SystemPermissionDenied => "system_launcher_permission_denied", Refusal, "writing or removing a system-scope launcher path was refused by OS permissions";
+    SystemRemovalFailed => "system_launcher_removal_failed", Failure, "removing an exported launcher path failed";
 });
 
 codes!(APP, AppError [Configuration, State, Catalog, Storage, Resolve, Installer, Launch, Step, Agent, Lifecycle, Paths, Versions, VersionFile, Runner] {

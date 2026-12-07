@@ -364,9 +364,12 @@ pub(super) fn remove_with_boundary(
     // a seeded collection the removal emptied goes with them
     // (`PROP-059#launcher-catalog`).
     crate::catalog::drop_package(ctx.settings, &installation)?;
-    // The system entries an export wrote for it go with it
-    // (`PROP-059#launcher-runtime`).
-    crate::export::forget_installation(ctx.settings, &installation)?;
+    // The system entries and exported runners an export wrote for it go with it
+    // (`PROP-059#launcher-runtime`); defer returning a permission error until
+    // owned payload, proxies, and PATH links are cleaned up.
+    let export_cleanup =
+        crate::export::forget_installation_locked(ctx.settings, &installation, lock);
+    crate::runners::remove_key_locked(ctx.settings, &key, lock)?;
     if let Some(directory) = doomed {
         fs::remove_dir_all(&directory)
             .map_err(|source| installer::io("removing", &directory, source))?;
@@ -388,6 +391,7 @@ pub(super) fn remove_with_boundary(
     // the last provider went and the slot's link directories leave the
     // durable PATH (`PROP-059#path-directories`).
     crate::paths::apply_locked(ctx.settings, &mut index, &storage, ctx.environment, lock)?;
+    export_cleanup?;
     Ok(Outcome {
         command: Command::Uninstall,
         slot_default: index.default_of(&slot).map(str::to_owned),

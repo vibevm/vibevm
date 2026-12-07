@@ -1,31 +1,32 @@
 //! What one export writes, per platform (`PROP-059#launcher-runtime`):
-//! for each launcher the entry file and its icon files, with the exact
-//! paths, before anything is written — so `--dry-run` answers the same
-//! list a real export records.
+//! direct `exe-runner` binaries (or lossless managed scripts), menu metadata,
+//! icons, and system-wide CLI commands — planned in memory before any disk
+//! write so `--dry-run` and fail-closed preflight operate on exact paths.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime");
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use vibe_exe_runner_kit::{LauncherMode, RunnerSpec};
 use vibe_wire::generated::application_exported as wire;
 use vibe_wire::generated::application_launchers_all as all_wire;
 
-use super::entries::{self, EntryText};
-use super::{ExportRequest, SystemPlatform, SystemTargets};
-use crate::error::StateError;
-use crate::settings::io;
+use super::entries::{self, EntryText, file_name, slug, unversioned};
+use super::runner_emit::{self, EmittedArtifact, SpecInputs};
+use super::system_paths::{self, ExportOptions};
+use super::{ExportRequest, SystemPlatform};
+use crate::error::AppError;
+use crate::index::{Index, Installation};
+use crate::runners::receipts::ExportedRunnerReceipt;
+use crate::storage::Storage;
 
 /// The content of one written file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Body {
-    Text {
-        text: String,
-        executable: bool,
-    },
+    Text { text: String, executable: bool },
+    Binary { bytes: Vec<u8>, executable: bool },
     Copy(PathBuf),
-    /// A `.lnk`, saved by running this PowerShell script.
-    Shortcut(String),
 }
 
 /// One launcher's files.
@@ -33,13 +34,10 @@ pub(super) enum Body {
 pub(super) struct Planned {
     key: String,
     name: String,
-    /// What the record names: the entry file, or the `.app` directory.
     pub(super) record: PathBuf,
-    /// Whether `record` is a wrapper directory rewritten whole.
     pub(super) bundle: bool,
     pub(super) files: Vec<(PathBuf, Body)>,
-    /// Icon files recorded beside the entry (Linux theme copies).
-    extra: Vec<PathBuf>,
+    pub(super) extra: Vec<PathBuf>,
 }
 
 impl Planned {
@@ -54,52 +52,18 @@ impl Planned {
     }
 }
 
-/// `group/name#id` of a launcher key: the spelling an entry starts, which
-/// names the current version of the package rather than the one exported.
-fn unversioned(key: &str) -> String {
-    match crate::catalog::split_launcher_key(key) {
-        Some((package, id)) => {
-            let package = package.rsplit_once('@').map_or(package, |(name, _)| name);
-            format!("{package}#{id}")
-        }
-        None => key.to_owned(),
-    }
+/// Complete in-memory export plan before any disk mutation.
+pub(super) struct ExportPlan {
+    pub(super) entries: Vec<Planned>,
+    pub(super) cli_files: Vec<(PathBuf, Vec<u8>)>,
+    pub(super) receipts: Vec<ExportedRunnerReceipt>,
+    pub(super) target_dirs: Vec<PathBuf>,
 }
 
-/// A file-name-safe slug of the unversioned key, stable across updates so a
-/// re-export after one replaces the same files.
-fn slug(key: &str) -> String {
-    unversioned(key)
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') {
-                ch
-            } else {
-                '-'
-            }
-        })
-        .collect()
-}
-
-/// A display name as a file name on every platform.
-fn file_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|ch| {
-            if ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-            {
-                '-'
-            } else {
-                ch
-            }
-        })
-        .collect();
-    let trimmed = cleaned.trim().trim_end_matches('.').to_owned();
-    if trimmed.is_empty() {
-        "launcher".into()
-    } else {
-        trimmed
-    }
+struct PlanContext<'a> {
+    request: &'a ExportRequest<'a>,
+    options: &'a ExportOptions,
+    storage: &'a Storage,
 }
 
 fn icon_files(
@@ -128,7 +92,6 @@ fn icon_of(files: &[all_wire::IconFile], slot: all_wire::IconSlot) -> Option<Pat
         .and_then(|file| file.path.as_ref().map(PathBuf::from))
 }
 
-/// The user's own icon, when they set one: it replaces the package's set.
 fn user_icon(launcher: &all_wire::Launcher) -> Option<String> {
     launcher
         .display_icon
@@ -136,77 +99,170 @@ fn user_icon(launcher: &all_wire::Launcher) -> Option<String> {
         .filter(|icon| Some(icon) != launcher.icon.resolved.as_ref())
 }
 
-fn text_of(
-    request: &ExportRequest<'_>,
+fn pick_explicit_icon(
+    platform: &SystemPlatform,
+    installation: &all_wire::Installation,
     launcher: &all_wire::Launcher,
-    icon: Option<String>,
-) -> EntryText {
-    let mut command = request.targets.start.clone();
-    let terminal = !matches!(launcher.kind, all_wire::LauncherKind::Gui);
-    if !terminal {
-        // A window of its own starts detached and recorded, so `running`
-        // and a client's taskbar see what the system menu started; a
-        // terminal program stays attached to the terminal opened for it.
-        command.push("--json".into());
+) -> Option<PathBuf> {
+    if let Some(custom) = user_icon(launcher) {
+        let path = PathBuf::from(&custom);
+        if path.is_file() {
+            return Some(path);
+        }
     }
-    command.push(unversioned(&launcher.key));
-    EntryText {
-        key: launcher.key.clone(),
-        home: request.settings.path().display().to_string(),
-        name: launcher.display_name.clone(),
-        names: launcher.names.clone(),
-        generic_name: launcher.generic_name.clone(),
-        comment: launcher.description.clone(),
-        comments: launcher.descriptions.clone(),
-        command,
-        icon,
-        terminal,
-        categories: launcher.categories.clone(),
-        keywords: launcher.keywords.clone(),
-        mime_types: launcher.mime_types.clone(),
-        window_class: launcher.window_class.clone(),
+    let files = icon_files(installation, launcher);
+    let preferred = match platform {
+        SystemPlatform::Windows => icon_of(&files, all_wire::IconSlot::Ico)
+            .or_else(|| icon_of(&files, all_wire::IconSlot::Png)),
+        SystemPlatform::Macos => icon_of(&files, all_wire::IconSlot::Icns)
+            .or_else(|| icon_of(&files, all_wire::IconSlot::Png)),
+        SystemPlatform::Linux => icon_of(&files, all_wire::IconSlot::Png),
+    };
+    preferred.or_else(|| {
+        launcher
+            .display_icon
+            .as_deref()
+            .map(PathBuf::from)
+            .filter(|path| path.is_file())
+    })
+}
+
+fn emit_for_launcher(
+    ctx: &PlanContext<'_>,
+    platform: &SystemPlatform,
+    inst_wire: &all_wire::Installation,
+    inst_record: Option<&Installation>,
+    launcher: &all_wire::Launcher,
+    ident: &str,
+) -> Result<(RunnerSpec, EmittedArtifact), AppError> {
+    let explicit_icon = pick_explicit_icon(platform, inst_wire, launcher);
+    let unv = unversioned(&launcher.key);
+    let gui = matches!(launcher.kind, all_wire::LauncherKind::Gui);
+    let spec = runner_emit::resolve_launcher_spec(&SpecInputs {
+        settings: ctx.request.settings,
+        installation: inst_record,
+        storage: ctx.storage,
+        launcher_id: &launcher.id,
+        launcher_key: &launcher.key,
+        unversioned_key: &unv,
+        gui,
+        scope: ctx.options.scope,
+        project_root: ctx.request.project_root,
+        fallback_start: &ctx.request.targets.start,
+        explicit_icon: explicit_icon.as_deref(),
+    });
+    let artifact = runner_emit::build_runner_artifact(
+        &spec,
+        ctx.options.mode,
+        platform,
+        explicit_icon.as_deref(),
+        ident,
+        ctx.options.runner_stub.as_deref(),
+    )?;
+    Ok((spec, artifact))
+}
+
+fn make_receipt(
+    options: &ExportOptions,
+    inst_key: &str,
+    launcher_key: &str,
+    binary_path: &PathBuf,
+    sha256: String,
+    spec: RunnerSpec,
+) -> ExportedRunnerReceipt {
+    ExportedRunnerReceipt {
+        key: launcher_key.to_owned(),
+        installation_key: inst_key.to_owned(),
+        scope: options.scope,
+        format: options.mode,
+        sha256,
+        binary_path: binary_path.display().to_string(),
+        cli_paths: Vec::new(),
+        spec,
     }
 }
 
-/// Every launcher's files for the request's platform.
+/// Plan every launcher's files, system CLI commands, receipts, and target
+/// directories for the request's platform and options.
 pub(super) fn plan(
     listing: &all_wire::ApplicationLaunchersAll,
+    index: &Index,
+    storage: &Storage,
     request: &ExportRequest<'_>,
-) -> Vec<Planned> {
+    options: &ExportOptions,
+) -> Result<ExportPlan, AppError> {
+    let ctx = PlanContext {
+        request,
+        options,
+        storage,
+    };
     let rows: Vec<_> = super::exported_rows(listing, request.collection).collect();
-    // Two launchers shown under one name would share a shortcut or a
-    // wrapper; the second and later ones carry their launcher id.
     let mut taken = BTreeSet::new();
-    rows.into_iter()
-        .map(|(installation, launcher)| {
-            let mut name = file_name(&launcher.display_name);
-            if !taken.insert(name.to_lowercase()) {
-                name = format!("{name} ({})", file_name(&launcher.id));
-                taken.insert(name.to_lowercase());
-            }
-            let targets = request.targets;
-            match targets.platform {
-                SystemPlatform::Linux => linux(request, installation, launcher),
-                SystemPlatform::Windows => windows(request, installation, launcher, &name),
-                SystemPlatform::Macos => macos(request, installation, launcher, &name),
-            }
-        })
-        .collect()
+    let mut entries = Vec::with_capacity(rows.len());
+    let mut receipts = Vec::with_capacity(rows.len());
+    let mut exported_installations = BTreeSet::new();
+
+    for (inst_wire, launcher) in rows {
+        exported_installations.insert(inst_wire.key.clone());
+        let mut name = file_name(&launcher.display_name);
+        if !taken.insert(name.to_lowercase()) {
+            name = format!("{name} ({})", file_name(&launcher.id));
+            taken.insert(name.to_lowercase());
+        }
+        let inst_record = index.installations.get(&inst_wire.key);
+        let (planned, receipt) = match request.targets.platform {
+            SystemPlatform::Linux => linux(&ctx, inst_wire, inst_record, launcher)?,
+            SystemPlatform::Windows => windows(&ctx, inst_wire, inst_record, launcher, &name)?,
+            SystemPlatform::Macos => macos(&ctx, inst_wire, inst_record, launcher, &name)?,
+        };
+        entries.push(planned);
+        receipts.push(receipt);
+    }
+
+    let cli_files = plan_system_cli(
+        index,
+        &ctx,
+        &exported_installations,
+        &mut entries,
+        &mut receipts,
+    )?;
+    let target_dirs = system_paths::collect_target_dirs(
+        request.settings,
+        request.targets,
+        options,
+        entries
+            .iter()
+            .flat_map(|e| e.files.iter().map(|(p, _)| p.as_path()))
+            .chain(cli_files.iter().map(|(p, _)| p.as_path())),
+    );
+
+    Ok(ExportPlan {
+        entries,
+        cli_files,
+        receipts,
+        target_dirs,
+    })
 }
 
 fn linux(
-    request: &ExportRequest<'_>,
-    installation: &all_wire::Installation,
+    ctx: &PlanContext<'_>,
+    inst_wire: &all_wire::Installation,
+    inst_record: Option<&Installation>,
     launcher: &all_wire::Launcher,
-) -> Planned {
-    let root = &request.targets.root;
+) -> Result<(Planned, ExportedRunnerReceipt), AppError> {
+    let menu_root = system_paths::effective_menu_root(ctx.request.targets, ctx.options);
+    let runner_dir = system_paths::effective_linux_runner_dir(
+        ctx.request.settings,
+        ctx.request.targets,
+        ctx.options,
+    );
     let slug = slug(&launcher.key);
     let theme_name = format!("vibe-{slug}");
     let mut copies: Vec<(PathBuf, Body)> = Vec::new();
     let custom = user_icon(launcher);
     if custom.is_none() {
-        let hicolor = root.join("icons").join("hicolor");
-        for file in icon_files(installation, launcher) {
+        let hicolor = menu_root.join("icons").join("hicolor");
+        for file in icon_files(inst_wire, launcher) {
             let Some(source) = file.path.as_ref().map(PathBuf::from) else {
                 continue;
             };
@@ -228,161 +284,287 @@ fn linux(
     }
     let icon = match (&custom, copies.is_empty()) {
         (Some(path), _) => Some(path.clone()),
-        (None, false) => Some(theme_name.clone()),
+        (None, false) => Some(theme_name),
         (None, true) => launcher.display_icon.clone(),
     };
-    let desktop = root
+    let ident = format!("org.vibevm.launcher.{slug}");
+    let (spec, artifact) = emit_for_launcher(
+        ctx,
+        &SystemPlatform::Linux,
+        inst_wire,
+        inst_record,
+        launcher,
+        &ident,
+    )?;
+    let runner_path = runner_dir.join(&slug);
+    let desktop = menu_root
         .join("applications")
         .join(format!("vibe-{slug}.desktop"));
-    let text = entries::desktop_entry(&text_of(request, launcher, icon));
-    let extra = copies.iter().map(|(path, _)| path.clone()).collect();
-    let mut files = vec![(
-        desktop.clone(),
-        Body::Text {
-            text,
-            executable: false,
-        },
-    )];
+    let text = entries::desktop_entry(&EntryText::from_launcher(
+        ctx.request.settings.path(),
+        launcher,
+        vec![runner_path.display().to_string()],
+        icon,
+    ));
+    let mut extra = vec![runner_path.clone()];
+    extra.extend(copies.iter().map(|(path, _)| path.clone()));
+    let mut files = vec![
+        (
+            desktop.clone(),
+            Body::Text {
+                text,
+                executable: false,
+            },
+        ),
+        (
+            runner_path.clone(),
+            Body::Binary {
+                bytes: artifact.bytes,
+                executable: true,
+            },
+        ),
+    ];
     files.extend(copies);
-    Planned {
-        key: launcher.key.clone(),
-        name: launcher.display_name.clone(),
-        record: desktop,
-        bundle: false,
-        files,
-        extra,
-    }
+    let receipt = make_receipt(
+        ctx.options,
+        &inst_wire.key,
+        &launcher.key,
+        &runner_path,
+        artifact.sha256,
+        spec,
+    );
+    Ok((
+        Planned {
+            key: launcher.key.clone(),
+            name: launcher.display_name.clone(),
+            record: desktop,
+            bundle: false,
+            files,
+            extra,
+        },
+        receipt,
+    ))
 }
 
 fn windows(
-    request: &ExportRequest<'_>,
-    installation: &all_wire::Installation,
+    ctx: &PlanContext<'_>,
+    inst_wire: &all_wire::Installation,
+    inst_record: Option<&Installation>,
     launcher: &all_wire::Launcher,
     name: &str,
-) -> Planned {
-    let targets: &SystemTargets = request.targets;
-    let folder = request
+) -> Result<(Planned, ExportedRunnerReceipt), AppError> {
+    let menu_root = system_paths::effective_menu_root(ctx.request.targets, ctx.options);
+    let folder = ctx
+        .request
         .collection
         .map(str::to_owned)
-        .or_else(|| installation.menu_group.clone())
+        .or_else(|| inst_wire.menu_group.clone())
         .map(|group| file_name(&group));
     let directory = match folder {
-        Some(folder) => targets.root.join(folder),
-        None => targets.root.clone(),
+        Some(folder) => menu_root.join(folder),
+        None => menu_root,
     };
-    let lnk = directory.join(format!("{name}.lnk"));
-    let icon = user_icon(launcher)
-        .filter(|icon| icon.to_lowercase().ends_with(".ico"))
-        .map(PathBuf::from)
-        .or_else(|| icon_of(&icon_files(installation, launcher), all_wire::IconSlot::Ico));
-    let text = text_of(request, launcher, None);
-    let script = entries::shortcut_script(
-        &text,
-        &lnk.display().to_string(),
-        None,
-        icon.as_deref()
-            .map(|path| path.display().to_string())
-            .as_deref(),
+    let ext = match ctx.options.mode {
+        LauncherMode::Binary => "exe",
+        LauncherMode::Script => "cmd",
+    };
+    let launcher_path = directory.join(format!("{name}.{ext}"));
+    let ident = format!("org.vibevm.launcher.{}", slug(&launcher.key));
+    let (spec, artifact) = emit_for_launcher(
+        ctx,
+        &SystemPlatform::Windows,
+        inst_wire,
+        inst_record,
+        launcher,
+        &ident,
+    )?;
+    let receipt = make_receipt(
+        ctx.options,
+        &inst_wire.key,
+        &launcher.key,
+        &launcher_path,
+        artifact.sha256,
+        spec,
     );
-    Planned {
-        key: launcher.key.clone(),
-        name: launcher.display_name.clone(),
-        record: lnk.clone(),
-        bundle: false,
-        files: vec![(lnk, Body::Shortcut(script))],
-        extra: Vec::new(),
-    }
+    Ok((
+        Planned {
+            key: launcher.key.clone(),
+            name: launcher.display_name.clone(),
+            record: launcher_path.clone(),
+            bundle: false,
+            files: vec![(
+                launcher_path,
+                Body::Binary {
+                    bytes: artifact.bytes,
+                    executable: true,
+                },
+            )],
+            extra: Vec::new(),
+        },
+        receipt,
+    ))
 }
 
 fn macos(
-    request: &ExportRequest<'_>,
-    installation: &all_wire::Installation,
+    ctx: &PlanContext<'_>,
+    inst_wire: &all_wire::Installation,
+    inst_record: Option<&Installation>,
     launcher: &all_wire::Launcher,
     name: &str,
-) -> Planned {
+) -> Result<(Planned, ExportedRunnerReceipt), AppError> {
     const EXECUTABLE: &str = "vibe-launcher";
-    const IN_TERMINAL: &str = "start.command";
-    let bundle = request.targets.root.join(format!("{name}.app"));
+    let menu_root = system_paths::effective_menu_root(ctx.request.targets, ctx.options);
+    let bundle = menu_root.join(format!("{name}.app"));
     let contents = bundle.join("Contents");
-    let icns = user_icon(launcher)
-        .filter(|icon| icon.to_lowercase().ends_with(".icns"))
-        .map(PathBuf::from)
-        .or_else(|| {
-            icon_of(
-                &icon_files(installation, launcher),
-                all_wire::IconSlot::Icns,
-            )
-        });
-    let text = text_of(request, launcher, None);
+    let executable_path = contents.join("MacOS").join(EXECUTABLE);
     let identifier = format!("org.vibevm.launcher.{}", slug(&launcher.key));
-    let mut files = vec![(
-        contents.join("Info.plist"),
-        Body::Text {
-            text: entries::info_plist(
-                &text,
-                &identifier,
-                EXECUTABLE,
-                icns.as_ref().map(|_| "icon.icns"),
-            ),
-            executable: false,
-        },
-    )];
-    let start = entries::shell_shim(&text.command);
-    let macos = contents.join("MacOS");
-    if text.terminal {
-        files.push((
-            macos.join(EXECUTABLE),
+    let (spec, artifact) = emit_for_launcher(
+        ctx,
+        &SystemPlatform::Macos,
+        inst_wire,
+        inst_record,
+        launcher,
+        &identifier,
+    )?;
+    let text = EntryText::from_launcher(
+        ctx.request.settings.path(),
+        launcher,
+        vec![spec.target.clone()],
+        None,
+    );
+    let mut files = vec![
+        (
+            contents.join("Info.plist"),
             Body::Text {
-                text: entries::terminal_shim(IN_TERMINAL),
+                text: entries::info_plist(
+                    &text,
+                    &identifier,
+                    EXECUTABLE,
+                    artifact.icns_bytes.as_ref().map(|_| "icon.icns"),
+                ),
+                executable: false,
+            },
+        ),
+        (
+            executable_path.clone(),
+            Body::Binary {
+                bytes: artifact.bytes,
                 executable: true,
             },
-        ));
-        files.push((
-            macos.join(IN_TERMINAL),
-            Body::Text {
-                text: start,
-                executable: true,
-            },
-        ));
-    } else {
-        files.push((
-            macos.join(EXECUTABLE),
-            Body::Text {
-                text: start,
-                executable: true,
-            },
-        ));
-    }
-    if let Some(icns) = icns {
+        ),
+    ];
+    if let Some(icns_bytes) = artifact.icns_bytes {
         files.push((
             contents.join("Resources").join("icon.icns"),
-            Body::Copy(icns),
+            Body::Binary {
+                bytes: icns_bytes,
+                executable: false,
+            },
         ));
     }
-    Planned {
-        key: launcher.key.clone(),
-        name: launcher.display_name.clone(),
-        record: bundle,
-        bundle: true,
-        files,
-        extra: Vec::new(),
-    }
+    let receipt = make_receipt(
+        ctx.options,
+        &inst_wire.key,
+        &launcher.key,
+        &executable_path,
+        artifact.sha256,
+        spec,
+    );
+    Ok((
+        Planned {
+            key: launcher.key.clone(),
+            name: launcher.display_name.clone(),
+            record: bundle,
+            bundle: true,
+            files,
+            extra: Vec::new(),
+        },
+        receipt,
+    ))
 }
 
-/// Save one `.lnk` by running its script in Windows PowerShell.
-pub(super) fn save_shortcut(lnk: &Path, script: &str) -> Result<(), StateError> {
-    let output = std::process::Command::new(crate::installer::programs::windows_powershell())
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .output()
-        .map_err(|source| io("saving the shortcut", lnk, source))?;
-    if output.status.success() {
-        return Ok(());
+fn plan_system_cli(
+    index: &Index,
+    ctx: &PlanContext<'_>,
+    exported_installations: &BTreeSet<String>,
+    entries: &mut [Planned],
+    receipts: &mut Vec<ExportedRunnerReceipt>,
+) -> Result<Vec<(PathBuf, Vec<u8>)>, AppError> {
+    let Some(cli_dir) = system_paths::effective_cli_dir(ctx.options) else {
+        return Ok(Vec::new());
+    };
+    let mut seen_cmds = BTreeSet::new();
+    let mut cli_files = Vec::new();
+    for (inst_key, inst) in &index.installations {
+        if inst.lifecycle.hidden || inst.public_commands.is_empty() {
+            continue;
+        }
+        if ctx.request.collection.is_some() && !exported_installations.contains(inst_key) {
+            continue;
+        }
+        if let Some(default_key) = index.default_of(&inst.slot)
+            && default_key != inst_key
+        {
+            continue;
+        }
+        for cmd in &inst.public_commands {
+            if !seen_cmds.insert(cmd.name.clone()) {
+                continue;
+            }
+            let launcher_key = crate::catalog::launcher_key(inst_key, &cmd.launcher);
+            let unv = unversioned(&launcher_key);
+            let spec = runner_emit::resolve_launcher_spec(&SpecInputs {
+                settings: ctx.request.settings,
+                installation: Some(inst),
+                storage: ctx.storage,
+                launcher_id: &cmd.launcher,
+                launcher_key: &launcher_key,
+                unversioned_key: &unv,
+                gui: false,
+                scope: ctx.options.scope,
+                project_root: ctx.request.project_root,
+                fallback_start: &ctx.request.targets.start,
+                explicit_icon: None,
+            });
+            let ident = format!("org.vibevm.cli.{}", cmd.name);
+            let artifact = runner_emit::build_runner_artifact(
+                &spec,
+                ctx.options.mode,
+                &ctx.request.targets.platform,
+                None,
+                &ident,
+                ctx.options.runner_stub.as_deref(),
+            )?;
+            let cli_path = system_paths::system_cli_path(
+                &ctx.request.targets.platform,
+                &cli_dir,
+                &cmd.name,
+                ctx.options.mode,
+            );
+            let cli_path_str = cli_path.display().to_string();
+            cli_files.push((cli_path.clone(), artifact.bytes));
+            if let Some(planned) = entries.iter_mut().find(|e| e.key == launcher_key) {
+                planned.extra.push(cli_path);
+            }
+            if let Some(existing) = receipts.iter_mut().find(|r| r.key == launcher_key) {
+                if !existing.cli_paths.contains(&cli_path_str) {
+                    existing.cli_paths.push(cli_path_str);
+                }
+            } else {
+                receipts.push(ExportedRunnerReceipt {
+                    key: launcher_key,
+                    installation_key: inst_key.clone(),
+                    scope: ctx.options.scope,
+                    format: ctx.options.mode,
+                    sha256: artifact.sha256,
+                    binary_path: cli_path_str.clone(),
+                    cli_paths: vec![cli_path_str],
+                    spec,
+                });
+            }
+        }
     }
-    Err(io(
-        "saving the shortcut",
-        lnk,
-        std::io::Error::other(String::from_utf8_lossy(&output.stderr).trim().to_owned()),
-    ))
+    Ok(cli_files)
 }
 
 #[cfg(test)]

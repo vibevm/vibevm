@@ -57,4 +57,19 @@ pub enum RunnerError {
         #[source]
         source: std::io::Error,
     },
+    /// Writing, creating, or removing a system-scope launcher or CLI path was
+    /// refused by operating-system permissions (`PROP-059#launcher-runtime`).
+    #[error(
+        "permission denied for system launcher path `{path}` \
+         (violates spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime; \
+          fix: run from an elevated shell to manage machine-wide launchers, or pass `--no-system-launcher`)"
+    )]
+    SystemPermissionDenied { path: String },
+    /// Removing an exported launcher or system CLI path failed with a non-permission I/O error.
+    #[error(
+        "removing exported launcher path `{path}` failed: {reason} \
+         (violates spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime; \
+          fix: verify permissions on `{path}` or retry from an elevated shell)"
+    )]
+    SystemRemovalFailed { path: String, reason: String },
 }

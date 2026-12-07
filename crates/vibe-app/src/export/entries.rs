@@ -1,16 +1,61 @@
-//! The text of each system entry the projection writes
-//! (`PROP-059#launcher-runtime`): a freedesktop `.desktop` file, the
-//! `Info.plist` and shell shim of a macOS `.app` wrapper, and the Windows
-//! PowerShell script that saves a `.lnk` through `WScript.Shell`. Pure
-//! functions of the launcher row, so every platform's text is tested on
-//! any host; only the writing in `export.rs` touches a disk.
+//! The text of platform menu metadata the projection writes
+//! (`PROP-059#launcher-runtime`): a freedesktop `.desktop` file on Linux and
+//! the `Info.plist` of a macOS `.app` bundle. Executable launchers themselves
+//! are emitted by `runner_emit.rs` as direct `exe-runner` binaries (or lossless
+//! managed scripts when `LauncherMode::Script` is selected).
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime");
 
 use specmark::spec;
 use std::collections::BTreeMap;
 
-/// What one entry says, gathered from a catalog row.
+/// `group/name#id` of a launcher key: the unversioned spelling.
+pub(crate) fn unversioned(key: &str) -> String {
+    match crate::catalog::split_launcher_key(key) {
+        Some((package, id)) => {
+            let package = package.rsplit_once('@').map_or(package, |(name, _)| name);
+            format!("{package}#{id}")
+        }
+        None => key.to_owned(),
+    }
+}
+
+/// A file-name-safe slug of the unversioned key, stable across updates.
+pub(crate) fn slug(key: &str) -> String {
+    unversioned(key)
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+/// A display name as a file name on every platform.
+pub(crate) fn file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|ch| {
+            if ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+            {
+                '-'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches('.').to_owned();
+    if trimmed.is_empty() {
+        "launcher".into()
+    } else {
+        trimmed
+    }
+}
+
+/// What one menu entry describes, gathered from a catalog row.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct EntryText {
     pub(crate) key: String,
@@ -29,6 +74,36 @@ pub(crate) struct EntryText {
     pub(crate) keywords: Vec<String>,
     pub(crate) mime_types: Vec<String>,
     pub(crate) window_class: Option<String>,
+}
+
+impl EntryText {
+    /// Gather menu metadata from one catalog row.
+    pub(crate) fn from_launcher(
+        home: &std::path::Path,
+        launcher: &vibe_wire::generated::application_launchers_all::Launcher,
+        command: Vec<String>,
+        icon: Option<String>,
+    ) -> Self {
+        Self {
+            key: launcher.key.clone(),
+            home: home.display().to_string(),
+            name: launcher.display_name.clone(),
+            names: launcher.names.clone(),
+            generic_name: launcher.generic_name.clone(),
+            comment: launcher.description.clone(),
+            comments: launcher.descriptions.clone(),
+            command,
+            icon,
+            terminal: !matches!(
+                launcher.kind,
+                vibe_wire::generated::application_launchers_all::LauncherKind::Gui
+            ),
+            categories: launcher.categories.clone(),
+            keywords: launcher.keywords.clone(),
+            mime_types: launcher.mime_types.clone(),
+            window_class: launcher.window_class.clone(),
+        }
+    }
 }
 
 /// A desktop-entry string value: the escapes of the specification's
@@ -150,7 +225,7 @@ fn xml(value: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-/// The `Info.plist` of a macOS wrapper. `VibeKey` is its marker, the
+/// The `Info.plist` of a macOS bundle. `VibeKey` is its marker, the
 /// counterpart of `X-Vibe-Key`.
 pub(crate) fn info_plist(
     entry: &EntryText,
@@ -183,98 +258,6 @@ pub(crate) fn info_plist(
     )
 }
 
-/// A POSIX shell word in single quotes.
-fn sh_word(word: &str) -> String {
-    format!("'{}'", word.replace('\'', "'\\''"))
-}
-
-/// The executable of a macOS wrapper: it replaces itself with the start
-/// command, so the process the Dock watches is the one vibe started.
-pub(crate) fn shell_shim(command: &[String]) -> String {
-    let words: Vec<String> = command.iter().map(|word| sh_word(word)).collect();
-    format!("#!/bin/sh\nexec {}\n", words.join(" "))
-}
-
-/// The executable of a wrapper whose launcher draws in a terminal: a
-/// double-clicked bundle has none, so it asks Terminal to run the start
-/// script beside it.
-pub(crate) fn terminal_shim(script: &str) -> String {
-    format!("#!/bin/sh\nexec /usr/bin/open -a Terminal \"$(dirname \"$0\")/{script}\"\n")
-}
-
-/// A PowerShell single-quoted string.
-fn ps_string(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
-
-/// One Windows command-line argument, quoted the way the C runtime splits
-/// it back when it holds a space or a quote.
-fn windows_argument(argument: &str) -> String {
-    if !argument.is_empty() && !argument.contains([' ', '\t', '"']) {
-        return argument.to_owned();
-    }
-    let mut quoted = String::from('"');
-    let mut backslashes = 0;
-    for ch in argument.chars() {
-        match ch {
-            '\\' => backslashes += 1,
-            '"' => {
-                quoted.push_str(&"\\".repeat(backslashes * 2 + 1));
-                quoted.push('"');
-                backslashes = 0;
-            }
-            other => {
-                quoted.push_str(&"\\".repeat(backslashes));
-                quoted.push(other);
-                backslashes = 0;
-            }
-        }
-    }
-    quoted.push_str(&"\\".repeat(backslashes * 2));
-    quoted.push('"');
-    quoted
-}
-
-/// The PowerShell script that saves one `.lnk` through `WScript.Shell`, the
-/// same COM object the shortcut dialogs of Windows use; the tree carries no
-/// `.lnk` writer of its own.
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
-pub(crate) fn shortcut_script(
-    entry: &EntryText,
-    lnk: &str,
-    working_directory: Option<&str>,
-    icon: Option<&str>,
-) -> String {
-    let (program, arguments) = entry
-        .command
-        .split_first()
-        .map(|(program, rest)| (program.clone(), rest))
-        .unwrap_or_default();
-    let arguments: Vec<String> = arguments.iter().map(|arg| windows_argument(arg)).collect();
-    let mut script = format!(
-        "$ErrorActionPreference = 'Stop'\n\
-         $link = (New-Object -ComObject WScript.Shell).CreateShortcut({})\n\
-         $link.TargetPath = {}\n\
-         $link.Arguments = {}\n\
-         $link.Description = {}\n",
-        ps_string(lnk),
-        ps_string(&program),
-        ps_string(&arguments.join(" ")),
-        ps_string(&format!("{} (vibe {})", entry.name, entry.key)),
-    );
-    if let Some(directory) = working_directory {
-        script.push_str(&format!(
-            "$link.WorkingDirectory = {}\n",
-            ps_string(directory)
-        ));
-    }
-    if let Some(icon) = icon {
-        script.push_str(&format!("$link.IconLocation = {}\n", ps_string(icon)));
-    }
-    script.push_str("$link.Save()\n");
-    script
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,12 +271,7 @@ mod tests {
             names: BTreeMap::from([("de-DE".into(), "Bearbeiter".into())]),
             comment: Some("Edits;things".into()),
             command: vec![
-                "env".into(),
-                "VIBE_SETTINGS=/home/u/my vibe".into(),
-                "/opt/vibe".into(),
-                "app".into(),
-                "start".into(),
-                "org.example/editor#edit".into(),
+                "/home/u/my vibe/applications/launchers/org.example-editor-edit".into(),
                 "100%".into(),
             ],
             icon: Some("vibe-org.example-editor-edit".into()),
@@ -321,16 +299,16 @@ mod tests {
     }
 
     #[test]
-    fn the_wrapper_and_the_shortcut_quote_what_they_carry() {
-        let plist = info_plist(&entry(), "org.vibevm.launcher.x", "vibe-launcher", None);
+    fn the_info_plist_escapes_xml_and_keeps_vibe_markers() {
+        let plist = info_plist(
+            &entry(),
+            "org.vibevm.launcher.x",
+            "vibe-launcher",
+            Some("icon.icns"),
+        );
         assert!(plist.contains("<key>VibeKey</key>\n  <string>org.example/editor@1.0.0#edit"));
+        assert!(plist.contains("<key>VibeHome</key>\n  <string>/home/u/.vibe</string>"));
+        assert!(plist.contains("<key>CFBundleIconFile</key>\n  <string>icon.icns</string>"));
         assert!(plist.contains("My &quot;Editor&quot;"));
-        let shim = shell_shim(&["/opt/vi'be".into(), "app".into()]);
-        assert_eq!(shim, "#!/bin/sh\nexec '/opt/vi'\\''be' 'app'\n");
-        assert!(terminal_shim("start.command").contains("open -a Terminal"));
-        let script = shortcut_script(&entry(), r"C:\Users\u\Start\It's.lnk", None, Some("x.ico"));
-        assert!(script.contains(r"CreateShortcut('C:\Users\u\Start\It''s.lnk')"));
-        assert!(script.contains("$link.Arguments = '\"VIBE_SETTINGS=/home/u/my vibe\""));
-        assert_eq!(windows_argument(r#"a "b"\"#), r#""a \"b\"\\""#);
     }
 }

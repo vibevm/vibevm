@@ -118,8 +118,10 @@ pub use error::{
 pub use error_catalog::CatalogError;
 pub use error_lifecycle::LifecycleError;
 pub use export::{
-    ApplicationExported, EXPORTED_PROTOCOL, ExportRequest, SystemPlatform, SystemTargets,
-    export_system, remove_system,
+    ApplicationExported, EXPORTED_PROTOCOL, ExportOptions, ExportRequest, SystemPlatform,
+    SystemTargets, default_linux_system_libexec_dir, default_system_cli_dir,
+    default_system_menu_root, export_system, export_system_with_options, preflight_writable_dirs,
+    remove_system, remove_system_with_options, system_cli_path, user_launchers_dir,
 };
 pub use exposure::{Exposure, expose_for_session};
 pub use icons::{ResolvedIcon, ResolvedIconFile};
@@ -171,6 +173,7 @@ pub use resolve::{
     template_from_global_with_query, versions_from_global_with_operation,
     versions_from_global_with_presence_with_operation,
 };
+pub use runners::receipts::ExportedRunnerReceipt;
 pub use runners::{
     RUNNERS_SCHEMA_VERSION, RunnerReceipt, RunnersLedger, StagedWrapper, commit_staged_locked,
     remove_key_locked,

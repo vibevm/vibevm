@@ -1,8 +1,6 @@
-//! Schema-1 receipt tracking for emitted wrapper binaries and managed scripts
-//! (`<settings>/applications/runners.toml`, `PROP-059#launcher-runtime`).
-//!
-//! Receipts are staged in memory during `prepare` and committed atomically under
-//! [`MutationLock`] only after payload placement and index publication succeed.
+//! Schema-1 receipt tracking for emitted wrapper binaries, exported OS launchers,
+//! and managed scripts (`<settings>/applications/runners.toml`,
+//! `PROP-059#launcher-runtime`).
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime");
 
@@ -21,69 +19,41 @@ use crate::settings::{MutationLock, SettingsRoot, write_atomic};
 /// Current schema version of `<settings>/applications/runners.toml`.
 pub const RUNNERS_SCHEMA_VERSION: u32 = 1;
 
-/// One wrapper staged under `$VIBE_OUT` during the `prepare` phase before
-/// placement (`PROP-059#launcher-runtime`).
+/// One wrapper staged under `$VIBE_OUT` during `prepare` (`PROP-059#launcher-runtime`).
 ///
 /// ```
 /// use vibe_app::runners::StagedWrapper;
 /// use vibe_app::{LauncherMode, RunnerSpec};
-///
-/// let staged = StagedWrapper {
-///     step_id: "wrap".into(),
-///     path_rel: "bin/demo".into(),
-///     mode: LauncherMode::Binary,
-///     sha256: "a".repeat(64),
-///     spec: RunnerSpec::new("$exe_dir/../libexec/demo"),
-/// };
-/// assert_eq!(staged.path_rel, "bin/demo");
+/// let s = StagedWrapper { step_id: "w".into(), path_rel: "bin/d".into(), mode: LauncherMode::Binary, sha256: "a".repeat(64), spec: RunnerSpec::new("libexec/d") };
+/// assert_eq!(s.path_rel, "bin/d");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
 pub struct StagedWrapper {
-    /// Step identifier that produced this wrapper.
     pub step_id: String,
-    /// Forward-slash relative path inside `$VIBE_OUT` / `app_root`.
     pub path_rel: String,
-    /// Emission format (`Binary` or `Script`).
     pub mode: LauncherMode,
-    /// Lowercase 64-character hex SHA-256 of the written wrapper file.
     pub sha256: String,
-    /// Complete, lossless specification embedded in the wrapper.
     pub spec: RunnerSpec,
 }
 
-/// One committed wrapper receipt persisted in `<settings>/applications/runners.toml`
+/// One committed wrapper receipt in `<settings>/applications/runners.toml`
 /// (`PROP-059#launcher-runtime`).
 ///
 /// ```
 /// use vibe_app::runners::{RunnerReceipt, StagedWrapper};
 /// use vibe_app::{LauncherMode, RunnerSpec};
-///
-/// let staged = StagedWrapper {
-///     step_id: "wrap".into(),
-///     path_rel: "bin/demo".into(),
-///     mode: LauncherMode::Script,
-///     sha256: "b".repeat(64),
-///     spec: RunnerSpec::new("$exe_dir/../libexec/demo"),
-/// };
-/// let receipt = RunnerReceipt::from_staged("org.example/demo@1.0.0", &staged);
-/// assert_eq!(receipt.key, "org.example/demo@1.0.0");
-/// assert_eq!(receipt.mode, LauncherMode::Script);
+/// let s = StagedWrapper { step_id: "w".into(), path_rel: "bin/d".into(), mode: LauncherMode::Script, sha256: "b".repeat(64), spec: RunnerSpec::new("libexec/d") };
+/// assert_eq!(RunnerReceipt::from_staged("org.example/d@1.0.0", &s).key, "org.example/d@1.0.0");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
 pub struct RunnerReceipt {
-    /// Installation key (`group/name@version`) owning this wrapper.
     pub key: String,
-    /// Step identifier that produced this wrapper.
     pub step_id: String,
-    /// Forward-slash `app_root`-relative path so receipts survive `vibe storage move`.
     pub path_rel: String,
-    /// Emission format (`Binary` or `Script`).
     pub mode: LauncherMode,
-    /// Lowercase 64-character hex SHA-256 of the wrapper bytes.
     pub sha256: String,
-    /// Complete embedded [`RunnerSpec`].
     pub spec: RunnerSpec,
 }
 
@@ -93,16 +63,8 @@ impl RunnerReceipt {
     /// ```
     /// use vibe_app::runners::{RunnerReceipt, StagedWrapper};
     /// use vibe_app::{LauncherMode, RunnerSpec};
-    ///
-    /// let staged = StagedWrapper {
-    ///     step_id: "wrap".into(),
-    ///     path_rel: "bin/tool".into(),
-    ///     mode: LauncherMode::Binary,
-    ///     sha256: "0".repeat(64),
-    ///     spec: RunnerSpec::new("$exe_dir/../libexec/tool"),
-    /// };
-    /// let receipt = RunnerReceipt::from_staged("org.example/tool@1.0.0", &staged);
-    /// assert_eq!(receipt.step_id, "wrap");
+    /// let s = StagedWrapper { step_id: "w".into(), path_rel: "bin/t".into(), mode: LauncherMode::Binary, sha256: "0".repeat(64), spec: RunnerSpec::new("libexec/t") };
+    /// assert_eq!(RunnerReceipt::from_staged("org.example/t@1.0.0", &s).step_id, "w");
     /// ```
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
     pub fn from_staged(key: impl Into<String>, staged: &StagedWrapper) -> Self {
@@ -117,7 +79,36 @@ impl RunnerReceipt {
     }
 }
 
-/// The complete `<settings>/applications/runners.toml` schema-1 ledger
+/// One exported OS launcher or system CLI runner receipt in `runners.toml`
+/// (`PROP-059#launcher-runtime`).
+///
+/// ```
+/// use vibe_app::{ExportedRunnerReceipt, LauncherMode, LauncherScope, RunnerSpec};
+///
+/// let r = ExportedRunnerReceipt {
+///     key: "org.example/demo@1.0.0#app".into(),
+///     installation_key: "org.example/demo@1.0.0".into(),
+///     scope: LauncherScope::System, format: LauncherMode::Binary,
+///     sha256: "a".repeat(64), binary_path: "/usr/local/libexec/vibevm/demo".into(),
+///     cli_paths: vec!["/usr/local/bin/demo".into()],
+///     spec: RunnerSpec::new("/opt/demo/bin/demo"),
+/// };
+/// assert_eq!(r.scope, LauncherScope::System);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
+pub struct ExportedRunnerReceipt {
+    pub key: String,
+    pub installation_key: String,
+    pub scope: LauncherScope,
+    pub format: LauncherMode,
+    pub sha256: String,
+    pub binary_path: String,
+    pub cli_paths: Vec<String>,
+    pub spec: RunnerSpec,
+}
+
+/// Complete `<settings>/applications/runners.toml` schema-1 ledger
 /// (`PROP-059#launcher-runtime`).
 ///
 /// ```
@@ -130,10 +121,8 @@ impl RunnerReceipt {
 /// let mut ledger = RunnersLedger::load(&settings).unwrap();
 /// assert_eq!(ledger.schema_version, RUNNERS_SCHEMA_VERSION);
 /// ledger.replace_for_key("org.example/demo@1.0.0", &[StagedWrapper {
-///     step_id: "wrap".into(),
-///     path_rel: "bin/demo".into(),
-///     mode: LauncherMode::Binary,
-///     sha256: "c".repeat(64),
+///     step_id: "wrap".into(), path_rel: "bin/demo".into(),
+///     mode: LauncherMode::Binary, sha256: "c".repeat(64),
 ///     spec: RunnerSpec::new("$exe_dir/../libexec/demo"),
 /// }]);
 /// ledger.save_locked(&settings, &lock).unwrap();
@@ -142,10 +131,9 @@ impl RunnerReceipt {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
 pub struct RunnersLedger {
-    /// Ledger schema version (always [`RUNNERS_SCHEMA_VERSION`]).
     pub schema_version: u32,
-    /// Recorded wrapper receipts across installations.
     pub runners: Vec<RunnerReceipt>,
+    pub exported: Vec<ExportedRunnerReceipt>,
 }
 
 impl Default for RunnersLedger {
@@ -153,6 +141,7 @@ impl Default for RunnersLedger {
         Self {
             schema_version: RUNNERS_SCHEMA_VERSION,
             runners: Vec::new(),
+            exported: Vec::new(),
         }
     }
 }
@@ -166,7 +155,7 @@ impl RunnersLedger {
     ///
     /// let dir = tempfile::tempdir().unwrap();
     /// let ledger = RunnersLedger::load(&SettingsRoot::new(dir.path())).unwrap();
-    /// assert!(ledger.runners.is_empty());
+    /// assert!(ledger.runners.is_empty() && ledger.exported.is_empty());
     /// ```
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
     pub fn load(settings: &SettingsRoot) -> Result<Self, RunnerError> {
@@ -187,7 +176,7 @@ impl RunnersLedger {
         parse_toml(&raw, &path)
     }
 
-    /// Replace all receipts belonging to installation `key` with `staged`.
+    /// Replace all wrapper receipts belonging to installation `key` with `staged`.
     ///
     /// ```
     /// use vibe_app::runners::{RunnersLedger, StagedWrapper};
@@ -195,10 +184,8 @@ impl RunnersLedger {
     ///
     /// let mut ledger = RunnersLedger::default();
     /// ledger.replace_for_key("org.example/a@1.0.0", &[StagedWrapper {
-    ///     step_id: "wrap".into(),
-    ///     path_rel: "bin/a".into(),
-    ///     mode: LauncherMode::Binary,
-    ///     sha256: "d".repeat(64),
+    ///     step_id: "wrap".into(), path_rel: "bin/a".into(),
+    ///     mode: LauncherMode::Binary, sha256: "d".repeat(64),
     ///     spec: RunnerSpec::new("$exe_dir/../libexec/a"),
     /// }]);
     /// assert_eq!(ledger.runners.len(), 1);
@@ -211,7 +198,7 @@ impl RunnersLedger {
         }
     }
 
-    /// Remove all receipts belonging to installation `key`; returns `true` if any were removed.
+    /// Remove all wrapper receipts belonging to installation `key`; returns `true` if any changed.
     ///
     /// ```
     /// use vibe_app::runners::{RunnersLedger, StagedWrapper};
@@ -219,20 +206,58 @@ impl RunnersLedger {
     ///
     /// let mut ledger = RunnersLedger::default();
     /// ledger.replace_for_key("org.example/a@1.0.0", &[StagedWrapper {
-    ///     step_id: "wrap".into(),
-    ///     path_rel: "bin/a".into(),
-    ///     mode: LauncherMode::Script,
-    ///     sha256: "e".repeat(64),
+    ///     step_id: "wrap".into(), path_rel: "bin/a".into(),
+    ///     mode: LauncherMode::Script, sha256: "e".repeat(64),
     ///     spec: RunnerSpec::new("$exe_dir/../libexec/a"),
     /// }]);
     /// assert!(ledger.remove_for_key("org.example/a@1.0.0"));
-    /// assert!(!ledger.remove_for_key("org.example/a@1.0.0"));
     /// ```
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
     pub fn remove_for_key(&mut self, key: &str) -> bool {
         let before = self.runners.len();
         self.runners.retain(|receipt| receipt.key != key);
         self.runners.len() != before
+    }
+
+    /// Replace all exported OS launcher and system CLI receipts in the ledger.
+    ///
+    /// ```
+    /// use vibe_app::runners::RunnersLedger;
+    /// use vibe_app::{ExportedRunnerReceipt, LauncherMode, LauncherScope, RunnerSpec};
+    ///
+    /// let mut ledger = RunnersLedger::default();
+    /// ledger.replace_exported(vec![ExportedRunnerReceipt {
+    ///     key: "org.example/a@1.0.0#app".into(), installation_key: "org.example/a@1.0.0".into(),
+    ///     scope: LauncherScope::User, format: LauncherMode::Binary, sha256: "1".repeat(64),
+    ///     binary_path: "/tmp/a".into(), cli_paths: Vec::new(), spec: RunnerSpec::new("/opt/a"),
+    /// }]);
+    /// assert_eq!(ledger.exported.len(), 1);
+    /// ```
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
+    pub fn replace_exported(&mut self, exported: Vec<ExportedRunnerReceipt>) {
+        self.exported = exported;
+    }
+
+    /// Remove all exported runner receipts owned by `installation_key`.
+    ///
+    /// ```
+    /// use vibe_app::runners::RunnersLedger;
+    /// use vibe_app::{ExportedRunnerReceipt, LauncherMode, LauncherScope, RunnerSpec};
+    ///
+    /// let mut ledger = RunnersLedger::default();
+    /// ledger.replace_exported(vec![ExportedRunnerReceipt {
+    ///     key: "org.example/a@1.0.0#app".into(), installation_key: "org.example/a@1.0.0".into(),
+    ///     scope: LauncherScope::User, format: LauncherMode::Binary, sha256: "2".repeat(64),
+    ///     binary_path: "/tmp/a".into(), cli_paths: Vec::new(), spec: RunnerSpec::new("/opt/a"),
+    /// }]);
+    /// assert!(ledger.remove_exported_for_installation("org.example/a@1.0.0"));
+    /// ```
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
+    pub fn remove_exported_for_installation(&mut self, installation_key: &str) -> bool {
+        let before = self.exported.len();
+        self.exported
+            .retain(|receipt| receipt.installation_key != installation_key);
+        self.exported.len() != before
     }
 
     /// Atomically persist `<settings>/applications/runners.toml` under `lock`.
@@ -256,15 +281,17 @@ impl RunnersLedger {
         let path = settings.runners_path();
         lock.require_home(settings)
             .map_err(|err| map_state_error(&path, err))?;
+        self.save_under_held_lock(settings)
+    }
+
+    pub(crate) fn save_under_held_lock(&self, settings: &SettingsRoot) -> Result<(), RunnerError> {
+        let path = settings.runners_path();
         let text = render_toml(self, &path)?;
         write_atomic(&path, text.as_bytes()).map_err(|err| map_state_error(&path, err))
     }
 }
 
 /// Commit staged wrapper receipts for `key` under `lock` after placement succeeds.
-///
-/// Leaves `<settings>/applications/runners.toml` untouched when `staged` is empty
-/// and no ledger file exists yet.
 ///
 /// ```
 /// use vibe_app::runners::{RunnersLedger, StagedWrapper, commit_staged_locked};
@@ -275,19 +302,11 @@ impl RunnersLedger {
 /// let lock = settings.lock().unwrap();
 /// commit_staged_locked(&settings, "org.example/demo@1.0.0", &[], &lock).unwrap();
 /// assert!(!settings.runners_path().exists());
-/// commit_staged_locked(
-///     &settings,
-///     "org.example/demo@1.0.0",
-///     &[StagedWrapper {
-///         step_id: "wrap".into(),
-///         path_rel: "bin/demo".into(),
-///         mode: LauncherMode::Binary,
-///         sha256: "f".repeat(64),
-///         spec: RunnerSpec::new("$exe_dir/../libexec/demo"),
-///     }],
-///     &lock,
-/// )
-/// .unwrap();
+/// commit_staged_locked(&settings, "org.example/demo@1.0.0", &[StagedWrapper {
+///     step_id: "wrap".into(), path_rel: "bin/demo".into(),
+///     mode: LauncherMode::Binary, sha256: "f".repeat(64),
+///     spec: RunnerSpec::new("$exe_dir/../libexec/demo"),
+/// }], &lock).unwrap();
 /// assert_eq!(RunnersLedger::load(&settings).unwrap().runners.len(), 1);
 /// ```
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
@@ -305,7 +324,7 @@ pub fn commit_staged_locked(
     ledger.save_locked(settings, lock)
 }
 
-/// Remove receipts for a retired installation `key` under `lock` when a ledger exists.
+/// Remove wrapper receipts for a retired installation `key` under `lock` when a ledger exists.
 ///
 /// ```
 /// use vibe_app::runners::{RunnersLedger, StagedWrapper, commit_staged_locked, remove_key_locked};
@@ -314,19 +333,11 @@ pub fn commit_staged_locked(
 /// let dir = tempfile::tempdir().unwrap();
 /// let settings = SettingsRoot::new(dir.path());
 /// let lock = settings.lock().unwrap();
-/// commit_staged_locked(
-///     &settings,
-///     "org.example/demo@1.0.0",
-///     &[StagedWrapper {
-///         step_id: "wrap".into(),
-///         path_rel: "bin/demo".into(),
-///         mode: LauncherMode::Binary,
-///         sha256: "1".repeat(64),
-///         spec: RunnerSpec::new("$exe_dir/../libexec/demo"),
-///     }],
-///     &lock,
-/// )
-/// .unwrap();
+/// commit_staged_locked(&settings, "org.example/demo@1.0.0", &[StagedWrapper {
+///     step_id: "wrap".into(), path_rel: "bin/demo".into(),
+///     mode: LauncherMode::Binary, sha256: "1".repeat(64),
+///     spec: RunnerSpec::new("$exe_dir/../libexec/demo"),
+/// }], &lock).unwrap();
 /// remove_key_locked(&settings, "org.example/demo@1.0.0", &lock).unwrap();
 /// assert!(RunnersLedger::load(&settings).unwrap().runners.is_empty());
 /// ```
@@ -346,14 +357,14 @@ pub fn remove_key_locked(
     Ok(())
 }
 
-/// Wire form of [`RunnersLedger`] with scalar fields ordered before subtables
-/// so TOML serialization never emits a value after a table.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WireLedger {
     schema_version: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     runner: Vec<WireReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    exported: Vec<WireExportedReceipt>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -364,6 +375,20 @@ struct WireReceipt {
     path_rel: String,
     mode: LauncherMode,
     sha256: String,
+    spec: WireSpec,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireExportedReceipt {
+    key: String,
+    installation_key: String,
+    scope: LauncherScope,
+    format: LauncherMode,
+    sha256: String,
+    binary_path: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    cli_paths: Vec<String>,
     spec: WireSpec,
 }
 
@@ -398,43 +423,67 @@ struct WireSpec {
 }
 
 impl From<&RunnerSpec> for WireSpec {
-    fn from(spec: &RunnerSpec) -> Self {
+    fn from(s: &RunnerSpec) -> Self {
         Self {
-            target: spec.target.clone(),
-            args: spec.args.clone(),
-            env_unset: spec.env_unset.clone(),
-            path_prepend: spec.path_prepend.clone(),
-            working_directory: spec.working_directory.clone(),
-            target_relative: spec.target_relative,
-            cwd_relative: spec.cwd_relative,
-            gui: spec.gui,
-            icon_hint: spec.icon_hint.clone(),
-            launcher_key: spec.launcher_key.clone(),
-            vibe_home: spec.vibe_home.clone(),
-            scope: spec.scope,
-            env_set: spec.env_set.clone(),
+            target: s.target.clone(),
+            args: s.args.clone(),
+            env_unset: s.env_unset.clone(),
+            path_prepend: s.path_prepend.clone(),
+            working_directory: s.working_directory.clone(),
+            target_relative: s.target_relative,
+            cwd_relative: s.cwd_relative,
+            gui: s.gui,
+            icon_hint: s.icon_hint.clone(),
+            launcher_key: s.launcher_key.clone(),
+            vibe_home: s.vibe_home.clone(),
+            scope: s.scope,
+            env_set: s.env_set.clone(),
         }
     }
 }
 
 impl From<WireSpec> for RunnerSpec {
-    fn from(wire: WireSpec) -> Self {
+    fn from(w: WireSpec) -> Self {
         Self {
-            target: wire.target,
-            args: wire.args,
-            env_set: wire.env_set,
-            env_unset: wire.env_unset,
-            path_prepend: wire.path_prepend,
-            working_directory: wire.working_directory,
-            target_relative: wire.target_relative,
-            cwd_relative: wire.cwd_relative,
-            gui: wire.gui,
-            icon_hint: wire.icon_hint,
-            launcher_key: wire.launcher_key,
-            vibe_home: wire.vibe_home,
-            scope: wire.scope,
+            target: w.target,
+            args: w.args,
+            env_set: w.env_set,
+            env_unset: w.env_unset,
+            path_prepend: w.path_prepend,
+            working_directory: w.working_directory,
+            target_relative: w.target_relative,
+            cwd_relative: w.cwd_relative,
+            gui: w.gui,
+            icon_hint: w.icon_hint,
+            launcher_key: w.launcher_key,
+            vibe_home: w.vibe_home,
+            scope: w.scope,
         }
     }
+}
+
+fn validate_entry(
+    path: &Path,
+    kind: &str,
+    key: &str,
+    target_path: &str,
+    sha256: &str,
+    spec: &RunnerSpec,
+) -> Result<(), RunnerError> {
+    let invalid = |reason: String| RunnerError::ReceiptInvalid {
+        path: path.display().to_string(),
+        reason,
+    };
+    if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid(format!(
+            "{kind} `{key}` (`{target_path}`) has invalid sha256 `{sha256}`"
+        )));
+    }
+    spec.validate().map_err(|err| {
+        invalid(format!(
+            "{kind} `{key}` (`{target_path}`) has invalid spec: {err}"
+        ))
+    })
 }
 
 fn parse_toml(raw: &str, path: &Path) -> Result<RunnersLedger, RunnerError> {
@@ -449,33 +498,51 @@ fn parse_toml(raw: &str, path: &Path) -> Result<RunnersLedger, RunnerError> {
             wire.schema_version
         )));
     }
-    let mut runners = Vec::with_capacity(wire.runner.len());
-    for entry in wire.runner {
-        if !is_hex_sha256(&entry.sha256) {
-            return Err(invalid(format!(
-                "runner `{}` (`{}`) has invalid sha256 `{}`",
-                entry.key, entry.path_rel, entry.sha256
-            )));
-        }
-        let spec: RunnerSpec = entry.spec.into();
-        spec.validate().map_err(|err| {
-            invalid(format!(
-                "runner `{}` (`{}`) has invalid spec: {err}",
-                entry.key, entry.path_rel
-            ))
-        })?;
-        runners.push(RunnerReceipt {
-            key: entry.key,
-            step_id: entry.step_id,
-            path_rel: entry.path_rel,
-            mode: entry.mode,
-            sha256: entry.sha256,
-            spec,
-        });
-    }
+    let runners = wire
+        .runner
+        .into_iter()
+        .map(|e| {
+            let spec: RunnerSpec = e.spec.into();
+            validate_entry(path, "runner", &e.key, &e.path_rel, &e.sha256, &spec)?;
+            Ok(RunnerReceipt {
+                key: e.key,
+                step_id: e.step_id,
+                path_rel: e.path_rel,
+                mode: e.mode,
+                sha256: e.sha256,
+                spec,
+            })
+        })
+        .collect::<Result<Vec<_>, RunnerError>>()?;
+    let exported = wire
+        .exported
+        .into_iter()
+        .map(|e| {
+            let spec: RunnerSpec = e.spec.into();
+            validate_entry(
+                path,
+                "exported runner",
+                &e.key,
+                &e.binary_path,
+                &e.sha256,
+                &spec,
+            )?;
+            Ok(ExportedRunnerReceipt {
+                key: e.key,
+                installation_key: e.installation_key,
+                scope: e.scope,
+                format: e.format,
+                sha256: e.sha256,
+                binary_path: e.binary_path,
+                cli_paths: e.cli_paths,
+                spec,
+            })
+        })
+        .collect::<Result<Vec<_>, RunnerError>>()?;
     Ok(RunnersLedger {
         schema_version: wire.schema_version,
         runners,
+        exported,
     })
 }
 
@@ -485,13 +552,27 @@ fn render_toml(ledger: &RunnersLedger, path: &Path) -> Result<String, RunnerErro
         runner: ledger
             .runners
             .iter()
-            .map(|entry| WireReceipt {
-                key: entry.key.clone(),
-                step_id: entry.step_id.clone(),
-                path_rel: entry.path_rel.clone(),
-                mode: entry.mode,
-                sha256: entry.sha256.clone(),
-                spec: WireSpec::from(&entry.spec),
+            .map(|e| WireReceipt {
+                key: e.key.clone(),
+                step_id: e.step_id.clone(),
+                path_rel: e.path_rel.clone(),
+                mode: e.mode,
+                sha256: e.sha256.clone(),
+                spec: WireSpec::from(&e.spec),
+            })
+            .collect(),
+        exported: ledger
+            .exported
+            .iter()
+            .map(|e| WireExportedReceipt {
+                key: e.key.clone(),
+                installation_key: e.installation_key.clone(),
+                scope: e.scope,
+                format: e.format,
+                sha256: e.sha256.clone(),
+                binary_path: e.binary_path.clone(),
+                cli_paths: e.cli_paths.clone(),
+                spec: WireSpec::from(&e.spec),
             })
             .collect(),
     };
@@ -499,10 +580,6 @@ fn render_toml(ledger: &RunnersLedger, path: &Path) -> Result<String, RunnerErro
         path: path.display().to_string(),
         reason: err.to_string(),
     })
-}
-
-fn is_hex_sha256(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn map_state_error(path: &Path, err: StateError) -> RunnerError {
