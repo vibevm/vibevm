@@ -10,7 +10,16 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+#[cfg(unix)]
+mod control_unix;
+#[cfg(windows)]
+mod control_windows;
 mod exec;
+mod ledger;
+mod logs;
+mod protocol;
+mod runner;
+pub use runner::{cancel_hook, hook_logs, hook_status, launch_pipeline, run_pipeline};
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -22,7 +31,7 @@ use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
 use crate::git::RepoContext;
 
-use exec::{prompt_tty_confirmation, render_hook_template, spawn_hook_command};
+use exec::{hook_command, prompt_tty_confirmation};
 
 /// Lifecycle phases supported by `vwt` hooks.
 ///
@@ -142,7 +151,7 @@ impl fmt::Display for HookPhase {
 /// };
 /// assert_eq!(ctx.slot, Some(1));
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
@@ -384,6 +393,7 @@ impl HookPlan {
             }
         }
         Ok(ApprovedHookPlan {
+            repo_key: Some(self.repo_key),
             entries: self.entries,
         })
     }
@@ -405,6 +415,7 @@ impl HookPlan {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct ApprovedHookPlan {
+    repo_key: Option<String>,
     entries: Vec<PlannedHook>,
 }
 
@@ -422,6 +433,7 @@ impl ApprovedHookPlan {
     )]
     pub const fn empty() -> Self {
         Self {
+            repo_key: None,
             entries: Vec::new(),
         }
     }
@@ -494,8 +506,17 @@ impl ApprovedHookPlan {
     pub fn run_phase(&self, phase: HookPhase, ctx: &HookContext) -> WtResult<Vec<HookRunResult>> {
         let mut results = Vec::new();
         for entry in self.entries.iter().filter(|e| e.phase == phase) {
-            let rendered = render_hook_template(&entry.raw_template, ctx);
-            let status = spawn_hook_command(&rendered, phase, ctx)?;
+            let vars = crate::template::hook_vars(ctx, phase, self.repo_key.as_deref());
+            let rendered = crate::template::eval_template(
+                &entry.raw_template,
+                crate::cli::EvalContext::Hook,
+                &vars,
+                "approved hooks",
+                phase.as_str(),
+            )?;
+            let status = hook_command(&rendered, phase, ctx)
+                .status()
+                .map_err(|e| WtError::io(&ctx.worktree_path, e))?;
             if !status.success() {
                 return Err(WtError::HookFailed {
                     phase: phase.as_str().to_owned(),

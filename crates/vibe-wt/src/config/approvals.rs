@@ -197,7 +197,10 @@ impl ApprovalsStore {
     )]
     pub fn approve(&mut self, repo_key: &str, command_template: &str) -> WtResult<()> {
         validate_repo_approval_key(repo_key)?;
-        let entries = self.projects.entry(repo_key.to_owned()).or_default();
+        let entries = self
+            .projects
+            .entry(approval_domain(repo_key, command_template))
+            .or_default();
         if !entries.iter().any(|c| c == command_template) {
             entries.push(command_template.to_owned());
         }
@@ -221,7 +224,7 @@ impl ApprovalsStore {
             return false;
         }
         self.projects
-            .get(repo_key)
+            .get(&approval_domain(repo_key, command_template))
             .is_some_and(|cmds| cmds.iter().any(|c| c == command_template))
     }
 
@@ -261,4 +264,17 @@ fn validate_repo_approval_key(repo_key: &str) -> WtResult<()> {
         });
     }
     Ok(())
+}
+
+// Separate map namespace: raw legacy approvals cannot alias a newly executable dialect.
+fn approval_domain(repo: &str, raw: &str) -> String {
+    if crate::template::is_jinja(raw) {
+        format!(
+            "jinja-3.1/shell-v1/{}/{}\0{repo}",
+            std::env::consts::OS,
+            repo.len()
+        )
+    } else {
+        repo.into()
+    }
 }
