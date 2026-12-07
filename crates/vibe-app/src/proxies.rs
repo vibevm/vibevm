@@ -11,11 +11,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use vibe_core::manifest::is_command_name;
+use vibe_exe_runner_kit::LauncherMode;
 
 use crate::error::AppError;
 use crate::settings::{MutationLock, SettingsRoot, io};
-mod ownership;
+pub(crate) mod ownership;
 mod pointer;
+pub(crate) mod script_proxy;
 mod upgrade;
 pub(crate) use upgrade::{CapturedImage, before_publication, for_publication};
 
@@ -96,7 +98,26 @@ pub fn sync_locked(
     lock: &MutationLock,
 ) -> Result<(), AppError> {
     lock.require_home(settings)?;
-    if !current.iter().any(|name| command_name(name)) {
+    let valid_current: Vec<&str> = current
+        .iter()
+        .map(String::as_str)
+        .filter(|name| command_name(name))
+        .collect();
+    if valid_current.is_empty() {
+        return sync_captured(
+            settings,
+            &settings.proxy_dir(),
+            previous,
+            current,
+            None,
+            lock,
+        );
+    }
+    let inventory = ownership::Inventory::load(settings)?;
+    if valid_current
+        .iter()
+        .all(|name| inventory.is_script_command(name))
+    {
         return sync_captured(
             settings,
             &settings.proxy_dir(),
@@ -142,22 +163,55 @@ pub(crate) fn sync_captured(
     lock: &MutationLock,
 ) -> Result<(), AppError> {
     lock.require_home(settings)?;
-    let wanted: Vec<_> = current
+    // The shared `opt/bin` holds other tenants' files: every write is
+    // checked before the first one, and only vibe's own proxies are removed
+    // (`ownership`). An installation's private proxy directory is vibe's.
+    let shared = dir == settings.proxy_dir();
+    let mut inventory = if shared {
+        Some(ownership::Inventory::load(settings)?)
+    } else {
+        None
+    };
+
+    let wanted: Vec<(String, LauncherMode, String, PathBuf)> = current
         .iter()
         .filter(|name| command_name(name))
-        .map(|name| dir.join(proxy_file_name(name)))
+        .map(|name| {
+            let format = inventory
+                .as_ref()
+                .map(|inv| inv.format_for_command(name))
+                .unwrap_or(LauncherMode::Binary);
+            let file = script_proxy::proxy_file_name_for_mode(name, format, cfg!(windows));
+            let path = dir.join(&file);
+            (name.clone(), format, file, path)
+        })
         .collect();
-    for path in wanted.iter().chain(
-        previous
-            .difference(current)
-            .filter(|name| command_name(name))
-            .map(|name| dir.join(proxy_file_name(name)))
-            .collect::<Vec<_>>()
-            .iter(),
-    ) {
+    let obsolete: Vec<(String, String, PathBuf)> = previous
+        .difference(current)
+        .filter(|name| command_name(name))
+        .map(|name| {
+            let file = inventory
+                .as_ref()
+                .and_then(|inv| inv.entry_for_command(name, cfg!(windows)))
+                .map(|record| record.name.clone())
+                .unwrap_or_else(|| proxy_file_name(name));
+            let path = dir.join(&file);
+            (name.clone(), file, path)
+        })
+        .collect();
+
+    for path in wanted
+        .iter()
+        .map(|(_, _, _, path)| path)
+        .chain(obsolete.iter().map(|(_, _, path)| path))
+    {
         upgrade::regular(settings, path)?;
     }
-    if !wanted.is_empty() {
+
+    let needs_binary_image = wanted
+        .iter()
+        .any(|(_, format, _, _)| *format == LauncherMode::Binary);
+    if needs_binary_image {
         let image = image.ok_or_else(|| crate::StateError::ProxyUpgrade {
             path: dir.display().to_string(),
             reason: "proxy writes require the captured image".into(),
@@ -170,21 +224,16 @@ pub(crate) fn sync_captured(
             .into());
         }
     }
-    // The shared `opt/bin` holds other tenants' files: every write is
-    // checked before the first one, and only vibe's own proxies are removed
-    // (`ownership`). An installation's private proxy directory is vibe's.
-    let shared = dir == settings.proxy_dir();
-    let mut inventory = if shared {
-        Some(ownership::Inventory::load(settings)?)
-    } else {
-        None
-    };
+
     let image_bytes = image.map(|image| image.bytes.as_slice());
     if let Some(inventory) = &inventory {
-        for name in current.iter().filter(|name| command_name(name)) {
-            let file = proxy_file_name(name);
-            let path = dir.join(&file);
-            if !inventory.classify(&file, &path, image_bytes).writable() {
+        for (name, format, file, path) in &wanted {
+            let check_image = if *format == LauncherMode::Binary {
+                image_bytes
+            } else {
+                None
+            };
+            if !inventory.classify(file, path, check_image).writable() {
                 return Err(AppError::ForeignProxy {
                     dir: dir.display().to_string(),
                     name: name.clone(),
@@ -194,7 +243,7 @@ pub(crate) fn sync_captured(
         }
         // Proxies in an install root's `bin` find this home through the
         // store's pointer (`PROP-019#install-root`).
-        if !wanted.is_empty() && image.is_some() {
+        if !wanted.is_empty() && (image.is_some() || !needs_binary_image) {
             pointer::ensure(settings)?;
         }
         // Proxies written to `<settings>/opt/bin` before the applications
@@ -202,66 +251,68 @@ pub(crate) fn sync_captured(
         // name loses its copy there too, when it is still as vibe wrote it.
         if settings.install_root().is_some() {
             let legacy = settings.home_proxy_dir();
-            for name in previous
-                .difference(current)
-                .filter(|name| command_name(name))
-            {
-                let file = proxy_file_name(name);
-                let path = legacy.join(&file);
+            for (_, file, _) in &obsolete {
+                let path = legacy.join(file);
                 if upgrade::regular(settings, &path)?
-                    && inventory.classify(&file, &path, image_bytes).removable()
+                    && inventory.classify(file, &path, image_bytes).removable()
                 {
                     fs::remove_file(&path).map_err(|e| io("removing", &path, e))?;
                 }
             }
         }
     }
-    for name in previous
-        .difference(current)
-        .filter(|name| command_name(name))
-    {
-        let file = proxy_file_name(name);
-        let path = dir.join(&file);
+    for (_, file, path) in &obsolete {
         if let Some(inventory) = &mut inventory {
-            match inventory.classify(&file, &path, image_bytes) {
+            match inventory.classify(file, path, image_bytes) {
                 ownership::Ownership::Absent => {
-                    inventory.forget(&file);
+                    inventory.forget(file);
                     continue;
                 }
                 // Not a proxy this vibe wrote (or rewritten since): the
                 // name is released, the file is left to its owner.
                 found if !found.removable() => {
-                    inventory.forget(&file);
+                    inventory.forget(file);
                     continue;
                 }
-                _ => inventory.forget(&file),
+                _ => inventory.forget(file),
             }
         }
-        match fs::remove_file(&path) {
+        match fs::remove_file(path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(io("removing", &path, e).into()),
+            Err(e) => return Err(io("removing", path, e).into()),
         }
     }
-    if wanted.is_empty() || image.is_none() {
+    if wanted.is_empty() {
         if let Some(inventory) = &inventory {
             inventory.save()?;
         }
         return Ok(());
     }
     fs::create_dir_all(dir).map_err(|e| io("creating", dir, e))?;
-    let Some(image) = image else {
-        return Ok(());
-    };
-    for path in wanted {
-        if !fs::read(&path).is_ok_and(|bytes| bytes == image.bytes) {
-            place(&path, &image.bytes)?;
-        }
-        if let (Some(inventory), Some(file)) = (
-            &mut inventory,
-            path.file_name().and_then(|name| name.to_str()),
-        ) {
-            inventory.record(file, &image.bytes);
+    for (name, format, file, path) in wanted {
+        match format {
+            LauncherMode::Binary => {
+                let Some(image) = image else {
+                    continue;
+                };
+                if !fs::read(&path).is_ok_and(|bytes| bytes == image.bytes) {
+                    place(&path, &image.bytes)?;
+                }
+                if let Some(inventory) = &mut inventory {
+                    inventory.record(&file, &image.bytes);
+                }
+            }
+            LauncherMode::Script => {
+                let script_bytes =
+                    script_proxy::render_proxy_script(settings, &name, cfg!(windows));
+                if !fs::read(&path).is_ok_and(|bytes| bytes == script_bytes) {
+                    place(&path, &script_bytes)?;
+                }
+                if let Some(inventory) = &mut inventory {
+                    inventory.record_entry(&file, Some(&name), LauncherMode::Script, &script_bytes);
+                }
+            }
         }
     }
     if let Some(inventory) = &inventory {

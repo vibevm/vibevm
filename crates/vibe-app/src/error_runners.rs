@@ -72,4 +72,30 @@ pub enum RunnerError {
           fix: verify permissions on `{path}` or retry from an elevated shell)"
     )]
     SystemRemovalFailed { path: String, reason: String },
+    /// A launcher path is occupied by a file not managed by vibe.
+    #[error(
+        "launcher `{path}` is not managed by vibe: {reason} \
+         (violates spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime; \
+          fix: remove or rename the foreign file, or convert only vibe-managed launchers)"
+    )]
+    ForeignLauncher { path: String, reason: String },
+    /// A managed launcher file was modified on disk after its receipt digest was recorded.
+    #[error(
+        "launcher `{path}` was modified outside vibe \
+         (recorded sha256 `{expected_sha256}`, live sha256 `{actual_sha256}`) \
+         (violates spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime; \
+          fix: inspect local edits on `{path}` and re-run with `--force` to overwrite)"
+    )]
+    ModifiedLauncher {
+        path: String,
+        expected_sha256: String,
+        actual_sha256: String,
+    },
+    /// The requested launcher path does not exist.
+    #[error(
+        "launcher `{path}` does not exist \
+         (violates spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime; \
+          fix: verify the launcher path or package name and retry)"
+    )]
+    NotFound { path: String },
 }

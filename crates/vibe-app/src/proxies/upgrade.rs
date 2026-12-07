@@ -145,9 +145,11 @@ pub(super) fn regular(settings: &SettingsRoot, path: &Path) -> Result<bool, Stat
     Ok(true)
 }
 fn existing(settings: &SettingsRoot, previous: &Index) -> Result<Vec<PathBuf>, StateError> {
+    let inventory = super::ownership::Inventory::load(settings)
+        .map_err(|e| failure(&settings.index_path(), e.to_string()))?;
     let mut paths = BTreeSet::new();
     for command in crate::alternatives::reserved_names(previous) {
-        if command_name(&command) {
+        if command_name(&command) && !inventory.is_script_command(&command) {
             paths.insert(settings.proxy_dir().join(proxy_file_name(&command)));
             // A copy left in the home's own `opt/bin` from before the
             // install root still runs and must read the new index too.
@@ -183,10 +185,12 @@ pub(crate) fn for_publication(
     image: &Path,
 ) -> Result<Option<CapturedImage>, StateError> {
     let (previous, stored_four) = Index::load_with_protocol(settings)?;
+    let inventory = super::ownership::Inventory::load(settings)
+        .map_err(|e| failure(&settings.index_path(), e.to_string()))?;
     let migrating = next.minimum_reader() > stored_four;
     let needed = crate::alternatives::reserved_names(next)
         .iter()
-        .any(|name| command_name(name))
+        .any(|name| command_name(name) && !inventory.is_script_command(name))
         || (migrating && !existing(settings, &previous)?.is_empty());
     needed
         .then(|| CapturedImage::read_for_reader(image, next.minimum_reader().max(stored_four)))
@@ -215,28 +219,34 @@ pub(crate) fn before_publication(
     let image = image.filter(|i| i.reader >= next.minimum_reader()).ok_or_else(|| failure(&settings.index_path(), "new index protocol publication needs a compatible proxy image for existing commands; use the application operation API"))?;
     // Preflight the entire inventory before replacing any executable. No removal
     // or new session exposure occurs here; new bytes also understand index3.
-    // A shared `opt/bin` copy is rewritten only when it is vibe's own.
+    // A shared `opt/bin` copy is rewritten only when it is vibe's own, and
+    // recorded `format = "script"` proxies are preserved untouched.
     let inventory = super::ownership::Inventory::load(settings)
         .map_err(|e| failure(&settings.index_path(), e.to_string()))?;
-    for path in &paths {
+    let mut binary_paths = Vec::with_capacity(paths.len());
+    for path in paths {
         let file = path
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or_default();
         let shared = path.parent() == Some(settings.proxy_dir().as_path())
             || path.parent() == Some(settings.home_proxy_dir().as_path());
+        if shared && inventory.is_script_file(file) {
+            continue;
+        }
         if shared
             && !inventory
-                .classify(file, path, Some(&image.bytes))
+                .classify(file, &path, Some(&image.bytes))
                 .writable()
         {
             return Err(failure(
-                path,
+                &path,
                 "not a proxy this vibe wrote; remove or rename it, then re-run",
             ));
         }
+        binary_paths.push(path);
     }
-    for path in paths {
+    for path in binary_paths {
         if fs::read(&path).map_err(|e| io("reading proxy", &path, e))? != image.bytes {
             super::place(&path, &image.bytes).map_err(|e| failure(&path, e.to_string()))?;
         }

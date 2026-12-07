@@ -232,6 +232,9 @@ codes!(RUNNER, RunnerError [] {
     ReceiptIo => "runners_receipt_io", Failure, "reading or writing applications/runners.toml failed";
     SystemPermissionDenied => "system_launcher_permission_denied", Refusal, "writing or removing a system-scope launcher path was refused by OS permissions";
     SystemRemovalFailed => "system_launcher_removal_failed", Failure, "removing an exported launcher path failed";
+    ForeignLauncher => "foreign_launcher", Refusal, "the file at the launcher path is not a vibe-managed binary or script";
+    ModifiedLauncher => "modified_launcher", Refusal, "the managed launcher file does not match its recorded sha256 digest";
+    NotFound => "launcher_not_found", Refusal, "the target launcher path does not exist";
 });
 
 codes!(APP, AppError [Configuration, State, Catalog, Storage, Resolve, Installer, Launch, Step, Agent, Lifecycle, Paths, Versions, VersionFile, Runner] {

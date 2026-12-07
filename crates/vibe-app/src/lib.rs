@@ -175,8 +175,9 @@ pub use resolve::{
 };
 pub use runners::receipts::ExportedRunnerReceipt;
 pub use runners::{
-    RUNNERS_SCHEMA_VERSION, RunnerReceipt, RunnersLedger, StagedWrapper, commit_staged_locked,
-    remove_key_locked,
+    ConvertAction, ConvertOptions, ConvertReport, ConvertSurface, ConvertTarget, CreatedLauncher,
+    InspectedLauncher, RUNNERS_SCHEMA_VERSION, RunnerReceipt, RunnersLedger, StagedWrapper,
+    commit_staged_locked, convert, create_standalone, inspect_path, remove_key_locked,
 };
 pub use select::{
     Choice, Chooser, InstallChoice, detected_arch, detected_platform, options_listing,
