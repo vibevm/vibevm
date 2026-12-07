@@ -412,3 +412,49 @@ pub fn evaluate(
         native_candidates,
     })
 }
+
+impl HeldEvaluation {
+    /// Project only live section anchors from the documents the native planner actually changes.
+    pub fn anchor_delta(&self) -> (BTreeMap<String, String>, BTreeSet<String>) {
+        fn ids(sections: &[vibe_specdoc::doc::Section], out: &mut BTreeSet<String>) {
+            for s in sections {
+                if !super::model::is_tombstone(s) {
+                    out.extend(s.id.iter().cloned());
+                    ids(&s.sections, out);
+                }
+            }
+        }
+        let mut new = BTreeMap::new();
+        let mut removed = BTreeSet::new();
+        let EvaluationSource::Native(model) = &self.source else {
+            return (new, removed);
+        };
+        for (doc, after) in &self.evaluation.documents {
+            let base = format!("spec://{}/{doc}", model.manifest.coordinate());
+            let mut before_ids = BTreeSet::new();
+            let mut after_ids = BTreeSet::new();
+            if let Some(d) = self.baseline.get(doc) {
+                ids(&d.doc.sections, &mut before_ids);
+            }
+            ids(&after.sections, &mut after_ids);
+            for id in before_ids.difference(&after_ids) {
+                removed.insert(format!("{base}#{id}"));
+            }
+            for id in after_ids.difference(&before_ids) {
+                let address = format!("{base}#{id}");
+                if let Some(op) = self.evaluation.plan.operations.iter().find(|r| {
+                    r.outcome == super::OperationOutcome::Apply
+                        && (r.target == address
+                            || r.renamed_to.as_ref() == Some(&address)
+                            || (r.target.split_once('#').is_some_and(|(d, _)| d == base)
+                                && model.payload_of(&r.id).is_some_and(|p| {
+                                    super::model::find_section(&p.section.sections, id).is_some()
+                                })))
+                }) {
+                    new.insert(address, op.id.clone());
+                }
+            }
+        }
+        (new, removed)
+    }
+}

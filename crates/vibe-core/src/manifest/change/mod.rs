@@ -409,7 +409,7 @@ mod delta;
 pub use delta::{
     BasePin, ChangeDelta, DELTA_FILE, DELTA_LOCK, DELTA_RECIPE, DeltaError, DeltaErrorKind,
     DeltaIdentity, DeltaPayload, DeltaPin, DeltaPinPlan, Operation, OperationClass, PAYLOAD_DIR,
-    acquire_delta_lock, append_delta_operation, plan_delta_pins,
+    acquire_delta_lock, append_delta_operation, drop_delta_operation, plan_delta_pins,
 };
 #[cfg(test)]
 mod delta_cases;

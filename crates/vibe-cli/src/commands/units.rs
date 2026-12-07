@@ -29,6 +29,18 @@ pub fn run(ctx: &Context, args: UnitsArgs) -> Result<()> {
     if ctx.is_json() {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
+        for d in &report.diagnostics {
+            let file = d.file.as_deref().unwrap_or("source");
+            let line = d.start_line.map(|n| format!(":{n}")).unwrap_or_default();
+            eprintln!(
+                "{file}{line}: {}: {}; fix: {}",
+                d.code,
+                d.message,
+                d.fix
+                    .as_deref()
+                    .unwrap_or("check source availability and rerun vibe units")
+            );
+        }
         let text = text::render(&report);
         if ctx.is_quiet() {
             ctx.summary(text.lines().next().unwrap_or_default());

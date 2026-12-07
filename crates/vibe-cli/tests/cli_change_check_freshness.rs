@@ -16,6 +16,8 @@ fn local_scaffold() -> (Overlay, PathBuf) {
         String::from_utf8_lossy(&out.stderr)
     );
     let dir = o.change_dir().with_file_name(LOCAL);
+    fs::write(dir.join("intent.md"), "Document the intended behavior.").unwrap();
+    fs::write(dir.join("acceptance.md"), "Verify the observed behavior.").unwrap();
     (o, dir)
 }
 

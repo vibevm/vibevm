@@ -85,7 +85,7 @@ impl RecipeStep<'_> {
         let action = match op.class {
             Remove if op.heir.is_some() => Action::Merge,
             Remove => Action::Retire,
-            Add => Action::Promote,
+            Add | AddDoc => Action::Promote,
             Move | Rename => Action::BoundarySelection,
             Replace | Retext => Action::NoncontractUpdate,
         };

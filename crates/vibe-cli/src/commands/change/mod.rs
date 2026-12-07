@@ -104,12 +104,13 @@ fn list_text(list: &ChangeList) -> Result<String> {
         if let Some(mount) = row.mount.as_deref() {
             let id = dialect::shown_id(&row.id, Some(mount));
             let suffix = if row.valid { "" } else { " (invalid)" };
-            writeln!(text, "{id}{suffix}")?;
+            writeln!(text, "[{}] {id}{suffix}", row.lifecycle)?;
             continue;
         }
         writeln!(
             text,
-            "{} {}",
+            "[{}] {} {}",
+            row.lifecycle,
             row.id,
             row.title.as_deref().unwrap_or("(invalid)")
         )?;

@@ -40,6 +40,8 @@ pub struct DomainRow {
     pub published: Vec<String>,
     pub installed: Vec<String>,
     pub project_process: Option<String>,
+    #[serde(skip)]
+    pub active_changes: Option<Vec<String>>,
     pub change_overrides: BTreeMap<String, String>,
     pub health: Vec<Measurement>,
     pub snapshot: Option<crate::slop::SlopSnapshot>,
@@ -307,6 +309,20 @@ pub fn diagnose_held_domain(
         };
         let mut row = DomainRow::new(base);
         row.missing.extend(d.errors().map(str::to_owned));
+        if row.missing.is_empty() {
+            row.active_changes = Some(
+                d.files()
+                    .filter_map(|(path, rel)| {
+                        let id = rel
+                            .strip_prefix("vibevm/vibespecs/changes/")?
+                            .strip_suffix("/change.toml")?;
+                        let dir = path.strip_suffix("/change.toml")?;
+                        (!id.contains('/') && !tree.files.contains(&format!("{dir}/closure.toml")))
+                            .then(|| id.to_owned())
+                    })
+                    .collect(),
+            );
+        }
         if row.missing.is_empty() {
             if let Some(m) = native.get(base) {
                 row.witnesses.push(join(base, "vibe.toml"));

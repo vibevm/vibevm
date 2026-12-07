@@ -159,6 +159,7 @@ const DISPOSITION_RULES: &[DispositionRule] = &[
     rule("where", ServedViaMcp("where_context")),
     rule("why", DiagnosticOrMetaCliOnly),
     rule("workflow start", ServedViaMcp("workflow_start")),
+    rule("workflow list", DiagnosticOrMetaCliOnly),
     rule("workflow status", ServedViaMcp("workflow_status")),
     rule("workflow next", ServedViaMcp("workflow_next")),
     rule("workflow decide", ServedViaMcp("workflow_decide")),
@@ -295,6 +296,12 @@ fn every_mcp_tool_is_mapped_with_zero_orphans_or_dangling_names() {
 
 #[test]
 fn leaf_override_precedence_picks_longest_matching_prefix() {
+    for leaf in ["change op add-doc", "change op drop"] {
+        assert_eq!(
+            resolve_rule(leaf).map(|(_, r)| r.reason),
+            Some(AuthoringOrTransformCli)
+        );
+    }
     assert_eq!(
         resolve_rule("change op add").map(|(_, r)| r.reason),
         Some(AuthoringOrTransformCli)

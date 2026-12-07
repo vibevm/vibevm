@@ -1,5 +1,6 @@
 //! Translate local delivery arguments into portable kernel requests.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CLI-SURFACE");
+mod compact;
 mod decide;
 mod deslop;
 mod promotion;
@@ -29,7 +30,16 @@ pub fn run(
     env: fn(&str) -> Option<String>,
 ) -> anyhow::Result<Option<u8>> {
     let relay = matches!(args.command, WorkflowVerb::Next { relay: true, .. });
-    let result = execute(&args.path, args.command, env);
+    let mut command = args.command;
+    if let WorkflowVerb::Diagnose {
+        compact,
+        include_import_preview,
+        ..
+    } = &mut command
+    {
+        *compact |= !ctx.is_json() && !*include_import_preview;
+    }
+    let result = execute(&args.path, command, env);
     if relay && let Ok(v) = &result {
         render::relay(&args.path, v)?;
     }
@@ -98,16 +108,23 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
             }
             destination
         }
-        Status { destination, .. }
+        List { destination }
+        | Status { destination, .. }
         | Move { destination, .. }
         | Decide { destination, .. }
         | Next { destination, .. } => destination,
-        Diagnose { domain } => {
-            return serde_json::to_value(vibe_workflow::diagnose::diagnose_held_domain(
-                &project,
-                domain.as_deref(),
-            )?)
-            .map_err(|_| InvalidState.into());
+        Diagnose {
+            domain,
+            compact: short,
+            ..
+        } => {
+            let diagnosis =
+                vibe_workflow::diagnose::diagnose_held_domain(&project, domain.as_deref())?;
+            return if *short {
+                Ok(compact::view(&diagnosis))
+            } else {
+                serde_json::to_value(diagnosis).map_err(|_| InvalidState.into())
+            };
         }
         Slop { .. } => return slop::scan(&project, &verb, env),
     };
@@ -160,6 +177,7 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
                 ),
             )
         }
+        List { .. } => store.list(),
         Status { session, .. } => store.status(&session),
         Move {
             session,

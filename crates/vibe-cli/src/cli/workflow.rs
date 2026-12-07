@@ -38,6 +38,11 @@ pub enum WorkflowVerb {
         #[arg(long)]
         destination: Option<PathBuf>,
     },
+    /// List sessions recorded in this project without changing them.
+    List {
+        #[arg(long)]
+        destination: Option<PathBuf>,
+    },
     /// Read the committed session without advancing it.
     Status {
         #[arg(long)]
@@ -102,6 +107,12 @@ pub enum WorkflowVerb {
         /// Limit diagnosis to one project-relative domain (e.g. `.` or `sub/pkg`).
         #[arg(long)]
         domain: Option<String>,
+        /// Include full domain evidence and import candidates.
+        #[arg(long, conflicts_with = "compact")]
+        include_import_preview: bool,
+        /// Use the bounded summary even for machine output.
+        #[arg(long)]
+        compact: bool,
     },
     /// Observe the selected domain; enforce reviewed ceilings only when opted in.
     Slop {

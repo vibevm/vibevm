@@ -78,7 +78,7 @@ fn main() -> Result<()> {
         Cmd::Codegen => run_codegen(),
         Cmd::OpencodeBases(args) => opencode_bases::run(args),
         Cmd::CheckCodegen => run_check_codegen(),
-        Cmd::Specmap { check } => run_specmap(check),
+        Cmd::Specmap { check, with_change } => run_specmap(check, with_change.as_deref()),
         Cmd::SyncEngines { check } => run_sync_engines(check),
         Cmd::EmbedDocShell { no_build } => run_embed_doc_shell(&repo_root()?, no_build),
         Cmd::Dist { command } => run_dist(&repo_root()?, command),

@@ -44,6 +44,9 @@ pub(crate) enum Cmd {
         /// of writing; non-zero exit on drift.
         #[arg(long)]
         check: bool,
+        /// Validate citations against this open native change without publishing its anchors.
+        #[arg(long, requires = "check", value_name = "ID")]
+        with_change: Option<String>,
     },
 
     /// Run workspace tests via nextest and diff against the xfail-strict

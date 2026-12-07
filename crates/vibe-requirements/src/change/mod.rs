@@ -2,7 +2,9 @@
 //! `close` write project files under the fold rules of PROP-080; no scheduler.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SAVED-READ");
 mod close;
+pub mod lifecycle;
 pub mod op;
+pub mod scaffold;
 pub use close::{CLOSE_PROTOCOL, CloseOutcome, CloseReport, close_change, close_dialect_change};
 #[cfg(test)]
 mod close_cases;

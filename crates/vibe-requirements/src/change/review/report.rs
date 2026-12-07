@@ -113,9 +113,10 @@ fn operation(
     op: &Operation,
     view: &OperationView,
     base: Option<&str>,
+    document_text: Option<String>,
 ) -> ReviewOperation {
     let before_text = view.before.as_ref().map(section_xml);
-    let after_text = view.after.as_ref().map(section_xml);
+    let after_text = document_text.or_else(|| view.after.as_ref().map(section_xml));
     let fields = diff(
         before_text.as_deref(),
         after_text.as_deref(),
@@ -197,7 +198,14 @@ fn project(
             let Some(view) = fold.operation_view(&row.id) else {
                 unreachable!("every planned operation has a captured view")
             };
-            operation(row, op, &view, base.as_deref())
+            let document_text = (op.class == crate::change::OperationClass::AddDoc)
+                .then(|| {
+                    split_address(&op.target)
+                        .and_then(|(d, _)| fold.documents.get(&d))
+                        .map(vibe_specdoc::to_xml)
+                })
+                .flatten();
+            operation(row, op, &view, base.as_deref(), document_text)
         })
         .collect();
     let (coverage, coverage_snapshot) = if with_coverage {

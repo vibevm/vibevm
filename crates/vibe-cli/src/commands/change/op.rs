@@ -32,6 +32,21 @@ pub(super) fn run(ctx: &Context, args: ChangeOpArgs) -> anyhow::Result<Option<u8
     use OperationClass::*;
     let mut payload = None;
     let (common, class, reason, heir, to_key, parent) = match args.verb {
+        ChangeOpVerb::Drop {
+            op_id,
+            change,
+            path,
+        } => {
+            let report = match super::selected(&path) {
+                Ok(sel) => vibe_requirements::change::op::drop_pending(&sel, &change, &op_id),
+                Err(e) => ChangeOpReport::unavailable(&change, e),
+            };
+            return render(ctx, report);
+        }
+        ChangeOpVerb::AddDoc { common, title } => {
+            payload = Some(PayloadInput::Document(title));
+            (common, AddDoc, None, None, None, None)
+        }
         ChangeOpVerb::Add {
             common,
             parent,
@@ -97,6 +112,9 @@ pub(super) fn run(ctx: &Context, args: ChangeOpArgs) -> anyhow::Result<Option<u8
         ),
         Err(error) => ChangeOpReport::unavailable(&common.change, format!("{error:#}")),
     };
+    render(ctx, report)
+}
+fn render(ctx: &Context, report: ChangeOpReport) -> anyhow::Result<Option<u8>> {
     if ctx.is_json() {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {

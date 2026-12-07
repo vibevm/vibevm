@@ -138,6 +138,8 @@ pub use workspace::*;
                   them into project-level spec content that AI agents read at session boot."
 )]
 pub struct Cli {
+    /// Stop cooperatively when this file appears.
+    ///
     /// Request a cooperative stop of this operation by creating this file. Vibe never deletes it.
     #[arg(long, global = true)]
     pub stop_file: Option<PathBuf>,
@@ -154,21 +156,29 @@ pub struct Cli {
     #[arg(long, global = true, conflicts_with = "json")]
     pub quiet: bool,
 
+    /// Print plain human output without live progress.
+    ///
     /// Human output with no colour, no cursor movement and no live fold:
     /// each block is written once, when it ends, as a log would read it.
     #[arg(long, global = true, conflicts_with = "json")]
     pub plain: bool,
 
+    /// Show detailed progress and child-operation output.
+    ///
     /// Show detailed progress diagnostics and child-operation output.
     /// Human progress is still suppressed by `--quiet` and `--json`.
     #[arg(short = 'v', long, global = true)]
     pub verbose: bool,
 
+    /// Suppress progress without hiding ordinary output.
+    ///
     /// Disable progress activity and verbose progress detail without changing
     /// ordinary command output. `VIBE_NO_PROGRESS` provides the same opt-out.
     #[arg(long, global = true)]
     pub no_progress: bool,
 
+    /// Choose the progress stream format.
+    ///
     /// `json` writes every progress observation as one
     /// `vibe-progress-event/1` line on stderr, unthrottled and combinable
     /// with `--json` (PROP-060 `#MACHINE-STREAM`); `VIBE_PROGRESS_FORMAT`
@@ -176,6 +186,8 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "FORMAT", value_enum)]
     pub progress_format: Option<ProgressFormat>,
 
+    /// Identify the agent or harness invoking Vibe.
+    ///
     /// Identifier of the agent or harness invoking this command. Free-form
     /// string; conventional values are `claude-code`, `claude-desktop`,
     /// `cursor`, `opencode`, `codex`. When set, the value is stamped onto
@@ -188,6 +200,8 @@ pub struct Cli {
     #[arg(long = "invoked-by", global = true, value_name = "AGENT")]
     pub invoked_by: Option<String>,
 
+    /// Choose how agent lifecycle tasks are executed.
+    ///
     /// PROP-054 `##AGENT-HANDSHAKE`: how this invocation executes `agent`
     /// lifecycle contributions. `cli` calls the configured provider and pays
     /// for it (the R7.2 behaviour); `agent` never constructs a provider —
@@ -206,6 +220,8 @@ pub struct Cli {
     )]
     pub agent_mode: AgentModeArg,
 
+    /// Run without prompts or interactive wizards.
+    ///
     /// Run unattended — skip every confirmation prompt and refuse to
     /// open any interactive wizard. Equivalent to passing
     /// `--assume-yes` (`vibe install` / `vibe uninstall`) or `--yes`
@@ -220,6 +236,8 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub unattended: bool,
 
+    /// Forbid network access for this invocation.
+    ///
     /// PROP-010 §2.5: forbid network access for the invocation. Under
     /// `--offline`, resolution and fetch must be satisfiable entirely
     /// from local sources (the cache, `file://` mirrors, the project's
@@ -234,6 +252,8 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub offline: bool,
 
+    /// Refresh cached template version lists.
+    ///
     /// PROP-075 `#TEMPLATE-CACHE`: refetch a template package's version
     /// list for this invocation regardless of its age, instead of
     /// reading the copy cached under
@@ -248,6 +268,8 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub refresh: bool,
 
+    /// Skip recommended packages during dependency resolution.
+    ///
     /// PROP-077 `#NO-RECOMMENDS-FLAG`: do not install what vibe was not
     /// asked for. One flag for every package kind, because it answers one
     /// question — may vibe install things I did not name? On a project
@@ -276,6 +298,8 @@ pub struct Cli {
     #[arg(long = "no-recommends", global = true)]
     pub no_recommends: bool,
 
+    /// Read remap rules from this file (repeatable).
+    ///
     /// PROP-066 `#layers`: read `[[remap]]` rows from this file for this
     /// invocation. Repeatable; the last file wins among them, and every
     /// one of them outranks a row in `~/.vibe/settings.toml`,
@@ -290,6 +314,8 @@ pub struct Cli {
     #[arg(long = "remap", global = true, value_name = "FILE")]
     pub remap: Vec<PathBuf>,
 
+    /// Accept matching remap offers for this run.
+    ///
     /// PROP-066 `#consent`: accept the remap packages this run meets.
     /// Bare (`--accept-remap`) accepts every offer the run would apply;
     /// with a value (`--accept-remap org.corp/intranet`, repeatable)
@@ -307,6 +333,8 @@ pub struct Cli {
     )]
     pub accept_remap: Vec<String>,
 
+    /// Decline unanswered remap offers for this run.
+    ///
     /// PROP-066 `#consent`: refuse every unanswered remap offer for THIS
     /// run and record nothing — the rows do not apply and the next run
     /// asks again. `vibe remap reject <package>` is the permanent answer.

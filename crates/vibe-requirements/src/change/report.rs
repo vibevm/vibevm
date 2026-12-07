@@ -59,6 +59,8 @@ pub struct ChangeList {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ChangeListRow {
+    #[serde(skip)]
+    pub lifecycle: &'static str,
     pub id: String,
     pub title: Option<String>,
     pub valid: bool,
@@ -258,7 +260,15 @@ pub(crate) fn list_rows(
             )
             .ok()
             .map(|saved| saved.manifest.title().to_string());
+            let lifecycle = if title.is_some() {
+                dir.open_child(&id)
+                    .ok()
+                    .map_or("unknown", |d| super::lifecycle::state(&project, &d, &id))
+            } else {
+                "unknown"
+            };
             changes.push(ChangeListRow {
+                lifecycle,
                 id,
                 valid: title.is_some(),
                 mount: None,
@@ -269,6 +279,7 @@ pub(crate) fn list_rows(
     }
     changes.extend(read.changes.iter().map(|change| {
         ChangeListRow {
+            lifecycle: "unknown",
             id: change.id.clone(),
             title: None,
             valid: !change

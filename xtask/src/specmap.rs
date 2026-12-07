@@ -13,10 +13,13 @@ use anyhow::{Context, Result, bail};
 
 use crate::repo_root;
 
-pub(crate) fn run_specmap(check: bool) -> Result<()> {
+pub(crate) fn run_specmap(check: bool, change: Option<&str>) -> Result<()> {
     let root = repo_root()?;
+    if !check && change.is_some() {
+        bail!("--with-change requires --check");
+    }
     rust_ai_native_specmap::run_specmap(&root, check)?;
-    run_resolve_gate(&root, check)
+    run_resolve_gate(&root, check, change)
 }
 
 /// The host-resolution gate (B-076): every map edge whose far end is an
@@ -43,8 +46,11 @@ pub(crate) fn run_specmap(check: bool) -> Result<()> {
 /// `--check`. An absent `specmap.toml` leaves the gate off (the engine has
 /// already said so for the ratchet, and the placeholder namespace would
 /// test nothing real).
-fn run_resolve_gate(root: &Path, blocking: bool) -> Result<()> {
+fn run_resolve_gate(root: &Path, blocking: bool, change: Option<&str>) -> Result<()> {
     let cfg_path = root.join(specmap_core::config::Config::REL_PATH);
+    if !cfg_path.exists() && change.is_some() {
+        bail!("--with-change requires specmap.toml");
+    }
     if !cfg_path.exists() {
         return Ok(());
     }
@@ -58,10 +64,55 @@ fn run_resolve_gate(root: &Path, blocking: bool) -> Result<()> {
     let map = specmap_core::index::build(root, &cfg);
     let host_prefix = format!("spec://{}/", cfg.namespace);
     let carried: BTreeSet<&str> = map.specUnits.iter().map(|u| u.uri.as_str()).collect();
+    let overlay = change
+        .map(|id| {
+            let selected = vibe_workspace::Workspace::discover_selected(root)?;
+            vibe_core::manifest::change::ChangeId::parse(id)?;
+            let held = vibe_requirements::change::evaluation::evaluate(
+                &selected,
+                &format!("native:{id}"),
+                None,
+                "",
+            )?;
+            if held
+                .evaluation
+                .plan
+                .operations
+                .iter()
+                .any(|r| r.freshness != vibe_requirements::change::Freshness::Fresh)
+            {
+                bail!("{id}: stale or unpinned operation in --with-change preview");
+            }
+            if held.evaluation.plan.refused()
+                || held.evaluation.writable_preview
+                    != vibe_requirements::change::WritablePreview::CheckedOk
+            {
+                bail!("{id}: fold refused: {:?}", held.evaluation.plan.diagnostics);
+            }
+            Ok::<_, anyhow::Error>(held.anchor_delta())
+        })
+        .transpose()?;
     let (mut blockers, mut outside) = (0usize, 0usize);
     for e in &map.edges {
         if e.uri.starts_with(&host_prefix) {
-            if carried.contains(e.uri.as_str()) {
+            if let Some((new, _)) = &overlay
+                && let Some(op) = new.get(&e.uri)
+            {
+                eprintln!(
+                    "{}:{}: pending-fold {} (change {}, operation {})",
+                    e.file,
+                    e.line,
+                    e.uri,
+                    change.unwrap_or_default(),
+                    op
+                );
+                continue;
+            }
+            if !overlay
+                .as_ref()
+                .is_some_and(|(_, removed)| removed.contains(&e.uri))
+                && carried.contains(e.uri.as_str())
+            {
                 continue;
             }
             blockers += 1;

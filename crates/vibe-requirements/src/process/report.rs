@@ -70,7 +70,11 @@ pub fn render_text(status: &ProcessStatus) -> String {
             GateStatus::Unsatisfied => "unsatisfied",
             GateStatus::NotApplicable => "not-applicable",
         };
-        let _ = writeln!(text, "{} {label}", gate.id);
+        if gate.status == GateStatus::Unsatisfied && gate.detail.starts_with("untouched ") {
+            let _ = writeln!(text, "{} {label}: {}", gate.id, gate.detail);
+        } else {
+            let _ = writeln!(text, "{} {label}", gate.id);
+        }
     }
     text
 }

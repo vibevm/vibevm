@@ -20,6 +20,7 @@ pub struct UnitFields {
     pub body: Option<BodyInput>,
 }
 pub enum PayloadInput {
+    Document(String),
     Add {
         title: String,
         fields: UnitFields,
@@ -104,6 +105,21 @@ impl PayloadInput {
         model: &ChangeModel,
         op: &Operation,
     ) -> Result<String, Refusal> {
+        if let Self::Document(title) = self {
+            if op.class != OperationClass::AddDoc
+                || title.trim().is_empty()
+                || title.contains(char::is_control)
+            {
+                return Err(unsupported("expected a nonempty document title"));
+            }
+            return Ok(vibe_specdoc::to_xml(&SpecDoc {
+                title: Some(vibe_specdoc::doc::Title {
+                    text: title,
+                    id: None,
+                }),
+                ..Default::default()
+            }));
+        }
         let (_, id) = op
             .target
             .split_once('#')

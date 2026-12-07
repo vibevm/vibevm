@@ -45,6 +45,7 @@ pub fn observe_installed_source(
     let mut units = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut issue = None;
+    let mut parse_issues = Vec::new();
     for (row, bytes) in &captured {
         let Some(interpretation @ (SourceInterpretation::VibeSpec | SourceInterpretation::VibeDoc)) =
             row.interpretation
@@ -57,10 +58,18 @@ pub fn observe_installed_source(
             vibe_specdoc::doc::Vocabulary::Spec
         };
         let parsed = std::str::from_utf8(bytes)
-            .map_err(|error| error.to_string())
+            .map_err(|error| {
+                (
+                    1 + bytes[..error.valid_up_to()]
+                        .iter()
+                        .filter(|&&b| b == 10)
+                        .count(),
+                    error.to_string(),
+                )
+            })
             .and_then(|text| {
                 super::declared::parse_native_document(text, &row.media, vocabulary)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| (error.line, error.message))
             });
         let parsed = parsed.and_then(|doc| {
             address_prefix(&coordinate, &row.source_path)
@@ -70,7 +79,7 @@ pub fn observe_installed_source(
                         collect_units(&doc, &prefix, &row.source_path),
                     )
                 })
-                .map_err(|error| error.to_string())
+                .map_err(|error| (0, error.to_string()))
         });
         match parsed {
             Ok((rows, found_units)) => {
@@ -87,13 +96,11 @@ pub fn observe_installed_source(
                     facts.push(fact);
                 }
             }
-            Err(message) => {
-                issue = Some(SourceIssue {
-                    path: row.source_path.clone().into(),
-                    line: 0,
-                    message,
-                })
-            }
+            Err((line, message)) => parse_issues.push(SourceIssue {
+                path: row.source_path.clone().into(),
+                line,
+                message,
+            }),
         }
         if issue.is_some() {
             break;
@@ -131,7 +138,27 @@ pub fn observe_installed_source(
     documents.sort_by(|a, b| a.path.cmp(&b.path));
     resolver.recheck_installed_package(expected.group.as_str(), &expected.name)?;
     Ok(match issue {
-        Some(issue) => AuthoredSourceObservation::Invalid { documents, issue },
+        Some(issue) => AuthoredSourceObservation::Invalid {
+            documents,
+            issue,
+            other_issues: vec![],
+            browsing: vec![],
+        },
+        None if !parse_issues.is_empty() => {
+            let mut errors = parse_issues.into_iter();
+            let issue = errors
+                .next()
+                .ok_or_else(|| ResolveError::SourceObservation {
+                    path: coordinate.clone(),
+                    reason: "missing parse diagnostic".into(),
+                })?;
+            AuthoredSourceObservation::Invalid {
+                documents,
+                issue,
+                other_issues: errors.collect(),
+                browsing: units,
+            }
+        }
         None => {
             facts.sort_by(|a, b| a.address.cmp(&b.address));
             units.sort_by(|a, b| a.address.cmp(&b.address));

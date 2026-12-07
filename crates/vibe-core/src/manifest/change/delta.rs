@@ -1,7 +1,7 @@
 //! The native delta document of a change (PROP-080); reading it grants no write.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#DELTA-DOCUMENT");
 mod author;
-pub use author::append_delta_operation;
+pub use author::{append_delta_operation, drop_delta_operation};
 mod lock;
 mod pin;
 use super::{ChangeManifest, declarant_path};
@@ -28,6 +28,7 @@ pub const PAYLOAD_DIR: &str = "payload";
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum OperationClass {
+    AddDoc,
     Add,
     Replace,
     Retext,
@@ -37,7 +38,8 @@ pub enum OperationClass {
 }
 impl OperationClass {
     /// All classes in declaration order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
+        Self::AddDoc,
         Self::Add,
         Self::Replace,
         Self::Retext,
@@ -48,6 +50,7 @@ impl OperationClass {
     /// Lowercase spelling in `delta.toml`.
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::AddDoc => "add-doc",
             Self::Add => "add",
             Self::Replace => "replace",
             Self::Retext => "retext",
@@ -452,7 +455,7 @@ fn read_operation<'a>(
     let target = required("target")?;
     use OperationClass::*;
     let needs_parent = matches!(class, Add | Move);
-    let needs_payload = matches!(class, Add | Replace | Retext);
+    let needs_payload = matches!(class, AddDoc | Add | Replace | Retext);
     for (key, needed) in [
         ("parent", needs_parent),
         ("to_key", class == Rename),
@@ -475,7 +478,7 @@ fn read_operation<'a>(
     }
     let address_error = |key| error(E::Target, key, "address breaks the target form");
     let (_, document, _) = unit_address(target)
-        .filter(|(owner, _, id)| owner == coordinate && id.is_some())
+        .filter(|(owner, _, id)| owner == coordinate && (id.is_none() == (class == AddDoc)))
         .ok_or_else(|| address_error("target"))?;
     if let Some(parent) = get("parent") {
         let (_, parent_doc, _) = unit_address(parent)
@@ -514,9 +517,9 @@ fn read_operation<'a>(
     }
     let base = match get("base") {
         None => BasePin::Unpinned,
-        Some("absent") if class == Add => BasePin::Absent,
+        Some("absent") if matches!(class, Add | AddDoc) => BasePin::Absent,
         Some(pin)
-            if class != Add
+            if !matches!(class, Add | AddDoc)
                 && pin.strip_prefix("sha256:").is_some_and(|s| {
                     s.len() == 64
                         && s.bytes()

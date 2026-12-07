@@ -133,12 +133,14 @@ fn list_names_valid_and_invalid_changes() {
         list_changes(&sel).unwrap().changes,
         [
             ChangeListRow {
+                lifecycle: "open",
                 id: ID.into(),
                 title: Some("Initial user title".into()),
                 valid: true,
                 mount: None,
             },
             ChangeListRow {
+                lifecycle: "unknown",
                 id: invalid.into(),
                 title: None,
                 valid: false,

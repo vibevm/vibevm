@@ -96,7 +96,10 @@ fn invalid_markdown_xml_and_utf8_return_invalid_with_witnesses_and_no_facts() {
         "# Bad\n\n@fact:DUP one\n\n@fact:DUP two\n",
     );
     let observed = observe_authored_source(root.path(), "org.example/pkg", SourceKind::Host);
-    let AuthoredSourceObservation::Invalid { documents, issue } = observed.unwrap() else {
+    let AuthoredSourceObservation::Invalid {
+        documents, issue, ..
+    } = observed.unwrap()
+    else {
         panic!("invalid markdown must be Invalid, not Available");
     };
     assert_eq!(documents.len(), 1, "the read bytes are still witnessed");
@@ -115,7 +118,10 @@ fn invalid_markdown_xml_and_utf8_return_invalid_with_witnesses_and_no_facts() {
     let root = tempdir().expect("tempdir");
     write_spec(root.path(), &spec_rel("BAD.xml"), "<spec><p>x</p></spec>");
     let observed = observe_authored_source(root.path(), "org.example/pkg", SourceKind::Host);
-    let AuthoredSourceObservation::Invalid { documents, issue } = observed.unwrap() else {
+    let AuthoredSourceObservation::Invalid {
+        documents, issue, ..
+    } = observed.unwrap()
+    else {
         panic!("a dialect violation must be Invalid");
     };
     assert_eq!(documents.len(), 1);
@@ -128,7 +134,10 @@ fn invalid_markdown_xml_and_utf8_return_invalid_with_witnesses_and_no_facts() {
     fs::create_dir_all(bin.parent().expect("spec parent")).expect("spec dir");
     std::fs::write(&bin, [0xff, 0xfe].as_slice()).expect("raw non-UTF-8 bytes");
     let observed = observe_authored_source(root.path(), "org.example/pkg", SourceKind::Host);
-    let AuthoredSourceObservation::Invalid { documents, issue } = observed.unwrap() else {
+    let AuthoredSourceObservation::Invalid {
+        documents, issue, ..
+    } = observed.unwrap()
+    else {
         panic!("non-UTF-8 bytes must be Invalid");
     };
     assert_eq!(documents.len(), 1);
@@ -158,7 +167,10 @@ fn a_disjoint_anchor_split_brain_is_invalid_with_both_witnesses() {
     );
 
     let observed = observe_authored_source(root.path(), "org.example/pkg", SourceKind::Host);
-    let AuthoredSourceObservation::Invalid { documents, issue } = observed.unwrap() else {
+    let AuthoredSourceObservation::Invalid {
+        documents, issue, ..
+    } = observed.unwrap()
+    else {
         panic!("a split brain must be Invalid");
     };
     // The read pass completed before the collision refusal: BOTH raw
@@ -191,7 +203,10 @@ fn a_duplicate_full_address_is_invalid_with_all_witnesses() {
     );
 
     let observed = observe_authored_source(root.path(), "org.example/pkg", SourceKind::Host);
-    let AuthoredSourceObservation::Invalid { documents, issue } = observed.unwrap() else {
+    let AuthoredSourceObservation::Invalid {
+        documents, issue, ..
+    } = observed.unwrap()
+    else {
         panic!("a duplicate address must be Invalid");
     };
     assert_eq!(documents.len(), 2);

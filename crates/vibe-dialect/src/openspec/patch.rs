@@ -153,7 +153,7 @@ pub fn plan_edits(
         let expressible = match operation.class {
             OperationClass::Add | OperationClass::Replace | OperationClass::Remove => true,
             OperationClass::Rename => operation.to_key.is_some(),
-            OperationClass::Retext | OperationClass::Move => false,
+            OperationClass::AddDoc | OperationClass::Retext | OperationClass::Move => false,
         };
         if expressible {
             by_document
@@ -339,7 +339,10 @@ fn assemble(
                 Some(lines.join("\n"))
             }
             OperationClass::Remove => None,
-            OperationClass::Add | OperationClass::Retext | OperationClass::Move => continue,
+            OperationClass::Add
+            | OperationClass::AddDoc
+            | OperationClass::Retext
+            | OperationClass::Move => continue,
         };
         if let Some(slot) = blocks.get_mut(index) {
             *slot = text;

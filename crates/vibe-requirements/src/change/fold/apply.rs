@@ -55,6 +55,13 @@ pub fn apply_fold(
     let files = prepared.into_files();
     let project = Project::open(&selected.selected_root)
         .map_err(|_| ModelError::Unavailable("selected node".into()))?;
+    if files.iter().any(|f| f.old.is_none())
+        && crate::change::read_documents(selected, model)? != *docs
+    {
+        return Err(ModelError::Unavailable(
+            "document membership changed after fold preflight".into(),
+        ));
+    }
     if !write::check_drift(&project, &files, plan, &mut result) {
         return Ok(result);
     }
@@ -64,15 +71,29 @@ pub fn apply_fold(
     }
     let mut parsed = BTreeMap::new();
     for file in &files {
-        if let Some(source) = docs.get(&file.document)
-            && let Some(doc) = project
-                .read_source_bytes(&file.path)
-                .ok()
-                .flatten()
-                .and_then(|bytes| preflight::parse(&bytes, source.form))
+        let form = docs
+            .get(&file.document)
+            .map_or(crate::change::DocumentForm::Xml, |s| s.form);
+        if let Some(doc) = project
+            .read_source_bytes(&file.path)
+            .ok()
+            .flatten()
+            .and_then(|bytes| preflight::parse(&bytes, form))
         {
             parsed.insert(file.document.as_str(), doc);
         }
+    }
+    if files
+        .iter()
+        .filter(|f| f.old.is_none())
+        .any(|f| parsed.get(f.document.as_str()) != evaluation.documents.get(&f.document))
+    {
+        write::restore(&project, &files)?;
+        result.outcome = FoldOutcome::Restored;
+        result
+            .diagnostics
+            .push(write::mismatch(model.manifest.coordinate(), None, &files));
+        return Ok(result);
     }
     let units = files.iter().flat_map(|file| {
         evaluation

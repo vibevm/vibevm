@@ -105,6 +105,36 @@ pub(crate) fn check_drift(
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-WRITE-ORDER")]
 pub(crate) fn write_in_order(project: &Project, files: &[FileWrite]) -> Result<bool, ModelError> {
     for (written, file) in files.iter().enumerate() {
+        if file.old.is_none() {
+            let publish = || -> Result<(), ModelError> {
+                let (parent, name) = file.path.rsplit_once('/').unwrap_or(("", &file.path));
+                let parts: Vec<_> = parent.split('/').filter(|p| !p.is_empty()).collect();
+                let dir = project
+                    .dir(&parts, true)
+                    .map_err(|e| ModelError::Unavailable(e.to_string()))?;
+                let mut stage = project
+                    .prepare_in(&dir, name, &file.new, None)
+                    .map_err(|e| ModelError::Unavailable(e.to_string()))?;
+                match stage.commit_new() {
+                    Ok(_) => Ok(()),
+                    Err(vibe_safefs::CommitFailure::Published {
+                        mut receipt,
+                        source,
+                    }) => {
+                        receipt
+                            .undo_under_guard(project)
+                            .map_err(|e| ModelError::Unavailable(e.to_string()))?;
+                        Err(ModelError::Unavailable(source.to_string()))
+                    }
+                    Err(e) => Err(ModelError::Unavailable(e.to_string())),
+                }
+            };
+            if publish().is_err() {
+                restore(project, &files[..written])?;
+                return Ok(false);
+            }
+            continue;
+        }
         if let Err(error) = project.write_atomic(&file.path, &file.new) {
             // A failure after publication may have changed the attempted file as well.
             let end =

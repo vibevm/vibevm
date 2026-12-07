@@ -224,6 +224,8 @@ pub enum AuthoredSourceObservation {
     Invalid {
         documents: Vec<SourceFileWitness>,
         issue: SourceIssue,
+        other_issues: Vec<SourceIssue>,
+        browsing: Vec<AuthoredUnit>,
     },
 }
 
@@ -291,7 +293,12 @@ fn observe_with_policy(
     // exactly once, before any interpretation, so an invalid outcome
     // still carries the witnesses of the bytes that were there.
     let invalid = |documents: Vec<SourceFileWitness>, issue: SourceIssue| {
-        AuthoredSourceObservation::Invalid { documents, issue }
+        AuthoredSourceObservation::Invalid {
+            documents,
+            issue,
+            other_issues: vec![],
+            browsing: vec![],
+        }
     };
     let mut witnesses: Vec<SourceFileWitness> = Vec::with_capacity(documents.len());
     let mut raws: Vec<(String, Vec<u8>)> = Vec::with_capacity(documents.len());
@@ -323,6 +330,7 @@ fn observe_with_policy(
         ));
     }
 
+    let mut issues = Vec::new();
     let mut authored = Vec::new();
     let mut units: Vec<AuthoredUnit> = Vec::new();
     let mut minter_of: BTreeMap<String, String> = BTreeMap::new();
@@ -332,14 +340,15 @@ fn observe_with_policy(
         let text = match String::from_utf8(raw) {
             Ok(text) => text,
             Err(error) => {
-                return Ok(invalid(
-                    witnesses,
-                    SourceIssue {
-                        path: path.clone(),
-                        line: 1,
-                        message: format!("invalid UTF-8: {error}"),
-                    },
-                ));
+                issues.push(SourceIssue {
+                    path: path.clone(),
+                    line: 1 + error.as_bytes()[..error.utf8_error().valid_up_to()]
+                        .iter()
+                        .filter(|&&b| b == 10)
+                        .count(),
+                    message: format!("invalid UTF-8: {error}"),
+                });
+                continue;
             }
         };
         let parsed = if path
@@ -353,14 +362,12 @@ fn observe_with_policy(
         let doc = match parsed {
             Ok(doc) => doc,
             Err(error) => {
-                return Ok(invalid(
-                    witnesses,
-                    SourceIssue {
-                        path: path.clone(),
-                        line: error.line,
-                        message: error.message,
-                    },
-                ));
+                issues.push(SourceIssue {
+                    path: path.clone(),
+                    line: error.line,
+                    message: error.message,
+                });
+                continue;
             }
         };
         units.extend(collect_units(&doc, &prefix, &document));
@@ -385,6 +392,15 @@ fn observe_with_policy(
     assign_native_spaces(&mut units, |rel| is_plain_file(&source_root.join(rel)));
     units.sort_by(|a, b| a.address.cmp(&b.address));
     policy.recheck_unchanged()?;
+    let mut issues = issues.into_iter();
+    if let Some(issue) = issues.next() {
+        return Ok(AuthoredSourceObservation::Invalid {
+            documents: witnesses,
+            issue,
+            other_issues: issues.collect(),
+            browsing: units,
+        });
+    }
     Ok(AuthoredSourceObservation::Available {
         facts: authored,
         documents: witnesses,

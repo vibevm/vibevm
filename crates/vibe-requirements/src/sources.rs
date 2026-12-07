@@ -52,6 +52,8 @@ pub(crate) struct SourceOutcome {
     pub result: SourceResult,
     pub facts: Vec<AuthoredFact>,
     pub units: Vec<AuthoredUnit>,
+    /// Never consumed by facts, pinning, or authority indexes.
+    pub browsing: Vec<AuthoredUnit>,
     /// What the observation reported for its dialect sources (PROP-081 #UNITS-FROM-DIALECT-SOURCES); empty unless available.
     pub diagnostics: Vec<vibe_dialect::Diagnostic>,
 }
@@ -269,6 +271,7 @@ pub(crate) fn observe(
                         None,
                     ),
                     facts: Vec::new(),
+                    browsing: Vec::new(),
                     units: Vec::new(),
                     diagnostics: Vec::new(),
                 });
@@ -297,10 +300,16 @@ pub(crate) fn observe(
                 None,
             ),
             facts,
+            browsing: Vec::new(),
             units,
             diagnostics,
         }),
-        Ok(AuthoredSourceObservation::Invalid { documents, .. }) => Ok(SourceOutcome {
+        Ok(AuthoredSourceObservation::Invalid {
+            documents,
+            issue,
+            other_issues,
+            browsing,
+        }) => Ok(SourceOutcome {
             result: source_result(
                 &coord.kind,
                 &coord.package,
@@ -314,8 +323,23 @@ pub(crate) fn observe(
                 None,
             ),
             facts: Vec::new(),
+            browsing,
             units: Vec::new(),
-            diagnostics: Vec::new(),
+            diagnostics: std::iter::once(issue)
+                .chain(other_issues)
+                .map(|issue| vibe_dialect::Diagnostic {
+                    severity: vibe_dialect::Severity::Warning,
+                    code: REASON_INVALID,
+                    message: issue.message,
+                    file: Some(vibe_core::machine_json_path(
+                        issue.path.strip_prefix(root).unwrap_or(&issue.path),
+                    )),
+                    start_line: u32::try_from(issue.line).ok().filter(|n| *n > 0),
+                    end_line: None,
+                    address: None,
+                    fix: Some("correct the authored source and rerun vibe units".into()),
+                })
+                .collect(),
         }),
         Err(RegistryError::SourcePolicy(_)) if coord.kind == RequirementSourceKind::Host => {
             Ok(SourceOutcome {
@@ -328,6 +352,7 @@ pub(crate) fn observe(
                     None,
                 ),
                 facts: Vec::new(),
+                browsing: Vec::new(),
                 units: Vec::new(),
                 diagnostics: Vec::new(),
             })
@@ -342,6 +367,7 @@ pub(crate) fn observe(
                 None,
             ),
             facts: Vec::new(),
+            browsing: Vec::new(),
             units: Vec::new(),
             diagnostics: Vec::new(),
         }),
@@ -399,6 +425,7 @@ pub(crate) fn orphan_or_unavailable(
             adoption_entries,
         ),
         facts: Vec::new(),
+        browsing: Vec::new(),
         units: Vec::new(),
         diagnostics: Vec::new(),
     })

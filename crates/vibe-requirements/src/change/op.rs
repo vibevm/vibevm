@@ -1,5 +1,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-PAYLOAD-AND-OPID");
 
+mod drop;
+pub use drop::drop_pending;
 mod payload;
 mod pin;
 pub use payload::{BodyInput, PayloadInput, UnitFields};
@@ -130,6 +132,14 @@ fn append_locked(
     pin: bool,
     before_manifest: impl FnOnce() -> Result<(), Refusal>,
 ) -> Result<Appended, Refusal> {
+    if held
+        .directory()
+        .child_kind(vibe_core::manifest::change::CLOSURE_FILE)
+        .map_err(unsupported)?
+        .is_some()
+    {
+        return Err(unsupported("change already closed"));
+    }
     let read = held.read_model().map_err(unsupported)?;
     let model = read.model();
     op.id = match explicit {

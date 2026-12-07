@@ -45,6 +45,21 @@ pub struct UnitArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum ChangeOpVerb {
+    /// Stage creation of a native XML document; only apply writes the baseline.
+    AddDoc {
+        #[command(flatten)]
+        common: ChangeOpCommon,
+        #[arg(long)]
+        title: String,
+    },
+    /// Discard a pending operation, not a baseline document or unit.
+    Drop {
+        op_id: String,
+        #[arg(long)]
+        change: String,
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
     /// Add a new unit to a document or parent unit.
     Add {
         #[command(flatten)]

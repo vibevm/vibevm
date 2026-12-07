@@ -132,7 +132,12 @@ pub(super) fn with_dialect_sources(
     policy.recheck_unchanged()?;
     documents.sort_by(|a, b| a.path.cmp(&b.path));
     if let Some(issue) = duplicate {
-        return Ok(AuthoredSourceObservation::Invalid { documents, issue });
+        return Ok(AuthoredSourceObservation::Invalid {
+            documents,
+            issue,
+            other_issues: vec![],
+            browsing: vec![],
+        });
     }
     facts.sort_by(|a, b| a.address.cmp(&b.address));
     units.sort_by(|a, b| a.address.cmp(&b.address));

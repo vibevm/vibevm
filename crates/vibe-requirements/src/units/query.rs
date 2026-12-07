@@ -263,7 +263,7 @@ fn project_page(
     let mut diagnostics = Vec::new();
     for o in &outcomes {
         let source = &o.result.source;
-        if o.result.state != SourceResultState::Available {
+        if o.result.state != SourceResultState::Available && o.diagnostics.is_empty() {
             let state = digest::source_state_spelling(&o.result.state);
             let reason = o
                 .result
@@ -287,7 +287,7 @@ fn project_page(
             continue;
         }
         diagnostics.extend_from_slice(&o.diagnostics);
-        for unit in &o.units {
+        for unit in o.units.iter().chain(&o.browsing) {
             let Some(kind) = unit.kind else { continue };
             let entry = UnitEntry {
                 address: unit.address.clone(),

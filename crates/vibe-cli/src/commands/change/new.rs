@@ -140,19 +140,14 @@ pub(super) fn run(ctx: &Context, args: ChangeNewArgs) -> Result<()> {
         &args.title,
         &origins,
     );
-    let mut intent = format!("# {}\n\n", args.title);
-    for origin in &origins {
-        for doc in &origin.documents {
-            intent.push_str(&format!("Origin: {} ({})\n", doc.address, origin.package));
-        }
-    }
-    if !origins.is_empty() {
-        intent.push('\n');
-    }
-    intent.push_str("Describe the intended change here.\n");
-    let acceptance = format!(
-        "# Acceptance: {}\n\n- [ ] Describe how a reviewer confirms the change.\n",
-        args.title
+    let (intent, acceptance) = vibe_requirements::change::scaffold::documents(
+        &args.title,
+        origins.iter().flat_map(|origin| {
+            origin
+                .documents
+                .iter()
+                .map(|doc| format!("Origin: {} ({})", doc.address, origin.package))
+        }),
     );
     ChangeManifest::parse_str(&toml_text, &home.context, &directory)?;
 

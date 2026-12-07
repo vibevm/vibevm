@@ -93,6 +93,7 @@ pub enum DeclaredDocumentObservation<'a> {
         provenance: DeclaredReadProvenance,
         bytes: &'a [u8],
         reason: String,
+        line: usize,
     },
     Facts {
         provenance: DeclaredReadProvenance,
@@ -238,6 +239,10 @@ pub(super) fn observe_source_document<'a>(
             return Ok(DeclaredDocumentObservation::Invalid {
                 provenance,
                 bytes: raw,
+                line: 1 + raw[..error.valid_up_to()]
+                    .iter()
+                    .filter(|&&b| b == 10)
+                    .count(),
                 reason: format!("invalid UTF-8: {error}"),
             });
         }
@@ -250,7 +255,8 @@ pub(super) fn observe_source_document<'a>(
             return Ok(DeclaredDocumentObservation::Invalid {
                 provenance,
                 bytes: raw,
-                reason: error.to_string(),
+                line: error.line,
+                reason: error.message,
             });
         }
     };
@@ -267,6 +273,7 @@ pub(super) fn observe_source_document<'a>(
             return Ok(DeclaredDocumentObservation::Invalid {
                 provenance,
                 bytes: raw,
+                line: 0,
                 reason: error.to_string(),
             });
         }

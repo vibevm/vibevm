@@ -33,17 +33,34 @@ pub(super) fn file_gate(
                 .find(|a| a.id == *artifact)
                 .ok_or_else(|| project_error(format!("missing status for artifact {artifact}")))?;
             files = scan.matches(dir, &def.patterns)?;
-            if files != status.files || (status.state == ArtifactState::Done) == files.is_empty() {
+            if files != status.files {
                 return Err(project_error(format!(
                     "gate matches disagree with status for artifact {artifact}"
                 )));
             }
             let first = if let Some(path) = files.first() {
                 bytes = read_observed(project, dir, path)?;
+                if files.len() == 1 && crate::change::scaffold::untouched(path, &bytes) {
+                    let mut observation = observe(
+                        &gate.id,
+                        GateEvidence::Content {
+                            artifact,
+                            first: None,
+                        },
+                    );
+                    observation.status = vibe_dialect::process::gates::GateStatus::Unsatisfied;
+                    observation.detail = format!("untouched {path} scaffold");
+                    return Ok(Some(observation));
+                }
                 Some((path.as_str(), bytes.as_slice()))
             } else {
                 None
             };
+            if (status.state == ArtifactState::Done) == files.is_empty() {
+                return Err(project_error(format!(
+                    "gate matches disagree with status for artifact {artifact}"
+                )));
+            }
             GateEvidence::Content { artifact, first }
         }
         GateKind::ReviewRecorded { pattern } => {
@@ -65,7 +82,11 @@ pub(super) fn file_gate(
     Ok(Some(observe(&gate.id, evidence)))
 }
 
-fn read_observed(project: &Project, dir: &Pinned, path: &str) -> Result<Vec<u8>, ProcessError> {
+pub(super) fn read_observed(
+    project: &Project,
+    dir: &Pinned,
+    path: &str,
+) -> Result<Vec<u8>, ProcessError> {
     project
         .read_source_bytes_in(dir, path)
         .map_err(project_error)?

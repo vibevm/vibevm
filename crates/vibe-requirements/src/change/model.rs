@@ -13,6 +13,7 @@ pub use dialect::{
     DialectChange, DialectChanges, DialectSourceRead, dialect_operation_states,
     read_dialect_changes,
 };
+pub(crate) use documents::creation_path;
 pub use documents::{CurrentDocument, DocumentForm, DocumentSet, read_documents};
 pub(crate) use documents::{
     find_section, is_tombstone, read_operation_documents, split_address, taken_ids,
@@ -242,6 +243,23 @@ pub(super) fn validate_payload(op: &Operation, bytes: &[u8]) -> Result<Section, 
     let text = std::str::from_utf8(bytes).map_err(|_| refuse("payload file is not UTF-8"))?;
     let mut doc = vibe_specdoc::from_xml(text)
         .map_err(|_| refuse("payload file is not a native XML spec document"))?;
+    if op.class == OperationClass::AddDoc {
+        let title = doc
+            .title
+            .filter(|t| {
+                t.id.is_none() && !t.text.trim().is_empty() && !t.text.contains(char::is_control)
+            })
+            .ok_or_else(|| refuse("document payload requires a plain title"))?;
+        if !doc.sections.is_empty() || !doc.preamble.is_empty() || doc.status.is_some() {
+            return Err(refuse(
+                "document creation payload must contain only the title",
+            ));
+        }
+        return Ok(Section {
+            title: title.text,
+            ..Default::default()
+        });
+    }
     let shape = || {
         refuse("payload file must hold exactly one top-level section and nothing else but a title")
     };

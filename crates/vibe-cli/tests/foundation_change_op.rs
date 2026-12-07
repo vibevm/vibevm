@@ -38,6 +38,12 @@ fn foundation_op_structural() {
     let selected = vibe_workspace::Workspace::discover_selected(root).unwrap();
     let model = || read_change_model(&selected, ID).unwrap();
     let dir = root.join(model().directory);
+    fs::write(
+        root.join(vibe_core::layout::current_specs_root())
+            .join("rules.xml"),
+        r#"<spec xmlns="https://vibevm.org/spec/1"><title>Rules</title></spec>"#,
+    )
+    .unwrap();
     let delta = dir.join("delta.toml");
     assert!(!delta.exists());
     let invoke = |args: &[&str]| {

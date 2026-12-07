@@ -13,24 +13,49 @@ pub(super) fn finalize(
     pin: bool,
 ) -> Result<(String, Appended), Refusal> {
     let mut diagnostics = Vec::new();
-    if pin {
+    if pin || op.parent.is_some() || op.class == crate::change::OperationClass::AddDoc {
         let mut proposed = model.clone();
         proposed.operations.push(op.clone());
         let docs = read_documents(selected, &proposed).map_err(unsupported)?;
-        let report = pin_report(&model.id, std::slice::from_ref(op), &docs, false);
-        let edit = report
-            .operations
-            .first()
-            .and_then(|row| row.after.as_deref())
-            .map(|base| DeltaPin {
-                operation: &op.id,
-                base,
+        if op.class == crate::change::OperationClass::AddDoc
+            && crate::change::model::split_address(&op.target).is_some_and(|(doc, _)| {
+                docs.get(&doc).is_some()
+                    || model.operations.iter().any(|old| old.target == op.target)
+            })
+        {
+            return Err(unsupported("document already exists or is pending"));
+        }
+        if let Some(parent) = &op.parent {
+            let exists = crate::change::model::split_address(parent).is_some_and(|(doc, id)| {
+                if id.is_none() {
+                    docs.get(&doc).is_some()
+                } else {
+                    docs.live_unit(parent).is_some()
+                }
             });
-        candidate = plan_delta_pins(&candidate, &model.manifest, edit.as_slice())
-            .map_err(unsupported)?
-            .after;
-        diagnostics = report.diagnostics;
-        vibe_dialect::sort_diagnostics(&mut diagnostics);
+            let pending = model.operations.iter().any(|old| {
+                old.class == crate::change::OperationClass::AddDoc && old.target == *parent
+            });
+            if !exists && !pending {
+                return Err(unsupported(format!("parent {parent} is missing")));
+            }
+        }
+        if pin {
+            let report = pin_report(&model.id, std::slice::from_ref(op), &docs, false);
+            let edit = report
+                .operations
+                .first()
+                .and_then(|row| row.after.as_deref())
+                .map(|base| DeltaPin {
+                    operation: &op.id,
+                    base,
+                });
+            candidate = plan_delta_pins(&candidate, &model.manifest, edit.as_slice())
+                .map_err(unsupported)?
+                .after;
+            diagnostics = report.diagnostics;
+            vibe_dialect::sort_diagnostics(&mut diagnostics);
+        }
     }
     let delta = ChangeDelta::parse_str(&candidate, &model.manifest).map_err(unsupported)?;
     let row = delta

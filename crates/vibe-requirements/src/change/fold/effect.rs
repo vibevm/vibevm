@@ -85,6 +85,7 @@ impl Working {
             .filter(|s| !is_tombstone(s))
             .ok_or(TargetMissing)?;
         match op.class {
+            AddDoc => return Err(TargetMissing),
             Add => unreachable!("add needs no existing target"),
             Replace => *target = freshness::replaced(target, payload.ok_or(TargetMissing)?),
             Retext => *target = freshness::retexted(target, payload.ok_or(TargetMissing)?),

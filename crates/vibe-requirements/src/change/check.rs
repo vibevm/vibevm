@@ -54,9 +54,34 @@ fn checked_operations(
 ) -> Result<Vec<OperationState>, ModelError> {
     let saved = declaration.read_inputs()?;
     saved.identity_analysis()?;
+    for (path, bytes) in &saved.input_observations {
+        if let Some(name) = path
+            .strip_prefix(saved.manifest.directory())
+            .ok()
+            .and_then(|p| p.to_str())
+            && super::scaffold::untouched(name, bytes)
+        {
+            problems.push(format!("unsatisfied: untouched {name} scaffold"));
+        }
+    }
     origin_problems(origin_rows(selected, &saved.manifest)?, problems);
     let model = read_declared_model(selected, saved.manifest)?;
     let docs = read_documents(selected, &model)?;
+    let fold = super::plan_fold(&model, &docs, true);
+    for d in fold
+        .plan
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == vibe_dialect::diagnostic::FOLD_WOULD_REFORMAT)
+    {
+        problems.push(format!(
+            "{}:{}: {}: {}",
+            d.file.as_deref().unwrap_or("document"),
+            d.start_line.unwrap_or_default(),
+            d.code,
+            d.message
+        ));
+    }
     Ok(check_baseline(&model, &docs, problems))
 }
 
@@ -108,7 +133,12 @@ fn check_baseline(
                     None => docs.get(&document).is_some(),
                     Some(_) => docs.live_unit(parent).is_some(),
                 });
-                if !present {
+                if !present
+                    && !model
+                        .operations
+                        .iter()
+                        .any(|old| old.class == OperationClass::AddDoc && old.target == *parent)
+                {
                     problems.push(format!("operation {} parent {parent} is missing", op.id));
                 }
             }

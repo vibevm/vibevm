@@ -339,6 +339,29 @@ pub(crate) fn read_operation_documents(
                 return Err(refusal(document, "no native sources declared"));
             }
         };
+        if source.is_none()
+            && ops.iter().any(|op| {
+                op.class == crate::change::OperationClass::AddDoc
+                    && address_parts(&op.target).is_some_and(|(_, d, _)| d == document)
+            })
+        {
+            let path = creation_path(document)?;
+            if mode == PackageSourceMode::Explicit
+                && !matches!(vibe_core::manifest::select_source_rows(coordinate,policy.source_rows().unwrap_or_default(),&path), Ok(vibe_core::manifest::SelectedSource::Descriptor{descriptor,..}) if descriptor.interpretation()==vibe_core::manifest::SourceInterpretation::VibeSpec && descriptor.media()=="application/xml")
+            {
+                return Err(refusal(
+                    &path,
+                    "destination is not a declared native XML source",
+                ));
+            }
+            if project
+                .read_source_bytes(&path)
+                .map_err(|_| refusal(&path, "unsafe document destination"))?
+                .is_some()
+            {
+                return Err(refusal(&path, "document path occupied"));
+            }
+        }
         let Some(NativeSource { path, form, bytes }) = source else {
             continue;
         };
@@ -376,4 +399,22 @@ pub(crate) fn read_operation_documents(
     }
     check_root()?;
     Ok(DocumentSet { documents, mounts })
+}
+
+pub(crate) fn creation_path(doc: &str) -> Result<String, ModelError> {
+    let path = format!(
+        "{}/{doc}.xml",
+        vibe_core::machine_json_path(&vibe_core::layout::current_specs_root())
+    );
+    if doc.split('/').any(|p| {
+        vibe_safefs::ensure_safe_component(p).is_err()
+            || p.starts_with('.')
+            || ["boot", "changes", "derived", "vibedeps"]
+                .iter()
+                .any(|r| p.eq_ignore_ascii_case(r))
+    }) || vibe_spec::canonical_doc_path(&path) != doc
+    {
+        return Err(refusal(doc, "not a canonical editable document address"));
+    }
+    Ok(path)
 }

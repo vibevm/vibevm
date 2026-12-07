@@ -136,6 +136,9 @@ pub(crate) fn retexted(current: &Section, payload: &Section) -> Section {
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#ALREADY-APPLIED")]
 pub(crate) fn already_applied(op: &Operation, model: &ChangeModel, docs: &DocumentSet) -> bool {
+    if op.class == OperationClass::AddDoc {
+        return super::fold::created_matches(op, super::FoldInput::native(model), docs);
+    }
     already_applied_to(
         op,
         model.payload_of(&op.id).map(|unit| &unit.section),
@@ -158,6 +161,7 @@ pub(crate) fn already_applied_to(
             .is_some_and(|(_, id)| docs.parent_of(&op.target) == Some(id))
     };
     match op.class {
+        OperationClass::AddDoc => false, // Needs all sibling operations; see created_matches.
         OperationClass::Add | OperationClass::Replace | OperationClass::Retext => {
             let (Some(target), Some(section)) = (docs.live_unit(&op.target), payload) else {
                 return false;
@@ -224,7 +228,7 @@ pub(crate) fn pin_report(
         let before = op.base.as_wire().map(str::to_owned);
         let mut after = before.clone();
         if refresh || before.is_none() {
-            let pin = if op.class == OperationClass::Add {
+            let pin = if matches!(op.class, OperationClass::Add | OperationClass::AddDoc) {
                 if docs.is_taken(&op.target) {
                     Err((
                         TARGET_EXISTS,

@@ -47,6 +47,8 @@ pub(super) fn observe(
     policy.recheck_unchanged()?;
     let invalid = |documents, message| AuthoredSourceObservation::Invalid {
         documents,
+        other_issues: vec![],
+        browsing: vec![],
         issue: SourceIssue {
             path: root.into(),
             line: 0,
@@ -69,6 +71,25 @@ pub(super) fn observe(
             })
         }
         Ok(value) => {
+            let mut problems = value.documents.iter().filter_map(|(path, row)| match row {
+                DeclaredDocumentObservation::Invalid { reason, line, .. } => Some(SourceIssue {
+                    path: root.join(path),
+                    line: *line,
+                    message: reason.clone(),
+                }),
+                _ => None,
+            });
+            if let Some(issue) = problems.next() {
+                let other_issues = problems.collect();
+                let mut browsing = value.units;
+                assign_native_spaces(&mut browsing, |rel| is_plain_file(&root.join(rel)));
+                return Ok(AuthoredSourceObservation::Invalid {
+                    documents,
+                    issue,
+                    other_issues,
+                    browsing,
+                });
+            }
             let issue = value
                 .documents
                 .iter()

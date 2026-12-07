@@ -48,6 +48,7 @@ pub(crate) fn fold_order(operations: &[Operation]) -> Vec<&Operation> {
     ordered.sort_by_key(|op| {
         (
             match op.class {
+                OperationClass::AddDoc => -1,
                 OperationClass::Rename => 0,
                 OperationClass::Remove => 1,
                 OperationClass::Replace | OperationClass::Retext => 2,
@@ -79,6 +80,9 @@ fn target_refusal(
 ) -> Option<&'static str> {
     use OperationClass::*;
     match op.class {
+        AddDoc if split_address(&op.target).is_some_and(|(doc, _)| docs.get(&doc).is_some()) => {
+            Some(TARGET_EXISTS)
+        }
         Add if docs.is_taken(&op.target) => Some(TARGET_EXISTS),
         Replace | Retext | Rename | Move if docs.live_unit(&op.target).is_none() => {
             Some(TARGET_MISSING)
@@ -128,6 +132,20 @@ fn checked_effect(
 ) -> Result<(), EffectRefusal> {
     let (path, _) = split_address(&op.target).ok_or(EffectRefusal::Missing)?;
     let payload = input.payload_of(&op.id).map(|p| &p.section);
+    if op.class == OperationClass::AddDoc {
+        let title = payload.ok_or(EffectRefusal::Missing)?.title.clone();
+        working.documents.insert(
+            path,
+            SpecDoc {
+                title: Some(vibe_specdoc::doc::Title {
+                    text: title,
+                    id: None,
+                }),
+                ..Default::default()
+            },
+        );
+        return Ok(());
+    }
     if op.class == OperationClass::Replace {
         let old = docs.live_unit(&op.target).ok_or(EffectRefusal::Missing)?;
         let missing =
@@ -252,12 +270,16 @@ pub fn plan_input(
         .operations
         .iter()
         .map(|op| {
-            state_of(
+            let mut state = state_of(
                 op,
                 input.payload_of(&op.id).map(|p| &p.section),
                 docs,
                 input.new_id(op).as_deref(),
-            )
+            );
+            if op.class == OperationClass::AddDoc {
+                state.already_applied = super::created_matches(op, input, docs);
+            }
+            state
         })
         .collect();
     let freshness = change_freshness(&states);
@@ -304,7 +326,19 @@ pub fn plan_input(
             ));
             (OperationOutcome::Refused, Some(UNSUPPORTED_TARGET_FORMAT))
         } else {
-            decide(op, state, docs, renamed_to.as_deref(), allow_unpinned)
+            let verdict = decide(op, state, docs, renamed_to.as_deref(), allow_unpinned);
+            if op.class == OperationClass::Add
+                && verdict.1 == Some(TARGET_MISSING)
+                && op
+                    .parent
+                    .as_deref()
+                    .and_then(split_address)
+                    .is_some_and(|(d, id)| id.is_none() && working.documents.contains_key(&d))
+            {
+                (OperationOutcome::Apply, None)
+            } else {
+                verdict
+            }
         };
         let result_address = renamed_to.as_deref().unwrap_or(&op.target);
         let source = if outcome == OperationOutcome::AlreadyApplied {

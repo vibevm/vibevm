@@ -68,3 +68,39 @@ pub fn append_delta_operation(
     ChangeDelta::parse_str(&after, change)?;
     Ok(after)
 }
+
+/// Remove one operation, retaining the TOML trivia of surviving entries.
+pub fn drop_delta_operation(
+    before: &str,
+    change: &ChangeManifest,
+    id: &str,
+) -> Result<String, DeltaError> {
+    let delta = ChangeDelta::parse_str(before, change)?;
+    let err = || {
+        refusal(
+            DeltaErrorKind::Syntax,
+            id,
+            "operation",
+            "missing operation or invalid TOML array",
+        )
+    };
+    let i = delta
+        .operations()
+        .iter()
+        .position(|op| op.id == id)
+        .ok_or_else(err)?;
+    let mut doc = before
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|_| err())?;
+    let entry = doc.get_mut("operation").ok_or_else(err)?;
+    if let Some(rows) = entry.as_array_of_tables_mut() {
+        rows.remove(i);
+    } else if let Some(rows) = entry.as_array_mut() {
+        rows.remove(i);
+    } else {
+        return Err(err());
+    }
+    let after = doc.to_string();
+    ChangeDelta::parse_str(&after, change)?;
+    Ok(after)
+}

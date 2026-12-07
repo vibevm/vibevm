@@ -109,17 +109,29 @@ pub(super) fn native(e: &mut FoldEvaluation, docs: &DocumentSet) {
     if e.plan.refused() {
         return;
     }
+    let mut files = Vec::new();
     let mut documents = Vec::new();
     let mut failures = BTreeMap::new();
     for (key, after) in &e.documents {
         if let Some(source) = docs.get(key) {
             documents.push((source, after));
+        } else if e.plan.operations.iter().any(|r| {
+            r.class == "add-doc"
+                && r.outcome == OperationOutcome::Apply
+                && split_address(&r.target).is_some_and(|(d, _)| d == *key)
+        }) && let Ok(path) = crate::change::model::creation_path(key)
+        {
+            files.push(FileWrite {
+                document: key.clone(),
+                path,
+                old: None,
+                new: emit(after, DocumentForm::Xml),
+            });
         } else {
             failures.insert(key.as_str(), (None, UNSUPPORTED_TARGET_FORMAT));
         }
     }
     documents.sort_by_key(|(source, _)| &source.path);
-    let mut files = Vec::new();
     for (source, after) in documents {
         match prepare(source, after) {
             Ok(file) => files.push(file),
@@ -129,6 +141,7 @@ pub(super) fn native(e: &mut FoldEvaluation, docs: &DocumentSet) {
         }
     }
     if failures.is_empty() {
+        files.sort_by(|a, b| a.path.cmp(&b.path));
         e.native_files = Some(PreparedNative(files));
         e.writable_preview = WritablePreview::CheckedOk;
         return;
@@ -143,9 +156,44 @@ pub(super) fn native(e: &mut FoldEvaluation, docs: &DocumentSet) {
             row.outcome = OperationOutcome::Refused;
             row.code = Some(code);
             row.planned = None;
-            e.plan
-                .diagnostics
-                .push(diagnostic(code, path, row.target.clone()));
+            let mut d = diagnostic(code, path, row.target.clone());
+            if code == FOLD_WOULD_REFORMAT
+                && let Some(source) = docs.get(&doc)
+            {
+                let canonical = emit(&source.doc, source.form);
+                let mut a = source.bytes.split_inclusive(|b| *b == 10);
+                let mut b = canonical.split_inclusive(|b| *b == 10);
+                for n in 1.. {
+                    let (old, new) = (a.next(), b.next());
+                    if old != new {
+                        let context = |s: Option<&[u8]>| {
+                            s.map_or_else(
+                                || "<EOF>".into(),
+                                |s| {
+                                    String::from_utf8_lossy(s)
+                                        .chars()
+                                        .take(100)
+                                        .collect::<String>()
+                                        .escape_debug()
+                                        .to_string()
+                                },
+                            )
+                        };
+                        d.message = format!(
+                            "first difference: source `{}`, canonical `{}`",
+                            context(old),
+                            context(new)
+                        );
+                        d.start_line = Some(n);
+                        d.end_line = Some(n);
+                        break;
+                    }
+                    if old.is_none() {
+                        break;
+                    }
+                }
+            }
+            e.plan.diagnostics.push(d);
         }
     }
 }
