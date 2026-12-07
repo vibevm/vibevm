@@ -6,7 +6,22 @@ use progress_core::{
     parse::parse_document,
     terminal::fact_marker,
 };
+use std::collections::{HashMap, HashSet};
 use vibe_specdoc::xml_data::{DataInspection, InspectionLimits, inspect_xml_data};
+
+fn tag_end(rest: &str) -> Option<usize> {
+    let mut quote = None;
+    for (i, b) in rest.bytes().enumerate() {
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'>' => return Some(i + 1),
+            None => {}
+        }
+    }
+    None
+}
 struct Unit {
     hit: Hit,
     fact: bool,
@@ -37,26 +52,35 @@ fn edges(project: &Project, files: &Files) -> Option<Edges> {
         }
     }
     let (map, w) = vibe_trace::docscan::observed_host_map(project.root_path()).ok()?;
-    if w.incomplete
-        || w.blobs.iter().any(|b| {
-            b.path
-                .to_str()
-                .and_then(|p| {
-                    files
-                        .get(p)
-                        .map(|s| sha256_bytes(s.as_bytes()))
-                        .or_else(|| {
-                            project
-                                .read_source_bytes(p)
-                                .ok()
-                                .flatten()
-                                .map(|b| sha256_bytes(&b))
-                        })
-                })
-                .is_none_or(|digest| digest != b.sha256)
-        })
-    {
+    if w.incomplete {
         return None;
+    }
+    let mut verified_blobs = HashSet::<(&Path, &str)>::new();
+    for b in &w.blobs {
+        let key = (b.path.as_path(), b.sha256.as_str());
+        if verified_blobs.contains(&key) {
+            continue;
+        }
+        let ok = b
+            .path
+            .to_str()
+            .and_then(|p| {
+                files
+                    .get(p)
+                    .map(|s| sha256_bytes(s.as_bytes()))
+                    .or_else(|| {
+                        project
+                            .read_source_bytes(p)
+                            .ok()
+                            .flatten()
+                            .map(|bytes| sha256_bytes(&bytes))
+                    })
+            })
+            .is_some_and(|digest| digest == b.sha256);
+        if !ok {
+            return None;
+        }
+        verified_blobs.insert(key);
     }
     map.edges
         .into_iter()
@@ -141,6 +165,7 @@ fn inventory(files: &Files) -> Option<Vec<Unit>> {
                 return None;
             }
             let mut cursor = 0;
+            let mut scratch = String::new();
             while let Some(i) = s[cursor..].find('<') {
                 let start = cursor + i;
                 let t = &s[start + 1..];
@@ -156,10 +181,12 @@ fn inventory(files: &Files) -> Option<Vec<Unit>> {
                     cursor = start + 1 + t.find('>')? + 1;
                     continue;
                 }
-                let tag = progress_core::element::lex_element(
-                    &format!("<status{}", &t[name.len()..]),
-                    0,
-                )?;
+                let rest = &t[name.len()..];
+                let end = tag_end(rest)?;
+                scratch.clear();
+                scratch.push_str("<status");
+                scratch.push_str(&rest[..end]);
+                let tag = progress_core::element::lex_element(&scratch, 0)?;
                 if !tag.errors.is_empty() {
                     return None;
                 }
@@ -193,20 +220,28 @@ fn inventory(files: &Files) -> Option<Vec<Unit>> {
             }) {
                 return None;
             }
-            let lines: Vec<_> = s.split_inclusive('\n').collect();
-            let offset = |n| lines[..n].iter().map(|l| l.len()).sum::<usize>();
+            let mut line_offsets = Vec::new();
+            let mut acc = 0usize;
+            line_offsets.push(0);
+            for line in s.split_inclusive('\n') {
+                acc += line.len();
+                line_offsets.push(acc);
+            }
+            let offset = |n: usize| line_offsets.get(n).copied();
             for u in &doc.units {
                 if let Some(id) = &u.anchor {
-                    let start = offset(u.line_start);
-                    let raw = s[start..offset(u.line_end)].trim_end();
+                    let start = offset(u.line_start)?;
+                    let end = offset(u.line_end)?;
+                    let raw = s.get(start..end)?.trim_end();
                     add(id, raw, start, false, false, false, None)?
                 }
             }
             for b in &doc.blocks {
                 for f in &b.facts {
                     if let Some(id) = &f.id {
-                        let start = offset(b.line_start - 1) + f.span.0;
-                        let raw = s.get(start..offset(b.line_start - 1) + f.span.1)?;
+                        let base = offset(b.line_start.checked_sub(1)?)?;
+                        let start = base + f.span.0;
+                        let raw = s.get(start..base + f.span.1)?;
                         let text = raw
                             .trim_start()
                             .split_once(char::is_whitespace)
@@ -302,6 +337,19 @@ pub(super) fn measure(out: &mut Output<'_>, project: &Project, files: Option<&Fi
             }
         }
     }
+    let mut edge_verbs: HashMap<&str, u8> = HashMap::new();
+    for (e, s) in es {
+        let bit = match e
+            .identity
+            .strip_prefix(s.as_str())
+            .and_then(|r| r.strip_suffix(e.subject.as_str()))
+        {
+            Some(":implements:") => 1,
+            Some(":verifies:") => 2,
+            _ => 0,
+        };
+        *edge_verbs.entry(e.subject.as_str()).or_insert(0) |= bit;
+    }
     let mut groups = BTreeMap::<_, BTreeSet<_>>::new();
     for (h, s) in es {
         groups.entry((&h.path, s)).or_default().insert(&h.subject);
@@ -320,7 +368,7 @@ pub(super) fn measure(out: &mut Output<'_>, project: &Project, files: Option<&Fi
         (
             "zombie-spec",
             all.iter()
-                .filter(|u| !es.iter().any(|(h, _)| h.subject == u.hit.subject))
+                .filter(|u| !edge_verbs.contains_key(u.hit.subject.as_str()))
                 .map(|u| u.hit.clone())
                 .collect(),
             edges.is_some(),
@@ -381,8 +429,8 @@ pub(super) fn measure(out: &mut Output<'_>, project: &Project, files: Option<&Fi
                 "invalid-requires-on-void" if u.void => u.has_requires,
                 "missing-required-edge" if !u.void => {
                     let kinds = [
-                        (ArtifactKind::Implementation, "implements", "implementation"),
-                        (ArtifactKind::Verification, "verifies", "verification"),
+                        (ArtifactKind::Implementation, 1u8, "implementation"),
+                        (ArtifactKind::Verification, 2u8, "verification"),
                     ];
                     let declared: Vec<_> = kinds
                         .iter()
@@ -391,14 +439,10 @@ pub(super) fn measure(out: &mut Output<'_>, project: &Project, files: Option<&Fi
                     if declared.is_empty() {
                         continue;
                     }
+                    let mask = edge_verbs.get(h.subject.as_str()).copied().unwrap_or(0);
                     let missing = declared
                         .iter()
-                        .filter(|(_, v, _)| {
-                            !es.iter().any(|(e, s)| {
-                                e.subject == h.subject
-                                    && e.identity == format!("{s}:{v}:{}", h.subject)
-                            })
-                        })
+                        .filter(|(_, bit, _)| (mask & *bit) == 0)
                         .map(|k| k.2)
                         .collect::<Vec<_>>();
                     h.identity = missing.join(",");

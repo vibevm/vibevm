@@ -31,6 +31,18 @@ pub fn inspect(root: &Path) -> Vec<StackObservation> {
     }
     rows
 }
+
+#[allow(dead_code)]
+pub(crate) fn inspect_with(
+    project: &Project,
+    selected: Option<&vibe_workspace::SelectedWorkspace>,
+) -> Vec<StackObservation> {
+    let mut rows = ai_native::inspect_with(selected);
+    for row in &mut rows {
+        intake::files(project, row);
+    }
+    rows
+}
 use serde::{Deserialize, Serialize};
 
 /// One family's resolution for the selected consumer, even when unavailable.

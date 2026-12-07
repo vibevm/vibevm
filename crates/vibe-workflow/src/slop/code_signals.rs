@@ -133,6 +133,7 @@ fn scan(path: &str, src: &str, out: &mut Vec<Function>) -> Option<()> {
             && expr[2..expr.len() - 1]
                 .iter()
                 .all(|s| *s == "," || s.chars().all(ident));
+        let is_test = attr("test");
         out.push(Function {
             hit: Hit::new(
                 path,
@@ -141,10 +142,10 @@ fn scan(path: &str, src: &str, out: &mut Vec<Function>) -> Option<()> {
                 name,
                 &format!("{path}:{name}@{}", offset(name)),
             ),
-            test: attr("test"),
+            test: is_test,
             ignored: attr("ignore"),
             forward,
-            mock_only: super::test_signals::mock_only(expr),
+            mock_only: is_test && super::test_signals::mock_only(expr),
         });
     }
     Some(())
@@ -152,11 +153,17 @@ fn scan(path: &str, src: &str, out: &mut Vec<Function>) -> Option<()> {
 pub(super) fn measure(out: &mut Output<'_>, files: Option<&Files>) {
     let mut inventory = vec![];
     let ok = files.and_then(|fs| {
+        if fs.keys().any(|p| {
+            matches!(
+                p.rsplit_once('.').map(|(_, ext)| ext),
+                Some("ts" | "js" | "py" | "go" | "java" | "c" | "cpp")
+            )
+        }) {
+            return None;
+        }
         for (p, s) in fs {
-            match p.rsplit('.').next()? {
-                "rs" => scan(p, s, &mut inventory)?,
-                "ts" | "js" | "py" | "go" | "java" | "c" | "cpp" => return None,
-                _ => (),
+            if p.rsplit_once('.').map(|(_, ext)| ext) == Some("rs") {
+                scan(p, s, &mut inventory)?;
             }
         }
         Some(())
@@ -169,20 +176,26 @@ pub(super) fn measure(out: &mut Output<'_>, files: Option<&Files>) {
         ("mock-only-tests", true),
     ] {
         let all: Vec<_> = inventory.iter().filter(|f| f.test == test).collect();
-        let mut groups = BTreeMap::new();
-        for f in &all {
-            *groups.entry(&f.hit.passage).or_insert(0usize) += 1
-        }
+        let duplicate = matches!(metric, "identical-functions" | "duplicate-test-bodies");
+        let groups = duplicate.then(|| {
+            let mut g = BTreeMap::new();
+            for f in &all {
+                *g.entry(&f.hit.passage).or_insert(0usize) += 1;
+            }
+            g
+        });
         let mut seen = BTreeSet::new();
         let mut hits = vec![];
         let mut n = 0;
         for f in &all {
-            let duplicate = matches!(metric, "identical-functions" | "duplicate-test-bodies");
             if match metric {
                 "forwarding-functions" => f.forward,
                 "ignored-tests" => f.ignored,
                 "mock-only-tests" => f.mock_only,
-                _ => groups[&f.hit.passage] > 1,
+                _ => groups
+                    .as_ref()
+                    .and_then(|g| g.get(&f.hit.passage))
+                    .is_some_and(|c| *c > 1),
             } {
                 hits.push(f.hit.clone());
                 n += usize::from(!duplicate || !seen.insert(&f.hit.passage));

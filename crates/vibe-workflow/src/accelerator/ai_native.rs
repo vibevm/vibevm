@@ -19,7 +19,13 @@ const PROTOCOL: &str =
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-094#STACK-ACCELERATOR-SEAM")]
 pub fn inspect(root: &Path) -> Vec<StackObservation> {
     let selected = Workspace::discover_selected(root).ok();
-    let context = selected.as_ref().and_then(|s| {
+    inspect_with(selected.as_ref())
+}
+
+pub(super) fn inspect_with(
+    selected: Option<&vibe_workspace::SelectedWorkspace>,
+) -> Vec<StackObservation> {
+    let context = selected.and_then(|s| {
         let (_, manifest) = s
             .workspace
             .iter_nodes()

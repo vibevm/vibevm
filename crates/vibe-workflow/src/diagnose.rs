@@ -2,7 +2,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE");
 mod evidence;
 mod import;
-mod tree;
+pub(crate) mod tree;
 use crate::tracks::import_dialect::ImportPreview;
 use crate::{error::WorkflowErrorCode, model::WorkflowTrack};
 use serde::Serialize;
@@ -332,8 +332,45 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
         row.finish();
         domains.push(row);
     }
-    for row in &mut domains {
-        crate::slop::attach(project, row);
+    if domains.len() <= 1 {
+        if let Some(row) = domains.first_mut() {
+            crate::slop::attach(project, row);
+        }
+    } else {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let workers = std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(1)
+            .min(domains.len());
+        let domain_names: Vec<&str> = domains.iter().map(|d| d.domain.as_str()).collect();
+        let results: Vec<Vec<(usize, Result<crate::slop::SlopSnapshot, WorkflowErrorCode>)>> =
+            std::thread::scope(|s| {
+                let mut handles = Vec::with_capacity(workers);
+                for _ in 0..workers {
+                    handles.push(s.spawn(|| {
+                        let mut out = Vec::new();
+                        loop {
+                            let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some(&domain) = domain_names.get(idx) else {
+                                break;
+                            };
+                            out.push((idx, crate::slop::snapshot_held(project, domain, "")));
+                        }
+                        out
+                    }));
+                }
+                handles.into_iter().filter_map(|h| h.join().ok()).collect()
+            });
+        let mut flat: Vec<_> = results.into_iter().flatten().collect();
+        flat.sort_by_key(|(idx, _)| *idx);
+        for (idx, res) in flat {
+            if let Some(row) = domains.get_mut(idx) {
+                match res {
+                    Ok(snapshot) => row.snapshot = Some(snapshot),
+                    Err(code) => row.missing.push(format!("slop snapshot: {code}")),
+                }
+            }
+        }
     }
     domains.sort_by(|a, b| a.domain.cmp(&b.domain));
     let mixed = scoped > 1

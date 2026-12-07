@@ -9,8 +9,10 @@ use crate::{
     error::WorkflowErrorCode,
 };
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    io,
     path::Path,
 };
 use vibe_safefs::{ChildKind, Pinned, Project};
@@ -99,7 +101,30 @@ impl Output<'_> {
         });
     }
 }
-fn excluded(name: &str) -> bool {
+struct Sha256Writer(Sha256);
+
+impl Sha256Writer {
+    fn new() -> Self {
+        Self(Sha256::new())
+    }
+
+    fn finish_hex(self) -> String {
+        format!("{:x}", self.0.finalize())
+    }
+}
+
+impl io::Write for Sha256Writer {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(crate) fn excluded(name: &str) -> bool {
     matches!(
         name,
         ".git"
@@ -114,27 +139,66 @@ fn excluded(name: &str) -> bool {
             | ".claude"
             | ".opencode"
             | ".qwen"
+            | ".worktrees"
+            | ".zcode"
     )
 }
+type CargoWorkspace = Option<(Vec<String>, Vec<String>)>;
+
 fn walk(project: &Project, dir: &Pinned, base: &str, files: &mut Files) -> Option<()> {
+    walk_inner(project, dir, base, &None, files)
+}
+
+fn walk_inner(
+    project: &Project,
+    dir: &Pinned,
+    base: &str,
+    ws: &CargoWorkspace,
+    files: &mut Files,
+) -> Option<()> {
     let names = project.child_names(dir).ok()?;
-    if !base.is_empty()
-        && names.iter().any(|n| {
+    if !base.is_empty() && names.iter().any(|n| n == ".git") {
+        return Some(());
+    }
+    let root_ws;
+    let ws = if base.is_empty() {
+        root_ws = if names.iter().any(|n| n == "Cargo.toml") {
+            crate::diagnose::tree::cargo_workspace_members(project, "")
+        } else {
+            None
+        };
+        &root_ws
+    } else {
+        ws
+    };
+    if !base.is_empty() {
+        let has_other_manifest = names.iter().any(|n| {
             matches!(
                 n.as_str(),
-                "Cargo.toml" | "vibe.toml" | "package.json" | "go.mod" | "pyproject.toml"
+                "vibe.toml" | "package.json" | "go.mod" | "pyproject.toml"
             )
-        })
-    {
-        return Some(());
+        });
+        let has_cargo = names.iter().any(|n| n == "Cargo.toml");
+        if has_other_manifest {
+            return Some(());
+        }
+        if has_cargo {
+            let folded = ws.as_ref().is_some_and(|(m, e)| {
+                crate::diagnose::tree::cargo_workspace_matches(base.trim_end_matches('/'), m, e)
+            });
+            if !folded {
+                return Some(());
+            }
+        }
     }
     for name in names.into_iter().filter(|n| !excluded(n)) {
         let path = format!("{base}{name}");
         match dir.child_kind(&name).ok()?? {
-            ChildKind::Directory => walk(
+            ChildKind::Directory => walk_inner(
                 project,
                 &dir.open_child(&name).ok()?,
                 &format!("{path}/"),
+                ws,
                 files,
             )?,
             ChildKind::Regular => {
@@ -217,8 +281,9 @@ pub(crate) fn snapshot_held(
     }
     let mut files = Files::new();
     let complete = walk(&project, &dir, "", &mut files).is_some();
-    let digest =
-        sha256_bytes(&serde_json::to_vec(&files).map_err(|_| WorkflowErrorCode::InvalidState)?);
+    let mut writer = Sha256Writer::new();
+    serde_json::to_writer(&mut writer, &files).map_err(|_| WorkflowErrorCode::InvalidState)?;
+    let digest = writer.finish_hex();
     let mut out = Output {
         scope: domain,
         digest,
@@ -235,8 +300,8 @@ pub(crate) fn snapshot_held(
             &b.unit,
         ))
     });
-    let mut stacks = accelerator::inspect(dir.path());
     let selected = vibe_workspace::Workspace::discover_selected(dir.path()).ok();
+    let mut stacks = accelerator::inspect_with(&project, selected.as_ref());
     bind(
         &project,
         &mut stacks,
