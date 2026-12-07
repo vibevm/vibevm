@@ -176,6 +176,7 @@ fn every_default_tool_refuses_an_unknown_member() {
                 "workflow_next" => "adopt_import commit_digest verdict_input",
                 "workflow_start" => "destination",
                 "workflow_slop" => "baseline scope",
+                "workflow_diagnose" => "domain",
                 _ => "",
             };
             let properties = schema["properties"].as_object().unwrap();
@@ -209,4 +210,32 @@ fn every_default_tool_refuses_an_unknown_member() {
             );
         }
     }
+}
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
+fn workflow_diagnose_accepts_domain_and_refuses_escape() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = ServerContext::new(dir.path());
+    let tool = default_tools()
+        .into_iter()
+        .find(|t| t.descriptor().name == "workflow_diagnose")
+        .unwrap();
+
+    let ok = tool.run(&json!({"domain": "."}), &ctx).unwrap();
+    assert!(!ok.is_error(), "{ok:?}");
+    let body: Value = serde_json::from_str(ok.text()).unwrap();
+    let domains = body["domains"].as_array().unwrap();
+    assert_eq!(domains.len(), 1, "{body}");
+    assert_eq!(domains[0]["domain"], ".", "{body}");
+
+    let escape = tool.run(&json!({"domain": "../escape"}), &ctx).unwrap();
+    assert!(escape.is_error(), "{escape:?}");
+    assert!(escape.text().contains("WF-UNSAFE-PATH"), "{escape:?}");
+
+    let null_arg = tool.run(&json!({"domain": null}), &ctx);
+    assert!(
+        matches!(&null_arg, Err(ToolError::InvalidArguments(m)) if m.contains("domain")),
+        "{null_arg:?}"
+    );
 }

@@ -70664,6 +70664,15 @@
     },
     {
       "crate_name": "vibe-mcp",
+      "file": "crates/vibe-mcp/tests/strict_arguments_sweep.rs",
+      "item_kind": "fn",
+      "line": 215,
+      "symbol": "vibe_mcp::tests::strict_arguments_sweep::workflow_diagnose_accepts_domain_and_refuses_escape",
+      "end_line": 241,
+      "fingerprint": "tok1:1aa50f8181123f32136ad0de832d8b6accd60ad4b7e45bf724ad750d7dd624a7"
+    },
+    {
+      "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/tests/tools_oracle/coverage.rs",
       "item_kind": "mod",
       "line": 1,
@@ -71461,7 +71470,7 @@
       "line": 48,
       "symbol": "vibe_mcp::tools::workflow::<impl McpTool for ReadTool>",
       "end_line": 92,
-      "fingerprint": "tok1:bfe215d2231b26d851cb6f5475cc84deea1a056813214b23c18c3ce8ceafe524"
+      "fingerprint": "tok1:1951d8eb6512bfc20e4c529a07603ab7dad3f49b7041217b41cbac4a4bbb9e96"
     },
     {
       "crate_name": "vibe-mcp",
@@ -71494,10 +71503,10 @@
       "crate_name": "vibe-mcp",
       "file": "crates/vibe-mcp/src/tools/workflow/read.rs",
       "item_kind": "fn",
-      "line": 67,
+      "line": 70,
       "symbol": "vibe_mcp::tools::workflow::read::run",
       "end_line": 90,
-      "fingerprint": "tok1:d9f8da8d0d340d9fdee55b9e2e272b158e5a0cde14858e2fb349d5d6ce6680e0"
+      "fingerprint": "tok1:d6114b942407ebdb911fd3141662ba6d58360352e0c32d5c1c8c32cb42094e69"
     },
     {
       "crate_name": "vibe-mcp",
@@ -95157,8 +95166,8 @@
       "item_kind": "fn",
       "line": 16,
       "symbol": "vibe_workflow::accelerator::ai_native::inspect",
-      "end_line": 54,
-      "fingerprint": "tok1:a82a571a3ce6aed9f1deb834691a083c05ef9fc41bb7609861ebb22790d127f6"
+      "end_line": 23,
+      "fingerprint": "tok1:e80dd26fc5963f60d4450509f6deb5167baf16542dfc40c5531252d3ac497966"
     },
     {
       "crate_name": "vibe-workflow",
@@ -95308,19 +95317,37 @@
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "item_kind": "fn",
-      "line": 141,
+      "line": 152,
       "symbol": "vibe_workflow::diagnose::diagnose",
-      "end_line": 146,
-      "fingerprint": "tok1:c706e0b19f2eb5273ae9047cc9d7a82b1dcc8e32258951a09be3c7ffd1f78f5c"
+      "end_line": 156,
+      "fingerprint": "tok1:dce93764eaebaaf86e75b2de5b36706ba65507e32a44dbdb2ccc59bdd39a0878"
     },
     {
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "item_kind": "fn",
-      "line": 147,
+      "line": 157,
+      "symbol": "vibe_workflow::diagnose::diagnose_domain",
+      "end_line": 167,
+      "fingerprint": "tok1:9a2e4ec1cf208934c74c737f1e63e6e96c127347029d4661f583d27137146f4e"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/diagnose.rs",
+      "item_kind": "fn",
+      "line": 168,
       "symbol": "vibe_workflow::diagnose::diagnose_held",
-      "end_line": 351,
-      "fingerprint": "tok1:0d64e5508aacfc040a9af1843a9357e8ca9f0205fa8153e2054ddf5b5938988b"
+      "end_line": 172,
+      "fingerprint": "tok1:46c68d259d5747e730b956a205ec877b9d08f77395cc9d765d78b860fad3b137"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/diagnose.rs",
+      "item_kind": "fn",
+      "line": 173,
+      "symbol": "vibe_workflow::diagnose::diagnose_held_domain",
+      "end_line": 439,
+      "fingerprint": "tok1:326cffbaa038725955965e62e8bfbd0d0b1ccf8c86807e74db3aa69d6ca66e36"
     },
     {
       "crate_name": "vibe-workflow",
@@ -95857,9 +95884,9 @@
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/slop/mod.rs",
       "item_kind": "fn",
-      "line": 188,
+      "line": 252,
       "symbol": "vibe_workflow::slop::snapshot",
-      "end_line": 200,
+      "end_line": 264,
       "fingerprint": "tok1:b86582176c188ea0454a41eb8682f29af1b9ff05cabaaaac6f52068f31efb274"
     },
     {
@@ -96107,6 +96134,33 @@
     },
     {
       "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/diagnose_domain_scope.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_workflow::tests::diagnose_domain_scope",
+      "end_line": 1,
+      "fingerprint": "tok1:5a4dad0fd6aac320f91f6be5c159c21fd223d70a014676f0986fd98d22970612"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/diagnose_domain_scope.rs",
+      "item_kind": "fn",
+      "line": 62,
+      "symbol": "vibe_workflow::tests::diagnose_domain_scope::diagnose_held_domain_dot_returns_only_root_matching_full_diagnose_root_row",
+      "end_line": 96,
+      "fingerprint": "tok1:8f8f45c8f6731c22e80945a2d2be181a042b51e9ee1bf378b3ce50c694612b48"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/diagnose_domain_scope.rs",
+      "item_kind": "fn",
+      "line": 98,
+      "symbol": "vibe_workflow::tests::diagnose_domain_scope::diagnose_held_domain_nested_selects_child_and_rejects_escapes_and_missing",
+      "end_line": 143,
+      "fingerprint": "tok1:1a52ffe240f7c1bbc4dc38bf2f71481a1a9988e3002154b45b863b67cc3fa7ca"
+    },
+    {
+      "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/tests/diagnose_perf_and_scope.rs",
       "item_kind": "mod",
       "line": 2,
@@ -96158,6 +96212,42 @@
       "symbol": "vibe_workflow::tests::effect_digest_and_gate_matrix::effect_digest_and_gate_matrix",
       "end_line": 330,
       "fingerprint": "tok1:42e66170cfc082be2d0c8cfbc2b831bd152f34cde01bafad0dc34ad63222a948"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/evidence_blob_verification.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_workflow::tests::evidence_blob_verification",
+      "end_line": 2,
+      "fingerprint": "tok1:5a4dad0fd6aac320f91f6be5c159c21fd223d70a014676f0986fd98d22970612"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/evidence_blob_verification.rs",
+      "item_kind": "fn",
+      "line": 133,
+      "symbol": "vibe_workflow::tests::evidence_blob_verification::health_verifies_committed_blobs_and_rejects_dirty_working_tree",
+      "end_line": 158,
+      "fingerprint": "tok1:6ee33a3420505944538851da9c4d6df5b75000cd153a46b978ba4c379f30eacf"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/evidence_blob_verification.rs",
+      "item_kind": "fn",
+      "line": 195,
+      "symbol": "vibe_workflow::tests::evidence_blob_verification::health_verifies_sha256_git_repo_when_git_supports_it",
+      "end_line": 215,
+      "fingerprint": "tok1:cec8dfbd811fe93e2506b4686d9f17b4a7087a5fa391c4b3ccedbd3d630f488a"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/evidence_blob_verification.rs",
+      "item_kind": "fn",
+      "line": 160,
+      "symbol": "vibe_workflow::tests::evidence_blob_verification::xml_facts_fast_path_preserves_counts_on_attributeless_and_attributed_tags",
+      "end_line": 193,
+      "fingerprint": "tok1:7a1cc8217624e1048bcbfe5dedf0c62f58c81ab58aa6d802557da74710c18aec"
     },
     {
       "crate_name": "vibe-workflow",
@@ -96329,6 +96419,51 @@
       "symbol": "vibe_workflow::tests::publishability_checks_every_write::publishability_checks_every_write",
       "end_line": 256,
       "fingerprint": "tok1:e6f32f6bcc34c80fa9f10e0ded7805cff897311ba57110e60be15efa48898322"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/slop_perf_and_workspace.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_workflow::tests::slop_perf_and_workspace",
+      "end_line": 1,
+      "fingerprint": "tok1:d3d80bbf185ac1ccee52a0e7f83366b94e581971474714715a8a0fb295107ad7"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/slop_perf_and_workspace.rs",
+      "item_kind": "fn",
+      "line": 227,
+      "symbol": "vibe_workflow::tests::slop_perf_and_workspace::parallel_diagnose_slop_attach_produces_identical_sorted_output",
+      "end_line": 268,
+      "fingerprint": "tok1:c4edb47866ab219496d0145c0eaefd899fd9f1c58f3dad1441b83c7c0cc0d5b6"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/slop_perf_and_workspace.rs",
+      "item_kind": "fn",
+      "line": 82,
+      "symbol": "vibe_workflow::tests::slop_perf_and_workspace::slop_folds_cargo_workspace_members_and_skips_nested_git_worktrees",
+      "end_line": 147,
+      "fingerprint": "tok1:76315a15928ed5a82fc9b6d81ede29c5707b2b1f060bf8c7d008f47880992b8e"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/slop_perf_and_workspace.rs",
+      "item_kind": "fn",
+      "line": 149,
+      "symbol": "vibe_workflow::tests::slop_perf_and_workspace::spec_smells_handles_large_xml_linearly_and_finds_expected_hits",
+      "end_line": 225,
+      "fingerprint": "tok1:3e15287471878e538fead9ae6a1fe0208f14543d62970428067a1bc430d74873"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/slop_perf_and_workspace.rs",
+      "item_kind": "fn",
+      "line": 44,
+      "symbol": "vibe_workflow::tests::slop_perf_and_workspace::streamed_slop_digest_matches_json_bytes_and_is_deterministic",
+      "end_line": 80,
+      "fingerprint": "tok1:c6a2553af34fb5ca4194ac14c2b5afcfb159a1fd372faff80927d0a4b70988dd"
     },
     {
       "crate_name": "vibe-workflow",
@@ -96694,9 +96829,9 @@
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/tracks/import_dialect.rs",
       "item_kind": "fn",
-      "line": 442,
+      "line": 485,
       "symbol": "vibe_workflow::tracks::import_dialect::preview_boundaries",
-      "end_line": 454,
+      "end_line": 497,
       "fingerprint": "tok1:8fe208799aa6c891a61c1b81307ba11e8d77ffcca6d7725e1ee921e174e96630"
     },
     {
@@ -158360,6 +158495,14 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-mcp/tests/strict_arguments_sweep.rs",
+      "from_symbol": "vibe_mcp::tests::strict_arguments_sweep::workflow_diagnose_accepts_domain_and_refuses_escape",
+      "line": 216,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
+      "verb": "verifies"
+    },
+    {
       "file": "crates/vibe-mcp/tests/tools_oracle/coverage.rs",
       "from_symbol": "vibe_mcp::tests::tools_oracle::coverage",
       "line": 1,
@@ -159168,7 +159311,7 @@
     {
       "file": "crates/vibe-mcp/src/tools/workflow/read.rs",
       "from_symbol": "vibe_mcp::tools::workflow::read::run",
-      "line": 67,
+      "line": 70,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
       "verb": "implements"
@@ -180948,7 +181091,15 @@
     {
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "from_symbol": "vibe_workflow::diagnose::diagnose",
-      "line": 142,
+      "line": 153,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/diagnose.rs",
+      "from_symbol": "vibe_workflow::diagnose::diagnose_domain",
+      "line": 163,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
       "verb": "implements"
@@ -180956,9 +181107,17 @@
     {
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "from_symbol": "vibe_workflow::diagnose::diagnose_held",
-      "line": 148,
+      "line": 169,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/diagnose.rs",
+      "from_symbol": "vibe_workflow::diagnose::diagnose_held_domain",
+      "line": 181,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
       "verb": "implements"
     },
     {
@@ -181436,7 +181595,7 @@
     {
       "file": "crates/vibe-workflow/src/slop/mod.rs",
       "from_symbol": "vibe_workflow::slop::snapshot",
-      "line": 189,
+      "line": 253,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-OBSERVATIONAL-TELEMETRY",
       "verb": "implements"
@@ -181659,6 +181818,30 @@
       "verb": "verifies"
     },
     {
+      "file": "crates/vibe-workflow/tests/diagnose_domain_scope.rs",
+      "from_symbol": "vibe_workflow::tests::diagnose_domain_scope",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/diagnose_domain_scope.rs",
+      "from_symbol": "vibe_workflow::tests::diagnose_domain_scope::diagnose_held_domain_dot_returns_only_root_matching_full_diagnose_root_row",
+      "line": 62,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/diagnose_domain_scope.rs",
+      "from_symbol": "vibe_workflow::tests::diagnose_domain_scope::diagnose_held_domain_nested_selects_child_and_rejects_escapes_and_missing",
+      "line": 98,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "verifies"
+    },
+    {
       "file": "crates/vibe-workflow/tests/diagnose_perf_and_scope.rs",
       "from_symbol": "vibe_workflow::tests::diagnose_perf_and_scope",
       "line": 2,
@@ -181704,6 +181887,38 @@
       "line": 42,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-DIGEST-APPROVAL",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/evidence_blob_verification.rs",
+      "from_symbol": "vibe_workflow::tests::evidence_blob_verification",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/evidence_blob_verification.rs",
+      "from_symbol": "vibe_workflow::tests::evidence_blob_verification::health_verifies_committed_blobs_and_rejects_dirty_working_tree",
+      "line": 134,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/evidence_blob_verification.rs",
+      "from_symbol": "vibe_workflow::tests::evidence_blob_verification::health_verifies_sha256_git_repo_when_git_supports_it",
+      "line": 196,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/evidence_blob_verification.rs",
+      "from_symbol": "vibe_workflow::tests::evidence_blob_verification::xml_facts_fast_path_preserves_counts_on_attributeless_and_attributed_tags",
+      "line": 161,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
       "verb": "verifies"
     },
     {
@@ -181856,6 +182071,46 @@
       "line": 32,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-PORTABLE-STATE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/slop_perf_and_workspace.rs",
+      "from_symbol": "vibe_workflow::tests::slop_perf_and_workspace",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-OBSERVATIONAL-TELEMETRY",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/slop_perf_and_workspace.rs",
+      "from_symbol": "vibe_workflow::tests::slop_perf_and_workspace::parallel_diagnose_slop_attach_produces_identical_sorted_output",
+      "line": 227,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-OBSERVATIONAL-TELEMETRY",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/slop_perf_and_workspace.rs",
+      "from_symbol": "vibe_workflow::tests::slop_perf_and_workspace::slop_folds_cargo_workspace_members_and_skips_nested_git_worktrees",
+      "line": 82,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-OBSERVATIONAL-TELEMETRY",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/slop_perf_and_workspace.rs",
+      "from_symbol": "vibe_workflow::tests::slop_perf_and_workspace::spec_smells_handles_large_xml_linearly_and_finds_expected_hits",
+      "line": 149,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-OBSERVATIONAL-TELEMETRY",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/slop_perf_and_workspace.rs",
+      "from_symbol": "vibe_workflow::tests::slop_perf_and_workspace::streamed_slop_digest_matches_json_bytes_and_is_deterministic",
+      "line": 44,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-095#SLOP-OBSERVATIONAL-TELEMETRY",
       "verb": "verifies"
     },
     {
@@ -182186,7 +182441,7 @@
     {
       "file": "crates/vibe-workflow/src/tracks/import_dialect.rs",
       "from_symbol": "vibe_workflow::tracks::import_dialect::preview_boundaries",
-      "line": 448,
+      "line": 491,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-KIRO-AND-SCHEMAS",
       "verb": "implements"
@@ -225911,7 +226166,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:6c39c1160fb002d80a5b43de70f7c6060908d6b8dabe06ae7b131d2d81db12fe",
+      "content_hash": "sha256:691247640c3708bcf6126344f84087339e48ec8495dae2e96937cd22af8b1961",
       "doc_path": "common/PROP-096",
       "file": "vibevm/vibespecs/common/PROP-096-mcp-prompts-and-external-migration.xml",
       "heading": "PROP-096 — MCP workflow prompts and external migration",
@@ -225929,7 +226184,7 @@
     },
     {
       "anchor": "transport",
-      "content_hash": "sha256:f70f0b8cd2852e73038a1cdca81179399e2697425009133e2d6aec76768a0445",
+      "content_hash": "sha256:592d5114fd7ced6e04696617ab7565c8bc77f81c3bb8f012686d318e33ae5f9d",
       "doc_path": "common/PROP-096",
       "file": "vibevm/vibespecs/common/PROP-096-mcp-prompts-and-external-migration.xml",
       "heading": "2. Tools execute operations; prompts retrieve instructions",
@@ -225938,10 +226193,10 @@
     },
     {
       "anchor": "MCP-WORKFLOW-TOOLS",
-      "content_hash": "sha256:3e702c398fd83e70ded8328d896f3ae1d930d28057e4cea776502a7c0ca1fb90",
+      "content_hash": "sha256:483b5a99fc8909eb627d2036b1fda113ed2f35cd10db8cc2424ba7bd8a0cad56",
       "doc_path": "common/PROP-096",
       "file": "vibevm/vibespecs/common/PROP-096-mcp-prompts-and-external-migration.xml",
-      "heading": "Before registration, extract dispatcher helpers from `crates/vibe-mcp/src/lib.rs` (598 lines at the planning baseline) to keep it within the 600-line cap; preserve the existing handshake and tools behavior. Register `workflow_start`, `workflow_status`, `workflow_next`, `workflow_decide`, `workflow_move`, `workflow_diagnose` and `workflow_slop` through one `default_tools` registration in `crates/vibe-mcp/src/tools.rs`. Implement their `McpTool` adapters in `crates/vibe-mcp/src/tools/workflow.rs` and add all seven strict argument schemas to `strict_arguments_sweep.rs`. `tools/call` delegates each to its corresponding `vibe workflow start|status|next|decide|move|diagnose|slop` operation. The server grants the workspace root; arguments cannot select another root or resolve a session, baseline or destination outside it. Reject an escape with `WF-UNSAFE-PATH` before any effect.\n\nFor identical inputs and starting state, compare the canonical CLI and MCP JSON envelopes byte for byte after stripping transport framing, on success and refusal. Preserve the refusal code, expected predecessor and CLI control policy: encountering a gate on `next` returns `awaiting-owner`; attempting an unconfirmed advance or decision when confirmation is required refuses `WF-APPROVAL-REQUIRED` without mutation. Approval binds the effect manifest digest, base revision and step ID; calling a tool is not out-of-band human confirmation. `status`, `diagnose` and the `slop` comparison do not advance the session. Only the MCP transport adapter converts an issued transport-neutral `StepPrompt` to a PROP-018 `Intent` for `InlineBackend`. Inline delivery neither advances the frontier nor writes `.vibe/agentic/command.md`. The workflow library owns persistence and transitions and does not depend on either transport. See `spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER` and `spec://org.vibevm.core/vibevm/common/PROP-018#transports`. @requires:implementation,verification @status:impl/done",
+      "heading": "Before registration, extract dispatcher helpers from `crates/vibe-mcp/src/lib.rs` (598 lines at the planning baseline) to keep it within the 600-line cap; preserve the existing handshake and tools behavior. Register `workflow_start`, `workflow_status`, `workflow_next`, `workflow_decide`, `workflow_move`, `workflow_diagnose` and `workflow_slop` through one `default_tools` registration in `crates/vibe-mcp/src/tools.rs`. Implement their `McpTool` adapters in `crates/vibe-mcp/src/tools/workflow.rs` and add all seven strict argument schemas to `strict_arguments_sweep.rs`. `tools/call` delegates each to its corresponding `vibe workflow start|status|next|decide|move|diagnose|slop` operation. The server grants the workspace root; arguments cannot select another root or resolve a session, baseline or destination outside it. Reject an escape with `WF-UNSAFE-PATH` before any effect. `workflow_diagnose` accepts an optional `domain` argument (mirroring `vibe workflow diagnose --domain`) and rejects workspace escapes with `WF-UNSAFE-PATH`.\n\nFor identical inputs and starting state, compare the canonical CLI and MCP JSON envelopes byte for byte after stripping transport framing, on success and refusal. Preserve the refusal code, expected predecessor and CLI control policy: encountering a gate on `next` returns `awaiting-owner`; attempting an unconfirmed advance or decision when confirmation is required refuses `WF-APPROVAL-REQUIRED` without mutation. Approval binds the effect manifest digest, base revision and step ID; calling a tool is not out-of-band human confirmation. `status`, `diagnose` and the `slop` comparison do not advance the session. Only the MCP transport adapter converts an issued transport-neutral `StepPrompt` to a PROP-018 `Intent` for `InlineBackend`. Inline delivery neither advances the frontier nor writes `.vibe/agentic/command.md`. The workflow library owns persistence and transitions and does not depend on either transport. See `spec://org.vibevm.core/vibevm/common/PROP-093#WF-IDEMPOTENT-FRONTIER` and `spec://org.vibevm.core/vibevm/common/PROP-018#transports`. @requires:implementation,verification @status:impl/done",
       "line": 10,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS"
     },

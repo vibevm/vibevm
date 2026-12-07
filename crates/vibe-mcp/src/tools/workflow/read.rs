@@ -27,7 +27,10 @@ struct Status {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Diagnose {}
+struct Diagnose {
+    #[serde(default, deserialize_with = "present")]
+    domain: Option<PathBuf>,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Slop {
@@ -79,14 +82,25 @@ pub(super) fn run(
             grant.with_store(destination.as_deref(), |store| store.status(&session))
         }
         ReadTool::Diagnose => {
-            let _: Diagnose = decode_args(args)?;
-            grant.project().and_then(|root| {
-                serde_json::to_value(vibe_workflow::diagnose::diagnose_held(root)?)
-                    .map_err(|_| InvalidState.into())
-            })
+            let Diagnose { domain } = decode_args(args)?;
+            diagnose(grant, domain)
         }
         ReadTool::Slop => slop(grant, decode_args(args)?),
     })
+}
+
+fn diagnose(grant: &WorkflowGrant, domain: Option<PathBuf>) -> Report {
+    let root = grant.project()?;
+    let domain_str = if let Some(path) = &domain {
+        check_path(grant, path)?;
+        Some(path.to_str().ok_or(UnsafePath)?)
+    } else {
+        None
+    };
+    serde_json::to_value(vibe_workflow::diagnose::diagnose_held_domain(
+        root, domain_str,
+    )?)
+    .map_err(|_| InvalidState.into())
 }
 
 fn slop(grant: &WorkflowGrant, args: Slop) -> Report {

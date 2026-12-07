@@ -244,7 +244,7 @@ Workflow sessions (workspace-bound delivery transitions and read-only checks):
   relocate a committed workflow session between storage destinations.
 - **`workflow_status(session, destination?)`** — read a committed workflow
   session without advancing it (read-only).
-- **`workflow_diagnose()`** — inspect workspace evidence without starting a
+- **`workflow_diagnose(domain?)`** — inspect workspace evidence without starting a
   session (read-only).
 - **`workflow_slop(auto_control?, baseline?, scope?)`** — compare workflow
   telemetry without changing the workspace (read-only).

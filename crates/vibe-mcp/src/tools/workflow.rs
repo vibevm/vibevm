@@ -59,7 +59,7 @@ impl McpTool for ReadTool {
             Self::Diagnose => (
                 "workflow_diagnose",
                 "Inspect workspace evidence without starting a session.",
-                json!({}),
+                json!({"domain":string}),
                 json!([]),
             ),
             Self::Slop => (
