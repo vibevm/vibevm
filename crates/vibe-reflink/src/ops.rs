@@ -192,7 +192,15 @@ pub(crate) fn remove_existing_entry(path: &Path, meta: &fs::Metadata) -> Result<
     }
     let mut perms = meta.permissions();
     if perms.readonly() {
-        perms.set_readonly(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            perms.set_mode(perms.mode() | 0o200);
+        }
+        #[cfg(not(unix))]
+        {
+            perms.set_readonly(false);
+        }
         let _ = fs::set_permissions(path, perms);
     }
     fs::remove_file(path).map_err(|err| LinkError::io(path, err))

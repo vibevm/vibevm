@@ -236,7 +236,12 @@ pub fn run_df(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<DfReport> {
 ///
 /// let dir = tempfile::tempdir().unwrap();
 /// assert!(Command::new("git").args(["init", "-q", "-b", "main"]).current_dir(dir.path()).status().unwrap().success());
-/// let report = run_for_each(dir.path(), &WtEnv::empty(), &["true".to_owned()]).unwrap();
+/// let report = run_for_each(
+///     dir.path(),
+///     &WtEnv::empty(),
+///     &["git".to_owned(), "--version".to_owned()],
+/// )
+/// .unwrap();
 /// assert_eq!(report.results.len(), 1);
 /// assert!(report.results[0].success);
 /// ```

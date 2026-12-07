@@ -461,7 +461,7 @@ impl ApprovedHookPlan {
     ///
     /// let dir = tempfile::tempdir().unwrap();
     /// let mut hooks = HooksConfig::default();
-    /// hooks.post_init.push("true".to_owned());
+    /// hooks.post_init.push("git --version".to_owned());
     /// let approved = HookPlan::from_hooks("/repo/.git", &hooks, &[HookPhase::PostInit])
     ///     .approve(&ApprovalsStore::default(), true, false)
     ///     .unwrap();

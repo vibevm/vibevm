@@ -179,6 +179,7 @@ fn hardlink_mode_shares_inode_and_protects_readonly_source() {
 
     // Restore write permission for clean teardown on Windows/Unix.
     let mut perms = fs::symlink_metadata(&src).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
     perms.set_readonly(false);
     fs::set_permissions(&src, perms).unwrap();
 }
