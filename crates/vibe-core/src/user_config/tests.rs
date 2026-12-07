@@ -130,6 +130,7 @@ fn install_section_round_trips() {
         install: InstallConfig {
             slot_integrity: SlotIntegrity::Verify,
             spec_format: Some(crate::manifest::SpecFormat::Xml),
+            gitignore_deps: None,
         },
         ..Default::default()
     };

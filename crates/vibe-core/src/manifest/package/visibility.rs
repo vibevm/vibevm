@@ -439,6 +439,16 @@ pub(crate) struct ManifestWire {
     boot: BootSection,
     #[serde(default, skip_serializing_if = "CompileSection::is_default")]
     compile: CompileSection,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::manifest::LinkingConfig::is_empty"
+    )]
+    linking: crate::manifest::LinkingConfig,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::manifest::InstallPolicyConfig::is_empty"
+    )]
+    install: crate::manifest::InstallPolicyConfig,
 }
 
 mod conversion;

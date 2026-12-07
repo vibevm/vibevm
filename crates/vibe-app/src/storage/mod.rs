@@ -10,56 +10,18 @@ mod relocate;
 
 pub use edit::{add, attach, detach, listing};
 pub use relocate::{Moved, gc, relocate};
+pub use vibe_core::storage::{
+    DEFAULT_LIBRARY, INSTALL_ROOT_LIBRARY, LIBRARY_MARKER, Library, LibraryMarker, StorageConfig,
+};
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
 use specmark::spec;
-use vibe_core::manifest::is_portable_token;
+use vibe_core::storage::StorageConfigError;
 
 use crate::error::StateError;
 use crate::settings::{SettingsRoot, io, same_place, write_atomic};
-
-/// The id of the implicit library at `<settings>/opt`.
-pub const DEFAULT_LIBRARY: &str = "default";
-
-/// The id of the library at the install root store the user home's
-/// applications follow (`PROP-019#install-root`): listed in `storage.toml`
-/// on the first installation that lands there, so the PATH proxy and every
-/// older vibe resolve it like any configured library.
-pub const INSTALL_ROOT_LIBRARY: &str = "install-root";
-
-/// The marker file that proves a directory is the library it claims to be.
-pub const LIBRARY_MARKER: &str = "vibe-library.toml";
-
-/// One configured library: a stable id and an absolute directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#storage-libraries")]
-pub struct Library {
-    pub id: String,
-    pub path: PathBuf,
-}
-
-/// The `<settings>/storage.toml` document. The default library is implicit
-/// and never listed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#storage-libraries")]
-pub struct StorageConfig {
-    #[serde(default, rename = "library", skip_serializing_if = "Vec::is_empty")]
-    pub libraries: Vec<Library>,
-}
-
-/// The `vibe-library.toml` marker inside a library directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#storage-libraries")]
-pub struct LibraryMarker {
-    pub id: String,
-    pub created: String,
-}
 
 /// Availability as observed now; never cached.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,21 +69,15 @@ impl Storage {
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#storage-libraries")]
     pub fn load(settings: &SettingsRoot) -> Result<Self, StateError> {
         let path = settings.storage_path();
-        let config = match fs::read_to_string(&path) {
-            Ok(text) => {
-                toml::from_str::<StorageConfig>(&text).map_err(|error| StateError::Storage {
+        let mut config = StorageConfig::load_from_path(&path).map_err(|error| match error {
+            StorageConfigError::Io { source, .. } => io("reading", &path, source),
+            StorageConfigError::Parse { reason } | StorageConfigError::Invalid { reason } => {
+                StateError::Storage {
                     path: path.display().to_string(),
-                    reason: error.to_string(),
-                })?
+                    reason,
+                }
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => StorageConfig::default(),
-            Err(source) => return Err(io("reading", &path, source)),
-        };
-        validate(&config).map_err(|reason| StateError::Storage {
-            path: path.display().to_string(),
-            reason,
         })?;
-        let mut config = config;
         let install = settings.install_root().map(|store| {
             let listed = config
                 .libraries
@@ -302,29 +258,6 @@ fn read_marker(path: &Path) -> Result<LibraryMarker, String> {
         .map_err(|error| format!("library marker `{}` is unreadable: {error}", file.display()))?;
     toml::from_str(&text)
         .map_err(|error| format!("library marker `{}` is invalid: {error}", file.display()))
-}
-
-fn validate(config: &StorageConfig) -> Result<(), String> {
-    let mut ids = BTreeSet::new();
-    for library in &config.libraries {
-        if !is_portable_token(&library.id) || library.id == DEFAULT_LIBRARY {
-            return Err(format!(
-                "library id `{}` must be a portable token other than `default`",
-                library.id
-            ));
-        }
-        if !ids.insert(library.id.as_str()) {
-            return Err(format!("library id `{}` is listed twice", library.id));
-        }
-        if !library.path.is_absolute() {
-            return Err(format!(
-                "library `{}` path `{}` is not absolute",
-                library.id,
-                library.path.display()
-            ));
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

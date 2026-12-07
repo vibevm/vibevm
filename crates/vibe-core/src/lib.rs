@@ -41,6 +41,7 @@ pub mod rel_path;
 pub mod remap;
 pub mod settings;
 pub mod site_profile;
+pub mod storage;
 pub mod timestamp;
 pub mod toml_preserve;
 pub mod trust;

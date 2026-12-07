@@ -56,9 +56,11 @@ use specmark::spec;
 pub(crate) mod artifacts;
 mod init;
 mod launchers;
+mod linking;
 mod proxy;
 pub use init::InitConfig;
 pub use launchers::{LauncherModeConfig, LaunchersConfig};
+pub use linking::{LinkingConfig, LinkingModeChoice, ParseLinkingModeError, resolve_linking_mode};
 mod location;
 pub(crate) use location::config_file_candidates;
 use location::warn_once_about_a_left_behind_config;
@@ -168,6 +170,9 @@ pub struct UserConfig {
     /// system-launcher registration defaults.
     #[serde(default, skip_serializing_if = "LaunchersConfig::is_default")]
     pub launchers: LaunchersConfig,
+    /// `[linking]` — user-global dependency materialisation linking defaults.
+    #[serde(default, skip_serializing_if = "LinkingConfig::is_empty")]
+    pub linking: LinkingConfig,
     /// `[slot.<slot>]` — the user's own per-slot settings, today just
     /// their per-ecosystem extras list (PROP-075 `#SLOT-EXTRAS`). Keyed by
     /// the application slot id; a slot nothing installs is kept, because a
@@ -227,6 +232,9 @@ pub struct InstallConfig {
     /// reproducible materialisation representation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec_format: Option<crate::manifest::SpecFormat>,
+    /// Whether `vibe install` automatically ensures `vibedeps/` is ignored in git.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gitignore_deps: Option<bool>,
 }
 
 impl InstallConfig {
@@ -453,6 +461,7 @@ impl UserConfig {
             self.versions.select = site.versions.select;
         }
         self.launchers = std::mem::take(&mut self.launchers).over(&site.launchers);
+        self.linking = std::mem::take(&mut self.linking).over(&site.linking);
         self
     }
 

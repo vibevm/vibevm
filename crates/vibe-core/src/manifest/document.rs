@@ -347,6 +347,14 @@ pub struct Manifest {
     /// never from a dependency.
     #[serde(default, skip_serializing_if = "CompileSection::is_default")]
     pub compile: CompileSection,
+
+    /// `[linking]` — project-level dependency linking overrides.
+    #[serde(default, skip_serializing_if = "super::LinkingConfig::is_empty")]
+    pub linking: super::LinkingConfig,
+
+    /// `[install]` — project-level installation policy overrides.
+    #[serde(default, skip_serializing_if = "super::InstallPolicyConfig::is_empty")]
+    pub install: super::InstallPolicyConfig,
 }
 
 impl Serialize for Manifest {

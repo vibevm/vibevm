@@ -23,10 +23,15 @@ mod extension;
 mod field_path;
 pub mod i18n;
 mod layers;
+mod linking;
 mod lockfile;
 pub use layers::{
     LayerCategory, LayerName, LayerPolicy, LayerRelation, LayerRelationKind, LayerTarget,
     LayersSection,
+};
+pub use linking::{
+    InstallPolicyConfig, LinkingConfig, LinkingModeChoice, ParseLinkingModeError,
+    resolve_linking_mode,
 };
 mod mechanism;
 mod migration;

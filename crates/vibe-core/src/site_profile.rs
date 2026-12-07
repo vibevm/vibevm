@@ -29,8 +29,8 @@ use crate::manifest::{MirrorSection, OverrideSection, RegistrySection, SourcePol
 use crate::remap::{Layer, LoadedSource, RowDecl};
 use crate::trust::TrustLists;
 use crate::user_config::{
-    ArtifactsConfig, LaunchersConfig, NetConfig, ProxyConfig, SelfConfig, TlsConfig, UserConfig,
-    VersionsConfig,
+    ArtifactsConfig, LaunchersConfig, LinkingConfig, NetConfig, ProxyConfig, SelfConfig, TlsConfig,
+    UserConfig, VersionsConfig,
 };
 
 /// The one schema version this reader accepts (`schema = 1`).
@@ -152,6 +152,10 @@ pub struct SiteProfile {
     /// defaults, below the user's own `[launchers]`.
     #[serde(default, skip_serializing_if = "LaunchersConfig::is_default")]
     pub launchers: LaunchersConfig,
+    /// `[linking]` — site-wide dependency materialisation linking defaults,
+    /// below the user's own `[linking]`.
+    #[serde(default, skip_serializing_if = "LinkingConfig::is_empty")]
+    pub linking: LinkingConfig,
     /// `[path]` — the PATH policy of `vibe self apply`.
     #[serde(default, skip_serializing_if = "is_default_path")]
     pub path: PathSection,
@@ -319,6 +323,7 @@ impl SiteProfile {
             net: self.net.clone(),
             versions: self.versions.clone(),
             launchers: self.launchers.clone(),
+            linking: self.linking.clone(),
             ..UserConfig::default()
         }
     }

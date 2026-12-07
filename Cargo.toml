@@ -30,6 +30,7 @@ members = [
     "crates/vibe-install",
     "crates/vibe-lifecycle",
     "crates/vibe-native-loader",
+    "crates/vibe-reflink",
     "crates/vibe-registry",
     "crates/vibe-requirements",
     "crates/vibe-workflow",
@@ -77,6 +78,7 @@ default-members = [
     "crates/vibe-install",
     "crates/vibe-lifecycle",
     "crates/vibe-native-loader",
+    "crates/vibe-reflink",
     "crates/vibe-registry",
     "crates/vibe-requirements",
     "crates/vibe-workflow",
@@ -145,6 +147,7 @@ vibe-index = { path = "crates/vibe-index", version = "1.0.15" }
 vibe-install = { path = "crates/vibe-install", version = "1.0.15" }
 vibe-lifecycle = { path = "crates/vibe-lifecycle", version = "1.0.15" }
 vibe-native-loader = { path = "crates/vibe-native-loader", version = "1.0.15" }
+vibe-reflink = { path = "crates/vibe-reflink", version = "1.0.15" }
 vibe-registry = { path = "crates/vibe-registry", version = "1.0.15" }
 vibe-requirements = { path = "crates/vibe-requirements", version = "1.0.15" }
 vibe-workflow = { path = "crates/vibe-workflow", version = "1.0.15" }
@@ -229,6 +232,7 @@ tree-sitter = "=0.27.0"
 tree-sitter-typescript = "=0.23.2"
 tree-sitter-go = "=0.25.0"
 libc = "0.2"
+rustix = { version = "1.1.4", default-features = false, features = ["fs"] }
 # The Windows user environment (`HKCU\Environment`) is edited through the
 # registry API instead of a PowerShell child (B-226). MIT/Apache-2.0 dual.
 # The version already locked transitively; each consumer names its features.

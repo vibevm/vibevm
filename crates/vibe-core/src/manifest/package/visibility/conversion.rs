@@ -123,6 +123,8 @@ impl TryFrom<ManifestWire> for Manifest {
             i18n: wire.i18n,
             boot: wire.boot,
             compile: wire.compile,
+            linking: wire.linking,
+            install: wire.install,
         })
     }
 }
@@ -231,6 +233,8 @@ impl TryFrom<Manifest> for ManifestWire {
             i18n: manifest.i18n,
             boot: manifest.boot,
             compile: manifest.compile,
+            linking: manifest.linking,
+            install: manifest.install,
         })
     }
 }

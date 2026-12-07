@@ -7230,6 +7230,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibe-reflink"
+version = "1.0.15"
+dependencies = [
+ "core-ai-native-specmark",
+ "libc",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "walkdir",
+ "winapi-util",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "vibe-registry"
 version = "1.0.15"
 dependencies = [
