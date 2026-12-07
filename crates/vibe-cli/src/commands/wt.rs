@@ -35,13 +35,19 @@ pub(crate) fn run(ctx: &Context, args: WtArgs) -> Result<()> {
         .clone()
         .unwrap_or_else(|| PathBuf::from("."))
         .canonicalize()?;
-    let is_tty = io::stdin().is_terminal() && io::stderr().is_terminal();
+    let plain = ctx.is_plain() || ctx.is_unattended() || env.plain;
+    let is_tty = !plain
+        && !ctx.is_json()
+        && !ctx.is_quiet()
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+        && io::stderr().is_terminal();
     let command = match args.command {
         crate::cli::wt::WtCommand::Exec(cmd) => return super::wt_exec::run(ctx, &cwd, cmd),
         crate::cli::wt::WtCommand::Standalone(command) => command,
     };
     match command {
-        WtCommand::Init(cmd) => {
+        WtCommand::Init(cmd) if !cmd.hooks.requested() => {
             let report = vibe_wt::run_init(
                 &cwd,
                 &env,
@@ -78,14 +84,15 @@ pub(crate) fn run(ctx: &Context, args: WtArgs) -> Result<()> {
                 ),
             )
         }
-        WtCommand::Switch(cmd) if cmd.create && !cmd.no_init => {
+        WtCommand::Switch(cmd) if cmd.create && !cmd.no_init && !cmd.hooks.requested() => {
+            let target = SwitchOptions::require_target(cmd.target)?;
             let source = RepoContext::discover(&cwd)?.worktree_root;
             let execute: Vec<_> = cmd.execute.into_iter().chain(cmd.execute_args).collect();
             let report = vibe_wt::run_switch(
                 &cwd,
                 &env,
                 &SwitchOptions {
-                    target: cmd.target,
+                    target,
                     create: true,
                     base: cmd.base,
                     path: cmd.path,
@@ -116,6 +123,10 @@ pub(crate) fn run(ctx: &Context, args: WtArgs) -> Result<()> {
                 yes: args.yes,
                 json: ctx.is_json(),
                 verbose: ctx.verbose_requested(),
+                plain,
+                quiet: ctx.is_quiet(),
+                // No transport is injected by this adapter yet. Fail closed.
+                offline: true,
                 command,
             },
             &env,

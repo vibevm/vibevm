@@ -8,20 +8,31 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+pub mod cache;
 pub mod cli;
 pub mod config;
+pub mod display;
 pub mod env;
 pub mod error;
+pub mod forge;
 pub mod git;
 pub mod hooks;
 pub mod hydrate;
+pub mod list;
+pub mod lock_guard;
 pub mod ops_inspect;
 pub mod ops_merge;
+pub mod ops_promote;
+pub mod ops_relocate;
 pub mod ops_remove;
 pub mod ops_switch;
 pub mod ops_trash;
+pub mod picker;
+pub mod recover;
 pub mod shell;
 pub mod slots;
+pub mod step;
+pub mod template;
 
 pub use cli::{Cli, CliLinkMode, WtCli, WtCommand, run_from_args};
 pub use config::{

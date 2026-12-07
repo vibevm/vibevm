@@ -16,6 +16,7 @@ thiserror = { workspace = true }
 walkdir = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true }
 rustix = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -26,6 +27,7 @@ winapi-util = { workspace = true }
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
     "Win32_System_IO",
     "Win32_System_Ioctl",
 ] }

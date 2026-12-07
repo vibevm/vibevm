@@ -24,6 +24,18 @@ pub type WtResult<T> = Result<T, WtError>;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub enum WtError {
+    /// A requested capability was not included in this build.
+    #[error(
+        "{action} unavailable: {feature}; fix: {hint} (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
+    )]
+    FeatureUnavailable {
+        /// Capability or Cargo feature name.
+        feature: &'static str,
+        /// Operation requiring the capability.
+        action: &'static str,
+        /// A concrete alternative or build instruction.
+        hint: &'static str,
+    },
     /// Underlying filesystem I/O failure tied to a specific path.
     #[error(
         "filesystem I/O error at `{path}`: {source}; check permissions, path validity, and free disk space (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"

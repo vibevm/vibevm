@@ -42,6 +42,28 @@ use history::{
 };
 use init::{init_worktree_with_plan, load_approvals, register_repo_in_env};
 
+impl SwitchOptions {
+    /// Resolve a CLI target without weakening the domain's required branch/path.
+    ///
+    /// ```
+    /// use vibe_wt::SwitchOptions;
+    /// assert_eq!(SwitchOptions::require_target(Some("main".into()))?, "main");
+    /// assert!(SwitchOptions::require_target(None).is_err());
+    /// # Ok::<(), vibe_wt::WtError>(())
+    /// ```
+    pub fn require_target(target: Option<String>) -> WtResult<String> {
+        target.ok_or(WtError::FeatureUnavailable {
+            feature: if cfg!(feature = "tui") {
+                "interactive picker pending"
+            } else {
+                "tui"
+            },
+            action: "switch without a target",
+            hint: "pass an explicit branch or worktree path to vwt switch",
+        })
+    }
+}
+
 /// Options controlling [`run_switch`].
 ///
 /// ```

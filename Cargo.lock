@@ -3621,6 +3621,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "minijinja"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "509eeb2603a84eccabb4d75f6ec8ba23b46bbf441aaeb863d6b83a5887fd51e4"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7556,18 +7565,31 @@ dependencies = [
 name = "vibe-wt"
 version = "1.0.15"
 dependencies = [
+ "chrono",
  "clap",
+ "console",
  "core-ai-native-specmark",
+ "dialoguer",
  "dirs",
  "glob",
+ "indicatif",
+ "libc",
+ "minijinja",
+ "ratatui-core",
+ "ratatui-crossterm",
+ "ratatui-widgets",
+ "regex",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.18",
  "toml 0.9.12+spec-1.1.0",
+ "url",
  "vibe-reflink",
  "walkdir",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

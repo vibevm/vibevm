@@ -10,11 +10,30 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use vibe_reflink::LinkMode;
 
-use crate::shell::ShellKind;
+mod hooks;
+mod inspect;
+mod internal;
+mod shell;
+mod step;
+#[cfg(test)]
+mod tests;
+mod trash;
+
+pub use hooks::{HookRunArgs, HooksArgs, HooksSubcommand};
+pub use inspect::{EvalArgs, EvalContext, ListSort, StatuslineArgs, StatuslineFormat};
+pub use internal::{InternalArgs, InternalSubcommand};
+pub use shell::{ProfileArgs, ShellArgs, ShellInitArgs, ShellSubcommand};
+pub use step::{PushArgs, StepArgs, StepSubcommand};
+pub use trash::{TrashArgs, TrashSubcommand};
 
 pub use dispatch::run_from_args;
 
 /// Type alias matching external callers expecting `Cli`.
+///
+/// ```
+/// use clap::Parser;
+/// assert!(vibe_wt::cli::Cli::try_parse_from(["vwt", "list"]).is_ok());
+/// ```
 pub type Cli = WtCli;
 
 /// CLI linking strategy flag mapping onto [`vibe_reflink::LinkMode`].
@@ -67,6 +86,7 @@ impl From<CliLinkMode> for LinkMode {
 #[derive(Debug, Clone, Parser)]
 #[command(
     name = "vwt",
+    long_about = None,
     about = "Worktree manager with 5-mode linking, deterministic slots, and safe git plumbing"
 )]
 #[specmark::spec(
@@ -93,6 +113,15 @@ pub struct WtCli {
     #[arg(short = 'v', long = "verbose", global = true)]
     pub verbose: bool,
 
+    /// Use deterministic text without prompts or animation.
+    #[arg(long, alias = "simple", global = true)]
+    pub plain: bool,
+    /// Disable network access.
+    #[arg(long, global = true)]
+    pub offline: bool,
+    /// Suppress human status messages.
+    #[arg(short = 'q', long, global = true)]
+    pub quiet: bool,
     /// Selected subcommand.
     #[command(subcommand)]
     pub command: WtCommand,
@@ -108,6 +137,7 @@ pub struct WtCli {
 /// assert!(matches!(cli.command, WtCommand::ShellInit(_)));
 /// ```
 #[derive(Debug, Clone, Subcommand)]
+#[command(long_about = None)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
@@ -132,6 +162,20 @@ pub enum WtCommand {
     ForEach(ForEachArgs),
     /// Inspect, add, or clear machine-local hook approvals in `approvals.toml`.
     Approvals(ApprovalsArgs),
+    /// Manage shell profile integration.
+    Shell(ShellArgs),
+    /// Evaluate a template.
+    Eval(EvalArgs),
+    /// Inspect or cancel hook runs.
+    Hooks(HooksArgs),
+    /// Run one atomic worktree operation.
+    Step(StepArgs),
+    /// Inspect or empty staged trash.
+    Trash(TrashArgs),
+    /// Read the cached status snapshot.
+    Statusline(StatuslineArgs),
+    /// Recover a shell whose worktree no longer exists.
+    Recover,
     /// Hidden internal maintenance subcommands.
     #[command(hide = true)]
     Internal(InternalArgs),
@@ -151,6 +195,9 @@ pub enum WtCommand {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct InitArgs {
+    /// Lifecycle hook execution mode.
+    #[command(flatten)]
+    pub hooks: HookRunArgs,
     /// Override default linking strategy for hydration.
     #[arg(long = "link-mode", value_enum)]
     pub link_mode: Option<CliLinkMode>,
@@ -176,8 +223,11 @@ pub struct InitArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct SwitchArgs {
+    /// Lifecycle hook execution mode.
+    #[command(flatten)]
+    pub hooks: HookRunArgs,
     /// Branch name, worktree path, or shorthand (`^`, `@`, `-`).
-    pub target: String,
+    pub target: Option<String>,
     /// Create a new branch and worktree.
     #[arg(short = 'c', long = "create")]
     pub create: bool,
@@ -221,6 +271,28 @@ pub struct SwitchArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct ListArgs {
+    /// Maximum rows to display.
+    #[arg(long)]
+    pub limit: Option<usize>,
+    /// Order worktrees by the selected column.
+    #[arg(long, value_enum)]
+    pub sort: Option<ListSort>,
+    /// Maximum cached data age.
+    #[arg(long)]
+    pub stale: Option<String>,
+    /// List only dirty worktrees.
+    #[arg(long)]
+    pub only_dirty: bool,
+    /// List only integrated worktrees.
+    #[arg(long)]
+    pub only_merged: bool,
+    /// Include disk usage.
+    #[arg(long)]
+    pub disk: bool,
+    /// Include CI status.
+    #[arg(long)]
+    pub ci: bool,
+
     /// Aggregate worktrees across all repositories registered in `repos.toml`.
     #[arg(long = "all")]
     pub all: bool,
@@ -240,6 +312,20 @@ pub struct ListArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveArgs {
+    /// Detach eligible post hooks.
+    #[arg(long, conflicts_with = "foreground")]
+    pub background: bool,
+
+    /// Defer disposal to the trash reaper.
+    #[arg(long)]
+    pub reap: bool,
+    /// Request separate confirmation before terminating verified holders.
+    #[arg(long)]
+    pub kill_holders: bool,
+    /// Wait for holders up to this duration.
+    #[arg(long)]
+    pub wait: Option<String>,
+
     /// Target branch name, worktree path, or `@` (defaults to current worktree).
     pub target: Option<String>,
     /// Allow removing a dirty worktree after recording `refs/vwt-backup/<branch>`.
@@ -273,6 +359,13 @@ pub struct RemoveArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct PruneArgs {
+    /// Detach eligible post hooks.
+    #[arg(long, conflicts_with = "foreground")]
+    pub background: bool,
+    /// Wait for detached hooks to finish.
+    #[arg(long)]
+    pub wait: bool,
+
     /// Preview integrated worktrees without deleting them.
     #[arg(long = "dry-run")]
     pub dry_run: bool,
@@ -298,6 +391,13 @@ pub struct PruneArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct MergeArgs {
+    /// Detach eligible post hooks.
+    #[arg(long, conflicts_with = "foreground")]
+    pub background: bool,
+    /// Wait for detached hooks to finish.
+    #[arg(long)]
+    pub wait: bool,
+
     /// Target branch name (defaults to repository default branch).
     pub target: Option<String>,
     /// Rebase onto target (`--no-update-refs`) before advancing.
@@ -334,28 +434,6 @@ pub struct DfArgs {
     /// Aggregate disk usage across all registered repositories.
     #[arg(long = "all")]
     pub all: bool,
-}
-
-/// Arguments for `vwt shell-init`.
-///
-/// ```
-/// use clap::Parser;
-/// use vibe_wt::cli::WtCli;
-///
-/// let cli = WtCli::try_parse_from(["vwt", "shell-init", "pwsh", "--cmd", "vwt"]).unwrap();
-/// assert!(!cli.json);
-/// ```
-#[derive(Debug, Clone, Args)]
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-)]
-pub struct ShellInitArgs {
-    /// Target shell (`bash`, `zsh`, `fish`, or `pwsh`).
-    #[arg(value_enum)]
-    pub shell: ShellKind,
-    /// Command wrapper function name (default: `vwt`).
-    #[arg(long = "cmd", default_value = "vwt")]
-    pub cmd: String,
 }
 
 /// Arguments for `vwt for-each`.
@@ -426,51 +504,5 @@ pub enum ApprovalsSubcommand {
         /// Clear approvals across all repositories.
         #[arg(long = "all")]
         all: bool,
-    },
-}
-
-/// Arguments for hidden `vwt internal` maintenance commands.
-///
-/// ```
-/// use clap::Parser;
-/// use vibe_wt::cli::WtCli;
-///
-/// let cli = WtCli::try_parse_from(["vwt", "internal", "_drain-trash", "--git-common-dir", "/tmp/.git"]).unwrap();
-/// assert!(!cli.json);
-/// ```
-#[derive(Debug, Clone, Args)]
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-)]
-pub struct InternalArgs {
-    /// Hidden internal action.
-    #[command(subcommand)]
-    pub action: InternalSubcommand,
-}
-
-/// Hidden internal subcommands.
-///
-/// ```
-/// use vibe_wt::cli::InternalSubcommand;
-///
-/// let _ = std::any::type_name::<InternalSubcommand>();
-/// ```
-#[derive(Debug, Clone, Subcommand)]
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-)]
-pub enum InternalSubcommand {
-    /// Drain `<common>/vwt/trash/` under `<common>/vwt/trash.lock`.
-    #[command(name = "_drain-trash")]
-    DrainTrash {
-        /// Path to the repository's canonical `git-common-dir`.
-        #[arg(long = "git-common-dir")]
-        git_common_dir: PathBuf,
-        /// Optional empty placeholder directory to remove after parent shell `cd`.
-        #[arg(long = "placeholder")]
-        placeholder: Option<PathBuf>,
-        /// Wait for an active drainer instead of exiting immediately when locked.
-        #[arg(long = "blocking")]
-        blocking: bool,
     },
 }

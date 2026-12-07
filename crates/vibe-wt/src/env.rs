@@ -27,6 +27,21 @@ use std::path::PathBuf;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct WtEnv {
+    /// Whether VWT_PLAIN explicitly requests agent output.
+    pub plain: bool,
+    /// Whether NO_COLOR is nonempty.
+    pub no_color: bool,
+    /// Terminal type, if representable as text.
+    pub term: Option<String>,
+    /// Zsh configuration directory override.
+    pub zdotdir: Option<PathBuf>,
+    /// Login shell path.
+    pub shell: Option<PathBuf>,
+    /// Unverified shell hint for deleted-directory recovery.
+    pub repo_root_hint: Option<PathBuf>,
+    /// Whether the Orca terminal handle is nonempty; never stores the handle.
+    pub orca_handle_present: bool,
+
     /// Raw path file where `vwt` writes a target directory for shell `cd` (`VWT_DIRECTIVE_CD_FILE`).
     pub directive_cd_file: Option<PathBuf>,
     /// Logical working directory captured by the shell wrapper (`VWT_SHELL_CWD`).
@@ -55,6 +70,13 @@ impl WtEnv {
     )]
     pub fn from_process() -> Self {
         Self {
+            plain: env::var_os("VWT_PLAIN").as_deref() == Some(std::ffi::OsStr::new("1")),
+            no_color: env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
+            term: env::var("TERM").ok(),
+            zdotdir: non_empty_path("ZDOTDIR"),
+            shell: non_empty_path("SHELL"),
+            repo_root_hint: non_empty_path("VWT_REPO_ROOT"),
+            orca_handle_present: env::var_os("ORCA_TERMINAL_HANDLE").is_some_and(|v| !v.is_empty()),
             directive_cd_file: non_empty_path("VWT_DIRECTIVE_CD_FILE"),
             shell_cwd: non_empty_path("VWT_SHELL_CWD"),
             pwd: non_empty_path("PWD"),
@@ -79,6 +101,13 @@ impl WtEnv {
     )]
     pub const fn empty() -> Self {
         Self {
+            plain: false,
+            no_color: false,
+            term: None,
+            zdotdir: None,
+            shell: None,
+            repo_root_hint: None,
+            orca_handle_present: false,
             directive_cd_file: None,
             shell_cwd: None,
             pwd: None,
@@ -189,4 +218,44 @@ fn non_empty_path(key: &str) -> Option<PathBuf> {
             Some(PathBuf::from(val))
         }
     })
+}
+
+/// A forge credential, intentionally neither printable nor serializable.
+///
+/// ```
+/// use vibe_wt::env::SecretToken;
+/// fn authorization_value(token: &SecretToken) -> &str { token.expose() }
+/// ```
+pub struct SecretToken(String);
+
+impl SecretToken {
+    /// Borrow the raw value only when constructing a trusted origin's authorization header.
+    ///
+    /// ```
+    /// use vibe_wt::env::SecretToken;
+    /// let borrow: fn(&SecretToken) -> &str = SecretToken::expose;
+    /// ```
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Resolve a supported provider's credential on demand, after checking offline policy.
+/// Unknown names (including unrelated environment variables) are never looked up.
+///
+/// ```
+/// assert!(vibe_wt::env::resolve_forge_token("PATH").is_none());
+/// ```
+pub fn resolve_forge_token(var_name: &str) -> Option<SecretToken> {
+    match var_name {
+        "GITHUB_TOKEN"
+        | "GITLAB_TOKEN"
+        | "GITVERSE_TOKEN"
+        | "GITEA_TOKEN"
+        | "AZURE_DEVOPS_EXT_PAT" => env::var(var_name)
+            .ok()
+            .filter(|v| !v.is_empty() && !v.chars().any(char::is_control))
+            .map(SecretToken),
+        _ => None,
+    }
 }

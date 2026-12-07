@@ -10,6 +10,7 @@ use serde::Serialize;
 use vibe_reflink::LinkMode;
 
 use crate::cli::{ApprovalsSubcommand, InternalSubcommand, WtCli, WtCommand};
+use crate::display::{DisplayPolicy, State, safe_text};
 use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
 use crate::ops_inspect::{
@@ -41,9 +42,50 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
         effective_env.config_path = Some(cfg_override.clone());
     }
     let cwd = resolve_cwd(args.chdir.as_deref())?;
-    let is_tty = io::stdin().is_terminal() && io::stderr().is_terminal();
+    let policy = DisplayPolicy::detect(&args, env);
+    let is_tty = policy.allows_prompt() && io::stdin().is_terminal();
 
+    fn pending(action: &'static str) -> WtError {
+        WtError::FeatureUnavailable {
+            feature: "not implemented in this build",
+            action,
+            hint: "omit the new option or use a build with this capability",
+        }
+    }
     match args.command {
+        WtCommand::Switch(ref cmd) if cmd.hooks.requested() => {
+            Err(pending("switch hook scheduling"))
+        }
+        WtCommand::Init(ref cmd) if cmd.hooks.requested() => Err(pending("init hook scheduling")),
+        WtCommand::Remove(ref cmd)
+            if cmd.kill_holders || cmd.reap || cmd.wait.is_some() || cmd.background =>
+        {
+            Err(pending("remove holder/reaper controls"))
+        }
+        WtCommand::Merge(ref cmd) if cmd.background || cmd.wait => {
+            Err(pending("merge hook scheduling"))
+        }
+        WtCommand::Prune(ref cmd) if cmd.background || cmd.wait => {
+            Err(pending("prune hook scheduling"))
+        }
+        WtCommand::List(ref cmd)
+            if cmd.limit.is_some()
+                || cmd.sort.is_some()
+                || cmd.stale.is_some()
+                || cmd.only_dirty
+                || cmd.only_merged
+                || cmd.disk
+                || cmd.ci =>
+        {
+            Err(pending("list scale controls"))
+        }
+        WtCommand::Shell(_) => Err(pending("shell profile integration")),
+        WtCommand::Eval(_) => Err(pending("template evaluation")),
+        WtCommand::Hooks(_) => Err(pending("hook ledger")),
+        WtCommand::Step(_) => Err(pending("worktree step")),
+        WtCommand::Trash(_) => Err(pending("trash ledger")),
+        WtCommand::Statusline(_) => Err(pending("cached statusline")),
+        WtCommand::Recover => Err(pending("deleted-directory recovery")),
         WtCommand::Init(cmd) => {
             let opts = InitOptions {
                 link_mode: cmd.link_mode.map(LinkMode::from),
@@ -55,11 +97,11 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
             let report = run_init(&cwd, &effective_env, &opts)?;
             if args.json {
                 print_json(&report)?;
-            } else {
+            } else if policy != DisplayPolicy::Quiet {
                 println!(
                     "Initialized {} (branch {}, slot {}, hydrated {} entries{})",
-                    report.worktree_path.display(),
-                    report.branch,
+                    safe_text(&report.worktree_path.to_string_lossy()),
+                    safe_text(&report.branch),
                     report.slot,
                     report.hydrated_entries.len(),
                     if report.dry_run { ", dry-run" } else { "" }
@@ -74,7 +116,7 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
                 execute.extend(cmd.execute_args);
             }
             let opts = SwitchOptions {
-                target: cmd.target,
+                target: SwitchOptions::require_target(cmd.target)?,
                 create: cmd.create,
                 base: cmd.base,
                 path: cmd.path,
@@ -89,7 +131,7 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
             let report = run_switch(&cwd, &effective_env, &opts)?;
             if args.json {
                 print_json(&report)?;
-            } else {
+            } else if policy != DisplayPolicy::Quiet {
                 println!(
                     "{} {}",
                     if report.created {
@@ -97,7 +139,7 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
                     } else {
                         "Switched to"
                     },
-                    report.target_path.display()
+                    safe_text(&report.target_path.to_string_lossy())
                 );
             }
             if let Some(code) = report.executed_exit_code
@@ -111,10 +153,17 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
             Ok(())
         }
         WtCommand::List(cmd) => {
-            let report = run_list(&cwd, &effective_env, cmd.all)?;
+            let progress = policy.progress("Inspecting worktrees", None);
+            let result = run_list(&cwd, &effective_env, cmd.all);
+            progress.finish(if result.is_ok() {
+                State::Done
+            } else {
+                State::Failed
+            });
+            let report = result?;
             if args.json {
                 print_json(&report)?;
-            } else {
+            } else if policy != DisplayPolicy::Quiet {
                 print_list_table(&report);
             }
             Ok(())
@@ -133,8 +182,11 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
             let report = run_remove(&cwd, &effective_env, &opts)?;
             if args.json {
                 print_json(&report)?;
-            } else {
-                println!("Removed worktree {}", report.worktree_path.display());
+            } else if policy != DisplayPolicy::Quiet {
+                println!(
+                    "Removed worktree {}",
+                    safe_text(&report.worktree_path.to_string_lossy())
+                );
             }
             Ok(())
         }
@@ -150,7 +202,7 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
             let report = run_prune(&cwd, &effective_env, &opts)?;
             if args.json {
                 print_json(&report)?;
-            } else {
+            } else if policy != DisplayPolicy::Quiet {
                 println!(
                     "Prune ({}): {} candidate(s), {} skipped, {} orphan slot(s) reclaimed",
                     if report.dry_run { "dry-run" } else { "applied" },
@@ -175,11 +227,11 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
             let report = run_merge(&cwd, &effective_env, &opts)?;
             if args.json {
                 print_json(&report)?;
-            } else {
+            } else if policy != DisplayPolicy::Quiet {
                 println!(
                     "Merged {} -> {} ({} -> {})",
-                    report.source_branch,
-                    report.target_branch,
+                    safe_text(&report.source_branch),
+                    safe_text(&report.target_branch),
                     &report.old_target_oid[..report.old_target_oid.len().min(8)],
                     &report.new_target_oid[..report.new_target_oid.len().min(8)]
                 );
@@ -187,10 +239,17 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
             Ok(())
         }
         WtCommand::Df(cmd) => {
-            let report = run_df(&cwd, &effective_env, cmd.all)?;
+            let progress = policy.progress("Measuring worktree disk usage", None);
+            let result = run_df(&cwd, &effective_env, cmd.all);
+            progress.finish(if result.is_ok() {
+                State::Done
+            } else {
+                State::Failed
+            });
+            let report = result?;
             if args.json {
                 print_json(&report)?;
-            } else {
+            } else if policy != DisplayPolicy::Quiet {
                 print_df_table(&report);
             }
             Ok(())
@@ -204,7 +263,7 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
             let report = run_for_each(&cwd, &effective_env, &cmd.argv)?;
             if args.json {
                 print_json(&report)?;
-            } else {
+            } else if policy != DisplayPolicy::Quiet {
                 print_for_each(&report);
             }
             if let Some(failed) = report.results.iter().find(|r| !r.success) {
@@ -224,7 +283,7 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
             let report = run_approvals(&cwd, &effective_env, &action)?;
             if args.json {
                 print_json(&report)?;
-            } else {
+            } else if policy != DisplayPolicy::Quiet {
                 println!(
                     "Approvals ({}): {} project(s)",
                     report.action,
@@ -234,6 +293,8 @@ pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
             Ok(())
         }
         WtCommand::Internal(cmd) => match cmd.action {
+            InternalSubcommand::Complete { .. } => Err(pending("dynamic completions")),
+            InternalSubcommand::RunPipeline { .. } => Err(pending("background hook pipeline")),
             InternalSubcommand::DrainTrash {
                 git_common_dir,
                 placeholder,
@@ -289,11 +350,11 @@ fn print_list_table(report: &ListReport) {
         };
         println!(
             "{marker} {:<16} {:<20} {:<8} {:<6} {}",
-            wt.repo_name,
-            branch,
+            safe_text(&wt.repo_name),
+            safe_text(branch),
             slot,
             dirty,
-            wt.path.display()
+            safe_text(&wt.path.to_string_lossy())
         );
     }
 }
@@ -303,12 +364,12 @@ fn print_df_table(report: &DfReport) {
         let branch = entry.branch.as_deref().unwrap_or("(detached)");
         println!(
             "{:<16} {:<18} apparent={} physical={} saved={} {}",
-            entry.repo_name,
-            branch,
+            safe_text(&entry.repo_name),
+            safe_text(branch),
             entry.apparent_bytes,
             entry.physical_bytes,
             entry.cow_saved_bytes,
-            entry.worktree_path.display()
+            safe_text(&entry.worktree_path.to_string_lossy())
         );
     }
 }
@@ -319,8 +380,8 @@ fn print_for_each(report: &ForEachReport) {
         println!(
             "[{}] {} ({})",
             r.exit_code.unwrap_or(-1),
-            branch,
-            r.worktree_path.display()
+            safe_text(branch),
+            safe_text(&r.worktree_path.to_string_lossy())
         );
     }
 }

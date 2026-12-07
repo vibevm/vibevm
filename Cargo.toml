@@ -316,6 +316,7 @@ walkdir = "2"
 # closes a non-deterministic line with a named `replace` rule visible in
 # review, never with a match template hidden in the comparison
 # (PROP-057 ##PIPE-EXAMPLE-RUNNER). MIT/Apache-2.0.
+minijinja = { version = "=3.1.0", default-features = false, features = ["builtins", "debug", "fuel", "json", "serde"] }
 regex = "1"
 glob = "0.3"
 resolvo = "0.11"
