@@ -5,28 +5,28 @@ use std::path::{Path, PathBuf};
 
 use crate::sha256::sha256;
 
-pub const SLOT_SIZE: usize = 65_536;
-pub const HEADER_SIZE: usize = 60;
-pub const MAX_PAYLOAD_LEN: usize = SLOT_SIZE - HEADER_SIZE;
-pub const FORMAT_VERSION: u32 = 1;
+pub(crate) const SLOT_SIZE: usize = 65_536;
+pub(crate) const HEADER_SIZE: usize = 60;
+pub(crate) const MAX_PAYLOAD_LEN: usize = SLOT_SIZE - HEADER_SIZE;
+pub(crate) const FORMAT_VERSION: u32 = 1;
 
-pub const MAGIC_PATCHED: [u8; 16] = *b"VIBE_EXERUN_CFG1";
+pub(crate) const MAGIC_PATCHED: [u8; 16] = *b"VIBE_EXERUN_CFG1";
 
-pub const FLAG_TARGET_RELATIVE: u32 = 1 << 0;
-pub const FLAG_CWD_RELATIVE: u32 = 1 << 1;
+pub(crate) const FLAG_TARGET_RELATIVE: u32 = 1 << 0;
+pub(crate) const FLAG_CWD_RELATIVE: u32 = 1 << 1;
 #[allow(dead_code)]
-pub const FLAG_GUI_SUBSYSTEM: u32 = 1 << 2;
+pub(crate) const FLAG_GUI_SUBSYSTEM: u32 = 1 << 2;
 
-pub const TAG_TARGET: u8 = 0x01;
-pub const TAG_ARG: u8 = 0x02;
-pub const TAG_ENV_SET: u8 = 0x03;
-pub const TAG_ENV_UNSET: u8 = 0x04;
-pub const TAG_PATH_PREPEND: u8 = 0x05;
-pub const TAG_WORKING_DIR: u8 = 0x06;
-pub const TAG_LAUNCHER_KEY: u8 = 0x10;
-pub const TAG_VIBE_HOME: u8 = 0x11;
-pub const TAG_SCOPE: u8 = 0x12;
-pub const TAG_ICON_HINT: u8 = 0x13;
+pub(crate) const TAG_TARGET: u8 = 0x01;
+pub(crate) const TAG_ARG: u8 = 0x02;
+pub(crate) const TAG_ENV_SET: u8 = 0x03;
+pub(crate) const TAG_ENV_UNSET: u8 = 0x04;
+pub(crate) const TAG_PATH_PREPEND: u8 = 0x05;
+pub(crate) const TAG_WORKING_DIR: u8 = 0x06;
+pub(crate) const TAG_LAUNCHER_KEY: u8 = 0x10;
+pub(crate) const TAG_VIBE_HOME: u8 = 0x11;
+pub(crate) const TAG_SCOPE: u8 = 0x12;
+pub(crate) const TAG_ICON_HINT: u8 = 0x13;
 
 // Mask the unpatched sentinel in code so the literal 16-byte sentinel appears
 // exactly once in the compiled binary (at byte 0 of `CONFIG_SLOT`).
@@ -76,13 +76,13 @@ fn is_unpatched_magic(magic: &[u8; 16]) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SlotState {
+pub(crate) enum SlotState {
     Unpatched,
     Configured(LauncherConfig),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LauncherConfig {
+pub(crate) struct LauncherConfig {
     pub flags: u32,
     pub target: String,
     pub args: Vec<String>,
@@ -93,7 +93,7 @@ pub struct LauncherConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedConfig {
+pub(crate) struct ResolvedConfig {
     pub target: PathBuf,
     pub args: Vec<String>,
     pub env_set: Vec<(String, String)>,
@@ -103,7 +103,7 @@ pub struct ResolvedConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ConfigError {
+pub(crate) enum ConfigError {
     TruncatedHeader,
     InvalidMagic,
     UnsupportedVersion(u32),
@@ -180,7 +180,7 @@ fn read_slot_bytes(offset: usize, len: usize) -> Vec<u8> {
 }
 
 /// Read, verify, and decode the embedded 64 KiB static config slot.
-pub fn load_embedded_slot() -> Result<SlotState, ConfigError> {
+pub(crate) fn load_embedded_slot() -> Result<SlotState, ConfigError> {
     let header_bytes = read_slot_bytes(0, HEADER_SIZE);
     let header_arr: [u8; HEADER_SIZE] = header_bytes
         .try_into()
@@ -197,7 +197,7 @@ pub fn load_embedded_slot() -> Result<SlotState, ConfigError> {
 
 /// Decode a raw config slot byte buffer (used for testing and verification).
 #[cfg_attr(not(test), allow(dead_code))]
-pub fn decode_slot(slot: &[u8]) -> Result<SlotState, ConfigError> {
+pub(crate) fn decode_slot(slot: &[u8]) -> Result<SlotState, ConfigError> {
     if slot.len() < HEADER_SIZE {
         return Err(ConfigError::TruncatedHeader);
     }

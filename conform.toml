@@ -61,6 +61,7 @@ gated = [
     "vibe-doc",
     "vibe-doc-server",
     "vibe-doc-shell",
+    "vibe-exe-runner-kit",
     "vibe-ext",
     "vibe-extension-registry",
     "vibe-facts",

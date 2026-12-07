@@ -79,7 +79,7 @@ const K: [u32; 64] = [
 ];
 
 /// Compute the FIPS 180-4 SHA-256 digest of `data`.
-pub fn sha256(data: &[u8]) -> [u8; 32] {
+pub(crate) fn sha256(data: &[u8]) -> [u8; 32] {
     let mut state = H0;
 
     let mut chunks = data.chunks_exact(64);

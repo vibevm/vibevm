@@ -1,0 +1,25 @@
+[package]
+name = "vibe-exe-runner-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Pure-Rust binary launcher builder, PE icon patcher, Mach-O ad-hoc signer, and managed script emitter"
+
+[dependencies]
+base64.workspace = true
+flate2.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+specmark.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+flate2.workspace = true

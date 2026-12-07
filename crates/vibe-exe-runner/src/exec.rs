@@ -19,7 +19,7 @@ fn is_path_key(key: &str) -> bool {
 
 /// Build the configured `Command` from a resolved launcher config, pass-through
 /// CLI arguments, and the ambient `PATH` value.
-pub fn build_command(
+pub(crate) fn build_command(
     config: &ResolvedConfig,
     passthrough_args: &[OsString],
     ambient_path: Option<&OsStr>,
@@ -71,7 +71,7 @@ pub fn build_command(
 /// On Windows, spawns the target directly via `CreateProcessW` (never `cmd.exe`),
 /// inherits stdio, waits for exit, and forwards the child's exit code.
 #[cfg(unix)]
-pub fn execute(config: &ResolvedConfig, passthrough_args: &[OsString]) -> ! {
+pub(crate) fn execute(config: &ResolvedConfig, passthrough_args: &[OsString]) -> ! {
     use std::os::unix::process::CommandExt;
 
     let mut cmd = match build_command(
@@ -99,7 +99,7 @@ pub fn execute(config: &ResolvedConfig, passthrough_args: &[OsString]) -> ! {
 }
 
 #[cfg(windows)]
-pub fn execute(config: &ResolvedConfig, passthrough_args: &[OsString]) -> ! {
+pub(crate) fn execute(config: &ResolvedConfig, passthrough_args: &[OsString]) -> ! {
     let mut cmd = match build_command(
         config,
         passthrough_args,

@@ -6864,6 +6864,21 @@ name = "vibe-exe-runner"
 version = "1.0.15"
 
 [[package]]
+name = "vibe-exe-runner-kit"
+version = "1.0.15"
+dependencies = [
+ "base64 0.22.1",
+ "core-ai-native-specmark",
+ "flate2",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "vibe-ext"
 version = "1.0.15"
 dependencies = [
