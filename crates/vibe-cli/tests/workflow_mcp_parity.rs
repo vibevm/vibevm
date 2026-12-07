@@ -578,3 +578,36 @@ fn verdict_input_next_parity_and_decide_requires_detached_proof() {
         Some("WF-APPROVAL-REQUIRED"),
     );
 }
+
+#[test]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS")]
+#[specmark::spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CLI-SURFACE")]
+fn workflow_diagnose_domain_cli_mcp_parity_and_escape_refusal() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.root.join("external/openspec")).unwrap();
+
+    let all = f.paired(&["diagnose"], json!({}), None);
+    assert_eq!(all["domains"].as_array().unwrap().len(), 2);
+
+    let root_only = f.paired(&["diagnose", "--domain", "."], json!({"domain": "."}), None);
+    let root_domains = root_only["domains"].as_array().unwrap();
+    assert_eq!(root_domains.len(), 1);
+    assert_eq!(root_domains[0]["domain"], ".");
+
+    let ext_only = f.paired(
+        &["diagnose", "--domain", "external"],
+        json!({"domain": "external"}),
+        None,
+    );
+    let ext_domains = ext_only["domains"].as_array().unwrap();
+    assert_eq!(ext_domains.len(), 1);
+    assert_eq!(ext_domains[0]["domain"], "external");
+    assert_eq!(ext_domains[0]["level"], "L4a");
+
+    f.paired(
+        &["diagnose", "--domain", "../escape"],
+        json!({"domain": "../escape"}),
+        Some("WF-UNSAFE-PATH"),
+    );
+    f.malformed("diagnose", json!({"domain": null}), "domain");
+}

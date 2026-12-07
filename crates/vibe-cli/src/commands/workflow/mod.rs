@@ -102,9 +102,12 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
         | Move { destination, .. }
         | Decide { destination, .. }
         | Next { destination, .. } => destination,
-        Diagnose => {
-            return serde_json::to_value(vibe_workflow::diagnose::diagnose_held(&project)?)
-                .map_err(|_| InvalidState.into());
+        Diagnose { domain } => {
+            return serde_json::to_value(vibe_workflow::diagnose::diagnose_held_domain(
+                &project,
+                domain.as_deref(),
+            )?)
+            .map_err(|_| InvalidState.into());
         }
         Slop { .. } => return slop::scan(&project, &verb, env),
     };
@@ -266,6 +269,6 @@ fn execute(path: &Path, verb: WorkflowVerb, env: fn(&str) -> Option<String>) -> 
                 Some(&upgrade::Local(env)),
             )
         }
-        Diagnose | Slop { .. } => Err(InvalidState.into()),
+        Diagnose { .. } | Slop { .. } => Err(InvalidState.into()),
     }
 }

@@ -98,7 +98,11 @@ pub enum WorkflowVerb {
         destination: Option<PathBuf>,
     },
     /// Inspect domain evidence without creating a session.
-    Diagnose,
+    Diagnose {
+        /// Limit diagnosis to one project-relative domain (e.g. `.` or `sub/pkg`).
+        #[arg(long)]
+        domain: Option<String>,
+    },
     /// Observe the selected domain; enforce reviewed ceilings only when opted in.
     Slop {
         #[arg(long, value_parser = choices::<AutoControlMode>(&["advisory", "enforce-ratchet"]))]

@@ -34749,8 +34749,8 @@
       "item_kind": "fn",
       "line": 86,
       "symbol": "vibe_cli::commands::workflow::execute",
-      "end_line": 271,
-      "fingerprint": "tok1:ce5438134103125cdb11e2d47b1469d627bfde9fa59e17527b97f19b282eb316"
+      "end_line": 274,
+      "fingerprint": "tok1:ec388abfbeb7a2c6332840f1948c1fd694df0fa72bcb18be1ecbec768e4acb04"
     },
     {
       "crate_name": "vibe-cli",
@@ -43211,6 +43211,15 @@
       "symbol": "vibe_cli::tests::workflow_mcp_parity::verdict_input_next_parity_and_decide_requires_detached_proof",
       "end_line": 580,
       "fingerprint": "tok1:3e949cc9d9224a99dafdab21da8295e92a8122fc8b2e688affffb7e483a0925b"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/workflow_mcp_parity.rs",
+      "item_kind": "fn",
+      "line": 582,
+      "symbol": "vibe_cli::tests::workflow_mcp_parity::workflow_diagnose_domain_cli_mcp_parity_and_escape_refusal",
+      "end_line": 613,
+      "fingerprint": "tok1:20dcb855748bc145212f9a986ff901d273062df7e5d656a5eb5b3759c8ebf130"
     },
     {
       "crate_name": "vibe-cli",
@@ -133554,6 +133563,22 @@
       "file": "crates/vibe-cli/tests/workflow_mcp_parity.rs",
       "from_symbol": "vibe_cli::tests::workflow_mcp_parity::verdict_input_next_parity_and_decide_requires_detached_proof",
       "line": 462,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/workflow_mcp_parity.rs",
+      "from_symbol": "vibe_cli::tests::workflow_mcp_parity::workflow_diagnose_domain_cli_mcp_parity_and_escape_refusal",
+      "line": 584,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CLI-SURFACE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/workflow_mcp_parity.rs",
+      "from_symbol": "vibe_cli::tests::workflow_mcp_parity::workflow_diagnose_domain_cli_mcp_parity_and_escape_refusal",
+      "line": 583,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
       "verb": "verifies"
@@ -225815,7 +225840,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:ab26d53d0a724027630d589d2215e21472de9037f50b5de6e10e8d4bbf104f9a",
+      "content_hash": "sha256:7e9f62451b8c2b50c421c3564c71751bd25306a8962704ad98e4bb746d0569a6",
       "doc_path": "common/PROP-093",
       "file": "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml",
       "heading": "PROP-093 — The workflow driver and its control levels",
@@ -225932,7 +225957,7 @@
     },
     {
       "anchor": "commands",
-      "content_hash": "sha256:88306859a848f4c9b38e2561e61471ca100c89a41c21ea0aa29b34e2ce1ea632",
+      "content_hash": "sha256:fe24afcd2945c84f427004817a44e4f70929cc8972e192a3cb27ff00d1ca0f76",
       "doc_path": "common/PROP-093",
       "file": "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml",
       "heading": "7. The CLI and the later MCP adapter",
@@ -225941,10 +225966,10 @@
     },
     {
       "anchor": "WF-CLI-SURFACE",
-      "content_hash": "sha256:211d58c2f96a9eb78ffeb408384a0ee260f2a2bf470ff84d2928eaf8157dc553",
+      "content_hash": "sha256:158a84b09520e6785de72192120746be5ed29fa9b2a895cc126c0b92a8c4cc5d",
       "doc_path": "common/PROP-093",
       "file": "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml",
-      "heading": "Wave 1 exposes all seven subcommands under one `Command::Workflow` variant: `vibe workflow start|status|next|decide|move|diagnose|slop`. `start` creates a session only for a supported track and returns its ID. `status` reads the committed result and effective level without advancing, consuming a prompt, running tests, changing retries or writing files. `next` issues, replays or advances one frontier. `decide` submits a decision without changing the level or class. `move --to private|shared|custom` relocates a session; `custom` requires an explicit destination. `diagnose` reads the selected consumer and its domains; `slop` measures the requested scope. Neither scan creates a session. Render Markdown or one JSON result with `--json`.\n    Operation and condition determine the exit and diagnostic. A normal `next` encountering an unconfirmed gate, or `status` observing it, returns `awaiting-owner`, the decision sheet and manifest digest(s), exit 0. `decide` without valid required confirmation or `next --ack` attempting to pass that gate returns non-zero `WF-APPROVAL-REQUIRED`. A stale previously bound effect returns `WF-STALE-APPROVAL` on use. A missing domain-owner selection on attempted promotion returns `WF-MISSING-SELECTION`, not a request to confirm invented input. Successful issuance, replay or completion and structured `repair-needed` or `halted-repeat` reports exit 0; `WF-REPEAT-HALT` explains a repeat halt. All refused mutations exit non-zero with zero state mutation.\n    An unknown workflow session returns `WF-SESSION-NOT-FOUND`; malformed state, invalid policy settings or a forbidden yolo override return `WF-INVALID-STATE`. Unimplemented track: `WF-UNSUPPORTED-TRACK`, before creating state. Missing required manifest, target document, Git base or ratchet baseline: `WF-PREREQUISITE-MISSING`. Valid advisory `diagnose` and `slop` scans exit 0, including reported unknowns. `slop --auto-control enforce-ratchet` returns non-zero `WF-RATCHET-REGRESSION` only for an observed mechanical regression against a valid baseline without a reviewed exception, never for a missing prerequisite. Destructive action without required independent review or behavioral witness returns `WF-SKEPTIC-REQUIRED` or `WF-BEHAVIORAL-WITNESS-MISSING`, respectively. Storage, predecessor, concurrent-write and write-area refusals use the codes defined above.\n    Wave 3 MCP tools `workflow_start`, `workflow_status`, `workflow_next`, `workflow_decide`, `workflow_move`, `workflow_diagnose` and `workflow_slop` return the same library result or refusal code for the same input. A pause is a result, not a transport error. `InlineBackend` delivers the prompt without a mailbox. MCP `prompts/list` and `prompts/get` expose existing prompts read-only; neither operation means `next`. Unknown prompt name, session or step in `prompts/get` returns `WF-PROMPT-NOT-FOUND`. @requires:implementation,verification @status:impl/done",
+      "heading": "Wave 1 exposes all seven subcommands under one `Command::Workflow` variant: `vibe workflow start|status|next|decide|move|diagnose|slop`. `start` creates a session only for a supported track and returns its ID. `status` reads the committed result and effective level without advancing, consuming a prompt, running tests, changing retries or writing files. `next` issues, replays or advances one frontier. `decide` submits a decision without changing the level or class. `move --to private|shared|custom` relocates a session; `custom` requires an explicit destination. `diagnose` reads the selected consumer and its domains, and accepts optional `--domain <rel>` to inspect a single project-relative domain without escaping the consumer root; `slop` measures the requested scope. Neither scan creates a session. Render Markdown or one JSON result with `--json`.\n    Operation and condition determine the exit and diagnostic. A normal `next` encountering an unconfirmed gate, or `status` observing it, returns `awaiting-owner`, the decision sheet and manifest digest(s), exit 0. `decide` without valid required confirmation or `next --ack` attempting to pass that gate returns non-zero `WF-APPROVAL-REQUIRED`. A stale previously bound effect returns `WF-STALE-APPROVAL` on use. A missing domain-owner selection on attempted promotion returns `WF-MISSING-SELECTION`, not a request to confirm invented input. Successful issuance, replay or completion and structured `repair-needed` or `halted-repeat` reports exit 0; `WF-REPEAT-HALT` explains a repeat halt. All refused mutations exit non-zero with zero state mutation.\n    An unknown workflow session returns `WF-SESSION-NOT-FOUND`; malformed state, invalid policy settings or a forbidden yolo override return `WF-INVALID-STATE`. Unimplemented track: `WF-UNSUPPORTED-TRACK`, before creating state. Missing required manifest, target document, Git base or ratchet baseline: `WF-PREREQUISITE-MISSING`. Valid advisory `diagnose` and `slop` scans exit 0, including reported unknowns. `slop --auto-control enforce-ratchet` returns non-zero `WF-RATCHET-REGRESSION` only for an observed mechanical regression against a valid baseline without a reviewed exception, never for a missing prerequisite. Destructive action without required independent review or behavioral witness returns `WF-SKEPTIC-REQUIRED` or `WF-BEHAVIORAL-WITNESS-MISSING`, respectively. Storage, predecessor, concurrent-write and write-area refusals use the codes defined above.\n    Wave 3 MCP tools `workflow_start`, `workflow_status`, `workflow_next`, `workflow_decide`, `workflow_move`, `workflow_diagnose` and `workflow_slop` return the same library result or refusal code for the same input. A pause is a result, not a transport error. `InlineBackend` delivers the prompt without a mailbox. MCP `prompts/list` and `prompts/get` expose existing prompts read-only; neither operation means `next`. Unknown prompt name, session or step in `prompts/get` returns `WF-PROMPT-NOT-FOUND`. @requires:implementation,verification @status:impl/done",
       "line": 44,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CLI-SURFACE"
     },
