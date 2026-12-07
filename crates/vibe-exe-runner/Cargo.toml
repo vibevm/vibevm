@@ -1,0 +1,12 @@
+[package]
+name = "vibe-exe-runner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Minimal std-only native launcher stub for vibevm"
+
+[dependencies]

@@ -268,3 +268,7 @@ reason = "PROP-035 spec-compiler, provisional — not yet spec-tagged or REQ-edg
 [[rust.exempt]]
 unit = "vibe-specdoc"
 reason = "PROP-045 S1, provisional — enters the gated list once the IR stabilises and its seams are doctested"
+
+[[rust.exempt]]
+unit = "vibe-exe-runner"
+reason = "minimal std-only native stub with zero external deps including specmark, reads ambient PATH/args, compiled by vibe-exe-runner-kit/build.rs"
