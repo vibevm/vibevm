@@ -1,7 +1,7 @@
 //! Inspection and orchestration operations: `vwt list`, `vwt df`, `vwt for-each`,
 //! and `vwt approvals`.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod extra;
 
@@ -35,7 +35,9 @@ pub use extra::{
 /// assert_eq!(serde_json::to_string(&Tri::Known(7u32)).unwrap(), "7");
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum Tri<T> {
     /// Field was not computed / is not applicable (omitted in JSON).
     #[default]
@@ -58,7 +60,7 @@ impl<T> Tri<T> {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub const fn is_absent(&self) -> bool {
         matches!(self, Self::Absent)
@@ -74,7 +76,7 @@ impl<T> Tri<T> {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub const fn as_known(&self) -> Option<&T> {
         match self {
@@ -132,7 +134,9 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Tri<T> {
 /// assert!(!json.contains("\"ahead\""));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct WorktreeListEntry {
     /// Repository short name.
     pub repo_name: String,
@@ -182,7 +186,9 @@ pub struct WorktreeListEntry {
 /// assert!(report.worktrees.is_empty());
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ListReport {
     /// Whether `--all` multi-repo aggregation was requested.
     pub all_repos: bool,
@@ -206,7 +212,9 @@ pub struct ListReport {
 /// assert_eq!(report.worktrees.len(), 1);
 /// assert_eq!(report.worktrees[0].branch.as_deref(), Some("main"));
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_list(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<ListReport> {
     let repos = resolve_target_repos(cwd, env, all)?;
     let mut rows = Vec::new();

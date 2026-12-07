@@ -4,7 +4,7 @@
 //! `<library.vibedeps_store_root()>/<group>.<name>/<version>/<cas_key>/`.
 //! Mutable `in-place` git slots never enter CAS.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -24,10 +24,10 @@ pub const STORE_LOCK_FILENAME: &str = ".vibe-store.lock";
 
 /// Errors produced by per-disk `vibedeps` CAS store operations.
 #[derive(Debug, thiserror::Error)]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub enum CasError {
     #[error(
-        "vibedeps CAS I/O error at `{path}`: {source} (fix: verify store permissions and disk space; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "vibedeps CAS I/O error at `{path}`: {source} (fix: verify store permissions and disk space; see spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     Io {
         path: PathBuf,
@@ -35,7 +35,7 @@ pub enum CasError {
         source: io::Error,
     },
     #[error(
-        "vibedeps CAS link error at `{path}`: {source} (fix: switch `[linking].mode` or check store volume compatibility; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "vibedeps CAS link error at `{path}`: {source} (fix: switch `[linking].mode` or check store volume compatibility; see spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     Link {
         path: PathBuf,
@@ -43,19 +43,19 @@ pub enum CasError {
         source: LinkError,
     },
     #[error(
-        "invalid vibedeps CAS path component `{component}`: {reason} (fix: pass a portable single path segment; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "invalid vibedeps CAS path component `{component}`: {reason} (fix: pass a portable single path segment; see spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     InvalidComponent { component: String, reason: String },
     #[error(
-        "corrupt vibedeps CAS entry at `{path}`: {reason} (fix: remove the corrupt CAS entry and re-run `vibe install`; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "corrupt vibedeps CAS entry at `{path}`: {reason} (fix: remove the corrupt CAS entry and re-run `vibe install`; see spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     CorruptEntry { path: PathBuf, reason: String },
     #[error(
-        "refused mutable in-place git slot `{path}` in immutable vibedeps CAS store (fix: place `in-place` packages directly in the workspace slot, never CAS; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "refused mutable in-place git slot `{path}` in immutable vibedeps CAS store (fix: place `in-place` packages directly in the workspace slot, never CAS; see spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     InPlaceDisallowed { path: PathBuf },
     #[error(
-        "failed to populate vibedeps CAS stage `{path}`: {reason} (fix: inspect source package integrity and re-run `vibe install`; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "failed to populate vibedeps CAS stage `{path}`: {reason} (fix: inspect source package integrity and re-run `vibe install`; see spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     Populate { path: PathBuf, reason: String },
 }
@@ -79,7 +79,7 @@ impl From<CasError> for WorkspaceError {
 
 /// The library and `vibedeps` CAS store selected for a workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub struct SelectedStore {
     pub library_id: String,
     pub library_root: PathBuf,
@@ -89,7 +89,7 @@ pub struct SelectedStore {
 
 /// Result of [`ensure_cas_entry`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub struct CasEntry {
     pub path: PathBuf,
     pub created: bool,
@@ -98,7 +98,7 @@ pub struct CasEntry {
 /// Compute the 16-lowercase-hex-char SHA-256 CAS key over length-prefixed,
 /// NUL-separated canonical inputs.
 #[must_use]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn cas_key(
     source_hash: &str,
     spec_format: &str,
@@ -123,14 +123,14 @@ pub fn cas_key(
 
 /// Return `<store_root>/<pkg_dir_name>/<version>/<cas_key>`.
 #[must_use]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn cas_entry_path(store_root: &Path, pkg_dir_name: &str, version: &str, key: &str) -> PathBuf {
     store_root.join(pkg_dir_name).join(version).join(key)
 }
 
 /// Map [`LinkingModeChoice`] to [`vibe_reflink::LinkMode`].
 #[must_use]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub const fn linking_mode_from_choice(choice: LinkingModeChoice) -> LinkMode {
     match choice {
         LinkingModeChoice::Auto => LinkMode::Auto,
@@ -144,7 +144,7 @@ pub const fn linking_mode_from_choice(choice: LinkingModeChoice) -> LinkMode {
 /// Probe `storage_cfg` libraries via [`vibe_reflink::same_volume`] and pick the
 /// same-volume store for zero-copy CoW reflink, falling back to `default`.
 #[must_use]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn select_store_for_workspace(
     workspace_root: &Path,
     storage_cfg: &StorageConfig,
@@ -155,7 +155,7 @@ pub fn select_store_for_workspace(
 
 /// Deterministic sibling of [`select_store_for_workspace`] with explicit `default_library_root`.
 #[must_use]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn select_store_for_workspace_with_default(
     workspace_root: &Path,
     storage_cfg: &StorageConfig,
@@ -185,7 +185,7 @@ pub fn select_store_for_workspace_with_default(
 /// Collect trusted boundary roots from configured libraries, optional default
 /// library, and optional `linking.vibedeps_target`.
 #[must_use]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn trusted_roots_for_storage(
     storage_cfg: &StorageConfig,
     default_library_root: Option<&Path>,
@@ -207,7 +207,7 @@ pub fn trusted_roots_for_storage(
 
 /// Ensure `<store_root>/<pkg_dir_name>/<version>/<cas_key>/` exists atomically
 /// under `<store_root>/.vibe-store.lock`. Refuses mutable `.git` trees.
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn ensure_cas_entry<F, E>(
     store_root: &Path,
     pkg_dir_name: &str,
@@ -267,7 +267,7 @@ where
 
 /// Materialise an immutable CAS entry into `slot_dest` using `vibe_reflink::link_tree`
 /// across all five modes (`auto`, `reflink`, `hardlink`, `copy`, `symlink`).
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn materialize_slot_from_cas(
     cas_entry: &Path,
     slot_dest: &Path,
@@ -425,7 +425,7 @@ mod tests {
     use std::thread;
 
     #[test]
-    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
     fn cas_key_mode_mapping_and_same_volume_store_selection() {
         let k1 = cas_key("sha256:aaa", "xml", "recipe-v1", "");
         let k2 = cas_key("sha256:aa", "axml", "recipe-v1", "");
@@ -497,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
     fn ensure_cas_entry_is_atomic_idempotent_under_concurrency_and_rejects_in_place() {
         let tmp = tempfile::tempdir().unwrap();
         let store = tmp.path().join("store/vibedeps");

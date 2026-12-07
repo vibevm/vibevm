@@ -4,7 +4,7 @@
 //! ambient environment variables (`std::env::var` / `std::env::var_os`). All
 //! other modules consume [`WtEnv`] as explicit data so tests stay hermetic.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::env;
 use std::path::PathBuf;
@@ -23,7 +23,9 @@ use std::path::PathBuf;
 /// );
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct WtEnv {
     /// Raw path file where `vwt` writes a target directory for shell `cd` (`VWT_DIRECTIVE_CD_FILE`).
     pub directive_cd_file: Option<PathBuf>,
@@ -49,7 +51,7 @@ impl WtEnv {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn from_process() -> Self {
         Self {
@@ -73,7 +75,7 @@ impl WtEnv {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub const fn empty() -> Self {
         Self {
@@ -102,7 +104,7 @@ impl WtEnv {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn vwt_config_dir(&self) -> Option<PathBuf> {
         if let Some(xdg) = &self.xdg_config_home {
@@ -127,7 +129,7 @@ impl WtEnv {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn user_config_path(&self) -> Option<PathBuf> {
         if let Some(explicit) = &self.config_path {
@@ -151,7 +153,7 @@ impl WtEnv {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn approvals_path(&self) -> Option<PathBuf> {
         self.vwt_config_dir().map(|dir| dir.join("approvals.toml"))
@@ -172,7 +174,7 @@ impl WtEnv {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn repos_registry_path(&self) -> Option<PathBuf> {
         self.vwt_config_dir().map(|dir| dir.join("repos.toml"))

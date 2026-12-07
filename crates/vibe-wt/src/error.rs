@@ -1,6 +1,6 @@
 //! Typed error surface for `vibe-wt`.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::io;
 use std::path::PathBuf;
@@ -17,14 +17,16 @@ pub type WtResult<T> = Result<T, WtError>;
 /// let err = WtError::ApprovalWildcardRejected {
 ///     repo_key: "*".to_owned(),
 /// };
-/// assert!(err.to_string().contains("PROP-074#OVERRIDE-CONTROLS"));
+/// assert!(err.to_string().contains("PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"));
 /// ```
 #[derive(Debug, thiserror::Error)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum WtError {
     /// Underlying filesystem I/O failure tied to a specific path.
     #[error(
-        "filesystem I/O error at `{path}`: {source}; check permissions, path validity, and free disk space (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "filesystem I/O error at `{path}`: {source}; check permissions, path validity, and free disk space (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     Io {
         /// Path where the I/O failure occurred.
@@ -36,7 +38,7 @@ pub enum WtError {
 
     /// A `git` subprocess failed with a non-zero exit status.
     #[error(
-        "git command `git {args}` failed (exit {code:?}): {stderr}; inspect repository state or re-run the git command directly (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "git command `git {args}` failed (exit {code:?}): {stderr}; inspect repository state or re-run the git command directly (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     Git {
         /// Space-joined git argument summary.
@@ -49,7 +51,7 @@ pub enum WtError {
 
     /// A bounded `git` subprocess exceeded its configured timeout.
     #[error(
-        "git command `git {args}` timed out after {timeout_secs}s; check remote connectivity or retry with a reachable remote (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "git command `git {args}` timed out after {timeout_secs}s; check remote connectivity or retry with a reachable remote (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     GitTimeout {
         /// Space-joined git argument summary.
@@ -60,7 +62,7 @@ pub enum WtError {
 
     /// Directory is not inside a Git repository or bare Git directory.
     #[error(
-        "`{path}` is not a git repository; run from inside a git clone, worktree, or bare repository (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "`{path}` is not a git repository; run from inside a git clone, worktree, or bare repository (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     NotAGitRepo {
         /// Starting path probed for repository discovery.
@@ -69,7 +71,7 @@ pub enum WtError {
 
     /// Supplied branch or ref name failed safety validation.
     #[error(
-        "invalid branch name `{name}`: {reason}; supply a non-empty git branch name that does not start with `-` (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "invalid branch name `{name}`: {reason}; supply a non-empty git branch name that does not start with `-` (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     InvalidBranchName {
         /// Offending branch name.
@@ -80,7 +82,7 @@ pub enum WtError {
 
     /// Failed to parse a TOML configuration, approval, slot state, or registry file.
     #[error(
-        "failed to parse `{path}`: {message}; fix the TOML syntax or remove the malformed file (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "failed to parse `{path}`: {message}; fix the TOML syntax or remove the malformed file (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     ConfigParse {
         /// Path or virtual label of the malformed TOML document.
@@ -91,7 +93,7 @@ pub enum WtError {
 
     /// Failed to serialize a TOML configuration, approval, slot state, or registry file.
     #[error(
-        "failed to serialize `{path}`: {message}; verify all configured values are valid TOML (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "failed to serialize `{path}`: {message}; verify all configured values are valid TOML (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     ConfigSerialize {
         /// Target path being serialized.
@@ -102,7 +104,7 @@ pub enum WtError {
 
     /// Attempted to persist a wildcard (`*`) repository key in `approvals.toml`.
     #[error(
-        "refused to persist wildcard approval key `{repo_key}`; approve an exact repository key instead of `*` (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "refused to persist wildcard approval key `{repo_key}`; approve an exact repository key instead of `*` (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     ApprovalWildcardRejected {
         /// Offending repository key containing `*`.
@@ -111,7 +113,7 @@ pub enum WtError {
 
     /// Candidate worktree path overlaps `git_common_dir` or an existing worktree.
     #[error(
-        "worktree path `{candidate}` overlaps `{existing}`; choose a disjoint destination path (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "worktree path `{candidate}` overlaps `{existing}`; choose a disjoint destination path (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     PathOverlap {
         /// Proposed worktree path.
@@ -122,13 +124,13 @@ pub enum WtError {
 
     /// File/tree linking error propagated from `vibe-reflink`.
     #[error(
-        "hydration link failure: {0}; check target filesystem capabilities or override `mode` in `.vwt.toml` (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "hydration link failure: {0}; check target filesystem capabilities or override `mode` in `.vwt.toml` (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     Link(#[from] vibe_reflink::LinkError),
 
     /// Failed to acquire or release the exclusive slot allocator lock file.
     #[error(
-        "slot lock error at `{path}`: {source}; ensure no stale process holds the lock and the directory is writable (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "slot lock error at `{path}`: {source}; ensure no stale process holds the lock and the directory is writable (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     SlotLock {
         /// Path of the lock file.
@@ -140,7 +142,7 @@ pub enum WtError {
 
     /// Caller provided an invalid parameter value (such as shell name or command identifier).
     #[error(
-        "invalid `{field}`: {reason}; supply a valid value matching the documented contract (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "invalid `{field}`: {reason}; supply a valid value matching the documented contract (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     InvalidInput {
         /// Name of the offending parameter.
@@ -151,7 +153,7 @@ pub enum WtError {
 
     /// One or more repository-defined hooks have not been approved.
     #[error(
-        "unapproved {phase} hook(s) for `{repo_key}` ({commands:?}); approve via `vwt approvals add` or pass `--yes` for an ephemeral one-shot run (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "unapproved {phase} hook(s) for `{repo_key}` ({commands:?}); approve via `vwt approvals add` or pass `--yes` for an ephemeral one-shot run (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     HookApprovalRequired {
         /// Exact repository key (`git-common-dir`).
@@ -164,7 +166,7 @@ pub enum WtError {
 
     /// An approved lifecycle hook exited with a non-zero status.
     #[error(
-        "{phase} hook `{command}` failed (exit {code:?}); inspect hook stderr output and repository configuration (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "{phase} hook `{command}` failed (exit {code:?}); inspect hook stderr output and repository configuration (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     HookFailed {
         /// Lifecycle phase that failed.
@@ -177,7 +179,7 @@ pub enum WtError {
 
     /// An unconditional worktree removal or mutation safety gate refused the operation.
     #[error(
-        "safety gate `{gate}` refused operation on `{path}`: {reason}; resolve the condition before retrying (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "safety gate `{gate}` refused operation on `{path}`: {reason}; resolve the condition before retrying (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     SafetyGate {
         /// Name of the safety gate that triggered.
@@ -190,7 +192,7 @@ pub enum WtError {
 
     /// Worktree contains uncommitted modifications or untracked files.
     #[error(
-        "worktree `{path}` has uncommitted changes ({detail}); commit or stash changes, or pass `--force` to record a `refs/vwt-backup/<branch>` safety commit (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "worktree `{path}` has uncommitted changes ({detail}); commit or stash changes, or pass `--force` to record a `refs/vwt-backup/<branch>` safety commit (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     DirtyWorktree {
         /// Path of the dirty worktree.
@@ -201,7 +203,7 @@ pub enum WtError {
 
     /// A `vwt merge` precondition failed before advancing the target branch.
     #[error(
-        "merge precondition failed: {reason}; resolve repository state and retry `vwt merge` (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "merge precondition failed: {reason}; resolve repository state and retry `vwt merge` (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     MergePrecondition {
         /// Explanation of the failed precondition.
@@ -210,7 +212,7 @@ pub enum WtError {
 
     /// Syncing the target worktree after CAS branch advance failed and rollback was attempted.
     #[error(
-        "failed to sync target worktree for `{target}` after advancing from {old_oid} (rollback_ok={rollback_ok}): {detail}; inspect `git status` in the target worktree (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "failed to sync target worktree for `{target}` after advancing from {old_oid} (rollback_ok={rollback_ok}): {detail}; inspect `git status` in the target worktree (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     TargetSyncFailed {
         /// Target branch name.
@@ -225,7 +227,7 @@ pub enum WtError {
 
     /// Requested worktree or branch target could not be resolved.
     #[error(
-        "no matching worktree or branch found for `{query}`; run `vwt list` or pass `--create` to create a new branch worktree (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "no matching worktree or branch found for `{query}`; run `vwt list` or pass `--create` to create a new branch worktree (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     WorktreeNotFound {
         /// User-supplied branch or path query.
@@ -234,13 +236,13 @@ pub enum WtError {
 
     /// Requested `-` shorthand without any recorded previous worktree.
     #[error(
-        "no previous worktree recorded for `-`; switch between at least two worktrees first (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "no previous worktree recorded for `-`; switch between at least two worktrees first (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     NoSwitchHistory,
 
     /// Failed to acquire or release the single-drain trash lock.
     #[error(
-        "trash drain lock error at `{path}`: {source}; retry or run `vwt internal _drain-trash` manually (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "trash drain lock error at `{path}`: {source}; retry or run `vwt internal _drain-trash` manually (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     TrashLock {
         /// Path to `<common>/vwt/trash.lock`.
@@ -252,7 +254,7 @@ pub enum WtError {
 
     /// A direct `-x`/`--execute` or `for-each` child command exited non-zero.
     #[error(
-        "command `{command}` exited with status {code:?}; inspect child command output for details (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+        "command `{command}` exited with status {code:?}; inspect child command output for details (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"
     )]
     CommandExit {
         /// Program name that was executed.

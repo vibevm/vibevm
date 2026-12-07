@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-c6d08c52429eb41e0fcc13369e567b31"
+selected_node = "."
+slug = "vwt-reflink-vibedeps"
+title = "Cross-OS Reflink, vibedeps CAS, Stealth Overrides, and vwt"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

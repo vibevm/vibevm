@@ -1,6 +1,6 @@
 //! Fallback stub for platforms without a native CoW reflink syscall.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fs;
 use std::path::Path;

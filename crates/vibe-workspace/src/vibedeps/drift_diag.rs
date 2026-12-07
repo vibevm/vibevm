@@ -5,7 +5,7 @@
 //! against the expected SHA-256 digest so operators immediately see the exact
 //! failing file, probable root cause, and copy-pasteable remediation.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fs;
 use std::path::Path;
@@ -61,7 +61,7 @@ pub struct DriftDiagnosis {
 /// assert_eq!(diag.rel_path, "README.md");
 /// ```
 #[must_use]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn diagnose_digest_drift(
     rel_path: &str,
     actual_bytes: &[u8],
@@ -149,7 +149,7 @@ pub fn diagnose_digest_drift(
 /// Format an actionable PROP-072 drift hint naming the exact failing file,
 /// probable root cause, `vibe reinstall`, and `.pre-commit-config.yaml`.
 #[must_use]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn format_drift_hint(rel_path: &str, diag: Option<&DriftDiagnosis>) -> String {
     let cause_text = match diag.map(|item| &item.cause) {
         Some(DriftCause::TrailingLfStripped | DriftCause::TrailingCrlfStripped) => {
@@ -182,7 +182,7 @@ pub fn format_drift_hint(rel_path: &str, diag: Option<&DriftDiagnosis>) -> Strin
 /// Keeps all diagnostic file reads inside `vibe-workspace` so callers in
 /// strict-zero `fs-guard` crates (such as `vibe-install`) perform zero raw
 /// `std::fs` calls.
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn verify_recorded_files_with_diagnostics(
     slot: &Path,
     record: &SlotRecord,

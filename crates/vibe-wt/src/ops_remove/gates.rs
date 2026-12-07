@@ -1,7 +1,7 @@
 //! Unconditional removal safety gates, dirty-tree inspection, and `refs/vwt-backup`
 //! temporary-index commit helpers shared by `ops_remove` and `ops_merge`.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;

@@ -11,7 +11,7 @@
 //! 6. [`IntegrationReason::PatchIdMatch`] — `git patch-id --verbatim` comparing
 //!    the branch's squashed diff against up to 500 commits on target.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::ffi::OsStr;
 use std::io::Write;
@@ -36,7 +36,9 @@ pub const MAX_PATCH_ID_COMMITS: usize = 500;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum IntegrationReason {
     /// Tier 1: branch tip commit OID matches target commit OID.
     SameCommit,
@@ -66,7 +68,9 @@ pub enum IntegrationReason {
 /// assert!(res.is_integrated());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct IntegrationCheck {
     /// Branch evaluated for integration.
     pub branch: String,
@@ -94,7 +98,7 @@ impl IntegrationCheck {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub const fn is_integrated(&self) -> bool {
         self.reason.is_some()
@@ -120,7 +124,9 @@ impl IntegrationCheck {
 /// assert_eq!(target_ref, "refs/heads/main");
 /// assert_eq!(oid.len(), 40);
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn resolve_effective_target(
     repo: &RepoContext,
     target_branch: &str,
@@ -173,7 +179,9 @@ pub fn resolve_effective_target(
 /// let check = check_branch_integration(&ctx, "feat", "main").unwrap();
 /// assert_eq!(check.reason, Some(IntegrationReason::SameCommit));
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn check_branch_integration(
     repo: &RepoContext,
     branch: &str,

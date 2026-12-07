@@ -3,7 +3,7 @@
 //! Records every git subprocess call to `<git-common-dir>/vwt/logs/commands.jsonl`,
 //! creating directories lazily on first write and auto-rotating to `.old` at 1 MiB.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -27,7 +27,9 @@ pub const AUDIT_ROTATE_BYTES: u64 = 1024 * 1024;
 /// assert_eq!(entry.args, vec!["status".to_owned()]);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct AuditEntry {
     /// Epoch timestamp in milliseconds when the command finished.
     pub ts_ms: u128,
@@ -54,7 +56,7 @@ impl AuditEntry {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn new(
         cwd: impl Into<String>,
@@ -91,7 +93,9 @@ impl AuditEntry {
 /// assert!(log.path().exists());
 /// ```
 #[derive(Debug, Clone)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct CommandAuditLog {
     path: PathBuf,
     max_bytes: u64,
@@ -110,7 +114,7 @@ impl CommandAuditLog {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn new(git_common_dir: &Path) -> Self {
         Self {
@@ -135,7 +139,7 @@ impl CommandAuditLog {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn with_path_and_limit(path: PathBuf, max_bytes: u64) -> Self {
         Self { path, max_bytes }
@@ -152,7 +156,7 @@ impl CommandAuditLog {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn path(&self) -> &Path {
         &self.path
@@ -172,7 +176,7 @@ impl CommandAuditLog {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn rotated_path(&self) -> PathBuf {
         let mut os = self.path.as_os_str().to_os_string();
@@ -194,7 +198,7 @@ impl CommandAuditLog {
     /// assert!(content.contains("\"fetch\""));
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn record(&self, entry: &AuditEntry) -> WtResult<()> {
         if let Some(parent) = self.path.parent() {

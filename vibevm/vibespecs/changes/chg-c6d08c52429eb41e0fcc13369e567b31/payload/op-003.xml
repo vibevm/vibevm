@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <WORKTREE-PREFIX-HYDRATION-AND-VWT title="Worktree Cache-Stable Prefix Hydration and Standalone vwt Integration" kind="req" key="WORKTREE-PREFIX-HYDRATION-AND-VWT">
+    <p>vibe wt init hydrates fresh byte-identical SYSTEM.md, SYSTEM.meta.json, AGENT-LANE.md, and boot/local/* prefix artifacts into new worktrees for immediate cross-worktree prompt-cache sharing (rebuilding cleanly when stale) and carries .vibe/settings.local.toml. vibe wt exec delivers resolved project or stealth project-overrides boot instructions across all six supported agents (Claude Code, Codex, Qwen, OpenCode, Pi, Hermes) plus Gemini via native PROP-076 launch carriers with zero repository footprint. Standalone crates/vibe-wt (vwt) implements pure-Git worktree management with zero dependency on vibe-workspace/vibe-app/vibe-install/vibe-llm, backed by vibe-reflink 5-mode linking and locked monotonic VWT_SLOT allocation.</p>
+  </WORKTREE-PREFIX-HYDRATION-AND-VWT>
+</spec>

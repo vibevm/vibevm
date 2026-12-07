@@ -1,6 +1,6 @@
 //! Single-file linking and cross-OS directory junction operations.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -31,7 +31,7 @@ use crate::{CapabilityCache, CopyStats, LinkError, LinkMode, LinkOptions, volume
 /// assert_eq!(std::fs::read(link.join("hello.txt")).unwrap(), b"hi");
 /// ```
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub fn create_dir_junction(link: &Path, target: &Path) -> Result<(), LinkError> {
     validate_junction_target(target)?;
@@ -71,7 +71,7 @@ pub fn create_dir_junction(link: &Path, target: &Path) -> Result<(), LinkError> 
 /// assert_eq!(std::fs::read(&dst).unwrap(), b"payload");
 /// ```
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub fn link_file(
     src: &Path,

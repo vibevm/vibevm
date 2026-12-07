@@ -1,6 +1,6 @@
 //! Path template expansion (`sanitize_hash`) and machine-local `approvals.toml` store.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -31,7 +31,9 @@ const WINDOWS_RESERVED_NAMES: [&str; 22] = [
 /// assert!(expanded.starts_with("../demo-2-feat-login-"));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct TemplateVars<'a> {
     /// Repository short name (`{repo}`).
     pub repo: &'a str,
@@ -57,7 +59,9 @@ pub struct TemplateVars<'a> {
 /// assert_ne!(sanitize_branch_name("CON").to_ascii_uppercase(), "CON");
 /// ```
 #[must_use]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn sanitize_branch_name(branch: &str) -> String {
     let mut cleaned = String::with_capacity(branch.len());
     let mut altered = false;
@@ -116,7 +120,9 @@ fn is_windows_reserved_name(name: &str) -> bool {
 /// assert_eq!(expand_worktree_path("../{repo}.{branch_sanitized}", &vars), "../app.main");
 /// ```
 #[must_use]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn expand_worktree_path(template: &str, vars: &TemplateVars<'_>) -> String {
     let sanitized = sanitize_branch_name(vars.branch);
     let slot_str = vars
@@ -144,7 +150,9 @@ pub fn expand_worktree_path(template: &str, vars: &TemplateVars<'_>) -> String {
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ApprovalsStore {
     /// Exact repository key -> approved raw command templates.
     pub projects: BTreeMap<String, Vec<String>>,
@@ -161,7 +169,7 @@ impl ApprovalsStore {
     /// assert!(store.projects.is_empty());
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn load(path: &Path) -> WtResult<Self> {
         match fs::read_to_string(path) {
@@ -185,7 +193,7 @@ impl ApprovalsStore {
     /// assert!(store.is_approved("exact-repo-id", "npm ci"));
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn approve(&mut self, repo_key: &str, command_template: &str) -> WtResult<()> {
         validate_repo_approval_key(repo_key)?;
@@ -206,7 +214,7 @@ impl ApprovalsStore {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn is_approved(&self, repo_key: &str, command_template: &str) -> bool {
         if repo_key.contains('*') {
@@ -229,7 +237,7 @@ impl ApprovalsStore {
     /// assert!(store.save(&path).is_err());
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn save(&self, path: &Path) -> WtResult<()> {
         for key in self.projects.keys() {

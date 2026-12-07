@@ -1,6 +1,6 @@
 //! Command dispatch and human/JSON output rendering for [`crate::cli::WtCli`].
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::env;
 use std::io::{self, IsTerminal};
@@ -32,7 +32,9 @@ use crate::shell::shell_init;
 /// let cli = WtCli::try_parse_from(["vwt", "shell-init", "bash"]).unwrap();
 /// run_from_args(cli, &WtEnv::empty()).unwrap();
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
     let mut effective_env = env.clone();
     if let Some(cfg_override) = &args.config {

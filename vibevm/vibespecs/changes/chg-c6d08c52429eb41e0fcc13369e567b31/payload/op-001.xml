@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <STEALTH-OVERRIDE-BINDING title="Stealth Out-of-Repo Override Binding" kind="req" key="STEALTH-OVERRIDE-BINDING">
+    <p>Allow vibe user override init --stealth to bind any Git repository by canonical git-common-dir without requiring a target vibe.toml, supporting all-6-agent launch delivery (PROP-076) and info/exclude untracked local redirects.</p>
+  </STEALTH-OVERRIDE-BINDING>
+</spec>

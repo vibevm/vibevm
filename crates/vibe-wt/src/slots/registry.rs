@@ -1,6 +1,6 @@
 //! Persistent multi-repo registry (`~/.config/vwt/repos.toml`) for `vwt list --all`.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,7 +23,9 @@ use crate::error::{WtError, WtResult};
 /// assert_eq!(entry.name, "demo");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct RegisteredRepo {
     /// Display name of the repository.
     pub name: String,
@@ -53,7 +55,9 @@ pub struct RegisteredRepo {
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct RepoRegistry {
     /// Registered repositories deduplicated by `git_common_dir`.
     pub repos: Vec<RegisteredRepo>,
@@ -70,7 +74,7 @@ impl RepoRegistry {
     /// assert!(reg.repos.is_empty());
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn load(path: &Path) -> WtResult<Self> {
         match fs::read_to_string(path) {
@@ -94,7 +98,7 @@ impl RepoRegistry {
     /// assert!(path.exists());
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn save(&self, path: &Path) -> WtResult<()> {
         if let Some(parent) = path.parent() {
@@ -124,7 +128,7 @@ impl RepoRegistry {
     /// assert_eq!(reg.repos.len(), 1);
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn register(&mut self, entry: RegisteredRepo) {
         if let Some(existing) = self
@@ -154,7 +158,7 @@ impl RepoRegistry {
     /// assert!(reg.repos.is_empty());
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn unregister(&mut self, git_common_dir: &Path) -> bool {
         let before = self.repos.len();

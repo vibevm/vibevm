@@ -1,7 +1,7 @@
 //! Worktree hydration powered by `.worktreeinclude` 3-pass `git ls-files -z`
 //! overlap resolution, built-in excludes, and `vibe-reflink` per-rule linking.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -33,7 +33,9 @@ pub const BUILTIN_EXCLUDES: [&str; 5] = [".git", ".hg", ".jj", ".svn", ".worktre
 /// assert_eq!(entry.mode, LinkMode::Copy);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct HydrateEntryReport {
     /// Relative path hydrated from source worktree to destination worktree.
     pub rel_path: PathBuf,
@@ -53,7 +55,9 @@ pub struct HydrateEntryReport {
 /// assert_eq!(report.totals.files, 0);
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct HydrateReport {
     /// Individual hydrated entries in deterministic sorted order.
     pub entries: Vec<HydrateEntryReport>,
@@ -87,7 +91,9 @@ pub struct HydrateReport {
 /// let entries = discover_worktreeinclude_entries(&repo, dir.path(), &[]).unwrap();
 /// assert!(entries.is_empty());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn discover_worktreeinclude_entries(
     repo: &RepoContext,
     source_root: &Path,
@@ -236,7 +242,9 @@ pub fn discover_worktreeinclude_entries(
 /// let report = hydrate_worktree(&repo, &src, &dst, &ResolvedConfig::defaults_for(false), &[], &cache).unwrap();
 /// assert!(report.entries.is_empty());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn hydrate_worktree(
     repo: &RepoContext,
     source_root: &Path,
@@ -319,7 +327,9 @@ pub fn hydrate_worktree(
 /// assert_eq!(resolve_rule_mode(Path::new("target"), &rules, LinkMode::Auto), LinkMode::Auto);
 /// ```
 #[must_use]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn resolve_rule_mode(
     rel_path: &Path,
     rules: &[HydrateRule],

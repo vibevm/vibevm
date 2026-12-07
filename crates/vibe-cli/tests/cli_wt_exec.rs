@@ -222,7 +222,7 @@ fn all_seven_stealth_from_bare_by_branch_and_path() {
         .output()
         .unwrap();
     assert!(!denied.status.success());
-    assert!(String::from_utf8_lossy(&denied.stderr).contains("OVERRIDE-CONTROLS"));
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("WORKTREE-PREFIX-HYDRATION-AND-VWT"));
 }
 #[test]
 fn aliases_and_boot_priority() {

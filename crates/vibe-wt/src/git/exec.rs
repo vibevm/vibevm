@@ -1,6 +1,6 @@
 //! Low-level `git` subprocess execution, path canonicalization, and ref safety helpers.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::ffi::OsStr;
 use std::fs;
@@ -36,7 +36,9 @@ pub const INHERITED_GIT_PATH_VARS: [&str; 5] = [
 /// assert_eq!(out.stdout_trimmed(), "main");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct GitCommandOutput {
     /// Exit status code, or `None` if terminated by signal.
     pub status_code: Option<i32>,
@@ -64,7 +66,7 @@ impl GitCommandOutput {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn stdout_trimmed(&self) -> String {
         String::from_utf8_lossy(&self.stdout).trim().to_owned()
@@ -82,7 +84,9 @@ impl GitCommandOutput {
 /// assert_eq!(strip_verbatim_prefix(Path::new("/tmp/repo")), Path::new("/tmp/repo"));
 /// ```
 #[must_use]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     let raw = path.to_string_lossy();
     if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
@@ -110,7 +114,9 @@ pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
 /// assert!(resolved.ends_with("new-wt/nested"));
 /// ```
 #[must_use]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn canonicalize_with_parents(path: &Path) -> PathBuf {
     if let Ok(canon) = fs::canonicalize(path) {
         return strip_verbatim_prefix(&canon);
@@ -164,7 +170,9 @@ fn normalize_lexical(path: &Path) -> PathBuf {
 /// assert!(validate_branch_name("-bad-flag").is_err());
 /// assert!(validate_branch_name("").is_err());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn validate_branch_name(name: &str) -> WtResult<()> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -199,7 +207,9 @@ pub fn validate_branch_name(name: &str) -> WtResult<()> {
 /// assert!(out.success);
 /// assert!(out.stdout_trimmed().starts_with("git version"));
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_git(
     cwd: &Path,
     args: &[&str],
@@ -238,7 +248,9 @@ pub fn run_git(
 /// let out = run_git_with_timeout(dir.path(), &["--version"], Duration::from_secs(5), &[], None).unwrap();
 /// assert!(out.success);
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_git_with_timeout(
     cwd: &Path,
     args: &[&str],
@@ -354,7 +366,9 @@ fn build_git_command(cwd: &Path, args: &[&str], extra_env: &[(&str, &OsStr)]) ->
 /// assert!(args.windows(2).any(|w| w == ["-c", "branch.autoSetupMerge=simple"]));
 /// assert!(args.contains(&"--end-of-options".to_owned()));
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn worktree_add_args(
     path: &Path,
     branch: &str,

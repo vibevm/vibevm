@@ -1,5 +1,5 @@
 //! Git-only override identity and explicitly requested local boot pointers.
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-OVERRIDE-BINDING");
 use super::{Observation, bindings, status};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;

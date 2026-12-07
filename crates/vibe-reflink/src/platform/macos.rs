@@ -1,6 +1,6 @@
 //! macOS APFS CoW reflink via `libc::clonefile(..., CLONE_NOFOLLOW)`.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::ffi::CString;
 use std::fs;
@@ -64,7 +64,7 @@ pub(crate) fn clonefile_entry(src: &Path, dst: &Path) -> CloneOutcome {
 
 #[allow(unsafe_code)]
 #[specmark::spec(
-    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW",
+    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS",
     reason = "libc::clonefile FFI syscall for APFS CoW reflink"
 )]
 fn clonefile_syscall(src: &CString, dst: &CString) -> libc::c_int {

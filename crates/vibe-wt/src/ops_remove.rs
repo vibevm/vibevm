@@ -9,7 +9,7 @@
 //! 6. Dirty worktree check — with `--force`, commits dirty tree into
 //!    `refs/vwt-backup/<branch>` via a temporary index first (refusing removal on failure).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 pub(crate) mod gates;
 mod prune;
@@ -48,7 +48,9 @@ use gates::{
 /// assert!(!opts.force_delete);
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct RemoveOptions {
     /// Target branch name, worktree path, or `@` (defaults to current worktree).
     pub target: Option<String>,
@@ -86,7 +88,9 @@ pub struct RemoveOptions {
 /// assert_eq!(report.reclaimed_slot, Some(1));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct RemoveReport {
     /// Canonical path of the removed worktree.
     pub worktree_path: PathBuf,
@@ -120,7 +124,9 @@ pub struct RemoveReport {
 /// let err = run_remove(dir.path(), &WtEnv::empty(), &RemoveOptions { force: true, ..RemoveOptions::default() }).unwrap_err();
 /// assert!(err.to_string().contains("main-worktree"));
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_remove(cwd: &Path, env: &WtEnv, opts: &RemoveOptions) -> WtResult<RemoveReport> {
     let repo = RepoContext::discover(cwd)?;
     let cli_ov = CliConfigOverrides::default();

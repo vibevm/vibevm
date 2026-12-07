@@ -8,7 +8,7 @@
 //! [`HookPlan::approve`], a mid-command checkout or rebase cannot swap in
 //! unapproved hooks.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod exec;
 
@@ -34,7 +34,9 @@ use exec::{prompt_tty_confirmation, render_hook_template, spawn_hook_command};
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum HookPhase {
     /// Executed before switching worktrees.
     PreSwitch,
@@ -64,7 +66,7 @@ impl HookPhase {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -88,7 +90,7 @@ impl HookPhase {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub const fn all() -> [Self; 8] {
         [
@@ -141,7 +143,9 @@ impl fmt::Display for HookPhase {
 /// assert_eq!(ctx.slot, Some(1));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct HookContext {
     /// Repository short name (`{repo}`).
     pub repo: String,
@@ -172,7 +176,9 @@ pub struct HookContext {
 /// assert_eq!(receipt.exit_code, Some(0));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct HookRunResult {
     /// Lifecycle phase executed.
     pub phase: HookPhase,
@@ -207,7 +213,9 @@ struct PlannedHook {
 /// assert_eq!(approved.commands_for(HookPhase::PostInit), vec!["echo ready"]);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct HookPlan {
     repo_key: String,
     entries: Vec<PlannedHook>,
@@ -225,7 +233,7 @@ impl HookPlan {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn from_hooks(
         repo_key: impl Into<String>,
@@ -266,7 +274,7 @@ impl HookPlan {
     /// assert!(plan.is_empty());
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn collect(
         repo: &RepoContext,
@@ -291,7 +299,7 @@ impl HookPlan {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -321,7 +329,7 @@ impl HookPlan {
     /// assert!(!approved.is_empty());
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn approve(
         self,
@@ -348,7 +356,7 @@ impl HookPlan {
     /// assert_eq!(approved.commands_for(HookPhase::PreMerge), vec!["cargo test"]);
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn approve_with_prompt<F>(
         self,
@@ -393,7 +401,9 @@ impl HookPlan {
 /// assert!(plan.commands_for(HookPhase::PostSwitch).is_empty());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ApprovedHookPlan {
     entries: Vec<PlannedHook>,
 }
@@ -408,7 +418,7 @@ impl ApprovedHookPlan {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub const fn empty() -> Self {
         Self {
@@ -425,7 +435,7 @@ impl ApprovedHookPlan {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -441,7 +451,7 @@ impl ApprovedHookPlan {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn commands_for(&self, phase: HookPhase) -> Vec<&str> {
         self.entries
@@ -479,7 +489,7 @@ impl ApprovedHookPlan {
     /// assert_eq!(ran[0].exit_code, Some(0));
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn run_phase(&self, phase: HookPhase, ctx: &HookContext) -> WtResult<Vec<HookRunResult>> {
         let mut results = Vec::new();

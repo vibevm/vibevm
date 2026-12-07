@@ -1,7 +1,7 @@
 //! Raw-path `VWT_DIRECTIVE_CD_FILE` protocol, logical `$PWD` symlink mapping,
 //! `VWT_SHELL_CWD` subdir preservation, and hardened shell-init wrapper scripts.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::fmt;
 use std::fs;
@@ -26,7 +26,9 @@ use crate::git::canonicalize_with_parents;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum ShellKind {
     /// GNU Bash (`builtin cd --`).
     Bash,
@@ -48,7 +50,7 @@ impl ShellKind {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -96,7 +98,9 @@ impl FromStr for ShellKind {
 /// write_cd_directive(&cd_file, dir.path()).unwrap();
 /// assert_eq!(std::fs::read_to_string(&cd_file).unwrap(), dir.path().to_string_lossy());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn write_cd_directive(directive_file: &Path, target_dir: &Path) -> WtResult<()> {
     let raw = target_dir.to_string_lossy();
     if raw.contains('\n') || raw.contains('\r') || raw.contains('\0') {
@@ -122,7 +126,9 @@ pub fn write_cd_directive(directive_file: &Path, target_dir: &Path) -> WtResult<
 /// assert!(withdraw_missing_cd_target(&cd_file).unwrap());
 /// assert_eq!(std::fs::read_to_string(&cd_file).unwrap(), "");
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn withdraw_missing_cd_target(directive_file: &Path) -> WtResult<bool> {
     let raw = match fs::read_to_string(directive_file) {
         Ok(content) => content,
@@ -157,7 +163,9 @@ pub fn withdraw_missing_cd_target(directive_file: &Path) -> WtResult<bool> {
 /// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct SymlinkMapping {
     logical_prefix: PathBuf,
     physical_prefix: PathBuf,
@@ -176,7 +184,7 @@ impl SymlinkMapping {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn from_env(env: &WtEnv, current_physical_dir: &Path) -> Option<Self> {
         let pwd = env.pwd.as_deref()?;
@@ -201,7 +209,7 @@ impl SymlinkMapping {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn from_pair(logical: &Path, physical: &Path) -> Option<Self> {
         if logical == physical {
@@ -237,7 +245,7 @@ impl SymlinkMapping {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn to_logical(&self, physical_path: &Path) -> PathBuf {
         match physical_path.strip_prefix(&self.physical_prefix) {
@@ -265,7 +273,9 @@ impl SymlinkMapping {
 /// assert!(resolved.ends_with("wt-b/crates/core"));
 /// ```
 #[must_use]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn preserve_subdir(
     shell_cwd: &Path,
     source_worktree: &Path,
@@ -308,7 +318,9 @@ pub fn preserve_subdir(
 /// assert!(pwsh.contains("$global:LASTEXITCODE"));
 /// assert!(!pwsh.contains("return $exitCode"));
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn shell_init(shell: ShellKind, cmd_name: &str) -> WtResult<String> {
     validate_cmd_name(cmd_name)?;
     Ok(match shell {

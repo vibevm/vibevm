@@ -1,7 +1,7 @@
 //! Switch history (`<common>/vwt/switch-history.json`), candidate path safety,
 //! non-destructive `--clobber`, and direct TTY `-x` execution helpers.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::fs;
 use std::path::{Path, PathBuf};

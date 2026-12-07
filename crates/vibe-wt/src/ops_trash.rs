@@ -10,7 +10,7 @@
 //! - [`drain_trash`] serializes recursive deletion under `<common>/vwt/trash.lock`
 //!   so at most one background drainer executes at a time.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod nofollow;
 
@@ -45,7 +45,9 @@ use nofollow::is_symlink_or_reparse;
 /// assert!(!staged.removed_in_place);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct StagedTrash {
     /// Destination path inside `<common>/vwt/trash/` (or original path if removed in place).
     pub staged_path: PathBuf,
@@ -65,7 +67,9 @@ pub struct StagedTrash {
 /// assert!(!report.already_running);
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct DrainReport {
     /// Number of staged trash entries deleted by this drainer.
     pub removed_entries: usize,
@@ -84,7 +88,9 @@ pub struct DrainReport {
 /// assert_eq!(trash_root(Path::new("/repo/.git")), Path::new("/repo/.git/vwt/trash"));
 /// ```
 #[must_use]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn trash_root(git_common_dir: &Path) -> PathBuf {
     git_common_dir.join("vwt").join("trash")
 }
@@ -101,7 +107,9 @@ pub fn trash_root(git_common_dir: &Path) -> PathBuf {
 /// );
 /// ```
 #[must_use]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn trash_lock_path(git_common_dir: &Path) -> PathBuf {
     git_common_dir.join("vwt").join("trash.lock")
 }
@@ -128,7 +136,9 @@ pub fn trash_lock_path(git_common_dir: &Path) -> PathBuf {
 /// assert_eq!(drained.removed_entries, 1);
 /// assert!(!staged.staged_path.exists());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn stage_to_trash(
     git_common_dir: &Path,
     worktree_path: &Path,
@@ -200,7 +210,9 @@ pub fn stage_to_trash(
 /// assert_eq!(report.removed_entries, 0);
 /// assert!(!report.already_running);
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn drain_trash(git_common_dir: &Path, blocking: bool) -> WtResult<DrainReport> {
     drain_trash_with_placeholder(git_common_dir, blocking, None)
 }
@@ -218,7 +230,9 @@ pub fn drain_trash(git_common_dir: &Path, blocking: bool) -> WtResult<DrainRepor
 /// assert!(report.placeholder_removed);
 /// assert!(!placeholder.exists());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn drain_trash_with_placeholder(
     git_common_dir: &Path,
     blocking: bool,
@@ -273,7 +287,9 @@ pub fn drain_trash_with_placeholder(
 /// let dir = tempfile::tempdir().unwrap();
 /// let _launched = spawn_background_drain(dir.path(), None).unwrap();
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn spawn_background_drain(git_common_dir: &Path, placeholder: Option<&Path>) -> WtResult<bool> {
     let Ok(exe) = env::current_exe() else {
         return Ok(false);

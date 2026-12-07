@@ -1,6 +1,6 @@
 //! Core Git plumbing, repository discovery, worktree listing, and default-branch cascade.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 pub mod audit;
 mod default_branch;
@@ -35,7 +35,9 @@ pub use exec::{
 /// assert!(!ctx.is_hidden_bare);
 /// ```
 #[derive(Debug, Clone)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct RepoContext {
     /// Canonical path to the shared `.git` / bare directory (`--git-common-dir`).
     pub git_common_dir: PathBuf,
@@ -72,7 +74,7 @@ impl RepoContext {
     /// assert!(ctx.is_hidden_bare);
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn discover(start_dir: &Path) -> WtResult<Self> {
         let common_out = run_git(start_dir, &["rev-parse", "--git-common-dir"], &[], None)?;
@@ -164,7 +166,7 @@ impl RepoContext {
     /// assert!(out.success);
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn git(&self, cwd: &Path, args: &[&str]) -> WtResult<GitCommandOutput> {
         run_git(cwd, args, &[], Some(&self.audit))
@@ -183,7 +185,7 @@ impl RepoContext {
     /// assert!(!out.is_empty());
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn git_checked(&self, cwd: &Path, args: &[&str]) -> WtResult<String> {
         let out = self.git(cwd, args)?;
@@ -211,7 +213,7 @@ impl RepoContext {
     /// assert_eq!(wts.len(), 1);
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn list_worktrees(&self) -> WtResult<Vec<WorktreeInfo>> {
         let out = self.git(
@@ -244,7 +246,7 @@ impl RepoContext {
     /// assert_eq!(ctx.default_branch().unwrap().branch, "main");
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn default_branch(&self) -> WtResult<DefaultBranchResult> {
         self.default_branch_with_timeout(Duration::from_secs(LS_REMOTE_TIMEOUT_SECS))
@@ -264,7 +266,7 @@ impl RepoContext {
     /// assert_eq!(res.branch, "trunk");
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn default_branch_with_timeout(&self, timeout: Duration) -> WtResult<DefaultBranchResult> {
         default_branch::resolve_default_branch_cascade(self, timeout)
@@ -282,7 +284,7 @@ impl RepoContext {
     /// assert!(ctx.show_file_at_ref("HEAD", ".vwt.toml").unwrap().is_none());
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn show_file_at_ref(&self, git_ref: &str, rel_path: &str) -> WtResult<Option<String>> {
         validate_branch_name(git_ref)?;

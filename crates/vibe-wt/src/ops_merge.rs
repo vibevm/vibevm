@@ -14,7 +14,7 @@
 //! - Preserves the source worktree under all 6 safety conditions (`--keep`,
 //!   `on_target`, `primary`, `locked`, `nested`, `default_branch`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -44,7 +44,9 @@ use crate::ops_remove::{RemoveOptions, remove_worktree_with_plan};
 /// assert!(!opts.keep);
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct MergeOptions {
     /// Target branch name (defaults to repository default branch).
     pub target: Option<String>,
@@ -84,7 +86,9 @@ pub struct MergeOptions {
 /// assert!(report.worktree_removed);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct MergeReport {
     /// Source branch merged into target.
     pub source_branch: String,
@@ -125,7 +129,9 @@ pub struct MergeReport {
 /// assert!(!report.worktree_removed);
 /// assert!(report.preserved_reason.is_some());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<MergeReport> {
     let repo = RepoContext::discover(cwd)?;
     let source_wt = repo

@@ -1,5 +1,5 @@
 //! Transfer a witnessed root-node prompt without re-rendering its published bytes.
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use super::{
     CheckRequest, LaneSource, NotTracked, check_node_prompt, compose_agent_lane, compose_error,
@@ -87,7 +87,9 @@ fn local_files(root: &Path, rel: &Path, files: &mut Vec<PathBuf>) -> Result<(), 
 /// Reuse the published prefix only if the source passes the ordinary prompt
 /// check, target inputs match, and the published lane matches target band U.
 /// Missing or stale artifacts never cause a partial prefix to be published.
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn hydrate_boot_prefix(
     src_root: &Path,
     dst_root: &Path,

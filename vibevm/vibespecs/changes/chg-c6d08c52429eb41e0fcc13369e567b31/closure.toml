@@ -1,0 +1,21 @@
+schema = 1
+change = "chg-c6d08c52429eb41e0fcc13369e567b31"
+delta_identity = "sha256:e7e3adf23875e3a33de8cedf22c955408b4789663d705d40020e32a9328fe48e"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-OVERRIDE-BINDING"
+base = "absent"
+result = "sha256:7b85b6554d26a32c6ba7fff4c8adb0c16690f43185236145cdd38b2e064ab938"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
+base = "absent"
+result = "sha256:b3b9224e783f108c2f33268b4f1e45abbecb88f7974d1dc7b8d8090c081c9488"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+base = "absent"
+result = "sha256:e6d0be396b178889d1f2e68f3ddb3f8baada989773b73305a04e5129e0f1b0e2"

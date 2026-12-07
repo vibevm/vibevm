@@ -1,6 +1,6 @@
 //! Read-only worktree selection and per-process instruction delivery. Unlike `wt switch`,
 //! probing a target must not even create an audit log under its shared Git directory.
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use crate::{cli::wt::ExecArgs, output::Context};
 use anyhow::{Context as _, Result, bail, ensure};
@@ -23,7 +23,7 @@ use vibe_workspace::{
 };
 use vibe_wt::{INHERITED_GIT_PATH_VARS, parse_worktree_porcelain_z, run_git};
 
-const SETUP: &str = "run `vibe init` or `vibe user override init --stealth` (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)";
+const SETUP: &str = "run `vibe init` or `vibe user override init --stealth` (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)";
 const BOOT: &str = "vibevm/vibespecs/boot";
 
 #[derive(Debug, Clone, Copy)]

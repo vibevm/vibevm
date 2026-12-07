@@ -1,7 +1,7 @@
 //! Disk usage (`vwt df`), cross-worktree execution (`vwt for-each`), and
 //! machine-local hook approvals (`vwt approvals`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::collections::BTreeMap;
 #[cfg(unix)]
@@ -40,7 +40,9 @@ use crate::slots::SlotAllocator;
 /// assert_eq!(entry.cow_saved_bytes, 0);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct DfEntry {
     /// Repository short name.
     pub repo_name: String,
@@ -67,7 +69,9 @@ pub struct DfEntry {
 /// assert_eq!(report.total_apparent_bytes, 0);
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct DfReport {
     /// Whether `--all` multi-repo aggregation was requested.
     pub all_repos: bool,
@@ -96,7 +100,9 @@ pub struct DfReport {
 /// assert!(res.success);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ForEachEntryResult {
     /// Worktree directory where the command ran.
     pub worktree_path: PathBuf,
@@ -117,7 +123,9 @@ pub struct ForEachEntryResult {
 /// assert!(rep.results.is_empty());
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ForEachReport {
     /// Direct argv invoked in each worktree.
     pub argv: Vec<String>,
@@ -134,7 +142,9 @@ pub struct ForEachReport {
 /// assert!(matches!(act, ApprovalsAction::List { all: false }));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum ApprovalsAction {
     /// List approved hook templates (for current repo, or all repos when `all = true`).
     List {
@@ -167,7 +177,9 @@ pub enum ApprovalsAction {
 /// assert_eq!(rep.action, "list");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ApprovalsReport {
     /// Action performed (`list`, `add`, or `clear`).
     pub action: String,
@@ -192,7 +204,9 @@ pub struct ApprovalsReport {
 /// assert_eq!(report.entries.len(), 1);
 /// assert!(report.total_apparent_bytes >= 11);
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_df(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<DfReport> {
     let repos = resolve_target_repos(cwd, env, all)?;
     let mut entries = Vec::new();
@@ -245,7 +259,9 @@ pub fn run_df(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<DfReport> {
 /// assert_eq!(report.results.len(), 1);
 /// assert!(report.results[0].success);
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_for_each(cwd: &Path, env: &WtEnv, argv: &[String]) -> WtResult<ForEachReport> {
     let Some((prog, rest)) = argv.split_first() else {
         return Err(WtError::InvalidInput {
@@ -335,7 +351,9 @@ pub fn run_for_each(cwd: &Path, env: &WtEnv, argv: &[String]) -> WtResult<ForEac
 /// let cleared = run_approvals(dir.path(), &env, &ApprovalsAction::Clear { all: false }).unwrap();
 /// assert!(cleared.projects.is_empty());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_approvals(
     cwd: &Path,
     env: &WtEnv,

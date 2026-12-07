@@ -1,6 +1,6 @@
 //! Thread-safe cache of per-volume-pair CoW reflink capability probes.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::collections::HashMap;
 use std::sync::RwLock;
@@ -24,7 +24,7 @@ use crate::VolumeId;
 /// ```
 #[derive(Debug, Default)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub struct CapabilityCache {
     entries: RwLock<HashMap<(VolumeId, VolumeId), bool>>,

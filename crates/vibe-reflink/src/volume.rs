@@ -1,6 +1,6 @@
 //! Cross-OS filesystem volume identity detection.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fs;
 use std::io;
@@ -21,7 +21,7 @@ use crate::LinkError;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub struct VolumeId(u64);
 
@@ -64,7 +64,7 @@ impl VolumeId {
 /// assert_eq!(vol_dir, vol_future);
 /// ```
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub fn volume_id(path: &Path) -> Result<VolumeId, LinkError> {
     let existing = nearest_existing_path(path)?;
@@ -83,7 +83,7 @@ pub fn volume_id(path: &Path) -> Result<VolumeId, LinkError> {
 /// assert!(same_volume(&a, &b).unwrap());
 /// ```
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub fn same_volume(a: &Path, b: &Path) -> Result<bool, LinkError> {
     Ok(volume_id(a)? == volume_id(b)?)

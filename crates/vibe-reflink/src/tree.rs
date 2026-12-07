@@ -1,6 +1,6 @@
 //! Recursive directory-tree linking with symlink-escape protection and deferred permissions.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fs::{self, File};
 use std::io;
@@ -39,7 +39,7 @@ use crate::{CapabilityCache, CopyStats, LinkError, LinkMode, LinkOptions};
 /// assert_eq!(std::fs::read(dst.join("nested/a.txt")).unwrap(), b"alpha");
 /// ```
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub fn link_tree(
     src: &Path,

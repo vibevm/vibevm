@@ -1,6 +1,6 @@
 //! No-follow / Windows-junction-safe recursive tree deletion (`remove_tree_nofollow`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::fs::{self, Metadata};
 use std::io;
@@ -25,7 +25,9 @@ use crate::error::{WtError, WtResult};
 /// remove_tree_nofollow(&tree).unwrap();
 /// assert!(!tree.exists());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn remove_tree_nofollow(path: &Path) -> WtResult<()> {
     let meta = match fs::symlink_metadata(path) {
         Ok(m) => m,

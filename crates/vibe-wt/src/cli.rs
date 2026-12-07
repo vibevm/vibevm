@@ -1,7 +1,7 @@
 //! Command-line grammar (`WtCli`) and dispatch entrypoint (`run_from_args`) for
 //! both the standalone `vwt` binary and `vibe wt` embedding.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod dispatch;
 
@@ -27,7 +27,9 @@ pub type Cli = WtCli;
 /// assert_eq!(LinkMode::from(CliLinkMode::Symlink), LinkMode::Symlink);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum CliLinkMode {
     /// Automatic filesystem-aware linking (`reflink` -> `copy`).
     Auto,
@@ -67,7 +69,9 @@ impl From<CliLinkMode> for LinkMode {
     name = "vwt",
     about = "Worktree manager with 5-mode linking, deterministic slots, and safe git plumbing"
 )]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct WtCli {
     /// Run as if `vwt` was started in `<DIR>` instead of the current directory.
     #[arg(short = 'C', long = "chdir", global = true)]
@@ -104,7 +108,9 @@ pub struct WtCli {
 /// assert!(matches!(cli.command, WtCommand::ShellInit(_)));
 /// ```
 #[derive(Debug, Clone, Subcommand)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum WtCommand {
     /// Initialize and hydrate the current worktree (Orca / `git worktree add` ready).
     Init(InitArgs),
@@ -141,7 +147,9 @@ pub enum WtCommand {
 /// assert!(!cli.yes);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct InitArgs {
     /// Override default linking strategy for hydration.
     #[arg(long = "link-mode", value_enum)]
@@ -164,7 +172,9 @@ pub struct InitArgs {
 /// assert!(!cli.json);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct SwitchArgs {
     /// Branch name, worktree path, or shorthand (`^`, `@`, `-`).
     pub target: String,
@@ -207,7 +217,9 @@ pub struct SwitchArgs {
 /// assert!(!cli.yes);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ListArgs {
     /// Aggregate worktrees across all repositories registered in `repos.toml`.
     #[arg(long = "all")]
@@ -224,7 +236,9 @@ pub struct ListArgs {
 /// assert!(!cli.json);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct RemoveArgs {
     /// Target branch name, worktree path, or `@` (defaults to current worktree).
     pub target: Option<String>,
@@ -255,7 +269,9 @@ pub struct RemoveArgs {
 /// assert!(!cli.json);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct PruneArgs {
     /// Preview integrated worktrees without deleting them.
     #[arg(long = "dry-run")]
@@ -278,7 +294,9 @@ pub struct PruneArgs {
 /// assert!(!cli.json);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct MergeArgs {
     /// Target branch name (defaults to repository default branch).
     pub target: Option<String>,
@@ -309,7 +327,9 @@ pub struct MergeArgs {
 /// assert!(cli.json);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct DfArgs {
     /// Aggregate disk usage across all registered repositories.
     #[arg(long = "all")]
@@ -326,7 +346,9 @@ pub struct DfArgs {
 /// assert!(!cli.json);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ShellInitArgs {
     /// Target shell (`bash`, `zsh`, `fish`, or `pwsh`).
     #[arg(value_enum)]
@@ -346,7 +368,9 @@ pub struct ShellInitArgs {
 /// assert!(!cli.json);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ForEachArgs {
     /// Direct argv executed inside each live worktree (JSON context written on stdin).
     #[arg(last = true, required = true)]
@@ -363,7 +387,9 @@ pub struct ForEachArgs {
 /// assert!(!cli.json);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ApprovalsArgs {
     /// Approvals operation (`list`, `add`, or `clear`).
     #[command(subcommand)]
@@ -380,7 +406,9 @@ pub struct ApprovalsArgs {
 /// assert!(!cli.yes);
 /// ```
 #[derive(Debug, Clone, Subcommand)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum ApprovalsSubcommand {
     /// List approved hook templates.
     List {
@@ -411,7 +439,9 @@ pub enum ApprovalsSubcommand {
 /// assert!(!cli.json);
 /// ```
 #[derive(Debug, Clone, Args)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct InternalArgs {
     /// Hidden internal action.
     #[command(subcommand)]
@@ -426,7 +456,9 @@ pub struct InternalArgs {
 /// let _ = std::any::type_name::<InternalSubcommand>();
 /// ```
 #[derive(Debug, Clone, Subcommand)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum InternalSubcommand {
     /// Drain `<common>/vwt/trash/` under `<common>/vwt/trash.lock`.
     #[command(name = "_drain-trash")]

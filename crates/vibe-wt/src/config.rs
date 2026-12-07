@@ -5,7 +5,7 @@
 //! Bare repositories without a checked-out default worktree fall back to reading
 //! `<default-branch>:.vwt.toml` via `git show`.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod approvals;
 
@@ -41,7 +41,9 @@ pub const DEFAULT_TEMPLATE_HIDDEN_BARE: &str = "../{branch_sanitized}";
 /// assert_eq!(rule.mode, LinkMode::Reflink);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct HydrateRule {
     /// Relative path or glob pattern inside the worktree.
     pub path: String,
@@ -60,7 +62,9 @@ pub struct HydrateRule {
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct HooksConfig {
     /// Commands executed before switching worktrees.
     pub pre_switch: Vec<String>,
@@ -90,7 +94,9 @@ pub struct HooksConfig {
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct WtConfigLayer {
     /// Worktree path template override.
     pub worktree_path_template: Option<String>,
@@ -117,7 +123,9 @@ pub struct WtConfigLayer {
 /// assert_eq!(cli.default_link_mode, Some(LinkMode::Symlink));
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct CliConfigOverrides {
     /// Explicit worktree path template from CLI.
     pub worktree_path_template: Option<String>,
@@ -138,7 +146,9 @@ pub struct CliConfigOverrides {
 /// assert_eq!(cfg.default_link_mode, LinkMode::Auto);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct ResolvedConfig {
     /// Active worktree path template.
     pub worktree_path_template: String,
@@ -163,7 +173,7 @@ impl ResolvedConfig {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn defaults_for(is_hidden_bare: bool) -> Self {
         Self {
@@ -194,7 +204,7 @@ impl ResolvedConfig {
     /// assert_eq!(cfg.port_stride, 100);
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn load(
         repo: &RepoContext,

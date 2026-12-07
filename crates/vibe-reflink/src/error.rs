@@ -1,6 +1,6 @@
 //! Error types for `vibe-reflink`.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::io;
 use std::path::PathBuf;
@@ -16,12 +16,12 @@ use std::path::PathBuf;
 /// ```
 #[derive(Debug, thiserror::Error)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub enum LinkError {
     /// Underlying filesystem I/O failure tied to a specific path.
     #[error(
-        "filesystem I/O error at `{path}`: {source}; check path permissions and disk space (spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "filesystem I/O error at `{path}`: {source}; check path permissions and disk space (spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     Io {
         /// Path where the I/O failure occurred.
@@ -34,7 +34,7 @@ pub enum LinkError {
     /// Strict [`crate::LinkMode::Reflink`] was requested on a volume or platform
     /// that does not support copy-on-write cloning.
     #[error(
-        "reflink unsupported from `{src}` to `{dst}`: {reason}; use `auto`, `hardlink`, `copy`, or `symlink` mode or place both paths on a CoW volume (spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "reflink unsupported from `{src}` to `{dst}`: {reason}; use `auto`, `hardlink`, `copy`, or `symlink` mode or place both paths on a CoW volume (spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     ReflinkUnsupported {
         /// Source file path.
@@ -47,7 +47,7 @@ pub enum LinkError {
 
     /// Operation requires both paths to reside on the same volume/filesystem.
     #[error(
-        "source `{src}` and destination `{dst}` are on different volumes; place both on the same filesystem or switch to `auto`, `copy`, or `symlink` mode (spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "source `{src}` and destination `{dst}` are on different volumes; place both on the same filesystem or switch to `auto`, `copy`, or `symlink` mode (spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     CrossVolume {
         /// Source path.
@@ -58,7 +58,7 @@ pub enum LinkError {
 
     /// Destination already exists and `force_overwrite` was `false`.
     #[error(
-        "destination `{path}` already exists; remove the destination first or enable `force_overwrite` (spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "destination `{path}` already exists; remove the destination first or enable `force_overwrite` (spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     DestinationExists {
         /// Existing destination path.
@@ -67,7 +67,7 @@ pub enum LinkError {
 
     /// A resolved destination path escapes the allowed destination root.
     #[error(
-        "path `{target}` escapes destination root `{root}`; remove escaping `..` segments or symlinks before retrying (spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "path `{target}` escapes destination root `{root}`; remove escaping `..` segments or symlinks before retrying (spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     PathEscape {
         /// Allowed destination root.
@@ -78,7 +78,7 @@ pub enum LinkError {
 
     /// Unrecognized [`crate::LinkMode`] string.
     #[error(
-        "invalid link mode `{value}`; choose one of `auto`, `reflink`, `hardlink`, `copy`, or `symlink` (spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "invalid link mode `{value}`; choose one of `auto`, `reflink`, `hardlink`, `copy`, or `symlink` (spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     InvalidLinkMode {
         /// Raw input value.
@@ -87,7 +87,7 @@ pub enum LinkError {
 
     /// Source or target path is invalid for the requested linking operation.
     #[error(
-        "invalid target `{path}`: {reason}; supply a valid local path for this operation (spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "invalid target `{path}`: {reason}; supply a valid local path for this operation (spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     InvalidTarget {
         /// Offending path.
@@ -98,7 +98,7 @@ pub enum LinkError {
 
     /// Requested linking primitive is not supported on this platform.
     #[error(
-        "operation `{operation}` is not supported on this platform; fall back to `copy` mode (spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+        "operation `{operation}` is not supported on this platform; fall back to `copy` mode (spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS)"
     )]
     UnsupportedPlatform {
         /// Name of the unsupported operation.

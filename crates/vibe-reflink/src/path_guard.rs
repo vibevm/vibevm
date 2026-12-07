@@ -1,6 +1,6 @@
 //! Symlink-escape guard and cross-platform path normalization helpers.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fs;
 use std::io;
@@ -28,7 +28,7 @@ const MAX_SYMLINK_HOPS: usize = 40;
 /// assert!(ensure_path_within_root(dir.path(), &outside).is_err());
 /// ```
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub fn ensure_path_within_root(root: &Path, candidate: &Path) -> Result<PathBuf, LinkError> {
     let abs_root = absolutize(root)?;

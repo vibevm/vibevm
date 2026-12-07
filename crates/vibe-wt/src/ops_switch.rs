@@ -12,7 +12,7 @@
 //!   `git worktree add`, direct TTY `-x` execution with `withdraw_missing_cd_target()`,
 //!   and raw-path `VWT_DIRECTIVE_CD_FILE` subdir + symlink preservation.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod history;
 mod init;
@@ -54,7 +54,9 @@ use init::{init_worktree_with_plan, load_approvals, register_repo_in_env};
 /// assert_eq!(opts.target, "^");
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct SwitchOptions {
     /// Target branch, worktree path, or shorthand (`^`, `@`, `-`).
     pub target: String,
@@ -99,7 +101,9 @@ pub struct SwitchOptions {
 /// assert!(report.created);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct SwitchReport {
     /// Canonical destination worktree root.
     pub target_path: PathBuf,
@@ -137,7 +141,9 @@ pub struct SwitchReport {
 /// assert!(!report.created);
 /// assert_eq!(report.branch.as_deref(), Some("main"));
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_switch(cwd: &Path, env: &WtEnv, opts: &SwitchOptions) -> WtResult<SwitchReport> {
     let repo = RepoContext::discover(cwd)?;
     let raw_target = strip_trailing_slash(opts.target.trim());

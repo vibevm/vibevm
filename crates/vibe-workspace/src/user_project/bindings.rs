@@ -1,5 +1,5 @@
 //! Shared settings-store wire model for override bindings and user controls.
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-OVERRIDE-BINDING");
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -106,7 +106,7 @@ pub fn validate_alias(alias: &str) -> Result<()> {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
     {
         bail!(
-            "override_alias_invalid: override alias {alias} must be 1-80 ASCII letters, digits, '-' or '_' (violates spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS; fix: choose an alias such as work or client-a)"
+            "override_alias_invalid: override alias {alias} must be 1-80 ASCII letters, digits, '-' or '_' (violates spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-OVERRIDE-BINDING; fix: choose an alias such as work or client-a)"
         );
     }
     Ok(())

@@ -4,7 +4,7 @@
 //! versioned package slots — so git, editors, and formatters preserve exact
 //! materialized slot bytes for PROP-072 SHA-256 verification.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fs;
 use std::io::Write;
@@ -58,7 +58,7 @@ pub fn is_managed_hygiene_dotfile(name: &str) -> bool {
 /// materialized package slot directory). A cleaned committed `vibedeps/` root
 /// holding only `.gitattributes`, `.editorconfig`, and `.gitignore` returns
 /// `Ok(false)`.
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn has_materialised_entries(vibedeps_root: &Path) -> Result<bool, WorkspaceError> {
     let entries = match fs::read_dir(vibedeps_root) {
         Ok(entries) => entries,
@@ -111,7 +111,7 @@ pub fn has_materialised_entries(vibedeps_root: &Path) -> Result<bool, WorkspaceE
 /// let second = ensure_vibedeps_hygiene(&root).unwrap();
 /// assert!(!second.any_changed());
 /// ```
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub fn ensure_vibedeps_hygiene(vibedeps_root: &Path) -> Result<HygieneReport, WorkspaceError> {
     fs::create_dir_all(vibedeps_root).map_err(|error| io_err(vibedeps_root, error))?;
     let gitattributes_written =

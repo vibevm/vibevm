@@ -5,7 +5,7 @@
 //! to the primary worktree and the lowest free integer `1, 2, ...` to linked
 //! worktrees, writes `.env.vwt`, and tracks registered repos in `repos.toml`.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod registry;
 
@@ -38,7 +38,9 @@ pub const DEFAULT_PORT_STRIDE: u16 = 100;
 /// assert_eq!(rec.slot, 1);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct SlotRecord {
     /// Unique monotonic slot index (`0` for primary, `1..` for linked worktrees).
     pub slot: u32,
@@ -60,7 +62,9 @@ pub struct SlotRecord {
 /// assert!(state.allocations.is_empty());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct SlotState {
     /// Schema version number.
     pub version: u32,
@@ -94,7 +98,9 @@ impl Default for SlotState {
 /// assert!(body.contains("VWT_PORT_OFFSET=200\n"));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct SlotEnvVars {
     /// `VWT_SLOT`
     pub vwt_slot: u32,
@@ -122,7 +128,7 @@ impl SlotEnvVars {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn to_env_file_contents(&self) -> String {
         format!(
@@ -149,7 +155,9 @@ impl SlotEnvVars {
 /// assert_eq!(r1.slot, 1);
 /// ```
 #[derive(Debug, Clone)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct SlotAllocator {
     state_path: PathBuf,
     lock_path: PathBuf,
@@ -169,7 +177,7 @@ impl SlotAllocator {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn new(git_common_dir: &Path, repo_name: impl Into<String>, port_stride: u16) -> Self {
         let vwt_dir = git_common_dir.join("vwt");
@@ -192,7 +200,7 @@ impl SlotAllocator {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn state_path(&self) -> &Path {
         &self.state_path
@@ -211,7 +219,7 @@ impl SlotAllocator {
     /// assert_eq!(rec.slot, 1);
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn allocate(
         &self,
@@ -279,7 +287,7 @@ impl SlotAllocator {
     /// assert_eq!(alloc.release(&wt).unwrap(), Some(rec.slot));
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn release(&self, worktree_path: &Path) -> WtResult<Option<u32>> {
         let _guard = self.acquire_lock()?;
@@ -315,7 +323,7 @@ impl SlotAllocator {
     /// assert_eq!(reclaimed, vec![1]);
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn reclaim_vanished(&self, live_worktrees: &[PathBuf]) -> WtResult<Vec<u32>> {
         let _guard = self.acquire_lock()?;
@@ -352,7 +360,7 @@ impl SlotAllocator {
     /// assert!(alloc.list().unwrap().is_empty());
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn list(&self) -> WtResult<Vec<SlotRecord>> {
         let _guard = self.acquire_lock()?;
@@ -373,7 +381,7 @@ impl SlotAllocator {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn env_vars_for(&self, record: &SlotRecord, base_branch: &str) -> SlotEnvVars {
         SlotEnvVars {
@@ -405,7 +413,7 @@ impl SlotAllocator {
     /// assert!(std::fs::read_to_string(env_file).unwrap().contains("VWT_SLOT=1"));
     /// ```
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn write_env_file(&self, worktree_path: &Path, vars: &SlotEnvVars) -> WtResult<PathBuf> {
         let env_path = worktree_path.join(".env.vwt");

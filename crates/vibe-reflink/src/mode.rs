@@ -1,6 +1,6 @@
 //! Linking strategies, options, and operation statistics.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fmt;
 use std::str::FromStr;
@@ -22,7 +22,7 @@ use crate::LinkError;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub enum LinkMode {
     /// Try CoW reflink first and fall back to a regular byte copy if unsupported.
@@ -94,7 +94,7 @@ impl FromStr for LinkMode {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub struct LinkOptions {
     /// Linking strategy to execute.
@@ -202,7 +202,7 @@ impl LinkOptions {
 /// ```
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
 )]
 pub struct CopyStats {
     /// Total regular files materialized (`reflinked_files + hardlinked_files + copied_files`).

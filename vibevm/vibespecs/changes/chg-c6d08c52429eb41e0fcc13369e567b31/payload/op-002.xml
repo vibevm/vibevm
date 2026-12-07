@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <VIBEDEPS-HYGIENE-AND-CAS title="vibedeps Root Hygiene, Smart Digest Diagnostics, Per-Disk CAS, and Opt-In Trusted Symlink Boundary" kind="req" key="VIBEDEPS-HYGIENE-AND-CAS">
+    <p>vibe install emits deterministic vibevm/vibedeps/{.gitattributes,.editorconfig,.gitignore} preserved by vibe clean when committed. PROP-072 digest mismatches report the exact failing relative filename, whitespace/CRLF heuristic root cause, and actionable vibe reinstall plus .pre-commit-config.yaml remediation. Shared storage.toml lives in vibe-core::storage and hosts per-disk immutable CAS under &lt;library&gt;/store/vibedeps/&lt;group&gt;.&lt;name&gt;/&lt;version&gt;/&lt;cas_key&gt;/ with same-volume auto-selection via vibe-reflink 5-mode linking (CLI &gt; per-worktree &gt; per-project &gt; per-user-global). Default remains strict no-follow; explicit opt-in symlink mode unlocks only the configured trusted vibedeps store boundary in vibe-safefs while preserving strict no-follow inside every slot and disabling prune_stale_slots on a symlinked root.</p>
+  </VIBEDEPS-HYGIENE-AND-CAS>
+</spec>

@@ -1,6 +1,6 @@
 //! Hook template rendering, scrubbed-env execution, and interactive TTY prompting.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::io::{self, BufRead, Write};
 use std::process::{Command, ExitStatus};

@@ -1,6 +1,6 @@
 //! External-worktree initialization (`vwt init`) and hydration helpers.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -26,7 +26,9 @@ use crate::slots::{RegisteredRepo, RepoRegistry, SlotAllocator};
 /// assert!(!opts.dry_run);
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct InitOptions {
     /// Override default [`LinkMode`] for hydration.
     pub link_mode: Option<LinkMode>,
@@ -56,7 +58,9 @@ pub struct InitOptions {
 /// assert_eq!(entry.files, 1);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct InitHydratedEntry {
     /// Path relative to the worktree root.
     pub rel_path: PathBuf,
@@ -88,7 +92,9 @@ pub struct InitHydratedEntry {
 /// assert_eq!(report.slot, 1);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct InitReport {
     /// Canonical worktree directory initialized.
     pub worktree_path: PathBuf,
@@ -127,7 +133,9 @@ pub struct InitReport {
 /// assert_eq!(report.slot, 0);
 /// assert!(report.env_file.exists());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_init(cwd: &Path, env: &WtEnv, opts: &InitOptions) -> WtResult<InitReport> {
     let repo = RepoContext::discover(cwd)?;
     let wt_root = repo

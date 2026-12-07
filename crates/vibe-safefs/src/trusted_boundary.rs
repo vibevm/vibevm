@@ -7,7 +7,7 @@
 //! `trusted_roots`, while every file and subdirectory read inside the slot
 //! still uses strict `open_dir_nofollow` / no-follow opens.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fmt;
 use std::fs;
@@ -21,7 +21,7 @@ use crate::component::ensure_safe_component;
 use crate::project::absolute::{absolute_parts, open_anchor};
 use crate::{Pinned, Project};
 
-const REQ: &str = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW";
+const REQ: &str = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS";
 
 /// Failure returned when opening a `vibedeps` root or slot under [`TrustedVibedepsPolicy`].
 ///
@@ -30,10 +30,10 @@ const REQ: &str = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLE
 /// use vibe_safefs::TrustedBoundaryError;
 ///
 /// let err = TrustedBoundaryError::StrictNoFollow { path: PathBuf::from("/ws/vibevm/vibedeps") };
-/// assert!(err.to_string().contains("PROP-072#SOURCE-INSTALLED-READ-LAW"));
+/// assert!(err.to_string().contains("PROP-072#VIBEDEPS-HYGIENE-AND-CAS"));
 /// ```
 #[derive(Debug)]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub enum TrustedBoundaryError {
     /// Symlink or junction encountered under the default strict `no-follow` policy.
     StrictNoFollow { path: PathBuf },
@@ -115,7 +115,7 @@ impl std::error::Error for TrustedBoundaryError {
 /// assert!(!opt.is_strict());
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
 pub struct TrustedVibedepsPolicy {
     trusted_roots: Vec<PathBuf>,
 }
@@ -203,7 +203,7 @@ impl TrustedVibedepsPolicy {
     /// let root = TrustedVibedepsPolicy::strict().open_vibedeps_root(&project, &["vibevm", "vibedeps"]).unwrap();
     /// assert_eq!(root.path(), dir.path().join("vibevm/vibedeps"));
     /// ```
-    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
     pub fn open_vibedeps_root(
         &self,
         project: &Project,
@@ -226,7 +226,7 @@ impl TrustedVibedepsPolicy {
     ///     .unwrap();
     /// assert_eq!(slot.path(), dir.path().join("vibevm/vibedeps/org.demo.pkg/1.0.0"));
     /// ```
-    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
     pub fn open_vibedeps_slot(
         &self,
         project: &Project,
@@ -258,7 +258,7 @@ impl TrustedVibedepsPolicy {
     ///     .unwrap();
     /// assert_eq!(slot.path(), dir.path().join("vibevm/vibedeps/org.demo.pkg/1.0.0"));
     /// ```
-    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
     pub fn open_slot_relative(
         &self,
         project: &Project,
@@ -462,7 +462,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
     fn strict_and_trusted_boundaries_enforce_containment_and_inner_nofollow() {
         let tmp = tempfile::tempdir().unwrap();
         let ws = tmp.path().join("ws");
@@ -495,7 +495,7 @@ mod tests {
         assert!(
             strict_err
                 .to_string()
-                .contains("PROP-072#SOURCE-INSTALLED-READ-LAW")
+                .contains("PROP-072#VIBEDEPS-HYGIENE-AND-CAS")
         );
 
         let policy = TrustedVibedepsPolicy::with_trusted_roots(vec![trusted]);
@@ -518,13 +518,13 @@ mod tests {
         assert!(
             evil_err
                 .to_string()
-                .contains("PROP-072#SOURCE-INSTALLED-READ-LAW")
+                .contains("PROP-072#VIBEDEPS-HYGIENE-AND-CAS")
         );
     }
 
     #[cfg(unix)]
     #[test]
-    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS")]
     fn whole_root_symlink_allows_real_slots_and_refuses_double_hop() {
         let tmp = tempfile::tempdir().unwrap();
         let ws = tmp.path().join("ws");

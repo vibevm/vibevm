@@ -1,7 +1,7 @@
 //! Integrated-branch worktree pruning (`vwt prune`) with `--min-age` guard and
 //! orphaned `VWT_SLOT` reclamation.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,7 +34,9 @@ pub const DEFAULT_PRUNE_MIN_AGE_SECS: u64 = 86_400;
 /// assert_eq!(opts.min_age_secs, DEFAULT_PRUNE_MIN_AGE_SECS);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct PruneOptions {
     /// Report candidates without deleting worktrees or reclaiming slots.
     pub dry_run: bool,
@@ -77,7 +79,9 @@ impl Default for PruneOptions {
 /// assert_eq!(cand.branch, "old");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct PruneCandidate {
     /// Worktree directory path.
     pub worktree_path: PathBuf,
@@ -105,7 +109,9 @@ pub struct PruneCandidate {
 /// assert_eq!(skip.reason, "younger than min-age");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct PruneSkipped {
     /// Worktree directory path.
     pub worktree_path: PathBuf,
@@ -124,7 +130,9 @@ pub struct PruneSkipped {
 /// assert!(report.candidates.is_empty());
 /// ```
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct PruneReport {
     /// Whether `--dry-run` was enabled.
     pub dry_run: bool,
@@ -149,7 +157,9 @@ pub struct PruneReport {
 /// assert_eq!(parse_duration_secs("1d").unwrap(), 86400);
 /// assert_eq!(parse_duration_secs("42").unwrap(), 42);
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn parse_duration_secs(raw: &str) -> WtResult<u64> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -196,7 +206,9 @@ pub fn parse_duration_secs(raw: &str) -> WtResult<u64> {
 /// let report = run_prune(dir.path(), &WtEnv::empty(), &PruneOptions { dry_run: true, min_age_secs: 0, ..PruneOptions::default() }).unwrap();
 /// assert!(report.candidates.is_empty());
 /// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn run_prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<PruneReport> {
     let repo = RepoContext::discover(cwd)?;
     let cli_ov = CliConfigOverrides::default();

@@ -1,7 +1,7 @@
 //! Windows ReFS CoW block cloning (`FSCTL_DUPLICATE_EXTENTS_TO_FILE`) and
 //! unprivileged NTFS directory junctions (`FSCTL_SET_REPARSE_POINT`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::ffi::{OsStr, c_void};
 use std::fs::{self, File, OpenOptions};
@@ -149,7 +149,7 @@ pub(crate) fn create_junction(link: &Path, target: &Path) -> io::Result<()> {
 
 #[allow(unsafe_code)]
 #[specmark::spec(
-    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW",
+    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS",
     reason = "GetVolumeInformationByHandleW FFI query for ReFS FILE_SUPPORTS_BLOCK_REFCOUNTING"
 )]
 fn volume_supports_block_refcounting(file: &File) -> io::Result<bool> {
@@ -176,7 +176,7 @@ fn volume_supports_block_refcounting(file: &File) -> io::Result<bool> {
 
 #[allow(unsafe_code)]
 #[specmark::spec(
-    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW",
+    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS",
     reason = "GetVolumePathNameW and GetDiskFreeSpaceW FFI query for ReFS cluster alignment"
 )]
 fn volume_cluster_size(path: &Path) -> io::Result<u64> {
@@ -220,7 +220,7 @@ fn volume_cluster_size(path: &Path) -> io::Result<u64> {
 
 #[allow(unsafe_code)]
 #[specmark::spec(
-    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW",
+    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS",
     reason = "DeviceIoControl FSCTL_DUPLICATE_EXTENTS_TO_FILE FFI syscall for ReFS CoW cloning"
 )]
 fn duplicate_extents_ioctl(dst_file: &File, data: &DUPLICATE_EXTENTS_DATA) -> io::Result<()> {
@@ -248,7 +248,7 @@ fn duplicate_extents_ioctl(dst_file: &File, data: &DUPLICATE_EXTENTS_DATA) -> io
 
 #[allow(unsafe_code)]
 #[specmark::spec(
-    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW",
+    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS",
     reason = "DeviceIoControl FSCTL_SET_REPARSE_POINT FFI syscall for unprivileged NTFS directory junctions"
 )]
 fn write_reparse_point(path: &Path, target: &Path) -> io::Result<()> {

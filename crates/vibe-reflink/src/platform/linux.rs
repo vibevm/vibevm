@@ -1,6 +1,6 @@
 //! Safe Linux CoW reflink via `rustix::fs::ioctl_ficlone` (zero `unsafe`).
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS");
 
 use std::fs::{self, File, OpenOptions};
 use std::io;

@@ -1,5 +1,5 @@
 //! Vibe-specific post-init work; Git, slots and approvals stay in `vibe-wt`.
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use crate::{cli::wt::WtArgs, output::Context};
 use anyhow::{Context as _, Result, ensure};

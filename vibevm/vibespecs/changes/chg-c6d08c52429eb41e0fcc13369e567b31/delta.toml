@@ -1,0 +1,22 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-OVERRIDE-BINDING"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-074"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-072"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-074"
+payload = "payload/op-003.xml"

@@ -1,6 +1,6 @@
 //! 4-tier default-branch cascade and `git worktree list --porcelain -z` parser.
 
-specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -32,7 +32,9 @@ pub const LS_REMOTE_TIMEOUT_SECS: u64 = 10;
 /// assert_eq!(wt.branch.as_deref(), Some("main"));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct WorktreeInfo {
     /// Canonicalized worktree directory path.
     pub path: PathBuf,
@@ -62,7 +64,9 @@ pub struct WorktreeInfo {
 /// assert_ne!(DefaultBranchSource::CachedConfig, DefaultBranchSource::LocalInference);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub enum DefaultBranchSource {
     /// Resolved from cached `vwt.default-branch` git config.
     CachedConfig,
@@ -88,7 +92,9 @@ pub enum DefaultBranchSource {
 /// assert_eq!(res.branch, "main");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub struct DefaultBranchResult {
     /// Resolved short default branch name.
     pub branch: String,
@@ -107,7 +113,9 @@ pub struct DefaultBranchResult {
 /// assert_eq!(items[0].branch.as_deref(), Some("main"));
 /// ```
 #[must_use]
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
 pub fn parse_worktree_porcelain_z(raw: &[u8]) -> Vec<WorktreeInfo> {
     let mut out = Vec::new();
     let mut current: Option<WorktreeInfo> = None;
