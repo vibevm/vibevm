@@ -36,7 +36,11 @@ pub(crate) fn run(ctx: &Context, args: WtArgs) -> Result<()> {
         .unwrap_or_else(|| PathBuf::from("."))
         .canonicalize()?;
     let is_tty = io::stdin().is_terminal() && io::stderr().is_terminal();
-    match args.command {
+    let command = match args.command {
+        crate::cli::wt::WtCommand::Exec(cmd) => return super::wt_exec::run(ctx, &cwd, cmd),
+        crate::cli::wt::WtCommand::Standalone(command) => command,
+    };
+    match command {
         WtCommand::Init(cmd) => {
             let report = vibe_wt::run_init(
                 &cwd,
