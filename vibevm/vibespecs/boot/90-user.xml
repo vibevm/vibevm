@@ -128,7 +128,4 @@ project policy:</machine-quirks-lead></p>
       <CODEWORD-MFBT fact="true" status="impl/done">**«move fast and break things»** ([PROP-006 §2](../common/PROP-006-operating-modes.xml#mfbt)) — pre-authorised heads-down execution. Maximum scope, testable phases, no mid-work confirmations, full reasoning depth. The four `CLAUDE.md` rules survive unchanged; only Rule 4's "ask before routine large changes" is suspended. Non-routine red lines (force-push, history rewrite, large blobs, CI / signing / secrets, irreversible ops) STILL require explicit owner confirmation when active.</CODEWORD-MFBT>
     </facts>
   </section>
-  <section title="Pre-release version freeze">
-    <p><PRE-RELEASE-1015-VERSION-FREEZE fact="true" status="impl/done">**Pre-release `1.0.15` version freeze (owner directive, 2026-12-06; self-expiring).** Active ONLY while Git tag `v1.0.15` does not exist and `org.vibevm.sdd/*@1.0.15` is unpublished: all subsequent pre-release edits to the migrated and new packages (`org.vibevm.sdd/*@1.0.15` and `org.vibevm.ai-native/*@1.0.15`) MUST stay in place at `v1.0.15/` — NEVER bump past `1.0.15` until the synchronized `1.0.15` release is officially cut and published. Enforced in CI by `sdd_prerelease_1_0_15_version_freeze_guard`. **Automatically VOID once `v1.0.15` is tagged/published — delete this section on release cut.**</PRE-RELEASE-1015-VERSION-FREEZE></p>
-  </section>
 </spec>

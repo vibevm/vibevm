@@ -8,6 +8,37 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/), grouped 
 
 ## [Unreleased]
 
+## [1.0.15] — 2026-12-07
+
+### What's New
+
+- **Unified SDD ecosystem under `org.vibevm.sdd/*@1.0.15` and lockstep `org.vibevm.ai-native/*@1.0.15`.**
+  - Migrates and unifies seven Spec-Driven Development flow packages under `org.vibevm.sdd/` at version `1.0.15` (`vibesdd`, `openspec`, `vibeopenspec`, `speckit`, `vibespeckit`, `bounded`, `quickplan`), adds two global CLI application packages (`openspec-cli@2.3.0`, `specify-cli@1.4.8`), and issues all nine short aliases in `_index/aliases.toml`.
+  - Adds dual-coordinate runtime resolution (`org.vibevm.sdd/*` canonical with fallback to historical `org.vibevm.world/*@<=1.0.14`) and a cross-group drift guard.
+  - Aligns all six `org.vibevm.ai-native/*` packages (`go`, `rust`, `typescript` lang + mcp) at lockstep `1.0.15` with `verify-capability.toml` descriptors.
+- **Full Markdown-baseline parity for VibeSDD (`spec_format = "markdown"`).**
+  - Projects configured with `spec_format = "markdown"` now work end-to-end across `vibe workflow diagnose` (`derived_hash` verification for converted slots), Track F external SDD promotion/import (`openspec`, `speckit`, and other formats into `.md` baselines, failing closed on ambiguous `.md`+`.xml` twin pairs), and `org.vibevm.sdd/vibesdd@1.0.15` (`examples/sample.md`, updated authoring guide, and migration skills).
+- **Deterministic Markdown specification composition (`vibe spec compose`).**
+  - Adds `vibe-specdoc::compose` and the `vibe spec compose` CLI command (`--plan-only`) built on `commonmark.rs` with PROP-074 boot-prefix protection.
+- **Structured workflow execution tree (`vibe-workflow::exec`) and typed verdict input.**
+  - Adds `execution_tree.json`, stateless `StepHandler`, PROP-088 bridge, and forward-only replay in `vibe-workflow`, plus `--verdict-input` on `vibe workflow next` and `verdict_input` on MCP `workflow_next` (keeping `vibe workflow decide` strictly Ed25519 `DetachedProof`-only).
+- **MCP `ToolAnnotations`, exhaustive CLI↔MCP inventory, dialect tooling, and filesystem safety ratchet.**
+  - All 31 built-in MCP tools in `tools/list` now publish MCP 2024-11-05 `ToolAnnotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), advertised as `"mcp-tool-annotations"` in `vibe capabilities --json`.
+  - Adds `vibe init --dialect openspec|speckit --plan-only`, `vibe dialect sync`, an exhaustive CLI↔MCP inventory check (`439` CLI leaves, `31` MCP tools), and the `cargo xtask fs-guard` AST ratchet.
+- **Reliability and diagnostics fixes.**
+  - Fixes the `1.0.14` `#use` / `#embed` / `#source` escaping regression under `spec_format = "xml"`, where XML-to-Markdown projection escaped leading `#` on preprocessor directives and let broken `#use` lines land verbatim in `STATIC.xml` with zero `vibe check` errors (restoring `1.0.13` fail-closed rejection).
+  - Fixes `vibe reinstall` non-interactive TTY handling, suppresses stale-home advisories under `--quiet` / `--json`, skips unsupported loaders under `--agent all`, and prepares authored boot files consistently during `PolicyState` assembly.
+
+### Breaking Changes & Upgrade Notes
+
+- **Machine mode no longer implies destructive consent (`--json` requires `--assume-yes` or `--unattended`).** Bare `--json` without `--assume-yes` or `--unattended` is now refused (non-zero exit, zero deletions) on `vibe clean` (and `vibe clean <phase>`), `vibe cache clean --all`, `vibe uninstall`, and `vibe lifecycle clean`. Pass `--assume-yes` or `--unattended` explicitly in scripts and CI. Remaining legacy `--json` prompt sites emit a `stderr`-only deprecation warning while keeping `stdout` valid JSON.
+- **`vibe check` enforces `BootIndexMissingEntryCheck` as an error.** Authored boot files under `vibevm/vibespecs/boot/` that are not listed in `vibevm/vibespecs/boot/INDEX.md` now emit `Severity::Error`. Register them in `INDEX.md` or move non-boot files out of `vibevm/vibespecs/boot/`.
+- **Strict `#use` / `#embed` / `#source` validation restored under `spec_format = "xml"`.** Packages or projects carrying dangling `#use` directives that silently passed in `1.0.14` are now strictly rejected again (matching `1.0.13`). Fix or remove broken directives before installing.
+- **Upgrade notes (compatible with existing `<= 1.0.14` lockfiles):**
+  - New `1.0.15` SDD packages live under `org.vibevm.sdd/*` with `min_vibe_version = "1.0.15"`; existing lockfiles referencing `org.vibevm.world/*@<=1.0.14` keep working via dual-coordinate fallback.
+  - MCP `tools/list` includes an additive `"annotations"` object on every tool (`PROTOCOL_VERSION` remains `"2024-11-05"`), and `vibe capabilities --json` adds `"mcp-tool-annotations"`.
+  - OpenSpec delta validation adds stricter diagnostics for delta intro prose and absent-requirement removals.
+
 ## [1.0.14] — 2026-12-04
 
 - **Spot repositories over Telegram and BitTorrent (`vibe spot`, `vibe tg`, `vibe torrent`) with a unified workspace TUI.** Publish, inspect, copy, batch-stage, search, replace, snapshot-restore, and install packages through Telegram MTProto Spot registries (with AEAD PNG containers, resident write-guarded daemon, terminal QR login, portable access files, and custom post media/captions) or BitTorrent payload carriers (`librqbit`). The terminal workspace TUI manages projects, repositories, packages, Telegram accounts, torrent providers, Markdown/caption live previews, settings, and Russian localization without leaving the screen.
