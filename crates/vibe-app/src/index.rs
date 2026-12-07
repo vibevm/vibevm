@@ -18,13 +18,17 @@ use vibe_core::manifest::{
     IconDecl, InstallerMethod, InstallerOptionDecl, LauncherDecl, PublicCommandDecl,
     RequirementScope, ShellInterpreter, StepPhase, VersionFileDecl,
 };
-use vibe_wire::generated::application::e7::index as wire;
+use vibe_wire::generated::application::e8::index as wire;
 
 use crate::error::StateError;
 use crate::settings::{SettingsRoot, io, write_atomic};
 
 /// The protocol tag of the current index format.
-pub const INDEX_PROTOCOL: &str = "vibe-user-applications/8";
+pub const INDEX_PROTOCOL: &str = "vibe-user-applications/9";
+/// The protocol a home keeps writing while no installation or launcher sets
+/// `system_launcher` or per-launcher `env` (`PROP-059#proxy-index-upgrade`,
+/// `PROP-059#launcher-runtime`).
+const EXTRAS_PROTOCOL: &str = "vibe-user-applications/8";
 /// The protocol a home keeps writing while no requirer edge of it is weak
 /// (`PROP-059#proxy-index-upgrade`, `PROP-077#APP-RECOMMENDS-MECHANICS`).
 const WEAK_PROTOCOL: &str = "vibe-user-applications/7";
@@ -203,6 +207,9 @@ pub struct Installation {
     pub method: Method,
     pub location: Location,
     pub portable: bool,
+    /// Whether this installation declares a system launcher
+    /// (`vibe-user-applications/9`, `PROP-059#launcher-runtime`).
+    pub system_launcher: Option<bool>,
     pub launchers: Vec<LauncherDecl>,
     pub public_commands: Vec<PublicCommandDecl>,
     /// The payload directories this installation asks to be exposed whole
@@ -439,7 +446,8 @@ impl Index {
     pub fn to_wire(&self) -> wire::ApplicationIndex {
         wire::ApplicationIndex {
             protocol: match self.minimum_reader() {
-                8 => INDEX_PROTOCOL,
+                9 => INDEX_PROTOCOL,
+                8 => EXTRAS_PROTOCOL,
                 7 => WEAK_PROTOCOL,
                 6 => PATHS_PROTOCOL,
                 5 => EVIDENCE_PROTOCOL,
@@ -534,6 +542,7 @@ mod publication;
 mod retired;
 #[path = "index/upgrade.rs"]
 mod upgrade;
+mod upgrade_eight;
 mod upgrade_five;
 mod upgrade_four;
 mod upgrade_seven;

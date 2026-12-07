@@ -27,6 +27,7 @@ fn record(name: &str, slot: &str, dirs: &[&str], root: &Path) -> Installation {
             app_root: root.to_path_buf(),
         },
         portable: false,
+        system_launcher: None,
         launchers: Vec::new(),
         public_commands: Vec::new(),
         path_dirs: dirs.iter().map(|dir| (*dir).to_owned()).collect(),

@@ -323,6 +323,7 @@ mod tests {
                 app_root: std::env::temp_dir(),
             },
             portable: false,
+            system_launcher: None,
             launchers: Vec::new(),
             public_commands: commands
                 .iter()

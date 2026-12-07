@@ -53,6 +53,8 @@ pub(crate) struct RunFlags {
     /// What the requirements put first on each step's PATH
     /// (`PROP-065#app-dependencies`).
     pub paths: StepPaths,
+    /// Active wrapper emission mode (`Binary` default or `Script`).
+    pub launcher_mode: vibe_exe_runner_kit::LauncherMode,
 }
 
 /// One sequence of steps over one work directory.
@@ -63,10 +65,10 @@ pub(crate) struct Run<'a> {
     pub(super) work: PathBuf,
     pub(super) state: StepsFile,
     /// Steps before this index are kept from the resumed state.
-    first: usize,
+    pub(super) first: usize,
     /// A resume that starts in the finish phase keeps every prepare step
     /// (a parked finish step, `PROP-064#parking`).
-    finish_resume: bool,
+    pub(super) finish_resume: bool,
     fresh: bool,
     opened: bool,
     force: bool,
@@ -79,6 +81,8 @@ pub(crate) struct Run<'a> {
     pub(super) delegated: Vec<String>,
     replaces: Option<String>,
     paths: StepPaths,
+    launcher_mode: vibe_exe_runner_kit::LauncherMode,
+    pub(super) wrappers: Vec<crate::runners::StagedWrapper>,
 }
 
 impl<'a> Run<'a> {
@@ -145,23 +149,9 @@ impl<'a> Run<'a> {
             delegated,
             replaces: flags.replaces,
             paths: flags.paths,
+            launcher_mode: flags.launcher_mode,
+            wrappers: Vec::new(),
         })
-    }
-
-    pub(super) fn attended(&self) -> bool {
-        self.ctx.chooser.is_some()
-    }
-
-    /// Whether a resume starts in the finish phase: every prepare step is
-    /// done and the payload is already placed (a parked finish step).
-    pub fn resumes_finish(&self) -> bool {
-        self.finish_resume
-    }
-
-    /// Whether the step at `index` is kept from the resumed state.
-    pub(super) fn kept(&self, index: usize) -> bool {
-        index < self.first
-            || (self.finish_resume && self.plan.steps[index].step.phase == StepPhase::Prepare)
     }
 
     pub(super) fn vars(&self, app_root: Option<&'a Path>) -> Vars<'a> {
@@ -174,14 +164,6 @@ impl<'a> Run<'a> {
             params: &self.plan.parameters,
             migration: false,
         }
-    }
-
-    pub fn work(&self) -> &Path {
-        &self.work
-    }
-
-    pub fn out(&self) -> PathBuf {
-        self.work.join("out")
     }
 
     /// Create (or reopen) the work directory and drop the state of every
@@ -512,6 +494,7 @@ impl<'a> Run<'a> {
         }
         let package_key = self.plan.package.key();
         let served = std::cell::RefCell::new(Vec::new());
+        let wrappers = std::cell::RefCell::new(Vec::new());
         let transfer = transfer_facts(self.record.as_ref(), self.command, &package_key, &step.id);
         let cx = StepContext {
             http_client: ctx.http_client,
@@ -543,6 +526,9 @@ impl<'a> Run<'a> {
             transfer: &transfer,
             migration: None,
             ecosystem: None,
+            launcher_mode: self.launcher_mode,
+            wrappers: Some(&wrappers),
+            app_icon: self.resolved.application.icon.as_ref(),
         };
         let selected = self
             .resolved
@@ -551,6 +537,9 @@ impl<'a> Run<'a> {
             .find(|o| o.id == self.plan.option);
         let result = kinds::run_selected(&cx, step, selected);
         state.served = served.borrow().clone();
+        if result.is_ok() {
+            self.wrappers.extend(wrappers.into_inner());
+        }
         self.settle(state, result.map(|uninstall| (uninstall, None)), task)
     }
 

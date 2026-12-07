@@ -271,6 +271,7 @@ pub(crate) mod tests {
                 directory: directory.into(),
             },
             portable: true,
+            system_launcher: None,
             launchers: Vec::new(),
             public_commands: Vec::new(),
             path_dirs: Vec::new(),

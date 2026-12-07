@@ -44,6 +44,8 @@ pub(super) struct Applied {
     pub finish_failure: Option<AppError>,
     /// The work directory `--keep-work` kept (`PROP-065#work`).
     pub work: Option<PathBuf>,
+    /// Wrapper receipts staged during `prepare`, committed under lock after placement.
+    pub wrappers: Vec<crate::runners::StagedWrapper>,
 }
 
 pub(super) struct Selected<'a> {
@@ -63,6 +65,8 @@ pub(super) struct Selected<'a> {
     pub keep_work: bool,
     /// The requirements' PATH entries per step.
     pub paths: StepPaths,
+    /// Active wrapper emission mode (`Binary` default or `Script`).
+    pub launcher_mode: vibe_exe_runner_kit::LauncherMode,
 }
 
 /// Existing agent consent, before pending publication/dependency/removal effects.
@@ -90,6 +94,7 @@ pub(super) fn admit_agents(
             allow_install_fallback: false,
             replaces: None,
             paths: StepPaths::default(),
+            launcher_mode: request.launcher_mode,
         },
     )?;
     run.admit_agents()
@@ -128,6 +133,7 @@ pub(super) fn apply(
             allow_install_fallback: selected.mode == Mode::Refresh,
             replaces: selected.replaces.clone(),
             paths: selected.paths.clone(),
+            launcher_mode: selected.launcher_mode,
         },
     )?;
     let derive = |root: &Path| installed_launchers(ctx, selected, root);
@@ -157,6 +163,7 @@ pub(super) fn apply(
     }
     let mut steps = run.records();
     let env = run.env_entries();
+    let wrappers = run.staged_wrappers();
     let commands = match &option.installation {
         Some(InstallerMethod::Shell {
             uninstall,
@@ -211,6 +218,7 @@ pub(super) fn apply(
             portable: owned
                 && selected.resolved.application.portable
                 && option.portable.unwrap_or(true),
+            system_launcher: selected.resolved.application.system_launcher,
             location,
             launchers,
             public_commands: option.public_commands.clone(),
@@ -287,6 +295,7 @@ pub(super) fn apply(
         retired,
         finish_failure,
         work: kept_work,
+        wrappers,
     })
 }
 

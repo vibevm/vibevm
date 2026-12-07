@@ -94,10 +94,11 @@ pub(crate) struct StepContext<'a> {
     /// (`PROP-075#MIGRATION-DECLARATION`).
     pub migration: Option<&'a MigrationEnv<'a>>,
     /// Present only for an ecosystem adapter's verb
-    /// (`PROP-075#ECOSYSTEM-ADAPTER`). It may be set **beside**
-    /// `migration`, which is exactly what a synthesised
-    /// `ecosystem:<id>` entry is: a migration side that is an adapter verb.
+    /// (`PROP-075#ECOSYSTEM-ADAPTER`).
     pub ecosystem: Option<&'a EcosystemEnv<'a>>,
+    pub launcher_mode: vibe_exe_runner_kit::LauncherMode,
+    pub wrappers: Option<&'a RefCell<Vec<crate::runners::StagedWrapper>>>,
+    pub app_icon: Option<&'a vibe_core::manifest::IconDecl>,
 }
 
 impl StepContext<'_> {
@@ -344,16 +345,8 @@ pub(super) fn run_selected(
         // `PROP-064`): they need the plan, the hooks and the run record;
         // env steps (`super::env`) need the user environment and the key.
         StepKind::Agent { .. } | StepKind::Env { .. } => {}
-        StepKind::Wrapper(_) => {
-            return Err(io(
-                "running wrapper step",
-                &out,
-                std::io::Error::new(
-                    std::io::ErrorKind::Unsupported,
-                    format!("{what} is not yet implemented"),
-                ),
-            )
-            .into());
+        StepKind::Wrapper(decl) => {
+            crate::installer::wrapper::run_step(cx, step, decl, option, &out)?;
         }
     }
     Ok(AuthoredCommands::default())

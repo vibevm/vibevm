@@ -297,6 +297,7 @@ fn apply_plan(
             replaces: None,
             keep_work: request.keep_work,
             paths,
+            launcher_mode: request.launcher_mode,
         },
     )?;
     let kept = prior.as_ref().map(|prior| &prior.lifecycle);

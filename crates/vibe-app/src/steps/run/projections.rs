@@ -7,11 +7,45 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-065#execution");
 
+use std::path::{Path, PathBuf};
+
+use vibe_core::manifest::StepPhase;
+
 use crate::index::{EnvEntry, StepRecord};
+use crate::runners::StagedWrapper;
 
 use super::Run;
 
 impl Run<'_> {
+    pub(in crate::steps) fn attended(&self) -> bool {
+        self.ctx.chooser.is_some()
+    }
+
+    /// Whether a resume starts in the finish phase: every prepare step is
+    /// done and the payload is already placed (a parked finish step).
+    pub fn resumes_finish(&self) -> bool {
+        self.finish_resume
+    }
+
+    /// Whether the step at `index` is kept from the resumed state.
+    pub(in crate::steps) fn kept(&self, index: usize) -> bool {
+        index < self.first
+            || (self.finish_resume && self.plan.steps[index].step.phase == StepPhase::Prepare)
+    }
+
+    pub fn work(&self) -> &Path {
+        &self.work
+    }
+
+    pub fn out(&self) -> PathBuf {
+        self.work.join("out")
+    }
+
+    /// Wrapper receipts staged during the prepare phase (`PROP-059#launcher-runtime`).
+    pub fn staged_wrappers(&self) -> Vec<StagedWrapper> {
+        self.wrappers.clone()
+    }
+
     /// Inherited legacy prefixes cannot turn a current default into a historical receipt.
     pub fn secret_origins(
         &self,

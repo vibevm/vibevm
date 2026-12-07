@@ -26,6 +26,7 @@ fn sample() -> Index {
             directory: "apps/editor/org.example.editor@1.2.0".into(),
         },
         portable: true,
+        system_launcher: None,
         launchers: vec![LauncherDecl {
             id: "main".into(),
             name: "Editor".into(),

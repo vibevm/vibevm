@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 
 use vibe_core::manifest::{PublicCommandDecl, RequirementScope, ShellInterpreter, StepPhase};
-use vibe_wire::generated::application::e7::index as wire;
+use vibe_wire::generated::application::e8::index as wire;
 
 use super::launcher_wire::{icon_from_wire, icon_to_wire, launcher_from_wire, launcher_to_wire};
 use super::{
@@ -73,6 +73,7 @@ fn installation_with_reverse(value: &Installation, required_by: Vec<String>) -> 
         directory,
         app_root,
         portable: value.portable,
+        system_launcher: value.system_launcher.unwrap_or(false),
         launchers: value.launchers.iter().map(launcher_to_wire).collect(),
         public_commands: value
             .public_commands
@@ -368,6 +369,7 @@ pub(super) fn installation_from_wire(record: wire::Installation) -> Result<Insta
         method,
         location,
         portable: record.portable,
+        system_launcher: record.system_launcher.then_some(true),
         launchers: record
             .launchers
             .into_iter()

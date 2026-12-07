@@ -261,6 +261,24 @@ pub struct InstallRequest {
     /// enumerates the next level itself and must not recurse through the
     /// installer.
     pub recommends: bool,
+    /// Wrapper emission format (`Binary` default native `exe-runner` or `Script`
+    /// lossless managed script; `PROP-059#launcher-runtime`).
+    pub launcher_mode: vibe_exe_runner_kit::LauncherMode,
+}
+
+impl InstallRequest {
+    /// Select the wrapper launcher emission format (`Binary` or `Script`).
+    ///
+    /// ```
+    /// use vibe_app::{InstallRequest, LauncherMode};
+    ///
+    /// let req = InstallRequest::default().with_launcher_mode(LauncherMode::Script);
+    /// assert_eq!(req.launcher_mode, LauncherMode::Script);
+    /// ```
+    pub fn with_launcher_mode(mut self, mode: vibe_exe_runner_kit::LauncherMode) -> Self {
+        self.launcher_mode = mode;
+        self
+    }
 }
 
 /// The command an outcome reports.
@@ -342,16 +360,19 @@ fn commit(
     } = publication;
     let reserved = reserved_names(index);
     let work = applied.work;
+    let wrappers = applied.wrappers;
     let installation = applied.installation;
     let key = installation.package.key();
     let slot = installation.slot.clone();
     crate::icons::copy_package_icons(ctx.settings, &installation, &applied.package_root)?;
     let mut dropped = None;
+    let mut dropped_key = None;
     if let Some(old) = replaces.filter(|old| old != &key) {
         dropped = index
             .installations
             .remove(&old)
             .map(|record| record.package);
+        dropped_key = Some(old.clone());
         if index.default_of(&slot) == Some(old.as_str()) {
             index.set_default(&slot, Some(key.clone()));
         }
@@ -396,6 +417,12 @@ fn commit(
         lock,
         image.as_ref(),
     )?;
+    // Commit staged wrapper receipts under the mutation lock only after
+    // payload placement and index publication have both succeeded.
+    if let Some(old_key) = &dropped_key {
+        crate::runners::remove_key_locked(ctx.settings, old_key, lock)?;
+    }
+    crate::runners::commit_staged_locked(ctx.settings, &key, &wrappers, lock)?;
     // The user layer follows the inventory: the collection this package's
     // `menu_group` names gains its menu launchers (`PROP-059#launcher-catalog`).
     if let Some(record) = index.installations.get(&key) {

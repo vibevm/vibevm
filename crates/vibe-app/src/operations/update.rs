@@ -230,6 +230,7 @@ pub(super) fn update_locked(
             replaces: moved.then(|| prior_key.clone()),
             keep_work: request.keep_work,
             paths,
+            launcher_mode: request.launcher_mode,
         },
     )?;
     applied.installation.lifecycle = Lifecycle {

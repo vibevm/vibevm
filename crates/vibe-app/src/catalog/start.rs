@@ -92,6 +92,7 @@ pub fn start(
     let mut command = Command::new(&resolved.executable);
     command
         .args(&args)
+        .envs(&resolved.env)
         .stdin(Stdio::null())
         .stdout(Stdio::from(file))
         .stderr(Stdio::from(errors));

@@ -64,6 +64,7 @@ fn home(dir: &Path) -> SettingsRoot {
                 directory: "apps/editor/org.example.editor@1.0.0".into(),
             },
             portable: true,
+            system_launcher: None,
             launchers: vec![
                 launcher("edit", LauncherKind::Gui, true),
                 launcher("tool", LauncherKind::Command, false),

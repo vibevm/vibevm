@@ -27,6 +27,7 @@ fn record(name: &str, mark: Mark, hidden: bool) -> Installation {
             directory: name.into(),
         },
         portable: true,
+        system_launcher: None,
         launchers: vec![],
         public_commands: vec![],
         path_dirs: Vec::new(),

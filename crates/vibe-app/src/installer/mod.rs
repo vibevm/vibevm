@@ -15,6 +15,7 @@ pub mod native;
 pub mod programs;
 pub mod shell;
 pub mod source_build;
+pub(crate) mod wrapper;
 
 use specmark::spec;
 use std::fs;

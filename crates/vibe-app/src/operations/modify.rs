@@ -300,6 +300,7 @@ pub(super) fn modify_locked(
             replaces: None,
             keep_work: install_request.keep_work,
             paths,
+            launcher_mode: install_request.launcher_mode,
         },
     )?;
     applied.installation.lifecycle = Lifecycle {

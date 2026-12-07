@@ -17,6 +17,7 @@ use crate::error::{
 use crate::error_catalog::CatalogError;
 use crate::error_lifecycle::LifecycleError;
 use crate::error_paths::PathsError;
+use crate::error_runners::RunnerError;
 use crate::error_versions::VersionsError;
 
 /// Whether an error refused the request before any effect, or a started
@@ -224,7 +225,14 @@ codes!(VERSION_FILE, VersionFileError [] {
     Io => "version_file_io", Failure, "reading or writing the version file failed";
 });
 
-codes!(APP, AppError [Configuration, State, Catalog, Storage, Resolve, Installer, Launch, Step, Agent, Lifecycle, Paths, Versions, VersionFile] {
+codes!(RUNNER, RunnerError [] {
+    Emit => "runner_emit_failed", Failure, "emitting a wrapper launcher binary or managed script failed";
+    UnsafePath => "wrapper_path_unsafe", Refusal, "a wrapper step output or relative path would escape $VIBE_OUT";
+    ReceiptInvalid => "runners_receipt_invalid", Failure, "applications/runners.toml is malformed or has an unsupported schema";
+    ReceiptIo => "runners_receipt_io", Failure, "reading or writing applications/runners.toml failed";
+});
+
+codes!(APP, AppError [Configuration, State, Catalog, Storage, Resolve, Installer, Launch, Step, Agent, Lifecycle, Paths, Versions, VersionFile, Runner] {
     NotInstalled => "not_installed", Refusal, "the application is not installed";
     AmbiguousInstallation => "ambiguous_installation", Refusal, "several installed versions match";
     ForceUnsupported => "force_unsupported", Refusal, "--force has no authored variant to run";
@@ -276,6 +284,7 @@ pub fn error_codes() -> Vec<ErrorCode> {
         CATALOG,
         VERSIONS,
         VERSION_FILE,
+        RUNNER,
         APP,
     ]
     .concat()
@@ -308,6 +317,9 @@ impl AppError {
                 AgentError::ConsentRequired { step, .. } | AgentError::Failed { step, .. },
             ) => Some(step),
             Self::Agent(AgentError::Parked(parked)) => Some(&parked.step),
+            Self::Runner(RunnerError::Emit { step, .. } | RunnerError::UnsafePath { step, .. }) => {
+                Some(step)
+            }
             _ => None,
         }
     }

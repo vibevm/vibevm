@@ -229,6 +229,9 @@ impl Session<'_> {
             transfer: &transfer,
             migration: None,
             ecosystem: Some(&ecosystem),
+            launcher_mode: vibe_exe_runner_kit::LauncherMode::Binary,
+            wrappers: None,
+            app_icon: None,
         };
         match run_step(&cx, step) {
             Ok(_) => {

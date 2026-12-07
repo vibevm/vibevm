@@ -37,6 +37,8 @@ mod error_catalog;
 mod error_lifecycle;
 mod error_paths;
 pub use error_paths::PathsError;
+mod error_runners;
+pub use error_runners::RunnerError;
 mod error_versions;
 pub use error_versions::VersionsError;
 mod export;
@@ -59,6 +61,7 @@ mod paths;
 mod portable;
 mod proxies;
 mod resolve;
+pub mod runners;
 mod select;
 mod session;
 mod settings;
@@ -168,6 +171,10 @@ pub use resolve::{
     template_from_global_with_query, versions_from_global_with_operation,
     versions_from_global_with_presence_with_operation,
 };
+pub use runners::{
+    RUNNERS_SCHEMA_VERSION, RunnerReceipt, RunnersLedger, StagedWrapper, commit_staged_locked,
+    remove_key_locked,
+};
 pub use select::{
     Choice, Chooser, InstallChoice, detected_arch, detected_platform, options_listing,
     select_option,
@@ -199,6 +206,7 @@ pub use versions::{
     DEFAULT_LIMIT as VERSIONS_DEFAULT_LIMIT, Domain, DomainObservation, DomainVersion, Domains,
     Origin, PackagePresence, TemplateFacts, VERSIONS_PROTOCOL, VersionsRequest, versions_listing,
 };
+pub use vibe_exe_runner_kit::{LauncherMode, LauncherScope, RunnerSpec};
 
 pub use operations::import_full;
 pub use portable::{

@@ -7,7 +7,7 @@
 use vibe_core::manifest::{
     IconDecl, IconSet, LauncherActionDecl, LauncherDecl, LauncherKind, LauncherSource,
 };
-use vibe_wire::generated::application::e7::index as wire;
+use vibe_wire::generated::application::e8::index as wire;
 
 pub(super) fn launcher_to_wire(launcher: &LauncherDecl) -> wire::Launcher {
     let (icon, icon_set) = icon_to_wire(launcher.icon.as_ref());
@@ -51,6 +51,8 @@ pub(super) fn launcher_to_wire(launcher: &LauncherDecl) -> wire::Launcher {
             .collect(),
         source: (launcher.source == LauncherSource::DesktopEntry)
             .then_some(wire::LauncherSource::DesktopEntry),
+        env: launcher.env.clone(),
+        system_launcher: launcher.system_launcher.unwrap_or(false),
     }
 }
 
@@ -72,7 +74,7 @@ pub(super) fn launcher_from_wire(launcher: wire::Launcher) -> LauncherDecl {
         terminal: Some(launcher.terminal),
         default: launcher.default,
         menu: Some(launcher.menu),
-        system_launcher: None,
+        system_launcher: launcher.system_launcher.then_some(true),
         categories: launcher.categories,
         keywords: launcher.keywords,
         generic_name: launcher.generic_name,
@@ -80,7 +82,7 @@ pub(super) fn launcher_from_wire(launcher: wire::Launcher) -> LauncherDecl {
         mime_types: launcher.mime_types,
         names: launcher.names,
         descriptions: launcher.descriptions,
-        env: Default::default(),
+        env: launcher.env,
         icon: icon_from_wire(launcher.icon, launcher.icon_set),
         actions: launcher
             .actions

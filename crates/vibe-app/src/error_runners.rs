@@ -1,0 +1,60 @@
+//! Errors emitted by declarative `wrapper` steps and the `applications/runners.toml`
+//! receipt ledger (`PROP-059#launcher-runtime`).
+
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime");
+
+use specmark::spec;
+use thiserror::Error;
+
+/// Failures while staging a wrapper launcher or persisting `applications/runners.toml`
+/// (`PROP-059#launcher-runtime`).
+///
+/// ```
+/// use vibe_app::{AppError, RunnerError};
+///
+/// let err: AppError = RunnerError::Emit {
+///     step: "wrap".into(),
+///     reason: "missing target".into(),
+/// }
+/// .into();
+/// assert_eq!(err.code(), "runner_emit_failed");
+/// assert!(err.to_string().contains("PROP-059#launcher-runtime"));
+/// ```
+#[derive(Debug, Error)]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
+#[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime")]
+pub enum RunnerError {
+    /// Emitting a native `exe-runner` binary or managed launcher script failed.
+    #[error(
+        "wrapper step `{step}` failed to emit launcher: {reason} \
+         (violates spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime; \
+          fix: verify the wrapper target, icon, and output path)"
+    )]
+    Emit { step: String, reason: String },
+    /// A wrapper step output or relative path attempted to escape `$VIBE_OUT`.
+    #[error(
+        "wrapper step `{step}` path is unsafe: {reason} \
+         (violates spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime; \
+          fix: keep wrapper outputs and relative paths contained inside $VIBE_OUT)"
+    )]
+    UnsafePath { step: String, reason: String },
+    /// `applications/runners.toml` could not be parsed or failed schema validation.
+    #[error(
+        "runner receipt ledger `{path}` is invalid: {reason} \
+         (violates spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime; \
+          fix: repair or remove `{path}` and reinstall the affected application)"
+    )]
+    ReceiptInvalid { path: String, reason: String },
+    /// Reading or atomically writing `applications/runners.toml` failed.
+    #[error(
+        "{action} runner receipt ledger `{path}` failed: {source} \
+         (violates spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime; \
+          fix: check that the settings directory is writable and has free space)"
+    )]
+    ReceiptIo {
+        action: &'static str,
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+}

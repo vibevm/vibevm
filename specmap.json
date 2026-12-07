@@ -13784,81 +13784,81 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/activation/tests.rs",
       "item_kind": "fn",
-      "line": 282,
+      "line": 283,
       "symbol": "vibe_app::activation::tests::a_declared_channel_resolves_through_the_membership_seam",
-      "end_line": 316,
+      "end_line": 317,
       "fingerprint": "tok1:f3cbd8892822c025dedf81842de1f01ec9bf775bae4026666007d93bcb5edf99"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/activation/tests.rs",
       "item_kind": "fn",
-      "line": 192,
+      "line": 193,
       "symbol": "vibe_app::activation::tests::a_slot_that_is_off_stays_off_and_an_explicit_none_switches_one_off",
-      "end_line": 215,
+      "end_line": 216,
       "fingerprint": "tok1:1ee767853bf5f0033aad3e5990202913e2c9abcd2e8f3a2166d48e0dda001124"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/activation/tests.rs",
       "item_kind": "fn",
-      "line": 373,
+      "line": 374,
       "symbol": "vibe_app::activation::tests::a_tool_versions_line_with_extra_versions_is_reported_and_not_fatal",
-      "end_line": 396,
+      "end_line": 397,
       "fingerprint": "tok1:9826a28aa94ea8ac49edaf9e4315e903a1a4e02a2422247991aacad0029add4c"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/activation/tests.rs",
       "item_kind": "fn",
-      "line": 318,
+      "line": 319,
       "symbol": "vibe_app::activation::tests::a_version_file_naming_a_channel_resolves_through_the_same_seam",
-      "end_line": 334,
+      "end_line": 335,
       "fingerprint": "tok1:082c53928f725b5419403148acad3170c98536f783a4a095c6fd7742fc5896cf"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/activation/tests.rs",
       "item_kind": "fn",
-      "line": 336,
+      "line": 337,
       "symbol": "vibe_app::activation::tests::an_installation_key_must_provide_the_slot_it_is_named_for",
-      "end_line": 371,
+      "end_line": 372,
       "fingerprint": "tok1:d435330e5feac57ee2a814e2c62dbb195fc33b87fd44dfb61db465af060b416a"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/activation/tests.rs",
       "item_kind": "fn",
-      "line": 248,
+      "line": 249,
       "symbol": "vibe_app::activation::tests::latest_and_stable_resolve_over_the_installed_set_without_a_channel_table",
-      "end_line": 280,
+      "end_line": 281,
       "fingerprint": "tok1:c87f5a6ed5bd31401723eb7154387c52cfc11dfd7bfc39c61a311c8cc6e85b36"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/activation/tests.rs",
       "item_kind": "fn",
-      "line": 398,
+      "line": 399,
       "symbol": "vibe_app::activation::tests::the_declared_sidecar_survives_an_index_round_trip",
-      "end_line": 425,
+      "end_line": 426,
       "fingerprint": "tok1:bf509903f3cd0728a666a4b3a1064f1ff785710f911c43649daf924bebf76e9b"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/activation/tests.rs",
       "item_kind": "fn",
-      "line": 217,
+      "line": 218,
       "symbol": "vibe_app::activation::tests::the_newest_matching_version_wins_and_a_missing_one_names_its_install_command",
-      "end_line": 246,
+      "end_line": 247,
       "fingerprint": "tok1:b68fe384c7180c09bc5f4e95ad6bea54c741ebd9ecccdf3d62032e5aebe22464"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/activation/tests.rs",
       "item_kind": "fn",
-      "line": 124,
+      "line": 125,
       "symbol": "vibe_app::activation::tests::the_precedence_is_flag_then_requirement_then_file_then_default",
-      "end_line": 190,
+      "end_line": 191,
       "fingerprint": "tok1:714f2e84020696e3ef1195e3552624929b0e5080e6a3435d3f6779d2cd23d7f0"
     },
     {
@@ -14731,8 +14731,8 @@
       "item_kind": "fn",
       "line": 47,
       "symbol": "vibe_app::catalog::start::start",
-      "end_line": 128,
-      "fingerprint": "tok1:021590a7c7997336ed37c71d2572ecc4eab4fc62f9b01409eaf3436ad7bd26a8"
+      "end_line": 129,
+      "fingerprint": "tok1:cd2325b65064283c63dccb1ae9cc0e8d01f88b0540cc27cab195d454fa1aef45"
     },
     {
       "crate_name": "vibe-app",
@@ -14981,28 +14981,28 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/codes.rs",
       "item_kind": "enum",
-      "line": 22,
+      "line": 23,
       "symbol": "vibe_app::codes::ErrorClass",
-      "end_line": 36,
+      "end_line": 37,
       "fingerprint": "tok1:36ef6253d1370357d00d67e3021229972845282840cc4c8f9544f3ed594637dc"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/codes.rs",
       "item_kind": "struct",
-      "line": 38,
+      "line": 39,
       "symbol": "vibe_app::codes::ErrorCode",
-      "end_line": 47,
+      "end_line": 48,
       "fingerprint": "tok1:599e9653ceb427ce3d5b106f6683cd4e56c7fe0404afe7881e30c66f4ed1181f"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/codes.rs",
       "item_kind": "fn",
-      "line": 257,
+      "line": 265,
       "symbol": "vibe_app::codes::error_codes",
-      "end_line": 282,
-      "fingerprint": "tok1:c547449d4f6bf22645662bf296f073d701f929a1ef06ea17f1845f92ec4a5632"
+      "end_line": 291,
+      "fingerprint": "tok1:2bfa75a9528805687746d9f1b41e2793801858cc030050eec97724698dffb658"
     },
     {
       "crate_name": "vibe-app",
@@ -15737,54 +15737,54 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "item_kind": "fn",
-      "line": 258,
+      "line": 259,
       "symbol": "vibe_app::ecosystem::tests::a_failure_reports_the_exact_retry_command_and_never_rolls_anything_back",
-      "end_line": 277,
+      "end_line": 278,
       "fingerprint": "tok1:638a6f432dfe7880f97c7cbe631f25279685320db2f9336b9d4bccc6e6d44593"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "item_kind": "fn",
-      "line": 144,
+      "line": 145,
       "symbol": "vibe_app::ecosystem::tests::a_request_selects_one_adapter_or_every_one_and_refuses_what_is_not_declared",
-      "end_line": 185,
+      "end_line": 186,
       "fingerprint": "tok1:990b7524115b14f5e70570d5be0656940c80085f3c99b60c11c21e27c4ed4bc1"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "item_kind": "fn",
-      "line": 115,
+      "line": 116,
       "symbol": "vibe_app::ecosystem::tests::a_verb_runs_in_the_named_version_or_in_the_slots_default",
-      "end_line": 142,
+      "end_line": 143,
       "fingerprint": "tok1:13e28d514538e4e485d167dac294ce262185017304ae61dceb4cb4c660088b05"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "item_kind": "fn",
-      "line": 279,
+      "line": 280,
       "symbol": "vibe_app::ecosystem::tests::an_explicit_install_retries_as_install_with_its_items",
-      "end_line": 295,
+      "end_line": 296,
       "fingerprint": "tok1:24babce28c6dab68932c69653e72ffa6f6456db52b6ef814aacd79888b43624d"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "item_kind": "fn",
-      "line": 187,
+      "line": 188,
       "symbol": "vibe_app::ecosystem::tests::the_list_verbs_answer_is_a_file_read_line_by_line_and_an_absent_one_is_empty",
-      "end_line": 208,
+      "end_line": 209,
       "fingerprint": "tok1:c7060a050ea31733e591854335a3f8d1983eeec62d29122321fed114bcf3a14d"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "item_kind": "fn",
-      "line": 210,
+      "line": 211,
       "symbol": "vibe_app::ecosystem::tests::the_work_directory_is_kept_per_slot_version_and_run_and_carries_the_record",
-      "end_line": 256,
+      "end_line": 257,
       "fingerprint": "tok1:62b71f072d751d70adf364a14177512d410a0c04613e4469b03bded8eec857d4"
     },
     {
@@ -15892,16 +15892,16 @@
       "item_kind": "enum",
       "line": 403,
       "symbol": "vibe_app::error::AppError",
-      "end_line": 550,
-      "fingerprint": "tok1:5f73b99a716cf8e8ad15b633250c807abbdd2aced9c3c652f790895006a06322"
+      "end_line": 552,
+      "fingerprint": "tok1:e9edcc287e5b0ad644f865569fde013396f3ed5ec267cdc3657bc1a88480548f"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/error.rs",
       "item_kind": "fn",
-      "line": 553,
+      "line": 555,
       "symbol": "vibe_app::error::AppError::not_installed",
-      "end_line": 566,
+      "end_line": 568,
       "fingerprint": "tok1:3286fbe4030a20b0cf69c94be15e5a63ea5462c438f43d800db4129a3e0051bf"
     },
     {
@@ -16092,6 +16092,24 @@
       "symbol": "vibe_app::error_paths::PathsError",
       "end_line": 45,
       "fingerprint": "tok1:6bded03cbad02ff119c24e6a6d077221371b615287b57a4e23e35d2858f50046"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/error_runners.rs",
+      "item_kind": "mod",
+      "line": 4,
+      "symbol": "vibe_app::error_runners",
+      "end_line": 4,
+      "fingerprint": "tok1:410be21fa7dd038745e293375bccdd834b7f13c36b8a34a7303cd4e92d3f7304"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/error_runners.rs",
+      "item_kind": "enum",
+      "line": 9,
+      "symbol": "vibe_app::error_runners::RunnerError",
+      "end_line": 60,
+      "fingerprint": "tok1:6f60eb49b6c91076bbe9720b1db65918e526178074f710366c10df4a8ebc47f2"
     },
     {
       "crate_name": "vibe-app",
@@ -16367,189 +16385,189 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "struct",
-      "line": 133,
+      "line": 137,
       "symbol": "vibe_app::index::AcceptedLicense",
-      "end_line": 140,
+      "end_line": 144,
       "fingerprint": "tok1:439d57df1a4cc73ff71fc58a88408b4eea03d620cd8556240d124cb36276d233"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "struct",
-      "line": 266,
+      "line": 273,
       "symbol": "vibe_app::index::ApplicationMenu",
-      "end_line": 274,
+      "end_line": 281,
       "fingerprint": "tok1:ddd67eba4d942905705341df2e734c83e8cdba66c2325f7ba30ac195c9b187c1"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "struct",
-      "line": 173,
+      "line": 177,
       "symbol": "vibe_app::index::AuthoredCommands",
-      "end_line": 181,
+      "end_line": 185,
       "fingerprint": "tok1:f2fda16346d0588be54ef51b087a48af35c71d7a42e7305b88b6ccf714a7ba67"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "struct",
-      "line": 352,
+      "line": 359,
       "symbol": "vibe_app::index::Index",
-      "end_line": 370,
+      "end_line": 377,
       "fingerprint": "tok1:f76062f03a2d2b94fc1f5e2005e1511d5e3f77042e0a6316a610d028de7369d5"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "fn",
-      "line": 472,
+      "line": 480,
       "symbol": "vibe_app::index::Index::from_wire",
-      "end_line": 522,
+      "end_line": 530,
       "fingerprint": "tok1:f0dc5197ca8dbc680988bd834f25f09c1837b9979a3edc409081537f434ac51a"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "fn",
-      "line": 404,
+      "line": 411,
       "symbol": "vibe_app::index::Index::required_by",
-      "end_line": 431,
+      "end_line": 438,
       "fingerprint": "tok1:4a4e5efdc846a0fa8769b0dc72f7d9184ecc25026557a3adac4d5def003d6449"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "fn",
-      "line": 438,
+      "line": 445,
       "symbol": "vibe_app::index::Index::to_wire",
-      "end_line": 470,
-      "fingerprint": "tok1:52614097a2fdcd9bc4a87f58118130e6ee15f8c982746c69a2ece1adcae8f68e"
+      "end_line": 478,
+      "fingerprint": "tok1:e6184e9cfe15417d5455457040870089f84036187fc011f005c92606d7d0d110"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "struct",
-      "line": 183,
+      "line": 187,
       "symbol": "vibe_app::index::Installation",
-      "end_line": 258,
-      "fingerprint": "tok1:c1b0defb7cefcacf208dc488f219f2d1926a0def5fd301695dc77d300cfded1a"
+      "end_line": 265,
+      "fingerprint": "tok1:70857590433977491375980a5adf441e5af68c5e50a1178285e6a0db8db352b0"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "struct",
-      "line": 332,
+      "line": 339,
       "symbol": "vibe_app::index::Lifecycle",
-      "end_line": 350,
+      "end_line": 357,
       "fingerprint": "tok1:b6d90fd1c26edc9a123d7ff7a95e9246ef5eb32de9a9da829323662e802a8c17"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "enum",
-      "line": 164,
+      "line": 168,
       "symbol": "vibe_app::index::Location",
-      "end_line": 171,
+      "end_line": 175,
       "fingerprint": "tok1:77dd4ee42515890050dc65bc29f4ac36e8a3462173fff9a1875b3d2cca917ae8"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "enum",
-      "line": 276,
+      "line": 283,
       "symbol": "vibe_app::index::Mark",
-      "end_line": 286,
+      "end_line": 293,
       "fingerprint": "tok1:8fd7b3d3493ee9ec5ef258aec254bc46f8378afcbd585c3c353d9d1701b97859"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "fn",
-      "line": 289,
+      "line": 296,
       "symbol": "vibe_app::index::Mark::as_str",
-      "end_line": 296,
+      "end_line": 303,
       "fingerprint": "tok1:265ebc3ef59324bdf11d9bd24e0c17bb44c12295a65d0944e2badca491be7428"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "enum",
-      "line": 64,
+      "line": 68,
       "symbol": "vibe_app::index::Method",
-      "end_line": 77,
+      "end_line": 81,
       "fingerprint": "tok1:1b03f9331c2fa27b4c7cd2adeb633e9bcfeb1c4e17ab2e2a380e8724b9071a75"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "fn",
-      "line": 94,
+      "line": 98,
       "symbol": "vibe_app::index::Method::as_str",
-      "end_line": 105,
+      "end_line": 109,
       "fingerprint": "tok1:f820b0565b4fff12b9bea91e0f980ce8cd2c30268bd51a3924cbe83dfde16f58"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "fn",
-      "line": 80,
+      "line": 84,
       "symbol": "vibe_app::index::Method::of",
-      "end_line": 92,
+      "end_line": 96,
       "fingerprint": "tok1:ce40242f88832d2aae371ef1a55d640a5aa08b2449a176482e32ede087878201"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "struct",
-      "line": 39,
+      "line": 43,
       "symbol": "vibe_app::index::PackageCoordinate",
-      "end_line": 46,
+      "end_line": 50,
       "fingerprint": "tok1:f0afcbec1025664beaf0de853fa04ce6f35e87a936d5d33a8a6ad83476d3cc15"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "struct",
-      "line": 299,
+      "line": 306,
       "symbol": "vibe_app::index::Requirement",
-      "end_line": 317,
+      "end_line": 324,
       "fingerprint": "tok1:0b83de67c6af5690b1cfc11465b02ef2eee6bdd09888ea9d14e4d5bcdfb0a5e9"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "struct",
-      "line": 319,
+      "line": 326,
       "symbol": "vibe_app::index::ReverseEdge",
-      "end_line": 330,
+      "end_line": 337,
       "fingerprint": "tok1:a6786b164b41eff97efef4dee9a09208a74febd721ebee8787c0e7c8c1fbae70"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "enum",
-      "line": 108,
+      "line": 112,
       "symbol": "vibe_app::index::StepOutcome",
-      "end_line": 118,
+      "end_line": 122,
       "fingerprint": "tok1:f0be66c8a8721c71c0bed9716e127470624f0ae54d4d892a7d51cfafb687fc97"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "fn",
-      "line": 121,
+      "line": 125,
       "symbol": "vibe_app::index::StepOutcome::as_str",
-      "end_line": 130,
+      "end_line": 134,
       "fingerprint": "tok1:37aa4da55b6be99e5de9bca3476ed99e15ec8d7112e2233c1a9ee1063d1e9c2b"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index.rs",
       "item_kind": "struct",
-      "line": 142,
+      "line": 146,
       "symbol": "vibe_app::index::StepRecord",
-      "end_line": 155,
+      "end_line": 159,
       "fingerprint": "tok1:920dd0b5c77eead91188581d9932d80ed271ffe4b973cd1c6e90f9678a067e31"
     },
     {
@@ -16707,6 +16725,24 @@
     },
     {
       "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/index/protocol.rs",
+      "item_kind": "fn",
+      "line": 329,
+      "symbol": "vibe_app::index::protocol::tests::index_keeps_protocol_8_or_lower_when_no_launcher_env_or_system_launcher_is_set",
+      "end_line": 370,
+      "fingerprint": "tok1:431553815aa9bb0c25f1ab7c5c349508ca0fba5ac45ad92ca628c9558ab85505"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/index/protocol.rs",
+      "item_kind": "fn",
+      "line": 372,
+      "symbol": "vibe_app::index::protocol::tests::index_upgrades_to_protocol_9_and_round_trips_launcher_env_and_system_launcher",
+      "end_line": 418,
+      "fingerprint": "tok1:5ec9fe66cf719192d2b459101ffef4178ae865cf8df3ea4431c80259ea44415c"
+    },
+    {
+      "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index/publication.rs",
       "item_kind": "mod",
       "line": 2,
@@ -16745,37 +16781,46 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index/tests.rs",
       "item_kind": "fn",
-      "line": 452,
+      "line": 453,
       "symbol": "vibe_app::index::tests::a_weak_edge_is_reported_weak_and_an_owner_of_both_edges_is_not",
-      "end_line": 485,
+      "end_line": 486,
       "fingerprint": "tok1:4f4df719dbbfe281660f40c036855204b372d2dd8b6a039ff22141cea39f30e1"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index/tests.rs",
       "item_kind": "fn",
-      "line": 397,
+      "line": 398,
       "symbol": "vibe_app::index::tests::the_writer_reaches_protocol_eight_for_an_adapter_record_too_but_not_for_an_empty_one",
-      "end_line": 450,
+      "end_line": 451,
       "fingerprint": "tok1:ec0063e41c2b37b4eb1fb1a3443c5841582317b7cbd60f10c9b0933b51e1eaed"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index/tests.rs",
       "item_kind": "fn",
-      "line": 355,
+      "line": 356,
       "symbol": "vibe_app::index::tests::the_writer_reaches_protocol_eight_only_for_a_weak_requirer_edge",
-      "end_line": 395,
+      "end_line": 396,
       "fingerprint": "tok1:634b624d6e3d912b0a3fb80dec0ba749b50cf067256323a7f32267e202f3558e"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/index/tests.rs",
       "item_kind": "fn",
-      "line": 289,
+      "line": 290,
       "symbol": "vibe_app::index::tests::the_writer_reaches_protocol_seven_only_for_a_fact_seven_carries",
-      "end_line": 353,
+      "end_line": 354,
       "fingerprint": "tok1:7ab61a12d5bf0421352348a4938f6f3e69fe6f053f7f1c20befa8e2e035f826c"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/index/upgrade_eight.rs",
+      "item_kind": "mod",
+      "line": 7,
+      "symbol": "vibe_app::index::upgrade_eight",
+      "end_line": 7,
+      "fingerprint": "tok1:410be21fa7dd038745e293375bccdd834b7f13c36b8a34a7303cd4e92d3f7304"
     },
     {
       "crate_name": "vibe-app",
@@ -17042,9 +17087,9 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/installer/mod.rs",
       "item_kind": "fn",
-      "line": 118,
+      "line": 119,
       "symbol": "vibe_app::installer::fetch_located",
-      "end_line": 274,
+      "end_line": 275,
       "fingerprint": "tok1:f4bcaf140de9eff9fd26736350619e20fee9d26a3777a04dc68b742e67920c0f"
     },
     {
@@ -17166,6 +17211,42 @@
     },
     {
       "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/installer/wrapper.rs",
+      "item_kind": "mod",
+      "line": 9,
+      "symbol": "vibe_app::installer::wrapper",
+      "end_line": 9,
+      "fingerprint": "tok1:410be21fa7dd038745e293375bccdd834b7f13c36b8a34a7303cd4e92d3f7304"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/installer/wrapper.rs",
+      "item_kind": "fn",
+      "line": 71,
+      "symbol": "vibe_app::installer::wrapper::stage",
+      "end_line": 212,
+      "fingerprint": "tok1:f3a7fcb3c2fc01ffe6693a6d8e2ae50da8da1cb9f10b804c3cdf4618cc06ff11"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/installer/wrapper/tests.rs",
+      "item_kind": "fn",
+      "line": 16,
+      "symbol": "vibe_app::installer::wrapper::tests::wrapper_step_emits_relocatable_exe_runner_by_default_and_script_when_selected",
+      "end_line": 119,
+      "fingerprint": "tok1:bf740fb2cb23c307ff03a977e797a68079be5f9d2f01d6fa247f11cb2e69da80"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/installer/wrapper/tests.rs",
+      "item_kind": "fn",
+      "line": 121,
+      "symbol": "vibe_app::installer::wrapper::tests::wrapper_step_records_sha256_receipt_in_runners_toml",
+      "end_line": 286,
+      "fingerprint": "tok1:d1a81baccd97746cba67a90cba73d4f4a4b8f823e0e4c0b302130f0183b0032a"
+    },
+    {
+      "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/launch.rs",
       "item_kind": "mod",
       "line": 4,
@@ -17186,36 +17267,36 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/launch.rs",
       "item_kind": "struct",
-      "line": 288,
+      "line": 297,
       "symbol": "vibe_app::launch::LaunchRequest",
-      "end_line": 297,
+      "end_line": 306,
       "fingerprint": "tok1:d39db72afa139d1c12e51e0c4f99507a5039ecc436f7be07a86563b2096f15e9"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/launch.rs",
       "item_kind": "struct",
-      "line": 136,
+      "line": 137,
       "symbol": "vibe_app::launch::ResolvedLauncher",
-      "end_line": 145,
-      "fingerprint": "tok1:f475044e5e3dabd536706bd4bbea818d44855c90cf282c58588b9706a6589d54"
+      "end_line": 148,
+      "fingerprint": "tok1:a5a197c0ee691fed1c6476dc648abef392cd5eb7932f76b91814631cff9bab8e"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/launch.rs",
       "item_kind": "struct",
-      "line": 22,
+      "line": 23,
       "symbol": "vibe_app::launch::TemplateVars",
-      "end_line": 29,
+      "end_line": 30,
       "fingerprint": "tok1:273a4eaf5ecdbecc7e5225e5846258c91555b83f25b2fdcfa75662cc408dde88"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/launch.rs",
       "item_kind": "fn",
-      "line": 99,
+      "line": 100,
       "symbol": "vibe_app::launch::app_root",
-      "end_line": 115,
+      "end_line": 116,
       "fingerprint": "tok1:60aaf915cbc7f9980dc4e6a2defa81d42537054852b791510edcd192a587bde7"
     },
     {
@@ -17249,18 +17330,18 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/launch.rs",
       "item_kind": "fn",
-      "line": 394,
+      "line": 404,
       "symbol": "vibe_app::launch::exit_code",
-      "end_line": 408,
+      "end_line": 418,
       "fingerprint": "tok1:47e9ef997e9b7830e659b1e5cb023a27b584b418fda841b1b1784a4d777f827c"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/launch.rs",
       "item_kind": "fn",
-      "line": 33,
+      "line": 34,
       "symbol": "vibe_app::launch::expand_template",
-      "end_line": 97,
+      "end_line": 98,
       "fingerprint": "tok1:4476b9b49da6aeefd68fcbd161f82ce4caffcdae2180222505040364e927f2a3"
     },
     {
@@ -17321,19 +17402,19 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/launch.rs",
       "item_kind": "fn",
-      "line": 147,
+      "line": 150,
       "symbol": "vibe_app::launch::resolve",
-      "end_line": 216,
-      "fingerprint": "tok1:eb9cc1b737bf8c0841faf1794183e06fed439cdb2126fe020b6266d762f62895"
+      "end_line": 225,
+      "fingerprint": "tok1:a8975c07a9c3a41840d54d1712f0e65b4777f77cb558ae57bb75c00b2e132c33"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/launch.rs",
       "item_kind": "fn",
-      "line": 299,
+      "line": 308,
       "symbol": "vibe_app::launch::run",
-      "end_line": 343,
-      "fingerprint": "tok1:38b08b22404fd35f349f571bd6fb61da39cf13622bf8c2d4e2f633da33ca1e26"
+      "end_line": 353,
+      "fingerprint": "tok1:7737b756093e0cb7a81cef60557f850b75e10ec008f3cc7d20c4c654365cae73"
     },
     {
       "crate_name": "vibe-app",
@@ -17483,63 +17564,63 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "item_kind": "fn",
-      "line": 78,
+      "line": 79,
       "symbol": "vibe_app::migrate::tests::a_pair_resolves_by_version_or_by_whole_key_and_from_equals_to_is_admitted",
-      "end_line": 103,
+      "end_line": 104,
       "fingerprint": "tok1:93c7f19e895215982dfb996f62c375f77e7a0cd024569d8d61cde446d0a2c277"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "item_kind": "fn",
-      "line": 105,
+      "line": 106,
       "symbol": "vibe_app::migrate::tests::a_pair_that_names_nothing_installed_refuses_with_its_code",
-      "end_line": 127,
+      "end_line": 128,
       "fingerprint": "tok1:f214a143f77c9367e8959ce8a530cc2ebcad9ece7ced871e3d26fccb37c8f331"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "item_kind": "fn",
-      "line": 232,
+      "line": 233,
       "symbol": "vibe_app::migrate::tests::a_slot_or_version_can_never_reach_out_of_the_migration_root",
-      "end_line": 260,
+      "end_line": 261,
       "fingerprint": "tok1:72cb38cea833bb6525186e76875e78fcb030a148ecad473f0d6674387e946cef"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "item_kind": "fn",
-      "line": 156,
+      "line": 157,
       "symbol": "vibe_app::migrate::tests::an_offer_names_the_previous_version_and_falls_silent_once_it_was_carried",
-      "end_line": 195,
+      "end_line": 196,
       "fingerprint": "tok1:b50af2ecd6fd90a12cbd4ca3cdbf9a902e2f04ce6fa9b74f379267f3ec7db84c"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "item_kind": "fn",
-      "line": 197,
+      "line": 198,
       "symbol": "vibe_app::migrate::tests::resume_without_a_kept_directory_refuses_and_a_fresh_run_makes_one",
-      "end_line": 230,
+      "end_line": 231,
       "fingerprint": "tok1:0634344d40146e259445634fc8df4c45f759664ae9446096cd6d814bdf1e5cc0"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "item_kind": "fn",
-      "line": 262,
+      "line": 263,
       "symbol": "vibe_app::migrate::tests::the_record_in_the_work_directory_is_the_report_itself",
-      "end_line": 285,
+      "end_line": 286,
       "fingerprint": "tok1:dd79677097463307716765188a27a79514f28cf884fa305d6d32f1fd4ea02461"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "item_kind": "fn",
-      "line": 129,
+      "line": 130,
       "symbol": "vibe_app::migrate::tests::the_retry_command_names_exactly_the_entry_and_the_kept_directory",
-      "end_line": 154,
+      "end_line": 155,
       "fingerprint": "tok1:65e6aeb41d3ac1fac28e2c8b8da07487409868c94c495abc5f93027bd6b59e02"
     },
     {
@@ -17591,9 +17672,9 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/operations/mod.rs",
       "item_kind": "enum",
-      "line": 266,
+      "line": 284,
       "symbol": "vibe_app::operations::Command",
-      "end_line": 275,
+      "end_line": 293,
       "fingerprint": "tok1:4fc34953fecb0bc8dd1380838609199e2c8b9e727f516d22a92c8728e4371230"
     },
     {
@@ -17602,8 +17683,8 @@
       "item_kind": "struct",
       "line": 221,
       "symbol": "vibe_app::operations::InstallRequest",
-      "end_line": 264,
-      "fingerprint": "tok1:04beadfc9795140395dad4353c21cadc6c4069e24544bda4dcf33f54eff34660"
+      "end_line": 267,
+      "fingerprint": "tok1:91bee0c0764f5f17e73513257589a304381b5c86ed59cbe85c5ca5b6c721c93b"
     },
     {
       "crate_name": "vibe-app",
@@ -17618,9 +17699,9 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/operations/mod.rs",
       "item_kind": "struct",
-      "line": 277,
+      "line": 295,
       "symbol": "vibe_app::operations::Outcome",
-      "end_line": 297,
+      "end_line": 315,
       "fingerprint": "tok1:968cd03ca1a505643aa225cb31ee8127f67ff468c7fcb389faae1fdd6f7f1989"
     },
     {
@@ -18583,8 +18664,8 @@
       "item_kind": "fn",
       "line": 6,
       "symbol": "vibe_app::operations::pending::input::restore",
-      "end_line": 191,
-      "fingerprint": "tok1:750627c97f44ff74e43c8c8997e6d91c06838856e318a9ebcfc103c1735ea0bc"
+      "end_line": 192,
+      "fingerprint": "tok1:00b379a64abbc9bd5a8952c32434d6df0001d36563b4801d23f2d1fe5c7f434b"
     },
     {
       "crate_name": "vibe-app",
@@ -18941,18 +19022,18 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/paths/tests.rs",
       "item_kind": "fn",
-      "line": 121,
+      "line": 122,
       "symbol": "vibe_app::paths::tests::a_foreign_directory_at_a_link_name_refuses_before_anything_changes",
-      "end_line": 141,
+      "end_line": 142,
       "fingerprint": "tok1:6d953bc511a17718f2b2a4450927d5d00569fe528a4979e299bce4930a923843"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/paths/tests.rs",
       "item_kind": "fn",
-      "line": 69,
+      "line": 70,
       "symbol": "vibe_app::paths::tests::the_link_follows_the_default_and_goes_with_the_last_provider",
-      "end_line": 119,
+      "end_line": 120,
       "fingerprint": "tok1:51260bee69364c5e4ee5c386c7f41ec0100b873f36376954a101af2558bb4391"
     },
     {
@@ -19875,6 +19956,114 @@
     },
     {
       "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/mod.rs",
+      "item_kind": "mod",
+      "line": 4,
+      "symbol": "vibe_app::runners",
+      "end_line": 4,
+      "fingerprint": "tok1:410be21fa7dd038745e293375bccdd834b7f13c36b8a34a7303cd4e92d3f7304"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "mod",
+      "line": 7,
+      "symbol": "vibe_app::runners::receipts",
+      "end_line": 7,
+      "fingerprint": "tok1:410be21fa7dd038745e293375bccdd834b7f13c36b8a34a7303cd4e92d3f7304"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "struct",
+      "line": 55,
+      "symbol": "vibe_app::runners::receipts::RunnerReceipt",
+      "end_line": 88,
+      "fingerprint": "tok1:fc33a396385e8d921fd02a0cbd5e904a0ebdc1fbc4c1d2f4f5399abe98174d96"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "fn",
+      "line": 91,
+      "symbol": "vibe_app::runners::receipts::RunnerReceipt::from_staged",
+      "end_line": 117,
+      "fingerprint": "tok1:c3313c4d2d96cabe5acfd9d74f0fe9273e4606b883a10df1259b340483937199"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "struct",
+      "line": 120,
+      "symbol": "vibe_app::runners::receipts::RunnersLedger",
+      "end_line": 149,
+      "fingerprint": "tok1:ae3c4ea9d06c35f700c31747f03e3a9954f91e37d7670b2572ad2265a32aa8bf"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "fn",
+      "line": 161,
+      "symbol": "vibe_app::runners::receipts::RunnersLedger::load",
+      "end_line": 188,
+      "fingerprint": "tok1:aafc6fc7fb31e08d7b778709e531e57b64ca933baf9183e7fdb73f579051e423"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "fn",
+      "line": 214,
+      "symbol": "vibe_app::runners::receipts::RunnersLedger::remove_for_key",
+      "end_line": 236,
+      "fingerprint": "tok1:4488588e1e91548725c73e1ba8a3918119f1a087ac294c31cba02ac909480535"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "fn",
+      "line": 190,
+      "symbol": "vibe_app::runners::receipts::RunnersLedger::replace_for_key",
+      "end_line": 212,
+      "fingerprint": "tok1:6dc443f364f4b8c61aa6fdb5f39d69e918561ffd791b57c3ffcab7e5fc923e79"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "fn",
+      "line": 238,
+      "symbol": "vibe_app::runners::receipts::RunnersLedger::save_locked",
+      "end_line": 261,
+      "fingerprint": "tok1:a288ed7712b8eeaa417398d8bdfc7a84a329541cde73fe9176bb5361b6ced8d6"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "struct",
+      "line": 24,
+      "symbol": "vibe_app::runners::receipts::StagedWrapper",
+      "end_line": 53,
+      "fingerprint": "tok1:87d203988e2362855cb2cd8515d1deeaa4ac3c24da4178b445dba00ea4d1b063"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "fn",
+      "line": 264,
+      "symbol": "vibe_app::runners::receipts::commit_staged_locked",
+      "end_line": 306,
+      "fingerprint": "tok1:c00ffd82e062505ffef67c917bb03fd776c47cfa275a2b4b2bdca56b24376ce5"
+    },
+    {
+      "crate_name": "vibe-app",
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "item_kind": "fn",
+      "line": 308,
+      "symbol": "vibe_app::runners::receipts::remove_key_locked",
+      "end_line": 347,
+      "fingerprint": "tok1:0cbbb4b3876b911dad798c16b44ec2ee8905723326b10892153c85cc9ad815b6"
+    },
+    {
+      "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/select.rs",
       "item_kind": "mod",
       "line": 4,
@@ -20048,9 +20237,9 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/settings.rs",
       "item_kind": "fn",
-      "line": 356,
+      "line": 368,
       "symbol": "vibe_app::settings::SettingsRoot::lock_within",
-      "end_line": 388,
+      "end_line": 400,
       "fingerprint": "tok1:f9b85173d10ebe9d7561d31896ce1d0a8ccc710a2d139f0ffa7488aa50125d9f"
     },
     {
@@ -20066,9 +20255,9 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/settings.rs",
       "item_kind": "fn",
-      "line": 244,
+      "line": 256,
       "symbol": "vibe_app::settings::SettingsRoot::path_links_dir",
-      "end_line": 254,
+      "end_line": 266,
       "fingerprint": "tok1:a28787a574fcf13daa5a1f08a36c06174e5ac7996e005f774cc36df3a264bdee"
     },
     {
@@ -20084,9 +20273,9 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/settings.rs",
       "item_kind": "fn",
-      "line": 227,
+      "line": 239,
       "symbol": "vibe_app::settings::SettingsRoot::proxy_dir",
-      "end_line": 235,
+      "end_line": 247,
       "fingerprint": "tok1:126768c5b67994b3e09f0129d9b83b748502259c7b62ad1c25c96a35e2ac4d9a"
     },
     {
@@ -20102,9 +20291,9 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/settings.rs",
       "item_kind": "fn",
-      "line": 419,
+      "line": 431,
       "symbol": "vibe_app::settings::write_atomic",
-      "end_line": 438,
+      "end_line": 450,
       "fingerprint": "tok1:f1c8678b617bc14867f2dc9bb3b5b632c87441fd1d5fcb26dd54d4faf22c0d91"
     },
     {
@@ -20408,9 +20597,9 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/steps/kinds.rs",
       "item_kind": "fn",
-      "line": 141,
+      "line": 142,
       "symbol": "vibe_app::steps::kinds::run",
-      "end_line": 145,
+      "end_line": 146,
       "fingerprint": "tok1:e44982bd3b86087e6beb1f358add4ed4c44fda20b1af226a8ed6c8598002bbad"
     },
     {
@@ -20714,10 +20903,10 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/steps/run.rs",
       "item_kind": "fn",
-      "line": 85,
+      "line": 89,
       "symbol": "vibe_app::steps::run::Run<'a>::new",
-      "end_line": 149,
-      "fingerprint": "tok1:4b94e5f4c6ad638818db0d7b44c5ad47145d0154c4f02ade71f0d4431558fd57"
+      "end_line": 155,
+      "fingerprint": "tok1:51ca41e3879a08bef0601caeaac66ad8b5ff745084dcc569af9f3beaba6c7507"
     },
     {
       "crate_name": "vibe-app",
@@ -21821,117 +22010,117 @@
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 365,
+      "line": 366,
       "symbol": "vibe_app::versions::tests::a_bare_name_that_is_neither_a_slot_nor_one_package_is_refused_by_name",
-      "end_line": 398,
+      "end_line": 399,
       "fingerprint": "tok1:eac71a5ee4eb27163e96bb9b029d030cf826cb43b0bcda6c71758dd2251b7b5e"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 281,
+      "line": 282,
       "symbol": "vibe_app::versions::tests::a_channel_narrows_the_listing_and_an_undeclared_one_is_refused_by_name",
-      "end_line": 303,
+      "end_line": 304,
       "fingerprint": "tok1:a164120fe54c43a53668f4aba4d9676c7ccdb44f47d03b4851ffbf7db977feab"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 413,
+      "line": 414,
       "symbol": "vibe_app::versions::tests::a_coordinate_names_one_package_whether_or_not_it_is_installed",
-      "end_line": 437,
+      "end_line": 438,
       "fingerprint": "tok1:4a0093d669f94d323d5c55d46ae77b8e39c7a25af9097d147c6718ca431648a7"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 400,
+      "line": 401,
       "symbol": "vibe_app::versions::tests::a_domain_that_cannot_be_read_is_a_refusal_naming_the_package",
-      "end_line": 411,
+      "end_line": 412,
       "fingerprint": "tok1:204481076b65b0dcb42f764cc19ef3b0a36b03b06a8050689529b8df8f72847b"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 439,
+      "line": 440,
       "symbol": "vibe_app::versions::tests::a_pattern_narrows_the_listing_by_prefix_and_a_bad_one_is_refused_by_name",
-      "end_line": 488,
+      "end_line": 489,
       "fingerprint": "tok1:0789293e34e6eda6c2be933912959a8c94e603917febe70106f14fbc7eab964b"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 241,
+      "line": 242,
       "symbol": "vibe_app::versions::tests::a_slot_that_is_off_says_so_in_the_trailer",
-      "end_line": 254,
+      "end_line": 255,
       "fingerprint": "tok1:b9990d968a9463745da757e5079d562366e0082520f7d9d817c8a7aa124ad2f2"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 348,
+      "line": 349,
       "symbol": "vibe_app::versions::tests::a_slot_with_two_packages_lists_each_under_its_own_heading",
-      "end_line": 363,
+      "end_line": 364,
       "fingerprint": "tok1:39f14f17975e470ebd527d26ad00225a72835b0fded90a4c3b05078f5eada017"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 332,
+      "line": 333,
       "symbol": "vibe_app::versions::tests::an_installation_the_domain_no_longer_carries_is_still_listed",
-      "end_line": 346,
+      "end_line": 347,
       "fingerprint": "tok1:669151538267bbde4276f4df1be473f757091d166b2529af97d9ee99765fa853"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 490,
+      "line": 491,
       "symbol": "vibe_app::versions::tests::app_versions_unknown_package_is_refused",
-      "end_line": 587,
+      "end_line": 588,
       "fingerprint": "tok1:dd5f30715536867afa4e12331544457314c664f7db1fc41577b771ad0aaa92f1"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 157,
+      "line": 158,
       "symbol": "vibe_app::versions::tests::every_version_is_listed_newest_first_with_its_origin_and_channels",
-      "end_line": 197,
+      "end_line": 198,
       "fingerprint": "tok1:2c8365f96c2a893b0702a5d518e63b2ed5378a68058df726afb9d30bf84eca42"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 305,
+      "line": 306,
       "symbol": "vibe_app::versions::tests::installed_keeps_only_what_this_home_holds",
-      "end_line": 330,
+      "end_line": 331,
       "fingerprint": "tok1:be13472f20bd1312065f65ee8d55671f594bd59b55974aaa4e90180cf14dc839"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 256,
+      "line": 257,
       "symbol": "vibe_app::versions::tests::the_limit_shows_the_newest_rows_and_counts_the_rest",
-      "end_line": 279,
+      "end_line": 280,
       "fingerprint": "tok1:ef3ae5db15377d2c7fb869dc5b1fd27f5d3a2f509b3a8f9bf6fa9310f071020d"
     },
     {
       "crate_name": "vibe-app",
       "file": "crates/vibe-app/src/versions/tests.rs",
       "item_kind": "fn",
-      "line": 199,
+      "line": 200,
       "symbol": "vibe_app::versions::tests::the_local_state_of_each_version_is_the_home_s_own",
-      "end_line": 239,
+      "end_line": 240,
       "fingerprint": "tok1:c68330e8700216233928f33af8d8d002aabd7bc00a481b1f36c4ae32deadb096"
     },
     {
@@ -106532,7 +106721,7 @@
     {
       "file": "crates/vibe-app/src/activation/tests.rs",
       "from_symbol": "vibe_app::activation::tests::a_declared_channel_resolves_through_the_membership_seam",
-      "line": 283,
+      "line": 284,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#CHANNEL-SYNTAX",
       "verb": "verifies"
@@ -106540,7 +106729,7 @@
     {
       "file": "crates/vibe-app/src/activation/tests.rs",
       "from_symbol": "vibe_app::activation::tests::a_slot_that_is_off_stays_off_and_an_explicit_none_switches_one_off",
-      "line": 193,
+      "line": 194,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#slot-off",
       "verb": "verifies"
@@ -106548,7 +106737,7 @@
     {
       "file": "crates/vibe-app/src/activation/tests.rs",
       "from_symbol": "vibe_app::activation::tests::a_tool_versions_line_with_extra_versions_is_reported_and_not_fatal",
-      "line": 374,
+      "line": 375,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#ACTIVATION-HOOK",
       "verb": "verifies"
@@ -106556,7 +106745,7 @@
     {
       "file": "crates/vibe-app/src/activation/tests.rs",
       "from_symbol": "vibe_app::activation::tests::a_version_file_naming_a_channel_resolves_through_the_same_seam",
-      "line": 319,
+      "line": 320,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSION-FILE-FORMATS",
       "verb": "verifies"
@@ -106564,7 +106753,7 @@
     {
       "file": "crates/vibe-app/src/activation/tests.rs",
       "from_symbol": "vibe_app::activation::tests::an_installation_key_must_provide_the_slot_it_is_named_for",
-      "line": 337,
+      "line": 338,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSION-EXEC-SPELLING",
       "verb": "verifies"
@@ -106572,7 +106761,7 @@
     {
       "file": "crates/vibe-app/src/activation/tests.rs",
       "from_symbol": "vibe_app::activation::tests::latest_and_stable_resolve_over_the_installed_set_without_a_channel_table",
-      "line": 249,
+      "line": 250,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#CHANNEL-SYNTAX",
       "verb": "verifies"
@@ -106580,7 +106769,7 @@
     {
       "file": "crates/vibe-app/src/activation/tests.rs",
       "from_symbol": "vibe_app::activation::tests::the_declared_sidecar_survives_an_index_round_trip",
-      "line": 399,
+      "line": 400,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSION-FILE-FORMATS",
       "verb": "verifies"
@@ -106588,7 +106777,7 @@
     {
       "file": "crates/vibe-app/src/activation/tests.rs",
       "from_symbol": "vibe_app::activation::tests::the_newest_matching_version_wins_and_a_missing_one_names_its_install_command",
-      "line": 218,
+      "line": 219,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSION-FILE-FORMATS",
       "verb": "verifies"
@@ -106596,7 +106785,7 @@
     {
       "file": "crates/vibe-app/src/activation/tests.rs",
       "from_symbol": "vibe_app::activation::tests::the_precedence_is_flag_then_requirement_then_file_then_default",
-      "line": 125,
+      "line": 126,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSION-FILE-FORMATS",
       "verb": "verifies"
@@ -107620,7 +107809,7 @@
     {
       "file": "crates/vibe-app/src/codes.rs",
       "from_symbol": "vibe_app::codes::ErrorClass",
-      "line": 25,
+      "line": 26,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#exit-codes",
       "verb": "documents"
@@ -107628,7 +107817,7 @@
     {
       "file": "crates/vibe-app/src/codes.rs",
       "from_symbol": "vibe_app::codes::ErrorCode",
-      "line": 40,
+      "line": 41,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#error-codes",
       "verb": "documents"
@@ -107636,7 +107825,7 @@
     {
       "file": "crates/vibe-app/src/codes.rs",
       "from_symbol": "vibe_app::codes::error_codes",
-      "line": 263,
+      "line": 271,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#error-codes",
       "verb": "implements"
@@ -108317,7 +108506,7 @@
     {
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "from_symbol": "vibe_app::ecosystem::tests::a_failure_reports_the_exact_retry_command_and_never_rolls_anything_back",
-      "line": 259,
+      "line": 260,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#SLOT-EXTRAS",
       "verb": "verifies"
@@ -108325,7 +108514,7 @@
     {
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "from_symbol": "vibe_app::ecosystem::tests::a_request_selects_one_adapter_or_every_one_and_refuses_what_is_not_declared",
-      "line": 145,
+      "line": 146,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#ECOSYSTEM-ADAPTER",
       "verb": "verifies"
@@ -108333,7 +108522,7 @@
     {
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "from_symbol": "vibe_app::ecosystem::tests::a_verb_runs_in_the_named_version_or_in_the_slots_default",
-      "line": 116,
+      "line": 117,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#ECOSYSTEM-ADAPTER",
       "verb": "verifies"
@@ -108341,7 +108530,7 @@
     {
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "from_symbol": "vibe_app::ecosystem::tests::an_explicit_install_retries_as_install_with_its_items",
-      "line": 280,
+      "line": 281,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#SLOT-EXTRAS",
       "verb": "verifies"
@@ -108349,7 +108538,7 @@
     {
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "from_symbol": "vibe_app::ecosystem::tests::the_list_verbs_answer_is_a_file_read_line_by_line_and_an_absent_one_is_empty",
-      "line": 188,
+      "line": 189,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#ECOSYSTEM-ADAPTER",
       "verb": "verifies"
@@ -108357,7 +108546,7 @@
     {
       "file": "crates/vibe-app/src/ecosystem/tests.rs",
       "from_symbol": "vibe_app::ecosystem::tests::the_work_directory_is_kept_per_slot_version_and_run_and_carries_the_record",
-      "line": 211,
+      "line": 212,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#ECOSYSTEM-ADAPTER",
       "verb": "verifies"
@@ -108469,7 +108658,7 @@
     {
       "file": "crates/vibe-app/src/error.rs",
       "from_symbol": "vibe_app::error::AppError::not_installed",
-      "line": 555,
+      "line": 557,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#project-scope",
       "verb": "implements"
@@ -108723,6 +108912,30 @@
       "verb": "documents"
     },
     {
+      "file": "crates/vibe-app/src/error_runners.rs",
+      "from_symbol": "vibe_app::error_runners",
+      "line": 4,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/error_runners.rs",
+      "from_symbol": "vibe_app::error_runners::RunnerError",
+      "line": 24,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/error_runners.rs",
+      "from_symbol": "vibe_app::error_runners::RunnerError",
+      "line": 25,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "documents"
+    },
+    {
       "file": "crates/vibe-app/src/error_versions.rs",
       "from_symbol": "vibe_app::error_versions",
       "line": 10,
@@ -108973,7 +109186,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::AcceptedLicense",
-      "line": 135,
+      "line": 139,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#license",
       "verb": "documents"
@@ -108981,7 +109194,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::ApplicationMenu",
-      "line": 269,
+      "line": 276,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#menu",
       "verb": "documents"
@@ -108989,7 +109202,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::AuthoredCommands",
-      "line": 175,
+      "line": 179,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#index",
       "verb": "documents"
@@ -108997,7 +109210,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Index",
-      "line": 366,
+      "line": 373,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#index",
       "verb": "documents"
@@ -109005,7 +109218,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Index::from_wire",
-      "line": 472,
+      "line": 480,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#index",
       "verb": "implements"
@@ -109013,7 +109226,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Index::required_by",
-      "line": 410,
+      "line": 417,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#uninstall-tree",
       "verb": "implements"
@@ -109021,7 +109234,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Index::to_wire",
-      "line": 438,
+      "line": 445,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#index",
       "verb": "implements"
@@ -109029,7 +109242,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Installation",
-      "line": 185,
+      "line": 189,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#index",
       "verb": "documents"
@@ -109037,7 +109250,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Lifecycle",
-      "line": 338,
+      "line": 345,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#hidden-installations",
       "verb": "documents"
@@ -109045,7 +109258,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Location",
-      "line": 167,
+      "line": 171,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#ownership",
       "verb": "documents"
@@ -109053,7 +109266,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Mark",
-      "line": 278,
+      "line": 285,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#uninstall-tree",
       "verb": "documents"
@@ -109061,7 +109274,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Mark::as_str",
-      "line": 290,
+      "line": 297,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#uninstall-tree",
       "verb": "implements"
@@ -109069,7 +109282,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Method",
-      "line": 66,
+      "line": 70,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#installer-separation",
       "verb": "documents"
@@ -109077,7 +109290,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Method::as_str",
-      "line": 94,
+      "line": 98,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#index",
       "verb": "implements"
@@ -109085,7 +109298,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Method::of",
-      "line": 81,
+      "line": 85,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#index",
       "verb": "implements"
@@ -109093,7 +109306,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::PackageCoordinate",
-      "line": 41,
+      "line": 45,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#index",
       "verb": "documents"
@@ -109101,7 +109314,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::Requirement",
-      "line": 302,
+      "line": 309,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#app-dependencies",
       "verb": "documents"
@@ -109109,7 +109322,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::ReverseEdge",
-      "line": 323,
+      "line": 330,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-077#APP-RECOMMENDS-MECHANICS",
       "verb": "documents"
@@ -109117,7 +109330,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::StepOutcome",
-      "line": 110,
+      "line": 114,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#execution",
       "verb": "documents"
@@ -109125,7 +109338,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::StepOutcome::as_str",
-      "line": 121,
+      "line": 125,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#execution",
       "verb": "implements"
@@ -109133,7 +109346,7 @@
     {
       "file": "crates/vibe-app/src/index.rs",
       "from_symbol": "vibe_app::index::StepRecord",
-      "line": 145,
+      "line": 149,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#record",
       "verb": "documents"
@@ -109275,6 +109488,22 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-app/src/index/protocol.rs",
+      "from_symbol": "vibe_app::index::protocol::tests::index_keeps_protocol_8_or_lower_when_no_launcher_env_or_system_launcher_is_set",
+      "line": 330,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#proxy-index-upgrade",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-app/src/index/protocol.rs",
+      "from_symbol": "vibe_app::index::protocol::tests::index_upgrades_to_protocol_9_and_round_trips_launcher_env_and_system_launcher",
+      "line": 373,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "verifies"
+    },
+    {
       "file": "crates/vibe-app/src/index/publication.rs",
       "from_symbol": "vibe_app::index::publication",
       "line": 2,
@@ -109309,7 +109538,7 @@
     {
       "file": "crates/vibe-app/src/index/tests.rs",
       "from_symbol": "vibe_app::index::tests::a_weak_edge_is_reported_weak_and_an_owner_of_both_edges_is_not",
-      "line": 456,
+      "line": 457,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-077#APP-RECOMMENDS-MECHANICS",
       "verb": "verifies"
@@ -109317,7 +109546,7 @@
     {
       "file": "crates/vibe-app/src/index/tests.rs",
       "from_symbol": "vibe_app::index::tests::the_writer_reaches_protocol_eight_for_an_adapter_record_too_but_not_for_an_empty_one",
-      "line": 403,
+      "line": 404,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#SLOT-EXTRAS",
       "verb": "verifies"
@@ -109325,7 +109554,7 @@
     {
       "file": "crates/vibe-app/src/index/tests.rs",
       "from_symbol": "vibe_app::index::tests::the_writer_reaches_protocol_eight_only_for_a_weak_requirer_edge",
-      "line": 360,
+      "line": 361,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-077#APP-RECOMMENDS-MECHANICS",
       "verb": "verifies"
@@ -109333,10 +109562,18 @@
     {
       "file": "crates/vibe-app/src/index/tests.rs",
       "from_symbol": "vibe_app::index::tests::the_writer_reaches_protocol_seven_only_for_a_fact_seven_carries",
-      "line": 293,
+      "line": 294,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#proxy-index-upgrade",
       "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-app/src/index/upgrade_eight.rs",
+      "from_symbol": "vibe_app::index::upgrade_eight",
+      "line": 7,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
     },
     {
       "file": "crates/vibe-app/src/installer/mod.rs",
@@ -109573,7 +109810,7 @@
     {
       "file": "crates/vibe-app/src/installer/mod.rs",
       "from_symbol": "vibe_app::installer::fetch_located",
-      "line": 126,
+      "line": 127,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-066#locator",
       "verb": "implements"
@@ -109684,6 +109921,38 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-app/src/installer/wrapper.rs",
+      "from_symbol": "vibe_app::installer::wrapper",
+      "line": 9,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/installer/wrapper.rs",
+      "from_symbol": "vibe_app::installer::wrapper::stage",
+      "line": 73,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/installer/wrapper/tests.rs",
+      "from_symbol": "vibe_app::installer::wrapper::tests::wrapper_step_emits_relocatable_exe_runner_by_default_and_script_when_selected",
+      "line": 18,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-app/src/installer/wrapper/tests.rs",
+      "from_symbol": "vibe_app::installer::wrapper::tests::wrapper_step_records_sha256_receipt_in_runners_toml",
+      "line": 123,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "verifies"
+    },
+    {
       "file": "crates/vibe-app/src/launch.rs",
       "from_symbol": "vibe_app::launch",
       "line": 5,
@@ -109702,7 +109971,7 @@
     {
       "file": "crates/vibe-app/src/launch.rs",
       "from_symbol": "vibe_app::launch::LaunchRequest",
-      "line": 290,
+      "line": 299,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-operations",
       "verb": "documents"
@@ -109710,7 +109979,7 @@
     {
       "file": "crates/vibe-app/src/launch.rs",
       "from_symbol": "vibe_app::launch::ResolvedLauncher",
-      "line": 138,
+      "line": 139,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-paths",
       "verb": "documents"
@@ -109718,7 +109987,7 @@
     {
       "file": "crates/vibe-app/src/launch.rs",
       "from_symbol": "vibe_app::launch::TemplateVars",
-      "line": 24,
+      "line": 25,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-paths",
       "verb": "documents"
@@ -109726,7 +109995,7 @@
     {
       "file": "crates/vibe-app/src/launch.rs",
       "from_symbol": "vibe_app::launch::app_root",
-      "line": 101,
+      "line": 102,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-paths",
       "verb": "implements"
@@ -109759,7 +110028,7 @@
     {
       "file": "crates/vibe-app/src/launch.rs",
       "from_symbol": "vibe_app::launch::exit_code",
-      "line": 395,
+      "line": 405,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-operations",
       "verb": "implements"
@@ -109767,7 +110036,7 @@
     {
       "file": "crates/vibe-app/src/launch.rs",
       "from_symbol": "vibe_app::launch::expand_template",
-      "line": 50,
+      "line": 51,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-paths",
       "verb": "implements"
@@ -109823,7 +110092,7 @@
     {
       "file": "crates/vibe-app/src/launch.rs",
       "from_symbol": "vibe_app::launch::resolve",
-      "line": 149,
+      "line": 152,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-paths",
       "verb": "implements"
@@ -109831,7 +110100,7 @@
     {
       "file": "crates/vibe-app/src/launch.rs",
       "from_symbol": "vibe_app::launch::run",
-      "line": 300,
+      "line": 309,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-operations",
       "verb": "implements"
@@ -109967,7 +110236,7 @@
     {
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "from_symbol": "vibe_app::migrate::tests::a_pair_resolves_by_version_or_by_whole_key_and_from_equals_to_is_admitted",
-      "line": 79,
+      "line": 80,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#MIGRATION-DECLARATION",
       "verb": "verifies"
@@ -109975,7 +110244,7 @@
     {
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "from_symbol": "vibe_app::migrate::tests::a_pair_that_names_nothing_installed_refuses_with_its_code",
-      "line": 106,
+      "line": 107,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#MIGRATION-FAILURE",
       "verb": "verifies"
@@ -109983,7 +110252,7 @@
     {
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "from_symbol": "vibe_app::migrate::tests::a_slot_or_version_can_never_reach_out_of_the_migration_root",
-      "line": 233,
+      "line": 234,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#MIGRATION-FAILURE",
       "verb": "verifies"
@@ -109991,7 +110260,7 @@
     {
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "from_symbol": "vibe_app::migrate::tests::an_offer_names_the_previous_version_and_falls_silent_once_it_was_carried",
-      "line": 157,
+      "line": 158,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#MIGRATION-FAILURE",
       "verb": "verifies"
@@ -109999,7 +110268,7 @@
     {
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "from_symbol": "vibe_app::migrate::tests::resume_without_a_kept_directory_refuses_and_a_fresh_run_makes_one",
-      "line": 198,
+      "line": 199,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#MIGRATION-FAILURE",
       "verb": "verifies"
@@ -110007,7 +110276,7 @@
     {
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "from_symbol": "vibe_app::migrate::tests::the_record_in_the_work_directory_is_the_report_itself",
-      "line": 263,
+      "line": 264,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#MIGRATION-FAILURE",
       "verb": "verifies"
@@ -110015,7 +110284,7 @@
     {
       "file": "crates/vibe-app/src/migrate/tests.rs",
       "from_symbol": "vibe_app::migrate::tests::the_retry_command_names_exactly_the_entry_and_the_kept_directory",
-      "line": 130,
+      "line": 131,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#MIGRATION-FAILURE",
       "verb": "verifies"
@@ -110063,7 +110332,7 @@
     {
       "file": "crates/vibe-app/src/operations/mod.rs",
       "from_symbol": "vibe_app::operations::Command",
-      "line": 268,
+      "line": 286,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#commands",
       "verb": "documents"
@@ -110087,7 +110356,7 @@
     {
       "file": "crates/vibe-app/src/operations/mod.rs",
       "from_symbol": "vibe_app::operations::Outcome",
-      "line": 279,
+      "line": 297,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#commands",
       "verb": "documents"
@@ -111264,7 +111533,7 @@
     {
       "file": "crates/vibe-app/src/paths/tests.rs",
       "from_symbol": "vibe_app::paths::tests::a_foreign_directory_at_a_link_name_refuses_before_anything_changes",
-      "line": 122,
+      "line": 123,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#path-directories",
       "verb": "verifies"
@@ -111272,7 +111541,7 @@
     {
       "file": "crates/vibe-app/src/paths/tests.rs",
       "from_symbol": "vibe_app::paths::tests::the_link_follows_the_default_and_goes_with_the_last_provider",
-      "line": 70,
+      "line": 71,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#path-directories",
       "verb": "verifies"
@@ -112094,6 +112363,102 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-app/src/runners/mod.rs",
+      "from_symbol": "vibe_app::runners",
+      "line": 4,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts",
+      "line": 7,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts::RunnerReceipt",
+      "line": 74,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "documents"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts::RunnerReceipt::from_staged",
+      "line": 107,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts::RunnersLedger",
+      "line": 143,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "documents"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts::RunnersLedger::load",
+      "line": 171,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts::RunnersLedger::remove_for_key",
+      "line": 231,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts::RunnersLedger::replace_for_key",
+      "line": 206,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts::RunnersLedger::save_locked",
+      "line": 250,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts::StagedWrapper",
+      "line": 41,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "documents"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts::commit_staged_locked",
+      "line": 293,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-app/src/runners/receipts.rs",
+      "from_symbol": "vibe_app::runners::receipts::remove_key_locked",
+      "line": 333,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#launcher-runtime",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-app/src/select.rs",
       "from_symbol": "vibe_app::select",
       "line": 4,
@@ -112248,7 +112613,7 @@
     {
       "file": "crates/vibe-app/src/settings.rs",
       "from_symbol": "vibe_app::settings::SettingsRoot::lock_within",
-      "line": 358,
+      "line": 370,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#index",
       "verb": "implements"
@@ -112264,7 +112629,7 @@
     {
       "file": "crates/vibe-app/src/settings.rs",
       "from_symbol": "vibe_app::settings::SettingsRoot::path_links_dir",
-      "line": 248,
+      "line": 260,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#path-directories",
       "verb": "implements"
@@ -112280,7 +112645,7 @@
     {
       "file": "crates/vibe-app/src/settings.rs",
       "from_symbol": "vibe_app::settings::SettingsRoot::proxy_dir",
-      "line": 229,
+      "line": 241,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#proxy",
       "verb": "implements"
@@ -112296,7 +112661,7 @@
     {
       "file": "crates/vibe-app/src/settings.rs",
       "from_symbol": "vibe_app::settings::write_atomic",
-      "line": 420,
+      "line": 432,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-059#principle",
       "verb": "implements"
@@ -112568,7 +112933,7 @@
     {
       "file": "crates/vibe-app/src/steps/kinds.rs",
       "from_symbol": "vibe_app::steps::kinds::run",
-      "line": 142,
+      "line": 143,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#kinds",
       "verb": "implements"
@@ -112840,7 +113205,7 @@
     {
       "file": "crates/vibe-app/src/steps/run.rs",
       "from_symbol": "vibe_app::steps::run::Run<'a>::new",
-      "line": 87,
+      "line": 91,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#execution",
       "verb": "implements"
@@ -113825,7 +114190,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::a_bare_name_that_is_neither_a_slot_nor_one_package_is_refused_by_name",
-      "line": 366,
+      "line": 367,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST-OUTPUT",
       "verb": "verifies"
@@ -113833,7 +114198,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::a_channel_narrows_the_listing_and_an_undeclared_one_is_refused_by_name",
-      "line": 282,
+      "line": 283,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#CHANNEL-SYNTAX",
       "verb": "verifies"
@@ -113841,7 +114206,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::a_coordinate_names_one_package_whether_or_not_it_is_installed",
-      "line": 414,
+      "line": 415,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST-OUTPUT",
       "verb": "verifies"
@@ -113849,7 +114214,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::a_domain_that_cannot_be_read_is_a_refusal_naming_the_package",
-      "line": 401,
+      "line": 402,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST",
       "verb": "verifies"
@@ -113857,7 +114222,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::a_pattern_narrows_the_listing_by_prefix_and_a_bad_one_is_refused_by_name",
-      "line": 440,
+      "line": 441,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST-OUTPUT",
       "verb": "verifies"
@@ -113865,7 +114230,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::a_slot_that_is_off_says_so_in_the_trailer",
-      "line": 242,
+      "line": 243,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST-OUTPUT",
       "verb": "verifies"
@@ -113873,7 +114238,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::a_slot_with_two_packages_lists_each_under_its_own_heading",
-      "line": 349,
+      "line": 350,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST-OUTPUT",
       "verb": "verifies"
@@ -113881,7 +114246,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::an_installation_the_domain_no_longer_carries_is_still_listed",
-      "line": 333,
+      "line": 334,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST",
       "verb": "verifies"
@@ -113889,7 +114254,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::app_versions_unknown_package_is_refused",
-      "line": 491,
+      "line": 492,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST-OUTPUT",
       "verb": "verifies"
@@ -113897,7 +114262,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::every_version_is_listed_newest_first_with_its_origin_and_channels",
-      "line": 158,
+      "line": 159,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST-OUTPUT",
       "verb": "verifies"
@@ -113905,7 +114270,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::installed_keeps_only_what_this_home_holds",
-      "line": 306,
+      "line": 307,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST-OUTPUT",
       "verb": "verifies"
@@ -113913,7 +114278,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::the_limit_shows_the_newest_rows_and_counts_the_rest",
-      "line": 257,
+      "line": 258,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST-OUTPUT",
       "verb": "verifies"
@@ -113921,7 +114286,7 @@
     {
       "file": "crates/vibe-app/src/versions/tests.rs",
       "from_symbol": "vibe_app::versions::tests::the_local_state_of_each_version_is_the_home_s_own",
-      "line": 200,
+      "line": 201,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-075#VERSIONS-LIST-OUTPUT",
       "verb": "verifies"

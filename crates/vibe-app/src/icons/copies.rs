@@ -168,6 +168,7 @@ mod tests {
                 app_root: PathBuf::from("/nowhere"),
             },
             portable: false,
+            system_launcher: None,
             launchers: vec![LauncherDecl {
                 id: "main".into(),
                 icon: launcher_icon,

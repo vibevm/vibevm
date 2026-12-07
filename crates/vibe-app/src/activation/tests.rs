@@ -41,6 +41,7 @@ fn home(versions: &[&str], default: Option<&str>, off: bool) -> Index {
                     directory: "d".to_owned(),
                 },
                 portable: true,
+                system_launcher: None,
                 launchers: Vec::new(),
                 public_commands: Vec::new(),
                 path_dirs: vec!["bin".to_owned()],

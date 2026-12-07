@@ -31,6 +31,7 @@ fn record(version: &str, entries: &[(&str, bool)]) -> Installation {
             app_root: Path::new("/opt/stateful").to_path_buf(),
         },
         portable: false,
+        system_launcher: None,
         launchers: Vec::new(),
         public_commands: Vec::new(),
         path_dirs: Vec::new(),

@@ -71,6 +71,7 @@ fn installed(option: &str, features: &[&str]) -> Index {
                 directory: "demo".into(),
             },
             portable: true,
+            system_launcher: None,
             launchers: vec![],
             public_commands: vec![],
             path_dirs: Vec::new(),

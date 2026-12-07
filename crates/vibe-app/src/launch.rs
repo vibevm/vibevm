@@ -4,6 +4,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#launcher-paths");
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-059#launcher-operations");
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -140,6 +141,8 @@ pub struct ResolvedLauncher {
     pub executable: PathBuf,
     pub args: Vec<String>,
     pub working_directory: Option<PathBuf>,
+    /// Expanded per-launcher environment overrides applied to the spawned process.
+    pub env: BTreeMap<String, String>,
     pub icon: Option<PathBuf>,
     pub icon_diagnostic: Option<String>,
 }
@@ -195,6 +198,11 @@ pub fn resolve(launcher: &LauncherDecl, vars: &TemplateVars) -> Result<ResolvedL
         .iter()
         .map(|arg| expand_template(arg, &vars))
         .collect::<Result<Vec<_>, _>>()?;
+    let env = launcher
+        .env
+        .iter()
+        .map(|(key, value)| Ok((key.clone(), expand_template(value, &vars)?)))
+        .collect::<Result<BTreeMap<_, _>, String>>()?;
     let short_form = match &launcher.icon {
         Some(IconDecl::Path(template)) if !template.is_empty() => Some(template.as_str()),
         _ => None,
@@ -210,6 +218,7 @@ pub fn resolve(launcher: &LauncherDecl, vars: &TemplateVars) -> Result<ResolvedL
         executable,
         args,
         working_directory,
+        env,
         icon,
         icon_diagnostic,
     })
@@ -329,6 +338,7 @@ pub fn run(
     let mut command = Command::new(&resolved.executable);
     command
         .args(with_operands(&resolved.args, request.extra_args))
+        .envs(&resolved.env)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit());
@@ -470,6 +480,61 @@ mod tests {
         );
         fs::set_permissions(root.join("bin/tool"), fs::Permissions::from_mode(0o644)).unwrap();
         assert!(resolve(&launcher("bin/tool"), &vars(&root)).is_err());
+    }
+
+    #[test]
+    fn launcher_env_expands_templates_and_applies_to_command() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let project = root.join("proj");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        let out_file = root.join("env.out");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s|%s|%s|%s\\n' \"$R\" \"$B\" \"$P\" \"$H\" > '{}'\n",
+            out_file.display()
+        );
+        fs::write(root.join("bin/tool"), script).unwrap();
+        fs::set_permissions(root.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut decl = launcher("$app_bin/tool");
+        decl.kind = Some(LauncherKind::Command);
+        decl.args.clear();
+        decl.env.insert("R".into(), "$app_root".into());
+        decl.env.insert("B".into(), "$app_bin".into());
+        decl.env.insert("P".into(), "$project_root".into());
+        decl.env.insert("H".into(), "$vibe_home".into());
+
+        // Missing project_root reports project_required when launcher.env references it.
+        assert_eq!(resolve(&decl, &vars(&root)).unwrap_err(), PROJECT_REQUIRED);
+
+        let with_project = TemplateVars {
+            project_root: Some(project.clone()),
+            ..vars(&root)
+        };
+        let resolved = resolve(&decl, &with_project).unwrap();
+        assert_eq!(resolved.env["R"], root.display().to_string());
+        assert_eq!(resolved.env["B"], root.join("bin").display().to_string());
+        assert_eq!(resolved.env["P"], project.display().to_string());
+        assert_eq!(resolved.env["H"], root.join("home").display().to_string());
+
+        let status = Command::new(&resolved.executable)
+            .envs(&resolved.env)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let observed = fs::read_to_string(&out_file).unwrap();
+        assert_eq!(
+            observed.trim(),
+            format!(
+                "{}|{}|{}|{}",
+                root.display(),
+                root.join("bin").display(),
+                project.display(),
+                root.join("home").display()
+            )
+        );
     }
 }
 

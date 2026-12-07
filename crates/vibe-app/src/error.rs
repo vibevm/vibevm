@@ -431,6 +431,8 @@ pub enum AppError {
     Versions(#[from] crate::error_versions::VersionsError),
     #[error(transparent)]
     VersionFile(Box<VersionFileError>),
+    #[error(transparent)]
+    Runner(#[from] crate::error_runners::RunnerError),
     #[error(
         "not_installed: application `{package}` is not installed in {home} (violates spec://org.vibevm.core/vibevm/common/PROP-059#commands; \
          fix: {fix})"

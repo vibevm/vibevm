@@ -93,6 +93,7 @@ fn runtime_refuses_programmatic_plan_collisions_without_values_or_work_publicati
                 allow_install_fallback: false,
                 replaces: None,
                 paths: StepPaths::default(),
+                launcher_mode: vibe_exe_runner_kit::LauncherMode::Binary,
             },
         );
         let error = match result {
@@ -128,6 +129,7 @@ fn runtime_refuses_programmatic_plan_collisions_without_values_or_work_publicati
                     allow_install_fallback: false,
                     replaces: None,
                     paths: StepPaths::default(),
+                    launcher_mode: vibe_exe_runner_kit::LauncherMode::Binary,
                 }
             )
             .is_ok(),

@@ -198,6 +198,7 @@ mod tests {
                     directory: "apps/editor/org.example.editor@1.0.0".into(),
                 },
                 portable: true,
+                system_launcher: None,
                 launchers: vec![
                     launcher("edit", LauncherKind::Gui),
                     launcher("tool", LauncherKind::Command),

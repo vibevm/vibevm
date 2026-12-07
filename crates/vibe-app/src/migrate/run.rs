@@ -341,6 +341,9 @@ impl Session<'_> {
             transfer: &transfer,
             migration: Some(&migration),
             ecosystem: ecosystem.as_ref(),
+            launcher_mode: vibe_exe_runner_kit::LauncherMode::Binary,
+            wrappers: None,
+            app_icon: None,
         };
         match run_step(&cx, half.step) {
             Ok(_) => {

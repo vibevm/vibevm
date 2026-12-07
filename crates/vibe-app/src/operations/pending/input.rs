@@ -187,5 +187,6 @@ pub(crate) fn restore(
         // walk belongs to the command the user typed and is not replayed
         // (`PROP-077#APP-RECOMMENDS-MECHANICS`).
         recommends: false,
+        launcher_mode: Default::default(),
     })
 }

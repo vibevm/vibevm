@@ -216,6 +216,18 @@ impl SettingsRoot {
         self.applications_dir().join("exported.json")
     }
 
+    /// `<home>/applications/runners.toml`: the schema-1 receipt ledger of
+    /// installed wrapper binaries and managed scripts (`PROP-059#launcher-runtime`).
+    ///
+    /// ```
+    /// let dir = tempfile::tempdir().unwrap();
+    /// let settings = vibe_app::SettingsRoot::new(dir.path());
+    /// assert!(settings.runners_path().ends_with("applications/runners.toml"));
+    /// ```
+    pub fn runners_path(&self) -> PathBuf {
+        self.applications_dir().join("runners.toml")
+    }
+
     pub fn storage_path(&self) -> PathBuf {
         self.root.join("storage.toml")
     }
