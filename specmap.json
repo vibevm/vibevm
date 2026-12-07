@@ -95308,19 +95308,19 @@
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "item_kind": "fn",
-      "line": 284,
+      "line": 141,
       "symbol": "vibe_workflow::diagnose::diagnose",
-      "end_line": 289,
+      "end_line": 146,
       "fingerprint": "tok1:c706e0b19f2eb5273ae9047cc9d7a82b1dcc8e32258951a09be3c7ffd1f78f5c"
     },
     {
       "crate_name": "vibe-workflow",
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "item_kind": "fn",
-      "line": 290,
+      "line": 147,
       "symbol": "vibe_workflow::diagnose::diagnose_held",
-      "end_line": 460,
-      "fingerprint": "tok1:9c8a1d38891b6c71a6828e3bc53c2f8ceba84a4fb5e8fafa7b236c1b0f628073"
+      "end_line": 351,
+      "fingerprint": "tok1:0d64e5508aacfc040a9af1843a9357e8ca9f0205fa8153e2054ddf5b5938988b"
     },
     {
       "crate_name": "vibe-workflow",
@@ -95339,6 +95339,15 @@
       "symbol": "vibe_workflow::diagnose::import",
       "end_line": 2,
       "fingerprint": "tok1:bdacb82be43ca4b5a3a3c4d08e67b7f28635438a5a356d2c1a5364b24014b17a"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/src/diagnose/tree.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_workflow::diagnose::tree",
+      "end_line": 2,
+      "fingerprint": "tok1:5a4dad0fd6aac320f91f6be5c159c21fd223d70a014676f0986fd98d22970612"
     },
     {
       "crate_name": "vibe-workflow",
@@ -96095,6 +96104,42 @@
       "symbol": "vibe_workflow::tests::diagnose_distinguishes_consumer_domains::diagnose_supports_sdd_and_legacy_vibesdd_and_detects_cross_group_drift",
       "end_line": 489,
       "fingerprint": "tok1:4a8e967db260ce52680f334233550b6bace3a2280f102aa4feeb3b7ff1524c59"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/diagnose_perf_and_scope.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_workflow::tests::diagnose_perf_and_scope",
+      "end_line": 2,
+      "fingerprint": "tok1:5a4dad0fd6aac320f91f6be5c159c21fd223d70a014676f0986fd98d22970612"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/diagnose_perf_and_scope.rs",
+      "item_kind": "fn",
+      "line": 106,
+      "symbol": "vibe_workflow::tests::diagnose_perf_and_scope::cargo_workspace_members_fold_into_root_while_independent_domains_remain_separate",
+      "end_line": 203,
+      "fingerprint": "tok1:48804e32566872230396a3c878e94a6b1c5fdf9be7a72ac0a56bf34d824d9a12"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/diagnose_perf_and_scope.rs",
+      "item_kind": "fn",
+      "line": 21,
+      "symbol": "vibe_workflow::tests::diagnose_perf_and_scope::skips_nested_git_worktrees_and_agent_dirs_without_slop_unsafe_path",
+      "end_line": 68,
+      "fingerprint": "tok1:64096d79e454b931b9bf512bd590ffc4c5d5ab3885b9f7d8ee462decb089adb1"
+    },
+    {
+      "crate_name": "vibe-workflow",
+      "file": "crates/vibe-workflow/tests/diagnose_perf_and_scope.rs",
+      "item_kind": "fn",
+      "line": 70,
+      "symbol": "vibe_workflow::tests::diagnose_perf_and_scope::source_level_top_down_skips_source_reads_when_l1_present_but_fails_closed_at_l0",
+      "end_line": 104,
+      "fingerprint": "tok1:885d00e37c74f16c165ba5fa69b54323e29cda49fb8e4b217e70957d6cb82a6c"
     },
     {
       "crate_name": "vibe-workflow",
@@ -180903,7 +180948,7 @@
     {
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "from_symbol": "vibe_workflow::diagnose::diagnose",
-      "line": 285,
+      "line": 142,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
       "verb": "implements"
@@ -180911,7 +180956,7 @@
     {
       "file": "crates/vibe-workflow/src/diagnose.rs",
       "from_symbol": "vibe_workflow::diagnose::diagnose_held",
-      "line": 291,
+      "line": 148,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#MCP-WORKFLOW-TOOLS",
       "verb": "implements"
@@ -180930,6 +180975,14 @@
       "line": 2,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-096#TRACK-F-KIRO-AND-SCHEMAS",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/src/diagnose/tree.rs",
+      "from_symbol": "vibe_workflow::diagnose::tree",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
       "verb": "implements"
     },
     {
@@ -181601,6 +181654,38 @@
       "file": "crates/vibe-workflow/tests/diagnose_distinguishes_consumer_domains.rs",
       "from_symbol": "vibe_workflow::tests::diagnose_distinguishes_consumer_domains::diagnose_supports_sdd_and_legacy_vibesdd_and_detects_cross_group_drift",
       "line": 416,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/diagnose_perf_and_scope.rs",
+      "from_symbol": "vibe_workflow::tests::diagnose_perf_and_scope",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/diagnose_perf_and_scope.rs",
+      "from_symbol": "vibe_workflow::tests::diagnose_perf_and_scope::cargo_workspace_members_fold_into_root_while_independent_domains_remain_separate",
+      "line": 107,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/diagnose_perf_and_scope.rs",
+      "from_symbol": "vibe_workflow::tests::diagnose_perf_and_scope::skips_nested_git_worktrees_and_agent_dirs_without_slop_unsafe_path",
+      "line": 22,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-workflow/tests/diagnose_perf_and_scope.rs",
+      "from_symbol": "vibe_workflow::tests::diagnose_perf_and_scope::source_level_top_down_skips_source_reads_when_l1_present_but_fails_closed_at_l0",
+      "line": 71,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE",
       "verb": "verifies"
@@ -225475,7 +225560,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:6e6b9308626b461618100ff56f0d3cc21bdfb6428751406b22d4491183c8ab50",
+      "content_hash": "sha256:ab26d53d0a724027630d589d2215e21472de9037f50b5de6e10e8d4bbf104f9a",
       "doc_path": "common/PROP-093",
       "file": "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml",
       "heading": "PROP-093 — The workflow driver and its control levels",
@@ -225574,7 +225659,7 @@
     },
     {
       "anchor": "diagnosis",
-      "content_hash": "sha256:c7e90e161d03910e7682fef8fb98574dd66efe8ce35355c4e57fdeaaf86961a4",
+      "content_hash": "sha256:1547473b1913f59c1d2d90b5db2d6aa8fc906c4fad759673c51aeed26c6b4d3d",
       "doc_path": "common/PROP-093",
       "file": "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml",
       "heading": "6. Diagnose the consumer, not the package catalogue",
@@ -225583,10 +225668,10 @@
     },
     {
       "anchor": "WF-CONSUMER-DIAGNOSE",
-      "content_hash": "sha256:6b6522f8b82ec11c64c95ae14099dc9da3b274d66f1b2a8ef440c4ddc89f0931",
+      "content_hash": "sha256:adda0d3d46c62750a27a184e5c3ac71962b971375ac1dc9ed342983c24dc88be",
       "doc_path": "common/PROP-093",
       "file": "vibevm/vibespecs/common/PROP-093-workflow-driver-and-control-levels.xml",
-      "heading": "Read the selected consumer root without initializing it or requiring an open change, map or manifest. Distinguish published package, installed registration, project process and change override (`spec://org.vibevm.core/vibevm/common/PROP-091#VIBESDD-PROCESS`). Evaluate each domain against its own consumer manifest and lock, excluding vendored and published slots under `vibepacks/` and nested projects as evidence for the parent. Apply the following evidence rows from higher to lower within that domain:\n    L7: the consumer requires `vibesdd` at `>=1.0.15`, selects `[project].process = \"vibesdd\"`, has a current lock and zero unresolved host specmap errors. Installation alone does not qualify.\n    L6: the consumer requires older `vibesdd` (`1.0.14`) or its lock or skills lag the current release.\n    L5: native consumer `vibe.toml` and `vibevm/vibespecs/` exist without a `vibesdd` dependency.\n    L4a: OpenSpec `openspec/`; L4b: SpecKit `.specify/` AND `specs/`; L4c: Kiro `.kiro/specs/`. These are external-domain witnesses without a native manifest, or for a mounted dialect, not proof of native enrollment.\n    L3: agent rules (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules/*` or `.github/copilot-instructions.md`) with no L4–L7 witness.\n    L2: informal specs (`docs/rfc*`, `*.feature`, PRD or ADR specs) with no L3–L7 witness.\n    L1: prose (`README*` or `docs/`) or machine schemas (`*.openapi.*`, `*.proto`, `*.graphql`, `*.sql` or `*.schema.json`) with no L2–L7 witness.\n    L0b: source code with a detected test suite; L0a: source code without one. Neither is a fallback for unreadable evidence; both exclude L1–L7 witnesses.\n    Report separate level rows and supporting witnesses for hybrid or monorepo domains, with `mixed: true` for mixed evidence, never one highest repository level. If a level cannot be established, report `unknown` and the missing or conflicting evidence. Report change-level overrides separately. Health (`H`) is a separate observational axis: name scope, witness, count and denominator for each measurement; missing, stale or inconclusive evidence is `unknown`, never zero or healthy. For native `L5`–`L7` domains, include observational PROP-043 fact-terminality counts (`classified`, `terminal`, `pending`, `unclassified`, `void` and invalid `requires`-on-`void` syntax findings) via `progress-core`. Recommend `adopt` for brownfield domains, `import` for external SDD, `bridge` for legacy VibeVM and `upgrade` for release upgrades; `deslop` is independent of level. Diagnosis neither starts a route nor promotes observations to norms. @requires:implementation,verification @status:impl/done",
+      "heading": "Read the selected consumer root without initializing it or requiring an open change, map or manifest. Distinguish published package, installed registration, project process and change override (`spec://org.vibevm.core/vibevm/common/PROP-091#VIBESDD-PROCESS`). Evaluate each domain against its own consumer manifest and lock, excluding vendored and published slots under `vibepacks/` and nested projects as evidence for the parent. Exclude non-root nested `.git` directories and agent or worktree directories (`.claude`, `.agents`, `.opencode`, `.qwen`, `.worktrees`, `.zcode`) from domain tree discovery while verifying installed skill projections directly. Fold Cargo `[workspace].members` (respecting `[workspace].exclude`) that lack their own native manifest, non-Cargo manifest, dialect marker or cohort marker into their workspace root domain; keep standalone Cargo packages and excluded or independently marked members as separate domains. Apply the following evidence rows from higher to lower within that domain:\n    L7: the consumer requires `vibesdd` at `>=1.0.15`, selects `[project].process = \"vibesdd\"`, has a current lock and zero unresolved host specmap errors. Installation alone does not qualify.\n    L6: the consumer requires older `vibesdd` (`1.0.14`) or its lock or skills lag the current release.\n    L5: native consumer `vibe.toml` and `vibevm/vibespecs/` exist without a `vibesdd` dependency.\n    L4a: OpenSpec `openspec/`; L4b: SpecKit `.specify/` AND `specs/`; L4c: Kiro `.kiro/specs/`. These are external-domain witnesses without a native manifest, or for a mounted dialect, not proof of native enrollment.\n    L3: agent rules (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules/*` or `.github/copilot-instructions.md`) with no L4–L7 witness.\n    L2: informal specs (`docs/rfc*`, `*.feature`, PRD or ADR specs) with no L3–L7 witness.\n    L1: prose (`README*` or `docs/`) or machine schemas (`*.openapi.*`, `*.proto`, `*.graphql`, `*.sql` or `*.schema.json`) with no L2–L7 witness.\n    L0b: source code with a detected test suite; L0a: source code without one. Evaluate `L3`–`L1` witnesses before reading source bytes for `L0b`/`L0a`. Neither is a fallback for unreadable evidence; both exclude L1–L7 witnesses.\n    Report separate level rows and supporting witnesses for hybrid or monorepo domains, with `mixed: true` for mixed evidence, never one highest repository level. If a level cannot be established, report `unknown` and the missing or conflicting evidence. Report change-level overrides separately. Health (`H`) is a separate observational axis: name scope, witness, count and denominator for each measurement; missing, stale or inconclusive evidence is `unknown`, never zero or healthy. For native `L5`–`L7` domains, include observational PROP-043 fact-terminality counts (`classified`, `terminal`, `pending`, `unclassified`, `void` and invalid `requires`-on-`void` syntax findings) via `progress-core`. Recommend `adopt` for brownfield domains, `import` for external SDD, `bridge` for legacy VibeVM and `upgrade` for release upgrades; `deslop` is independent of level. Diagnosis neither starts a route nor promotes observations to norms. @requires:implementation,verification @status:impl/done",
       "line": 32,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE"
     },

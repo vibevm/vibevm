@@ -2,10 +2,12 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-093#WF-CONSUMER-DIAGNOSE");
 mod evidence;
 mod import;
+mod tree;
 use crate::tracks::import_dialect::ImportPreview;
 use crate::{error::WorkflowErrorCode, model::WorkflowTrack};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use tree::{Domain, Partition, Tree, cargo_workspace_matches, cargo_workspace_members, ignored};
 use vibe_core::{
     PackageKind,
     manifest::{LockedPackage, Manifest, SpecFormat, dialect_rows, mount_directory},
@@ -20,7 +22,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-use vibe_safefs::{ChildKind, Pinned, Project};
+use vibe_safefs::Project;
 
 #[derive(Debug, Serialize)]
 pub struct Diagnosis {
@@ -80,151 +82,6 @@ fn local<'a>(root: &str, path: &'a str) -> Option<&'a str> {
         Some(path)
     } else {
         path.strip_prefix(root)?.strip_prefix('/')
-    }
-}
-fn ignored(name: &str) -> bool {
-    matches!(
-        name,
-        ".git" | ".vibe" | "target" | "node_modules" | "vibedeps" | "vibepacks"
-    )
-}
-#[derive(Default)]
-struct Tree {
-    dirs: BTreeSet<String>,
-    files: BTreeSet<String>,
-    errors: BTreeSet<String>,
-}
-impl Tree {
-    fn walk(&mut self, project: &Project, dir: &Pinned, root: &str) {
-        let Ok(names) = project.child_names(dir) else {
-            self.errors.insert(root.into());
-            return;
-        };
-        for name in names.into_iter().filter(|n| !ignored(n)) {
-            let path = join(root, &name);
-            match dir.child_kind(&name) {
-                Ok(Some(ChildKind::Directory)) => {
-                    self.dirs.insert(path.clone());
-                    match dir.open_child(&name) {
-                        Ok(d) => self.walk(project, &d, &path),
-                        Err(_) => {
-                            self.errors.insert(path);
-                        }
-                    }
-                }
-                Ok(Some(ChildKind::Regular)) => {
-                    self.files.insert(path);
-                }
-                _ => {
-                    self.errors.insert(path);
-                }
-            }
-        }
-    }
-    fn markers(&self, root: &str) -> Vec<(&'static str, Vec<String>)> {
-        [
-            ("L4a", &["openspec"][..]),
-            ("L4b", &[".specify", "specs"]),
-            ("L4c", &[".kiro/specs"]),
-        ]
-        .into_iter()
-        .filter_map(|(level, paths)| {
-            let paths: Vec<_> = paths.iter().map(|p| join(root, p)).collect();
-            paths
-                .iter()
-                .all(|p| self.dirs.contains(p))
-                .then_some((level, paths))
-        })
-        .collect()
-    }
-}
-struct Domain<'a> {
-    root: &'a str,
-    project: &'a Project,
-    tree: &'a Tree,
-    boundaries: &'a BTreeSet<String>,
-}
-impl Domain<'_> {
-    fn owns(&self, path: &str) -> bool {
-        !self.boundaries.iter().any(|b| {
-            b != self.root
-                && local(self.root, b).is_some()
-                && (path == b || local(b, path).is_some())
-        })
-    }
-    fn text(&self, path: &str) -> Option<String> {
-        String::from_utf8(self.project.read_source_bytes(path).ok()??).ok()
-    }
-    fn files(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.tree.files.iter().filter_map(|p| {
-            local(self.root, p)
-                .filter(|_| self.owns(p))
-                .map(|r| (p.as_str(), r))
-        })
-    }
-    fn source_level(&self, row: &mut DomainRow) -> &'static str {
-        let mut levels: [Vec<String>; 5] = Default::default();
-        for (path, rel) in self.files() {
-            let lower = rel.to_ascii_lowercase();
-            let name = lower.rsplit('/').next().unwrap_or(&lower);
-            let ext = name.rsplit_once('.').map(|s| s.1).unwrap_or("");
-            let slot = if matches!(
-                rel,
-                "CLAUDE.md" | "AGENTS.md" | ".github/copilot-instructions.md"
-            ) || rel.starts_with(".cursor/rules/")
-            {
-                0
-            } else if lower.starts_with("docs/rfc")
-                || ext == "feature"
-                || ((name.starts_with("prd") || name.starts_with("adr")) && ext == "md")
-            {
-                1
-            } else if name.starts_with("readme")
-                || name.contains(".openapi.")
-                || matches!(ext, "proto" | "graphql" | "sql")
-                || name.ends_with(".schema.json")
-            {
-                2
-            } else if matches!(ext, "rs" | "go" | "py" | "js" | "ts" | "java" | "c" | "cpp") {
-                let Some(text) = self.text(path) else {
-                    row.missing.push(path.into());
-                    return "unknown";
-                };
-                if rel.split('/').any(|p| p == "tests")
-                    || name.ends_with("_test.go")
-                    || (ext == "py" && name.starts_with("test_"))
-                    || name.ends_with(".test.ts")
-                    || (ext == "rs" && text.contains("#[test]"))
-                {
-                    3
-                } else {
-                    4
-                }
-            } else {
-                continue;
-            };
-            levels[slot].push(path.into());
-        }
-        let docs = join(self.root, "docs");
-        if self.tree.dirs.contains(&docs) && self.owns(&docs) {
-            levels[2].push(docs);
-        }
-        for dir in &self.tree.dirs {
-            if self.owns(dir)
-                && local(self.root, dir)
-                    .is_some_and(|p| p.to_ascii_lowercase().starts_with("docs/rfc"))
-            {
-                levels[1].push(dir.clone());
-            }
-        }
-        for (level, paths) in ["L3", "L2", "L1", "L0b", "L0a"].into_iter().zip(levels) {
-            if !paths.is_empty() {
-                row.witnesses = paths;
-                return level;
-            }
-        }
-        row.missing.push("no adoption evidence".into());
-        "unknown"
     }
 }
 impl DomainRow {
@@ -300,15 +157,21 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
     tree.walk(project, &dir, "");
     let mut roots = BTreeSet::from([String::new()]);
     let mut native = BTreeMap::new();
+    let mut cargo_dirs = BTreeSet::new();
+    let mut other_triggers = BTreeSet::new();
     for path in &tree.files {
         let (base, name) = path.rsplit_once('/').unwrap_or(("", path));
-        if matches!(
+        if name == "Cargo.toml" {
+            cargo_dirs.insert(base.to_owned());
+        } else if matches!(
             name,
-            "vibe.toml" | "Cargo.toml" | "package.json" | "go.mod" | "pyproject.toml"
+            "vibe.toml" | "package.json" | "go.mod" | "pyproject.toml"
         ) {
+            other_triggers.insert(base.to_owned());
             roots.insert(base.into());
         }
         if let Some(cohort) = crate::tracks::adopt::cohort_marker(path) {
+            other_triggers.insert(cohort.to_owned());
             roots.insert(cohort.into());
         }
         if name == "vibe.toml" {
@@ -323,8 +186,38 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
         }
     }
     for d in &tree.dirs {
-        if !tree.markers(d).is_empty() {
-            roots.insert(d.clone());
+        for cand in [
+            d.strip_suffix("/openspec"),
+            d.strip_suffix("/.specify"),
+            d.strip_suffix("/.kiro/specs"),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !tree.markers(cand).is_empty() {
+                other_triggers.insert(cand.to_owned());
+                roots.insert(cand.to_owned());
+            }
+        }
+    }
+    let mut workspaces = BTreeMap::new();
+    for ws_root in &cargo_dirs {
+        if let Some(ws) = cargo_workspace_members(project, ws_root) {
+            workspaces.insert(ws_root.clone(), ws);
+        }
+    }
+    for dir in cargo_dirs {
+        if dir.is_empty() || other_triggers.contains(&dir) {
+            roots.insert(dir);
+            continue;
+        }
+        let folded = workspaces.iter().any(|(ws_root, (members, exclude))| {
+            ws_root != &dir
+                && local(ws_root, &dir)
+                    .is_some_and(|rel| cargo_workspace_matches(rel, members, exclude))
+        });
+        if !folded {
+            roots.insert(dir);
         }
     }
     let mut mounts: BTreeMap<String, Vec<(&str, Vec<String>)>> = BTreeMap::new();
@@ -377,6 +270,7 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
             }
         }
     }
+    let partition = Partition::build(&tree, &boundaries);
     let mut domains = Vec::new();
     for base in &roots {
         let d = Domain {
@@ -384,6 +278,7 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
             root: base,
             tree: &tree,
             boundaries: &boundaries,
+            partition: &partition,
         };
         let mut row = DomainRow::new(base);
         let markers = tree.markers(base);
@@ -391,12 +286,7 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
             mounts.entry(base.clone()).or_default().extend(markers);
             continue;
         }
-        row.missing.extend(
-            tree.errors
-                .iter()
-                .filter(|p| (p.as_str() == base || local(base, p).is_some()) && d.owns(p))
-                .cloned(),
-        );
+        row.missing.extend(d.errors().map(str::to_owned));
         if row.missing.is_empty() {
             if let Some(m) = native.get(base) {
                 row.witnesses.push(join(base, "vibe.toml"));
@@ -432,6 +322,7 @@ pub fn diagnose_held(project: &Project) -> Result<Diagnosis, WorkflowErrorCode> 
                 root: source,
                 tree: &tree,
                 boundaries: &boundaries,
+                partition: &partition,
             };
             import::preview(&domain, &mut row, source, Some((&d.dialect, &d.edition)));
         }
@@ -468,6 +359,9 @@ const SKILLS: [&str; 6] = [
 ];
 
 fn catalog(d: &Domain<'_>, row: &mut DomainRow) {
+    if !d.tree.dirs.contains(&join(d.root, "vibevm")) {
+        return;
+    }
     for group in [SDD_GROUP, LEGACY_GROUP] {
         let base = join(d.root, &format!("vibevm/vibepacks/{group}/vibesdd"));
         let Ok(dir) = d.project.dir(&base.split('/').collect::<Vec<_>>(), false) else {
@@ -569,7 +463,7 @@ fn installed(
         let mut matched = false;
         for agent in [".agents", ".claude", ".opencode", ".qwen"] {
             let dest = format!("{agent}/skills/{}", skill.name);
-            let Some(_) = project
+            let Some(skill_dir) = project
                 .dir_if_present(&dest.split('/').collect::<Vec<_>>())
                 .ok()?
             else {
@@ -577,12 +471,7 @@ fn installed(
             };
             let mut ok = true;
             for (p, b) in &owned {
-                if project
-                    .read_source_bytes(&format!("{dest}/{p}"))
-                    .ok()?
-                    .as_ref()
-                    != Some(*b)
-                {
+                if project.read_source_bytes_in(&skill_dir, p).ok()?.as_ref() != Some(*b) {
                     ok = false;
                 }
             }
