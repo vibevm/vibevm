@@ -63,6 +63,8 @@ mod harness;
 #[cfg(test)]
 #[path = "system_prompt/host_repo.rs"]
 mod host_repo;
+/// Cache-stable transfer between worktrees.
+pub mod hydrate;
 #[path = "system_prompt/lane.rs"]
 mod lane;
 #[path = "system_prompt/markers.rs"]

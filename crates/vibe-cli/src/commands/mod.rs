@@ -126,6 +126,7 @@ pub mod why;
 pub mod workflow;
 pub mod workspace;
 pub(crate) mod workspace_tui;
+pub mod wt;
 
 mod tg_share_install;
 

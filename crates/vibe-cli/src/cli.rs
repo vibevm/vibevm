@@ -75,6 +75,7 @@ mod user;
 mod vars;
 mod vvm;
 mod workspace;
+pub(crate) mod wt;
 
 pub use agentic::*;
 pub use aiui::*;

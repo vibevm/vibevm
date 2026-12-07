@@ -361,6 +361,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             | CacheSubcommand::Check(_)
             | CacheSubcommand::Import(_) => FiniteFallback("Command cache"),
         },
+        Command::Wt(_) => TerminalPassthrough,
         Command::Workspace(args) => match &args.command {
             WorkspaceSubcommand::Publish(_) => FiniteFallback("Command workspace publish"),
         },

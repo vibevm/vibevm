@@ -463,6 +463,7 @@ fn run() -> ExitCode {
                 Err(error) => Err(error),
             },
             Command::Cache(args) => commands::cache::run(&ctx, args, cli.offline),
+            Command::Wt(args) => commands::wt::run(&ctx, args),
             Command::Workspace(args) => commands::workspace::run(&ctx, args),
             Command::Kit(args) => commands::kit::run(&ctx, args),
             Command::Vvm(args) => {

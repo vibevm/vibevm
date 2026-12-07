@@ -357,6 +357,10 @@ pub enum Command {
     #[command(display_order = grouped_help::WORKSPACES)]
     Workspace(WorkspaceArgs),
 
+    /// Manage and hydrate Git worktrees.
+    #[command(display_order = grouped_help::WORKSPACES)]
+    Wt(wt::WtArgs),
+
     /// Manage vibevm's own versions on this machine — the VibeVM Version
     /// Manager (VVM, PROP-019). `vibe self install <selector>` builds and
     /// installs a version from source; `vibe self use` switches the active
