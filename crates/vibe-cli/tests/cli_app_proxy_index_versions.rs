@@ -147,7 +147,15 @@ fn actual_proxy_refuses_unknown_protocol_and_nested_fields_in_both_index_version
         "scope": "runtime",
         "weak": true,
     }]);
-    for original in [old, four, new.clone(), six, eight] {
+    // Protocol9: per-launcher environment overrides and systemLauncher flags
+    // (PROP-059 `#launcher-runtime`).
+    let mut nine = eight.clone();
+    nine["protocol"] = "vibe-user-applications/9".into();
+    nine["installations"]["org.example/rich@1.0.0"]["systemLauncher"] = true.into();
+    nine["installations"]["org.example/rich@1.0.0"]["launchers"][0]["env"] =
+        serde_json::json!({"APP_ROOT": "$app_root", "HOME_DIR": "$vibe_home"});
+    nine["installations"]["org.example/rich@1.0.0"]["launchers"][0]["systemLauncher"] = true.into();
+    for original in [old, four, new.clone(), six, eight, nine] {
         fs::write(&path, serde_json::to_vec(&original).unwrap()).unwrap();
         assert!(
             launch(&r, "legacy-cmd").status.success(),
@@ -245,6 +253,7 @@ fn original_image_reports_exact_reader_capabilities_without_changing_probe() {
         "vibe-user-applications/6",
         "vibe-user-applications/7",
         "vibe-user-applications/8",
+        "vibe-user-applications/9",
     ] {
         let out = Command::new(image)
             .args(["--supports-index", protocol])

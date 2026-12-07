@@ -34,6 +34,7 @@ pub(crate) mod project;
 mod records;
 mod report;
 mod resume;
+mod runner;
 mod runtime;
 pub(crate) mod session;
 pub(crate) mod short_name;
@@ -63,6 +64,10 @@ pub fn run(
     embedded_root: Option<&Path>,
     offline: bool,
 ) -> Result<Option<i32>> {
+    if let AppCommand::Runner(runner_args) = args.command {
+        runner::run(ctx, runner_args, args.path.as_deref(), args.global)?;
+        return Ok(None);
+    }
     let explicit_path = args.path.is_some();
     let project_root = home::selected_project(args.path.as_deref())?;
     let app_home = home::select(args.global, project_root.as_deref())?;
@@ -354,6 +359,7 @@ pub fn run(
             collection,
             remove_system,
             dry_run,
+            launchers,
         } => {
             if export_system || remove_system {
                 export::system(
@@ -364,6 +370,7 @@ pub fn run(
                         collection: collection.as_deref(),
                         project_root: project_root.as_deref(),
                         dry_run,
+                        launchers: &launchers,
                     },
                 )?;
                 return Ok(None);
@@ -527,6 +534,7 @@ pub fn run(
             catalog::launcher(ctx, &app_home, &key, change)?;
             Ok(None)
         }
+        AppCommand::Runner(_) => Ok(None),
         AppCommand::Start {
             package,
             launcher,

@@ -2,6 +2,7 @@
 use super::resolve::{CommandEnv, locate_command};
 use super::resolve::{Launch, Vars, expand, home_of, parse_session, resolve};
 use super::*;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -100,6 +101,7 @@ fn the_default_and_the_session_choice_select_the_provider() {
             executable: alpha.join("bin/tool"),
             args: vec![format!("--root={}", alpha.display()), "$x".into()],
             working_directory: Some(alpha.clone()),
+            env: BTreeMap::new(),
             skip: None,
         }
     );
@@ -210,6 +212,7 @@ fn caller_arguments_follow_the_launcher_arguments_literally() {
         executable: PathBuf::from("/bin/echo"),
         args: vec!["fixed value".into()],
         working_directory: Some(root.path().to_path_buf()),
+        env: BTreeMap::new(),
         skip: None,
     };
     let caller = [

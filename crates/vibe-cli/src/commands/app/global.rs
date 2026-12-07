@@ -11,6 +11,8 @@ use vibe_app::{
     ResolvedPackage, SettingsRoot, Start,
 };
 
+#[path = "global/launchers.rs"]
+pub(crate) mod launchers;
 mod node_remediation;
 #[path = "global/observation.rs"]
 mod observation;
@@ -18,6 +20,7 @@ pub(crate) mod refresh;
 mod removal;
 mod system_python;
 mod terminal;
+pub(crate) use launchers::{ExtrasAfter, apply_extras, auto_export_system};
 pub(crate) use observation::Observation;
 pub(crate) use removal::remove_request;
 pub use removal::uninstall;
@@ -163,13 +166,15 @@ pub(super) fn request(
         (None, true) => Start::Resume,
         (None, false) => Start::Fresh,
     };
+    let mode = launchers::effective_mode_from_user_config(steps.launchers.launcher_mode)?;
     Ok(InstallRequest {
         library,
         force,
         start,
         keep_work: steps.keep_work,
         ..plan_request(choice, &steps.choice)?
-    })
+    }
+    .with_launcher_mode(mode))
 }
 
 /// The selection and wizard answers of `vibe app plan`.
@@ -253,30 +258,7 @@ pub(crate) fn install_with_selected(
     if args.packages.len() != 1 {
         bail!("global install requires exactly one fully qualified application package");
     }
-    if args.path != Path::new(".")
-        || args.language.is_some()
-        || !args.features.is_empty()
-        || args.no_default_features
-        || args.all_features
-        || args.exact
-        || args.auth_required
-        || args.solver.is_some()
-        || args.prefer_embedded
-        || args.no_prefer_embedded
-        || args.no_default_registry
-        || args.embedded_short_circuit
-        || args.prefer_local
-        || args.no_prefer_local
-        || args.git.is_some()
-        || args.tag.is_some()
-        || args.branch.is_some()
-        || args.rev.is_some()
-        || args.git_auth.is_some()
-        || args.git_token_env.is_some()
-        || args.trace_compile
-    {
-        bail!("global install received project-only package flags");
-    }
+    launchers::reject_project_only_install_flags(&args)?;
     let offline = root_offline || args.offline;
     let settings = settings_root()?;
     let proxy_image = proxy_image()?;
@@ -408,6 +390,7 @@ pub(crate) fn install_with_selected(
         }
     });
     let outcome = display.report(ctx, outcome)?;
+    auto_export_system(&settings, &outcome.key, &args.steps.launchers)?;
     // `--write-version-file` writes the version this install resolved to,
     // and is reported in the same document (PROP-075
     // `#VERSION-FILE-WRITE`).
@@ -434,47 +417,6 @@ pub(crate) fn install_with_selected(
     // `#MIGRATION-FAILURE`).
     super::migrate::offer(ctx, &settings, &outcome.slot, &outcome.key);
     Ok(())
-}
-
-/// Where the apply resolves the new version's package tree from, and
-/// which lists it was told to leave out.
-#[derive(Clone, Copy)]
-pub(crate) struct ExtrasAfter<'a> {
-    pub registry: Option<&'a Path>,
-    pub embedded: Option<&'a Path>,
-    pub offline: bool,
-    pub no_extras: bool,
-}
-
-/// The apply after a successful `install -g` / `update -g`, if this one
-/// placed a slot version the home did not hold (PROP-075 `#SLOT-EXTRAS`).
-///
-/// One function for both commands, because the condition and the effect
-/// are the same: a slot gained a version, so the user's list goes into it
-/// once. It never changes the exit status of the install the user asked
-/// for.
-pub(crate) fn apply_extras(
-    ctx: &output::Context,
-    settings: &SettingsRoot,
-    before: &std::collections::BTreeSet<String>,
-    outcome: &vibe_app::Outcome,
-    after: ExtrasAfter<'_>,
-) {
-    if before.contains(&outcome.key) {
-        return;
-    }
-    super::extras::after_install(
-        ctx,
-        settings,
-        &super::extras::AfterInstall {
-            slot: &outcome.slot,
-            key: &outcome.key,
-            registry: after.registry,
-            embedded: after.embedded,
-            offline: after.offline,
-            no_extras: after.no_extras,
-        },
-    );
 }
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#commands")]
@@ -527,6 +469,7 @@ pub fn update(
         &resolved,
         &source_operation,
     )?;
+    auto_export_system(&settings, &outcome.key, &args.steps.launchers)?;
     render(ctx, &outcome)?;
     apply_extras(
         ctx,

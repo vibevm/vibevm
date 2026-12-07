@@ -2,6 +2,7 @@
 //! launcher names (`PROP-065#launcher-command`), and what a proxy of a
 //! switched-off slot hands the command to (`PROP-059#slot-off`).
 
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -119,6 +120,7 @@ pub(super) fn fall_through(exe: &Path, command: &str, slot: &str) -> Result<Laun
                 executable: file,
                 args: Vec::new(),
                 working_directory: None,
+                env: BTreeMap::new(),
                 skip: Some(skip),
             });
         }

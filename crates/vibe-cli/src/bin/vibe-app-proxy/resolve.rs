@@ -26,6 +26,9 @@ pub(crate) struct Launch {
     pub executable: PathBuf,
     pub args: Vec<String>,
     pub working_directory: Option<PathBuf>,
+    /// Per-launcher environment overrides expanded for this launch
+    /// (`vibe-user-applications/9`, `PROP-059#launcher-runtime`).
+    pub env: BTreeMap<String, String>,
     /// The proxy directories this launch already walked past, set on the
     /// child when a switched-off slot falls through (`PROP-059#slot-off`).
     pub skip: Option<OsString>,
@@ -368,10 +371,16 @@ fn expand_launcher(
         .iter()
         .map(|arg| expand(arg, &vars, &launcher.id))
         .collect::<Result<_, _>>()?;
+    let env = launcher
+        .env
+        .iter()
+        .map(|(key, value)| Ok((key.clone(), expand(value, &vars, &launcher.id)?)))
+        .collect::<Result<BTreeMap<_, _>, String>>()?;
     Ok(Launch {
         executable,
         args,
         working_directory,
+        env,
         skip: None,
     })
 }

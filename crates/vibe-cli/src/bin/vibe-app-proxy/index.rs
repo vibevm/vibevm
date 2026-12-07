@@ -6,7 +6,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use vibe_wire::generated::application::{
     e2::index as legacy, e3::index as current, e4::index as evidence, e5::index as paths,
-    e6::index as migrations, e7::index as weak,
+    e6::index as migrations, e7::index as weak, e8::index as launchers,
 };
 
 pub(super) struct ApplicationIndex {
@@ -33,6 +33,7 @@ pub(super) struct Launcher {
     pub executable: String,
     pub args: Vec<String>,
     pub working_directory: Option<String>,
+    pub env: BTreeMap<String, String>,
 }
 pub(super) struct PublicCommand {
     pub name: String,
@@ -64,8 +65,11 @@ pub(super) fn read(bytes: &[u8]) -> Result<ApplicationIndex, String> {
         "vibe-user-applications/8" => serde_json::from_slice::<weak::ApplicationIndex>(bytes)
             .map(Into::into)
             .map_err(|error| error.to_string()),
+        "vibe-user-applications/9" => serde_json::from_slice::<launchers::ApplicationIndex>(bytes)
+            .map(Into::into)
+            .map_err(|error| error.to_string()),
         _ => Err(format!(
-            "application index protocol `{}` is unsupported; expected `vibe-user-applications/3` … `vibe-user-applications/8`",
+            "application index protocol `{}` is unsupported; expected `vibe-user-applications/3` … `vibe-user-applications/9`",
             header.protocol
         )),
     }
@@ -114,11 +118,15 @@ macro_rules! routing_view {
                                     launchers: record
                                         .launchers
                                         .into_iter()
-                                        .map(|launcher| Launcher {
-                                            id: launcher.id,
-                                            executable: launcher.executable,
-                                            args: launcher.args,
-                                            working_directory: launcher.working_directory,
+                                        .map(|mut launcher| {
+                                            let env = launcher_env(&mut launcher);
+                                            Launcher {
+                                                id: launcher.id,
+                                                executable: launcher.executable,
+                                                args: launcher.args,
+                                                working_directory: launcher.working_directory,
+                                                env,
+                                            }
                                         })
                                         .collect(),
                                 },
@@ -136,6 +144,7 @@ routing_view!(evidence);
 routing_view!(paths);
 routing_view!(migrations);
 routing_view!(weak);
+routing_view!(launchers);
 
 /// Whether a wire slot is switched off; the protocol6 shape is the first
 /// that carries the switch, and the frozen readers below it answer `false`
@@ -163,6 +172,33 @@ impl SlotOff for weak::Slot {
         self.off
     }
 }
+impl SlotOff for launchers::Slot {
+    fn is_off(&self) -> bool {
+        self.off
+    }
+}
 fn slot_off<S: SlotOff>(slot: &S) -> bool {
     slot.is_off()
+}
+
+/// Per-launcher environment overrides; the protocol9 shape is the first
+/// that carries them, and the frozen readers below it answer empty.
+trait LauncherEnv {
+    fn take_env(&mut self) -> BTreeMap<String, String> {
+        BTreeMap::new()
+    }
+}
+impl LauncherEnv for legacy::Launcher {}
+impl LauncherEnv for current::Launcher {}
+impl LauncherEnv for evidence::Launcher {}
+impl LauncherEnv for paths::Launcher {}
+impl LauncherEnv for migrations::Launcher {}
+impl LauncherEnv for weak::Launcher {}
+impl LauncherEnv for launchers::Launcher {
+    fn take_env(&mut self) -> BTreeMap<String, String> {
+        std::mem::take(&mut self.env)
+    }
+}
+fn launcher_env<L: LauncherEnv>(launcher: &mut L) -> BTreeMap<String, String> {
+    launcher.take_env()
 }

@@ -64,7 +64,8 @@ fn original(caller: &[OsString]) -> Result<i32, String> {
                 | "vibe-user-applications/5"
                 | "vibe-user-applications/6"
                 | "vibe-user-applications/7"
-                | "vibe-user-applications/8",
+                | "vibe-user-applications/8"
+                | "vibe-user-applications/9",
             ) => {
                 println!("{}", protocol.to_string_lossy());
             }
@@ -112,6 +113,9 @@ fn command_for(launch: &resolve::Launch, caller: &[OsString]) -> Command {
         .stderr(Stdio::inherit());
     if let Some(directory) = &launch.working_directory {
         command.current_dir(directory);
+    }
+    if !launch.env.is_empty() {
+        command.envs(&launch.env);
     }
     // A fall-through hands the chain it already walked to the child, so a
     // second proxy for the same switched-off slot keeps moving forward

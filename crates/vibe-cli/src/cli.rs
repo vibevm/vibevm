@@ -96,9 +96,11 @@ pub use pkg::*;
 
 mod app;
 mod app_portable;
+mod app_runner;
 pub use agent::*;
 pub use app::*;
 pub use app_portable::*;
+pub use app_runner::*;
 pub use prefs::*;
 pub use process::*;
 pub use progress::*;

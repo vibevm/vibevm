@@ -133,7 +133,8 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             crate::cli::AppCommand::Collection { .. }
             | crate::cli::AppCommand::Pin { .. }
             | crate::cli::AppCommand::Unpin { .. }
-            | crate::cli::AppCommand::Launcher { .. } => FastMetadata,
+            | crate::cli::AppCommand::Launcher { .. }
+            | crate::cli::AppCommand::Runner(_) => FastMetadata,
             crate::cli::AppCommand::Use { .. } => FiniteFallback("Command app use"),
             // The two sides of each entry are ordinary steps with their own
             // logs (PROP-075 `#MIGRATION-DECLARATION`).

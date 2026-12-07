@@ -97,3 +97,42 @@ pub(crate) fn system_entries_root() -> Option<std::path::PathBuf> {
         .filter(|path| path.is_absolute())
         .or_else(|| user_home().map(|home| home.join(".local").join("share")))
 }
+
+/// Machine-wide system launcher roots resolved at the CLI boundary
+/// (`PROP-059#launcher-runtime`): Linux `/usr/local/{share,bin,libexec/vibevm}`,
+/// macOS `/Applications` + `/usr/local/bin`, Windows `%ProgramData%\...`.
+pub(crate) struct SystemWideRoots {
+    pub menu_root: Option<std::path::PathBuf>,
+    pub cli_dir: Option<std::path::PathBuf>,
+    pub libexec_dir: Option<std::path::PathBuf>,
+}
+
+/// `%ProgramData%` on Windows, read once at the CLI boundary.
+pub(crate) fn program_data() -> Option<std::path::PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    std::env::var_os("ProgramData")
+        .or_else(|| std::env::var_os("PROGRAMDATA"))
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// Resolve machine-wide menu, CLI, and Linux `libexec` roots for `platform`.
+pub(crate) fn system_wide_roots(platform: &vibe_app::SystemPlatform) -> SystemWideRoots {
+    let data = program_data();
+    let menu_root = vibe_app::default_system_menu_root(platform, data.as_deref());
+    let cli_dir = vibe_app::default_system_cli_dir(platform, data.as_deref());
+    let libexec_dir = if *platform == vibe_app::SystemPlatform::Linux {
+        menu_root
+            .as_deref()
+            .map(vibe_app::default_linux_system_libexec_dir)
+    } else {
+        None
+    };
+    SystemWideRoots {
+        menu_root,
+        cli_dir,
+        libexec_dir,
+    }
+}

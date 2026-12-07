@@ -6709,6 +6709,7 @@ dependencies = [
  "vibe-doc",
  "vibe-doc-server",
  "vibe-doc-shell",
+ "vibe-exe-runner-kit",
  "vibe-facts",
  "vibe-graph",
  "vibe-index",

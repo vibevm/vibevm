@@ -30,6 +30,7 @@ vibe-connections.workspace = true
 specmark.workspace = true
 # User applications (PROP-059): install, launch, storage libraries.
 vibe-app.workspace = true
+vibe-exe-runner-kit.workspace = true
 vibe-core.workspace = true
 vibe-net.workspace = true
 # The PROP-057 documentation pipeline behind `vibe doc`.

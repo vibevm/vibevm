@@ -332,6 +332,7 @@ pub(crate) fn update_all(
             &resolved,
             &source_operation,
         )?;
+        global::auto_export_system(&settings, &outcome.key, &args.steps.launchers)?;
         render(ctx, &outcome)?;
         // A bulk update gives slots new versions too, so the user's own
         // extras go into each new one exactly once (PROP-075

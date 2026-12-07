@@ -11,6 +11,8 @@ use std::path::PathBuf;
 
 use super::AppStepArgs;
 
+mod app_flags;
+pub use app_flags::AppLauncherFlags;
 mod discovery;
 pub use discovery::{OutdatedArgs, SearchArgs};
 mod installed;

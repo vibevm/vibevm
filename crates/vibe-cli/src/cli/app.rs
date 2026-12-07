@@ -97,6 +97,9 @@ pub struct AppStepArgs {
     /// `VIBE_APP_LOG_TAIL`.
     #[arg(long, value_name = "N")]
     pub log_tail: Option<usize>,
+
+    #[command(flatten)]
+    pub launchers: super::AppLauncherFlags,
 }
 
 /// How a step run shows the output of its children (PROP-065 `#display`).
@@ -368,6 +371,8 @@ pub enum AppCommand {
         /// change nothing.
         #[arg(long)]
         dry_run: bool,
+        #[command(flatten)]
+        launchers: super::ExportLauncherFlags,
     },
 
     /// List the launchers started detached through vibe that are still
@@ -558,6 +563,10 @@ pub enum AppCommand {
     /// `#VERSION-EXEC-SPELLING`). `--` is required before the command, so a
     /// flag of the command is never read as vibe's.
     Exec(AppExecArgs),
+
+    /// Inspect, create, or losslessly convert `exe-runner` binaries and
+    /// managed launcher scripts (`PROP-059#launcher-runtime`).
+    Runner(super::AppRunnerArgs),
 
     /// Run the declared default launcher, or ask in an interactive terminal.
     /// With `--json` the launcher is started detached and the answer names
