@@ -1,0 +1,357 @@
+//! External-worktree initialization (`vwt init`) and hydration helpers.
+
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use vibe_reflink::{CapabilityCache, LinkMode};
+
+use crate::config::{ApprovalsStore, CliConfigOverrides, ResolvedConfig};
+use crate::env::WtEnv;
+use crate::error::{WtError, WtResult};
+use crate::git::{RepoContext, WorktreeInfo, canonicalize_with_parents};
+use crate::hooks::{ApprovedHookPlan, HookContext, HookPhase, HookPlan};
+use crate::hydrate::{discover_worktreeinclude_entries, hydrate_worktree, resolve_rule_mode};
+use crate::ops_remove::gates::is_main_worktree;
+use crate::slots::{RegisteredRepo, RepoRegistry, SlotAllocator};
+
+/// Options controlling [`run_init`].
+///
+/// ```
+/// use vibe_wt::ops_switch::InitOptions;
+///
+/// let opts = InitOptions::default();
+/// assert!(!opts.dry_run);
+/// ```
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct InitOptions {
+    /// Override default [`LinkMode`] for hydration.
+    pub link_mode: Option<LinkMode>,
+    /// Explicit source worktree directory to hydrate from.
+    pub from: Option<PathBuf>,
+    /// Preview slot assignment and hydration candidates without writing to disk.
+    pub dry_run: bool,
+    /// Ephemeral one-shot hook approval (`--yes`).
+    pub yes: bool,
+    /// Whether stdin/stderr are attached to an interactive TTY.
+    pub is_tty: bool,
+}
+
+/// Summary of a single hydrated entry emitted in [`InitReport`].
+///
+/// ```
+/// use std::path::PathBuf;
+/// use vibe_reflink::LinkMode;
+/// use vibe_wt::ops_switch::InitHydratedEntry;
+///
+/// let entry = InitHydratedEntry {
+///     rel_path: PathBuf::from(".env"),
+///     mode: LinkMode::Copy,
+///     files: 1,
+///     bytes: 42,
+/// };
+/// assert_eq!(entry.files, 1);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct InitHydratedEntry {
+    /// Path relative to the worktree root.
+    pub rel_path: PathBuf,
+    /// Effective linking strategy applied.
+    pub mode: LinkMode,
+    /// Number of files hydrated for this entry.
+    pub files: u64,
+    /// Total bytes processed by `vibe-reflink`.
+    pub bytes: u64,
+}
+
+/// Structured result returned by [`run_init`].
+///
+/// ```
+/// use std::path::PathBuf;
+/// use vibe_wt::ops_switch::InitReport;
+///
+/// let report = InitReport {
+///     worktree_path: PathBuf::from("/ws/demo.feat"),
+///     branch: "feat".to_owned(),
+///     base_branch: "main".to_owned(),
+///     slot: 1,
+///     port_offset: 100,
+///     env_file: PathBuf::from("/ws/demo.feat/.env.vwt"),
+///     hydrated_from: None,
+///     hydrated_entries: Vec::new(),
+///     dry_run: false,
+/// };
+/// assert_eq!(report.slot, 1);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct InitReport {
+    /// Canonical worktree directory initialized.
+    pub worktree_path: PathBuf,
+    /// Checked-out branch name (or `"HEAD"` if detached).
+    pub branch: String,
+    /// Resolved default/base branch name.
+    pub base_branch: String,
+    /// Monotonic `VWT_SLOT` allocated to this worktree.
+    pub slot: u32,
+    /// Deterministic `VWT_PORT_OFFSET`.
+    pub port_offset: u32,
+    /// Path to `<worktree>/.env.vwt`.
+    pub env_file: PathBuf,
+    /// Source worktree hydrated from, if any.
+    pub hydrated_from: Option<PathBuf>,
+    /// Entries hydrated (or previewed under `--dry-run`).
+    pub hydrated_entries: Vec<InitHydratedEntry>,
+    /// True when `--dry-run` prevented filesystem mutations.
+    pub dry_run: bool,
+}
+
+/// Initialize and hydrate the current worktree (works inside Orca-created,
+/// raw `git worktree add`, bare, and standard worktrees).
+///
+/// ```
+/// use std::process::Command;
+/// use vibe_wt::env::WtEnv;
+/// use vibe_wt::ops_switch::{InitOptions, run_init};
+///
+/// let dir = tempfile::tempdir().unwrap();
+/// assert!(Command::new("git").args(["init", "-q", "-b", "main"]).current_dir(dir.path()).status().unwrap().success());
+/// assert!(Command::new("git").args(["config", "user.email", "t@example.com"]).current_dir(dir.path()).status().unwrap().success());
+/// assert!(Command::new("git").args(["config", "user.name", "Tester"]).current_dir(dir.path()).status().unwrap().success());
+/// assert!(Command::new("git").args(["commit", "--allow-empty", "-m", "init", "-q"]).current_dir(dir.path()).status().unwrap().success());
+/// let report = run_init(dir.path(), &WtEnv::empty(), &InitOptions::default()).unwrap();
+/// assert_eq!(report.slot, 0);
+/// assert!(report.env_file.exists());
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub fn run_init(cwd: &Path, env: &WtEnv, opts: &InitOptions) -> WtResult<InitReport> {
+    let repo = RepoContext::discover(cwd)?;
+    let wt_root = repo
+        .worktree_root
+        .clone()
+        .ok_or_else(|| WtError::InvalidInput {
+            field: "cwd".to_owned(),
+            reason: "cannot run `vwt init` outside a checked-out worktree".to_owned(),
+        })?;
+    let cli_ov = CliConfigOverrides {
+        default_link_mode: opts.link_mode,
+        ..CliConfigOverrides::default()
+    };
+    let cfg = ResolvedConfig::load(&repo, Some(&wt_root), env, &cli_ov)?;
+    let approved = if opts.dry_run {
+        ApprovedHookPlan::empty()
+    } else {
+        let store = load_approvals(env)?;
+        HookPlan::collect(
+            &repo,
+            Some(&wt_root),
+            env,
+            &cli_ov,
+            &[HookPhase::PreInit, HookPhase::PostInit],
+        )?
+        .approve(&store, opts.yes, opts.is_tty)?
+    };
+    init_worktree_with_plan(&repo, &wt_root, env, &cfg, opts, &approved)
+}
+
+pub(crate) fn init_worktree_with_plan(
+    repo: &RepoContext,
+    wt_root: &Path,
+    env: &WtEnv,
+    cfg: &ResolvedConfig,
+    opts: &InitOptions,
+    approved: &ApprovedHookPlan,
+) -> WtResult<InitReport> {
+    let canon_wt = canonicalize_with_parents(wt_root);
+    let default_branch = repo.default_branch()?.branch;
+    let worktrees = repo.list_worktrees()?;
+    let live_paths: Vec<PathBuf> = worktrees.iter().map(|w| w.path.clone()).collect();
+    let branch = worktrees
+        .iter()
+        .find(|w| w.path == canon_wt)
+        .and_then(|w| w.branch.clone())
+        .or_else(|| current_branch_name(repo, &canon_wt))
+        .unwrap_or_else(|| "HEAD".to_owned());
+    let is_primary = is_main_worktree(repo, &canon_wt);
+
+    let allocator = SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride);
+    let source_wt = choose_hydration_source(repo, &canon_wt, &worktrees, &default_branch, opts);
+
+    if opts.dry_run {
+        let slot = preview_slot(&allocator, &canon_wt, is_primary)?;
+        let port_offset = slot.saturating_mul(u32::from(cfg.port_stride));
+        let mut hydrated_entries = Vec::new();
+        if let Some(src) = &source_wt {
+            let discovered = discover_worktreeinclude_entries(repo, src, &live_paths)?;
+            for rel in discovered {
+                let mode = resolve_rule_mode(&rel, &cfg.hydrate, cfg.default_link_mode);
+                hydrated_entries.push(InitHydratedEntry {
+                    rel_path: rel,
+                    mode,
+                    files: 0,
+                    bytes: 0,
+                });
+            }
+        }
+        return Ok(InitReport {
+            worktree_path: canon_wt.clone(),
+            branch,
+            base_branch: default_branch,
+            slot,
+            port_offset,
+            env_file: canon_wt.join(".env.vwt"),
+            hydrated_from: source_wt,
+            hydrated_entries,
+            dry_run: true,
+        });
+    }
+
+    register_repo_in_env(repo, env)?;
+    let record = allocator.allocate(&canon_wt, &branch, is_primary, &live_paths)?;
+    let env_vars = allocator.env_vars_for(&record, &default_branch);
+
+    let hook_ctx = HookContext {
+        repo: repo.repo_name.clone(),
+        repo_root: repo.repo_root.clone(),
+        worktree_path: canon_wt.clone(),
+        branch: branch.clone(),
+        target_branch: Some(default_branch.clone()),
+        slot: Some(record.slot),
+        port_offset: Some(env_vars.vwt_port_offset),
+    };
+    approved.run_phase(HookPhase::PreInit, &hook_ctx)?;
+
+    let env_file = allocator.write_env_file(&canon_wt, &env_vars)?;
+    let _ = ensure_env_vwt_excluded(&repo.git_common_dir);
+    let mut hydrated_entries = Vec::new();
+    if let Some(src) = &source_wt {
+        let cache = CapabilityCache::new();
+        let report = hydrate_worktree(repo, src, &canon_wt, cfg, &live_paths, &cache)?;
+        for entry in report.entries {
+            hydrated_entries.push(InitHydratedEntry {
+                rel_path: entry.rel_path,
+                mode: entry.mode,
+                files: entry.stats.files,
+                bytes: entry.stats.bytes,
+            });
+        }
+    }
+
+    approved.run_phase(HookPhase::PostInit, &hook_ctx)?;
+
+    Ok(InitReport {
+        worktree_path: canon_wt,
+        branch,
+        base_branch: default_branch,
+        slot: record.slot,
+        port_offset: env_vars.vwt_port_offset,
+        env_file,
+        hydrated_from: source_wt,
+        hydrated_entries,
+        dry_run: false,
+    })
+}
+
+pub(crate) fn preview_slot(
+    allocator: &SlotAllocator,
+    wt_path: &Path,
+    is_primary: bool,
+) -> WtResult<u32> {
+    let existing = allocator.list()?;
+    if !wt_path.as_os_str().is_empty() {
+        let canon = canonicalize_with_parents(wt_path);
+        if let Some(rec) = existing.iter().find(|r| r.path == canon) {
+            return Ok(rec.slot);
+        }
+    }
+    if is_primary {
+        return Ok(0);
+    }
+    let used: BTreeSet<u32> = existing.iter().map(|r| r.slot).collect();
+    Ok((1u32..).find(|c| !used.contains(c)).unwrap_or(1))
+}
+
+pub(crate) fn register_repo_in_env(repo: &RepoContext, env: &WtEnv) -> WtResult<()> {
+    let Some(reg_path) = env.repos_registry_path() else {
+        return Ok(());
+    };
+    let mut reg = RepoRegistry::load(&reg_path)?;
+    reg.register(RegisteredRepo {
+        name: repo.repo_name.clone(),
+        git_common_dir: repo.git_common_dir.clone(),
+        repo_root: repo.repo_root.clone(),
+    });
+    reg.save(&reg_path)
+}
+
+pub(crate) fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {
+    match env.approvals_path() {
+        Some(path) => ApprovalsStore::load(&path),
+        None => Ok(ApprovalsStore::default()),
+    }
+}
+
+fn choose_hydration_source(
+    repo: &RepoContext,
+    target_wt: &Path,
+    worktrees: &[WorktreeInfo],
+    default_branch: &str,
+    opts: &InitOptions,
+) -> Option<PathBuf> {
+    if let Some(explicit) = &opts.from {
+        let canon = canonicalize_with_parents(explicit);
+        if canon != target_wt && canon.is_dir() {
+            return Some(canon);
+        }
+    }
+    if let Some(def_wt) = worktrees
+        .iter()
+        .find(|w| w.branch.as_deref() == Some(default_branch) && w.path != target_wt)
+    {
+        return Some(def_wt.path.clone());
+    }
+    if !repo.is_bare && repo.repo_root != target_wt && repo.repo_root.is_dir() {
+        return Some(repo.repo_root.clone());
+    }
+    worktrees
+        .iter()
+        .find(|w| w.path != target_wt && w.path.is_dir())
+        .map(|w| w.path.clone())
+}
+
+fn current_branch_name(repo: &RepoContext, wt_path: &Path) -> Option<String> {
+    let out = repo
+        .git(wt_path, &["symbolic-ref", "--short", "HEAD"])
+        .ok()?;
+    if out.success {
+        let name = out.stdout_trimmed();
+        if !name.is_empty() {
+            return Some(name);
+        }
+    }
+    None
+}
+
+fn ensure_env_vwt_excluded(git_common_dir: &Path) -> WtResult<()> {
+    let info_dir = git_common_dir.join("info");
+    std::fs::create_dir_all(&info_dir).map_err(|err| WtError::io(&info_dir, err))?;
+    let exclude_path = info_dir.join("exclude");
+    let existing = match std::fs::read_to_string(&exclude_path) {
+        Ok(s) => s,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(WtError::io(&exclude_path, err)),
+    };
+    if existing.lines().any(|line| line.trim() == ".env.vwt") {
+        return Ok(());
+    }
+    let mut updated = existing;
+    if !updated.is_empty() && !updated.ends_with('\n') {
+        updated.push('\n');
+    }
+    updated.push_str(".env.vwt\n");
+    std::fs::write(&exclude_path, updated).map_err(|err| WtError::io(&exclude_path, err))
+}

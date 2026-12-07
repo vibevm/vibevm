@@ -450,7 +450,9 @@ fn apply_vibedeps_hygiene(
     let vibedeps_root = workspace
         .root
         .join(vibe_core::layout::current_vibedeps_root());
-    if !kept.is_empty() {
+    let root_is_symlink =
+        std::fs::symlink_metadata(&vibedeps_root).is_ok_and(|meta| meta.file_type().is_symlink());
+    if !kept.is_empty() && !root_is_symlink {
         for name in vibedeps::MANAGED_HYGIENE_DOTFILES {
             let dotfile = vibedeps_root.join(name);
             crate::safe_file::preflight_absent_or_regular(&dotfile)

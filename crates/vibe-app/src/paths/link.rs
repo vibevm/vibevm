@@ -108,7 +108,7 @@ pub(crate) fn point(path: &Path, target: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         remove(path)?;
-        windows::junction(path, target)
+        vibe_reflink::create_dir_junction(path, target).map_err(link_error_to_io)
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -116,6 +116,18 @@ pub(crate) fn point(path: &Path, target: &Path) -> std::io::Result<()> {
         Err(std::io::Error::other(
             "this platform has no directory link vibe can create",
         ))
+    }
+}
+
+#[cfg(windows)]
+fn link_error_to_io(error: vibe_reflink::LinkError) -> std::io::Error {
+    match error {
+        vibe_reflink::LinkError::Io { source, .. } => source,
+        vibe_reflink::LinkError::DestinationExists { path } => std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("junction destination `{}` already exists", path.display()),
+        ),
+        other => std::io::Error::new(std::io::ErrorKind::InvalidInput, other.to_string()),
     }
 }
 
@@ -144,120 +156,6 @@ pub(crate) fn supported_target(target: &Path) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-#[cfg(windows)]
-mod windows {
-    //! `FSCTL_SET_REPARSE_POINT` with a `MOUNT_POINT` reparse buffer: the
-    //! only way to create a junction, which — unlike a symlink — needs no
-    //! privilege. The layout is `REPARSE_DATA_BUFFER` with the mount-point
-    //! fields, built here by hand because `windows-sys` exposes the
-    //! constants and the call but not the variable-length buffer.
-
-    use std::ffi::c_void;
-    use std::fs;
-    use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::io::AsRawHandle;
-    use std::path::Path;
-
-    use windows_sys::Win32::Foundation::HANDLE;
-    use windows_sys::Win32::System::IO::DeviceIoControl;
-    use windows_sys::Win32::System::Ioctl::FSCTL_SET_REPARSE_POINT;
-
-    const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
-    /// `REPARSE_DATA_BUFFER` up to and including `Reserved`.
-    const HEADER: usize = 8;
-    /// The four `u16` of the mount-point name fields.
-    const MOUNT_POINT_FIELDS: usize = 8;
-    /// `MAXIMUM_REPARSE_DATA_BUFFER_SIZE`.
-    const MAX_BUFFER: usize = 16 * 1024;
-
-    /// Create the junction at `path` pointing at the directory `target`.
-    /// `path` must not exist; the caller removed anything that was there.
-    pub(super) fn junction(path: &Path, target: &Path) -> std::io::Result<()> {
-        fs::create_dir(path)?;
-        match write_reparse_point(path, target) {
-            Ok(()) => Ok(()),
-            Err(error) => {
-                let _ = fs::remove_dir(path);
-                Err(error)
-            }
-        }
-    }
-
-    #[specmark::spec(
-        deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
-        reason = "unsafe-gate: Rust has no standard-library API that creates a Windows directory junction, and a Windows symbolic link needs a privilege an ordinary user on a managed machine does not have (spec://org.vibevm.core/vibevm/common/PROP-059#path-directories); the reparse buffer is built in this function and lives across the one `DeviceIoControl` call, whose handle is owned by the `File` this scope holds."
-    )]
-    fn write_reparse_point(path: &Path, target: &Path) -> std::io::Result<()> {
-        // A junction stores the NT object path of its target.
-        let substitute: Vec<u16> = std::ffi::OsStr::new(&format!(r"\??\{}", target.display()))
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let print: Vec<u16> = std::ffi::OsStr::new(&target.display().to_string())
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        // Lengths exclude the terminating NUL, as the structure requires.
-        let substitute_bytes = (substitute.len() - 1) * 2;
-        let print_bytes = (print.len() - 1) * 2;
-        let path_buffer = (substitute.len() + print.len()) * 2;
-        let data_length = MOUNT_POINT_FIELDS + path_buffer;
-        if HEADER + data_length > MAX_BUFFER {
-            return Err(std::io::Error::other(format!(
-                "the junction target `{}` is too long for a reparse point",
-                target.display()
-            )));
-        }
-        let mut buffer = Vec::with_capacity(HEADER + data_length);
-        buffer.extend_from_slice(&IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
-        buffer.extend_from_slice(&(data_length as u16).to_le_bytes());
-        buffer.extend_from_slice(&0u16.to_le_bytes());
-        buffer.extend_from_slice(&0u16.to_le_bytes());
-        buffer.extend_from_slice(&(substitute_bytes as u16).to_le_bytes());
-        buffer.extend_from_slice(&((substitute_bytes + 2) as u16).to_le_bytes());
-        buffer.extend_from_slice(&(print_bytes as u16).to_le_bytes());
-        for unit in substitute.iter().chain(print.iter()) {
-            buffer.extend_from_slice(&unit.to_le_bytes());
-        }
-        let handle = open_reparse_handle(path)?;
-        let mut returned = 0u32;
-        // SAFETY: `handle` is an open directory handle this call owns for its
-        // duration, `buffer` is a live, correctly sized reparse-point buffer
-        // whose declared `data_length` matches its own length, and `returned`
-        // is a live `u32` the call writes. No pointer outlives the call.
-        let ok = unsafe {
-            DeviceIoControl(
-                handle.as_raw_handle() as HANDLE,
-                FSCTL_SET_REPARSE_POINT,
-                buffer.as_ptr() as *const c_void,
-                buffer.len() as u32,
-                std::ptr::null_mut(),
-                0,
-                &mut returned,
-                std::ptr::null_mut(),
-            )
-        };
-        if ok == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(())
-    }
-
-    /// An open handle to the directory itself, not to what it contains:
-    /// `FILE_FLAG_BACKUP_SEMANTICS` is what lets a directory be opened, and
-    /// `FILE_FLAG_OPEN_REPARSE_POINT` keeps the open from following one.
-    fn open_reparse_handle(path: &Path) -> std::io::Result<fs::File> {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-        fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)
-    }
 }
 
 #[cfg(test)]

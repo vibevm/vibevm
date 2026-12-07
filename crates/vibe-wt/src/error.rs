@@ -148,6 +148,118 @@ pub enum WtError {
         /// Explanation of why the value was rejected.
         reason: String,
     },
+
+    /// One or more repository-defined hooks have not been approved.
+    #[error(
+        "unapproved {phase} hook(s) for `{repo_key}` ({commands:?}); approve via `vwt approvals add` or pass `--yes` for an ephemeral one-shot run (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+    )]
+    HookApprovalRequired {
+        /// Exact repository key (`git-common-dir`).
+        repo_key: String,
+        /// Lifecycle phase containing unapproved commands.
+        phase: String,
+        /// Raw command templates requiring approval.
+        commands: Vec<String>,
+    },
+
+    /// An approved lifecycle hook exited with a non-zero status.
+    #[error(
+        "{phase} hook `{command}` failed (exit {code:?}); inspect hook stderr output and repository configuration (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+    )]
+    HookFailed {
+        /// Lifecycle phase that failed.
+        phase: String,
+        /// Rendered hook command string.
+        command: String,
+        /// Exit status code if terminated normally.
+        code: Option<i32>,
+    },
+
+    /// An unconditional worktree removal or mutation safety gate refused the operation.
+    #[error(
+        "safety gate `{gate}` refused operation on `{path}`: {reason}; resolve the condition before retrying (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+    )]
+    SafetyGate {
+        /// Name of the safety gate that triggered.
+        gate: String,
+        /// Path of the protected worktree.
+        path: PathBuf,
+        /// Detailed explanation of the protection rule.
+        reason: String,
+    },
+
+    /// Worktree contains uncommitted modifications or untracked files.
+    #[error(
+        "worktree `{path}` has uncommitted changes ({detail}); commit or stash changes, or pass `--force` to record a `refs/vwt-backup/<branch>` safety commit (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+    )]
+    DirtyWorktree {
+        /// Path of the dirty worktree.
+        path: PathBuf,
+        /// Summary of dirty entries.
+        detail: String,
+    },
+
+    /// A `vwt merge` precondition failed before advancing the target branch.
+    #[error(
+        "merge precondition failed: {reason}; resolve repository state and retry `vwt merge` (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+    )]
+    MergePrecondition {
+        /// Explanation of the failed precondition.
+        reason: String,
+    },
+
+    /// Syncing the target worktree after CAS branch advance failed and rollback was attempted.
+    #[error(
+        "failed to sync target worktree for `{target}` after advancing from {old_oid} (rollback_ok={rollback_ok}): {detail}; inspect `git status` in the target worktree (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+    )]
+    TargetSyncFailed {
+        /// Target branch name.
+        target: String,
+        /// Previous target commit OID before advance.
+        old_oid: String,
+        /// Whether the CAS rollback to `old_oid` succeeded.
+        rollback_ok: bool,
+        /// Captured git stderr detail.
+        detail: String,
+    },
+
+    /// Requested worktree or branch target could not be resolved.
+    #[error(
+        "no matching worktree or branch found for `{query}`; run `vwt list` or pass `--create` to create a new branch worktree (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+    )]
+    WorktreeNotFound {
+        /// User-supplied branch or path query.
+        query: String,
+    },
+
+    /// Requested `-` shorthand without any recorded previous worktree.
+    #[error(
+        "no previous worktree recorded for `-`; switch between at least two worktrees first (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+    )]
+    NoSwitchHistory,
+
+    /// Failed to acquire or release the single-drain trash lock.
+    #[error(
+        "trash drain lock error at `{path}`: {source}; retry or run `vwt internal _drain-trash` manually (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+    )]
+    TrashLock {
+        /// Path to `<common>/vwt/trash.lock`.
+        path: PathBuf,
+        /// Underlying OS error.
+        #[source]
+        source: io::Error,
+    },
+
+    /// A direct `-x`/`--execute` or `for-each` child command exited non-zero.
+    #[error(
+        "command `{command}` exited with status {code:?}; inspect child command output for details (spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS)"
+    )]
+    CommandExit {
+        /// Program name that was executed.
+        command: String,
+        /// Child process exit status code.
+        code: Option<i32>,
+    },
 }
 
 impl WtError {

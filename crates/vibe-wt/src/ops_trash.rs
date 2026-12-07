@@ -1,0 +1,411 @@
+//! No-follow / junction-safe tree deletion and serialized single-drainer trash staging.
+//!
+//! Deletion invariants:
+//! - [`remove_tree_nofollow`] inspects `symlink_metadata()` on every entry BEFORE
+//!   recursing and NEVER follows POSIX symlinks or Windows NTFS junctions at the
+//!   root or at any descendant.
+//! - [`stage_to_trash`] atomically moves a worktree into `<common>/vwt/trash/<reg_id>-<epoch>`
+//!   and optionally leaves an empty placeholder directory when removing the current
+//!   worktree so the parent shell's `$PWD` survives until `cd` runs.
+//! - [`drain_trash`] serializes recursive deletion under `<common>/vwt/trash.lock`
+//!   so at most one background drainer executes at a time.
+
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+
+mod nofollow;
+
+use std::env;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{WtError, WtResult};
+use crate::git::INHERITED_GIT_PATH_VARS;
+
+pub use nofollow::remove_tree_nofollow;
+
+use nofollow::is_symlink_or_reparse;
+
+/// Receipt produced by [`stage_to_trash`].
+///
+/// ```
+/// use std::path::PathBuf;
+/// use vibe_wt::ops_trash::StagedTrash;
+///
+/// let staged = StagedTrash {
+///     staged_path: PathBuf::from("/repo/.git/vwt/trash/wt-1"),
+///     placeholder_path: None,
+///     removed_in_place: false,
+/// };
+/// assert!(!staged.removed_in_place);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct StagedTrash {
+    /// Destination path inside `<common>/vwt/trash/` (or original path if removed in place).
+    pub staged_path: PathBuf,
+    /// Optional empty placeholder directory left at the former worktree path.
+    pub placeholder_path: Option<PathBuf>,
+    /// True when cross-filesystem staging fell back to immediate no-follow removal.
+    pub removed_in_place: bool,
+}
+
+/// Summary returned by [`drain_trash`] and [`drain_trash_with_placeholder`].
+///
+/// ```
+/// use vibe_wt::ops_trash::DrainReport;
+///
+/// let report = DrainReport::default();
+/// assert_eq!(report.removed_entries, 0);
+/// assert!(!report.already_running);
+/// ```
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct DrainReport {
+    /// Number of staged trash entries deleted by this drainer.
+    pub removed_entries: usize,
+    /// True when another drainer already held `<common>/vwt/trash.lock`.
+    pub already_running: bool,
+    /// True when a current-worktree empty placeholder directory was removed.
+    pub placeholder_removed: bool,
+}
+
+/// Return `<git_common_dir>/vwt/trash`.
+///
+/// ```
+/// use std::path::Path;
+/// use vibe_wt::ops_trash::trash_root;
+///
+/// assert_eq!(trash_root(Path::new("/repo/.git")), Path::new("/repo/.git/vwt/trash"));
+/// ```
+#[must_use]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub fn trash_root(git_common_dir: &Path) -> PathBuf {
+    git_common_dir.join("vwt").join("trash")
+}
+
+/// Return `<git_common_dir>/vwt/trash.lock`.
+///
+/// ```
+/// use std::path::Path;
+/// use vibe_wt::ops_trash::trash_lock_path;
+///
+/// assert_eq!(
+///     trash_lock_path(Path::new("/repo/.git")),
+///     Path::new("/repo/.git/vwt/trash.lock")
+/// );
+/// ```
+#[must_use]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub fn trash_lock_path(git_common_dir: &Path) -> PathBuf {
+    git_common_dir.join("vwt").join("trash.lock")
+}
+
+/// Atomically rename `worktree_path` into `<git_common_dir>/vwt/trash/<reg_id>-<epoch>`.
+///
+/// When `leave_placeholder` is `true`, creates an empty directory at
+/// `worktree_path` immediately after rename so an active shell's `$PWD` remains
+/// valid until the `VWT_DIRECTIVE_CD_FILE` target takes effect.
+///
+/// ```
+/// use vibe_wt::ops_trash::{drain_trash, stage_to_trash};
+///
+/// let dir = tempfile::tempdir().unwrap();
+/// let common = dir.path().join(".git");
+/// let wt = dir.path().join("wt-feat");
+/// std::fs::create_dir_all(&common).unwrap();
+/// std::fs::create_dir_all(&wt).unwrap();
+/// std::fs::write(wt.join("a.txt"), "hello").unwrap();
+/// let staged = stage_to_trash(&common, &wt, "feat", false).unwrap();
+/// assert!(!wt.exists());
+/// assert!(staged.staged_path.exists());
+/// let drained = drain_trash(&common, true).unwrap();
+/// assert_eq!(drained.removed_entries, 1);
+/// assert!(!staged.staged_path.exists());
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub fn stage_to_trash(
+    git_common_dir: &Path,
+    worktree_path: &Path,
+    reg_id: &str,
+    leave_placeholder: bool,
+) -> WtResult<StagedTrash> {
+    let root = trash_root(git_common_dir);
+    fs::create_dir_all(&root).map_err(|err| WtError::io(&root, err))?;
+
+    let staged_path = allocate_unique_trash_path(&root, reg_id);
+    match fs::rename(worktree_path, &staged_path) {
+        Ok(()) => {
+            let placeholder_path = if leave_placeholder {
+                if fs::create_dir(worktree_path).is_ok() {
+                    Some(worktree_path.to_path_buf())
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            Ok(StagedTrash {
+                staged_path,
+                placeholder_path,
+                removed_in_place: false,
+            })
+        }
+        Err(err) if is_cross_device_error(&err) => {
+            remove_tree_nofollow(worktree_path)?;
+            Ok(StagedTrash {
+                staged_path: worktree_path.to_path_buf(),
+                placeholder_path: None,
+                removed_in_place: true,
+            })
+        }
+        Err(err) => Err(WtError::io(worktree_path, err)),
+    }
+}
+
+/// Drain `<git_common_dir>/vwt/trash/` under exclusive single-drainer lock
+/// `<git_common_dir>/vwt/trash.lock`.
+///
+/// When `blocking = false` and another drainer holds the lock, returns
+/// immediately with `already_running = true`.
+///
+/// ```
+/// use vibe_wt::ops_trash::drain_trash;
+///
+/// let dir = tempfile::tempdir().unwrap();
+/// let report = drain_trash(dir.path(), true).unwrap();
+/// assert_eq!(report.removed_entries, 0);
+/// assert!(!report.already_running);
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub fn drain_trash(git_common_dir: &Path, blocking: bool) -> WtResult<DrainReport> {
+    drain_trash_with_placeholder(git_common_dir, blocking, None)
+}
+
+/// Drain `<git_common_dir>/vwt/trash/` under `<git_common_dir>/vwt/trash.lock`,
+/// also attempting delayed `rmdir` on an optional empty placeholder directory.
+///
+/// ```
+/// use vibe_wt::ops_trash::drain_trash_with_placeholder;
+///
+/// let dir = tempfile::tempdir().unwrap();
+/// let placeholder = dir.path().join("empty-placeholder");
+/// std::fs::create_dir_all(&placeholder).unwrap();
+/// let report = drain_trash_with_placeholder(dir.path(), true, Some(&placeholder)).unwrap();
+/// assert!(report.placeholder_removed);
+/// assert!(!placeholder.exists());
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub fn drain_trash_with_placeholder(
+    git_common_dir: &Path,
+    blocking: bool,
+    placeholder: Option<&Path>,
+) -> WtResult<DrainReport> {
+    let lock_path = trash_lock_path(git_common_dir);
+    let _guard = match acquire_trash_lock(&lock_path, blocking)? {
+        Some(guard) => guard,
+        None => {
+            let placeholder_removed = try_remove_empty_placeholder(placeholder);
+            return Ok(DrainReport {
+                removed_entries: 0,
+                already_running: true,
+                placeholder_removed,
+            });
+        }
+    };
+
+    let root = trash_root(git_common_dir);
+    let mut removed_entries = 0usize;
+    if root.exists() {
+        let entries = fs::read_dir(&root).map_err(|err| WtError::io(&root, err))?;
+        for entry_res in entries {
+            let entry = match entry_res {
+                Ok(e) => e,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                Err(err) => return Err(WtError::io(&root, err)),
+            };
+            remove_tree_nofollow(&entry.path())?;
+            removed_entries = removed_entries.saturating_add(1);
+        }
+    }
+
+    let placeholder_removed = try_remove_empty_placeholder(placeholder);
+
+    Ok(DrainReport {
+        removed_entries,
+        already_running: false,
+        placeholder_removed,
+    })
+}
+
+/// Spawn a detached background `vwt internal _drain-trash` child process.
+///
+/// Returns `Ok(true)` if the detached drainer was launched, or `Ok(false)` if
+/// the current executable cannot be invoked as `vwt` (e.g. inside unit tests
+/// where callers fall back to synchronous [`drain_trash`]).
+///
+/// ```
+/// use vibe_wt::ops_trash::spawn_background_drain;
+///
+/// let dir = tempfile::tempdir().unwrap();
+/// let _launched = spawn_background_drain(dir.path(), None).unwrap();
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub fn spawn_background_drain(git_common_dir: &Path, placeholder: Option<&Path>) -> WtResult<bool> {
+    let Ok(exe) = env::current_exe() else {
+        return Ok(false);
+    };
+    let is_vwt_bin = exe
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|stem| stem == "vwt" || stem == "vibe");
+    if !is_vwt_bin {
+        return Ok(false);
+    }
+
+    let mut cmd = Command::new(&exe);
+    if exe
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|stem| stem == "vibe")
+    {
+        cmd.arg("wt");
+    }
+    cmd.args(["internal", "_drain-trash", "--git-common-dir"])
+        .arg(git_common_dir);
+    if let Some(ph) = placeholder {
+        cmd.arg("--placeholder").arg(ph);
+    }
+    for var in INHERITED_GIT_PATH_VARS {
+        cmd.env_remove(var);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+
+    match cmd.spawn() {
+        Ok(_child) => Ok(true),
+        Err(_) => Ok(false),
+    }
+}
+
+fn try_remove_empty_placeholder(placeholder: Option<&Path>) -> bool {
+    let Some(ph) = placeholder else {
+        return false;
+    };
+    for attempt in 0..4 {
+        if attempt > 0 {
+            thread::sleep(Duration::from_millis(75));
+        }
+        let Ok(meta) = fs::symlink_metadata(ph) else {
+            return true;
+        };
+        if is_symlink_or_reparse(&meta) || !meta.is_dir() {
+            return false;
+        }
+        match fs::remove_dir(ph) {
+            Ok(()) => return true,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return true,
+            Err(_) => {}
+        }
+    }
+    false
+}
+
+fn allocate_unique_trash_path(root: &Path, reg_id: &str) -> PathBuf {
+    let safe_id: String = reg_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let prefix = if safe_id.trim_matches('-').is_empty() {
+        "wt"
+    } else {
+        safe_id.trim_matches('-')
+    };
+    let epoch = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let pid = std::process::id();
+    for seq in 0u32..10_000 {
+        let name = if seq == 0 {
+            format!("{prefix}-{epoch}-{pid}")
+        } else {
+            format!("{prefix}-{epoch}-{pid}-{seq}")
+        };
+        let candidate = root.join(name);
+        if fs::symlink_metadata(&candidate).is_err() {
+            return candidate;
+        }
+    }
+    root.join(format!("{prefix}-{epoch}-{pid}-fallback"))
+}
+
+fn acquire_trash_lock(lock_path: &Path, blocking: bool) -> WtResult<Option<TrashLockGuard>> {
+    if let Some(parent) = lock_path.parent() {
+        fs::create_dir_all(parent).map_err(|err| WtError::io(parent, err))?;
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(lock_path)
+        .map_err(|err| WtError::TrashLock {
+            path: lock_path.to_path_buf(),
+            source: err,
+        })?;
+    if blocking {
+        file.lock().map_err(|err| WtError::TrashLock {
+            path: lock_path.to_path_buf(),
+            source: err,
+        })?;
+        Ok(Some(TrashLockGuard(file)))
+    } else {
+        match file.try_lock() {
+            Ok(()) => Ok(Some(TrashLockGuard(file))),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(source)) => Err(WtError::TrashLock {
+                path: lock_path.to_path_buf(),
+                source,
+            }),
+        }
+    }
+}
+
+struct TrashLockGuard(File);
+
+impl Drop for TrashLockGuard {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+fn is_cross_device_error(err: &io::Error) -> bool {
+    if err.kind() == io::ErrorKind::CrossesDevices {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        err.raw_os_error() == Some(18)
+    }
+    #[cfg(windows)]
+    {
+        err.raw_os_error() == Some(17)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        false
+    }
+}

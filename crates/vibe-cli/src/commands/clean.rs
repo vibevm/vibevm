@@ -137,7 +137,8 @@ pub(crate) fn confirm_wipe(
     implements = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-053#CLEAN-REMOVES-DERIVED"
 )]
 pub(crate) fn apply_wipe(ctx: &output::Context, plan: CleanPlan) -> Result<PathBuf> {
-    let target_count = usize::from(plan.deps_root.exists()) + plan.generated.len();
+    let deps_present = std::fs::symlink_metadata(&plan.deps_root).is_ok();
+    let target_count = usize::from(deps_present) + plan.generated.len();
     let wipe = ctx.progress().task("Removing generated workspace state");
     wipe.set_progress(0, Some(target_count as u64), "targets");
     if plan.slot_count == 0 && plan.generated.is_empty() {
@@ -145,7 +146,7 @@ pub(crate) fn apply_wipe(ctx: &output::Context, plan: CleanPlan) -> Result<PathB
         ctx.summary("nothing to clean — no dependency slots, no generated boot artifacts");
     } else {
         let mut completed = 0u64;
-        if plan.deps_root.exists() {
+        if deps_present {
             let dependencies = wipe.progress().task("Removing dependency slots");
             if let Err(error) = wipe_deps_root(&plan.deps_root, plan.preserve_root_hygiene) {
                 dependencies.fail("dependency slot removal failed");
@@ -185,17 +186,37 @@ pub(crate) fn apply_wipe(ctx: &output::Context, plan: CleanPlan) -> Result<PathB
     Ok(plan.project_root)
 }
 
-/// Remove materialized slots under `deps_root`. When `preserve_root_hygiene`
-/// is `true` (default committed `vibedeps/`), keep the three managed root
-/// hygiene dotfiles (`.gitattributes`, `.editorconfig`, `.gitignore`) intact
-/// while removing every slot directory and any non-managed entry. When
-/// `preserve_root_hygiene` is `false` (`[install] gitignore_deps = true`),
-/// remove the entire `deps_root` directory.
+/// Remove materialized slots under `deps_root`.
+///
+/// Symlink safety (`VWT-04`):
+/// - When `deps_root` itself is a symlink/junction (whole-root symlinked
+///   `vibevm/vibedeps`), unlink ONLY the root symlink/junction and never
+///   recurse into or delete its target.
+/// - When individual version slots (`vibevm/vibedeps/<pkg>/<ver>`) are
+///   symlinks/junctions into a shared CAS store, unlink ONLY those links and
+///   never delete the CAS target.
+/// - When `preserve_root_hygiene` is `true` (default committed `vibedeps/`),
+///   keep the three managed root hygiene dotfiles (`.gitattributes`,
+///   `.editorconfig`, `.gitignore`) intact while removing every slot entry.
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
 fn wipe_deps_root(deps_root: &Path, preserve_root_hygiene: bool) -> Result<()> {
-    if !preserve_root_hygiene {
-        return std::fs::remove_dir_all(deps_root)
+    let root_meta = match std::fs::symlink_metadata(deps_root) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            return Err(err).with_context(|| format!("inspecting `{}`", deps_root.display()));
+        }
+    };
+    if root_meta.file_type().is_symlink() {
+        return unlink_symlink_or_junction(deps_root)
+            .with_context(|| format!("unlinking symlinked `{}`", deps_root.display()));
+    }
+    if !root_meta.is_dir() {
+        return std::fs::remove_file(deps_root)
             .with_context(|| format!("removing `{}`", deps_root.display()));
+    }
+    if !preserve_root_hygiene {
+        return remove_dir_preserving_symlink_targets(deps_root);
     }
     let mut kept_any = false;
     for entry in std::fs::read_dir(deps_root)
@@ -215,9 +236,11 @@ fn wipe_deps_root(deps_root: &Path, preserve_root_hygiene: bool) -> Result<()> {
             kept_any = true;
             continue;
         }
-        if file_type.is_dir() {
-            std::fs::remove_dir_all(&path)
-                .with_context(|| format!("removing `{}`", path.display()))?;
+        if file_type.is_symlink() {
+            unlink_symlink_or_junction(&path)
+                .with_context(|| format!("unlinking `{}`", path.display()))?;
+        } else if file_type.is_dir() {
+            remove_dir_preserving_symlink_targets(&path)?;
         } else {
             std::fs::remove_file(&path)
                 .with_context(|| format!("removing `{}`", path.display()))?;
@@ -230,11 +253,57 @@ fn wipe_deps_root(deps_root: &Path, preserve_root_hygiene: bool) -> Result<()> {
     Ok(())
 }
 
+/// Recursively remove `path`, unlinking any symlink or Windows directory
+/// junction in place without ever descending into its target.
+fn remove_dir_preserving_symlink_targets(path: &Path) -> Result<()> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err).with_context(|| format!("inspecting `{}`", path.display())),
+    };
+    if meta.file_type().is_symlink() {
+        return unlink_symlink_or_junction(path)
+            .with_context(|| format!("unlinking `{}`", path.display()));
+    }
+    if !meta.is_dir() {
+        return std::fs::remove_file(path)
+            .with_context(|| format!("removing `{}`", path.display()));
+    }
+    for entry in std::fs::read_dir(path).with_context(|| format!("reading `{}`", path.display()))? {
+        let entry = entry.with_context(|| format!("reading entry in `{}`", path.display()))?;
+        remove_dir_preserving_symlink_targets(&entry.path())?;
+    }
+    std::fs::remove_dir(path).with_context(|| format!("removing `{}`", path.display()))
+}
+
+fn unlink_symlink_or_junction(path: &Path) -> std::io::Result<()> {
+    if cfg!(windows) {
+        std::fs::remove_dir(path).or_else(|_| std::fs::remove_file(path))
+    } else {
+        std::fs::remove_file(path).or_else(|_| std::fs::remove_dir(path))
+    }
+}
+
 /// Top-level slot directories under the vibedeps root (what the report
-/// counts). Zero when the root is absent.
+/// counts). Zero when the root is absent. A whole-root symlink counts as 1
+/// linked root without descending into its shared target.
 fn count_slots(deps_root: &Path) -> usize {
+    let Ok(meta) = std::fs::symlink_metadata(deps_root) else {
+        return 0;
+    };
+    if meta.file_type().is_symlink() {
+        return 1;
+    }
+    if !meta.is_dir() {
+        return 0;
+    }
     std::fs::read_dir(deps_root)
-        .map(|entries| entries.flatten().filter(|e| e.path().is_dir()).count())
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|ft| ft.is_dir() || ft.is_symlink()))
+                .count()
+        })
         .unwrap_or(0)
 }
 
@@ -322,5 +391,73 @@ mod tests {
             !deps.exists(),
             "empty deps root with no hygiene dotfiles removed"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    fn wipe_unlinks_whole_root_symlink_without_deleting_shared_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("shared-vibedeps");
+        let shared_file = shared.join("org.demo.pkg/1.0.0/vibe.toml");
+        std::fs::create_dir_all(shared_file.parent().unwrap()).unwrap();
+        std::fs::write(&shared_file, b"shared-content").unwrap();
+
+        for preserve_root_hygiene in [true, false] {
+            let deps = dir
+                .path()
+                .join(format!("ws-{preserve_root_hygiene}/vibevm/vibedeps"));
+            std::fs::create_dir_all(deps.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(&shared, &deps).unwrap();
+
+            assert_eq!(count_slots(&deps), 1);
+            wipe_deps_root(&deps, preserve_root_hygiene).unwrap();
+
+            assert!(
+                std::fs::symlink_metadata(&deps).is_err(),
+                "root symlink unlinked"
+            );
+            assert_eq!(
+                std::fs::read(&shared_file).unwrap(),
+                b"shared-content",
+                "shared target must remain completely intact"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    fn wipe_unlinks_per_slot_symlinks_without_deleting_cas_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let cas_entry = dir
+            .path()
+            .join("store/vibedeps/org.demo.pkg/1.0.0/0123456789abcdef");
+        std::fs::create_dir_all(&cas_entry).unwrap();
+        std::fs::write(cas_entry.join("vibe.toml"), b"cas-immutable").unwrap();
+
+        for preserve_root_hygiene in [true, false] {
+            let deps = dir
+                .path()
+                .join(format!("ws-{preserve_root_hygiene}/vibevm/vibedeps"));
+            if preserve_root_hygiene {
+                vibe_workspace::vibedeps::ensure_vibedeps_hygiene(&deps).unwrap();
+            }
+            let pkg_dir = deps.join("org.demo.pkg");
+            std::fs::create_dir_all(&pkg_dir).unwrap();
+            std::os::unix::fs::symlink(&cas_entry, pkg_dir.join("1.0.0")).unwrap();
+
+            wipe_deps_root(&deps, preserve_root_hygiene).unwrap();
+
+            assert!(
+                std::fs::symlink_metadata(&pkg_dir).is_err(),
+                "slot parent removed"
+            );
+            assert_eq!(
+                std::fs::read(cas_entry.join("vibe.toml")).unwrap(),
+                b"cas-immutable",
+                "CAS store entry must never be deleted by clean"
+            );
+        }
     }
 }

@@ -6604,10 +6604,10 @@ dependencies = [
  "vibe-install",
  "vibe-net",
  "vibe-package-source",
+ "vibe-reflink",
  "vibe-registry",
  "vibe-safefs",
  "vibe-wire",
- "windows-sys 0.61.2",
  "zip",
 ]
 
@@ -7542,6 +7542,7 @@ dependencies = [
  "vibe-dialect",
  "vibe-extension-registry",
  "vibe-facts",
+ "vibe-reflink",
  "vibe-safefs",
  "vibe-spec",
  "vibe-specdoc",

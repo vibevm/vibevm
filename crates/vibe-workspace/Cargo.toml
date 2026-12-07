@@ -45,6 +45,7 @@ vibe-facts.workspace = true
 # Capability-relative, no-follow publication: the trace writer publishes
 # snapshots create-new and replaces its index atomically through the one
 # containment law rather than a second copy of it.
+vibe-reflink.workspace = true
 vibe-safefs.workspace = true
 vibe-spec.workspace = true
 vibe-wire.workspace = true

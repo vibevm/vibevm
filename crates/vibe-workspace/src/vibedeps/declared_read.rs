@@ -12,6 +12,11 @@ use vibe_safefs::{Pinned, Project};
 use vibe_spec::source_policy::observe_package_policy_in;
 use vibe_spec::{InstalledSourceExpectation, PreparedInstalledSource, PreparedOutputRow};
 
+fn drift_hint(path: &str, bytes: &[u8], expected_sha: &str) -> String {
+    let diag = super::drift_diag::diagnose_digest_drift(path, bytes, expected_sha);
+    super::drift_diag::format_drift_hint(path, diag.as_ref())
+}
+
 fn refused(path: &Path, reason: impl std::fmt::Display) -> WorkspaceError {
     WorkspaceError::SpecMaterialization {
         path: path.to_owned(),
@@ -30,6 +35,24 @@ pub(crate) fn prepare_declared_slot_read(
     selected: &ResolvedDep,
     expected_materialized_format: Option<SpecFormat>,
 ) -> Result<Option<PreparedInstalledSource>, WorkspaceError> {
+    prepare_declared_slot_read_inner(
+        project,
+        slot,
+        slot_relative,
+        selected,
+        expected_materialized_format,
+        false,
+    )
+}
+
+pub(crate) fn prepare_declared_slot_read_inner(
+    project: &Project,
+    slot: &Pinned,
+    slot_relative: &str,
+    selected: &ResolvedDep,
+    expected_materialized_format: Option<SpecFormat>,
+    boundary_verified: bool,
+) -> Result<Option<PreparedInstalledSource>, WorkspaceError> {
     prepare(
         project,
         slot,
@@ -44,6 +67,7 @@ pub(crate) fn prepare_declared_slot_read(
             format: expected_materialized_format,
         },
         true,
+        boundary_verified,
     )
 }
 
@@ -58,6 +82,16 @@ pub fn prepare_declared_query_read(
     slot: &Pinned,
     slot_relative: &str,
     expected: &InstalledSourceExpectation,
+) -> Result<Option<PreparedInstalledSource>, WorkspaceError> {
+    prepare_declared_query_read_inner(project, slot, slot_relative, expected, false)
+}
+
+pub(crate) fn prepare_declared_query_read_inner(
+    project: &Project,
+    slot: &Pinned,
+    slot_relative: &str,
+    expected: &InstalledSourceExpectation,
+    boundary_verified: bool,
 ) -> Result<Option<PreparedInstalledSource>, WorkspaceError> {
     let version = expected
         .version
@@ -77,7 +111,12 @@ pub fn prepare_declared_query_read(
             format: Some(expected.materialized_format),
         },
         false,
+        boundary_verified,
     )
+}
+
+pub(crate) fn refused_policy_err(path: &Path, reason: impl std::fmt::Display) -> WorkspaceError {
+    refused(path, reason)
 }
 
 struct Selection<'a> {
@@ -95,12 +134,13 @@ fn prepare(
     slot_relative: &str,
     selected: Selection<'_>,
     parse_native: bool,
+    boundary_verified: bool,
 ) -> Result<Option<PreparedInstalledSource>, WorkspaceError> {
     let fail = |reason: String| refused(slot.path(), reason);
     vibe_core::manifest::declarant_path(Path::new(slot_relative))
         .map_err(|e| fail(e.reason().into()))?;
     if slot_relative != slot_rel_path(selected.group, selected.name, selected.version)
-        || project.root_path().join(slot_relative) != slot.path()
+        || (!boundary_verified && project.root_path().join(slot_relative) != slot.path())
     {
         return Err(fail(
             "held slot differs from selected coordinate/version".into(),
@@ -161,12 +201,7 @@ fn prepare(
         .find(|row| row.path == Manifest::FILENAME)
         .ok_or_else(|| fail("record omits package manifest witness".into()))?;
     if sha256_bytes(manifest_bytes) != manifest_row.sha256 {
-        let diag = super::drift_diag::diagnose_digest_drift(
-            &manifest_row.path,
-            manifest_bytes,
-            &manifest_row.sha256,
-        );
-        let hint = super::drift_diag::format_drift_hint(&manifest_row.path, diag.as_ref());
+        let hint = drift_hint(&manifest_row.path, manifest_bytes, &manifest_row.sha256);
         return Err(fail(format!(
             "recorded manifest digest differs from observed manifest (`{}`); {hint}",
             manifest_row.path
@@ -241,9 +276,7 @@ fn prepare(
                 .map_err(|e| fail(e.to_string()))?
                 .ok_or_else(|| fail(format!("recorded output `{}` is absent", output.path)))?;
             if sha256_bytes(&bytes) != output.sha256 {
-                let diag =
-                    super::drift_diag::diagnose_digest_drift(&output.path, &bytes, &output.sha256);
-                let hint = super::drift_diag::format_drift_hint(&output.path, diag.as_ref());
+                let hint = drift_hint(&output.path, &bytes, &output.sha256);
                 return Err(fail(format!(
                     "recorded output digest changed for `{}`; {hint}",
                     output.path
@@ -343,9 +376,7 @@ fn prepare(
             .map_err(|e| fail(e.to_string()))?
             .ok_or_else(|| fail(format!("recorded output `{}` is absent", output.path)))?;
         if sha256_bytes(&bytes) != output.sha256 {
-            let diag =
-                super::drift_diag::diagnose_digest_drift(&output.path, &bytes, &output.sha256);
-            let hint = super::drift_diag::format_drift_hint(&output.path, diag.as_ref());
+            let hint = drift_hint(&output.path, &bytes, &output.sha256);
             return Err(fail(format!(
                 "recorded output digest changed for `{}`; {hint}",
                 output.path
@@ -464,38 +495,43 @@ mod drift_diag_tests {
     #[test]
     fn reproducer_trailing_newline_strip_and_crlf_emit_smart_prop072_diagnostics() {
         let (_tmp, project, slot, relative, expected) = build_slot();
-        // Sanity: unmodified slot prepares cleanly.
         prepare_declared_query_read(&project, &slot, &relative, &expected).unwrap();
+        let expect_err = |needles: &[&str]| {
+            let err = prepare_declared_query_read(&project, &slot, &relative, &expected)
+                .unwrap_err()
+                .to_string();
+            for needle in needles {
+                assert!(err.contains(needle), "missing `{needle}` in: {err}");
+            }
+        };
 
-        // 1. Bug report reproducer: pre-commit end-of-file-fixer collapses \n\n -> \n.
+        // 1. pre-commit end-of-file-fixer collapses \n\n -> \n.
         fs::write(
             slot.join("vibevm/vibespecs/guide.md"),
             b"# Guide\nline one\nline two\n",
         )
         .unwrap();
-        let err = prepare_declared_query_read(&project, &slot, &relative, &expected)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("vibevm/vibespecs/guide.md"), "{err}");
-        assert!(err.contains("trailing newline stripped"), "{err}");
-        assert!(err.contains("pre-commit"), "{err}");
-        assert!(err.contains("vibe reinstall"), "{err}");
-        assert!(err.contains(".pre-commit-config.yaml"), "{err}");
+        expect_err(&[
+            "vibevm/vibespecs/guide.md",
+            "trailing newline stripped",
+            "pre-commit",
+            "vibe reinstall",
+            ".pre-commit-config.yaml",
+        ]);
 
-        // 2. Bug report reproducer: git core.autocrlf converts LF -> CRLF.
+        // 2. git core.autocrlf converts LF -> CRLF.
         fs::write(
             slot.join("vibevm/vibespecs/guide.md"),
             b"# Guide\r\nline one\r\nline two\r\n\r\n",
         )
         .unwrap();
-        let err = prepare_declared_query_read(&project, &slot, &relative, &expected)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("vibevm/vibespecs/guide.md"), "{err}");
-        assert!(err.contains("CRLF/LF line-ending conversion"), "{err}");
-        assert!(err.contains("core.autocrlf"), "{err}");
-        assert!(err.contains("vibe reinstall"), "{err}");
-        assert!(err.contains(".pre-commit-config.yaml"), "{err}");
+        expect_err(&[
+            "vibevm/vibespecs/guide.md",
+            "CRLF/LF line-ending conversion",
+            "core.autocrlf",
+            "vibe reinstall",
+            ".pre-commit-config.yaml",
+        ]);
 
         // 3. Manifest itself has trailing blank line stripped (\n\n -> \n).
         fs::write(slot.join("vibevm/vibespecs/guide.md"), GUIDE_ORIG).unwrap();
@@ -504,12 +540,11 @@ mod drift_diag_tests {
             MANIFEST_BODY.strip_suffix('\n').unwrap(),
         )
         .unwrap();
-        let err = prepare_declared_query_read(&project, &slot, &relative, &expected)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("vibe.toml"), "{err}");
-        assert!(err.contains("trailing newline stripped"), "{err}");
-        assert!(err.contains("vibe reinstall"), "{err}");
-        assert!(err.contains(".pre-commit-config.yaml"), "{err}");
+        expect_err(&[
+            "vibe.toml",
+            "trailing newline stripped",
+            "vibe reinstall",
+            ".pre-commit-config.yaml",
+        ]);
     }
 }

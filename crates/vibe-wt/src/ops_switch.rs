@@ -1,0 +1,423 @@
+//! Worktree initialization (`vwt init`) and switching/creation (`vwt switch`).
+//!
+//! - `vwt init` hydrates any externally created worktree (Orca setup hooks, raw
+//!   `git worktree add`, bare or normal clones), registers the repo in
+//!   [`crate::slots::RepoRegistry`], allocates a deterministic monotonic
+//!   `VWT_SLOT` + `.env.vwt`, hydrates `.worktreeinclude` / `.vwt.toml` entries
+//!   via `vibe-reflink`, and runs approved `pre-init` / `post-init` hooks.
+//! - `vwt switch` supports shorthands `^` (default branch), `@` (current worktree),
+//!   and `-` (previous worktree via `<common>/vwt/switch-history.json`), branch-first
+//!   then path resolution, overlap-safe `--path`, atomic non-destructive `--clobber`
+//!   (`<path>.bak.<timestamp>`), no destructive branch rollback on failed
+//!   `git worktree add`, direct TTY `-x` execution with `withdraw_missing_cd_target()`,
+//!   and raw-path `VWT_DIRECTIVE_CD_FILE` subdir + symlink preservation.
+
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+
+mod history;
+mod init;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use vibe_reflink::LinkMode;
+
+use crate::config::{CliConfigOverrides, ResolvedConfig};
+use crate::env::WtEnv;
+use crate::error::{WtError, WtResult};
+use crate::git::{
+    RepoContext, WorktreeInfo, canonicalize_with_parents, validate_branch_name, worktree_add_args,
+};
+use crate::hooks::{HookContext, HookPhase, HookPlan};
+use crate::shell::{withdraw_missing_cd_target, write_cd_directive};
+use crate::slots::SlotAllocator;
+
+pub use init::{InitHydratedEntry, InitOptions, InitReport, run_init};
+
+use history::{
+    atomic_clobber_backup, branch_exists, compute_cd_path, compute_destination_path,
+    read_previous_worktree, record_switch_history, spawn_execute_command, strip_trailing_slash,
+    validate_candidate_worktree_path,
+};
+use init::{init_worktree_with_plan, load_approvals, register_repo_in_env};
+
+/// Options controlling [`run_switch`].
+///
+/// ```
+/// use vibe_wt::ops_switch::SwitchOptions;
+///
+/// let opts = SwitchOptions {
+///     target: "^".to_owned(),
+///     ..SwitchOptions::default()
+/// };
+/// assert_eq!(opts.target, "^");
+/// ```
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct SwitchOptions {
+    /// Target branch, worktree path, or shorthand (`^`, `@`, `-`).
+    pub target: String,
+    /// Create a new branch and worktree (`-c` / `--create`).
+    pub create: bool,
+    /// Base git ref when creating a new branch (`--base <ref>`).
+    pub base: Option<String>,
+    /// Explicit destination worktree directory (`--path <dir>`).
+    pub path: Option<PathBuf>,
+    /// Atomically move a blocking non-worktree path to `<path>.bak.<timestamp>`.
+    pub clobber: bool,
+    /// Override default [`LinkMode`] for hydration.
+    pub link_mode: Option<LinkMode>,
+    /// Skip automatic slot allocation + hydration after creating a worktree.
+    pub no_init: bool,
+    /// Direct argv to spawn inside the destination worktree (`-x`/`--execute`).
+    pub execute: Vec<String>,
+    /// Do not write `VWT_DIRECTIVE_CD_FILE`.
+    pub no_cd: bool,
+    /// Ephemeral one-shot hook approval (`--yes`).
+    pub yes: bool,
+    /// Whether stdin/stderr are attached to an interactive TTY.
+    pub is_tty: bool,
+}
+
+/// Structured result returned by [`run_switch`].
+///
+/// ```
+/// use std::path::PathBuf;
+/// use vibe_wt::ops_switch::SwitchReport;
+///
+/// let report = SwitchReport {
+///     target_path: PathBuf::from("/ws/demo.feat"),
+///     cd_path: Some(PathBuf::from("/ws/demo.feat")),
+///     branch: Some("feat".to_owned()),
+///     created: true,
+///     clobbered_backup: None,
+///     slot: Some(1),
+///     hydrated_count: 0,
+///     executed_exit_code: None,
+/// };
+/// assert!(report.created);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct SwitchReport {
+    /// Canonical destination worktree root.
+    pub target_path: PathBuf,
+    /// Directory written to `VWT_DIRECTIVE_CD_FILE` (preserving subdir & logical symlink prefix).
+    pub cd_path: Option<PathBuf>,
+    /// Target worktree branch name, if attached.
+    pub branch: Option<String>,
+    /// True if a new worktree directory was created.
+    pub created: bool,
+    /// Backup path created by `--clobber` if a blocking non-worktree path existed.
+    pub clobbered_backup: Option<PathBuf>,
+    /// Allocated `VWT_SLOT`, if initialized.
+    pub slot: Option<u32>,
+    /// Number of hydrated entries copied/linked during init.
+    pub hydrated_count: usize,
+    /// Exit code of `-x`/`--execute` command, if executed.
+    pub executed_exit_code: Option<i32>,
+}
+
+/// Switch to an existing worktree or create a new branch worktree, honoring
+/// shorthands (`^`, `@`, `-`), `--path` overlap refusal, non-destructive
+/// `--clobber`, direct TTY `-x` execution, and raw-path `VWT_DIRECTIVE_CD_FILE`.
+///
+/// ```
+/// use std::process::Command;
+/// use vibe_wt::env::WtEnv;
+/// use vibe_wt::ops_switch::{SwitchOptions, run_switch};
+///
+/// let dir = tempfile::tempdir().unwrap();
+/// assert!(Command::new("git").args(["init", "-q", "-b", "main"]).current_dir(dir.path()).status().unwrap().success());
+/// assert!(Command::new("git").args(["config", "user.email", "t@example.com"]).current_dir(dir.path()).status().unwrap().success());
+/// assert!(Command::new("git").args(["config", "user.name", "Tester"]).current_dir(dir.path()).status().unwrap().success());
+/// assert!(Command::new("git").args(["commit", "--allow-empty", "-m", "init", "-q"]).current_dir(dir.path()).status().unwrap().success());
+/// let report = run_switch(dir.path(), &WtEnv::empty(), &SwitchOptions { target: "@".into(), ..SwitchOptions::default() }).unwrap();
+/// assert!(!report.created);
+/// assert_eq!(report.branch.as_deref(), Some("main"));
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub fn run_switch(cwd: &Path, env: &WtEnv, opts: &SwitchOptions) -> WtResult<SwitchReport> {
+    let repo = RepoContext::discover(cwd)?;
+    let raw_target = strip_trailing_slash(opts.target.trim());
+    if raw_target.is_empty() {
+        return Err(WtError::InvalidInput {
+            field: "target".to_owned(),
+            reason: "switch target must not be empty".to_owned(),
+        });
+    }
+
+    let cli_ov = CliConfigOverrides {
+        default_link_mode: opts.link_mode,
+        ..CliConfigOverrides::default()
+    };
+    let cfg = ResolvedConfig::load(&repo, repo.worktree_root.as_deref(), env, &cli_ov)?;
+    let phases: Vec<HookPhase> = if opts.no_init {
+        vec![HookPhase::PreSwitch, HookPhase::PostSwitch]
+    } else {
+        vec![
+            HookPhase::PreSwitch,
+            HookPhase::PreInit,
+            HookPhase::PostInit,
+            HookPhase::PostSwitch,
+        ]
+    };
+    let store = load_approvals(env)?;
+    let approved = HookPlan::collect(&repo, repo.worktree_root.as_deref(), env, &cli_ov, &phases)?
+        .approve(&store, opts.yes, opts.is_tty)?;
+
+    register_repo_in_env(&repo, env)?;
+    let default_branch = repo.default_branch()?.branch;
+    let worktrees = repo.list_worktrees()?;
+    let current_wt = repo.worktree_root.clone();
+
+    let pre_ctx = HookContext {
+        repo: repo.repo_name.clone(),
+        repo_root: repo.repo_root.clone(),
+        worktree_path: current_wt.clone().unwrap_or_else(|| repo.repo_root.clone()),
+        branch: current_wt
+            .as_deref()
+            .and_then(|cur| {
+                worktrees
+                    .iter()
+                    .find(|w| w.path == cur)
+                    .and_then(|w| w.branch.clone())
+            })
+            .unwrap_or_else(|| default_branch.clone()),
+        target_branch: Some(default_branch.clone()),
+        slot: None,
+        port_offset: None,
+    };
+    approved.run_phase(HookPhase::PreSwitch, &pre_ctx)?;
+
+    let resolved = resolve_or_create_target(
+        &repo,
+        cwd,
+        &cfg,
+        &worktrees,
+        &default_branch,
+        &raw_target,
+        opts,
+    )?;
+
+    let mut slot = None;
+    let mut hydrated_count = 0usize;
+    if resolved.created && !opts.no_init {
+        let init_opts = InitOptions {
+            link_mode: opts.link_mode,
+            from: current_wt.clone(),
+            dry_run: false,
+            yes: opts.yes,
+            is_tty: opts.is_tty,
+        };
+        let init_rep = init_worktree_with_plan(
+            &repo,
+            &resolved.target_path,
+            env,
+            &cfg,
+            &init_opts,
+            &approved,
+        )?;
+        slot = Some(init_rep.slot);
+        hydrated_count = init_rep.hydrated_entries.len();
+    } else if let Ok(slots) =
+        SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride).list()
+    {
+        slot = slots
+            .iter()
+            .find(|r| r.path == resolved.target_path)
+            .map(|r| r.slot);
+    }
+
+    if let Some(prev_wt) = current_wt.as_deref() {
+        record_switch_history(&repo.git_common_dir, prev_wt, &resolved.target_path)?;
+    }
+
+    let post_ctx = HookContext {
+        repo: repo.repo_name.clone(),
+        repo_root: repo.repo_root.clone(),
+        worktree_path: resolved.target_path.clone(),
+        branch: resolved.branch.clone().unwrap_or_else(|| "HEAD".to_owned()),
+        target_branch: Some(default_branch),
+        slot,
+        port_offset: slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
+    };
+    approved.run_phase(HookPhase::PostSwitch, &post_ctx)?;
+
+    let cd_path = compute_cd_path(
+        env,
+        cwd,
+        current_wt.as_deref(),
+        &resolved.target_path,
+        opts.no_cd,
+    );
+    if let (Some(cd_file), Some(target_cd)) = (env.directive_cd_file.as_deref(), cd_path.as_deref())
+    {
+        write_cd_directive(cd_file, target_cd)?;
+    }
+
+    let executed_exit_code = if !opts.execute.is_empty() {
+        let code = spawn_execute_command(
+            &opts.execute,
+            &resolved.target_path,
+            slot,
+            slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
+        )?;
+        if let Some(cd_file) = env.directive_cd_file.as_deref() {
+            withdraw_missing_cd_target(cd_file)?;
+        }
+        Some(code)
+    } else {
+        None
+    };
+
+    Ok(SwitchReport {
+        target_path: resolved.target_path,
+        cd_path,
+        branch: resolved.branch,
+        created: resolved.created,
+        clobbered_backup: resolved.clobbered_backup,
+        slot,
+        hydrated_count,
+        executed_exit_code,
+    })
+}
+
+struct SwitchResolution {
+    target_path: PathBuf,
+    branch: Option<String>,
+    created: bool,
+    clobbered_backup: Option<PathBuf>,
+}
+
+fn resolve_or_create_target(
+    repo: &RepoContext,
+    cwd: &Path,
+    cfg: &ResolvedConfig,
+    worktrees: &[WorktreeInfo],
+    default_branch: &str,
+    raw_target: &str,
+    opts: &SwitchOptions,
+) -> WtResult<SwitchResolution> {
+    if raw_target == "@" {
+        let cur = repo
+            .worktree_root
+            .clone()
+            .ok_or_else(|| WtError::WorktreeNotFound {
+                query: "@".to_owned(),
+            })?;
+        let branch = worktrees
+            .iter()
+            .find(|w| w.path == cur)
+            .and_then(|w| w.branch.clone());
+        return Ok(SwitchResolution {
+            target_path: cur,
+            branch,
+            created: false,
+            clobbered_backup: None,
+        });
+    }
+
+    if raw_target == "-" {
+        let prev = read_previous_worktree(&repo.git_common_dir, repo.worktree_root.as_deref())?;
+        let branch = worktrees
+            .iter()
+            .find(|w| w.path == prev)
+            .and_then(|w| w.branch.clone());
+        return Ok(SwitchResolution {
+            target_path: prev,
+            branch,
+            created: false,
+            clobbered_backup: None,
+        });
+    }
+
+    let resolved_name = if raw_target == "^" {
+        default_branch.to_owned()
+    } else {
+        raw_target.to_owned()
+    };
+
+    if !opts.create {
+        if let Some(existing) = worktrees
+            .iter()
+            .find(|w| w.branch.as_deref() == Some(resolved_name.as_str()))
+        {
+            return Ok(SwitchResolution {
+                target_path: existing.path.clone(),
+                branch: existing.branch.clone(),
+                created: false,
+                clobbered_backup: None,
+            });
+        }
+        let path_candidate = {
+            let p = Path::new(&resolved_name);
+            if p.is_absolute() {
+                canonicalize_with_parents(p)
+            } else {
+                canonicalize_with_parents(&cwd.join(p))
+            }
+        };
+        if let Some(existing) = worktrees.iter().find(|w| w.path == path_candidate) {
+            return Ok(SwitchResolution {
+                target_path: existing.path.clone(),
+                branch: existing.branch.clone(),
+                created: false,
+                clobbered_backup: None,
+            });
+        }
+    }
+
+    validate_branch_name(&resolved_name)?;
+    let local_branch_exists = branch_exists(repo, &resolved_name)?;
+    if !opts.create && !local_branch_exists {
+        return Err(WtError::WorktreeNotFound {
+            query: resolved_name,
+        });
+    }
+
+    let dest = compute_destination_path(repo, cwd, cfg, &resolved_name, opts)?;
+    validate_candidate_worktree_path(repo, worktrees, &dest)?;
+
+    let clobbered_backup = if fs::symlink_metadata(&dest).is_ok() {
+        if !opts.clobber {
+            return Err(WtError::PathOverlap {
+                candidate: dest.clone(),
+                existing: dest,
+            });
+        }
+        Some(atomic_clobber_backup(&dest)?)
+    } else {
+        None
+    };
+
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|err| WtError::io(parent, err))?;
+    }
+
+    let create_flag = opts.create && !local_branch_exists;
+    let base_ref = if create_flag {
+        opts.base.as_deref()
+    } else {
+        None
+    };
+    let add_args = worktree_add_args(&dest, &resolved_name, base_ref, create_flag)?;
+    let arg_refs: Vec<&str> = add_args.iter().map(String::as_str).collect();
+    let out = repo.git(&repo.git_common_dir, &arg_refs)?;
+    if !out.success {
+        // Deliberately NO destructive `git branch -D` rollback on failed worktree add.
+        return Err(WtError::Git {
+            args: add_args.join(" "),
+            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            code: out.status_code,
+        });
+    }
+
+    Ok(SwitchResolution {
+        target_path: canonicalize_with_parents(&dest),
+        branch: Some(resolved_name),
+        created: true,
+        clobbered_backup,
+    })
+}

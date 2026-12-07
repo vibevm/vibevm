@@ -38,6 +38,7 @@ mod proof;
 mod publish;
 mod race_hook;
 mod transaction;
+mod trusted_boundary;
 
 pub use component::{
     STAGE_PREFIX, SelectionFault, UnsafeComponent, classify_component, ensure_lexically_contained,
@@ -81,6 +82,7 @@ pub use transaction::{
     arm_before_owned_tree_publish, arm_before_rename_noreplace, arm_between_manifest_passes,
     arm_during_manifest_lease, arm_during_native_mutation, arm_same_filesystem_check,
 };
+pub use trusted_boundary::{TrustedBoundaryError, TrustedVibedepsPolicy};
 
 #[cfg(windows)]
 pub mod windows_private_file;

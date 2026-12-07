@@ -1,0 +1,557 @@
+//! Per-disk immutable `vibedeps` CAS store and slot materialisation (`VWT-04`).
+//!
+//! Layout inside any [`vibe_core::storage::Library`]:
+//! `<library.vibedeps_store_root()>/<group>.<name>/<version>/<cas_key>/`.
+//! Mutable `in-place` git slots never enter CAS.
+
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW");
+
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+use specmark::spec;
+use vibe_core::storage::{DEFAULT_LIBRARY, Library, StorageConfig};
+use vibe_core::user_config::LinkingModeChoice;
+use vibe_reflink::{CapabilityCache, CopyStats, LinkError, LinkMode, LinkOptions};
+
+use crate::WorkspaceError;
+
+/// Lock file coordinating concurrent CAS entry staging inside a store root.
+pub const STORE_LOCK_FILENAME: &str = ".vibe-store.lock";
+
+/// Errors produced by per-disk `vibedeps` CAS store operations.
+#[derive(Debug, thiserror::Error)]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub enum CasError {
+    #[error(
+        "vibedeps CAS I/O error at `{path}`: {source} (fix: verify store permissions and disk space; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+    )]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error(
+        "vibedeps CAS link error at `{path}`: {source} (fix: switch `[linking].mode` or check store volume compatibility; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+    )]
+    Link {
+        path: PathBuf,
+        #[source]
+        source: LinkError,
+    },
+    #[error(
+        "invalid vibedeps CAS path component `{component}`: {reason} (fix: pass a portable single path segment; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+    )]
+    InvalidComponent { component: String, reason: String },
+    #[error(
+        "corrupt vibedeps CAS entry at `{path}`: {reason} (fix: remove the corrupt CAS entry and re-run `vibe install`; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+    )]
+    CorruptEntry { path: PathBuf, reason: String },
+    #[error(
+        "refused mutable in-place git slot `{path}` in immutable vibedeps CAS store (fix: place `in-place` packages directly in the workspace slot, never CAS; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+    )]
+    InPlaceDisallowed { path: PathBuf },
+    #[error(
+        "failed to populate vibedeps CAS stage `{path}`: {reason} (fix: inspect source package integrity and re-run `vibe install`; see spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW)"
+    )]
+    Populate { path: PathBuf, reason: String },
+}
+
+impl From<CasError> for WorkspaceError {
+    fn from(error: CasError) -> Self {
+        let path = match &error {
+            CasError::Io { path, .. }
+            | CasError::Link { path, .. }
+            | CasError::CorruptEntry { path, .. }
+            | CasError::InPlaceDisallowed { path }
+            | CasError::Populate { path, .. } => path.clone(),
+            CasError::InvalidComponent { component, .. } => PathBuf::from(component),
+        };
+        Self::SpecMaterialization {
+            path,
+            reason: error.to_string(),
+        }
+    }
+}
+
+/// The library and `vibedeps` CAS store selected for a workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub struct SelectedStore {
+    pub library_id: String,
+    pub library_root: PathBuf,
+    pub store_root: PathBuf,
+    pub same_volume: bool,
+}
+
+/// Result of [`ensure_cas_entry`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub struct CasEntry {
+    pub path: PathBuf,
+    pub created: bool,
+}
+
+/// Compute the 16-lowercase-hex-char SHA-256 CAS key over length-prefixed,
+/// NUL-separated canonical inputs.
+#[must_use]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub fn cas_key(
+    source_hash: &str,
+    spec_format: &str,
+    converter_recipe: &str,
+    overlay_hash: &str,
+) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"vibedeps-cas-v1\0");
+    for field in [source_hash, spec_format, converter_recipe, overlay_hash] {
+        hasher.update((field.len() as u64).to_le_bytes());
+        hasher.update(field.as_bytes());
+        hasher.update(b"\0");
+    }
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(16);
+    for byte in &digest[..8] {
+        use fmt::Write as _;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
+}
+
+/// Return `<store_root>/<pkg_dir_name>/<version>/<cas_key>`.
+#[must_use]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub fn cas_entry_path(store_root: &Path, pkg_dir_name: &str, version: &str, key: &str) -> PathBuf {
+    store_root.join(pkg_dir_name).join(version).join(key)
+}
+
+/// Map [`LinkingModeChoice`] to [`vibe_reflink::LinkMode`].
+#[must_use]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub const fn linking_mode_from_choice(choice: LinkingModeChoice) -> LinkMode {
+    match choice {
+        LinkingModeChoice::Auto => LinkMode::Auto,
+        LinkingModeChoice::Reflink => LinkMode::Reflink,
+        LinkingModeChoice::Hardlink => LinkMode::Hardlink,
+        LinkingModeChoice::Copy => LinkMode::Copy,
+        LinkingModeChoice::Symlink => LinkMode::Symlink,
+    }
+}
+
+/// Probe `storage_cfg` libraries via [`vibe_reflink::same_volume`] and pick the
+/// same-volume store for zero-copy CoW reflink, falling back to `default`.
+#[must_use]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub fn select_store_for_workspace(
+    workspace_root: &Path,
+    storage_cfg: &StorageConfig,
+) -> SelectedStore {
+    let default_root = default_library_root();
+    select_store_for_workspace_with_default(workspace_root, storage_cfg, &default_root)
+}
+
+/// Deterministic sibling of [`select_store_for_workspace`] with explicit `default_library_root`.
+#[must_use]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub fn select_store_for_workspace_with_default(
+    workspace_root: &Path,
+    storage_cfg: &StorageConfig,
+    default_library_root: &Path,
+) -> SelectedStore {
+    let pick = |lib: &Library, same_volume: bool| SelectedStore {
+        library_id: lib.id.clone(),
+        library_root: lib.path.clone(),
+        store_root: lib.vibedeps_store_root(),
+        same_volume,
+    };
+    if let Some(lib) = storage_cfg
+        .libraries
+        .iter()
+        .find(|lib| vibe_reflink::same_volume(workspace_root, &lib.path).unwrap_or(false))
+    {
+        return pick(lib, true);
+    }
+    let default_lib = Library {
+        id: DEFAULT_LIBRARY.to_owned(),
+        path: default_library_root.to_path_buf(),
+    };
+    let same = vibe_reflink::same_volume(workspace_root, &default_lib.path).unwrap_or(false);
+    pick(&default_lib, same)
+}
+
+/// Collect trusted boundary roots from configured libraries, optional default
+/// library, and optional `linking.vibedeps_target`.
+#[must_use]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub fn trusted_roots_for_storage(
+    storage_cfg: &StorageConfig,
+    default_library_root: Option<&Path>,
+    vibedeps_target: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = storage_cfg
+        .libraries
+        .iter()
+        .map(Library::vibedeps_store_root)
+        .collect();
+    if let Some(default_root) = default_library_root {
+        roots.push(default_root.join("store/vibedeps"));
+    }
+    if let Some(target) = vibedeps_target {
+        roots.push(target.to_path_buf());
+    }
+    roots
+}
+
+/// Ensure `<store_root>/<pkg_dir_name>/<version>/<cas_key>/` exists atomically
+/// under `<store_root>/.vibe-store.lock`. Refuses mutable `.git` trees.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub fn ensure_cas_entry<F, E>(
+    store_root: &Path,
+    pkg_dir_name: &str,
+    version: &str,
+    key: &str,
+    populate_fn: F,
+) -> Result<CasEntry, CasError>
+where
+    F: FnOnce(&Path) -> Result<(), E>,
+    E: fmt::Display,
+{
+    for comp in [pkg_dir_name, version, key] {
+        validate_cas_component(comp)?;
+    }
+    fs::create_dir_all(store_root).map_err(|s| cas_io(store_root, s))?;
+
+    let _lock = acquire_store_lock(store_root)?;
+    let final_dir = cas_entry_path(store_root, pkg_dir_name, version, key);
+    if is_real_dir(&final_dir)? {
+        return Ok(CasEntry {
+            path: final_dir,
+            created: false,
+        });
+    }
+
+    let version_dir = store_root.join(pkg_dir_name).join(version);
+    fs::create_dir_all(&version_dir).map_err(|s| cas_io(&version_dir, s))?;
+    let stage = tempfile::Builder::new()
+        .prefix(&format!(".{key}.stage-"))
+        .tempdir_in(&version_dir)
+        .map_err(|s| cas_io(&version_dir, s))?;
+
+    populate_fn(stage.path()).map_err(|e| CasError::Populate {
+        path: stage.path().to_path_buf(),
+        reason: e.to_string(),
+    })?;
+    if fs::symlink_metadata(stage.path().join(".git")).is_ok() {
+        return Err(CasError::InPlaceDisallowed { path: final_dir });
+    }
+
+    let staged_path = stage.keep();
+    if let Err(s) = fs::rename(&staged_path, &final_dir) {
+        let _ = fs::remove_dir_all(&staged_path);
+        if is_real_dir(&final_dir).unwrap_or(false) {
+            return Ok(CasEntry {
+                path: final_dir,
+                created: false,
+            });
+        }
+        return Err(cas_io(&final_dir, s));
+    }
+    Ok(CasEntry {
+        path: final_dir,
+        created: true,
+    })
+}
+
+/// Materialise an immutable CAS entry into `slot_dest` using `vibe_reflink::link_tree`
+/// across all five modes (`auto`, `reflink`, `hardlink`, `copy`, `symlink`).
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub fn materialize_slot_from_cas(
+    cas_entry: &Path,
+    slot_dest: &Path,
+    mode: LinkMode,
+    cache: &mut CapabilityCache,
+) -> Result<CopyStats, CasError> {
+    let meta = fs::symlink_metadata(cas_entry).map_err(|s| cas_io(cas_entry, s))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(CasError::CorruptEntry {
+            path: cas_entry.to_path_buf(),
+            reason: "CAS source entry must be a real directory".to_owned(),
+        });
+    }
+    if fs::symlink_metadata(cas_entry.join(".git")).is_ok() {
+        return Err(CasError::InPlaceDisallowed {
+            path: cas_entry.to_path_buf(),
+        });
+    }
+    let opts = LinkOptions {
+        mode,
+        preserve_mtime: true,
+        readonly_hardlink_source: mode == LinkMode::Hardlink,
+        force_overwrite: true,
+        tolerate_vanished: false,
+    };
+    let link_err = |source| CasError::Link {
+        path: slot_dest.to_path_buf(),
+        source,
+    };
+    if mode == LinkMode::Symlink {
+        return vibe_reflink::link_tree(cas_entry, slot_dest, opts, cache).map_err(link_err);
+    }
+
+    let parent = slot_dest
+        .parent()
+        .ok_or_else(|| CasError::InvalidComponent {
+            component: slot_dest.display().to_string(),
+            reason: "slot destination must have a parent directory".to_owned(),
+        })?;
+    fs::create_dir_all(parent).map_err(|s| cas_io(parent, s))?;
+    let stage = tempfile::Builder::new()
+        .prefix(".vibe-slot-stage-")
+        .tempdir_in(parent)
+        .map_err(|s| cas_io(parent, s))?;
+    let stats = vibe_reflink::link_tree(cas_entry, stage.path(), opts, cache).map_err(link_err)?;
+
+    remove_existing_slot_dest(slot_dest)?;
+    let staged_path = stage.keep();
+    if let Err(s) = fs::rename(&staged_path, slot_dest) {
+        let _ = fs::remove_dir_all(&staged_path);
+        return Err(cas_io(slot_dest, s));
+    }
+    Ok(stats)
+}
+
+fn is_real_dir(path: &Path) -> Result<bool, CasError> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => Ok(true),
+        Ok(_) => Err(CasError::CorruptEntry {
+            path: path.to_path_buf(),
+            reason: "expected a real directory at CAS entry path".to_owned(),
+        }),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(s) => Err(cas_io(path, s)),
+    }
+}
+
+pub(crate) fn unlink_symlink_or_junction(path: &Path) -> io::Result<()> {
+    if cfg!(windows) {
+        fs::remove_dir(path).or_else(|_| fs::remove_file(path))
+    } else {
+        fs::remove_file(path).or_else(|_| fs::remove_dir(path))
+    }
+}
+
+fn cas_io(path: &Path, source: io::Error) -> CasError {
+    CasError::Io {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+fn remove_existing_slot_dest(slot_dest: &Path) -> Result<(), CasError> {
+    let meta = match fs::symlink_metadata(slot_dest) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(s) => return Err(cas_io(slot_dest, s)),
+    };
+    let res = if meta.file_type().is_symlink() {
+        unlink_symlink_or_junction(slot_dest)
+    } else if meta.is_dir() {
+        fs::remove_dir_all(slot_dest)
+    } else {
+        fs::remove_file(slot_dest)
+    };
+    res.map_err(|s| cas_io(slot_dest, s))
+}
+
+struct StoreLockGuard(File);
+impl Drop for StoreLockGuard {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+fn acquire_store_lock(store_root: &Path) -> Result<StoreLockGuard, CasError> {
+    let lock_path = store_root.join(STORE_LOCK_FILENAME);
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|s| cas_io(&lock_path, s))?;
+    file.lock().map_err(|s| cas_io(&lock_path, s))?;
+    Ok(StoreLockGuard(file))
+}
+
+fn validate_cas_component(component: &str) -> Result<(), CasError> {
+    if component.is_empty()
+        || component == "."
+        || component == ".."
+        || component.contains(['/', '\\', '\0'])
+    {
+        return Err(CasError::InvalidComponent {
+            component: component.to_owned(),
+            reason: "must be a single non-empty portable path segment".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn default_library_root() -> PathBuf {
+    let env_dir = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
+    if let Some(settings) = env_dir("VIBE_SETTINGS") {
+        return PathBuf::from(settings).join("opt");
+    }
+    if let Some(home) = env_dir("HOME") {
+        return PathBuf::from(home).join(".vibe/opt");
+    }
+    #[cfg(windows)]
+    if let Some(profile) = env_dir("USERPROFILE") {
+        return PathBuf::from(profile).join(".vibe/opt");
+    }
+    PathBuf::from(".vibe/opt")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc, Barrier,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::thread;
+
+    #[test]
+    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    fn cas_key_mode_mapping_and_same_volume_store_selection() {
+        let k1 = cas_key("sha256:aaa", "xml", "recipe-v1", "");
+        let k2 = cas_key("sha256:aa", "axml", "recipe-v1", "");
+        assert_eq!(k1.len(), 16);
+        assert!(k1.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        assert_ne!(k1, k2);
+        let pairs = [
+            (LinkingModeChoice::Auto, LinkMode::Auto),
+            (LinkingModeChoice::Reflink, LinkMode::Reflink),
+            (LinkingModeChoice::Hardlink, LinkMode::Hardlink),
+            (LinkingModeChoice::Copy, LinkMode::Copy),
+            (LinkingModeChoice::Symlink, LinkMode::Symlink),
+        ];
+        for (c, want) in pairs {
+            assert_eq!(linking_mode_from_choice(c), want);
+        }
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (ws, lib, def) = (
+            tmp.path().join("ws"),
+            tmp.path().join("lib"),
+            tmp.path().join("def"),
+        );
+        for p in [&ws, &lib, &def] {
+            fs::create_dir_all(p).unwrap();
+        }
+        let mk = |id: &str, path: PathBuf| Library {
+            id: id.into(),
+            path,
+        };
+        let (data, fast) = (Path::new("/data"), Path::new("/fast"));
+        if data.is_dir()
+            && fast.is_dir()
+            && vibe_reflink::same_volume(data, fast).ok() == Some(false)
+        {
+            let cfg = StorageConfig {
+                libraries: vec![
+                    mk("data-lib", data.join("vibe-probe")),
+                    mk("fast-lib", fast.join("vibe-probe")),
+                ],
+            };
+            let d = select_store_for_workspace_with_default(data, &cfg, &def);
+            let f = select_store_for_workspace_with_default(fast, &cfg, &def);
+            assert_eq!((d.library_id.as_str(), d.same_volume), ("data-lib", true));
+            assert_eq!((f.library_id.as_str(), f.same_volume), ("fast-lib", true));
+            if vibe_reflink::same_volume(&ws, data).ok() == Some(false)
+                && vibe_reflink::same_volume(&ws, fast).ok() == Some(false)
+            {
+                let fb = select_store_for_workspace_with_default(&ws, &cfg, &def);
+                assert_eq!(
+                    (fb.library_id.as_str(), fb.store_root),
+                    (DEFAULT_LIBRARY, def.join("store/vibedeps"))
+                );
+            }
+        }
+        let cfg = StorageConfig {
+            libraries: vec![mk("local", lib.clone())],
+        };
+        let sel = select_store_for_workspace_with_default(&ws, &cfg, &def);
+        assert_eq!(
+            (sel.library_id.as_str(), sel.same_volume, sel.store_root),
+            ("local", true, lib.join("store/vibedeps"))
+        );
+        assert_eq!(
+            select_store_for_workspace_with_default(&ws, &StorageConfig::default(), &def)
+                .library_id,
+            DEFAULT_LIBRARY
+        );
+    }
+
+    #[test]
+    #[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+    fn ensure_cas_entry_is_atomic_idempotent_under_concurrency_and_rejects_in_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = tmp.path().join("store/vibedeps");
+        let key = cas_key("sha256:1234", "mixed", "", "");
+        let err = ensure_cas_entry(&store, "org.demo.git", "1.0.0", &key, |stage| {
+            fs::create_dir_all(stage.join(".git"))?;
+            fs::write(stage.join("README.md"), b"git")
+        })
+        .unwrap_err();
+        assert!(matches!(err, CasError::InPlaceDisallowed { .. }));
+        assert!(
+            err.to_string()
+                .contains("PROP-072#SOURCE-INSTALLED-READ-LAW")
+        );
+
+        let (barrier, calls) = (Arc::new(Barrier::new(6)), Arc::new(AtomicUsize::new(0)));
+        let entries: Vec<_> = (0..6)
+            .map(|_| {
+                let (s, k, b, c) = (store.clone(), key.clone(), barrier.clone(), calls.clone());
+                thread::spawn(move || {
+                    b.wait();
+                    ensure_cas_entry(&s, "org.demo.pkg", "1.0.0", &k, |stage| {
+                        c.fetch_add(1, Ordering::SeqCst);
+                        fs::write(stage.join("payload.txt"), b"immutable")
+                    })
+                    .unwrap()
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(entries.iter().filter(|e| e.created).count(), 1);
+
+        let mut cache = CapabilityCache::new();
+        for (i, mode) in [
+            LinkMode::Auto,
+            LinkMode::Copy,
+            LinkMode::Hardlink,
+            LinkMode::Symlink,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let dst = tmp.path().join(format!("slot-{i}"));
+            let stats =
+                materialize_slot_from_cas(&entries[0].path, &dst, mode, &mut cache).unwrap();
+            assert_eq!(fs::read(dst.join("payload.txt")).unwrap(), b"immutable");
+            if mode == LinkMode::Symlink {
+                assert_eq!(stats.symlinked_entries, 1);
+            } else {
+                assert_eq!(stats.files, 1);
+            }
+        }
+    }
+}

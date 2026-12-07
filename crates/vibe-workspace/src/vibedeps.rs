@@ -32,6 +32,7 @@ use vibe_core::{ContentHash, Group, layout};
 use crate::{WorkspaceError, layout_paths};
 
 mod build_ignore;
+pub mod cas;
 mod declared_read;
 mod derived;
 mod drift_diag;
@@ -42,6 +43,11 @@ mod slot_cow;
 mod slot_diff;
 mod slot_record;
 mod source_policy;
+pub use cas::{
+    CasEntry, CasError, SelectedStore, cas_entry_path, cas_key, ensure_cas_entry,
+    linking_mode_from_choice, materialize_slot_from_cas, select_store_for_workspace,
+    select_store_for_workspace_with_default, trusted_roots_for_storage,
+};
 pub use declared_read::prepare_declared_query_read;
 pub(crate) use declared_read::prepare_declared_slot_read;
 pub use drift_diag::{
@@ -305,10 +311,18 @@ pub fn remove_slot(
     version: &semver::Version,
 ) -> Result<bool, WorkspaceError> {
     let slot = slot_abs_path(workspace_root, group, name, version);
-    if !slot.exists() {
-        return Ok(false);
+    let meta = match fs::symlink_metadata(&slot) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(io_err(&slot, error)),
+    };
+    if meta.file_type().is_symlink() {
+        cas::unlink_symlink_or_junction(&slot).map_err(|e| io_err(&slot, e))?;
+    } else if meta.is_dir() {
+        fs::remove_dir_all(&slot).map_err(|e| io_err(&slot, e))?;
+    } else {
+        fs::remove_file(&slot).map_err(|e| io_err(&slot, e))?;
     }
-    fs::remove_dir_all(&slot).map_err(|e| io_err(&slot, e))?;
     Ok(true)
 }
 
@@ -478,6 +492,79 @@ fn copy_all(src: &Path, dest: &Path) -> Result<(), WorkspaceError> {
         }
     }
     Ok(())
+}
+
+/// Open a dependency slot under an explicit [`vibe_safefs::TrustedVibedepsPolicy`].
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub fn open_declared_slot_with_policy(
+    project: &vibe_safefs::Project,
+    slot_relative: &str,
+    policy: &vibe_safefs::TrustedVibedepsPolicy,
+) -> Result<vibe_safefs::Pinned, WorkspaceError> {
+    policy
+        .open_slot_relative(project, slot_relative)
+        .map_err(|err| {
+            declared_read::refused_policy_err(&project.root_path().join(slot_relative), err)
+        })
+}
+
+/// Opt-in sibling of `prepare_declared_slot_read` pinning `slot_relative` via `policy`.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub fn prepare_declared_slot_read_with_policy(
+    project: &vibe_safefs::Project,
+    slot_relative: &str,
+    selected: &crate::install::ResolvedDep,
+    format: Option<vibe_core::manifest::SpecFormat>,
+    policy: &vibe_safefs::TrustedVibedepsPolicy,
+) -> Result<Option<vibe_spec::PreparedInstalledSource>, WorkspaceError> {
+    with_trusted_slot(project, slot_relative, policy, |p, s, bv| {
+        declared_read::prepare_declared_slot_read_inner(p, s, slot_relative, selected, format, bv)
+    })
+}
+
+/// Opt-in sibling of [`prepare_declared_query_read`] pinning `slot_relative` via `policy`.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+pub fn prepare_declared_query_read_with_policy(
+    project: &vibe_safefs::Project,
+    slot_relative: &str,
+    expected: &vibe_spec::InstalledSourceExpectation,
+    policy: &vibe_safefs::TrustedVibedepsPolicy,
+) -> Result<Option<vibe_spec::PreparedInstalledSource>, WorkspaceError> {
+    with_trusted_slot(project, slot_relative, policy, |p, s, bv| {
+        declared_read::prepare_declared_query_read_inner(p, s, slot_relative, expected, bv)
+    })
+}
+
+fn with_trusted_slot<T>(
+    project: &vibe_safefs::Project,
+    slot_relative: &str,
+    policy: &vibe_safefs::TrustedVibedepsPolicy,
+    run: impl FnOnce(&vibe_safefs::Project, &vibe_safefs::Pinned, bool) -> Result<T, WorkspaceError>,
+) -> Result<T, WorkspaceError> {
+    let slot = open_declared_slot_with_policy(project, slot_relative, policy)?;
+    let err = |e: anyhow::Error| declared_read::refused_policy_err(slot.path(), e);
+    let id = slot.identity().map_err(err)?;
+    let out = if project.root_path().join(slot_relative) == slot.path() {
+        run(project, &slot, false)?
+    } else {
+        let target = vibe_safefs::Project::open(slot.path()).map_err(err)?;
+        let root = target.root_dir().map_err(err)?;
+        if root.identity().map_err(err)? != id {
+            return Err(declared_read::refused_policy_err(
+                slot.path(),
+                "trusted boundary target changed identity",
+            ));
+        }
+        run(&target, &root, true)?
+    };
+    let reopened = open_declared_slot_with_policy(project, slot_relative, policy)?;
+    if reopened.identity().map_err(err)? != id {
+        return Err(declared_read::refused_policy_err(
+            slot.path(),
+            "trusted boundary target changed during read",
+        ));
+    }
+    Ok(out)
 }
 
 /// Build a [`WorkspaceError::Io`] from a `std::io::Error` and the path it

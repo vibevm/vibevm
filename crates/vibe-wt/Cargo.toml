@@ -9,6 +9,10 @@ publish.workspace = true
 repository.workspace = true
 description = "Worktree manager core engine: git plumbing, 6-tier integration, config, slots, hydration, and shell wrappers"
 
+[[bin]]
+name = "vwt"
+path = "src/main.rs"
+
 [dependencies]
 clap = { workspace = true }
 dirs = { workspace = true }

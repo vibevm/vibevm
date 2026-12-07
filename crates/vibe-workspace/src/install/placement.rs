@@ -101,6 +101,37 @@ pub(super) fn is_in_place(dep: &ResolvedDep) -> bool {
         .is_some_and(|p| p.materialization.is_in_place())
 }
 
+/// Whether `dep` is eligible for immutable per-disk CAS storage.
+/// Mutable `in-place` git working trees and mutable in-workspace `file://`
+/// sources never enter CAS.
+#[allow(dead_code)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+)]
+pub(crate) fn cas_eligible(dep: &ResolvedDep) -> bool {
+    !is_in_place(dep) && !dep.source_mutable && dep.source_hash.is_some()
+}
+
+/// Resolve the effective [`vibe_reflink::LinkMode`] for placing a CAS-backed
+/// slot, honoring an explicit `[linking].mode` override first and falling back
+/// to the package manifest's declared materialisation preference.
+#[allow(dead_code)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+)]
+pub(crate) fn link_mode_for_dep(
+    dep: &ResolvedDep,
+    configured: Option<vibe_core::user_config::LinkingModeChoice>,
+) -> vibe_reflink::LinkMode {
+    if let Some(choice) = configured {
+        return vibedeps::cas::linking_mode_from_choice(choice);
+    }
+    match copy_mode_for(&dep.manifest) {
+        vibedeps::CopyMode::Hardlink => vibe_reflink::LinkMode::Hardlink,
+        vibedeps::CopyMode::Copy => vibe_reflink::LinkMode::Auto,
+    }
+}
+
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-073#NATIVE-MATERIALISATION-LAW"
 )]

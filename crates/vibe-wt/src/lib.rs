@@ -1,19 +1,29 @@
 //! Worktree manager core engine (`vibe-wt`): git plumbing, 6-tier branch
 //! integration ladder, 4-tier config and hook approvals, locked monotonic slot
-//! allocation, `.worktreeinclude` 3-pass hydration, and hardened shell wrappers.
+//! allocation, `.worktreeinclude` 3-pass hydration, hardened shell wrappers,
+//! lifecycle hooks, and CLI commands (`init`, `switch`, `remove`, `prune`,
+//! `merge`, `list`, `df`, `for-each`, `approvals`, `shell-init`).
 
 #![deny(unsafe_code)]
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
 
+pub mod cli;
 pub mod config;
 pub mod env;
 pub mod error;
 pub mod git;
+pub mod hooks;
 pub mod hydrate;
+pub mod ops_inspect;
+pub mod ops_merge;
+pub mod ops_remove;
+pub mod ops_switch;
+pub mod ops_trash;
 pub mod shell;
 pub mod slots;
 
+pub use cli::{Cli, CliLinkMode, WtCli, WtCommand, run_from_args};
 pub use config::{
     ApprovalsStore, CliConfigOverrides, HooksConfig, HydrateRule, ResolvedConfig, TemplateVars,
     WtConfigLayer, expand_worktree_path, sanitize_branch_name,
@@ -31,9 +41,26 @@ pub use git::{
     parse_worktree_porcelain_z, run_git, run_git_with_timeout, strip_verbatim_prefix,
     validate_branch_name, worktree_add_args,
 };
+pub use hooks::{ApprovedHookPlan, HookContext, HookPhase, HookPlan, HookRunResult};
 pub use hydrate::{
     BUILTIN_EXCLUDES, HydrateEntryReport, HydrateReport, discover_worktreeinclude_entries,
     hydrate_worktree, resolve_rule_mode,
+};
+pub use ops_inspect::{
+    ApprovalsAction, ApprovalsReport, DfEntry, DfReport, ForEachEntryResult, ForEachReport,
+    ListReport, Tri, WorktreeListEntry, run_approvals, run_df, run_for_each, run_list,
+};
+pub use ops_merge::{MergeOptions, MergeReport, run_merge};
+pub use ops_remove::{
+    DEFAULT_PRUNE_MIN_AGE_SECS, PruneCandidate, PruneOptions, PruneReport, PruneSkipped,
+    RemoveOptions, RemoveReport, parse_duration_secs, run_prune, run_remove,
+};
+pub use ops_switch::{
+    InitHydratedEntry, InitOptions, InitReport, SwitchOptions, SwitchReport, run_init, run_switch,
+};
+pub use ops_trash::{
+    DrainReport, StagedTrash, drain_trash, drain_trash_with_placeholder, remove_tree_nofollow,
+    spawn_background_drain, stage_to_trash, trash_lock_path, trash_root,
 };
 pub use shell::{
     ShellKind, SymlinkMapping, preserve_subdir, shell_init, withdraw_missing_cd_target,
