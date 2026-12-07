@@ -11696,18 +11696,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 387,
+      "line": 391,
       "symbol": "vibe artifacts",
-      "end_line": 391,
+      "end_line": 395,
       "fingerprint": "tok1:71b9f096401582eded10f3c172030e0687c004a89ebc2820b788fe01bd7b4972"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 410,
+      "line": 414,
       "symbol": "vibe bin",
-      "end_line": 418,
+      "end_line": 422,
       "fingerprint": "tok1:49644b5c75046d4a1aa58ba8c4edc37da27a40507dae02e8b344e228745ccc9a"
     },
     {
@@ -11732,9 +11732,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 507,
+      "line": 511,
       "symbol": "vibe capabilities",
-      "end_line": 509,
+      "end_line": 513,
       "fingerprint": "tok1:1c5295c05e0740aa882ee875a2e5d93a63134cd9b061a80dc2526b6cfcd05ffe"
     },
     {
@@ -11840,9 +11840,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 380,
+      "line": 384,
       "symbol": "vibe dl",
-      "end_line": 385,
+      "end_line": 389,
       "fingerprint": "tok1:d609f1872dd9c8401650ee0f504bd96c7093c9966c25ca4257343ab362358c13"
     },
     {
@@ -11858,9 +11858,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 420,
+      "line": 424,
       "symbol": "vibe explain",
-      "end_line": 428,
+      "end_line": 432,
       "fingerprint": "tok1:7ec8122dcf624efdd047dfc5d7290594271ddb5fa51ad176ca3f59176565dd0c"
     },
     {
@@ -11984,9 +11984,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 374,
+      "line": 378,
       "symbol": "vibe operations",
-      "end_line": 378,
+      "end_line": 382,
       "fingerprint": "tok1:7ce6bdcc7dda86d3184791cdcf17ead720f21881cfa7792b9ec9d7a883cf5cb0"
     },
     {
@@ -12029,9 +12029,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 495,
+      "line": 499,
       "symbol": "vibe progress",
-      "end_line": 499,
+      "end_line": 503,
       "fingerprint": "tok1:eb438fd4182968f18f2aa98f77642e7610c8d7998f784740ba859f2fa2a43f8e"
     },
     {
@@ -12056,9 +12056,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 430,
+      "line": 434,
       "symbol": "vibe query",
-      "end_line": 440,
+      "end_line": 444,
       "fingerprint": "tok1:3525160b0ffcbe124d06fd3d43db58a90c8769203437eaf8ebe90845d8e447d4"
     },
     {
@@ -12155,18 +12155,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 442,
+      "line": 446,
       "symbol": "vibe select",
-      "end_line": 454,
+      "end_line": 458,
       "fingerprint": "tok1:cc0603762e0f071a13db2da239e0b37e05e5280c9c549e4d7b3b867167bd0092"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 360,
+      "line": 364,
       "symbol": "vibe self",
-      "end_line": 367,
+      "end_line": 371,
       "fingerprint": "tok1:42ff92c41247d7562aa4066af5c70d0ff93919bac278cdf8c9c1a65f865c275b"
     },
     {
@@ -12200,18 +12200,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 460,
+      "line": 464,
       "symbol": "vibe spec",
-      "end_line": 462,
+      "end_line": 466,
       "fingerprint": "tok1:75fe937fa0c9222b4f2ada9b5078537f48e23d04931471e83169f1e23c0d3d01"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 464,
+      "line": 468,
       "symbol": "vibe specmap",
-      "end_line": 473,
+      "end_line": 477,
       "fingerprint": "tok1:72b6e83f00ac97bfa6e356acb90ca633b1cac66c18a577993280aa6832a1562a"
     },
     {
@@ -12254,18 +12254,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 393,
+      "line": 397,
       "symbol": "vibe tool",
-      "end_line": 397,
+      "end_line": 401,
       "fingerprint": "tok1:a0f352ddf8bc067765f0ed3611be260a9cb8d93c003906e4100f763616b86a65"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 399,
+      "line": 403,
       "symbol": "vibe tools",
-      "end_line": 408,
+      "end_line": 412,
       "fingerprint": "tok1:1561fcc623aa2ac6e5d580cb0bfc3f81e4ae2fdde91810ff0c75595bd3c75f53"
     },
     {
@@ -12281,18 +12281,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 475,
+      "line": 479,
       "symbol": "vibe trace",
-      "end_line": 485,
+      "end_line": 489,
       "fingerprint": "tok1:9436fc9987a4cd9e84ec25b87463639d573f4a12f9040624f96b6e42d0d24f1a"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 369,
+      "line": 373,
       "symbol": "vibe transfers",
-      "end_line": 372,
+      "end_line": 376,
       "fingerprint": "tok1:65f67690974c3aa7b7b268c93771dcc80a39eb131ae0c37267c4a27059d73f79"
     },
     {
@@ -12344,9 +12344,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 501,
+      "line": 505,
       "symbol": "vibe user",
-      "end_line": 505,
+      "end_line": 509,
       "fingerprint": "tok1:300ff5bb32a78fc84156f6b3018b3f2d5413e5a2bda70d42cc4150fd7f436fba"
     },
     {
@@ -12362,9 +12362,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 487,
+      "line": 491,
       "symbol": "vibe vars",
-      "end_line": 493,
+      "end_line": 497,
       "fingerprint": "tok1:92d89887b8b147192e93174fe896b8e2a74627301e0ab8b6bf72cf69c8e620ac"
     },
     {
@@ -12380,18 +12380,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 511,
+      "line": 515,
       "symbol": "vibe version",
-      "end_line": 513,
+      "end_line": 517,
       "fingerprint": "tok1:28c78fef3d3e799d97e614b6bafbc7444da3cf0b74f7d217c7027de5f47b6e1a"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/command.rs",
       "item_kind": "command",
-      "line": 456,
+      "line": 460,
       "symbol": "vibe where",
-      "end_line": 458,
+      "end_line": 462,
       "fingerprint": "tok1:8cc29cc486cf5994c8ed9533c81a7f264c8659ce3ebf1a24771406c20b5a452a"
     },
     {
@@ -12420,6 +12420,15 @@
       "symbol": "vibe workspace",
       "end_line": 358,
       "fingerprint": "tok1:6f797723fb81a199610b658b42e720d52b760178594807eed0ae216680173213"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/cli/command.rs",
+      "item_kind": "command",
+      "line": 360,
+      "symbol": "vibe wt",
+      "end_line": 362,
+      "fingerprint": "tok1:08336ff781614264f79a9bae7a691e57d9a7498fec269c0d27850d88cd1b1386"
     },
     {
       "crate_name": "vibe-index",
@@ -23333,9 +23342,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli.rs",
       "item_kind": "fn",
-      "line": 320,
+      "line": 321,
       "symbol": "vibe_cli::cli::Cli::parse_invocation",
-      "end_line": 380,
+      "end_line": 381,
       "fingerprint": "tok1:9f5d5467ca4120249e9970dd8a1ec06899b6234efad4e712b96cc8ec0a393b68"
     },
     {
@@ -24096,6 +24105,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/cli/wt.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::cli::wt",
+      "end_line": 2,
+      "fingerprint": "tok1:9617b706bf648d09997b8a1300e822afd482d1d1f63122ee5c5593ad20174d54"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/command_progress.rs",
       "item_kind": "mod",
       "line": 3,
@@ -24118,8 +24136,8 @@
       "item_kind": "fn",
       "line": 77,
       "symbol": "vibe_cli::command_progress::policy",
-      "end_line": 435,
-      "fingerprint": "tok1:d6350e9f204dbe99d39d168a8d672fbe05df428d41e596e7bad965003df52d32"
+      "end_line": 436,
+      "fingerprint": "tok1:10a65010cd7275f0dfa14a81b30a8c779b406bc918a9f9162909a75a83b15909"
     },
     {
       "crate_name": "vibe-cli",
@@ -33413,18 +33431,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/user_override.rs",
       "item_kind": "fn",
-      "line": 208,
+      "line": 141,
       "symbol": "vibe_cli::commands::user_override::run",
-      "end_line": 426,
-      "fingerprint": "tok1:965e6a4e6635677f9a7d2fc213cc54a332b9a1afbde1062539a835410b80defb"
+      "end_line": 392,
+      "fingerprint": "tok1:620357d57064a8bf245084430e392cf8ad6731bdf54623852edf24d31e365523"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/user_override.rs",
       "item_kind": "fn",
-      "line": 442,
+      "line": 408,
       "symbol": "vibe_cli::commands::user_override::set_user_enabled",
-      "end_line": 491,
+      "end_line": 457,
       "fingerprint": "tok1:f13c8c0b435ed0efa09da67e1d856efe5f45036d809c21e7d0df1285b8999830"
     },
     {
@@ -35712,6 +35730,15 @@
       "symbol": "vibe_cli::commands::workspace_tui::tg::torrent_actions",
       "end_line": 2,
       "fingerprint": "tok1:ecb947714cd8450dbf8487fd06ddf655610a81a4767a550aeaaf7288f8566276"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/wt.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::wt",
+      "end_line": 2,
+      "fingerprint": "tok1:9617b706bf648d09997b8a1300e822afd482d1d1f63122ee5c5593ad20174d54"
     },
     {
       "crate_name": "vibe-cli",
@@ -41832,6 +41859,15 @@
       "symbol": "vibe_cli::tests::cli_workspace_publish::workspace_publish_member_filter_narrows",
       "end_line": 552,
       "fingerprint": "tok1:b85481a72266c8a5e54e37c0f365e9a03f93562c6cea6c40343a592110f7e7a1"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/cli_wt.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::tests::cli_wt",
+      "end_line": 2,
+      "fingerprint": "tok1:9617b706bf648d09997b8a1300e822afd482d1d1f63122ee5c5593ad20174d54"
     },
     {
       "crate_name": "vibe-cli",
@@ -102362,45 +102398,45 @@
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt.rs",
       "item_kind": "fn",
-      "line": 166,
+      "line": 168,
       "symbol": "vibe_workspace::system_prompt::InputRole::as_str",
-      "end_line": 174,
+      "end_line": 176,
       "fingerprint": "tok1:b7611ac98793babfccb340425f445f9d3c3fbfb03c1c256af9601a91687385ee"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt.rs",
       "item_kind": "fn",
-      "line": 176,
+      "line": 178,
       "symbol": "vibe_workspace::system_prompt::InputRole::segment_id",
-      "end_line": 186,
+      "end_line": 188,
       "fingerprint": "tok1:af8cd16598773d158d747068f2fb6c54850177161eebd17782798b3c66aef4e9"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt.rs",
       "item_kind": "fn",
-      "line": 252,
+      "line": 254,
       "symbol": "vibe_workspace::system_prompt::LaneSpelling::as_str",
-      "end_line": 259,
+      "end_line": 261,
       "fingerprint": "tok1:eceff74645a94e2bb961488bcf799e6fe6443ca21d1c6fece97aec1dcfc9acb3"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt.rs",
       "item_kind": "fn",
-      "line": 261,
+      "line": 263,
       "symbol": "vibe_workspace::system_prompt::LaneSpelling::file_name",
-      "end_line": 268,
+      "end_line": 270,
       "fingerprint": "tok1:679170abd93bb6a9cd8f8c3fe7bff7c8fec07556b43b883701623b615627bafc"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt.rs",
       "item_kind": "fn",
-      "line": 243,
+      "line": 245,
       "symbol": "vibe_workspace::system_prompt::LaneSpelling::of",
-      "end_line": 250,
+      "end_line": 252,
       "fingerprint": "tok1:c690d23f44b6cde6c24f75a967c810ecb410de1d61cf452005e139c3cf2acc73"
     },
     {
@@ -103071,6 +103107,24 @@
     },
     {
       "crate_name": "vibe-workspace",
+      "file": "crates/vibe-workspace/src/system_prompt/hydrate.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_workspace::system_prompt::hydrate",
+      "end_line": 2,
+      "fingerprint": "tok1:9617b706bf648d09997b8a1300e822afd482d1d1f63122ee5c5593ad20174d54"
+    },
+    {
+      "crate_name": "vibe-workspace",
+      "file": "crates/vibe-workspace/src/system_prompt/hydrate.rs",
+      "item_kind": "fn",
+      "line": 87,
+      "symbol": "vibe_workspace::system_prompt::hydrate::hydrate_boot_prefix",
+      "end_line": 230,
+      "fingerprint": "tok1:5221b710a3e8347ed964c993c99ff636eccb0d5348140aa44467e7851e864752"
+    },
+    {
+      "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/system_prompt/lane.rs",
       "item_kind": "mod",
       "line": 30,
@@ -103719,21 +103773,39 @@
     },
     {
       "crate_name": "vibe-workspace",
+      "file": "crates/vibe-workspace/src/user_project/bindings.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_workspace::user_project::bindings",
+      "end_line": 2,
+      "fingerprint": "tok1:6960462b51f2172d35bca7bdd9c2e7383f46cd7b7249ded602be87c68794c22b"
+    },
+    {
+      "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/user_project.rs",
       "item_kind": "fn",
-      "line": 158,
+      "line": 161,
       "symbol": "vibe_workspace::user_project::init",
-      "end_line": 325,
+      "end_line": 328,
       "fingerprint": "tok1:c9fcee9f8634c9a0047fd422519fc67f6dd02b7061bd68ede06afa44d009d0cc"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/user_project.rs",
       "item_kind": "fn",
-      "line": 108,
+      "line": 111,
       "symbol": "vibe_workspace::user_project::status",
-      "end_line": 125,
+      "end_line": 128,
       "fingerprint": "tok1:09e2a1cc08ff04c1d216d58064f77a620744cf1522070cbe83dd05fdabaeff26"
+    },
+    {
+      "crate_name": "vibe-workspace",
+      "file": "crates/vibe-workspace/src/user_project/stealth.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_workspace::user_project::stealth",
+      "end_line": 2,
+      "fingerprint": "tok1:6960462b51f2172d35bca7bdd9c2e7383f46cd7b7249ded602be87c68794c22b"
     },
     {
       "crate_name": "vibe-workspace",
@@ -118462,7 +118534,7 @@
     {
       "file": "crates/vibe-cli/src/cli.rs",
       "from_symbol": "vibe_cli::cli::Cli::parse_invocation",
-      "line": 321,
+      "line": 322,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary",
       "verb": "implements"
@@ -119137,6 +119209,14 @@
       "line": 6,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/cli/wt.rs",
+      "from_symbol": "vibe_cli::cli::wt",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY",
       "verb": "implements"
     },
     {
@@ -127512,7 +127592,7 @@
     {
       "file": "crates/vibe-cli/src/commands/user_override.rs",
       "from_symbol": "vibe_cli::commands::user_override::run",
-      "line": 208,
+      "line": 141,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS",
       "verb": "implements"
@@ -127520,7 +127600,7 @@
     {
       "file": "crates/vibe-cli/src/commands/user_override.rs",
       "from_symbol": "vibe_cli::commands::user_override::set_user_enabled",
-      "line": 442,
+      "line": 408,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS",
       "verb": "implements"
@@ -129656,6 +129736,14 @@
       "line": 2,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-086#SPOT-ROUTE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/wt.rs",
+      "from_symbol": "vibe_cli::commands::wt",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY",
       "verb": "implements"
     },
     {
@@ -135419,6 +135507,14 @@
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-007#selective-publish",
       "verb": "verifies",
       "pinned_r": 1
+    },
+    {
+      "file": "crates/vibe-cli/tests/cli_wt.rs",
+      "from_symbol": "vibe_cli::tests::cli_wt",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY",
+      "verb": "implements"
     },
     {
       "file": "crates/vibe-cli/tests/foundation_change_op.rs",
@@ -190958,7 +191054,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt.rs",
       "from_symbol": "vibe_workspace::system_prompt::InputRole::as_str",
-      "line": 167,
+      "line": 169,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-CAPTURE-REUSE",
       "verb": "implements"
@@ -190966,7 +191062,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt.rs",
       "from_symbol": "vibe_workspace::system_prompt::InputRole::segment_id",
-      "line": 179,
+      "line": 181,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-LAYER-CONCATENATION",
       "verb": "implements"
@@ -190974,7 +191070,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt.rs",
       "from_symbol": "vibe_workspace::system_prompt::LaneSpelling::as_str",
-      "line": 253,
+      "line": 255,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-LANE-SPELLING",
       "verb": "implements"
@@ -190982,7 +191078,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt.rs",
       "from_symbol": "vibe_workspace::system_prompt::LaneSpelling::file_name",
-      "line": 262,
+      "line": 264,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-LANE-SPELLING",
       "verb": "implements"
@@ -190990,7 +191086,7 @@
     {
       "file": "crates/vibe-workspace/src/system_prompt.rs",
       "from_symbol": "vibe_workspace::system_prompt::LaneSpelling::of",
-      "line": 244,
+      "line": 246,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-LANE-SPELLING",
       "verb": "implements"
@@ -191592,6 +191688,22 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-workspace/src/system_prompt/hydrate.rs",
+      "from_symbol": "vibe_workspace::system_prompt::hydrate",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workspace/src/system_prompt/hydrate.rs",
+      "from_symbol": "vibe_workspace::system_prompt::hydrate::hydrate_boot_prefix",
+      "line": 90,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-workspace/src/system_prompt/lane.rs",
       "from_symbol": "vibe_workspace::system_prompt::lane",
       "line": 30,
@@ -192179,9 +192291,17 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-workspace/src/user_project/bindings.rs",
+      "from_symbol": "vibe_workspace::user_project::bindings",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-workspace/src/user_project.rs",
       "from_symbol": "vibe_workspace::user_project::init",
-      "line": 158,
+      "line": 161,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#USER-PROJECT-INIT-SAFETY",
       "verb": "implements"
@@ -192189,9 +192309,17 @@
     {
       "file": "crates/vibe-workspace/src/user_project.rs",
       "from_symbol": "vibe_workspace::user_project::status",
-      "line": 110,
+      "line": 113,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#USER-PROJECT-STATUS",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-workspace/src/user_project/stealth.rs",
+      "from_symbol": "vibe_workspace::user_project::stealth",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS",
       "verb": "implements"
     },
     {

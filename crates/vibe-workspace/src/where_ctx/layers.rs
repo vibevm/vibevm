@@ -1,15 +1,14 @@
 //! Read-only optional selection: declarations enroll units, never directories.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-EDITABLE-SOURCE");
 use super::{Origin, sources::contained as origin};
+use crate::user_project::bindings::{self, Identity};
 use crate::{
     Workspace,
     layer_relations::{self, LayerInput, Relation},
     user_project,
 };
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
 use std::{
-    collections::BTreeSet,
     ops::Range,
     path::{Path, PathBuf},
 };
@@ -20,73 +19,6 @@ use vibe_core::{
 use vibe_safefs::{ExternalStore, Project};
 use vibe_spec::{DocTree, FileResolver, SelfCoordinate, SpecAddress};
 
-#[derive(Deserialize, PartialEq, Eq, Ord, PartialOrd)]
-#[serde(deny_unknown_fields)]
-struct Identity {
-    kind: String,
-    root: String,
-    node: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Binding {
-    alias: String,
-    id: String,
-    enabled: bool,
-    identities: Vec<Identity>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Control {
-    identity: Identity,
-    user_enabled: bool,
-}
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct Mapping {
-    schema: u32,
-    bindings: Vec<Binding>,
-    #[serde(default)]
-    user_controls: Vec<Control>,
-}
-impl Identity {
-    fn valid(&self) -> bool {
-        matches!(self.kind.as_str(), "directory" | "git")
-            && Path::new(&self.root).is_absolute()
-            && !self.node.is_empty()
-            && !self.node.split('/').any(|p| p == "..")
-    }
-}
-impl Mapping {
-    fn valid(&self) -> bool {
-        let (mut aliases, mut ids, mut identities, mut controls) = (
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeSet::new(),
-        );
-        matches!(self.schema, 1 | 2)
-            && (self.schema == 2 || self.user_controls.is_empty())
-            && self.bindings.iter().all(|b| {
-                (1..=80).contains(&b.alias.len())
-                    && b.alias
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-                    && aliases.insert(&b.alias)
-                    && b.id.len() == 32
-                    && b.id.bytes().all(|c| c.is_ascii_alphanumeric())
-                    && ids.insert(&b.id)
-                    && !b.identities.is_empty()
-                    && b.identities
-                        .iter()
-                        .all(|i| i.valid() && identities.insert(i))
-            })
-            && self
-                .user_controls
-                .iter()
-                .all(|c| c.identity.valid() && controls.insert(&c.identity))
-    }
-}
 pub(super) struct Selection {
     pub root: PathBuf,
     pub units: Vec<Unit>,
@@ -129,14 +61,6 @@ fn optional(root: &Path, node: &str, git: bool, settings: Option<PathBuf>) -> Re
     else {
         return Ok(Vec::new());
     };
-    let mapping =
-        if let Some(b) = store.read_stable_bounded("override-bindings.toml", 1024 * 1024)? {
-            let m: Mapping = toml::from_str(std::str::from_utf8(&b.bytes)?)?;
-            ensure!(m.valid(), "invalid binding mapping");
-            m
-        } else {
-            Mapping::default()
-        };
     let common = std::process::Command::new("git")
         .current_dir(root)
         .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
@@ -157,16 +81,7 @@ fn optional(root: &Path, node: &str, git: bool, settings: Option<PathBuf>) -> Re
         root: path.to_str().context("invalid locator")?.into(),
         node: node.into(),
     };
-    let user = mapping
-        .user_controls
-        .iter()
-        .find(|c| c.identity == id)
-        .is_none_or(|c| c.user_enabled);
-    let over = mapping
-        .bindings
-        .iter()
-        .find(|b| b.identities.contains(&id) && b.enabled)
-        .map(|b| settings.join("project-overrides").join(&b.id));
+    let (user, over) = bound_layers(&store, settings, &id)?;
     let mut inputs = vec![LayerInput {
         layer: LayerName::Project,
         root: Some(root),
@@ -215,6 +130,59 @@ fn optional(root: &Path, node: &str, git: bool, settings: Option<PathBuf>) -> Re
         }
     }
     Ok(units)
+}
+fn bound_layers(
+    store: &ExternalStore,
+    settings: &Path,
+    id: &Identity,
+) -> Result<(bool, Option<PathBuf>)> {
+    let mapping = bindings::read(store)?;
+    let user = mapping
+        .user_controls
+        .iter()
+        .find(|c| &c.identity == id)
+        .is_none_or(|c| c.user_enabled);
+    let over = mapping
+        .bindings
+        .iter()
+        .find(|b| b.identities.contains(id) && b.enabled)
+        .map(|b| bindings::override_root(settings, b));
+    Ok((user, over))
+}
+
+#[cfg(test)]
+#[test]
+fn where_reads_stealth_binding_without_discarding_optional_layers() {
+    let temp = tempfile::tempdir().unwrap();
+    let settings = temp.path().join("settings");
+    let store = ExternalStore::open_or_create(&settings).unwrap();
+    let identity = Identity {
+        kind: "git".into(),
+        root: settings.to_str().unwrap().into(),
+        node: ".".into(),
+    };
+    let id = "abcdef0123456789abcdef0123456789";
+    let mapping = bindings::OverrideBindings {
+        schema: 2,
+        bindings: vec![bindings::Binding {
+            alias: "work".into(),
+            id: id.into(),
+            enabled: true,
+            stealth: Some(true),
+            identities: vec![identity.clone()],
+        }],
+        user_controls: vec![],
+    };
+    store
+        .write_durable(
+            bindings::FILE,
+            toml::to_string(&mapping).unwrap().as_bytes(),
+        )
+        .unwrap();
+    assert_eq!(
+        bound_layers(&store, &settings, &identity).unwrap(),
+        (true, Some(settings.join("project-overrides").join(id)))
+    );
 }
 fn fresh(root: &Path, store: &ExternalStore) -> bool {
     let current = || -> Result<bool> {

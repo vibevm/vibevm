@@ -4,6 +4,9 @@
 //! projects are parsed in memory; no SYSTEM, member, lock or boot is consulted.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#USER-PROJECT-INIT-SAFETY");
 
+pub mod bindings;
+pub mod stealth;
+
 use specmark::spec;
 use std::path::{Component, Path, PathBuf};
 use vibe_core::cancellation::CancellationToken;

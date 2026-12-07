@@ -52,10 +52,20 @@ pub struct UserOverrideArgs {
 pub enum UserOverrideCommand {
     /// Create an enabled override and bind the selected project.
     Init {
+        /// Bind by Git common directory without requiring a target manifest.
         #[arg(long)]
-        alias: String,
+        stealth: bool,
+        #[arg(long, required_unless_present = "stealth")]
+        alias: Option<String>,
         #[arg(long, default_value = ".")]
         path: std::path::PathBuf,
+    },
+    /// Install or remove Git-excluded local pointers to an enabled stealth override.
+    MaterializeLocal {
+        #[arg(long, default_value = ".")]
+        path: std::path::PathBuf,
+        #[arg(long)]
+        remove: bool,
     },
     /// Explicitly attach another checkout to an existing override alias.
     Bind {

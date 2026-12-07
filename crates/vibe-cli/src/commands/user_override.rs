@@ -4,52 +4,17 @@ mod render;
 
 use crate::{cli::UserOverrideCommand, output};
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Serialize};
 use specmark::spec;
 use std::path::{Path, PathBuf};
 use vibe_core::cancellation::CancellationToken;
 use vibe_safefs::{ExternalStore, Project};
+use vibe_workspace::user_project::{
+    bindings::{
+        Binding, FILE, Identity, OverrideBindings, UserControl, override_root, read, validate_alias,
+    },
+    stealth,
+};
 
-const FILE: &str = "override-bindings.toml";
-const CAP: usize = 1024 * 1024;
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Identity {
-    kind: String,
-    root: String,
-    node: String,
-}
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Binding {
-    alias: String,
-    id: String,
-    enabled: bool,
-    identities: Vec<Identity>,
-}
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Mapping {
-    schema: u32,
-    bindings: Vec<Binding>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    user_controls: Vec<UserControl>,
-}
-impl Default for Mapping {
-    fn default() -> Self {
-        Self {
-            schema: 1,
-            bindings: Vec::new(),
-            user_controls: Vec::new(),
-        }
-    }
-}
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UserControl {
-    identity: Identity,
-    user_enabled: bool,
-}
 struct Selected {
     dir: PathBuf,
     identity: Identity,
@@ -89,6 +54,36 @@ fn select(path: &Path) -> Result<Selected> {
         project,
     })
 }
+fn select_git(repo: &stealth::Repository) -> Result<Selected> {
+    Ok(Selected {
+        dir: repo.selected_dir().to_owned(),
+        identity: repo.identity()?,
+        project: Project::open(repo.selected_dir())?,
+    })
+}
+fn select_control(path: &Path) -> Result<Selected> {
+    match select(path) {
+        Ok(selected) => Ok(selected),
+        Err(error) => {
+            let Ok(repo) = stealth::Repository::discover(path) else {
+                return Err(error);
+            };
+            if let Some(top) = &repo.top {
+                // Do not turn a malformed ordinary project into a Git-only selection.
+                for dir in path
+                    .canonicalize()?
+                    .ancestors()
+                    .take_while(|d| d.starts_with(top))
+                {
+                    if dir.join("vibe.toml").try_exists()? {
+                        return Err(error);
+                    }
+                }
+            }
+            select_git(&repo)
+        }
+    }
+}
 fn portable(path: &Path) -> Result<String> {
     path.to_str()
         .map(str::to_owned)
@@ -101,68 +96,6 @@ fn settings() -> Result<PathBuf> {
         .parent()
         .context("settings root absent")?
         .to_path_buf())
-}
-fn read(store: &ExternalStore) -> Result<Mapping> {
-    let Some(bytes) = store.read_stable_bounded(FILE, CAP)? else {
-        return Ok(Mapping::default());
-    };
-    let mapping: Mapping = toml::from_str(std::str::from_utf8(&bytes.bytes)?)
-        .context("invalid override binding mapping; restore it explicitly")?;
-    if !matches!(mapping.schema, 1 | 2)
-        || (mapping.schema == 1 && !mapping.user_controls.is_empty())
-    {
-        bail!("unsupported override binding mapping schema");
-    }
-    let mut aliases = std::collections::BTreeSet::new();
-    let mut ids = std::collections::BTreeSet::new();
-    let mut identities = Vec::new();
-    for row in &mapping.bindings {
-        validate_alias(&row.alias)?;
-        if row.id.len() != 32
-            || !row.id.bytes().all(|c| c.is_ascii_alphanumeric())
-            || !aliases.insert(&row.alias)
-            || !ids.insert(&row.id)
-            || row.identities.is_empty()
-        {
-            bail!("invalid or duplicate override binding identity");
-        }
-        for identity in &row.identities {
-            if !valid_identity(identity) || identities.contains(identity) {
-                bail!("invalid or duplicate override project locator");
-            }
-            identities.push(identity.clone());
-        }
-    }
-    let mut controls = Vec::new();
-    for row in &mapping.user_controls {
-        if !valid_identity(&row.identity) || controls.contains(&row.identity) {
-            bail!("invalid or duplicate personal layer project control");
-        }
-        controls.push(row.identity.clone());
-    }
-    Ok(mapping)
-}
-fn valid_identity(identity: &Identity) -> bool {
-    matches!(identity.kind.as_str(), "git" | "directory")
-        && Path::new(&identity.root).is_absolute()
-        && !identity.node.is_empty()
-        && !identity.node.split('/').any(|part| part == "..")
-}
-fn validate_alias(alias: &str) -> Result<()> {
-    if alias.is_empty()
-        || alias.len() > 80
-        || !alias
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-    {
-        bail!(
-            "override_alias_invalid: override alias {alias} must be 1-80 ASCII letters, digits, '-' or '_' (violates spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS; fix: choose an alias such as work or client-a)"
-        );
-    }
-    Ok(())
-}
-fn override_root(settings: &Path, binding: &Binding) -> PathBuf {
-    settings.join("project-overrides").join(&binding.id)
 }
 fn initialized(root: &Path) -> Result<()> {
     if !matches!(
@@ -212,8 +145,13 @@ pub(crate) fn run(
     cancellation: &CancellationToken,
 ) -> Result<()> {
     use UserOverrideCommand::*;
+    if let MaterializeLocal { path, remove } = &command {
+        return local(ctx, path, *remove, cancellation);
+    }
+    let stealth_init = matches!(&command, Init { stealth: true, .. });
     let (path, action, alias) = match &command {
-        Init { path, alias } => (path, "init", Some(alias.as_str())),
+        Init { path, alias, .. } => (path, "init", alias.as_deref()),
+        MaterializeLocal { .. } => unreachable!(),
         Bind { path, alias } => (path, "bind", Some(alias.as_str())),
         Status { path } => (path, "status", None),
         Enable { path } => (path, "enable", None),
@@ -222,13 +160,32 @@ pub(crate) fn run(
     if let Some(alias) = alias {
         validate_alias(alias)?;
     }
-    let selected = select(path)?;
     let settings = settings()?;
+    let selected = if stealth_init {
+        let repo = stealth::Repository::discover(path)?;
+        repo.verify_settings(&settings)?;
+        select_git(&repo)?
+    } else if matches!(action, "status" | "enable" | "disable") {
+        select_control(path)?
+    } else {
+        select(path)?
+    };
+    let default_alias;
+    let alias = if stealth_init && alias.is_none() {
+        use sha2::{Digest, Sha256};
+        default_alias = format!(
+            "git-{:x}",
+            Sha256::digest(selected.identity.root.as_bytes())
+        );
+        Some(default_alias.as_str())
+    } else {
+        alias
+    };
     let mut store = ExternalStore::open_existing_disjoint(&settings, &selected.project)?;
     let mut mapping = if let Some(store) = &store {
         read(store)?
     } else {
-        Mapping::default()
+        OverrideBindings::default()
     };
     let mutation = action != "status";
     if mutation {
@@ -270,6 +227,10 @@ pub(crate) fn run(
                         "override_alias_taken: override alias {alias} already belongs to another project (violates spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS; fix: `vibe user override bind --alias {alias}`)"
                     );
                 }
+                anyhow::ensure!(
+                    !stealth_init || mapping.bindings[index].stealth == Some(true),
+                    "existing override is not a stealth binding"
+                );
                 initialized(&override_root(&settings, &mapping.bindings[index]))?;
                 Some(index)
             } else {
@@ -292,18 +253,16 @@ pub(crate) fn run(
                             .file_name()
                             .and_then(|name| name.to_str())
                             .ok_or_else(|| std::io::Error::other("opaque id unavailable"))?;
-                        parent
-                            .create_child_exclusive(name)
-                            .map_err(std::io::Error::other)
+                        use sha2::{Digest, Sha256};
+                        let id = format!("{:x}", Sha256::digest(name.as_bytes()))[..32].to_owned();
+                        let dir = parent
+                            .create_child_exclusive(&id)
+                            .map_err(std::io::Error::other)?;
+                        Ok::<_, std::io::Error>((id, dir))
                     })?;
-                let id = allocation
-                    .path()
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .context("opaque id unavailable")?
-                    .to_owned();
-                let root = settings.join("project-overrides").join(&id);
-                let allocated_identity = allocation.as_file().identity()?;
+                let (id, directory) = allocation.as_file();
+                let root = settings.join("project-overrides").join(id);
+                let allocated_identity = directory.identity()?;
                 let outer = cancellation.clone();
                 let root_token =
                     CancellationToken::new().with_poll(std::sync::Arc::new(move || {
@@ -331,9 +290,16 @@ pub(crate) fn run(
                         root.display()
                     );
                 }
+                if stealth_init {
+                    directory
+                        .open_child("vibevm")?
+                        .open_child("vibespecs")?
+                        .ensure_child("boot")?;
+                }
                 mapping.bindings.push(Binding {
+                    stealth: stealth_init.then_some(true),
                     alias: alias.into(),
-                    id,
+                    id: id.clone(),
                     enabled: true,
                     identities: vec![selected.identity.clone()],
                 });
@@ -486,6 +452,57 @@ pub(crate) fn set_user_enabled(
             },
             &selected_dir.display().to_string(),
         );
+        Ok(())
+    }
+}
+
+fn local(
+    ctx: &output::Context,
+    path: &Path,
+    remove: bool,
+    cancellation: &CancellationToken,
+) -> Result<()> {
+    let settings = settings()?;
+    let repo = stealth::Repository::discover(path)?;
+    anyhow::ensure!(
+        repo.top.is_some(),
+        "bare repository has no working tree; pass --path <linked-worktree>"
+    );
+    repo.verify_settings(&settings)?;
+    let store =
+        ExternalStore::open_existing_disjoint(&settings, &Project::open(repo.selected_dir())?)?
+            .context("no stealth override; run override init --stealth first")?;
+    cancellation.checkpoint()?;
+    let _lock = store.open_and_lock_project("user-override-bindings")?;
+    let mapping = read(&store)?;
+    let identity = repo.identity()?;
+    let binding = mapping
+        .bindings
+        .iter()
+        .find(|row| row.stealth == Some(true) && row.identities.contains(&identity))
+        .context("no stealth override; run override init --stealth first")?;
+    let root = override_root(&settings, binding);
+    if !remove {
+        anyhow::ensure!(
+            binding.enabled,
+            "stealth override disabled; enable it first"
+        );
+        initialized(&root)?;
+    }
+    cancellation.checkpoint()?;
+    cancellation.publishing();
+    let report = stealth::materialize(&repo, &root, remove)?;
+    cancellation.committed();
+    if ctx.is_json() {
+        ctx.emit_json(&report)
+    } else {
+        ctx.summary(&format!(
+            "created: {}; removed: {}; skipped_tracked: {}; skipped_unmanaged: {}",
+            report.created.join(", "),
+            report.removed.join(", "),
+            report.skipped_tracked.join(", "),
+            report.skipped_unmanaged.join(", ")
+        ));
         Ok(())
     }
 }
