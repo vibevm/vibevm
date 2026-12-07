@@ -169,7 +169,16 @@ fn clean_removes_the_derived_state_and_keeps_the_authored_surface() {
 
     clean(&user, project.path(), &[]).success();
 
-    assert!(!deps_root.exists(), "clean removes the vibedeps root");
+    assert!(
+        !slot(project.path(), "org.vibevm.integration-alpha", "1.0.0").exists(),
+        "clean removes materialized dependency slots"
+    );
+    for dotfile in vibe_workspace::vibedeps::MANAGED_HYGIENE_DOTFILES {
+        assert!(
+            deps_root.join(dotfile).is_file(),
+            "clean preserves committed root hygiene dotfile `{dotfile}`"
+        );
+    }
     assert!(!index.exists(), "clean removes the generated INDEX");
     assert!(
         !project.path().join(common::static_md_rel()).exists()

@@ -226,6 +226,27 @@ fn human_counts_created_then_regenerated() {
     assert_eq!(human_counts(&outcomes), (0, 1, 0));
 }
 
+#[cfg(test)]
+#[test]
+fn ensure_vibedeps_gitignored_appends_once_and_preserves_existing_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let gitignore = dir.path().join(".gitignore");
+    fs::write(&gitignore, "# custom\nbuild/").unwrap();
+
+    let first = ensure_vibedeps_gitignored(dir.path()).unwrap();
+    assert!(first.is_some());
+    let expected = format!(
+        "/{}/",
+        vibe_core::machine_json_path(&vibe_core::layout::current_vibedeps_root())
+    );
+    let content = fs::read_to_string(&gitignore).unwrap();
+    assert_eq!(content, format!("# custom\nbuild/\n{expected}\n"));
+
+    let second = ensure_vibedeps_gitignored(dir.path()).unwrap();
+    assert!(second.is_none(), "second call must be idempotent");
+    assert_eq!(fs::read_to_string(&gitignore).unwrap(), content);
+}
+
 // ==== Templates ============================================================
 //
 // The project-facing content `vibe init` writes lives as data under
@@ -431,6 +452,60 @@ pub(super) fn ensure_boot_lock_gitignored(root: &Path) -> Result<Option<Outcome>
         path: relative_to_root(root, &path),
         action: Action::Created,
         reason: "gitignore: boot locks",
+    }))
+}
+
+/// Idempotently append `/vibevm/vibedeps/` to the project root `.gitignore`
+/// when `vibe init --no-commit-deps` opts out of committing materialized slots.
+/// Preserves all existing bytes in `.gitignore`.
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW"
+)]
+pub(super) fn ensure_vibedeps_gitignored(root: &Path) -> Result<Option<Outcome>> {
+    use std::io::Write;
+
+    let path = root.join(".gitignore");
+    let existing = fs::read(&path).with_context(|| format!("reading `{}`", path.display()))?;
+    let deps_rel = vibe_core::machine_json_path(&vibe_core::layout::current_vibedeps_root());
+    let anchored = format!("/{deps_rel}/");
+    let anchored_no_slash = format!("/{deps_rel}");
+    let unanchored = format!("{deps_rel}/");
+
+    for line in existing.rsplit(|&b| b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let end = line.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
+        let trimmed = &line[..end];
+        if trimmed == anchored.as_bytes()
+            || trimmed == anchored_no_slash.as_bytes()
+            || trimmed == unanchored.as_bytes()
+            || trimmed == deps_rel.as_bytes()
+        {
+            return Ok(None);
+        }
+        if let Some(negated) = trimmed.strip_prefix(b"!")
+            && (negated == anchored.as_bytes()
+                || negated == anchored_no_slash.as_bytes()
+                || negated == unanchored.as_bytes()
+                || negated == deps_rel.as_bytes())
+        {
+            break;
+        }
+    }
+
+    let suffix = if existing.is_empty() || existing.ends_with(b"\n") {
+        format!("{anchored}\n")
+    } else {
+        format!("\n{anchored}\n")
+    };
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(suffix.as_bytes()))
+        .with_context(|| format!("appending vibedeps ignore rule to `{}`", path.display()))?;
+    Ok(Some(Outcome {
+        path: relative_to_root(root, &path),
+        action: Action::Created,
+        reason: "gitignore: vibedeps",
     }))
 }
 

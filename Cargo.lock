@@ -7550,6 +7550,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "vibe-wt"
+version = "1.0.15"
+dependencies = [
+ "clap",
+ "core-ai-native-specmark",
+ "dirs",
+ "glob",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.18",
+ "toml 0.9.12+spec-1.1.0",
+ "vibe-reflink",
+ "walkdir",
+]
+
+[[package]]
 name = "vsimd"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

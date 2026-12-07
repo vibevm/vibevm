@@ -367,7 +367,16 @@ fn load_registry_prepared(
         );
     }
 
-    let loaded_dependencies = if mode == WorldLoadMode::PreClean && !vibedeps_exists {
+    let vibedeps_has_slots = vibedeps_exists
+        && vibe_workspace::vibedeps::has_materialised_entries(&vibedeps_root).with_context(
+            || {
+                format!(
+                    "inspecting lifecycle dependency root `{}`",
+                    vibedeps_root.display()
+                )
+            },
+        )?;
+    let loaded_dependencies = if mode == WorldLoadMode::PreClean && !vibedeps_has_slots {
         Vec::new()
     } else {
         let lock = if lock_exists {

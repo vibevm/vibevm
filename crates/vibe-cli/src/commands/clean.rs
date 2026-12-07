@@ -55,6 +55,7 @@ pub(crate) struct CleanPlan {
     deps_root: PathBuf,
     slot_count: usize,
     generated: Vec<PathBuf>,
+    preserve_root_hygiene: bool,
 }
 
 /// Plan the wipe from a root and tree the caller ALREADY owns.
@@ -83,11 +84,14 @@ pub(crate) fn plan_wipe_prepared(project_root: &Path, workspace: &Workspace) -> 
         .filter(|p| is_generated_artifact(p))
         .collect();
 
+    let preserve_root_hygiene = workspace.root_manifest.install.gitignore_deps != Some(true);
+
     Ok(CleanPlan {
         project_root: project_root.to_path_buf(),
         deps_root,
         slot_count,
         generated,
+        preserve_root_hygiene,
     })
 }
 
@@ -143,9 +147,7 @@ pub(crate) fn apply_wipe(ctx: &output::Context, plan: CleanPlan) -> Result<PathB
         let mut completed = 0u64;
         if plan.deps_root.exists() {
             let dependencies = wipe.progress().task("Removing dependency slots");
-            if let Err(error) = std::fs::remove_dir_all(&plan.deps_root)
-                .with_context(|| format!("removing `{}`", plan.deps_root.display()))
-            {
+            if let Err(error) = wipe_deps_root(&plan.deps_root, plan.preserve_root_hygiene) {
                 dependencies.fail("dependency slot removal failed");
                 wipe.fail("workspace clean failed");
                 return Err(error);
@@ -181,6 +183,51 @@ pub(crate) fn apply_wipe(ctx: &output::Context, plan: CleanPlan) -> Result<PathB
     }
 
     Ok(plan.project_root)
+}
+
+/// Remove materialized slots under `deps_root`. When `preserve_root_hygiene`
+/// is `true` (default committed `vibedeps/`), keep the three managed root
+/// hygiene dotfiles (`.gitattributes`, `.editorconfig`, `.gitignore`) intact
+/// while removing every slot directory and any non-managed entry. When
+/// `preserve_root_hygiene` is `false` (`[install] gitignore_deps = true`),
+/// remove the entire `deps_root` directory.
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-072#SOURCE-INSTALLED-READ-LAW")]
+fn wipe_deps_root(deps_root: &Path, preserve_root_hygiene: bool) -> Result<()> {
+    if !preserve_root_hygiene {
+        return std::fs::remove_dir_all(deps_root)
+            .with_context(|| format!("removing `{}`", deps_root.display()));
+    }
+    let mut kept_any = false;
+    for entry in std::fs::read_dir(deps_root)
+        .with_context(|| format!("reading `{}`", deps_root.display()))?
+    {
+        let entry = entry.with_context(|| format!("reading entry in `{}`", deps_root.display()))?;
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .with_context(|| format!("inspecting `{}`", path.display()))?;
+        let is_managed = file_type.is_file()
+            && entry
+                .file_name()
+                .to_str()
+                .is_some_and(vibe_workspace::vibedeps::is_managed_hygiene_dotfile);
+        if is_managed {
+            kept_any = true;
+            continue;
+        }
+        if file_type.is_dir() {
+            std::fs::remove_dir_all(&path)
+                .with_context(|| format!("removing `{}`", path.display()))?;
+        } else {
+            std::fs::remove_file(&path)
+                .with_context(|| format!("removing `{}`", path.display()))?;
+        }
+    }
+    if !kept_any {
+        std::fs::remove_dir(deps_root)
+            .with_context(|| format!("removing empty `{}`", deps_root.display()))?;
+    }
+    Ok(())
 }
 
 /// Top-level slot directories under the vibedeps root (what the report
@@ -226,5 +273,54 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("a")).unwrap();
         std::fs::create_dir_all(dir.path().join("b")).unwrap();
         assert_eq!(count_slots(dir.path()), 2);
+    }
+
+    #[test]
+    fn wipe_preserves_managed_hygiene_dotfiles_when_committed() {
+        let dir = tempfile::tempdir().unwrap();
+        let deps = dir.path().join("vibevm/vibedeps");
+        vibe_workspace::vibedeps::ensure_vibedeps_hygiene(&deps).unwrap();
+        let slot = deps.join("org.demo.pkg/1.0.0");
+        std::fs::create_dir_all(&slot).unwrap();
+        std::fs::write(slot.join("vibe.toml"), "ok").unwrap();
+        std::fs::write(deps.join("stray.tmp"), "junk").unwrap();
+
+        wipe_deps_root(&deps, true).unwrap();
+
+        assert!(!deps.join("org.demo.pkg").exists(), "slot dir removed");
+        assert!(!deps.join("stray.tmp").exists(), "non-managed file removed");
+        assert_eq!(count_slots(&deps), 0, "zero slots remain");
+        for name in vibe_workspace::vibedeps::MANAGED_HYGIENE_DOTFILES {
+            assert!(
+                deps.join(name).is_file(),
+                "managed root hygiene dotfile `{name}` preserved across clean"
+            );
+        }
+    }
+
+    #[test]
+    fn wipe_removes_entire_deps_root_when_gitignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let deps = dir.path().join("vibevm/vibedeps");
+        vibe_workspace::vibedeps::ensure_vibedeps_hygiene(&deps).unwrap();
+        std::fs::create_dir_all(deps.join("org.demo.pkg/1.0.0")).unwrap();
+
+        wipe_deps_root(&deps, false).unwrap();
+
+        assert!(!deps.exists(), "gitignored vibedeps root removed wholesale");
+    }
+
+    #[test]
+    fn wipe_removes_empty_deps_root_when_no_hygiene_dotfiles_present() {
+        let dir = tempfile::tempdir().unwrap();
+        let deps = dir.path().join("vibevm/vibedeps");
+        std::fs::create_dir_all(deps.join("org.demo.pkg/1.0.0")).unwrap();
+
+        wipe_deps_root(&deps, true).unwrap();
+
+        assert!(
+            !deps.exists(),
+            "empty deps root with no hygiene dotfiles removed"
+        );
     }
 }

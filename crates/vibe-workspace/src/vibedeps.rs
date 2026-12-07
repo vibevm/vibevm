@@ -34,6 +34,8 @@ use crate::{WorkspaceError, layout_paths};
 mod build_ignore;
 mod declared_read;
 mod derived;
+mod drift_diag;
+mod hygiene;
 /// Neutralising the managed boot block in a materialised dependency copy.
 mod instruction_block;
 mod slot_cow;
@@ -42,6 +44,14 @@ mod slot_record;
 mod source_policy;
 pub use declared_read::prepare_declared_query_read;
 pub(crate) use declared_read::prepare_declared_slot_read;
+pub use drift_diag::{
+    DriftCause, DriftDiagnosis, diagnose_digest_drift, format_drift_hint,
+    verify_recorded_files_with_diagnostics,
+};
+pub use hygiene::{
+    EDITORCONFIG_CONTENT, GITATTRIBUTES_CONTENT, HygieneReport, MANAGED_HYGIENE_DOTFILES,
+    ensure_vibedeps_hygiene, has_materialised_entries, is_managed_hygiene_dotfile,
+};
 pub(crate) use source_policy::validate_source_inputs;
 
 pub use build_ignore::{BUILD_OUTPUT_IGNORES, ensure_build_output_ignores};
@@ -432,7 +442,7 @@ pub(crate) fn render_gitignore_entry(existing: &str, entry: &str) -> Option<Stri
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
-    out.push_str(&format!("{entry}/\n"));
+    out.push_str(&format!("{want}/\n"));
     Some(out)
 }
 

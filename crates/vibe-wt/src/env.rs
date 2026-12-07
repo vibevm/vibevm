@@ -1,0 +1,190 @@
+//! Isolated process environment reader for `vibe-wt`.
+//!
+//! This module is the ONLY file in `crates/vibe-wt/src/` permitted to read
+//! ambient environment variables (`std::env::var` / `std::env::var_os`). All
+//! other modules consume [`WtEnv`] as explicit data so tests stay hermetic.
+
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+
+use std::env;
+use std::path::PathBuf;
+
+/// Snapshot of environment variables relevant to `vibe-wt`.
+///
+/// ```
+/// use std::path::PathBuf;
+/// use vibe_wt::env::WtEnv;
+///
+/// let mut wt_env = WtEnv::empty();
+/// wt_env.xdg_config_home = Some(PathBuf::from("/tmp/xdg"));
+/// assert_eq!(
+///     wt_env.user_config_path(),
+///     Some(PathBuf::from("/tmp/xdg/vwt/config.toml"))
+/// );
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct WtEnv {
+    /// Raw path file where `vwt` writes a target directory for shell `cd` (`VWT_DIRECTIVE_CD_FILE`).
+    pub directive_cd_file: Option<PathBuf>,
+    /// Logical working directory captured by the shell wrapper (`VWT_SHELL_CWD`).
+    pub shell_cwd: Option<PathBuf>,
+    /// Shell logical working directory (`PWD`) used for symlink prefix preservation.
+    pub pwd: Option<PathBuf>,
+    /// User home directory (`HOME` or platform home fallback).
+    pub home: Option<PathBuf>,
+    /// XDG configuration home override (`XDG_CONFIG_HOME`).
+    pub xdg_config_home: Option<PathBuf>,
+    /// Explicit user config file path override (`VWT_CONFIG_PATH`).
+    pub config_path: Option<PathBuf>,
+}
+
+impl WtEnv {
+    /// Capture [`WtEnv`] from the current process environment.
+    ///
+    /// ```
+    /// use vibe_wt::env::WtEnv;
+    ///
+    /// let _env = WtEnv::from_process();
+    /// ```
+    #[must_use]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+    )]
+    pub fn from_process() -> Self {
+        Self {
+            directive_cd_file: non_empty_path("VWT_DIRECTIVE_CD_FILE"),
+            shell_cwd: non_empty_path("VWT_SHELL_CWD"),
+            pwd: non_empty_path("PWD"),
+            home: non_empty_path("HOME").or_else(dirs::home_dir),
+            xdg_config_home: non_empty_path("XDG_CONFIG_HOME"),
+            config_path: non_empty_path("VWT_CONFIG_PATH"),
+        }
+    }
+
+    /// Construct an empty [`WtEnv`] for hermetic unit and integration tests.
+    ///
+    /// ```
+    /// use vibe_wt::env::WtEnv;
+    ///
+    /// let env = WtEnv::empty();
+    /// assert!(env.user_config_path().is_none());
+    /// assert!(env.directive_cd_file.is_none());
+    /// ```
+    #[must_use]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+    )]
+    pub const fn empty() -> Self {
+        Self {
+            directive_cd_file: None,
+            shell_cwd: None,
+            pwd: None,
+            home: None,
+            xdg_config_home: None,
+            config_path: None,
+        }
+    }
+
+    /// Resolve the per-user `vwt` configuration directory (`$XDG_CONFIG_HOME/vwt`
+    /// or `$HOME/.config/vwt`).
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    /// use vibe_wt::env::WtEnv;
+    ///
+    /// let mut env = WtEnv::empty();
+    /// env.home = Some(PathBuf::from("/home/alice"));
+    /// assert_eq!(
+    ///     env.vwt_config_dir(),
+    ///     Some(PathBuf::from("/home/alice/.config/vwt"))
+    /// );
+    /// ```
+    #[must_use]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+    )]
+    pub fn vwt_config_dir(&self) -> Option<PathBuf> {
+        if let Some(xdg) = &self.xdg_config_home {
+            return Some(xdg.join("vwt"));
+        }
+        self.home.as_ref().map(|h| h.join(".config").join("vwt"))
+    }
+
+    /// Resolve the effective per-user config file (`VWT_CONFIG_PATH` if set,
+    /// otherwise `<vwt_config_dir>/config.toml`).
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    /// use vibe_wt::env::WtEnv;
+    ///
+    /// let mut env = WtEnv::empty();
+    /// env.config_path = Some(PathBuf::from("/custom/vwt.toml"));
+    /// assert_eq!(
+    ///     env.user_config_path(),
+    ///     Some(PathBuf::from("/custom/vwt.toml"))
+    /// );
+    /// ```
+    #[must_use]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+    )]
+    pub fn user_config_path(&self) -> Option<PathBuf> {
+        if let Some(explicit) = &self.config_path {
+            return Some(explicit.clone());
+        }
+        self.vwt_config_dir().map(|dir| dir.join("config.toml"))
+    }
+
+    /// Resolve the machine-local hook approvals file (`<vwt_config_dir>/approvals.toml`).
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    /// use vibe_wt::env::WtEnv;
+    ///
+    /// let mut env = WtEnv::empty();
+    /// env.xdg_config_home = Some(PathBuf::from("/cfg"));
+    /// assert_eq!(
+    ///     env.approvals_path(),
+    ///     Some(PathBuf::from("/cfg/vwt/approvals.toml"))
+    /// );
+    /// ```
+    #[must_use]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+    )]
+    pub fn approvals_path(&self) -> Option<PathBuf> {
+        self.vwt_config_dir().map(|dir| dir.join("approvals.toml"))
+    }
+
+    /// Resolve the multi-repo registry file (`<vwt_config_dir>/repos.toml`).
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    /// use vibe_wt::env::WtEnv;
+    ///
+    /// let mut env = WtEnv::empty();
+    /// env.xdg_config_home = Some(PathBuf::from("/cfg"));
+    /// assert_eq!(
+    ///     env.repos_registry_path(),
+    ///     Some(PathBuf::from("/cfg/vwt/repos.toml"))
+    /// );
+    /// ```
+    #[must_use]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+    )]
+    pub fn repos_registry_path(&self) -> Option<PathBuf> {
+        self.vwt_config_dir().map(|dir| dir.join("repos.toml"))
+    }
+}
+
+fn non_empty_path(key: &str) -> Option<PathBuf> {
+    env::var_os(key).and_then(|val| {
+        if val.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(val))
+        }
+    })
+}

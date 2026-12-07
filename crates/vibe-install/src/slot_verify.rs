@@ -157,7 +157,9 @@ impl RegistrySlotVerifier {
                 };
             }
         }
-        if let Err(reason) = vibe_workspace::vibedeps::verify_recorded_files(slot_abs, &record) {
+        if let Err(reason) =
+            vibe_workspace::vibedeps::verify_recorded_files_with_diagnostics(slot_abs, &record)
+        {
             return SlotCheck::DivergedDetail {
                 reason: format!("slot record payload is invalid: {reason}"),
             };
@@ -355,4 +357,82 @@ fn option_hash(hash: &Option<String>) -> &str {
 
 fn option_content_hash(hash: &Option<ContentHash>) -> &str {
     hash.as_ref().map(ContentHash::as_str).unwrap_or("<none>")
+}
+
+#[cfg(test)]
+mod drift_tests {
+    use super::*;
+    use vibe_core::PackageKind;
+    use vibe_core::manifest::Manifest;
+    use vibe_workspace::vibedeps::{
+        SLOT_RECORD_SCHEMA, SlotFile, SlotRecord, sha256_bytes, write_slot_record,
+    };
+
+    #[test]
+    fn slot_verifier_reports_smart_drift_hint_on_eof_strip_and_crlf() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = dir.path().join("vibevm/vibedeps/org.demo.pkg/1.0.0");
+        std::fs::create_dir_all(slot.join("docs")).unwrap();
+        let original = b"# Title\nline 1\nline 2\n\n";
+        let target = slot.join("docs/spec.md");
+        std::fs::write(&target, original).unwrap();
+        let source_hash = ContentHash::parse(&format!("sha256:{}", "c".repeat(64))).unwrap();
+        let record = SlotRecord {
+            schema: SLOT_RECORD_SCHEMA,
+            source_hash: source_hash.clone(),
+            spec_format: SpecFormat::Mixed,
+            converter_recipe: None,
+            derived_hash: None,
+            overlay_hash: None,
+            files: vec![SlotFile {
+                path: "docs/spec.md".into(),
+                sha256: sha256_bytes(original),
+                source: None,
+                disposition: None,
+            }],
+        };
+        write_slot_record(&slot, &record).unwrap();
+
+        let dep = ResolvedDep {
+            kind: PackageKind::Flow,
+            group: Group::parse("org.demo").unwrap(),
+            name: "pkg".into(),
+            version: "1.0.0".parse().unwrap(),
+            content_dir: slot.clone(),
+            source_hash: Some(source_hash),
+            embedded_sources: Vec::new(),
+            manifest: Manifest::default(),
+            requires: Vec::new(),
+            admitted_by: None,
+            via_override: None,
+            source_mutable: false,
+            in_place_changed: None,
+            configuration: None,
+        };
+        let verifier = RegistrySlotVerifier::from_resolution(std::slice::from_ref(&dep));
+        assert_eq!(verifier.verify_slot(&dep, &slot), SlotCheck::Verified);
+
+        // 1. Strip \n\n -> \n (end-of-file-fixer).
+        std::fs::write(&target, b"# Title\nline 1\nline 2\n").unwrap();
+        let SlotCheck::DivergedDetail { reason } = verifier.verify_slot(&dep, &slot) else {
+            panic!("expected DivergedDetail on trailing newline strip");
+        };
+        assert!(reason.contains("docs/spec.md"), "{reason}");
+        assert!(reason.contains("trailing newline stripped"), "{reason}");
+        assert!(reason.contains("vibe reinstall"), "{reason}");
+        assert!(reason.contains(".pre-commit-config.yaml"), "{reason}");
+
+        // 2. Convert LF -> CRLF (git core.autocrlf).
+        std::fs::write(&target, b"# Title\r\nline 1\r\nline 2\r\n\r\n").unwrap();
+        let SlotCheck::DivergedDetail { reason } = verifier.verify_slot(&dep, &slot) else {
+            panic!("expected DivergedDetail on CRLF conversion");
+        };
+        assert!(reason.contains("docs/spec.md"), "{reason}");
+        assert!(
+            reason.contains("CRLF/LF line-ending conversion"),
+            "{reason}"
+        );
+        assert!(reason.contains("vibe reinstall"), "{reason}");
+        assert!(reason.contains(".pre-commit-config.yaml"), "{reason}");
+    }
 }

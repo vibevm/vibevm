@@ -161,9 +161,16 @@ fn prepare(
         .find(|row| row.path == Manifest::FILENAME)
         .ok_or_else(|| fail("record omits package manifest witness".into()))?;
     if sha256_bytes(manifest_bytes) != manifest_row.sha256 {
-        return Err(fail(
-            "recorded manifest digest differs from observed manifest".into(),
-        ));
+        let diag = super::drift_diag::diagnose_digest_drift(
+            &manifest_row.path,
+            manifest_bytes,
+            &manifest_row.sha256,
+        );
+        let hint = super::drift_diag::format_drift_hint(&manifest_row.path, diag.as_ref());
+        return Err(fail(format!(
+            "recorded manifest digest differs from observed manifest (`{}`); {hint}",
+            manifest_row.path
+        )));
     }
     if let Some(expected) = selected.source_hash
         && &record.source_hash != expected
@@ -234,8 +241,11 @@ fn prepare(
                 .map_err(|e| fail(e.to_string()))?
                 .ok_or_else(|| fail(format!("recorded output `{}` is absent", output.path)))?;
             if sha256_bytes(&bytes) != output.sha256 {
+                let diag =
+                    super::drift_diag::diagnose_digest_drift(&output.path, &bytes, &output.sha256);
+                let hint = super::drift_diag::format_drift_hint(&output.path, diag.as_ref());
                 return Err(fail(format!(
-                    "recorded output digest changed for `{}`",
+                    "recorded output digest changed for `{}`; {hint}",
                     output.path
                 )));
             }
@@ -333,8 +343,11 @@ fn prepare(
             .map_err(|e| fail(e.to_string()))?
             .ok_or_else(|| fail(format!("recorded output `{}` is absent", output.path)))?;
         if sha256_bytes(&bytes) != output.sha256 {
+            let diag =
+                super::drift_diag::diagnose_digest_drift(&output.path, &bytes, &output.sha256);
+            let hint = super::drift_diag::format_drift_hint(&output.path, diag.as_ref());
             return Err(fail(format!(
-                "recorded output digest changed for `{}`",
+                "recorded output digest changed for `{}`; {hint}",
                 output.path
             )));
         }
@@ -384,3 +397,119 @@ fn prepare(
 mod lowered_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod drift_diag_tests {
+    use super::*;
+    use crate::vibedeps::{SlotFile, SlotRecord, write_slot_record};
+    use std::fs;
+    use vibe_core::{ContentHash, Group, PackageKind};
+
+    const MANIFEST_BODY: &str = "[package]\nname = \"demo\"\ngroup = \"org.example\"\nkind = \"flow\"\nversion = \"1.0.0\"\n\n[[package.sources]]\nfile = \"vibevm/vibespecs/guide.md\"\nmedia = \"text/markdown\"\ninterpretation = \"vibe-spec\"\nrole = \"spec\"\nloading = \"scan\"\n\n";
+    const GUIDE_ORIG: &[u8] = b"# Guide\nline one\nline two\n\n";
+
+    fn build_slot() -> (
+        tempfile::TempDir,
+        Project,
+        Pinned,
+        String,
+        InstalledSourceExpectation,
+    ) {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = Project::open(tmp.path()).unwrap();
+        let group = Group::parse("org.example").unwrap();
+        let version = "1.0.0".parse().unwrap();
+        let relative = slot_rel_path(&group, "demo", &version);
+        fs::create_dir_all(tmp.path().join(&relative).join("vibevm/vibespecs")).unwrap();
+        let slot = project
+            .dir(&relative.split('/').collect::<Vec<_>>(), false)
+            .unwrap();
+        fs::write(slot.join("vibe.toml"), MANIFEST_BODY).unwrap();
+        fs::write(slot.join("vibevm/vibespecs/guide.md"), GUIDE_ORIG).unwrap();
+        let source_hash = ContentHash::parse(&format!("sha256:{}", "b".repeat(64))).unwrap();
+        let record = SlotRecord {
+            schema: 1,
+            source_hash: source_hash.clone(),
+            spec_format: SpecFormat::Mixed,
+            converter_recipe: None,
+            derived_hash: None,
+            overlay_hash: None,
+            files: vec![
+                SlotFile {
+                    path: "vibe.toml".into(),
+                    sha256: sha256_bytes(MANIFEST_BODY.as_bytes()),
+                    source: None,
+                    disposition: None,
+                },
+                SlotFile {
+                    path: "vibevm/vibespecs/guide.md".into(),
+                    sha256: sha256_bytes(GUIDE_ORIG),
+                    source: None,
+                    disposition: None,
+                },
+            ],
+        };
+        write_slot_record(slot.path(), &record).unwrap();
+        let expected = InstalledSourceExpectation {
+            kind: PackageKind::Flow,
+            group,
+            name: "demo".into(),
+            version: "1.0.0".into(),
+            source_hash,
+            materialized_format: SpecFormat::Mixed,
+        };
+        (tmp, project, slot, relative, expected)
+    }
+
+    #[test]
+    fn reproducer_trailing_newline_strip_and_crlf_emit_smart_prop072_diagnostics() {
+        let (_tmp, project, slot, relative, expected) = build_slot();
+        // Sanity: unmodified slot prepares cleanly.
+        prepare_declared_query_read(&project, &slot, &relative, &expected).unwrap();
+
+        // 1. Bug report reproducer: pre-commit end-of-file-fixer collapses \n\n -> \n.
+        fs::write(
+            slot.join("vibevm/vibespecs/guide.md"),
+            b"# Guide\nline one\nline two\n",
+        )
+        .unwrap();
+        let err = prepare_declared_query_read(&project, &slot, &relative, &expected)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("vibevm/vibespecs/guide.md"), "{err}");
+        assert!(err.contains("trailing newline stripped"), "{err}");
+        assert!(err.contains("pre-commit"), "{err}");
+        assert!(err.contains("vibe reinstall"), "{err}");
+        assert!(err.contains(".pre-commit-config.yaml"), "{err}");
+
+        // 2. Bug report reproducer: git core.autocrlf converts LF -> CRLF.
+        fs::write(
+            slot.join("vibevm/vibespecs/guide.md"),
+            b"# Guide\r\nline one\r\nline two\r\n\r\n",
+        )
+        .unwrap();
+        let err = prepare_declared_query_read(&project, &slot, &relative, &expected)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("vibevm/vibespecs/guide.md"), "{err}");
+        assert!(err.contains("CRLF/LF line-ending conversion"), "{err}");
+        assert!(err.contains("core.autocrlf"), "{err}");
+        assert!(err.contains("vibe reinstall"), "{err}");
+        assert!(err.contains(".pre-commit-config.yaml"), "{err}");
+
+        // 3. Manifest itself has trailing blank line stripped (\n\n -> \n).
+        fs::write(slot.join("vibevm/vibespecs/guide.md"), GUIDE_ORIG).unwrap();
+        fs::write(
+            slot.join("vibe.toml"),
+            MANIFEST_BODY.strip_suffix('\n').unwrap(),
+        )
+        .unwrap();
+        let err = prepare_declared_query_read(&project, &slot, &relative, &expected)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("vibe.toml"), "{err}");
+        assert!(err.contains("trailing newline stripped"), "{err}");
+        assert!(err.contains("vibe reinstall"), "{err}");
+        assert!(err.contains(".pre-commit-config.yaml"), "{err}");
+    }
+}

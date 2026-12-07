@@ -180,6 +180,7 @@ pub fn run(
             &mut user_config,
             plan,
             Boot::WithDialect(&preset),
+            args.no_commit_deps,
         )?
         .report(ctx);
     }
@@ -199,8 +200,14 @@ pub fn run(
                 root_offline,
             )?;
             // Install generates boot artifacts against the installed package world.
-            let created =
-                write_project(ctx, &project_path, &mut user_config, plan, Boot::Deferred)?;
+            let created = write_project(
+                ctx,
+                &project_path,
+                &mut user_config,
+                plan,
+                Boot::Deferred,
+                args.no_commit_deps,
+            )?;
             flow.install_and_apply(ctx, &root, embedded_root, root_offline)?;
             created.report(ctx)?;
         }
@@ -324,7 +331,14 @@ fn create_project(
         std::env::current_dir()?.join(project_path)
     };
     let plan = root_role::plan(ctx, args, &requested_root, user_config, interactive)?;
-    write_project(ctx, project_path, user_config, plan, Boot::Generate)
+    write_project(
+        ctx,
+        project_path,
+        user_config,
+        plan,
+        Boot::Generate,
+        args.no_commit_deps,
+    )
 }
 
 enum Boot<'a> {
@@ -337,10 +351,15 @@ fn write_project(
     ctx: &output::Context,
     project_path: &Path,
     user_config: &mut UserConfig,
-    plan: root_role::RootPlan,
+    mut plan: root_role::RootPlan,
     boot: Boot<'_>,
+    no_commit_deps: bool,
 ) -> Result<helpers::ProjectCreation> {
     use helpers::*;
+
+    if no_commit_deps {
+        plan.manifest.install.gitignore_deps = Some(true);
+    }
 
     fs::create_dir_all(project_path)
         .with_context(|| format!("creating project directory `{}`", project_path.display()))?;
@@ -460,6 +479,9 @@ fn write_project(
     if let Some(o) = ensure_boot_lock_gitignored(&path)? {
         outcomes.push(o);
     }
+    if no_commit_deps && let Some(o) = ensure_vibedeps_gitignored(&path)? {
+        outcomes.push(o);
+    }
 
     if let Boot::WithDialect(preset) = boot {
         outcomes.push(preset.scaffold(ctx, &path)?);
@@ -518,4 +540,42 @@ fn resolve_registry_sections(args: &InitArgs) -> Vec<RegistrySection> {
         }];
     }
     Vec::new()
+}
+
+#[cfg(test)]
+#[test]
+fn init_no_commit_deps_opt_in_is_idempotent() {
+    use clap::Parser;
+    let invoke = |args: &[&str]| {
+        let crate::cli::Command::Init(init) =
+            crate::cli::Cli::try_parse_from(args).unwrap().command
+        else {
+            panic!("expected init");
+        };
+        let ctx =
+            output::Context::from_flags(true, false, None, true, crate::cli::AgentModeArg::Auto);
+        run(&ctx, init, None, true).unwrap();
+    };
+    let committed = tempfile::tempdir().unwrap();
+    invoke(&["vibe", "init", committed.path().to_str().unwrap()]);
+    let raw = fs::read_to_string(committed.path().join("vibe.toml")).unwrap();
+    assert!(!raw.contains("[install]"), "{raw}");
+    let gi = fs::read_to_string(committed.path().join(".gitignore")).unwrap();
+    assert!(!gi.contains("vibedeps"), "{gi}");
+
+    let ignored = tempfile::tempdir().unwrap();
+    let target = ignored.path().to_str().unwrap();
+    invoke(&["vibe", "init", target, "--no-commit-deps"]);
+    let parsed = Manifest::read(&ignored.path().join("vibe.toml")).unwrap();
+    assert_eq!(parsed.install.gitignore_deps, Some(true));
+    let raw = fs::read_to_string(ignored.path().join("vibe.toml")).unwrap();
+    assert!(raw.contains("[install]") && raw.contains("gitignore_deps = true"));
+
+    let root_rel = vibe_core::machine_json_path(&vibe_core::layout::current_vibedeps_root());
+    let want = format!("/{root_rel}/");
+    for _ in 0..2 {
+        let gi = fs::read_to_string(ignored.path().join(".gitignore")).unwrap();
+        assert_eq!(gi.lines().filter(|l| l.trim() == want).count(), 1, "{gi}");
+        invoke(&["vibe", "init", target, "--no-commit-deps"]);
+    }
 }

@@ -1,0 +1,326 @@
+//! 4-tier configuration loading, path template expansion, and hook approvals store.
+//!
+//! Precedence from highest to lowest:
+//! `CLI > per-worktree .vwt.local.toml > per-project .vwt.toml > per-user ~/.config/vwt/config.toml`.
+//! Bare repositories without a checked-out default worktree fall back to reading
+//! `<default-branch>:.vwt.toml` via `git show`.
+
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+
+mod approvals;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use vibe_reflink::LinkMode;
+
+use crate::env::WtEnv;
+use crate::error::{WtError, WtResult};
+use crate::git::RepoContext;
+use crate::slots::DEFAULT_PORT_STRIDE;
+
+pub use approvals::{ApprovalsStore, TemplateVars, expand_worktree_path, sanitize_branch_name};
+
+/// Default worktree path template for standard repositories.
+pub const DEFAULT_TEMPLATE_STANDARD: &str = "../{repo}.{branch_sanitized}";
+
+/// Default worktree path template for hidden bare repositories (`.bare` / `.git`).
+pub const DEFAULT_TEMPLATE_HIDDEN_BARE: &str = "../{branch_sanitized}";
+
+/// Per-path hydration rule declared via `[[hydrate]]` in `.vwt.toml`.
+///
+/// ```
+/// use vibe_reflink::LinkMode;
+/// use vibe_wt::config::HydrateRule;
+///
+/// let rule = HydrateRule {
+///     path: "target".to_owned(),
+///     mode: LinkMode::Reflink,
+/// };
+/// assert_eq!(rule.mode, LinkMode::Reflink);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct HydrateRule {
+    /// Relative path or glob pattern inside the worktree.
+    pub path: String,
+    /// Linking mode applied to matching entries.
+    #[serde(default)]
+    pub mode: LinkMode,
+}
+
+/// Lifecycle hook command templates declared in configuration.
+///
+/// ```
+/// use vibe_wt::config::HooksConfig;
+///
+/// let hooks = HooksConfig::default();
+/// assert!(hooks.post_init.is_empty());
+/// ```
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct HooksConfig {
+    /// Commands executed before switching worktrees.
+    pub pre_switch: Vec<String>,
+    /// Commands executed after switching worktrees.
+    pub post_switch: Vec<String>,
+    /// Commands executed before initializing/hydrating a worktree.
+    pub pre_init: Vec<String>,
+    /// Commands executed after initializing/hydrating a worktree.
+    pub post_init: Vec<String>,
+    /// Commands executed before merging a worktree branch.
+    pub pre_merge: Vec<String>,
+    /// Commands executed after merging a worktree branch.
+    pub post_merge: Vec<String>,
+    /// Commands executed before removing a worktree.
+    pub pre_remove: Vec<String>,
+    /// Commands executed after removing a worktree.
+    pub post_remove: Vec<String>,
+}
+
+/// Partial TOML configuration layer representing a single precedence tier.
+///
+/// ```
+/// use vibe_wt::config::WtConfigLayer;
+///
+/// let layer: WtConfigLayer = toml::from_str("port_stride = 200\n").unwrap();
+/// assert_eq!(layer.port_stride, Some(200));
+/// ```
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct WtConfigLayer {
+    /// Worktree path template override.
+    pub worktree_path_template: Option<String>,
+    /// Default linking strategy for hydration.
+    pub default_link_mode: Option<LinkMode>,
+    /// Port offset stride per slot (default 100).
+    pub port_stride: Option<u16>,
+    /// Per-rule hydration strategy overrides.
+    pub hydrate: Vec<HydrateRule>,
+    /// Lifecycle hook templates.
+    pub hooks: HooksConfig,
+}
+
+/// Highest-precedence CLI flag overrides.
+///
+/// ```
+/// use vibe_reflink::LinkMode;
+/// use vibe_wt::config::CliConfigOverrides;
+///
+/// let cli = CliConfigOverrides {
+///     default_link_mode: Some(LinkMode::Symlink),
+///     ..CliConfigOverrides::default()
+/// };
+/// assert_eq!(cli.default_link_mode, Some(LinkMode::Symlink));
+/// ```
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct CliConfigOverrides {
+    /// Explicit worktree path template from CLI.
+    pub worktree_path_template: Option<String>,
+    /// Explicit default link mode from CLI.
+    pub default_link_mode: Option<LinkMode>,
+    /// Explicit port stride from CLI.
+    pub port_stride: Option<u16>,
+}
+
+/// Effective merged configuration produced from the 4-tier cascade.
+///
+/// ```
+/// use vibe_reflink::LinkMode;
+/// use vibe_wt::config::{DEFAULT_TEMPLATE_HIDDEN_BARE, ResolvedConfig};
+///
+/// let cfg = ResolvedConfig::defaults_for(true);
+/// assert_eq!(cfg.worktree_path_template, DEFAULT_TEMPLATE_HIDDEN_BARE);
+/// assert_eq!(cfg.default_link_mode, LinkMode::Auto);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
+pub struct ResolvedConfig {
+    /// Active worktree path template.
+    pub worktree_path_template: String,
+    /// Active default linking mode.
+    pub default_link_mode: LinkMode,
+    /// Active port stride per slot.
+    pub port_stride: u16,
+    /// Effective per-rule hydration overrides.
+    pub hydrate: Vec<HydrateRule>,
+    /// Effective lifecycle hook templates.
+    pub hooks: HooksConfig,
+}
+
+impl ResolvedConfig {
+    /// Construct baseline defaults tailored to standard vs hidden `.bare/` repos.
+    ///
+    /// ```
+    /// use vibe_wt::config::{DEFAULT_TEMPLATE_STANDARD, ResolvedConfig};
+    ///
+    /// let cfg = ResolvedConfig::defaults_for(false);
+    /// assert_eq!(cfg.worktree_path_template, DEFAULT_TEMPLATE_STANDARD);
+    /// ```
+    #[must_use]
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+    )]
+    pub fn defaults_for(is_hidden_bare: bool) -> Self {
+        Self {
+            worktree_path_template: if is_hidden_bare {
+                DEFAULT_TEMPLATE_HIDDEN_BARE.to_owned()
+            } else {
+                DEFAULT_TEMPLATE_STANDARD.to_owned()
+            },
+            default_link_mode: LinkMode::Auto,
+            port_stride: DEFAULT_PORT_STRIDE,
+            hydrate: Vec::new(),
+            hooks: HooksConfig::default(),
+        }
+    }
+
+    /// Resolve configuration across all 4 tiers with bare-repo `git show` fallback.
+    ///
+    /// ```
+    /// use std::process::Command;
+    /// use vibe_wt::config::{CliConfigOverrides, ResolvedConfig};
+    /// use vibe_wt::env::WtEnv;
+    /// use vibe_wt::git::RepoContext;
+    ///
+    /// let dir = tempfile::tempdir().unwrap();
+    /// assert!(Command::new("git").args(["init", "-q"]).current_dir(dir.path()).status().unwrap().success());
+    /// let repo = RepoContext::discover(dir.path()).unwrap();
+    /// let cfg = ResolvedConfig::load(&repo, Some(dir.path()), &WtEnv::empty(), &CliConfigOverrides::default()).unwrap();
+    /// assert_eq!(cfg.port_stride, 100);
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS"
+    )]
+    pub fn load(
+        repo: &RepoContext,
+        worktree_dir: Option<&Path>,
+        env: &WtEnv,
+        cli: &CliConfigOverrides,
+    ) -> WtResult<Self> {
+        let mut resolved = Self::defaults_for(repo.is_hidden_bare);
+
+        if let Some(user_path) = env.user_config_path()
+            && let Some(layer) = read_optional_layer(&user_path)?
+        {
+            resolved.apply_layer(layer);
+        }
+
+        if let Some(project_layer) = load_project_layer(repo, worktree_dir)? {
+            resolved.apply_layer(project_layer);
+        }
+
+        let local_root = worktree_dir.or(repo.worktree_root.as_deref());
+        if let Some(wt_dir) = local_root {
+            let local_path = wt_dir.join(".vwt.local.toml");
+            if let Some(layer) = read_optional_layer(&local_path)? {
+                resolved.apply_layer(layer);
+            }
+        }
+
+        if let Some(tpl) = &cli.worktree_path_template {
+            resolved.worktree_path_template = tpl.clone();
+        }
+        if let Some(mode) = cli.default_link_mode {
+            resolved.default_link_mode = mode;
+        }
+        if let Some(stride) = cli.port_stride {
+            resolved.port_stride = stride;
+        }
+
+        Ok(resolved)
+    }
+
+    fn apply_layer(&mut self, layer: WtConfigLayer) {
+        if let Some(tpl) = layer.worktree_path_template {
+            self.worktree_path_template = tpl;
+        }
+        if let Some(mode) = layer.default_link_mode {
+            self.default_link_mode = mode;
+        }
+        if let Some(stride) = layer.port_stride {
+            self.port_stride = stride;
+        }
+        for rule in layer.hydrate {
+            if let Some(existing) = self.hydrate.iter_mut().find(|r| r.path == rule.path) {
+                existing.mode = rule.mode;
+            } else {
+                self.hydrate.push(rule);
+            }
+        }
+        merge_hooks(&mut self.hooks, layer.hooks);
+    }
+}
+
+fn merge_hooks(dst: &mut HooksConfig, src: HooksConfig) {
+    if !src.pre_switch.is_empty() {
+        dst.pre_switch = src.pre_switch;
+    }
+    if !src.post_switch.is_empty() {
+        dst.post_switch = src.post_switch;
+    }
+    if !src.pre_init.is_empty() {
+        dst.pre_init = src.pre_init;
+    }
+    if !src.post_init.is_empty() {
+        dst.post_init = src.post_init;
+    }
+    if !src.pre_merge.is_empty() {
+        dst.pre_merge = src.pre_merge;
+    }
+    if !src.post_merge.is_empty() {
+        dst.post_merge = src.post_merge;
+    }
+    if !src.pre_remove.is_empty() {
+        dst.pre_remove = src.pre_remove;
+    }
+    if !src.post_remove.is_empty() {
+        dst.post_remove = src.post_remove;
+    }
+}
+
+fn load_project_layer(
+    repo: &RepoContext,
+    worktree_dir: Option<&Path>,
+) -> WtResult<Option<WtConfigLayer>> {
+    if let Some(wt_dir) = worktree_dir
+        && let Some(layer) = read_optional_layer(&wt_dir.join(".vwt.toml"))?
+    {
+        return Ok(Some(layer));
+    }
+    if let Some(layer) = read_optional_layer(&repo.repo_root.join(".vwt.toml"))? {
+        return Ok(Some(layer));
+    }
+    if repo.is_bare {
+        let default_branch = repo.default_branch()?.branch;
+        if let Some(raw) = repo.show_file_at_ref(&default_branch, ".vwt.toml")? {
+            let virtual_path = PathBuf::from(format!("{default_branch}:.vwt.toml"));
+            let parsed: WtConfigLayer =
+                toml::from_str(&raw).map_err(|err| WtError::ConfigParse {
+                    path: virtual_path,
+                    message: err.to_string(),
+                })?;
+            return Ok(Some(parsed));
+        }
+    }
+    Ok(None)
+}
+
+fn read_optional_layer(path: &Path) -> WtResult<Option<WtConfigLayer>> {
+    match fs::read_to_string(path) {
+        Ok(raw) => {
+            let parsed: WtConfigLayer =
+                toml::from_str(&raw).map_err(|err| WtError::ConfigParse {
+                    path: path.to_path_buf(),
+                    message: err.to_string(),
+                })?;
+            Ok(Some(parsed))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(WtError::io(path, err)),
+    }
+}

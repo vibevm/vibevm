@@ -92,6 +92,7 @@ gated = [
     "vibe-trace",
     "vibe-secrets",
     "vibe-connections",
+    "vibe-wt",
 ]
 
 # Crates whose whole public TYPE surface is gated for compiled doctests (the
@@ -113,6 +114,7 @@ gated_pub_doctest = [
     "vibe-mcp",
     "vibe-orchestrator",
     "vibe-package-source",
+    "vibe-wt",
 ]
 
 # Files where reading the ambient environment is sanctioned: the env-promotion
@@ -238,6 +240,10 @@ env_roots = [
     # credential-resolution root; no provider/transport module reads ambient
     # environment.
     "crates/vibe-llm/src/config.rs",
+    # Worktree manager ambient environment root (`VWT_DIRECTIVE_CD_FILE`,
+    # `VWT_SHELL_CWD`, `PWD`, `HOME`/`XDG_CONFIG_HOME`, `VWT_CONFIG_PATH`);
+    # every other module in `vibe-wt` consumes `WtEnv` as explicit data.
+    "crates/vibe-wt/src/env.rs",
 ]
 
 # Crates deliberately OUTSIDE `gated`, each paired with the reason it has

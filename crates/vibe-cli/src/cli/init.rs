@@ -108,6 +108,12 @@ pub struct InitArgs {
     #[arg(long = "no-registry")]
     pub no_registry: bool,
 
+    /// Opt out of committing materialized dependencies: write
+    /// `[install] gitignore_deps = true` in `vibe.toml` and ignore
+    /// `/vibevm/vibedeps/` in the project `.gitignore`.
+    #[arg(long = "no-commit-deps")]
+    pub no_commit_deps: bool,
+
     // --- Package creation flags (for `vibe init package` and project+pkg forms) ---
     /// Package kind: flow, feat, stack, tool, mcp, lang, doc, app, remap. Default: tool.
     #[arg(long)]
