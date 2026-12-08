@@ -34,3 +34,26 @@ fn offline_does_not_attempt_remote_default_branch_discovery() {
     assert!(log.contains("symbolic-ref"));
     assert!(!log.contains("ls-remote"));
 }
+
+#[test]
+fn switch_create_renders_jinja_path_or_reports_missing_feature() {
+    let r = Repo::new();
+    fs::write(
+        r.root.join(".vwt.toml"),
+        "worktree_path_template = '../{{ branch | slug }}-{{ slot }}'\n",
+    )
+    .unwrap();
+    let o = r.out(&["switch", "-c", "feat/test", "--no-init", "--no-cd"]);
+    if cfg!(feature = "jinja") {
+        ok(o);
+        assert!(
+            fs::read_dir(r.dir.path())
+                .unwrap()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("feat-test-"))
+        );
+    } else {
+        assert!(!o.status.success());
+        assert!(String::from_utf8_lossy(&o.stderr).contains("unavailable"));
+    }
+}

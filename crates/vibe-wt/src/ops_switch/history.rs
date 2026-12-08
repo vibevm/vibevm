@@ -50,7 +50,17 @@ pub(crate) fn compute_destination_path(
         branch,
         slot: next_slot,
     };
-    let expanded = expand_worktree_path(&cfg.worktree_path_template, &vars);
+    let expanded = if crate::template::is_jinja(&cfg.worktree_path_template) {
+        let args = crate::cli::EvalArgs {
+            template: cfg.worktree_path_template.clone(),
+            branch: Some(branch.into()),
+            slot: next_slot,
+            context: crate::cli::EvalContext::Path,
+        };
+        crate::template::eval_repository_template(&args, repo, cwd, cfg, &serde_json::Value::Null)?
+    } else {
+        expand_worktree_path(&cfg.worktree_path_template, &vars)
+    };
     let expanded_path = PathBuf::from(expanded);
     let base_dir = if repo.is_hidden_bare {
         &repo.git_common_dir
