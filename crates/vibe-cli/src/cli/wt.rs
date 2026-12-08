@@ -36,6 +36,9 @@ pub struct ExecArgs {
     /// Show the launch plan without starting the agent.
     #[arg(long)]
     pub dry_run: bool,
+    /// Do not grant the agent access to external linked dependency stores.
+    #[arg(long)]
+    pub no_store_access: bool,
     /// Arguments forwarded verbatim after `--`.
     #[arg(last = true)]
     pub args: Vec<String>,

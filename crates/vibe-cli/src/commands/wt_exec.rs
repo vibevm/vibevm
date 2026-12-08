@@ -210,6 +210,8 @@ struct Plan {
     source_kind: &'static str,
     delivery_mode: &'static str,
     target_dir: PathBuf,
+    store_access_roots: Vec<PathBuf>,
+    store_access_enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
 }
@@ -279,6 +281,37 @@ impl Plan {
                 "system-file"
             }
         };
+        let project = vibe_safefs::Project::open(&target_dir)?;
+        let store_access_roots = vibedeps::external_store_access_roots(&project)?;
+        let store_access_enabled = !cmd.no_store_access && !store_access_roots.is_empty();
+        if store_access_enabled {
+            let paths = std::env::join_paths(&store_access_roots)?
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("store paths must be UTF-8"))?;
+            let flag = match cmd.agent {
+                ExecAgent::Native(HarnessKind::Claude | HarnessKind::Codex) => Some("--add-dir"),
+                ExecAgent::Native(HarnessKind::Qwen) | ExecAgent::Gemini => {
+                    Some("--include-directories")
+                }
+                ExecAgent::Native(HarnessKind::Hermes) => {
+                    note.get_or_insert_with(String::new)
+                        .push_str(&format!(" Linked dependency store: {paths}."));
+                    None
+                }
+                ExecAgent::Native(HarnessKind::Pi | HarnessKind::OpenCode) => None,
+            };
+            if let Some(flag) = flag {
+                for root in &store_access_roots {
+                    argv.extend([
+                        flag.to_owned(),
+                        root.to_str()
+                            .context("store paths must be UTF-8")?
+                            .to_owned(),
+                    ]);
+                }
+            }
+            env_overrides.insert("VIBE_VIBEDEPS_STORE_ROOT".into(), paths);
+        }
         argv.extend(cmd.args);
         Ok(Self {
             agent: program,
@@ -289,6 +322,8 @@ impl Plan {
             source_kind,
             delivery_mode,
             target_dir,
+            store_access_roots,
+            store_access_enabled,
             note,
         })
     }

@@ -97,6 +97,82 @@ impl Fixture {
         dir
     }
 }
+#[cfg(unix)]
+#[test]
+fn external_store_grants_follow_trusted_boundaries_only() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    f.project(&["SYSTEM.md"]);
+    let deps = f.repo.join("vibevm/vibedeps");
+    let pkg = deps.join("org.example.demo");
+    fs::create_dir_all(&pkg).unwrap();
+    let store = f.settings.join("opt/store/vibedeps");
+    let entry = store.join("org.example.demo/1.0.0/abcd");
+    fs::create_dir_all(&entry).unwrap();
+    let slot = pkg.join("1.0.0");
+    symlink(&f.root, &slot).unwrap();
+    let disabled = |plan: &Value| {
+        assert_eq!(plan["store_access_enabled"], false);
+        assert!(
+            plan["env_overrides"]
+                .get("VIBE_VIBEDEPS_STORE_ROOT")
+                .is_none()
+        );
+        assert!(
+            !plan["argv"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a == "--add-dir" || a == "--include-directories")
+        );
+    };
+    let rogue = f.plan(&f.repo, "claude", &[]);
+    assert_eq!(rogue["store_access_roots"], json!([]));
+    disabled(&rogue);
+    fs::remove_file(&slot).unwrap();
+    symlink(&entry, &slot).unwrap();
+    for agent in AGENTS {
+        let plan = f.plan(&f.repo, agent, &[]);
+        assert_eq!(plan["store_access_roots"], json!([store]));
+        assert_eq!(plan["store_access_enabled"], true);
+        assert_eq!(
+            plan["env_overrides"]["VIBE_VIBEDEPS_STORE_ROOT"],
+            json!(store)
+        );
+        let argv = plan["argv"].as_array().unwrap();
+        match agent {
+            "claude" | "codex" => assert_eq!(
+                &argv[argv.len() - 4..],
+                &[
+                    json!("--add-dir"),
+                    json!(store),
+                    json!("--flag"),
+                    json!("two words")
+                ]
+            ),
+            "gemini" | "qwen" => assert_eq!(
+                &argv[argv.len() - 4..],
+                &[
+                    json!("--include-directories"),
+                    json!(store),
+                    json!("--flag"),
+                    json!("two words")
+                ]
+            ),
+            _ => assert!(!argv.contains(&json!(store))),
+        }
+        let optout = f.plan(&f.repo, agent, &["--no-store-access"]);
+        assert_eq!(optout["store_access_roots"], json!([store]));
+        disabled(&optout);
+    }
+    fs::remove_dir_all(&deps).unwrap();
+    symlink(&store, &deps).unwrap();
+    assert_eq!(
+        f.plan(&f.repo, "claude", &[])["store_access_roots"],
+        json!([store])
+    );
+}
+
 fn assert_plan(plan: &Value, agent: &str, target: &Path, path: &Path, source: &str) {
     let path = path.to_str().unwrap();
     assert_eq!(plan["agent"], agent);

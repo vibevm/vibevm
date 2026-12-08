@@ -50,6 +50,7 @@ fn picker_exec(ctx: &Context, cwd: &Path) -> Result<()> {
                 agent,
                 worktree: None,
                 dry_run: false,
+                no_store_access: false,
                 args: Vec::new(),
             },
         )?;
