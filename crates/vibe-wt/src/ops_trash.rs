@@ -29,7 +29,7 @@ use crate::git::INHERITED_GIT_PATH_VARS;
 
 pub use nofollow::remove_tree_nofollow;
 
-use nofollow::is_symlink_or_reparse;
+use vibe_reflink::is_symlink_or_junction;
 
 /// Receipt produced by [`stage_to_trash`].
 ///
@@ -339,7 +339,7 @@ fn try_remove_empty_placeholder(placeholder: Option<&Path>) -> bool {
         let Ok(meta) = fs::symlink_metadata(ph) else {
             return true;
         };
-        if is_symlink_or_reparse(&meta) || !meta.is_dir() {
+        if is_symlink_or_junction(&meta) || !meta.is_dir() {
             return false;
         }
         match fs::remove_dir(ph) {

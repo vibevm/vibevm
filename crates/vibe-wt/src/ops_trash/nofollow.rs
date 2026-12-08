@@ -35,7 +35,7 @@ pub fn remove_tree_nofollow(path: &Path) -> WtResult<()> {
         Err(err) => return Err(WtError::io(path, err)),
     };
 
-    if is_symlink_or_reparse(&meta) {
+    if vibe_reflink::is_symlink_or_junction(&meta) {
         return unlink_symlink_or_junction(path);
     }
 
@@ -64,20 +64,6 @@ pub fn remove_tree_nofollow(path: &Path) -> WtResult<()> {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(err) => Err(WtError::io(path, err)),
-    }
-}
-
-pub(crate) fn is_symlink_or_reparse(meta: &Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        meta.file_type().is_symlink()
-            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
-    }
-    #[cfg(not(windows))]
-    {
-        meta.file_type().is_symlink()
     }
 }
 
