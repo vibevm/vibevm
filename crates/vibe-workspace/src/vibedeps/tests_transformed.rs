@@ -576,6 +576,21 @@ fn fresh_cas_refuses_corrupt_payload_and_unrecorded_extras() {
     assert!(install(second.path()).is_err());
     assert!(!slot_abs_path(second.path(), &group, "pkg", &ver).exists());
     fs::remove_file(entry.join("extra")).unwrap();
+    // Model external corruption by replacing the immutable file, not writing through it.
+    let payload = entry.join("payload");
+    assert!(payload.metadata().unwrap().permissions().readonly());
+    fs::remove_file(&payload).unwrap_or_else(|_| {
+        let mut permissions = payload.metadata().unwrap().permissions();
+        #[cfg(windows)]
+        permissions.set_readonly(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(0o600);
+        }
+        fs::set_permissions(&payload, permissions).unwrap();
+        fs::remove_file(&payload).unwrap();
+    });
     fs::write(entry.join("payload"), b"corrupt").unwrap();
     assert!(install(second.path()).is_err());
     fs::write(entry.join("payload"), b"admitted").unwrap();

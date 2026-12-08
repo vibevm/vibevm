@@ -255,9 +255,11 @@ where
             created: false,
         });
     }
-    let staged_path = stage.keep();
-    if let Err(s) = fs::rename(&staged_path, &final_dir) {
-        let _ = fs::remove_dir_all(&staged_path);
+    set_image_permissions(stage.path(), false)?;
+    // Keep the TempDir armed until publication succeeds. remove_dir_all on
+    // Windows uses POSIX delete with IGNORE_READONLY_ATTRIBUTE: never chmod
+    // a shared hardlink just to remove one name.
+    if let Err(s) = fs::rename(stage.path(), &final_dir) {
         if is_real_dir(&final_dir).unwrap_or(false) {
             return Ok(CasEntry {
                 path: final_dir,
@@ -321,6 +323,11 @@ pub fn materialize_slot_from_cas(
         .map_err(|s| cas_io(parent, s))?;
     let stats = vibe_reflink::link_tree(cas_entry, stage.path(), opts, cache).map_err(link_err)?;
 
+    // Reflinks and copies are private working files, unlike hardlinks.
+    if stats.hardlinked_files == 0 {
+        set_image_permissions(stage.path(), true)?;
+    }
+
     // TempDir retains cleanup responsibility; the separate TempPath publishes
     // its name exclusively (renameat2/renameatx_np/MoveFileExW). Filesystems
     // without exclusive directory rename fail closed, never replace a winner.
@@ -328,6 +335,41 @@ pub fn materialize_slot_from_cas(
         .and_then(|path| path.persist_noclobber(slot_dest).map_err(|e| e.error))
         .map_err(|e| cas_io(slot_dest, e))?;
     Ok(stats)
+}
+
+// The unpublished stage is private; never descend through a link or chmod its target.
+fn set_image_permissions(stage: &Path, private_copy: bool) -> Result<(), CasError> {
+    let mut pending = vec![stage.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).map_err(|e| cas_io(&dir, e))? {
+            let path = entry.map_err(|e| cas_io(&dir, e))?.path();
+            let meta = fs::symlink_metadata(&path).map_err(|e| cas_io(&path, e))?;
+            if vibe_reflink::is_symlink_or_junction(&meta) || !(meta.is_dir() || meta.is_file()) {
+                return Err(CasError::CorruptEntry {
+                    path,
+                    reason: "not a regular CAS member".into(),
+                });
+            }
+            if meta.is_dir() {
+                pending.push(path);
+            } else {
+                let mut perms = meta.permissions();
+                if private_copy {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        perms.set_mode(perms.mode() | 0o200);
+                    }
+                    #[cfg(not(unix))]
+                    perms.set_readonly(false);
+                } else {
+                    perms.set_readonly(true);
+                }
+                fs::set_permissions(&path, perms).map_err(|e| cas_io(&path, e))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 // Every ancestor is checked no-follow before using a path for staging or publication.
@@ -411,7 +453,7 @@ fn validate_cas_component(component: &str) -> Result<(), CasError> {
     Ok(())
 }
 
-fn default_library_root() -> PathBuf {
+pub(super) fn default_library_root() -> PathBuf {
     let env_dir = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
     if let Some(settings) = env_dir("VIBE_SETTINGS") {
         return PathBuf::from(settings).join("opt");
@@ -543,6 +585,15 @@ mod tests {
             .collect();
         assert!((1..=6).contains(&calls.load(Ordering::SeqCst)));
         assert_eq!(entries.iter().filter(|e| e.created).count(), 1);
+        assert!(
+            entries[0]
+                .path
+                .join("payload.txt")
+                .metadata()
+                .unwrap()
+                .permissions()
+                .readonly()
+        );
 
         let mut cache = CapabilityCache::new();
         for (i, mode) in [
