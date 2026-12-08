@@ -463,7 +463,13 @@ fn run() -> ExitCode {
                 Err(error) => Err(error),
             },
             Command::Cache(args) => commands::cache::run(&ctx, args, cli.offline),
-            Command::Wt(args) => commands::wt::run(&ctx, args),
+            Command::Wt(args) => {
+                match commands::wt::run(&ctx, args, composition::vvm_offline(cli.offline)) {
+                    Ok(0) => Ok(()),
+                    Ok(code) => return ExitCode::from(u8::try_from(code).unwrap_or(1)),
+                    Err(error) => Err(error),
+                }
+            }
             Command::Workspace(args) => commands::workspace::run(&ctx, args),
             Command::Kit(args) => commands::kit::run(&ctx, args),
             Command::Vvm(args) => {

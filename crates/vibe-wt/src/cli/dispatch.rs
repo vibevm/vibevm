@@ -43,7 +43,7 @@ use crate::shell::shell_init;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn run_from_args(args: WtCli, env: &WtEnv) -> WtResult<()> {
-    run(args, env, &HostHooks::default())
+    run(args, env, &HostHooks::default(), None)
 }
 
 /// Capabilities and policy provided by an embedding host, never hook consent.
@@ -64,6 +64,32 @@ pub struct HostHooks<'a> {
     pub offline: bool,
 }
 
+type ReadyCallback<'a> = dyn Fn(Option<&Path>, Option<&Path>, Option<crate::CliLinkMode>, &serde_json::Value) -> WtResult<()>
+    + 'a;
+
+impl HostHooks<'_> {
+    /// Dispatch with host project hydration after successful init or creation, including picker creates.
+    /// The callback owns output for init/create. An absent destination is a preview or an existing tree: do not hydrate it.
+    /// This additive method keeps existing `HostHooks` literals and standalone output unchanged.
+    /// ```
+    /// use clap::Parser;
+    /// use vibe_wt::{HostHooks, WtCli, WtEnv};
+    /// let cli = WtCli::try_parse_from(["vwt", "statusline"])?;
+    /// let code = HostHooks::default().run_with_ready(cli, &WtEnv::empty(), &|_,_,_,_| Ok(()))?;
+    /// assert_eq!(code, 0);
+    /// # Ok::<(),Box<dyn std::error::Error>>(())
+    /// ```
+    #[allow(clippy::type_complexity)]
+    pub fn run_with_ready(
+        &self,
+        args: WtCli,
+        env: &WtEnv,
+        ready: &ReadyCallback<'_>,
+    ) -> WtResult<i32> {
+        exit_status(run(args, env, self, Some(ready)))
+    }
+}
+
 /// Dispatch using explicit host capabilities; return the selected command's exit code.
 /// ```
 /// use clap::Parser;
@@ -73,13 +99,21 @@ pub struct HostHooks<'a> {
 /// # Ok::<(),Box<dyn std::error::Error>>(())
 /// ```
 pub fn run_from_args_with_host(args: WtCli, env: &WtEnv, host: &HostHooks<'_>) -> WtResult<i32> {
-    match run(args, env, host) {
+    exit_status(run(args, env, host, None))
+}
+fn exit_status(result: WtResult<()>) -> WtResult<i32> {
+    match result {
         Ok(()) => Ok(0),
         Err(WtError::CommandExit { code, .. }) => Ok(code.unwrap_or(1)),
         Err(e) => Err(e),
     }
 }
-fn run(mut args: WtCli, env: &WtEnv, host: &HostHooks<'_>) -> WtResult<()> {
+fn run(
+    mut args: WtCli,
+    env: &WtEnv,
+    host: &HostHooks<'_>,
+    ready: Option<&ReadyCallback<'_>>,
+) -> WtResult<()> {
     let mut effective_env = env.clone();
     if let Some(cfg) = &args.config {
         effective_env.config_path = Some(cfg.clone());
@@ -104,7 +138,7 @@ fn run(mut args: WtCli, env: &WtEnv, host: &HostHooks<'_>) -> WtResult<()> {
     crate::hooks::with_scheduling(
         schedule,
         matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet),
-        || dispatch(args, &effective_env, host, policy, cwd),
+        || dispatch(args, &effective_env, host, policy, cwd, ready),
     )
 }
 fn dispatch(
@@ -113,19 +147,31 @@ fn dispatch(
     host: &HostHooks<'_>,
     policy: DisplayPolicy,
     cwd: PathBuf,
+    ready: Option<&ReadyCallback<'_>>,
 ) -> WtResult<()> {
     let is_tty = policy.allows_prompt() && io::stdin().is_terminal();
     match args.command {
         WtCommand::Init(cmd) => {
             let opts = InitOptions {
                 link_mode: cmd.link_mode.map(LinkMode::from),
-                from: cmd.from,
+                from: if ready.is_some() {
+                    cmd.from.map(|p| cwd.join(p))
+                } else {
+                    cmd.from
+                },
                 dry_run: cmd.dry_run,
                 yes: args.yes,
                 is_tty,
             };
             let report = run_init_with_display(&cwd, effective_env, &opts, policy)?;
-            if args.json {
+            if let Some(f) = ready {
+                f(
+                    report.hydrated_from.as_deref(),
+                    (!cmd.dry_run).then_some(report.worktree_path.as_path()),
+                    cmd.link_mode,
+                    &report_value(&report)?,
+                )?;
+            } else if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
                 println!(
@@ -169,7 +215,19 @@ fn dispatch(
                 &opts,
                 &selection::runtime(policy, args.offline, host),
             )?;
-            if args.json {
+            if let Some(f) = ready.filter(|_| cmd.create && !cmd.no_init) {
+                let source = if report.created {
+                    crate::RepoContext::discover(&cwd)?.worktree_root
+                } else {
+                    None
+                };
+                f(
+                    source.as_deref(),
+                    report.created.then_some(report.target_path.as_path()),
+                    cmd.link_mode,
+                    &report_value(&report)?,
+                )?;
+            } else if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
                 println!(
@@ -350,6 +408,13 @@ fn dispatch(
             }
         },
     }
+}
+
+fn report_value(report: &impl Serialize) -> WtResult<serde_json::Value> {
+    serde_json::to_value(report).map_err(|err| WtError::ConfigSerialize {
+        path: "<stdout>".into(),
+        message: err.to_string(),
+    })
 }
 
 fn print_json<T: Serialize>(value: &T) -> WtResult<()> {

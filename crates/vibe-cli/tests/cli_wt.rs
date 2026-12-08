@@ -98,8 +98,11 @@ fn external_worktree_init_hydrates_exact_bytes_and_private_settings() {
     let out = f.wt(&f.dst, &["init"]);
     assert_eq!(out["project"]["prefix"]["needs_rebuild"], false, "{out}");
     assert_eq!(out["project"]["prefix"]["copied_files"], 4);
+    assert!(
+        !f.dst.join(DEPS).exists(),
+        "absent locks authorize no donor slots"
+    );
     for path in [
-        DEPS,
         LOCAL,
         &format!("{BOOT}/SYSTEM.md"),
         &format!("{BOOT}/SYSTEM.meta.json"),
@@ -126,6 +129,36 @@ fn external_worktree_init_hydrates_exact_bytes_and_private_settings() {
         fs::read(f.dst.join(LOCAL)).unwrap()
     );
 }
+#[test]
+fn scheduled_init_and_create_keep_the_host_project_envelope() {
+    let f = Fixture::new();
+    let preview = f.wt(
+        &f.dst,
+        &["init", "--dry-run", "--foreground", "--unattended"],
+    );
+    assert!(preview["project"].is_null());
+    assert_eq!(preview["unattended"], true);
+    assert!(!f.dst.join(LOCAL).exists());
+    let init = f.wt(&f.dst, &["init", "--wait"]);
+    assert!(init["project"]["prefix"].is_object());
+    let worktree = f.base.path().join("background");
+    let create = f.wt(
+        &f.src,
+        &[
+            "switch",
+            "--create",
+            "background",
+            "--background",
+            "--no-cd",
+            "--path",
+            worktree.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(create["created"], true);
+    assert!(create["project"]["prefix"].is_object());
+    assert!(worktree.join(LOCAL).is_file());
+}
+
 #[test]
 fn stale_inputs_and_corrupt_publications_do_not_copy_any_files() {
     let f = Fixture::new();
@@ -168,8 +201,86 @@ fn switch_creation_hydrates_unless_no_init() {
         }
         f.wt(&f.src, &args);
         assert_eq!(path.join(BOOT).join("SYSTEM.md").is_file(), !skip);
-        assert_eq!(path.join(DEPS).is_file(), !skip);
+        assert!(!path.join(DEPS).exists());
     }
+}
+
+fn record(slot: &Path, hash: &str) {
+    use vibe_workspace::vibedeps::*;
+    write_slot_record(
+        slot,
+        &SlotRecord {
+            schema: SLOT_RECORD_SCHEMA,
+            source_hash: vibe_core::ContentHash::parse(hash).unwrap(),
+            spec_format: Default::default(),
+            converter_recipe: None,
+            derived_hash: None,
+            overlay_hash: None,
+            files: vec![SlotFile {
+                path: "data".into(),
+                sha256: sha256_file(&slot.join("data")).unwrap(),
+                source: None,
+                disposition: None,
+            }],
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn partial_lock_donates_only_verified_payload_without_sharing_mutable_files() {
+    let f = Fixture::new();
+    let meta =
+        "[meta]\ngenerated_by='test'\ngenerated_at='2026-01-01T00:00:00Z'\nschema_version=20\n";
+    let hash = format!("sha256:{}", "a".repeat(64));
+    let changed = format!("sha256:{}", "b".repeat(64));
+    let mut donor = meta.to_owned();
+    let mut target = format!("# target metadata differs\n{meta}");
+    for i in 0..20 {
+        let row = |hash: &str| {
+            format!(
+                "[[package]]\nkind='flow'\nname='p{i}'\ngroup='org.example'\nversion='1.0.0'\nsource_url='file:///local/p{i}'\ncontent_hash='{hash}'\n"
+            )
+        };
+        donor.push_str(&row(&hash));
+        target.push_str(&row(if i == 19 { &changed } else { &hash }));
+        let slot = f
+            .src
+            .join(format!("vibevm/vibedeps/org.example.p{i}/1.0.0"));
+        put(&slot, "data", b"donated");
+        put(&slot, "extra", b"private");
+        record(&slot, &hash);
+    }
+    put(&f.src, "vibe.lock", donor.as_bytes());
+    put(&f.dst, "vibe.lock", target.as_bytes());
+    let out = f.wt(&f.dst, &["init", "--offline", "--link-mode", "hardlink"]);
+    let deps = &out["project"]["dependencies"];
+    assert_eq!(deps["from_donor"], 19, "{out}");
+    assert_eq!(
+        deps["unresolved"],
+        serde_json::json!(["org.example.p19@1.0.0"])
+    );
+    assert_eq!(deps["hint"], "run vibe install");
+    assert_eq!(out["project"]["rebuilt"], false);
+    for i in 0..20 {
+        let rel = format!("vibevm/vibedeps/org.example.p{i}/1.0.0");
+        assert_eq!(f.dst.join(&rel).join("data").exists(), i != 19);
+        assert!(!f.dst.join(&rel).join("extra").exists());
+    }
+    let slot = "vibevm/vibedeps/org.example.p0/1.0.0/data";
+    put(&f.dst, slot, b"changed");
+    assert_eq!(fs::read(f.src.join(slot)).unwrap(), b"donated");
+    // Never repair a dirty target in place, and report it alongside other misses.
+    let again = f.wt(&f.dst, &["init", "--offline"]);
+    assert_eq!(again["project"]["dependencies"]["existing"], 18);
+    assert_eq!(
+        again["project"]["dependencies"]["unresolved"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(fs::read(f.dst.join(slot)).unwrap(), b"changed");
 }
 
 #[test]
@@ -207,6 +318,8 @@ path={}
         &format!("store/vibedeps/org.example.demo/1.0.0/{key}/data"),
         b"locked cache bytes",
     );
+    let entry = library.join(format!("store/vibedeps/org.example.demo/1.0.0/{key}"));
+    record(&entry, &hash);
     // This case exercises a cache-only project with no local prefix opt-in.
     put(
         &f.dst,

@@ -1,4 +1,4 @@
-//! Worktree grammar shares the standalone verbs; JSON and verbosity belong to the outer CLI.
+//! Share standalone verbs without redeclaring the host-owned display and network flags.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY");
 
 use std::path::PathBuf;
@@ -39,4 +39,25 @@ pub struct ExecArgs {
     /// Arguments forwarded verbatim after `--`.
     #[arg(last = true)]
     pub args: Vec<String>,
+}
+
+#[cfg(test)]
+#[test]
+fn mcp_inventory_worktree_help_has_no_rustdoc_even_on_hidden_leaves() {
+    use clap::CommandFactory;
+    fn check(mut command: clap::Command) {
+        let short = command.render_help().to_string();
+        let long = command.render_long_help().to_string();
+        for help in [short, long] {
+            assert!(
+                !help.contains("```") && !help.contains("use clap::Parser"),
+                "{help}"
+            );
+        }
+        for child in command.get_subcommands() {
+            check(child.clone());
+        }
+    }
+    check(super::Cli::command().find_subcommand("wt").unwrap().clone());
+    check(vibe_wt::WtCli::command());
 }
