@@ -10,7 +10,8 @@ use std::{
 };
 
 const MAX_EXTENTS: usize = 4096;
-type Map = Vec<(u64, u64)>;
+use super::ExtentSpan;
+type Map = Vec<ExtentSpan>;
 
 pub(super) fn read(path: &Path, snapshot: &Metadata) -> Option<Map> {
     // A replacement symlink or FIFO must not make df follow a link or hang.
@@ -67,6 +68,7 @@ fn page(fd: &File, page: &mut Page) -> bool {
 #[cfg(target_os = "linux")]
 fn query(fd: &File, _: u64) -> Option<Map> {
     const LAST: u32 = 1;
+    const ENCODED: u32 = 0x8;
     const SHARED: u32 = 0x2000;
     const UNWRITTEN: u32 = 0x800;
     let mut result = Vec::new();
@@ -86,15 +88,25 @@ fn query(fd: &File, _: u64) -> Option<Map> {
         }
         let extents = p.extents.get(..p.mapped as usize)?;
         for e in extents {
-            // Unknown/delalloc, encoded, inline, or future layouts: use st_blocks.
-            if e.flags & !(LAST | SHARED | UNWRITTEN) != 0 || e.length == 0 || e.logical < start {
+            // Unknown/delalloc, inline, or future layouts: use st_blocks.
+            if e.flags & !(LAST | SHARED | UNWRITTEN | ENCODED) != 0
+                || e.length == 0
+                || e.logical < start
+            {
                 return None;
             }
             start = e.logical.checked_add(e.length)?;
             if e.physical == 0 {
                 return None;
             }
-            result.push((e.physical, e.physical.checked_add(e.length)?));
+            result.push(if e.flags & ENCODED != 0 {
+                ExtentSpan::Encoded {
+                    physical: e.physical,
+                    length: e.length,
+                }
+            } else {
+                ExtentSpan::Physical(e.physical, e.physical.checked_add(e.length)?)
+            });
         }
         if extents.is_empty() || extents.last()?.flags & LAST != 0 {
             return Some(result);
@@ -143,7 +155,7 @@ fn query(fd: &File, len: u64) -> Option<Map> {
         if size == 0 {
             return None;
         }
-        result.push((addr, addr.checked_add(size)?));
+        result.push(ExtentSpan::Physical(addr, addr.checked_add(size)?));
         offset = offset.checked_add(size)?;
     }
     (offset >= len).then_some(result)

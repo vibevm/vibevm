@@ -11,6 +11,19 @@ pub(super) struct Usage {
     inodes: std::collections::HashSet<(u64, u64)>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     devices: std::collections::HashMap<u64, Ranges>,
+    #[cfg(target_os = "linux")]
+    encoded: std::collections::HashSet<(u64, u64, u64)>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[derive(Clone, Copy)]
+enum ExtentSpan {
+    Physical(u64, u64),
+    #[cfg(target_os = "linux")]
+    Encoded {
+        physical: u64,
+        length: u64,
+    },
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -69,6 +82,26 @@ impl Usage {
         meta.len()
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn shared(&mut self, dev: u64, spans: impl IntoIterator<Item = ExtentSpan>) -> u64 {
+        let ranges = self.devices.entry(dev).or_default();
+        spans
+            .into_iter()
+            .map(|span| match span {
+                ExtentSpan::Physical(a, b) => ranges.insert(a, b),
+                // Encoded lengths are logical; they cannot be added to a disk address.
+                #[cfg(target_os = "linux")]
+                ExtentSpan::Encoded { physical, length } => {
+                    if self.encoded.insert((dev, physical, length)) {
+                        0
+                    } else {
+                        length
+                    }
+                }
+            })
+            .fold(0, u64::saturating_add)
+    }
+
     #[cfg(unix)]
     fn allocated(&mut self, path: &Path, meta: &Metadata) -> u64 {
         use std::os::unix::fs::MetadataExt;
@@ -82,11 +115,7 @@ impl Usage {
         if meta.len() != 0
             && let Some(map) = extents::read(path, meta)
         {
-            let ranges = self.devices.entry(meta.dev()).or_default();
-            let shared = map
-                .into_iter()
-                .map(|(a, b)| ranges.insert(a, b))
-                .sum::<u64>();
+            let shared = self.shared(meta.dev(), map);
             return blocks.saturating_sub(shared);
         }
         blocks
@@ -95,6 +124,35 @@ impl Usage {
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn adjacent_encoded_extents_share_only_across_clones() {
+        let spans = [3341, 3342].map(|block| super::ExtentSpan::Encoded {
+            physical: block * 4096,
+            length: 128 * 1024,
+        });
+        let mut usage = super::Usage::default();
+        assert_eq!(usage.shared(1, spans), 0);
+        assert_eq!(usage.shared(1, spans), 256 * 1024);
+        assert_eq!(usage.shared(2, spans), 0);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn physical_and_encoded_addresses_are_accounted_separately() {
+        use super::ExtentSpan::*;
+        let encoded = Encoded {
+            physical: 4096,
+            length: 8192,
+        };
+        let mut usage = super::Usage::default();
+        assert_eq!(usage.shared(1, [Physical(4096, 8192), encoded]), 0);
+        assert_eq!(
+            usage.shared(1, [Physical(6144, 10240), encoded]),
+            2048 + 8192
+        );
+    }
+
     #[test]
     fn partial_sharing_counts_only_the_intersection() {
         let mut ranges = super::Ranges::default();
