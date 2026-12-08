@@ -31,6 +31,9 @@ fn inventory(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     out
 }
 fn fixture(user: &UserScratch, format: &str) -> tempfile::TempDir {
+    fixture_mode(user, format, "auto")
+}
+fn fixture_mode(user: &UserScratch, format: &str, mode: &str) -> tempfile::TempDir {
     let project = tempfile::tempdir().unwrap();
     let registry = tempfile::tempdir().unwrap();
     let parent = registry.path().join("org.example/parent/v1.0.0");
@@ -54,7 +57,7 @@ fn fixture(user: &UserScratch, format: &str) -> tempfile::TempDir {
     fs::write(project.path().join("vibe.toml"),format!("[project]\ngroup='org.host'\nname='host'\nversion='1.0.0'\nspec_format='{format}'\n[requires.packages]\n'org.example/parent'={{version='=1.0.0',link='static'}}\n")).unwrap();
     let installed = user
         .vibe()
-        .args(["install", "--path"])
+        .args(["install", "--link-mode", mode, "--path"])
         .arg(project.path())
         .arg("--registry")
         .arg(registry.path())
@@ -102,6 +105,28 @@ fn slot(root: &Path) -> PathBuf {
     root.join(vibe_core::layout::current_vibedeps_root())
         .join("org.example.parent/1.0.0")
 }
+#[cfg(unix)]
+#[test]
+fn linked_child_contributes_to_private_generated_parent_lane() {
+    let user = UserScratch::new();
+    let root = fixture_mode(&user, "mixed", "symlink");
+    assert!(!slot(root.path()).is_symlink());
+    let child = root
+        .path()
+        .join(vibe_core::layout::current_vibedeps_root())
+        .join("org.example.child/1.0.0");
+    assert!(child.is_symlink());
+    let (result, report) = check(&user, root.path());
+    assert!(result.status.success(), "{report}");
+    let out = user
+        .vibe()
+        .current_dir(root.path())
+        .args(["prompt", "build"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
 #[test]
 fn fresh_declared_mixed_and_xml_graphs_are_clean_and_read_only() {
     for format in ["mixed", "xml"] {

@@ -112,6 +112,25 @@ pub(crate) fn cas_eligible(dep: &ResolvedDep) -> bool {
     !is_in_place(dep) && !dep.source_mutable && dep.source_hash.is_some()
 }
 
+/// A static package edge can require workspace-specific generated files in its owner.
+/// Keep that owner private; its leaf dependencies can still use directory links.
+pub(super) fn may_generate_unit_lane(dep: &ResolvedDep, resolution: &[ResolvedDep]) -> bool {
+    dep.requires.iter().any(|(group, name)| {
+        let suggested = resolution
+            .iter()
+            .find(|child| &child.group == group && &child.name == name)
+            .and_then(|child| child.manifest.boot_snippet.as_ref())
+            .and_then(|snippet| snippet.link);
+        dep.manifest
+            .requires
+            .declared_link(group, name)
+            .or(suggested)
+            .or(dep.manifest.boot.default_link)
+            .unwrap_or_default()
+            != vibe_core::manifest::LinkType::Dynamic
+    })
+}
+
 /// Resolve the effective [`vibe_reflink::LinkMode`] for placing a CAS-backed
 /// slot, honoring an explicit `[linking].mode` override first and falling back
 /// to the package manifest's declared materialisation preference.
