@@ -18,13 +18,27 @@ fn fail(root: &Path, error: impl std::fmt::Display) -> WorkspaceError {
         ),
     }
 }
+// The authority reader checks each prefix with symlink_metadata. A bare
+// verbatim drive (`\\?\Q:` without the root separator) is not a directory.
+// Keep capability opens on the canonical path; change only the reader's input.
+fn authority_path(path: &Path) -> &Path {
+    #[cfg(windows)]
+    if let Some(std::path::Component::Prefix(prefix)) = path.components().next()
+        && matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_))
+        && let Some(drive_path) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\"))
+    {
+        return Path::new(drive_path);
+    }
+    path
+}
+
 fn fingerprint(root: &Path, path: &str) -> Result<Input, WorkspaceError> {
     let safe = vibe_safefs::Project::open(root).map_err(|e| fail(root, e))?;
     let snapshot = safe
         .read_file_snapshot_bounded(path, 4 * 1024 * 1024)
         .map_err(|e| fail(root, e))?;
     Ok(Input {
-        root: vibe_core::machine_json_path(root),
+        root: vibe_core::machine_json_path(authority_path(root)),
         path: path.into(),
         sha256: snapshot.map(|s| Box::new(s.sha256)),
     })
@@ -32,7 +46,7 @@ fn fingerprint(root: &Path, path: &str) -> Result<Input, WorkspaceError> {
 /// Verify after lifecycle callbacks; never claim fresh authority over changed inputs.
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#AI-NATIVE-AUTHORITY-BRIDGE")]
 pub fn verify_current(node: &Path) -> Result<(), WorkspaceError> {
-    specmap_core::authority::context(node)
+    specmap_core::authority::context(authority_path(node))
         .map_err(|error| fail(node, error))?
         .ok_or_else(|| fail(node, "installed authority context absent"))?;
     Ok(())
@@ -113,16 +127,17 @@ pub fn publish(
                 &vibe_core::layout::current_specs_root(),
             )]
         });
+        let root = authority_path(&row.content_dir);
         let mut admitted = Vec::new();
         for rel in spec_roots {
             vibe_core::manifest::declarant_path(std::path::Path::new(&rel))
                 .map_err(|e| fail(node, e.reason()))?;
-            admitted.push(vibe_core::machine_json_path(&row.content_dir.join(rel)));
+            admitted.push(vibe_core::machine_json_path(&root.join(rel)));
         }
         dependencies.push(Dependency {
             coordinate: format!("{}/{}", row.group, row.name),
             version: row.version.to_string(),
-            root: vibe_core::machine_json_path(&row.content_dir),
+            root: vibe_core::machine_json_path(root),
             specRoots: admitted,
         });
         queue.extend(row.requires.iter().map(|(g, n)| (g.to_string(), n.clone())));
@@ -152,7 +167,7 @@ pub fn publish(
         selfNamespace: config
             .map(|c| c.namespace)
             .unwrap_or_else(|| specmap_core::config::Config::default().namespace),
-        workspaceRoot: vibe_core::machine_json_path(&workspace.root),
+        workspaceRoot: vibe_core::machine_json_path(authority_path(&workspace.root)),
         selectedNode: selected.to_string(),
         selfCoordinate: manifest
             .consumer_node()
@@ -179,5 +194,25 @@ pub fn publish(
     let mode = if cfg!(unix) { Some(0o600) } else { None };
     safe.write_atomic_with_mode(FILE, &bytes, mode)
         .map_err(|e| fail(node, e))?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+#[spec(verifies = "spec://org.vibevm.core/vibevm/common/PROP-074#AI-NATIVE-AUTHORITY-BRIDGE")]
+fn specmap_authority_round_trips_a_canonical_root() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    std::fs::write(
+        root.join("vibe.toml"),
+        "[project]\ngroup='org.acme'\nname='app'\nversion='1.0.0'\n",
+    )?;
+    let workspace = Workspace::load(&root)?;
+    publish(
+        &workspace,
+        &workspace.root,
+        &[(".".into(), Vec::new())].into(),
+    )?;
+    verify_current(&root)?;
     Ok(())
 }
