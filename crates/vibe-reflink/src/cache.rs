@@ -28,6 +28,8 @@ use crate::VolumeId;
 )]
 pub struct CapabilityCache {
     entries: RwLock<HashMap<(VolumeId, VolumeId), bool>>,
+    #[cfg(windows)]
+    clusters: RwLock<HashMap<VolumeId, u64>>,
 }
 
 impl CapabilityCache {
@@ -82,6 +84,36 @@ impl CapabilityCache {
         guard.insert((src_vol, dst_vol), supported);
     }
 
+    /// Return the allocation unit in bytes for the Windows volume containing `path`.
+    /// `volume` must identify that same volume for the lifetime of this cache.
+    ///
+    /// ```
+    /// # #[cfg(windows)] {
+    /// let dir = tempfile::tempdir().unwrap();
+    /// let volume = vibe_reflink::volume_id(dir.path()).unwrap();
+    /// let cache = vibe_reflink::CapabilityCache::new();
+    /// assert!(cache.cluster_size(volume, dir.path()).unwrap() > 0);
+    /// # }
+    /// ```
+    #[cfg(windows)]
+    pub fn cluster_size(&self, volume: VolumeId, path: &std::path::Path) -> std::io::Result<u64> {
+        if let Some(size) = self
+            .clusters
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&volume)
+        {
+            return Ok(*size);
+        }
+        let mut clusters = self.clusters.write().unwrap_or_else(|e| e.into_inner());
+        match clusters.entry(volume) {
+            std::collections::hash_map::Entry::Occupied(e) => Ok(*e.get()),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                Ok(*e.insert(crate::platform::volume_cluster_size(path)?))
+            }
+        }
+    }
+
     /// Remove all cached probe entries.
     ///
     /// ```
@@ -98,6 +130,11 @@ impl CapabilityCache {
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.clear();
+        #[cfg(windows)]
+        self.clusters
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     /// Return the number of cached `(src_vol, dst_vol)` pairs.

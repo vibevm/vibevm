@@ -283,7 +283,8 @@ fn reflink_strict(
     let src_vol = volume_id(src)?;
     let dst_vol = volume_id(dst)?;
 
-    if cache.get(src_vol, dst_vol) == Some(false) {
+    let capability = cache.get(src_vol, dst_vol);
+    if capability == Some(false) {
         return Err(LinkError::ReflinkUnsupported {
             src: src.to_path_buf(),
             dst: dst.to_path_buf(),
@@ -299,7 +300,19 @@ fn reflink_strict(
         });
     }
 
-    match platform::reflink_file(src, dst, src_meta, opts.preserve_mtime) {
+    #[cfg(windows)]
+    let outcome = platform::reflink_file(
+        src,
+        dst,
+        src_meta,
+        opts.preserve_mtime,
+        cache,
+        dst_vol,
+        capability == Some(true),
+    );
+    #[cfg(not(windows))]
+    let outcome = platform::reflink_file(src, dst, src_meta, opts.preserve_mtime);
+    match outcome {
         CloneOutcome::Cloned => {
             cache.record(src_vol, dst_vol, true);
             Ok(CopyStats {

@@ -40,7 +40,11 @@ pub(crate) enum CloneOutcome {
     Error(io::Error),
 }
 
+#[cfg(windows)]
+pub(crate) use windows::{reflink_file, volume_cluster_size};
+
 /// Attempt a platform-native CoW reflink from `src` to `dst` (`dst` must not exist).
+#[cfg(not(windows))]
 pub(crate) fn reflink_file(
     src: &Path,
     dst: &Path,
@@ -54,10 +58,6 @@ pub(crate) fn reflink_file(
     #[cfg(target_os = "macos")]
     {
         macos::reflink_file(src, dst, src_meta, preserve_mtime)
-    }
-    #[cfg(windows)]
-    {
-        windows::reflink_file(src, dst, src_meta, preserve_mtime)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {

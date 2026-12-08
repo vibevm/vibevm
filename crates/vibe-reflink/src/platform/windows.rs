@@ -7,17 +7,19 @@ use std::ffi::{OsStr, c_void};
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Storage::FileSystem::{
-    GetDiskFreeSpaceW, GetVolumeInformationByHandleW, GetVolumePathNameW,
+    FILE_ATTRIBUTE_SPARSE_FILE, GetDiskFreeSpaceW, GetVolumeInformationByHandleW,
+    GetVolumePathNameW,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
-    DUPLICATE_EXTENTS_DATA, FSCTL_DUPLICATE_EXTENTS_TO_FILE, FSCTL_SET_REPARSE_POINT,
+    DUPLICATE_EXTENTS_DATA, FILE_SET_SPARSE_BUFFER, FSCTL_DUPLICATE_EXTENTS_TO_FILE,
+    FSCTL_SET_REPARSE_POINT, FSCTL_SET_SPARSE,
 };
 
 use super::{CloneOutcome, apply_file_metadata};
@@ -34,8 +36,6 @@ const MOUNT_POINT_FIELDS_BYTES: usize = 8;
 const MAX_REPARSE_BUFFER_BYTES: usize = 16 * 1024;
 /// Maximum byte count per `FSCTL_DUPLICATE_EXTENTS_TO_FILE` call (1 GiB, < 4 GiB ReFS limit).
 const MAX_DUPLICATE_CHUNK_BYTES: u64 = 1 << 30;
-/// Fallback cluster size when volume cluster query returns 0.
-const DEFAULT_CLUSTER_SIZE: u64 = 4096;
 
 /// Attempt a Windows ReFS / Dev Drive CoW clone using `FSCTL_DUPLICATE_EXTENTS_TO_FILE`.
 pub(crate) fn reflink_file(
@@ -43,20 +43,25 @@ pub(crate) fn reflink_file(
     dst: &Path,
     src_meta: &fs::Metadata,
     preserve_mtime: bool,
+    cache: &crate::CapabilityCache,
+    volume: crate::VolumeId,
+    verified: bool,
 ) -> CloneOutcome {
     let src_file = match File::open(src) {
         Ok(file) => file,
         Err(err) => return CloneOutcome::Error(err),
     };
 
-    match volume_supports_block_refcounting(&src_file) {
-        Ok(true) => {}
-        Ok(false) => {
-            return CloneOutcome::Unsupported(
-                "source volume does not advertise FILE_SUPPORTS_BLOCK_REFCOUNTING".to_owned(),
-            );
+    if !verified {
+        match volume_supports_block_refcounting(&src_file) {
+            Ok(true) => {}
+            Ok(false) => {
+                return CloneOutcome::Unsupported(
+                    "source volume does not advertise FILE_SUPPORTS_BLOCK_REFCOUNTING".to_owned(),
+                );
+            }
+            Err(err) => return CloneOutcome::Unsupported(err.to_string()),
         }
-        Err(err) => return CloneOutcome::Unsupported(err.to_string()),
     }
 
     let dst_file = match OpenOptions::new().write(true).create_new(true).open(dst) {
@@ -64,26 +69,41 @@ pub(crate) fn reflink_file(
         Err(err) => return CloneOutcome::Error(err),
     };
 
-    match volume_supports_block_refcounting(&dst_file) {
-        Ok(true) => {}
-        Ok(false) => {
-            drop(dst_file);
-            let _ = fs::remove_file(dst);
-            return CloneOutcome::Unsupported(
-                "destination volume does not advertise FILE_SUPPORTS_BLOCK_REFCOUNTING".to_owned(),
-            );
-        }
-        Err(err) => {
-            drop(dst_file);
-            let _ = fs::remove_file(dst);
-            return CloneOutcome::Unsupported(err.to_string());
+    if !verified {
+        match volume_supports_block_refcounting(&dst_file) {
+            Ok(true) => {}
+            Ok(false) => {
+                drop(dst_file);
+                let _ = fs::remove_file(dst);
+                return CloneOutcome::Unsupported(
+                    "destination volume does not advertise FILE_SUPPORTS_BLOCK_REFCOUNTING"
+                        .to_owned(),
+                );
+            }
+            Err(err) => {
+                drop(dst_file);
+                let _ = fs::remove_file(dst);
+                return CloneOutcome::Unsupported(err.to_string());
+            }
         }
     }
 
-    let file_size = src_meta.len();
-    if file_size > 0
-        && let Err(err) = clone_extents_chunked(&src_file, &dst_file, dst, file_size)
-    {
+    let clone = || -> io::Result<()> {
+        let sparse = src_meta.file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE != 0;
+        if src_meta.len() != 0 || sparse {
+            // Growing a non-sparse ReFS file reserves clusters even when the clone succeeds.
+            set_sparse(&dst_file, true)?;
+        }
+        if src_meta.len() != 0 {
+            let cluster = cache.cluster_size(volume, dst)?;
+            clone_extents_chunked(&src_file, &dst_file, src_meta.len(), cluster)?;
+            if !sparse {
+                set_sparse(&dst_file, false)?;
+            }
+        }
+        Ok(())
+    };
+    if let Err(err) = clone() {
         drop(dst_file);
         let _ = fs::remove_file(dst);
         if is_fallback_win32_error(err.raw_os_error()) {
@@ -104,13 +124,10 @@ pub(crate) fn reflink_file(
 fn clone_extents_chunked(
     src_file: &File,
     dst_file: &File,
-    dst_path: &Path,
     file_size: u64,
+    cluster_size: u64,
 ) -> io::Result<()> {
     dst_file.set_len(file_size)?;
-    let cluster_size = volume_cluster_size(dst_path)
-        .unwrap_or(DEFAULT_CLUSTER_SIZE)
-        .max(4096);
     let total_aligned = file_size
         .div_ceil(cluster_size)
         .saturating_mul(cluster_size);
@@ -179,7 +196,7 @@ fn volume_supports_block_refcounting(file: &File) -> io::Result<bool> {
     deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS",
     reason = "GetVolumePathNameW and GetDiskFreeSpaceW FFI query for ReFS cluster alignment"
 )]
-fn volume_cluster_size(path: &Path) -> io::Result<u64> {
+pub(crate) fn volume_cluster_size(path: &Path) -> io::Result<u64> {
     let wide_path: Vec<u16> = path
         .as_os_str()
         .encode_wide()
@@ -215,7 +232,41 @@ fn volume_cluster_size(path: &Path) -> io::Result<u64> {
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(u64::from(sectors_per_cluster).saturating_mul(u64::from(bytes_per_sector)))
+    let size = u64::from(sectors_per_cluster) * u64::from(bytes_per_sector);
+    if size == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "zero volume cluster size",
+        ));
+    }
+    Ok(size)
+}
+
+#[allow(unsafe_code)]
+#[specmark::spec(
+    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS",
+    reason = "FSCTL_SET_SPARSE avoids reserving backing clusters before ReFS block cloning."
+)]
+fn set_sparse(file: &File, sparse: bool) -> io::Result<()> {
+    let input = FILE_SET_SPARSE_BUFFER { SetSparse: sparse };
+    let mut returned = 0;
+    // SAFETY: the writable handle, initialized input and byte count live through the synchronous call.
+    let ok = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_SET_SPARSE,
+            std::ptr::from_ref(&input).cast(),
+            size_of::<FILE_SET_SPARSE_BUFFER>() as u32,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[allow(unsafe_code)]
