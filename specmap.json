@@ -105755,18 +105755,18 @@
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/git/mod.rs",
       "item_kind": "fn",
-      "line": 236,
+      "line": 239,
       "symbol": "vibe_wt::git::RepoContext::default_branch",
-      "end_line": 253,
+      "end_line": 256,
       "fingerprint": "tok1:2f20f00c3d7db006f4fb0eb79b6f283ad77afa641f3ca5da454d8fc1f637c0ed"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/git/mod.rs",
       "item_kind": "fn",
-      "line": 255,
+      "line": 258,
       "symbol": "vibe_wt::git::RepoContext::default_branch_with_timeout",
-      "end_line": 273,
+      "end_line": 276,
       "fingerprint": "tok1:54a09c8e0457e61c397d1284c49dbd6788e59343d1fda4f69c93c90de992e28f"
     },
     {
@@ -105802,16 +105802,16 @@
       "item_kind": "fn",
       "line": 203,
       "symbol": "vibe_wt::git::RepoContext::list_worktrees",
-      "end_line": 234,
-      "fingerprint": "tok1:d6288e0cdfa75fa2fa4b72e19754ed5d09f2727f696c715506325f0024278eb6"
+      "end_line": 237,
+      "fingerprint": "tok1:22d6e9af485d7ca8802006406ea6c812bd8a979dd69d321c5e1a9cde56e36d74"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/git/mod.rs",
       "item_kind": "fn",
-      "line": 275,
+      "line": 278,
       "symbol": "vibe_wt::git::RepoContext::show_file_at_ref",
-      "end_line": 302,
+      "end_line": 305,
       "fingerprint": "tok1:ccfa6d4ff34654b201802d85bdb284aff09a332f36ab0fa9d80e4320d135cb03"
     },
     {
@@ -105937,8 +105937,8 @@
       "item_kind": "fn",
       "line": 105,
       "symbol": "vibe_wt::git::default_branch::parse_worktree_porcelain_z",
-      "end_line": 153,
-      "fingerprint": "tok1:91fb644052738e83b9220dec7abb2306ef78efc234aa013d3ef45f47e7c2566d"
+      "end_line": 159,
+      "fingerprint": "tok1:c1b8e86ef71041129123d6016b9b6759fea7be42e851c32f5a9df024b7649418"
     },
     {
       "crate_name": "vibe-wt",
@@ -106232,9 +106232,9 @@
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/hooks/control_unix.rs",
       "item_kind": "fn",
-      "line": 39,
+      "line": 44,
       "symbol": "vibe_wt::hooks::control_unix::Owned::exited",
-      "end_line": 57,
+      "end_line": 62,
       "fingerprint": "tok1:78c717875ef2fcb80396244c3f20b3c4f1dec9f586bbee1a0c4a30d4fc293c99"
     },
     {
@@ -106243,8 +106243,8 @@
       "item_kind": "fn",
       "line": 22,
       "symbol": "vibe_wt::hooks::control_unix::Owned::signal",
-      "end_line": 38,
-      "fingerprint": "tok1:027863abc9974e196ca88e9a21b1d90867b8b1881b039e29f867f90527699cc9"
+      "end_line": 43,
+      "fingerprint": "tok1:64e63588746b7b1d80fbb6f2432562c886a07499af2260d76ca7e1a35d480b00"
     },
     {
       "crate_name": "vibe-wt",
@@ -106513,8 +106513,8 @@
       "item_kind": "fn",
       "line": 17,
       "symbol": "vibe_wt::lock_guard::probe_windows::query",
-      "end_line": 110,
-      "fingerprint": "tok1:84dc6ee6b6ec0c864a14f79ad0245325c93ab81944a34ef28a8908e6da7a32bd"
+      "end_line": 111,
+      "fingerprint": "tok1:fc81f848f491b35332008e6768628a20a1c3d46a094dfb8887f3b4a49d2e7d38"
     },
     {
       "crate_name": "vibe-wt",
@@ -195195,7 +195195,7 @@
     {
       "file": "crates/vibe-wt/src/git/mod.rs",
       "from_symbol": "vibe_wt::git::RepoContext::default_branch",
-      "line": 248,
+      "line": 251,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -195203,7 +195203,7 @@
     {
       "file": "crates/vibe-wt/src/git/mod.rs",
       "from_symbol": "vibe_wt::git::RepoContext::default_branch_with_timeout",
-      "line": 268,
+      "line": 271,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -195243,7 +195243,7 @@
     {
       "file": "crates/vibe-wt/src/git/mod.rs",
       "from_symbol": "vibe_wt::git::RepoContext::show_file_at_ref",
-      "line": 286,
+      "line": 289,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
@@ -195619,7 +195619,7 @@
     {
       "file": "crates/vibe-wt/src/hooks/control_unix.rs",
       "from_symbol": "vibe_wt::hooks::control_unix::Owned::exited",
-      "line": 39,
+      "line": 44,
       "provenance": "authored",
       "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
       "verb": "deviates",
