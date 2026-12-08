@@ -8,8 +8,48 @@ use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
+use crate::display::{DisplayPolicy, State};
 use glob::Pattern;
-use vibe_reflink::{CapabilityCache, CopyStats, LinkMode, LinkOptions, link_file, link_tree};
+use vibe_reflink::{
+    CapabilityCache, CopyProgress, CopyStats, LinkMode, LinkOptions, ProgressSink, TreeRun,
+    link_file, link_tree_with,
+};
+
+struct LiveCopy {
+    #[cfg(feature = "tui")]
+    bar: Option<indicatif::ProgressBar>,
+}
+impl LiveCopy {
+    fn new(policy: DisplayPolicy) -> Self {
+        #[cfg(not(feature = "tui"))]
+        let _ = policy;
+        Self {
+            #[cfg(feature = "tui")]
+            bar: policy
+                .allows_prompt()
+                .then(indicatif::ProgressBar::new_spinner),
+        }
+    }
+}
+impl ProgressSink for LiveCopy {
+    fn update(&self, p: CopyProgress) {
+        #[cfg(not(feature = "tui"))]
+        let _ = p;
+        #[cfg(feature = "tui")]
+        if let Some(b) = &self.bar {
+            b.set_message(format!("reflink {} · hardlink {} · copied {} ({} bytes written) · {} known logical bytes · {} opaque trees", p.reflinked_files, p.hardlinked_files, p.copied_files, p.copied_bytes_written, p.logical_bytes_done, p.cloned_trees));
+            b.tick();
+        }
+    }
+}
+impl Drop for LiveCopy {
+    fn drop(&mut self) {
+        #[cfg(feature = "tui")]
+        if let Some(b) = &self.bar {
+            b.finish_and_clear();
+        }
+    }
+}
 
 use crate::config::{HydrateRule, ResolvedConfig};
 use crate::error::{WtError, WtResult};
@@ -63,6 +103,8 @@ pub struct HydrateReport {
     pub entries: Vec<HydrateEntryReport>,
     /// Summed [`CopyStats`] across all hydrated entries.
     pub totals: CopyStats,
+    /// Number of opaque directory clones, excluded from known file and byte counts.
+    pub cloned_trees: u64,
 }
 
 /// Discover gitignored entries selected by `.worktreeinclude` using 3-pass
@@ -253,6 +295,30 @@ pub fn hydrate_worktree(
     nested_worktrees: &[PathBuf],
     cache: &CapabilityCache,
 ) -> WtResult<HydrateReport> {
+    hydrate_worktree_with_display(
+        repo,
+        source_root,
+        dest_root,
+        config,
+        nested_worktrees,
+        cache,
+        DisplayPolicy::Quiet,
+    )
+}
+
+/// Hydrate with bounded tree-copy workers and invocation-scoped progress on stderr.
+/// ```
+/// let _hydrate = vibe_wt::hydrate::hydrate_worktree_with_display;
+/// ```
+pub fn hydrate_worktree_with_display(
+    repo: &RepoContext,
+    source_root: &Path,
+    dest_root: &Path,
+    config: &ResolvedConfig,
+    nested_worktrees: &[PathBuf],
+    cache: &CapabilityCache,
+    display: DisplayPolicy,
+) -> WtResult<HydrateReport> {
     let mut candidates: BTreeSet<PathBuf> =
         discover_worktreeinclude_entries(repo, source_root, nested_worktrees)?
             .into_iter()
@@ -294,7 +360,19 @@ pub fn hydrate_worktree(
             .with_tolerate_vanished(true);
 
         let stats = if meta.is_dir() {
-            link_tree(&src, &dst, opts, cache)?
+            let sink = LiveCopy::new(display);
+            let run = TreeRun {
+                progress: Some(&sink),
+                ..TreeRun::default()
+            };
+            let summary = link_tree_with(&src, &dst, opts, cache, &run)?;
+            drop(sink);
+            report.cloned_trees += summary.cloned_trees;
+            if !matches!(display, DisplayPolicy::Quiet | DisplayPolicy::Json) {
+                let k = summary.known;
+                display.progress(&format!("{}: reflink {}, hardlink {}, copied {}, {} known logical bytes, {:?} ({} opaque trees)", rel.display(), k.reflinked_files, k.hardlinked_files, k.copied_files, k.bytes, summary.coverage, summary.cloned_trees), None).finish(State::Done);
+            }
+            summary.known
         } else {
             link_file(&src, &dst, opts, cache)?
         };

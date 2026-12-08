@@ -16,6 +16,8 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 
 mod history;
 mod init;
+mod review;
+pub use review::SwitchRuntime;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,7 +35,7 @@ use crate::hooks::{HookContext, HookPhase, HookPlan};
 use crate::shell::{withdraw_missing_cd_target, write_cd_directive};
 use crate::slots::SlotAllocator;
 
-pub use init::{InitHydratedEntry, InitOptions, InitReport, run_init};
+pub use init::{InitHydratedEntry, InitOptions, InitReport, run_init, run_init_with_display};
 
 use history::{
     atomic_clobber_backup, branch_exists, compute_cd_path, compute_destination_path,
@@ -54,12 +56,12 @@ impl SwitchOptions {
     pub fn require_target(target: Option<String>) -> WtResult<String> {
         target.ok_or(WtError::FeatureUnavailable {
             feature: if cfg!(feature = "tui") {
-                "interactive picker pending"
+                "interactive terminal"
             } else {
                 "tui"
             },
             action: "switch without a target",
-            hint: "pass an explicit branch or worktree path to vwt switch",
+            hint: "use vwt list --json and vwt switch <branch>",
         })
     }
 }
@@ -167,6 +169,38 @@ pub struct SwitchReport {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn run_switch(cwd: &Path, env: &WtEnv, opts: &SwitchOptions) -> WtResult<SwitchReport> {
+    // The compatibility entry point has no network consent or transport.
+    run_switch_with_options(
+        cwd,
+        env,
+        opts,
+        &SwitchRuntime {
+            offline: true,
+            ..Default::default()
+        },
+    )
+}
+
+/// Switch with explicit network and presentation policy. Supply `ProcessCli` and/or
+/// `ReqwestTransport` for standalone forge resolution, or host-bound adapters.
+/// ```
+/// use vibe_wt::ops_switch::{run_switch_with_options, SwitchRuntime};
+/// let _switch = run_switch_with_options;
+/// assert!(!SwitchRuntime::default().offline);
+/// ```
+pub fn run_switch_with_options(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &SwitchOptions,
+    runtime: &SwitchRuntime<'_>,
+) -> WtResult<SwitchReport> {
+    let review_target = review::is_review(opts.target.trim());
+    if review_target && runtime.offline {
+        return Err(WtError::InvalidInput {
+            field: "review target".into(),
+            reason: "offline: use an existing local branch or enable forge resolution".into(),
+        });
+    }
     let repo = RepoContext::discover(cwd)?;
     let raw_target = strip_trailing_slash(opts.target.trim());
     if raw_target.is_empty() {
@@ -219,6 +253,13 @@ pub fn run_switch(cwd: &Path, env: &WtEnv, opts: &SwitchOptions) -> WtResult<Swi
     };
     approved.run_phase(HookPhase::PreSwitch, &pre_ctx)?;
 
+    let fetched;
+    let (opts, raw_target) = if review_target {
+        fetched = review::resolve(&repo, opts, runtime)?;
+        (&fetched, fetched.target.clone())
+    } else {
+        (opts, raw_target)
+    };
     let resolved = resolve_or_create_target(
         &repo,
         cwd,
@@ -228,6 +269,19 @@ pub fn run_switch(cwd: &Path, env: &WtEnv, opts: &SwitchOptions) -> WtResult<Swi
         &raw_target,
         opts,
     )?;
+
+    if review_target
+        && opts.base.as_deref()
+            != Some(&repo.git_checked(
+                &resolved.target_path,
+                &["rev-parse", "--verify", "HEAD^{commit}"],
+            )?)
+    {
+        return Err(WtError::InvalidInput {
+            field: "review checkout".into(),
+            reason: "review branch changed during checkout; inspect it before switching".into(),
+        });
+    }
 
     let mut slot = None;
     let mut hydrated_count = 0usize;
@@ -246,6 +300,7 @@ pub fn run_switch(cwd: &Path, env: &WtEnv, opts: &SwitchOptions) -> WtResult<Swi
             &cfg,
             &init_opts,
             &approved,
+            runtime.display,
         )?;
         slot = Some(init_rep.slot);
         hydrated_count = init_rep.hydrated_entries.len();

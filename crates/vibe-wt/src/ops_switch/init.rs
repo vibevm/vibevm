@@ -13,7 +13,9 @@ use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
 use crate::git::{RepoContext, WorktreeInfo, canonicalize_with_parents};
 use crate::hooks::{ApprovedHookPlan, HookContext, HookPhase, HookPlan};
-use crate::hydrate::{discover_worktreeinclude_entries, hydrate_worktree, resolve_rule_mode};
+use crate::hydrate::{
+    discover_worktreeinclude_entries, hydrate_worktree_with_display, resolve_rule_mode,
+};
 use crate::ops_remove::gates::is_main_worktree;
 use crate::slots::{RegisteredRepo, RepoRegistry, SlotAllocator};
 
@@ -137,6 +139,19 @@ pub struct InitReport {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn run_init(cwd: &Path, env: &WtEnv, opts: &InitOptions) -> WtResult<InitReport> {
+    run_init_with_display(cwd, env, opts, crate::display::DisplayPolicy::Quiet)
+}
+
+/// Initialize with invocation-scoped hydration progress.
+/// ```
+/// let _init = vibe_wt::ops_switch::run_init_with_display;
+/// ```
+pub fn run_init_with_display(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &InitOptions,
+    display: crate::display::DisplayPolicy,
+) -> WtResult<InitReport> {
     let repo = RepoContext::discover(cwd)?;
     let wt_root = repo
         .worktree_root
@@ -163,7 +178,7 @@ pub fn run_init(cwd: &Path, env: &WtEnv, opts: &InitOptions) -> WtResult<InitRep
         )?
         .approve(&store, opts.yes, opts.is_tty)?
     };
-    init_worktree_with_plan(&repo, &wt_root, env, &cfg, opts, &approved)
+    init_worktree_with_plan(&repo, &wt_root, env, &cfg, opts, &approved, display)
 }
 
 pub(crate) fn init_worktree_with_plan(
@@ -173,6 +188,7 @@ pub(crate) fn init_worktree_with_plan(
     cfg: &ResolvedConfig,
     opts: &InitOptions,
     approved: &ApprovedHookPlan,
+    display: crate::display::DisplayPolicy,
 ) -> WtResult<InitReport> {
     let canon_wt = canonicalize_with_parents(wt_root);
     let default_branch = repo.default_branch()?.branch;
@@ -238,7 +254,8 @@ pub(crate) fn init_worktree_with_plan(
     let mut hydrated_entries = Vec::new();
     if let Some(src) = &source_wt {
         let cache = CapabilityCache::new();
-        let report = hydrate_worktree(repo, src, &canon_wt, cfg, &live_paths, &cache)?;
+        let report =
+            hydrate_worktree_with_display(repo, src, &canon_wt, cfg, &live_paths, &cache, display)?;
         for entry in report.entries {
             hydrated_entries.push(InitHydratedEntry {
                 rel_path: entry.rel_path,
