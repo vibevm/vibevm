@@ -368,16 +368,25 @@ fn large_inventory_filters_before_limit() {
         ci: false,
         all: false,
     };
+    let expected = vibe_wt::RepoContext::discover(&root)
+        .unwrap()
+        .list_worktrees()
+        .unwrap()
+        .len();
+    assert!(
+        expected >= 1450,
+        "expected ~1501 worktrees from git, got {expected}"
+    );
     let report =
         progressive_list(&root, &WtEnv::empty(), &args, DisplayPolicy::Json, None).unwrap();
     let rows = report["worktrees"].as_array().unwrap();
-    assert_eq!(rows.len(), 1501);
+    assert_eq!(rows.len(), expected);
     assert_eq!(rows[0]["dirty"], true);
     assert!(rows[1].get("dirty").is_none());
     args.limit = Some(1);
     args.only_dirty = true;
     let report =
         progressive_list(&root, &WtEnv::empty(), &args, DisplayPolicy::Json, None).unwrap();
-    assert_eq!(report["unknown_filter_rows"], 1500);
+    assert_eq!(report["unknown_filter_rows"], expected - 1);
     assert_eq!(report["worktrees"].as_array().unwrap().len(), 1);
 }

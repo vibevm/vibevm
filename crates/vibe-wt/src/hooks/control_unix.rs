@@ -30,9 +30,14 @@ impl Owned {
         let pid = i32::try_from(self.child.id()).map_err(io::Error::other)?; // SAFETY: child is unreaped and its PGID was set before exec.
         if unsafe { libc::kill(-pid, sig) } != 0 {
             let e = io::Error::last_os_error();
-            if e.raw_os_error() != Some(libc::ESRCH) {
-                return Err(e);
+            // On macOS (XNU), killing a process group whose leader is already an unreaped zombie
+            // can return EPERM instead of ESRCH.
+            if e.raw_os_error() == Some(libc::ESRCH)
+                || (e.raw_os_error() == Some(libc::EPERM) && self.exited().unwrap_or(false))
+            {
+                return Ok(());
             }
+            return Err(e);
         }
         Ok(())
     }
