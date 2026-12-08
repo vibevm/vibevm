@@ -98,7 +98,22 @@ pub fn build_node_prompt(
     workspace: &crate::Workspace,
     node_rel: &str,
 ) -> Result<PromptBuild, WorkspaceError> {
-    let generation = node_generation(workspace, node_rel, None)?;
+    let input_format = match workspace
+        .root_manifest
+        .consumer_node()
+        .and_then(|n| n.spec_format)
+    {
+        Some(format) => format,
+        None => vibe_core::user_config::UserConfig::load_own()
+            .map_err(|e| WorkspaceError::Io {
+                path: workspace.root.clone(),
+                reason: e.to_string(),
+            })?
+            .install
+            .spec_format
+            .unwrap_or_default(),
+    };
+    let generation = node_generation(workspace, node_rel, Some(input_format))?;
     let index_text =
         super::render_index_with_spec_format(&generation.effective, None, generation.spec_format)?;
     let compiled = super::compile_static_analyzed(

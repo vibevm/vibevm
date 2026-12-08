@@ -47,6 +47,7 @@ mod errors;
 mod native_facts;
 mod pending;
 mod runtime;
+mod slot_read;
 
 pub(crate) use epoch::OrderedResolutionIdentity;
 
@@ -329,11 +330,7 @@ fn installed_package(
         });
     }
     let manifest_path = root.join(Manifest::FILENAME);
-    let manifest =
-        Manifest::read(&manifest_path).map_err(|source| ExtensionWorldError::UnreadableSlot {
-            manifest: manifest_path,
-            source: Box::new(source),
-        })?;
+    let (root, manifest) = slot_read::manifest(workspace_root, package, &root, manifest_path)?;
     let declared = manifest
         .package
         .as_ref()

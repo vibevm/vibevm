@@ -64,6 +64,9 @@ fn locked_hash(project: &Path) -> String {
 /// A project installed from a machine-file `file://` registry, and the
 /// registry root so the test can edit the package afterwards.
 fn installed(user: &UserScratch, outer: &Path, project: &Path) -> PathBuf {
+    installed_mode(user, outer, project, "auto")
+}
+fn installed_mode(user: &UserScratch, outer: &Path, project: &Path, mode: &str) -> PathBuf {
     let registry = outer.join("registry");
     write_package(&registry, "first");
     fs::write(
@@ -76,7 +79,14 @@ fn installed(user: &UserScratch, outer: &Path, project: &Path) -> PathBuf {
     .unwrap();
     user.init_project(project);
     user.vibe()
-        .args(["install", "org.example/my-skills", "--assume-yes", "--path"])
+        .args([
+            "install",
+            "org.example/my-skills",
+            "--link-mode",
+            mode,
+            "--assume-yes",
+            "--path",
+        ])
         .arg(project)
         .assert()
         .success();
@@ -251,6 +261,68 @@ fn check_reports_a_slot_whose_hash_the_lock_does_not_pin() {
         message.contains("vibe update org.example/my-skills"),
         "{message}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_install_check_and_force_replacement_respect_store_boundary() {
+    use std::os::unix::fs::symlink;
+    let user = UserScratch::new();
+    let outer = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let lib = outer.path().join("library");
+    fs::create_dir(&lib).unwrap();
+    fs::write(
+        user.settings.join("storage.toml"),
+        format!("[[library]]\nid='registered'\npath='{}'\n", lib.display()),
+    )
+    .unwrap();
+    installed_mode(&user, outer.path(), project.path(), "symlink");
+    let slot = slot_dir(project.path());
+    assert!(slot.is_symlink());
+    let entry = slot.canonicalize().unwrap();
+    assert!(entry.starts_with(lib.join("store/vibedeps")));
+    let payload = slot.join("vibe.toml");
+    assert!(payload.metadata().unwrap().permissions().readonly());
+    // Privileged CI can override mode bits; probe ordinary DAC on this filesystem.
+    let probe = outer.path().join("readonly");
+    fs::write(&probe, b"").unwrap();
+    fs::set_permissions(&probe, payload.metadata().unwrap().permissions()).unwrap();
+    if fs::OpenOptions::new().write(true).open(probe).is_err() {
+        assert_eq!(
+            fs::OpenOptions::new()
+                .write(true)
+                .open(payload)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+    }
+    let (ok, findings) = check(&user, project.path());
+    assert!(ok, "{findings:?}");
+    user.vibe()
+        .current_dir(project.path())
+        .args(["prompt", "build"])
+        .assert()
+        .success();
+    user.vibe()
+        .current_dir(project.path())
+        .args([
+            "reinstall",
+            "--force",
+            "--link-mode",
+            "symlink",
+            "--assume-yes",
+        ])
+        .assert()
+        .success();
+    assert_eq!(slot.canonicalize().unwrap(), entry);
+    symlink(outer.path(), entry.join("second-hop")).unwrap();
+    assert!(!check(&user, project.path()).0);
+    fs::remove_file(entry.join("second-hop")).unwrap();
+    fs::remove_file(&slot).unwrap();
+    symlink(outer.path(), &slot).unwrap();
+    assert!(!check(&user, project.path()).0);
 }
 
 #[test]

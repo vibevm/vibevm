@@ -84,7 +84,11 @@ pub(super) fn build_with_providers_bound(
                     .transpose()?
                     .flatten();
                 if selected.is_none() && !source.has_generated(entry) {
-                    super::declared_sources::refuse_unbound_declared(workspace_root, entry)?;
+                    super::declared_sources::refuse_unbound_declared(
+                        workspace_root,
+                        entry,
+                        sources,
+                    )?;
                 }
                 let seed = selected
                     .or_else(|| normal_seed(&entry.origin, &entry.path))
@@ -124,8 +128,11 @@ pub(super) fn build_with_providers_bound(
                 let markdown = match selected {
                     Some(markdown) => markdown,
                     None => {
-                        let guards =
-                            super::declared_sources::unbound_guards(workspace_root, entry)?;
+                        let guards = super::declared_sources::unbound_guards(
+                            workspace_root,
+                            entry,
+                            sources,
+                        )?;
                         let markdown = match supplied {
                             Some(bytes) => {
                                 let raw = std::str::from_utf8(bytes).map_err(|error| {
@@ -141,12 +148,18 @@ pub(super) fn build_with_providers_bound(
                                         reason: error.to_string(),
                                     })?
                             }
-                            None => vibe_specdoc::load_spec_text(&absolute)
-                                .map(|(markdown, _)| markdown)
-                                .map_err(|error| WorkspaceError::Io {
-                                    path: absolute.clone(),
-                                    reason: error.to_string(),
-                                })?,
+                            None => {
+                                let bytes = super::declared_sources::unbound_input(
+                                    workspace_root,
+                                    entry,
+                                    sources,
+                                )?;
+                                let text = std::str::from_utf8(&bytes)
+                                    .map_err(|e| super::declared_sources::error(&absolute, e))?;
+                                vibe_specdoc::project_spec_text(&absolute, text)
+                                    .map(|(markdown, _)| markdown)
+                                    .map_err(|e| super::declared_sources::error(&absolute, e))?
+                            }
                         };
                         for guard in guards {
                             guard

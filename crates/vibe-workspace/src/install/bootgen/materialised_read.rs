@@ -56,9 +56,10 @@ pub(crate) fn read_durable_resolution(
         })
     })?;
 
+    let policy = vibedeps::resolve_trusted_policy(&project)?;
     lock.packages
         .iter()
-        .map(|package| durable_row(workspace_root, package, &lock, &project))
+        .map(|package| durable_row(workspace_root, package, &lock, &project, &policy))
         .collect()
 }
 
@@ -67,6 +68,7 @@ fn durable_row(
     package: &vibe_core::manifest::LockedPackage,
     lock: &vibe_core::manifest::Lockfile,
     project: &vibe_safefs::Project,
+    policy: &vibe_safefs::TrustedVibedepsPolicy,
 ) -> Result<ResolvedDep, WorkspaceError> {
     let slot = match package.materialization {
         vibe_core::manifest::Materialization::InPlace => {
@@ -91,12 +93,16 @@ fn durable_row(
             reason: "selected slot escaped workspace".into(),
         })?;
     let spelling = crate::path_to_slash(relative);
-    let pinned = project
-        .dir(&spelling.split('/').collect::<Vec<_>>(), false)
-        .map_err(|error| WorkspaceError::Io {
-            path: slot.clone(),
-            reason: format!("selected slot no-follow admission refused: {error}"),
-        })?;
+    let pinned = if package.materialization.is_in_place() {
+        project
+            .dir(&spelling.split('/').collect::<Vec<_>>(), false)
+            .map_err(|error| WorkspaceError::Io {
+                path: slot.clone(),
+                reason: format!("selected slot no-follow admission refused: {error}"),
+            })?
+    } else {
+        vibedeps::open_declared_slot_with_policy(project, &spelling, policy)?
+    };
     let manifest_path = slot.join(Manifest::FILENAME);
     let manifest_bytes = project
         .read_source_bytes_in(&pinned, Manifest::FILENAME)
@@ -227,7 +233,7 @@ fn durable_row(
         group: package.group.clone(),
         name: package.name.to_string(),
         version: package.version.clone(),
-        content_dir: slot,
+        content_dir: pinned.path().to_owned(),
         source_hash: Some(package.content_hash.clone()),
         embedded_sources: package.embedded_sources.clone(),
         manifest,

@@ -41,7 +41,7 @@ struct PreparedData {
 
 /// Finite host-prepared lookup data, not authentication or a filesystem grant.
 #[derive(Debug, Clone)]
-pub struct PreparedInstalledSource(Arc<PreparedData>);
+pub struct PreparedInstalledSource(Arc<PreparedData>, vibe_safefs::TrustedVibedepsPolicy);
 
 impl PreparedInstalledSource {
     #[specmark::spec(
@@ -62,14 +62,22 @@ impl PreparedInstalledSource {
             &record_relative,
             &rows,
         )?;
-        Ok(Self(Arc::new(PreparedData {
-            slot_relative,
-            expectation,
-            policy,
-            record_relative,
-            record_bytes,
-            rows,
-        })))
+        Ok(Self(
+            Arc::new(PreparedData {
+                slot_relative,
+                expectation,
+                policy,
+                record_relative,
+                record_bytes,
+                rows,
+            }),
+            vibe_safefs::TrustedVibedepsPolicy::strict(),
+        ))
+    }
+    /// Reopen the already-validated version slot under this boundary on every read.
+    pub fn with_slot_boundary(mut self, boundary: vibe_safefs::TrustedVibedepsPolicy) -> Self {
+        self.1 = boundary;
+        self
     }
     pub fn expectation(&self) -> &InstalledSourceExpectation {
         &self.0.expectation
@@ -88,12 +96,19 @@ impl PreparedInstalledSource {
         self.0.rows.iter().find(|row| row.source_path == source)
     }
     fn slot(&self, project: &Project) -> Result<Pinned, ResolveError> {
-        project
-            .dir(&self.0.slot_relative.split('/').collect::<Vec<_>>(), false)
+        self.1
+            .open_slot_relative(project, &self.0.slot_relative)
             .map_err(|error| fail(&self.0.slot_relative, error))
     }
     fn recheck(&self, project: &Project) -> Result<Pinned, ResolveError> {
         let slot = self.slot(project)?;
+        let external;
+        let project = if slot.path() != project.root_path().join(self.slot_relative()) {
+            external = Project::open(slot.path()).map_err(|e| fail(self.slot_relative(), e))?;
+            &external
+        } else {
+            project
+        };
         self.0
             .policy
             .recheck_in(project, &slot)

@@ -100,15 +100,16 @@ impl DeclaredBootSources {
         // Only the selected workspace is a caller root; slots are held descendants.
         let physical = root.canonicalize().map_err(|e| error(root, e))?;
         let project = Arc::new(Project::open(&physical).map_err(|e| error(root, e))?);
+        let boundary = vibedeps::resolve_trusted_policy(&project)?;
         let mut selected = BTreeMap::new();
         let mut bindings = BTreeMap::new();
         for dep in resolution {
-            let relative = if dep
+            let in_place = dep
                 .manifest
                 .package
                 .as_ref()
-                .is_some_and(|p| p.materialization.is_in_place())
-            {
+                .is_some_and(|p| p.materialization.is_in_place());
+            let relative = if in_place {
                 vibedeps::in_place_slot_rel_path(&dep.group, &dep.name)
             } else {
                 vibedeps::slot_rel_path(&dep.group, &dep.name, &dep.version)
@@ -129,19 +130,29 @@ impl DeclaredBootSources {
                 .as_ref()
                 .is_some_and(|p| p.has_explicit_source_policy())
             {
-                let slot = project
-                    .dir(&relative.split('/').collect::<Vec<_>>(), false)
-                    .map_err(|e| error(&root.join(&relative), e))?;
-                let binding = vibedeps::prepare_declared_slot_read(
-                    &project,
-                    &slot,
-                    &relative,
-                    dep,
-                    input_format,
-                )?
+                let binding = if in_place {
+                    let slot = project
+                        .dir(&relative.split('/').collect::<Vec<_>>(), false)
+                        .map_err(|e| error(&root.join(&relative), e))?;
+                    vibedeps::prepare_declared_slot_read(
+                        &project,
+                        &slot,
+                        &relative,
+                        dep,
+                        input_format,
+                    )?
+                } else {
+                    vibedeps::prepare_declared_slot_read_with_policy(
+                        &project,
+                        &relative,
+                        dep,
+                        input_format,
+                        &boundary,
+                    )?
+                }
                 .ok_or_else(|| {
                     error(
-                        slot.path(),
+                        &root.join(&relative),
                         "declared selected package lost its source policy",
                     )
                 })?;
@@ -360,18 +371,88 @@ pub(super) fn error(path: &Path, reason: impl std::fmt::Display) -> WorkspaceErr
 pub(super) fn refuse_unbound_declared(
     root: &Path,
     entry: &BootEntry,
+    sources: Option<&DeclaredBootSources>,
 ) -> Result<(), WorkspaceError> {
-    unbound_guards(root, entry).map(|_| ())
+    unbound_guards(root, entry, sources).map(|_| ())
 }
+fn boot_input_root(
+    project: Project,
+    entry: &BootEntry,
+    sources: Option<&DeclaredBootSources>,
+) -> Result<(Project, String), WorkspaceError> {
+    if let BootProvenance::Dependency { group, name } = &entry.provenance {
+        let prefix = format!("{}/", vibedeps::in_place_slot_rel_path(group, name));
+        if let Some((version, inner)) = entry
+            .path
+            .strip_prefix(&prefix)
+            .and_then(|s| s.split_once('/'))
+            && version.parse::<semver::Version>().is_ok()
+        {
+            let rel = format!("{prefix}{version}");
+            if project
+                .dir(&rel.split('/').collect::<Vec<_>>(), false)
+                .is_ok()
+            {
+                return Ok((project, entry.path.clone()));
+            }
+            if sources
+                .and_then(|s| {
+                    s.selected
+                        .get(&(group.to_string(), name.clone()))
+                        .map(|selected| {
+                            selected.root == s.root.join(&rel) && selected.version == version
+                        })
+                })
+                .unwrap_or(false)
+            {
+                let slot = vibedeps::open_declared_slot_with_policy(
+                    &project,
+                    &rel,
+                    &vibedeps::resolve_trusted_policy(&project)?,
+                )?;
+                if slot.path() != project.root_path().join(&rel) {
+                    let external = Project::open(slot.path()).map_err(|e| error(slot.path(), e))?;
+                    if external
+                        .root_dir()
+                        .and_then(|d| d.identity())
+                        .map_err(|e| error(slot.path(), e))?
+                        != slot.identity().map_err(|e| error(slot.path(), e))?
+                    {
+                        return Err(error(slot.path(), "linked slot changed identity"));
+                    }
+                    return Ok((external, inner.to_owned()));
+                }
+            }
+        }
+    }
+    Ok((project, entry.path.clone()))
+}
+
+pub(super) fn unbound_input(
+    root: &Path,
+    entry: &BootEntry,
+    sources: Option<&DeclaredBootSources>,
+) -> Result<Vec<u8>, WorkspaceError> {
+    let physical = root.canonicalize().map_err(|e| error(root, e))?;
+    let project = Project::open(&physical).map_err(|e| error(root, e))?;
+    let (project, inner) = boot_input_root(project, entry, sources)?;
+    project
+        .read_source_bytes(&inner)
+        .map_err(|e| error(Path::new(&entry.path), e))?
+        .ok_or_else(|| error(Path::new(&entry.path), "boot input absent"))
+}
+
 pub(super) fn unbound_guards(
     root: &Path,
     entry: &BootEntry,
+    sources: Option<&DeclaredBootSources>,
 ) -> Result<Vec<vibe_spec::source_policy::PackagePolicyCheckpoint>, WorkspaceError> {
     let relative = Path::new(&entry.path);
     vibe_core::manifest::declarant_path(relative).map_err(|e| error(relative, e.reason()))?;
     let physical = root.canonicalize().map_err(|e| error(root, e))?;
     let project = Project::open(&physical).map_err(|e| error(root, e))?;
-    let mut components = entry.path.split('/').collect::<Vec<_>>();
+    let (project, inner) = boot_input_root(project, entry, sources)?;
+    let mut components = inner.split('/').collect::<Vec<_>>();
     components.pop();
     let mut guards = Vec::new();
     loop {
