@@ -35742,10 +35742,28 @@
     },
     {
       "crate_name": "vibe-cli",
-      "file": "crates/vibe-cli/src/commands/wt.rs",
+      "file": "crates/vibe-cli/src/commands/wt/mod.rs",
       "item_kind": "mod",
       "line": 2,
       "symbol": "vibe_cli::commands::wt",
+      "end_line": 2,
+      "fingerprint": "tok1:aac7a866104460546639eef4cf89c5fcd7dad588f9e58cb2c444c6d731def22f"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/wt/hydrate.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::wt::hydrate",
+      "end_line": 1,
+      "fingerprint": "tok1:aac7a866104460546639eef4cf89c5fcd7dad588f9e58cb2c444c6d731def22f"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/wt/net.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::wt::net",
       "end_line": 2,
       "fingerprint": "tok1:aac7a866104460546639eef4cf89c5fcd7dad588f9e58cb2c444c6d731def22f"
     },
@@ -41895,6 +41913,15 @@
       "symbol": "vibe_cli::tests::cli_wt_exec",
       "end_line": 2,
       "fingerprint": "tok1:9617b706bf648d09997b8a1300e822afd482d1d1f63122ee5c5593ad20174d54"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/cli_wt_parity.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::tests::cli_wt_parity",
+      "end_line": 2,
+      "fingerprint": "tok1:aac7a866104460546639eef4cf89c5fcd7dad588f9e58cb2c444c6d731def22f"
     },
     {
       "crate_name": "vibe-cli",
@@ -105182,7 +105209,7 @@
       "line": 32,
       "symbol": "vibe_wt::cli::dispatch::run_from_args",
       "end_line": 47,
-      "fingerprint": "tok1:945fc4e52989b430ca4466f25ff61ef63eb2f945cea84b2af588b0e7851ec454"
+      "fingerprint": "tok1:a87659c3e0633056dd6c8ab4c95db4802c0575e71457339efe05289f5fcb8231"
     },
     {
       "crate_name": "vibe-wt",
@@ -130854,8 +130881,24 @@
       "verb": "implements"
     },
     {
-      "file": "crates/vibe-cli/src/commands/wt.rs",
+      "file": "crates/vibe-cli/src/commands/wt/mod.rs",
       "from_symbol": "vibe_cli::commands::wt",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/wt/hydrate.rs",
+      "from_symbol": "vibe_cli::commands::wt::hydrate",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/wt/net.rs",
+      "from_symbol": "vibe_cli::commands::wt::net",
       "line": 2,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
@@ -136645,6 +136688,14 @@
       "line": 2,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/tests/cli_wt_parity.rs",
+      "from_symbol": "vibe_cli::tests::cli_wt_parity",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
       "verb": "implements"
     },
     {
