@@ -27,6 +27,8 @@ use std::path::PathBuf;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct WtEnv {
+    /// Effective command/host policy: do not contact remotes.
+    pub offline: bool,
     /// Whether VWT_PLAIN explicitly requests agent output.
     pub plain: bool,
     /// Whether NO_COLOR is nonempty.
@@ -70,6 +72,7 @@ impl WtEnv {
     )]
     pub fn from_process() -> Self {
         Self {
+            offline: false,
             plain: env::var_os("VWT_PLAIN").as_deref() == Some(std::ffi::OsStr::new("1")),
             no_color: env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
             term: env::var("TERM").ok(),
@@ -101,6 +104,7 @@ impl WtEnv {
     )]
     pub const fn empty() -> Self {
         Self {
+            offline: false,
             plain: false,
             no_color: false,
             term: None,

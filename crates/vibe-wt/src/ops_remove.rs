@@ -193,7 +193,7 @@ fn remove_impl(
     controls: Option<RemovalControls>,
 ) -> WtResult<RemoveReport> {
     let canon_wt = canonicalize_with_parents(&target_wt.path);
-    let default_branch = repo.default_branch()?.branch;
+    let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
     let branch_label = target_wt
         .branch
         .clone()

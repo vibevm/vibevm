@@ -122,7 +122,8 @@ fn run(
         .display_override
         .unwrap_or_else(|| DisplayPolicy::detect(&args, env));
     args.json = policy == DisplayPolicy::Json;
-    args.offline |= host.offline;
+    args.offline |= host.offline || env.offline;
+    effective_env.offline = args.offline;
     let Some(cwd) = startup::resolve(&args, &effective_env, policy)? else {
         return Ok(());
     };

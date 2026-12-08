@@ -191,7 +191,7 @@ pub(crate) fn init_worktree_with_plan(
     display: crate::display::DisplayPolicy,
 ) -> WtResult<InitReport> {
     let canon_wt = canonicalize_with_parents(wt_root);
-    let default_branch = repo.default_branch()?.branch;
+    let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
     let worktrees = repo.list_worktrees()?;
     let live_paths: Vec<PathBuf> = worktrees.iter().map(|w| w.path.clone()).collect();
     let branch = worktrees

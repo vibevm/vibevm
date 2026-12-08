@@ -159,7 +159,7 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
     )?
     .approve(&store, opts.yes, opts.is_tty)?;
 
-    let default_branch = repo.default_branch()?.branch;
+    let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
     let target_branch = match opts.target.as_deref() {
         Some(t) => {
             validate_branch_name(t)?;

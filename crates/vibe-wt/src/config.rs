@@ -220,7 +220,7 @@ impl ResolvedConfig {
             resolved.apply_layer(layer);
         }
 
-        if let Some(project_layer) = load_project_layer(repo, worktree_dir)? {
+        if let Some(project_layer) = load_project_layer(repo, worktree_dir, env.offline)? {
             resolved.apply_layer(project_layer);
         }
 
@@ -296,6 +296,7 @@ fn merge_hooks(dst: &mut HooksConfig, src: HooksConfig) {
 fn load_project_layer(
     repo: &RepoContext,
     worktree_dir: Option<&Path>,
+    offline: bool,
 ) -> WtResult<Option<WtConfigLayer>> {
     if let Some(wt_dir) = worktree_dir
         && let Some(layer) = read_optional_layer(&wt_dir.join(".vwt.toml"))?
@@ -306,7 +307,7 @@ fn load_project_layer(
         return Ok(Some(layer));
     }
     if repo.is_bare {
-        let default_branch = repo.default_branch()?.branch;
+        let default_branch = repo.default_branch_with_offline(offline)?.branch;
         if let Some(raw) = repo.show_file_at_ref(&default_branch, ".vwt.toml")? {
             let virtual_path = PathBuf::from(format!("{default_branch}:.vwt.toml"));
             let parsed: WtConfigLayer =

@@ -222,7 +222,7 @@ pub fn run_list(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<ListReport> {
     let canon_cwd = canonicalize_with_parents(cwd);
 
     for repo in repos {
-        let default_branch = repo.default_branch()?.branch;
+        let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
         let cfg = ResolvedConfig::load(
             &repo,
             repo.worktree_root.as_deref(),

@@ -227,7 +227,7 @@ pub fn run_prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<Prune
         .approve(&store, opts.yes, opts.is_tty)?
     };
 
-    let default_branch = repo.default_branch()?.branch;
+    let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
     let worktrees = repo.list_worktrees()?;
     let live_paths: Vec<PathBuf> = worktrees.iter().map(|w| w.path.clone()).collect();
     let allocator = SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride);

@@ -21,3 +21,16 @@ fn approvals_report_both_execution_dialects_for_one_project() {
             .is_empty()
     );
 }
+
+#[test]
+fn offline_does_not_attempt_remote_default_branch_discovery() {
+    let r = Repo::new();
+    git(
+        &r.root,
+        &["remote", "add", "origin", "missing-local-repository"],
+    );
+    r.json(&["--offline", "list"]);
+    let log = fs::read_to_string(r.root.join(".git/vwt/logs/commands.jsonl")).unwrap();
+    assert!(log.contains("symbolic-ref"));
+    assert!(!log.contains("ls-remote"));
+}

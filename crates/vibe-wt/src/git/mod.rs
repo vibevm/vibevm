@@ -257,6 +257,18 @@ impl RepoContext {
         self.default_branch_with_timeout(Duration::from_secs(LS_REMOTE_TIMEOUT_SECS))
     }
 
+    /// Resolve using local refs and config only when offline.
+    /// ```
+    /// let _resolve = vibe_wt::git::RepoContext::default_branch_with_offline;
+    /// ```
+    pub fn default_branch_with_offline(&self, offline: bool) -> WtResult<DefaultBranchResult> {
+        default_branch::resolve_default_branch_cascade(
+            self,
+            Duration::from_secs(LS_REMOTE_TIMEOUT_SECS),
+            offline,
+        )
+    }
+
     /// Resolve the default branch with an explicit `ls-remote` timeout.
     ///
     /// ```
@@ -274,7 +286,7 @@ impl RepoContext {
         implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn default_branch_with_timeout(&self, timeout: Duration) -> WtResult<DefaultBranchResult> {
-        default_branch::resolve_default_branch_cascade(self, timeout)
+        default_branch::resolve_default_branch_cascade(self, timeout, false)
     }
 
     /// Read a committed file at `<git_ref>:<rel_path>` (used for bare-repo `.vwt.toml` fallback).

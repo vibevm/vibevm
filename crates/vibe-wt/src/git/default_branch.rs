@@ -184,6 +184,7 @@ fn apply_porcelain_field(wt: &mut WorktreeInfo, token: &str) {
 pub(crate) fn resolve_default_branch_cascade(
     repo: &RepoContext,
     timeout: Duration,
+    offline: bool,
 ) -> WtResult<DefaultBranchResult> {
     let common_str = repo.git_common_dir.to_string_lossy().into_owned();
     if let Some(cached) = git_config_get(repo, &common_str, "vwt.default-branch")? {
@@ -213,6 +214,12 @@ pub(crate) fn resolve_default_branch_cascade(
             }
         }
 
+        if offline {
+            return Ok(DefaultBranchResult {
+                branch: infer_local_default_branch(repo, &common_str)?,
+                source: DefaultBranchSource::LocalInference,
+            });
+        }
         let ls_args = [
             "--git-dir",
             common_str.as_str(),

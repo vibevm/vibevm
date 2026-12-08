@@ -194,8 +194,11 @@ pub fn run_switch_with_options(
     opts: &SwitchOptions,
     runtime: &SwitchRuntime<'_>,
 ) -> WtResult<SwitchReport> {
+    let mut effective_env = env.clone();
+    effective_env.offline |= runtime.offline;
+    let env = &effective_env;
     let review_target = review::is_review(opts.target.trim());
-    if review_target && runtime.offline {
+    if review_target && env.offline {
         return Err(WtError::InvalidInput {
             field: "review target".into(),
             reason: "offline: use an existing local branch or enable forge resolution".into(),
@@ -230,7 +233,7 @@ pub fn run_switch_with_options(
         .approve(&store, opts.yes, opts.is_tty)?;
 
     register_repo_in_env(&repo, env)?;
-    let default_branch = repo.default_branch()?.branch;
+    let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
     let worktrees = repo.list_worktrees()?;
     let current_wt = repo.worktree_root.clone();
 

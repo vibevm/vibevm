@@ -46,7 +46,7 @@ fn inventory(cwd: &Path, env: &WtEnv, args: &ListArgs) -> WtResult<Vec<Job>> {
     let mut jobs = Vec::new();
     for repo in resolve_target_repos(&cwd, env, args.all)? {
         let repo = Arc::new(repo);
-        let base = repo.default_branch()?.branch;
+        let base = repo.default_branch_with_offline(env.offline)?.branch;
         let cfg = ResolvedConfig::load(
             &repo,
             repo.worktree_root.as_deref(),
