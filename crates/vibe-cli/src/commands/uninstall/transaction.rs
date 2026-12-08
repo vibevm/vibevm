@@ -12,14 +12,7 @@ use std::{
 use vibe_core::manifest::{Lockfile, Manifest};
 
 fn reparse(metadata: &fs::Metadata) -> bool {
-    let is_link = metadata.file_type().is_symlink();
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        is_link || metadata.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    is_link
+    vibe_reflink::is_symlink_or_junction(metadata)
 }
 fn inspect(root: &Path, path: &Path, directory: bool) -> Result<bool> {
     let relative = path

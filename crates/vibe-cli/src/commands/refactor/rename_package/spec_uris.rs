@@ -58,11 +58,11 @@ impl Inventory {
             for component in vibe_core::layout::current_specs_root().components() {
                 dir.push(component);
                 match fs::symlink_metadata(&dir) {
-                    Ok(m) if m.is_dir() => (),
+                    Ok(m) if !vibe_reflink::is_symlink_or_junction(&m) && m.is_dir() => (),
                     Ok(m) => {
                         inventory.0.insert(
                             relative(root, &dir)?,
-                            if m.is_symlink() {
+                            if vibe_reflink::is_symlink_or_junction(&m) {
                                 Entry::Symlink
                             } else {
                                 Entry::Unsupported
@@ -120,8 +120,8 @@ impl Inventory {
         for e in entries {
             let path = e.path();
             let key = relative(root, &path)?;
-            let ty = e.file_type()?;
-            let class = if ty.is_symlink() {
+            let ty = fs::symlink_metadata(&path)?;
+            let class = if vibe_reflink::is_symlink_or_junction(&ty) {
                 Entry::Symlink
             } else if ty.is_dir() {
                 let name = e.file_name();

@@ -49,7 +49,7 @@ fn guarded(root: &Path, rel: &Path) -> Result<PathBuf, WorkspaceError> {
         };
         path.push(name);
         match fs::symlink_metadata(&path) {
-            Ok(m) if m.is_symlink() => {
+            Ok(m) if vibe_reflink::is_symlink_or_junction(&m) => {
                 return Err(error(format!("refusing symlink: {}", path.display())));
             }
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(error(e)),

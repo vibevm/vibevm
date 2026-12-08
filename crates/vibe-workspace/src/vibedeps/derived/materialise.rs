@@ -15,6 +15,42 @@ pub(crate) fn materialise_with_spec_format_report(
     source_hash: &ContentHash,
     known: Option<&vibe_core::manifest::Manifest>,
 ) -> Result<MaterialiseReport, WorkspaceError> {
+    materialise_for_placement(
+        workspace_root,
+        group,
+        name,
+        version,
+        content_src,
+        mode,
+        spec_format,
+        source_hash,
+        known,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+#[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-045#materialisation")]
+pub(crate) fn materialise_for_placement(
+    workspace_root: &Path,
+    group: &Group,
+    name: &str,
+    version: &semver::Version,
+    content_src: &Path,
+    mode: CopyMode,
+    spec_format: SpecFormat,
+    source_hash: &ContentHash,
+    known: Option<&vibe_core::manifest::Manifest>,
+    cas: Option<(&Path, vibe_reflink::LinkMode)>,
+) -> Result<MaterialiseReport, WorkspaceError> {
+    let slot = slot_abs_path(workspace_root, group, name, version);
+    let target = super::super::cas_image::Target {
+        slot: &slot,
+        store: cas,
+        group,
+        name,
+        version,
+    };
     let policy =
         super::super::source_policy::SourcePolicy::observe(content_src, spec_format, known)?;
     if policy.is_declared() {
@@ -55,15 +91,11 @@ pub(crate) fn materialise_with_spec_format_report(
             files: prepared.rows,
         };
         policy.recheck()?;
-        return super::super::slot_diff::reconcile_declared_slot(
-            &slot_abs_path(workspace_root, group, name, version),
-            &prepared.incoming,
-            &record,
-        );
+        return target.publish(true, &prepared.incoming, &record);
     }
     if spec_format == SpecFormat::Mixed {
         return super::super::materialise_observed_report(
-            workspace_root,
+            &target,
             group,
             name,
             version,
@@ -74,7 +106,6 @@ pub(crate) fn materialise_with_spec_format_report(
     }
     let package = format!("{group}/{name}");
     let (overlay, overlay_hash) = load_overlay(workspace_root, &package)?;
-    let slot = slot_abs_path(workspace_root, group, name, version);
     if !content_src.is_dir() {
         return Err(WorkspaceError::SpecMaterialization {
             path: content_src.to_path_buf(),
@@ -214,7 +245,7 @@ pub(crate) fn materialise_with_spec_format_report(
         files,
     };
     policy.validate_prepared(&incoming)?;
-    let mut report = reconcile_slot(&slot, &incoming, &record)?;
+    let mut report = target.publish(false, &incoming, &record)?;
     report.conversion_fallbacks = fallbacks;
     Ok(report)
 }

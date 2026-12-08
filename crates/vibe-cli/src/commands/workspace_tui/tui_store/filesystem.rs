@@ -59,18 +59,7 @@ pub(super) fn validate_ancestors(path: &Path) -> io::Result<()> {
 }
 
 fn unsafe_metadata(metadata: &fs::Metadata) -> bool {
-    if metadata.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        // Reject junctions and all other reparse points, not only symlinks.
-        if metadata.file_attributes() & 0x400 != 0 {
-            return true;
-        }
-    }
-    false
+    vibe_reflink::is_symlink_or_junction(metadata)
 }
 
 /// Pin the filesystem anchor, not a possibly absent settings directory. All

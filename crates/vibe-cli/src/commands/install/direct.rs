@@ -466,23 +466,25 @@ fn execute_after_open(
         Some(source) => source,
         None => &sources,
     };
-    let outcome = vibe_orchestrator::execute_prepared_with_selected_roots(
-        InstallExecution {
-            args: args.inputs(),
-            environment: &environment,
-            policy,
-            lease,
-            manifest_mutation: &manifest_mutation,
-            selection,
-            metadata,
-            sources: source_factory,
-            confirm_gate: &confirm_gate,
-            observer: &install_observer,
-            agent: agent.clone(),
-            trace,
-        },
+    let outcome = InstallExecution {
+        args: args.inputs(),
+        environment: &environment,
+        policy,
+        lease,
+        manifest_mutation: &manifest_mutation,
+        selection,
+        metadata,
+        sources: source_factory,
+        confirm_gate: &confirm_gate,
+        observer: &install_observer,
+        agent: agent.clone(),
+        trace,
+    }
+    .with_slot_linking(
         &mut world_stage,
         &selected_roots,
+        args.link_mode.map(crate::cli::link_choice),
+        user_config.linking.mode,
     );
     match outcome {
         Ok(run) => {

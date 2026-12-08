@@ -12,7 +12,7 @@ pub(crate) struct FileIdentity {
 
 pub(crate) fn preflight_absent_or_regular(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
+        Ok(metadata) if vibe_reflink::is_symlink_or_junction(&metadata) => {
             Err(invalid("refusing symbolic-link or reparse-point path"))
         }
         Ok(metadata) if !metadata.file_type().is_file() => {
@@ -167,7 +167,6 @@ mod imp {
 
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const FILE_ATTRIBUTE_DIRECTORY: u64 = 0x0000_0010;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u64 = 0x0000_0400;
 
     pub(super) fn open(path: &Path, access: Access, create_new: bool) -> io::Result<File> {
         let mut options = OpenOptions::new();
@@ -190,7 +189,7 @@ mod imp {
     pub(super) fn identity(file: &File) -> io::Result<FileIdentity> {
         let information = file::information(file)?;
         let attributes = information.file_attributes();
-        if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        if vibe_reflink::is_symlink_or_junction(&file.metadata()?) {
             return Err(invalid(
                 "refusing reparse-point or symbolic-link file handle",
             ));

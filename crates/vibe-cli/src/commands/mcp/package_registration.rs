@@ -218,7 +218,7 @@ fn legacy_owned(agent: Agent, config: &Path, name: &str) -> Result<bool> {
 
 fn require_regular_file(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path)?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if vibe_reflink::is_symlink_or_junction(&metadata) || !metadata.is_file() {
         bail!(
             "refusing MCP config or receipt that is not a regular file: `{}`",
             path.display()

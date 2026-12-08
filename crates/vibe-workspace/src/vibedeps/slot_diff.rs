@@ -256,7 +256,7 @@ fn reconcile_slot_mode(
 
 fn inspect_existing_record(slot: &Path) -> Result<Option<SlotRecord>, WorkspaceError> {
     match fs::symlink_metadata(slot) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+        Ok(metadata) if vibe_reflink::is_symlink_or_junction(&metadata) || !metadata.is_dir() => {
             return Err(materialisation_error(
                 slot,
                 "dependency slot is not a real directory",
@@ -286,14 +286,17 @@ fn directory_contains_only_stale(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(io_err(path, error)),
     };
-    if !metadata.is_dir() {
+    if vibe_reflink::is_symlink_or_junction(&metadata) || !metadata.is_dir() {
         return Ok(false);
     }
     let mut saw_stale = false;
     for entry in fs::read_dir(path).map_err(|error| io_err(path, error))? {
         let entry = entry.map_err(|error| io_err(path, error))?;
         let child = entry.path();
-        let file_type = entry.file_type().map_err(|error| io_err(&child, error))?;
+        let file_type = fs::symlink_metadata(&child).map_err(|error| io_err(&child, error))?;
+        if vibe_reflink::is_symlink_or_junction(&file_type) {
+            return Ok(false);
+        }
         if file_type.is_dir() {
             if !directory_contains_only_stale(&child, slot, stale)? {
                 return Ok(false);
@@ -302,7 +305,7 @@ fn directory_contains_only_stale(
         } else {
             let relative = child
                 .strip_prefix(slot)
-                .expect("a walked slot path remains below its root");
+                .map_err(|e| materialisation_error(&child, e.to_string()))?;
             if !stale.contains(&path_to_slash(relative)) {
                 return Ok(false);
             }
@@ -312,63 +315,8 @@ fn directory_contains_only_stale(
     Ok(saw_stale)
 }
 
-fn inspect_stale_paths(slot: &Path, stale: &[PathBuf]) -> Result<(), WorkspaceError> {
-    for relative in stale {
-        inspect_stale_parents(slot, relative)?;
-        let path = slot.join(relative);
-        match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.is_dir() => {
-                return Err(materialisation_error(
-                    &path,
-                    "recorded stale payload became a directory; refusing to remove unrecorded contents",
-                ));
-            }
-            Ok(metadata)
-                if !metadata.file_type().is_file() && !metadata.file_type().is_symlink() =>
-            {
-                return Err(materialisation_error(
-                    &path,
-                    "recorded stale payload is neither a regular file nor a symbolic link",
-                ));
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(io_err(&path, error)),
-        }
-    }
-    Ok(())
-}
-
-fn inspect_stale_parents(slot: &Path, relative: &Path) -> Result<(), WorkspaceError> {
-    let mut parents = relative
-        .ancestors()
-        .skip(1)
-        .filter(|path| !path.as_os_str().is_empty())
-        .collect::<Vec<_>>();
-    parents.reverse();
-    for parent in parents {
-        let path = slot.join(parent);
-        match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type().is_dir() => {}
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                return Err(materialisation_error(
-                    &path,
-                    "recorded payload parent became a symbolic link; refusing to escape the slot",
-                ));
-            }
-            Ok(_) => {
-                return Err(materialisation_error(
-                    &path,
-                    "recorded payload parent is not a directory",
-                ));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(io_err(&path, error)),
-        }
-    }
-    Ok(())
-}
-
+mod stale;
+use stale::inspect_stale_paths;
 fn inspect_incoming_parents(
     slot: &Path,
     incoming: &BTreeSet<String>,
@@ -385,7 +333,8 @@ fn inspect_incoming_parents(
         {
             let parent_wire = path_to_slash(parent);
             match fs::symlink_metadata(slot.join(parent)) {
-                Ok(metadata) if metadata.is_dir() => {}
+                Ok(metadata)
+                    if !vibe_reflink::is_symlink_or_junction(&metadata) && metadata.is_dir() => {}
                 Ok(_) if old.contains_key(parent_wire.as_str()) && stale.contains(&parent_wire) => {
                 }
                 Ok(_) => {
@@ -536,7 +485,10 @@ fn collect_source_files(
         if super::derived::is_generated_boot_artifact(root, &source) {
             continue;
         }
-        let file_type = entry.file_type().map_err(|error| io_err(&source, error))?;
+        let file_type = fs::symlink_metadata(&source).map_err(|error| io_err(&source, error))?;
+        if vibe_reflink::is_symlink_or_junction(&file_type) {
+            continue;
+        }
         if let Some(view) = view
             && let Ok(relative) = source.strip_prefix(root)
             && !view.admits(relative, file_type.is_dir())
@@ -548,7 +500,7 @@ fn collect_source_files(
         } else if file_type.is_file() {
             let relative = source
                 .strip_prefix(root)
-                .expect("a walked source path remains below its root")
+                .map_err(|e| materialisation_error(&source, e.to_string()))?
                 .to_path_buf();
             let observed = policy.captured(&relative);
             // A copy's managed boot block is neutralised on the way in, so

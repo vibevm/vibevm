@@ -222,9 +222,9 @@ where
     for comp in [pkg_dir_name, version, key] {
         validate_cas_component(comp)?;
     }
-    fs::create_dir_all(store_root).map_err(|s| cas_io(store_root, s))?;
+    real_directory(store_root)?;
+    real_directory(&store_root.join(pkg_dir_name).join(version))?;
 
-    let _lock = acquire_store_lock(store_root)?;
     let final_dir = cas_entry_path(store_root, pkg_dir_name, version, key);
     if is_real_dir(&final_dir)? {
         return Ok(CasEntry {
@@ -234,7 +234,7 @@ where
     }
 
     let version_dir = store_root.join(pkg_dir_name).join(version);
-    fs::create_dir_all(&version_dir).map_err(|s| cas_io(&version_dir, s))?;
+
     let stage = tempfile::Builder::new()
         .prefix(&format!(".{key}.stage-"))
         .tempdir_in(&version_dir)
@@ -248,6 +248,13 @@ where
         return Err(CasError::InPlaceDisallowed { path: final_dir });
     }
 
+    let _lock = acquire_store_lock(store_root)?;
+    if is_real_dir(&final_dir)? {
+        return Ok(CasEntry {
+            path: final_dir,
+            created: false,
+        });
+    }
     let staged_path = stage.keep();
     if let Err(s) = fs::rename(&staged_path, &final_dir) {
         let _ = fs::remove_dir_all(&staged_path);
@@ -275,7 +282,7 @@ pub fn materialize_slot_from_cas(
     cache: &mut CapabilityCache,
 ) -> Result<CopyStats, CasError> {
     let meta = fs::symlink_metadata(cas_entry).map_err(|s| cas_io(cas_entry, s))?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
+    if vibe_reflink::is_symlink_or_junction(&meta) || !meta.is_dir() {
         return Err(CasError::CorruptEntry {
             path: cas_entry.to_path_buf(),
             reason: "CAS source entry must be a real directory".to_owned(),
@@ -290,16 +297,13 @@ pub fn materialize_slot_from_cas(
         mode,
         preserve_mtime: true,
         readonly_hardlink_source: mode == LinkMode::Hardlink,
-        force_overwrite: true,
+        force_overwrite: false,
         tolerate_vanished: false,
     };
     let link_err = |source| CasError::Link {
         path: slot_dest.to_path_buf(),
         source,
     };
-    if mode == LinkMode::Symlink {
-        return vibe_reflink::link_tree(cas_entry, slot_dest, opts, cache).map_err(link_err);
-    }
 
     let parent = slot_dest
         .parent()
@@ -307,25 +311,48 @@ pub fn materialize_slot_from_cas(
             component: slot_dest.display().to_string(),
             reason: "slot destination must have a parent directory".to_owned(),
         })?;
-    fs::create_dir_all(parent).map_err(|s| cas_io(parent, s))?;
+    real_directory(parent)?;
+    if mode == LinkMode::Symlink {
+        return vibe_reflink::link_tree(cas_entry, slot_dest, opts, cache).map_err(link_err);
+    }
     let stage = tempfile::Builder::new()
         .prefix(".vibe-slot-stage-")
         .tempdir_in(parent)
         .map_err(|s| cas_io(parent, s))?;
     let stats = vibe_reflink::link_tree(cas_entry, stage.path(), opts, cache).map_err(link_err)?;
 
-    remove_existing_slot_dest(slot_dest)?;
-    let staged_path = stage.keep();
-    if let Err(s) = fs::rename(&staged_path, slot_dest) {
-        let _ = fs::remove_dir_all(&staged_path);
-        return Err(cas_io(slot_dest, s));
-    }
+    // TempDir retains cleanup responsibility; the separate TempPath publishes
+    // its name exclusively (renameat2/renameatx_np/MoveFileExW). Filesystems
+    // without exclusive directory rename fail closed, never replace a winner.
+    tempfile::TempPath::try_from_path(stage.path())
+        .and_then(|path| path.persist_noclobber(slot_dest).map_err(|e| e.error))
+        .map_err(|e| cas_io(slot_dest, e))?;
     Ok(stats)
+}
+
+// Every ancestor is checked no-follow before using a path for staging or publication.
+fn real_directory(path: &Path) -> Result<(), CasError> {
+    let abs = std::path::absolute(path).map_err(|e| cas_io(path, e))?;
+    let mut current = PathBuf::new();
+    for component in abs.components() {
+        current.push(component);
+        if !matches!(component, std::path::Component::Normal(_)) {
+            continue;
+        }
+        if !is_real_dir(&current)? {
+            match fs::create_dir(&current) {
+                Ok(()) => (),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && is_real_dir(&current)? => (),
+                Err(e) => return Err(cas_io(&current, e)),
+            }
+        }
+    }
+    Ok(())
 }
 
 fn is_real_dir(path: &Path) -> Result<bool, CasError> {
     match fs::symlink_metadata(path) {
-        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => Ok(true),
+        Ok(m) if !vibe_reflink::is_symlink_or_junction(&m) && m.is_dir() => Ok(true),
         Ok(_) => Err(CasError::CorruptEntry {
             path: path.to_path_buf(),
             reason: "expected a real directory at CAS entry path".to_owned(),
@@ -348,22 +375,6 @@ fn cas_io(path: &Path, source: io::Error) -> CasError {
         path: path.to_path_buf(),
         source,
     }
-}
-
-fn remove_existing_slot_dest(slot_dest: &Path) -> Result<(), CasError> {
-    let meta = match fs::symlink_metadata(slot_dest) {
-        Ok(m) => m,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(s) => return Err(cas_io(slot_dest, s)),
-    };
-    let res = if meta.file_type().is_symlink() {
-        unlink_symlink_or_junction(slot_dest)
-    } else if meta.is_dir() {
-        fs::remove_dir_all(slot_dest)
-    } else {
-        fs::remove_file(slot_dest)
-    };
-    res.map_err(|s| cas_io(slot_dest, s))
 }
 
 struct StoreLockGuard(File);
@@ -510,7 +521,7 @@ mod tests {
         assert!(matches!(err, CasError::InPlaceDisallowed { .. }));
         assert!(
             err.to_string()
-                .contains("PROP-072#SOURCE-INSTALLED-READ-LAW")
+                .contains("PROP-072#VIBEDEPS-HYGIENE-AND-CAS")
         );
 
         let (barrier, calls) = (Arc::new(Barrier::new(6)), Arc::new(AtomicUsize::new(0)));
@@ -530,7 +541,7 @@ mod tests {
             .into_iter()
             .map(|h| h.join().unwrap())
             .collect();
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!((1..=6).contains(&calls.load(Ordering::SeqCst)));
         assert_eq!(entries.iter().filter(|e| e.created).count(), 1);
 
         let mut cache = CapabilityCache::new();

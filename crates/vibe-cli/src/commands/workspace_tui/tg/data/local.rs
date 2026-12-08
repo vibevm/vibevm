@@ -17,7 +17,7 @@ const MAX_ENTRIES: usize = 8192;
 
 pub(super) fn regular(path: &Path) -> bool {
     path.ancestors()
-        .all(|p| fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink()))
+        .all(|p| fs::symlink_metadata(p).is_ok_and(|m| !vibe_reflink::is_symlink_or_junction(&m)))
         && fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
 
@@ -104,14 +104,14 @@ fn cache_sizes(
     }
     if root
         .ancestors()
-        .any(|p| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
+        .any(|p| fs::symlink_metadata(p).is_ok_and(|m| vibe_reflink::is_symlink_or_junction(&m)))
     {
         bail!("unsafe cache directory");
     }
     for child in fs::read_dir(root)? {
         spend(budget)?;
         let child = child?;
-        if child.file_type()?.is_symlink() {
+        if vibe_reflink::is_symlink_or_junction(&fs::symlink_metadata(child.path())?) {
             continue;
         }
         let bytes = size(&child.path(), budget, 0)?;
@@ -131,6 +131,9 @@ fn spend(budget: &mut usize) -> Result<()> {
 }
 fn size(path: &Path, budget: &mut usize, depth: usize) -> Result<u64> {
     let meta = fs::symlink_metadata(path)?;
+    if vibe_reflink::is_symlink_or_junction(&meta) {
+        return Ok(0);
+    }
     if meta.is_file() {
         return Ok(meta.len());
     }

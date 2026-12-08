@@ -22,7 +22,7 @@ pub(crate) struct MaterialiseReport {
 }
 
 impl MaterialiseReport {
-    pub(super) fn new(
+    pub(in crate::vibedeps) fn new(
         footprint: Vec<PathBuf>,
         written: Vec<PathBuf>,
         removed: Vec<PathBuf>,

@@ -90,8 +90,24 @@ impl InstallArgs {
     }
 }
 
+pub type LinkModeArg = vibe_wt::CliLinkMode;
+
+pub(crate) fn link_choice(mode: LinkModeArg) -> vibe_core::user_config::LinkingModeChoice {
+    use vibe_core::user_config::LinkingModeChoice as Choice;
+    match mode {
+        LinkModeArg::Auto => Choice::Auto,
+        LinkModeArg::Reflink => Choice::Reflink,
+        LinkModeArg::Hardlink => Choice::Hardlink,
+        LinkModeArg::Copy => Choice::Copy,
+        LinkModeArg::Symlink => Choice::Symlink,
+    }
+}
+
 #[derive(Debug, Clone, clap::Args)]
 pub struct InstallArgs {
+    /// Placement of fresh immutable project dependency slots.
+    #[arg(long, value_enum, conflicts_with = "global")]
+    pub link_mode: Option<LinkModeArg>,
     #[arg(skip)]
     pub(crate) message_pin: Option<Box<vibe_core::manifest::LockedPackage>>,
     /// Local JSON/ZIP access file or Telegram message link (including spot-telegram- tokens).

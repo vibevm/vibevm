@@ -30,6 +30,7 @@ use super::{
 
 /// Everything the ready branch borrows from the command body.
 pub(super) struct ReadyApply<'a> {
+    pub(super) placement: Option<vibe_workspace::install::SlotPlacementPolicy>,
     pub(super) project_root: &'a Path,
     pub(super) workspace: &'a Workspace,
     pub(super) resolver: &'a dyn PackageSource,
@@ -52,6 +53,7 @@ pub(super) fn apply(
     after: &mut dyn AfterDurableWorld,
 ) -> Result<InstallRun> {
     let ReadyApply {
+        placement,
         project_root,
         workspace,
         resolver,
@@ -100,7 +102,7 @@ pub(super) fn apply(
             })
             .map_err(|error| format!("{error:#}"))
     };
-    let applied = vibe_install::PreparedApplyReport::apply_native(
+    let applied = vibe_install::PreparedApplyReport::apply_native_with_placement(
         resolver,
         planned,
         slot_integrity,
@@ -126,6 +128,7 @@ pub(super) fn apply(
         &mut prepare,
         runtime_run,
         platform,
+        placement.as_ref(),
     );
     // A parked slot row is a durable handoff, not an install failure:
     // the chain stopped at that row's point, whatever preceded it is

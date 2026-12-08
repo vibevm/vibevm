@@ -83,6 +83,16 @@ fn inspect_destination(
     strict_new: bool,
 ) -> Result<Placement, WorkspaceError> {
     match fs::symlink_metadata(path) {
+        Ok(metadata) if vibe_reflink::is_symlink_or_junction(&metadata) => {
+            if old.is_some() && fs::read_link(path).is_ok() {
+                Ok(Placement::Replace)
+            } else {
+                Err(materialisation_error(
+                    path,
+                    "refusing unrecorded link or unknown reparse point",
+                ))
+            }
+        }
         Ok(metadata) if old.is_none() && metadata.file_type().is_file() => {
             let actual = sha256_file(path).map_err(|reason| materialisation_error(path, reason))?;
             if actual == incoming_hash {
@@ -107,15 +117,13 @@ fn inspect_destination(
             path,
             "recorded payload path became a directory; refusing to remove unrecorded contents",
         )),
-        Ok(metadata) if !metadata.file_type().is_file() && !metadata.file_type().is_symlink() => {
-            Err(materialisation_error(
-                path,
-                "recorded payload path is neither a regular file nor a symbolic link",
-            ))
-        }
-        Ok(metadata) if metadata.file_type().is_symlink() => Ok(Placement::Replace),
+        Ok(metadata) if !metadata.file_type().is_file() => Err(materialisation_error(
+            path,
+            "recorded payload path is neither a regular file nor a symbolic link",
+        )),
         Ok(metadata) => {
-            let old = old.expect("the unrecorded case returned above");
+            let old =
+                old.ok_or_else(|| materialisation_error(path, "missing prior payload record"))?;
             if old.sha256 != incoming_hash {
                 return Ok(Placement::Replace);
             }

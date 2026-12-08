@@ -270,15 +270,7 @@ fn os_bytes(value: &std::ffi::OsStr) -> Option<Vec<u8>> {
 }
 
 fn redirected(metadata: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if metadata.file_attributes() & 0x400 != 0 {
-            return true;
-        }
-    }
-    metadata.file_type().is_symlink()
-        || (!metadata.file_type().is_file() && !metadata.file_type().is_dir())
+    vibe_reflink::is_symlink_or_junction(metadata) || (!metadata.is_file() && !metadata.is_dir())
 }
 
 #[cfg(test)]

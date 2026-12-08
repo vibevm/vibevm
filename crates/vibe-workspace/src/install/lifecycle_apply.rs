@@ -75,6 +75,32 @@ pub fn apply_resolution_with_spec_format_and_slot_lifecycle_traced_placements(
     trace: Option<&crate::compile_trace::TraceRun>,
     placements: &[&dyn PreparedSlotPlacement],
 ) -> Result<InstallOutcome, WorkspaceError> {
+    apply_with_slot_placement(
+        workspace,
+        resolution,
+        slot_integrity,
+        spec_format,
+        slot_verifier,
+        lifecycle,
+        trace,
+        placements,
+        None,
+    )
+}
+
+/// Apply with a resolved policy for immutable versioned slots.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_with_slot_placement(
+    workspace: &Workspace,
+    resolution: &[ResolvedDep],
+    slot_integrity: SlotIntegrity,
+    spec_format: SpecFormat,
+    slot_verifier: Option<&dyn SlotVerifier>,
+    lifecycle: SlotLifecycleMode<'_>,
+    trace: Option<&crate::compile_trace::TraceRun>,
+    placements: &[&dyn PreparedSlotPlacement],
+    placement: Option<&SlotPlacementPolicy>,
+) -> Result<InstallOutcome, WorkspaceError> {
     // A malformed instruction block aborts before any mutation.
     source_admission::validate_source_admission(workspace, resolution, spec_format)?;
     validate_redirect_blocks(workspace, resolution)?;
@@ -99,9 +125,10 @@ pub fn apply_resolution_with_spec_format_and_slot_lifecycle_traced_placements(
             rollback: Some(&mut rollback),
         },
         placements,
+        placement,
     ) {
         Ok(result) => result,
-        Err(error) if !placements.is_empty() => {
+        Err(error) if !placements.is_empty() || placement.is_some() => {
             return Err(rollback.undo(
                 error,
                 observer,
@@ -288,6 +315,59 @@ where
     ) -> Result<P, WorkspaceError>,
     P: crate::extension_world::OwnerNativeCompileProvider,
 {
+    apply_native_with_slot_placement(
+        workspace,
+        resolution,
+        slot_integrity,
+        spec_format,
+        slot_verifier,
+        lifecycle,
+        trace,
+        prepare,
+        run,
+        make_provider,
+        progress,
+        placements,
+        None,
+    )
+}
+
+/// Apply with a resolved policy for immutable versioned slots.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_native_with_slot_placement<F, G, P>(
+    workspace: &Workspace,
+    resolution: &[ResolvedDep],
+    slot_integrity: SlotIntegrity,
+    spec_format: SpecFormat,
+    slot_verifier: Option<&dyn SlotVerifier>,
+    lifecycle: SlotLifecycleMode<'_>,
+    trace: Option<&crate::compile_trace::TraceRun>,
+    prepare: &mut F,
+    run: crate::extension_world::OwnerRuntimeRunFacts,
+    make_provider: &mut G,
+    progress: &vibe_core::progress::Progress,
+    placements: &[&dyn PreparedSlotPlacement],
+    placement: Option<&SlotPlacementPolicy>,
+) -> Result<NativeInstallOutcome, WorkspaceError>
+where
+    F: FnMut(
+        &Workspace,
+        &[ResolvedDep],
+    ) -> Result<
+        (
+            crate::extension_world::ExtensionWorldEpoch,
+            crate::extension_world::OwnerRuntimeLowering,
+        ),
+        WorkspaceError,
+    >,
+    G: FnMut(
+        std::collections::BTreeMap<
+            crate::extension_world::OwnerRuntimeId,
+            vibe_spec::CompilerNativePolicy,
+        >,
+    ) -> Result<P, WorkspaceError>,
+    P: crate::extension_world::OwnerNativeCompileProvider,
+{
     source_admission::validate_source_admission(workspace, resolution, spec_format)?;
     validate_redirect_blocks(workspace, resolution)?;
     let mut rollback = InstallRollback::new(&workspace.root);
@@ -310,9 +390,10 @@ where
             rollback: Some(&mut rollback),
         },
         placements,
+        placement,
     ) {
         Ok(result) => result,
-        Err(error) if !placements.is_empty() => {
+        Err(error) if !placements.is_empty() || placement.is_some() => {
             return Err(rollback.undo(
                 error,
                 observer,
@@ -450,8 +531,8 @@ fn apply_vibedeps_hygiene(
     let vibedeps_root = workspace
         .root
         .join(vibe_core::layout::current_vibedeps_root());
-    let root_is_symlink =
-        std::fs::symlink_metadata(&vibedeps_root).is_ok_and(|meta| meta.file_type().is_symlink());
+    let root_is_symlink = std::fs::symlink_metadata(&vibedeps_root)
+        .is_ok_and(|meta| vibe_reflink::is_symlink_or_junction(&meta));
     if !kept.is_empty() && !root_is_symlink {
         for name in vibedeps::MANAGED_HYGIENE_DOTFILES {
             let dotfile = vibedeps_root.join(name);
@@ -474,115 +555,5 @@ fn apply_vibedeps_hygiene(
 }
 
 #[cfg(test)]
-mod hygiene_tests {
-    use super::*;
-    use std::fs;
-    use vibe_core::{ContentHash, Group, PackageKind};
-
-    fn make_pkg(dir: &Path) -> ResolvedDep {
-        let pkg_dir = dir.join("pkg-src");
-        fs::create_dir_all(&pkg_dir).unwrap();
-        let manifest_text = "[package]\nname = \"alpha\"\ngroup = \"org.demo\"\nkind = \"flow\"\nversion = \"1.0.0\"\n";
-        fs::write(pkg_dir.join("vibe.toml"), manifest_text).unwrap();
-        fs::write(pkg_dir.join("README.md"), "# alpha\n").unwrap();
-        ResolvedDep {
-            kind: PackageKind::Flow,
-            group: Group::parse("org.demo").unwrap(),
-            name: "alpha".into(),
-            version: "1.0.0".parse().unwrap(),
-            content_dir: pkg_dir,
-            source_hash: Some(ContentHash::parse(&format!("sha256:{}", "d".repeat(64))).unwrap()),
-            embedded_sources: Vec::new(),
-            manifest: vibe_core::manifest::Manifest::parse_str(manifest_text).unwrap(),
-            requires: Vec::new(),
-            admitted_by: None,
-            via_override: None,
-            source_mutable: false,
-            in_place_changed: None,
-            configuration: None,
-        }
-    }
-
-    #[test]
-    fn apply_writes_root_hygiene_dotfiles_at_vibedeps_root_never_inside_slots() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws_dir = tmp.path().join("ws");
-        fs::create_dir_all(ws_dir.join(vibe_core::layout::current_boot_dir())).unwrap();
-        fs::write(
-            ws_dir.join("vibe.toml"),
-            "[project]\nname = \"demo\"\nversion = \"0.0.1\"\n",
-        )
-        .unwrap();
-        let ws = Workspace::load(&ws_dir).unwrap();
-        let dep = make_pkg(tmp.path());
-
-        let mut outcome = apply_resolution_with_spec_format_and_slot_lifecycle_traced(
-            &ws,
-            std::slice::from_ref(&dep),
-            SlotIntegrity::Verify,
-            SpecFormat::Mixed,
-            None,
-            SlotLifecycleMode::None,
-            None,
-        )
-        .unwrap();
-        outcome.commit();
-
-        let deps_root = ws_dir.join(vibe_core::layout::current_vibedeps_root());
-        assert_eq!(
-            fs::read_to_string(deps_root.join(".gitattributes")).unwrap(),
-            vibedeps::GITATTRIBUTES_CONTENT
-        );
-        assert_eq!(
-            fs::read_to_string(deps_root.join(".editorconfig")).unwrap(),
-            vibedeps::EDITORCONFIG_CONTENT
-        );
-        let gitignore = fs::read_to_string(deps_root.join(".gitignore")).unwrap();
-        assert!(gitignore.contains("**/target/"), "{gitignore}");
-        assert!(gitignore.contains("**/node_modules/"), "{gitignore}");
-
-        let slot = vibedeps::slot_abs_path(&ws_dir, &dep.group, &dep.name, &dep.version);
-        for name in vibedeps::MANAGED_HYGIENE_DOTFILES {
-            assert!(
-                !slot.join(name).exists(),
-                "hygiene dotfile `{name}` must never be placed inside a version slot"
-            );
-        }
-    }
-
-    #[test]
-    fn apply_respects_gitignore_deps_manifest_policy() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws_dir = tmp.path().join("ws");
-        fs::create_dir_all(ws_dir.join(vibe_core::layout::current_boot_dir())).unwrap();
-        fs::write(
-            ws_dir.join("vibe.toml"),
-            "[project]\nname = \"demo\"\nversion = \"0.0.1\"\n\n[install]\ngitignore_deps = true\n",
-        )
-        .unwrap();
-        let ws = Workspace::load(&ws_dir).unwrap();
-        let dep = make_pkg(tmp.path());
-
-        let mut outcome = apply_resolution_with_spec_format_and_slot_lifecycle_traced(
-            &ws,
-            std::slice::from_ref(&dep),
-            SlotIntegrity::Verify,
-            SpecFormat::Mixed,
-            None,
-            SlotLifecycleMode::None,
-            None,
-        )
-        .unwrap();
-        outcome.commit();
-
-        let root_gitignore = fs::read_to_string(ws_dir.join(".gitignore")).unwrap();
-        let expected = format!(
-            "/{}/",
-            vibe_core::machine_json_path(&vibe_core::layout::current_vibedeps_root())
-        );
-        assert!(
-            root_gitignore.lines().any(|line| line.trim() == expected),
-            "expected `{expected}` in root .gitignore:\n{root_gitignore}"
-        );
-    }
-}
+#[path = "lifecycle_hygiene_tests.rs"]
+mod hygiene_tests;

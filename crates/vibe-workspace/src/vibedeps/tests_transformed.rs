@@ -540,3 +540,44 @@ fn generated_boot_cache_is_excluded_from_every_payload_walk_only_at_its_owned_pa
         );
     }
 }
+
+#[test]
+fn fresh_cas_refuses_corrupt_payload_and_unrecorded_extras() {
+    let src = TempDir::new().unwrap();
+    fs::write(src.path().join("payload"), b"admitted").unwrap();
+    let store = TempDir::new().unwrap();
+    let hash = source_hash();
+    let group = group("org.test");
+    let ver = version("1.0.0");
+    let install = |root: &Path| {
+        materialise_for_placement(
+            root,
+            &group,
+            "pkg",
+            &ver,
+            src.path(),
+            CopyMode::Copy,
+            SpecFormat::Mixed,
+            &hash,
+            None,
+            Some((store.path(), vibe_reflink::LinkMode::Copy)),
+        )
+    };
+    let first = TempDir::new().unwrap();
+    install(first.path()).unwrap();
+    let entry = cas::cas_entry_path(
+        store.path(),
+        "org.test.pkg",
+        "1.0.0",
+        &cas::cas_key(hash.as_str(), "mixed", "", ""),
+    );
+    let second = TempDir::new().unwrap();
+    fs::write(entry.join("extra"), b"foreign").unwrap();
+    assert!(install(second.path()).is_err());
+    assert!(!slot_abs_path(second.path(), &group, "pkg", &ver).exists());
+    fs::remove_file(entry.join("extra")).unwrap();
+    fs::write(entry.join("payload"), b"corrupt").unwrap();
+    assert!(install(second.path()).is_err());
+    fs::write(entry.join("payload"), b"admitted").unwrap();
+    install(second.path()).unwrap();
+}

@@ -130,7 +130,7 @@ pub(super) fn emit_package_units(
             shared,
             spec_format,
         );
-        let boot_dir = workspace_root.join(slot).join(layout::current_boot_dir());
+        let boot_dir = private_unit_boot_dir(workspace_root, slot)?;
         let fp = fingerprints.get(id).map(String::as_str).unwrap_or("");
         // A unit whose zone has no static content declares no scope at all —
         // and with no recorder, not one trace-only string is built here.
@@ -485,4 +485,17 @@ pub(super) fn verify_fingerprints(
     let mut stale = stale.into_iter().collect::<Vec<_>>();
     stale.sort();
     Ok(stale)
+}
+
+/// Generated unit lanes are workspace-specific; never publish them through a CAS link.
+fn private_unit_boot_dir(root: &Path, slot: &str) -> Result<std::path::PathBuf, WorkspaceError> {
+    let path = root.join(slot);
+    let meta = std::fs::symlink_metadata(&path).map_err(|e| WorkspaceError::Io {
+        path: path.clone(),
+        reason: e.to_string(),
+    })?;
+    if vibe_reflink::is_symlink_or_junction(&meta) {
+        return Err(WorkspaceError::SpecMaterialization {path,reason:"this dependency needs writable generated boot artifacts; reinstall with --force --link-mode copy".into()});
+    }
+    Ok(path.join(layout::current_boot_dir()))
 }

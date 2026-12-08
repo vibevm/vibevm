@@ -317,7 +317,7 @@ fn ensure_trusted_root(root: &Path) -> io::Result<PathBuf> {
 }
 
 fn reject_link_or_special(path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
-    if metadata.file_type().is_symlink() || is_windows_reparse(metadata) {
+    if vibe_reflink::is_symlink_or_junction(metadata) {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             format!("`{}` is a symlink or reparse point", path.display()),
@@ -330,16 +330,4 @@ fn reject_link_or_special(path: &Path, metadata: &fs::Metadata) -> io::Result<()
         ));
     }
     Ok(())
-}
-
-#[cfg(windows)]
-fn is_windows_reparse(metadata: &fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-}
-
-#[cfg(not(windows))]
-fn is_windows_reparse(_metadata: &fs::Metadata) -> bool {
-    false
 }

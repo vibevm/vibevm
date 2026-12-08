@@ -35,7 +35,7 @@ pub(super) fn pasted_path(text: &str) -> Result<PathBuf, String> {
 pub(super) fn package_info(path: &Path) -> Result<PackageInfo, String> {
     let manifest = path.join("vibe.toml");
     let meta = fs::symlink_metadata(&manifest).map_err(|_| "No vibe.toml in this directory")?;
-    if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > 1024 * 1024 {
+    if !meta.is_file() || vibe_reflink::is_symlink_or_junction(&meta) || meta.len() > 1024 * 1024 {
         return Err("Manifest must be a regular file under 1 MiB".into());
     }
     let text = fs::read_to_string(manifest).map_err(|_| "Cannot read vibe.toml")?;
@@ -78,10 +78,10 @@ pub(super) fn scan(root: &Path) -> Result<ScanResult, String> {
         };
         let mut children = Vec::new();
         for entry in entries.take(MAX_DIRECTORIES + 1).flatten() {
-            let Ok(kind) = entry.file_type() else {
+            let Ok(kind) = fs::symlink_metadata(entry.path()) else {
                 continue;
             };
-            if !kind.is_dir() || kind.is_symlink() {
+            if vibe_reflink::is_symlink_or_junction(&kind) || !kind.is_dir() {
                 continue;
             }
             let name = entry.file_name();

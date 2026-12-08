@@ -42,7 +42,10 @@ fn trusted(program: &Path) -> Result<(), String> {
         ] {
             let meta = std::fs::symlink_metadata(path)
                 .map_err(|_| "cannot inspect system Python ownership")?;
-            if meta.uid() != 0 || meta.mode() & 0o022 != 0 || meta.file_type().is_symlink() {
+            if meta.uid() != 0
+                || meta.mode() & 0o022 != 0
+                || vibe_reflink::is_symlink_or_junction(&meta)
+            {
                 return Err("system Python path is not a protected system-owned executable".into());
             }
         }

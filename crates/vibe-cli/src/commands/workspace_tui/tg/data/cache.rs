@@ -45,7 +45,7 @@ pub(super) fn repo(
     let dir = layout.account_cache_dir(&account.id).ok()?;
     if dir
         .ancestors()
-        .any(|p| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
+        .any(|p| fs::symlink_metadata(p).is_ok_and(|m| vibe_reflink::is_symlink_or_junction(&m)))
     {
         return None;
     }

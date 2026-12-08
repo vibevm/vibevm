@@ -44,14 +44,7 @@ impl Tree {
             };
             #[cfg(not(any(unix, windows)))]
             let (identity, mode) = ((0, 0), u32::from(metadata.permissions().readonly()));
-            let (kind, bytes) = if metadata.is_dir() {
-                (0, Vec::new())
-            } else if metadata.is_file() {
-                let mut file = fs::File::open(path).map_err(|e| io_err(path, e))?;
-                let mut hash = Sha256::new();
-                std::io::copy(&mut file, &mut hash).map_err(|e| io_err(path, e))?;
-                (1, hash.finalize().to_vec())
-            } else if metadata.file_type().is_symlink() {
+            let (kind, bytes) = if vibe_reflink::is_symlink_or_junction(&metadata) {
                 (
                     2,
                     fs::read_link(path)
@@ -60,6 +53,13 @@ impl Tree {
                         .as_encoded_bytes()
                         .to_vec(),
                 )
+            } else if metadata.is_dir() {
+                (0, Vec::new())
+            } else if metadata.is_file() {
+                let mut file = fs::File::open(path).map_err(|e| io_err(path, e))?;
+                let mut hash = Sha256::new();
+                std::io::copy(&mut file, &mut hash).map_err(|e| io_err(path, e))?;
+                (1, hash.finalize().to_vec())
             } else {
                 return Err(WorkspaceError::SpecMaterialization {
                     path: path.into(),
@@ -80,7 +80,7 @@ impl Tree {
                     bytes,
                 },
             );
-            if metadata.is_dir() {
+            if kind == 0 {
                 for entry in fs::read_dir(path).map_err(|e| io_err(path, e))? {
                     visit(root, &entry.map_err(|e| io_err(path, e))?.path(), out)?;
                 }

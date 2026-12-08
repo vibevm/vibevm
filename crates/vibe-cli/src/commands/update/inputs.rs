@@ -20,6 +20,7 @@ use crate::cli::{InstallArgs, UpdateArgs};
 /// `--registry` / `--git` / feature flags, so those default off.
 pub(super) fn install_args_from(args: &UpdateArgs) -> InstallArgs {
     InstallArgs {
+        link_mode: None,
         message_pin: None,
         access_file: None,
         tg_account: None,

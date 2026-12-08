@@ -103,6 +103,7 @@ pub(crate) fn update(
     let project_root = existing_user_project_root()?;
     ensure_locked(&project_root, &package)?;
     let install_args = InstallArgs {
+        link_mode: None,
         message_pin: None,
         access_file: None,
         tg_account: None,
@@ -199,7 +200,7 @@ fn existing_user_project_root() -> Result<PathBuf> {
             root.display()
         )
     })?;
-    if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
+    if vibe_reflink::is_symlink_or_junction(&root_meta) || !root_meta.is_dir() {
         bail!(
             "user MCP project root is not a regular directory: {}",
             root.display()
@@ -211,7 +212,7 @@ fn existing_user_project_root() -> Result<PathBuf> {
             manifest.display()
         )
     })?;
-    if manifest_meta.file_type().is_symlink() || !manifest_meta.is_file() {
+    if vibe_reflink::is_symlink_or_junction(&manifest_meta) || !manifest_meta.is_file() {
         bail!(
             "user MCP project manifest is not a regular file: {}",
             manifest.display()
@@ -286,7 +287,7 @@ fn select_agents(ctx: &output::Context, explicit: Option<&str>) -> Result<Vec<Ag
 
 fn prepare_project(root: &Path) -> Result<()> {
     if let Ok(metadata) = fs::symlink_metadata(root)
-        && (metadata.file_type().is_symlink() || !metadata.is_dir())
+        && (vibe_reflink::is_symlink_or_junction(&metadata) || !metadata.is_dir())
     {
         bail!(
             "user MCP project root is not a regular directory: {}",
@@ -306,7 +307,7 @@ fn prepare_project(root: &Path) -> Result<()> {
             .with_context(|| format!("initializing `{}`", manifest.display())),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
             let metadata = fs::symlink_metadata(&manifest)?;
-            if metadata.file_type().is_symlink() || !metadata.is_file() {
+            if vibe_reflink::is_symlink_or_junction(&metadata) || !metadata.is_file() {
                 bail!(
                     "user MCP project manifest is not a regular file: {}",
                     manifest.display()

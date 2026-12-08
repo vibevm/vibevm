@@ -15,8 +15,7 @@ use vibe_facts::{FactStatus, PackageOverlay, Registry, overlay_file_hash};
 use vibe_specdoc::doc::{Block, BlockNode, Section, SpecDoc, StatusEl, Unit};
 
 use super::slot_diff::{
-    MaterialiseReport, PreparedSlotFile, compute_prepared_payload_hash, reconcile_slot,
-    sort_prepared_files,
+    MaterialiseReport, PreparedSlotFile, compute_prepared_payload_hash, sort_prepared_files,
 };
 use super::{
     CopyMode, SLOT_RECORD_FILENAME, SlotFile, SlotFileDisposition, SlotRecord,
@@ -115,7 +114,7 @@ pub fn materialise_with_spec_format(
 
 mod materialise;
 pub(super) use materialise::load_overlay;
-pub(crate) use materialise::materialise_with_spec_format_report;
+pub(crate) use materialise::{materialise_for_placement, materialise_with_spec_format_report};
 #[cfg(test)]
 mod a3_preservation_tests;
 #[cfg(test)]
@@ -310,7 +309,10 @@ fn collect_files(
         if is_generated_boot_artifact(root, &path) {
             continue;
         }
-        let kind = entry.file_type().map_err(|e| io_err(&path, e))?;
+        let kind = fs::symlink_metadata(&path).map_err(|e| io_err(&path, e))?;
+        if vibe_reflink::is_symlink_or_junction(&kind) {
+            continue;
+        }
         if let Some(view) = view
             && let Ok(relative) = path.strip_prefix(root)
             && !view.admits(relative, kind.is_dir())
@@ -563,9 +565,11 @@ fn collect_hash_files(
             continue;
         }
         let path = entry.path();
-        let kind = entry
-            .file_type()
+        let kind = fs::symlink_metadata(&path)
             .map_err(|e| format!("cannot inspect `{}`: {e}", path.display()))?;
+        if vibe_reflink::is_symlink_or_junction(&kind) {
+            continue;
+        }
         if kind.is_dir() {
             collect_hash_files(&path, root, out)?;
         } else if kind.is_file() {

@@ -252,3 +252,53 @@ fn check_reports_a_slot_whose_hash_the_lock_does_not_pin() {
         "{message}"
     );
 }
+
+#[test]
+fn plain_link_mode_requires_force_without_discovering_or_fetching() {
+    let user = UserScratch::new();
+    let empty = tempfile::tempdir().unwrap();
+    let output = user
+        .vibe()
+        .current_dir(empty.path())
+        .args(["reinstall", "--link-mode", "copy"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--force"));
+    assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn forced_link_modes_share_verified_cas_without_mutating_the_pin() {
+    use std::os::unix::fs::MetadataExt;
+    let user = UserScratch::new();
+    let outer = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    installed(&user, outer.path(), project.path());
+    let slot = slot_dir(project.path());
+    let pin = locked_hash(project.path());
+    for mode in ["hardlink", "symlink", "copy"] {
+        if fs::symlink_metadata(&slot).unwrap().is_symlink() {
+            fs::remove_file(&slot).unwrap();
+        } else {
+            fs::remove_dir_all(&slot).unwrap();
+        }
+        user.vibe()
+            .args(["reinstall", "--force", "--assume-yes", "--link-mode", mode])
+            .arg(project.path())
+            .assert()
+            .success();
+        assert_eq!(
+            fs::symlink_metadata(&slot).unwrap().is_symlink(),
+            mode == "symlink"
+        );
+        if mode != "symlink" {
+            assert_eq!(
+                fs::metadata(slot.join("vibe.toml")).unwrap().nlink() > 1,
+                mode == "hardlink"
+            );
+        }
+        assert_eq!(locked_hash(project.path()), pin);
+    }
+}

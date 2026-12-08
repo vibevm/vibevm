@@ -207,7 +207,7 @@ fn wipe_deps_root(deps_root: &Path, preserve_root_hygiene: bool) -> Result<()> {
             return Err(err).with_context(|| format!("inspecting `{}`", deps_root.display()));
         }
     };
-    if root_meta.file_type().is_symlink() {
+    if vibe_reflink::is_symlink_or_junction(&root_meta) {
         return unlink_symlink_or_junction(deps_root)
             .with_context(|| format!("unlinking symlinked `{}`", deps_root.display()));
     }
@@ -224,10 +224,10 @@ fn wipe_deps_root(deps_root: &Path, preserve_root_hygiene: bool) -> Result<()> {
     {
         let entry = entry.with_context(|| format!("reading entry in `{}`", deps_root.display()))?;
         let path = entry.path();
-        let file_type = entry
-            .file_type()
+        let file_type = std::fs::symlink_metadata(&path)
             .with_context(|| format!("inspecting `{}`", path.display()))?;
-        let is_managed = file_type.is_file()
+        let is_managed = !vibe_reflink::is_symlink_or_junction(&file_type)
+            && file_type.is_file()
             && entry
                 .file_name()
                 .to_str()
@@ -236,7 +236,7 @@ fn wipe_deps_root(deps_root: &Path, preserve_root_hygiene: bool) -> Result<()> {
             kept_any = true;
             continue;
         }
-        if file_type.is_symlink() {
+        if vibe_reflink::is_symlink_or_junction(&file_type) {
             unlink_symlink_or_junction(&path)
                 .with_context(|| format!("unlinking `{}`", path.display()))?;
         } else if file_type.is_dir() {
@@ -261,7 +261,7 @@ fn remove_dir_preserving_symlink_targets(path: &Path) -> Result<()> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(err) => return Err(err).with_context(|| format!("inspecting `{}`", path.display())),
     };
-    if meta.file_type().is_symlink() {
+    if vibe_reflink::is_symlink_or_junction(&meta) {
         return unlink_symlink_or_junction(path)
             .with_context(|| format!("unlinking `{}`", path.display()));
     }
@@ -291,7 +291,7 @@ fn count_slots(deps_root: &Path) -> usize {
     let Ok(meta) = std::fs::symlink_metadata(deps_root) else {
         return 0;
     };
-    if meta.file_type().is_symlink() {
+    if vibe_reflink::is_symlink_or_junction(&meta) {
         return 1;
     }
     if !meta.is_dir() {
@@ -301,7 +301,10 @@ fn count_slots(deps_root: &Path) -> usize {
         .map(|entries| {
             entries
                 .flatten()
-                .filter(|e| e.file_type().is_ok_and(|ft| ft.is_dir() || ft.is_symlink()))
+                .filter(|e| {
+                    std::fs::symlink_metadata(e.path())
+                        .is_ok_and(|ft| vibe_reflink::is_symlink_or_junction(&ft) || ft.is_dir())
+                })
                 .count()
         })
         .unwrap_or(0)

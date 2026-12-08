@@ -486,6 +486,12 @@ fn run_inner(
         force::run(
             ctx,
             force::Forced {
+                placement: &vibe_workspace::install::SlotPlacementPolicy::resolve(
+                    &workspace.root,
+                    &workspace.root_manifest,
+                    args.link_mode.map(crate::cli::link_choice),
+                    user_config.linking.mode,
+                )?,
                 args: &args,
                 identity: &identity,
                 workspace,

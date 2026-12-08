@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
+use vibe_core::PackageName;
 use vibe_core::manifest::SpecFormat;
-use vibe_core::{PackageName, layout};
 use vibe_extension_registry::DependencyProviderId;
 
 use crate::boot::hybrid::fingerprint::{NativePendingFrame, fingerprints_with_pending};
@@ -94,7 +94,7 @@ pub(in crate::install::bootgen) fn emit_package_units_bound<P: OwnerNativeCompil
             shared,
             spec_format,
         );
-        let boot_dir = workspace_root.join(slot).join(layout::current_boot_dir());
+        let boot_dir = super::private_unit_boot_dir(workspace_root, slot)?;
         let fingerprints = fingerprints_with_pending(table, versions, plan_digests, &pending);
         let fingerprint = fingerprints.get(&id).map(String::as_str).unwrap_or("");
         let unit_trace = trace

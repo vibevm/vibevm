@@ -50,6 +50,11 @@ pub struct SlotLifecycleTarget {
     implements = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-020#MODERN-SLOT-EXECUTION"
 )]
 pub trait SlotLifecycle {
+    /// Unknown callbacks may mutate every target. A planned engine can narrow this.
+    fn needs_private_slot(&self, _dep: &ResolvedDep) -> bool {
+        true
+    }
+
     fn targets_ready(&self, _targets: &[SlotLifecycleTarget]) -> Result<(), String> {
         Ok(())
     }
@@ -104,6 +109,7 @@ impl<'a> SlotLifecycleMode<'a> {
 /// from the shared store first: a callback may rewrite any recorded file,
 /// and a retained hardlink would carry that write into another slot.
 fn callback_slot(
+    callback: &dyn SlotLifecycle,
     dep: &ResolvedDep,
     workspace_root: &Path,
 ) -> Result<std::path::PathBuf, WorkspaceError> {
@@ -115,7 +121,9 @@ fn callback_slot(
         ));
     }
     let slot = vibedeps::slot_abs_path(workspace_root, &dep.group, &dep.name, &dep.version);
-    vibedeps::detach_recorded_hardlinks(&slot)?;
+    if callback.needs_private_slot(dep) {
+        vibedeps::detach_recorded_hardlinks(&slot)?;
+    }
     Ok(slot)
 }
 
@@ -124,7 +132,7 @@ fn run_pre_slot_lifecycle(
     dep: &ResolvedDep,
     workspace_root: &Path,
 ) -> Result<(), WorkspaceError> {
-    let slot = callback_slot(dep, workspace_root)?;
+    let slot = callback_slot(callback, dep, workspace_root)?;
     callback
         .pre_install(context_with_slot(dep, &slot))
         .map_err(|reason| WorkspaceError::SlotLifecycle {
@@ -150,7 +158,7 @@ pub fn run_post_install_slot_lifecycle(
     };
     let (workspace_root, eligible_deps) = plan.into_parts();
     for dep in &eligible_deps {
-        let slot = callback_slot(dep, &workspace_root)?;
+        let slot = callback_slot(callback, dep, &workspace_root)?;
         callback
             .post_install(context_with_slot(dep, &slot))
             .map_err(|reason| WorkspaceError::SlotLifecycle {

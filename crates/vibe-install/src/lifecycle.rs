@@ -549,6 +549,14 @@ fn provider_version(provider: &ExtensionProvider) -> Option<String> {
 }
 
 impl SlotLifecycle for InstallSlotLifecycle {
+    fn needs_private_slot(&self, dep: &ResolvedDep) -> bool {
+        self.plan.running().any(|entry| {
+            entry.slot_target.group == dep.group.as_str()
+                && entry.slot_target.name == dep.name
+                && entry.slot_target.version == dep.version.to_string()
+        })
+    }
+
     fn targets_ready(&self, targets: &[SlotLifecycleTarget]) -> std::result::Result<(), String> {
         self.record_targets(targets)?;
         self.observer.observe(&self.plan.for_targets(targets))

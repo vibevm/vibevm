@@ -9,6 +9,9 @@ use std::path::PathBuf;
 
 #[derive(Debug, clap::Args)]
 pub struct ReinstallArgs {
+    /// Placement of fresh immutable slots; requires a pinned --force reinstall.
+    #[arg(long, value_enum, requires = "force")]
+    pub link_mode: Option<super::LinkModeArg>,
     /// Any directory inside the workspace. Discovery bubbles up to the
     /// absolute workspace root; `vibe reinstall` regenerates the boot
     /// artifacts of every node. Defaults to the current directory.

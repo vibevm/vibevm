@@ -442,7 +442,7 @@ fn validate_relative_path(field: &str, value: &str) -> Result<(), ValidationErro
 
 fn refuse_record_symlink(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => Err(format!(
+        Ok(metadata) if vibe_reflink::is_symlink_or_junction(&metadata) => Err(format!(
             "slot record I/O failure at `{}`: refusing to follow a symbolic link",
             path.display()
         )),

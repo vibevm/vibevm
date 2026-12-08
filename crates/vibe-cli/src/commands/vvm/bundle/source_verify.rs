@@ -107,7 +107,7 @@ fn collect_source_files(root: &Path, dir: &Path, files: &mut BTreeSet<String>) -
             let child_depth = depth + 1;
             check_scan_limits(visited, child_depth, relative.to_string_lossy().len())?;
             let metadata = fs::symlink_metadata(entry.path())?;
-            if metadata.file_type().is_symlink() {
+            if vibe_reflink::is_symlink_or_junction(&metadata) {
                 bail!("extracted source contains a symlink");
             }
             if metadata.is_dir() {

@@ -69,3 +69,16 @@ pub struct InstallExecution<'a> {
     /// every layer below.
     pub trace: Option<&'a TraceRun>,
 }
+
+impl InstallExecution<'_> {
+    /// Execute a project installation with the supplied CLI and user linking preferences.
+    pub fn with_slot_linking(
+        self,
+        after: &mut dyn crate::ports::AfterDurableWorld,
+        roots: &[vibe_resolver::RetainedSourceCandidate],
+        cli: Option<vibe_core::user_config::LinkingModeChoice>,
+        user: Option<vibe_core::user_config::LinkingModeChoice>,
+    ) -> anyhow::Result<super::InstallRun> {
+        super::execute_with_linking(self, after, roots, Some((cli, user)))
+    }
+}

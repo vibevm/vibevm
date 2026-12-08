@@ -56,7 +56,7 @@ pub(crate) fn detach_recorded_hardlinks(slot: &Path) -> Result<(), WorkspaceErro
 
         let parent = destination
             .parent()
-            .expect("a validated recorded path always has a parent");
+            .ok_or_else(|| materialisation_error(&destination, "missing parent"))?;
         let mut temporary = tempfile::Builder::new()
             .prefix(".vibe-cow-")
             .tempfile_in(parent)
@@ -156,7 +156,7 @@ fn validate_parent_chain(slot: &Path, relative: &Path) -> Result<(), WorkspaceEr
 
 fn validate_real_directory(path: &Path) -> Result<(), WorkspaceError> {
     let metadata = fs::symlink_metadata(path).map_err(|error| io_err(path, error))?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+    if vibe_reflink::is_symlink_or_junction(&metadata) || !metadata.is_dir() {
         return Err(materialisation_error(
             path,
             "recorded payload parent is not a real directory",
@@ -212,7 +212,6 @@ fn open_recorded_file(path: &Path) -> io::Result<OpenedFile> {
 
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const FILE_ATTRIBUTE_DIRECTORY: u64 = 0x0000_0010;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u64 = 0x0000_0400;
 
     let file = OpenOptions::new()
         .read(true)
@@ -220,7 +219,7 @@ fn open_recorded_file(path: &Path) -> io::Result<OpenedFile> {
         .open(path)?;
     let information = file::information(&file)?;
     let attributes = information.file_attributes();
-    if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+    if vibe_reflink::is_symlink_or_junction(&file.metadata()?) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "recorded payload is a reparse point or symbolic link",

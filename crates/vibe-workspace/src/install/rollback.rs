@@ -226,6 +226,13 @@ impl InstallRollback {
         Ok(())
     }
 
+    pub(super) fn record_created(&mut self, slot: &Path, ancestors: Vec<PathBuf>) {
+        self.steps.push(Step::Created {
+            path: slot.into(),
+            ancestors,
+        });
+    }
+
     /// Before `slot` is replaced whole (an in-place clone moved in): a present
     /// slot is stashed, so the replacement finds nothing to delete.
     pub(crate) fn before_replace(&mut self, slot: &Path) -> Result<(), WorkspaceError> {
@@ -497,7 +504,7 @@ fn undo_step(step: Step) -> Result<(), String> {
 
 /// The ancestors of `path` that do not exist yet, deepest first: what an
 /// apply that creates `path` also creates, and what its undo removes again.
-fn missing_ancestors(path: &Path) -> Vec<PathBuf> {
+pub(super) fn missing_ancestors(path: &Path) -> Vec<PathBuf> {
     path.ancestors()
         .skip(1)
         .take_while(|dir| !dir.as_os_str().is_empty() && fs::symlink_metadata(dir).is_err())
@@ -519,6 +526,9 @@ fn remove_created_ancestors(ancestors: &[PathBuf]) {
 
 fn remove_any(path: &Path) -> Result<(), String> {
     let removed = match fs::symlink_metadata(path) {
+        Ok(metadata) if vibe_reflink::is_symlink_or_junction(&metadata) => {
+            crate::vibedeps::cas::unlink_symlink_or_junction(path)
+        }
         Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(path),
         Ok(_) => fs::remove_file(path),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -534,16 +544,21 @@ fn describe(path: &Path, error: std::io::Error) -> String {
 /// Copy `from` to `to`: regular files byte for byte, with their modification
 /// time where the platform allows, and symbolic links recreated.
 fn copy_tree(from: &Path, to: &Path) -> Result<(), WorkspaceError> {
+    if vibe_reflink::is_symlink_or_junction(
+        &fs::symlink_metadata(from).map_err(|e| io_err(from, e))?,
+    ) {
+        return copy_symlink(from, to);
+    }
     fs::create_dir_all(to).map_err(|error| io_err(to, error))?;
     for entry in fs::read_dir(from).map_err(|error| io_err(from, error))? {
         let entry = entry.map_err(|error| io_err(from, error))?;
         let source = entry.path();
         let target = to.join(entry.file_name());
-        let kind = entry.file_type().map_err(|error| io_err(&source, error))?;
-        if kind.is_dir() {
-            copy_tree(&source, &target)?;
-        } else if kind.is_symlink() {
+        let kind = fs::symlink_metadata(&source).map_err(|error| io_err(&source, error))?;
+        if vibe_reflink::is_symlink_or_junction(&kind) {
             copy_symlink(&source, &target)?;
+        } else if kind.is_dir() {
+            copy_tree(&source, &target)?;
         } else {
             fs::copy(&source, &target).map_err(|error| io_err(&target, error))?;
             // Best effort: the bytes are what an undo must restore, and a
@@ -569,12 +584,11 @@ fn copy_symlink(source: &Path, target: &Path) -> Result<(), WorkspaceError> {
 }
 
 #[cfg(not(unix))]
-fn copy_symlink(source: &Path, target: &Path) -> Result<(), WorkspaceError> {
-    // Creating a symbolic link needs a privilege Windows rarely grants; the
-    // pointed-at bytes are the closest faithful copy.
-    fs::copy(source, target)
-        .map(drop)
-        .map_err(|error| io_err(target, error))
+fn copy_symlink(source: &Path, _target: &Path) -> Result<(), WorkspaceError> {
+    Err(WorkspaceError::SpecMaterialization {
+        path: source.into(),
+        reason: "cannot safely back up a reparse point".into(),
+    })
 }
 
 #[cfg(test)]

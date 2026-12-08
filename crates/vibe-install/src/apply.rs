@@ -416,6 +416,7 @@ fn apply_metadata_checked<S: InstallSource + ?Sized>(
     let (mut outcome, native) = match native {
         Some(native) => {
             let NativeApplyPreparation {
+                placement,
                 prepare: prepare_lowering,
                 run,
                 platform,
@@ -434,21 +435,22 @@ fn apply_metadata_checked<S: InstallSource + ?Sized>(
                         .with_cancellation(progress.cancellation().clone()),
                 )
             };
-            let prepared =
-                vibe_workspace::install::apply_resolution_with_spec_format_and_slot_lifecycle_traced_native_progress_placements(
-                    &workspace,
-                    &resolution,
-                    slot_integrity,
-                    spec_format,
-                    Some(&slot_verifier),
-                    lifecycle,
-                    trace,
-                    &mut prepare,
-                    run,
-                    &mut make_provider,
-                    &progress,
-                    &placements,
-                ).map_err(deferred::workspace_error)?;
+            let prepared = vibe_workspace::install::apply_native_with_slot_placement(
+                &workspace,
+                &resolution,
+                slot_integrity,
+                spec_format,
+                Some(&slot_verifier),
+                lifecycle,
+                trace,
+                &mut prepare,
+                run,
+                &mut make_provider,
+                &progress,
+                &placements,
+                placement,
+            )
+            .map_err(deferred::workspace_error)?;
             (prepared.outcome, Some(prepared.carriage))
         }
         None => (

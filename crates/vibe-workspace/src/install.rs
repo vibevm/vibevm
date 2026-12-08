@@ -73,11 +73,12 @@ pub use model::{
 pub use placement::PreparedSlotPlacement;
 
 pub use lifecycle_apply::{
-    apply_resolution_with_spec_format_and_slot_lifecycle_traced,
+    apply_native_with_slot_placement, apply_resolution_with_spec_format_and_slot_lifecycle_traced,
     apply_resolution_with_spec_format_and_slot_lifecycle_traced_native,
     apply_resolution_with_spec_format_and_slot_lifecycle_traced_native_progress,
     apply_resolution_with_spec_format_and_slot_lifecycle_traced_native_progress_placements,
     apply_resolution_with_spec_format_and_slot_lifecycle_traced_placements,
+    apply_with_slot_placement,
 };
 use slot_lifecycle::PreInstallPlan;
 pub use slot_lifecycle::{
@@ -101,6 +102,8 @@ pub use bootgen::{
     regenerate_boot_traced, regenerate_boot_with_spec_format,
 };
 pub use bootgen::{verify_boot_graph, verify_boot_graph_with_spec_format};
+mod slot_placement_policy;
+pub use slot_placement_policy::SlotPlacementPolicy;
 mod native;
 pub use native::{
     NativeInstallCarriage, NativeInstallOutcome, NativeInstallReplayError,
@@ -141,7 +144,7 @@ fn materialise_resolution_with_spec_format(
     resolution: &[ResolvedDep],
     options: MaterialiseOptions<'_>,
 ) -> Result<Materialised, WorkspaceError> {
-    materialise_resolution_with_prepared(workspace_root, resolution, options, &[])
+    materialise_resolution_with_prepared(workspace_root, resolution, options, &[], None)
 }
 
 fn materialise_resolution_with_prepared(
@@ -149,6 +152,7 @@ fn materialise_resolution_with_prepared(
     resolution: &[ResolvedDep],
     options: MaterialiseOptions<'_>,
     prepared: &[&dyn PreparedSlotPlacement],
+    placement: Option<&SlotPlacementPolicy>,
 ) -> Result<Materialised, WorkspaceError> {
     source_admission::validate_source_resolution(workspace_root, resolution, options.spec_format)?;
     placement::validate_prepared(workspace_root, resolution, prepared)?;
@@ -299,9 +303,16 @@ fn materialise_resolution_with_prepared(
             continue;
         }
         let slot = vibedeps::slot_rel_path(&dep.group, &dep.name, &dep.version);
-        let present =
-            vibedeps::is_materialised(workspace_root, &dep.group, &dep.name, &dep.version);
         let slot_abs = vibedeps::slot_abs_path(workspace_root, &dep.group, &dep.name, &dep.version);
+        let slot_meta = match std::fs::symlink_metadata(&slot_abs) {
+            Ok(m) => Some(m),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(io_err(&slot_abs, e)),
+        };
+        let linked = slot_meta
+            .as_ref()
+            .is_some_and(vibe_reflink::is_symlink_or_junction);
+        let present = slot_meta.as_ref().is_some_and(|m| !linked && m.is_dir());
         // PROP-045: representation freshness precedes every presence-based
         // trust decision. A changed project/user setting always re-materialises.
         let format_current = present && vibedeps::format_is_current(&slot_abs, spec_format);
@@ -363,20 +374,56 @@ fn materialise_resolution_with_prepared(
             continue;
         }
         let source_hash = required_source_hash(dep)?;
-        if let Some(rollback) = rollback.as_deref_mut() {
-            rollback.before_reconcile(&slot_abs)?;
+        let cas =
+            placement.filter(|_| placement::cas_eligible(dep) && (slot_meta.is_none() || linked));
+        if linked && cas.is_none() {
+            return Err(WorkspaceError::SpecMaterialization {
+                path: slot_abs,
+                reason: "refusing to reconcile through a linked slot".into(),
+            });
         }
-        let materialise_report = vibedeps::materialise_with_spec_format_report(
+        let fresh_cas = cas.is_some() && slot_meta.is_none();
+        let ancestors = fresh_cas.then(|| rollback::missing_ancestors(&slot_abs));
+        if let Some(rollback) = rollback.as_deref_mut().filter(|_| !fresh_cas) {
+            if linked {
+                rollback.before_replace(&slot_abs)?;
+            } else {
+                rollback.before_reconcile(&slot_abs)?;
+            }
+        }
+        let materialise_report = vibedeps::materialise_for_placement(
             workspace_root,
             &dep.group,
             &dep.name,
             &dep.version,
             &dep.content_dir,
-            copy_mode_for(&dep.manifest),
+            if cas.is_some() {
+                vibedeps::CopyMode::Copy
+            } else {
+                copy_mode_for(&dep.manifest)
+            },
             spec_format,
             source_hash,
             Some(&dep.manifest),
+            cas.map(|policy| {
+                (
+                    policy.store_root.as_path(),
+                    match placement::link_mode_for_dep(dep, policy.mode) {
+                        vibe_reflink::LinkMode::Hardlink
+                            if lifecycle
+                                .callback()
+                                .is_some_and(|cb| cb.needs_private_slot(dep)) =>
+                        {
+                            vibe_reflink::LinkMode::Copy
+                        }
+                        mode => mode,
+                    },
+                )
+            }),
         )?;
+        if let (Some(rollback), Some(ancestors)) = (rollback.as_deref_mut(), ancestors) {
+            rollback.record_created(&slot_abs, ancestors);
+        }
         if materialise_report.payload_changed() {
             post_install_deps.push(dep.clone());
             pre_install.defer(dep);

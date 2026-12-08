@@ -94,24 +94,39 @@ pub fn execute_prepared_with_selected_roots(
     after_durable_world: &mut dyn AfterDurableWorld,
     selected_roots: &[vibe_resolver::RetainedSourceCandidate],
 ) -> Result<InstallRun> {
+    execute_with_linking(execution, after_durable_world, selected_roots, None)
+}
+
+type LinkPreferences = Option<(
+    Option<vibe_core::user_config::LinkingModeChoice>,
+    Option<vibe_core::user_config::LinkingModeChoice>,
+)>;
+fn execute_with_linking(
+    execution: InstallExecution<'_>,
+    after_durable_world: &mut dyn AfterDurableWorld,
+    selected_roots: &[vibe_resolver::RetainedSourceCandidate],
+    linking: LinkPreferences,
+) -> Result<InstallRun> {
     let scratch = RunScratch::fresh(&execution.lease, &execution.metadata, false);
     let emit_machine_failure = execution.observer.emit_machine_failure();
-    let result = execute_owned(execution, after_durable_world, selected_roots).and_then(|run| {
-        if run.parked.is_none()
-            && let Err(error) = vibe_workspace::specmap_authority::verify_current(&run.project_root)
-        {
-            return Err(crate::failure::carry(crate::failure::MeasuredFailure {
-                original: error.into(),
-                evidence: crate::failure::Measurement::InstallBarrier {
-                    progress: Box::new(run.progress),
-                    reports: run.slot_reports,
-                    packages_resolved: run.packages_resolved,
-                },
-                emit_machine_failure,
-            }));
-        }
-        Ok(run)
-    });
+    let result =
+        execute_owned(execution, after_durable_world, selected_roots, linking).and_then(|run| {
+            if run.parked.is_none()
+                && let Err(error) =
+                    vibe_workspace::specmap_authority::verify_current(&run.project_root)
+            {
+                return Err(crate::failure::carry(crate::failure::MeasuredFailure {
+                    original: error.into(),
+                    evidence: crate::failure::Measurement::InstallBarrier {
+                        progress: Box::new(run.progress),
+                        reports: run.slot_reports,
+                        packages_resolved: run.packages_resolved,
+                    },
+                    emit_machine_failure,
+                }));
+            }
+            Ok(run)
+        });
     scratch.settle(result.as_ref().is_err_and(|error| {
         !matches!(
             error.downcast_ref::<vibe_install::Error>(),
@@ -125,6 +140,7 @@ fn execute_owned(
     execution: InstallExecution<'_>,
     after_durable_world: &mut dyn AfterDurableWorld,
     selected_roots: &[vibe_resolver::RetainedSourceCandidate],
+    linking: LinkPreferences,
 ) -> Result<InstallRun> {
     let InstallExecution {
         args,
@@ -542,6 +558,16 @@ fn execute_owned(
             }
             ready::apply(
                 ready::ReadyApply {
+                    placement: linking
+                        .map(|(cli, user)| {
+                            vibe_workspace::install::SlotPlacementPolicy::resolve(
+                                &workspace.root,
+                                &workspace.root_manifest,
+                                cli,
+                                user,
+                            )
+                        })
+                        .transpose()?,
                     project_root: &project_root,
                     workspace: &workspace,
                     resolver: resolver.as_ref(),

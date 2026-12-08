@@ -60,6 +60,7 @@ impl SlotVerifier for SourceHashes {
 }
 
 pub(super) struct Forced<'a> {
+    pub(super) placement: &'a vibe_workspace::install::SlotPlacementPolicy,
     pub(super) args: &'a ReinstallArgs,
     pub(super) identity: &'a ReinstallIdentity,
     pub(super) workspace: &'a Workspace,
@@ -82,6 +83,7 @@ pub(super) fn run(ctx: &output::Context, inputs: Forced<'_>) -> Result<Reinstall
         return regenerate_only(ctx, &inputs);
     }
     let Forced {
+        placement,
         args,
         identity,
         workspace,
@@ -272,6 +274,7 @@ pub(super) fn run(ctx: &output::Context, inputs: Forced<'_>) -> Result<Reinstall
     let outcome = apply(
         ctx,
         Apply {
+            placement,
             lifecycle: &lifecycle,
             identity,
             workspace,
@@ -300,6 +303,7 @@ pub(super) fn run(ctx: &output::Context, inputs: Forced<'_>) -> Result<Reinstall
 }
 
 struct Apply<'a> {
+    placement: &'a vibe_workspace::install::SlotPlacementPolicy,
     lifecycle: &'a InstallSlotLifecycle,
     identity: &'a ReinstallIdentity,
     workspace: &'a Workspace,
@@ -316,6 +320,7 @@ struct Apply<'a> {
 
 fn apply(ctx: &output::Context, inputs: Apply<'_>) -> Result<ReinstallDraft> {
     let Apply {
+        placement,
         lifecycle,
         identity,
         workspace,
@@ -331,7 +336,7 @@ fn apply(ctx: &output::Context, inputs: Apply<'_>) -> Result<ReinstallDraft> {
         .progress()
         .task("Materialising locked packages and regenerating boot");
     materialising.set_progress(0, Some(resolution.len() as u64), "packages");
-    let applied = apply_resolution_with_spec_format_and_slot_lifecycle_traced(
+    let applied = vibe_workspace::install::apply_with_slot_placement(
         workspace,
         resolution,
         SlotIntegrity::Verify,
@@ -339,6 +344,8 @@ fn apply(ctx: &output::Context, inputs: Apply<'_>) -> Result<ReinstallDraft> {
         Some(&source_hashes),
         SlotLifecycleMode::Callback(lifecycle),
         trace,
+        &[],
+        Some(placement),
     );
     // A hosted row parked: a durable handoff for THIS command, reported as
     // `reinstall` with `resume: vibe reinstall`, exit 0, nothing paid for and

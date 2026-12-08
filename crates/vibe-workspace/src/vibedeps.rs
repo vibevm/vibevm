@@ -33,6 +33,7 @@ use crate::{WorkspaceError, layout_paths};
 
 mod build_ignore;
 pub mod cas;
+mod cas_image;
 mod declared_read;
 mod derived;
 mod drift_diag;
@@ -61,6 +62,8 @@ pub use hygiene::{
 pub(crate) use source_policy::validate_source_inputs;
 
 pub use build_ignore::{BUILD_OUTPUT_IGNORES, ensure_build_output_ignores};
+pub(crate) use derived::materialise_for_placement;
+#[cfg(test)]
 pub(crate) use derived::materialise_with_spec_format_report;
 pub use derived::{
     CONVERTER_RECIPE, DERIVED_MANIFEST_FILENAME, DeclaredDerivationPreflight, DerivedFile,
@@ -211,7 +214,7 @@ pub(crate) fn materialise_with_report(
 }
 
 fn materialise_observed_report(
-    workspace_root: &Path,
+    target: &cas_image::Target,
     group: &Group,
     name: &str,
     version: &semver::Version,
@@ -220,7 +223,6 @@ fn materialise_observed_report(
     source_hash: &ContentHash,
 ) -> Result<MaterialiseReport, WorkspaceError> {
     let content_src = policy.root();
-    let slot = slot_abs_path(workspace_root, group, name, version);
     let slot_label = slot_rel_path(group, name, version);
 
     if !content_src.is_dir() {
@@ -284,7 +286,7 @@ fn materialise_observed_report(
         files,
     };
     policy.validate_prepared(&incoming)?;
-    slot_diff::reconcile_slot(&slot, &incoming, &record)
+    target.publish(false, &incoming, &record)
 }
 
 fn refuse_reserved_source_record(content_src: &Path) -> Result<(), WorkspaceError> {
@@ -316,7 +318,7 @@ pub fn remove_slot(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(io_err(&slot, error)),
     };
-    if meta.file_type().is_symlink() {
+    if vibe_reflink::is_symlink_or_junction(&meta) {
         cas::unlink_symlink_or_junction(&slot).map_err(|e| io_err(&slot, e))?;
     } else if meta.is_dir() {
         fs::remove_dir_all(&slot).map_err(|e| io_err(&slot, e))?;

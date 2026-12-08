@@ -41,7 +41,7 @@ pub(super) fn prune_stale_slots(
         Err(err) => return Err(io_err(&vibedeps_dir, err)),
     };
     // Whole-root symlinked `vibedeps` is shared across worktrees: safe no-op.
-    if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
+    if vibe_reflink::is_symlink_or_junction(&root_meta) || !root_meta.is_dir() {
         return Ok(Vec::new());
     }
 
@@ -50,10 +50,9 @@ pub(super) fn prune_stale_slots(
     for kind_name in fs::read_dir(&vibedeps_dir).map_err(|e| io_err(&vibedeps_dir, e))? {
         let kind_name = kind_name.map_err(|e| io_err(&vibedeps_dir, e))?;
         let kind_name_dir = kind_name.path();
-        let kind_ft = kind_name
-            .file_type()
-            .map_err(|e| io_err(&kind_name_dir, e))?;
-        if kind_ft.is_symlink() || !kind_ft.is_dir() {
+        let kind_ft =
+            fs::symlink_metadata(&kind_name_dir).map_err(|e| io_err(&kind_name_dir, e))?;
+        if vibe_reflink::is_symlink_or_junction(&kind_ft) || !kind_ft.is_dir() {
             continue;
         }
         // An in-place slot is the `<kind>-<name>` dir itself — a git working
@@ -70,7 +69,7 @@ pub(super) fn prune_stale_slots(
             let version_dir = version.path();
             let version_meta =
                 fs::symlink_metadata(&version_dir).map_err(|e| io_err(&version_dir, e))?;
-            let is_symlink = version_meta.file_type().is_symlink();
+            let is_symlink = vibe_reflink::is_symlink_or_junction(&version_meta);
             if !is_symlink && !version_meta.is_dir() {
                 continue;
             }
