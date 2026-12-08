@@ -197,7 +197,9 @@ fn a_drop_whose_aggregate_holds_only_this_host_installs_and_is_still_verified() 
     .unwrap_err();
     let text = format!("{error:#}");
     assert!(
-        text.contains("digest") || text.contains("byte limit"),
+        text.contains("distribution bundle integrity mismatch")
+            || text.contains("digest")
+            || text.contains("byte limit"),
         "{text}"
     );
     assert!(active_selector(&store).starts_with("tag:1.1.0#"));
@@ -318,7 +320,9 @@ fn a_drop_never_weakens_the_published_digests() {
     .unwrap_err();
     let text = format!("{error:#}");
     assert!(
-        text.contains("digest") || text.contains("byte limit"),
+        text.contains("distribution bundle integrity mismatch")
+            || text.contains("digest")
+            || text.contains("byte limit"),
         "{text}"
     );
     assert!(store.active().unwrap().is_none(), "nothing was installed");
