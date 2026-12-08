@@ -307,17 +307,16 @@ impl ForgeProvider for Project {
             Forge::GitVerse => gitverse::route(self, n),
         };
         let credential = resolve_forge_token(token);
-        if let (Some(prog), Some(c)) = (program, cli) {
-            if let Ok(bytes) = c.run(prog, &args)
-                && bytes.len() <= 1_048_576
-                && let Ok(v) = serde_json::from_slice(&bytes)
-                && let Ok(r) = review(self, n, &v)
-                && !credential
-                    .as_ref()
-                    .is_some_and(|t| r.contains_secret(t.expose()))
-            {
-                return Ok(r);
-            }
+        if let (Some(prog), Some(c)) = (program, cli)
+            && let Ok(bytes) = c.run(prog, &args)
+            && bytes.len() <= 1_048_576
+            && let Ok(v) = serde_json::from_slice(&bytes)
+            && let Ok(r) = review(self, n, &v)
+            && !credential
+                .as_ref()
+                .is_some_and(|t| r.contains_secret(t.expose()))
+        {
+            return Ok(r);
         }
         if self.kind == Forge::Azure {
             return Err(ForgeError::Unavailable);

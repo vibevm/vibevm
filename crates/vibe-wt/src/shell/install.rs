@@ -50,7 +50,7 @@ fn decode(raw: &[u8]) -> WtResult<(&[u8], String)> {
             if bytes.len() % 2 != 0 {
                 return Err(err("invalid UTF-16 profile"));
             }
-            let units = bytes.chunks_exact(2).map(|p| {
+            let units = bytes.as_chunks::<2>().0.iter().map(|p| {
                 if bom[0] == 255 {
                     u16::from_le_bytes([p[0], p[1]])
                 } else {

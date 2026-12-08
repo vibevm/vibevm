@@ -26,7 +26,7 @@ pub use shell::{ProfileArgs, ShellArgs, ShellInitArgs, ShellSubcommand};
 pub use step::{PushArgs, StepArgs, StepSubcommand};
 pub use trash::{TrashArgs, TrashSubcommand};
 
-pub use dispatch::run_from_args;
+pub use dispatch::{HostHooks, run_from_args, run_from_args_with_host};
 
 /// Type alias matching external callers expecting `Cli`.
 ///

@@ -150,7 +150,7 @@ enum Job {
 }
 enum Event {
     Inventory(WtResult<Vec<Row>>),
-    Row(usize, Row),
+    Row(usize, Box<Row>),
     Preview(usize, usize, String, Arc<AtomicBool>),
 }
 pub(super) struct Collector {
@@ -189,7 +189,7 @@ impl Collector {
                         break;
                     }
                     let e = match job {
-                        Job::Row(i, r) => Event::Row(i, enrich(r, &stop)),
+                        Job::Row(i, r) => Event::Row(i, Box::new(enrich(r, &stop))),
                         Job::Preview(i, t, r, c) => {
                             Event::Preview(i, t, preview::selected(&r, t, &c), c)
                         }
@@ -229,7 +229,7 @@ impl Collector {
                     rank = true;
                 }
                 Event::Row(i, r) => {
-                    m.rows[i] = r;
+                    m.rows[i] = *r;
                     rank |= !m.query.is_empty();
                 }
                 Event::Preview(i, t, text, generation) => {

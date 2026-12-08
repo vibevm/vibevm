@@ -44,7 +44,7 @@ impl Snapshot {
     }
 }
 /// Version 1 of `vwt/hooks/index.json`: `{"version":1,"worktrees":{"<canonical path>":{"state":"running"}}}`.
-/// Values: pending, running, passed, failed, skipped. Unsupported versions, paths and states have no badge.
+/// Accepts the runner ledger (`schema:1`) and legacy badges (`version:1`). Unknown states have no badge.
 /// ```
 /// let d=tempfile::tempdir()?;
 /// assert!(vibe_wt::cache::HookIndex::load(d.path()).badge(d.path()).is_none());
@@ -52,6 +52,7 @@ impl Snapshot {
 /// ```
 #[derive(Default, Deserialize)]
 pub struct HookIndex {
+    #[serde(alias = "schema")]
     version: u8,
     worktrees: BTreeMap<PathBuf, Badge>,
 }
@@ -75,7 +76,21 @@ impl HookIndex {
     /// ```
     pub fn badge(&self, tree: &Path) -> Option<&str> {
         let s = self.worktrees.get(tree)?.state.as_str();
-        (self.version == 1 && matches!(s, "pending" | "running" | "passed" | "failed" | "skipped"))
-            .then_some(s)
+        (self.version == 1
+            && matches!(
+                s,
+                "pending"
+                    | "running"
+                    | "passed"
+                    | "failed"
+                    | "skipped"
+                    | "queued"
+                    | "starting"
+                    | "cancelling"
+                    | "succeeded"
+                    | "cancelled"
+                    | "orphaned"
+            ))
+        .then_some(s)
     }
 }

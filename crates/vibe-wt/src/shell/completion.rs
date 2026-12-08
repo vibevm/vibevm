@@ -108,18 +108,17 @@ fn repo_values(p: &Path, v: &mut BTreeSet<String>) {
         "--absolute-git-dir",
         "--path-format=absolute",
         "--git-common-dir",
-    ]) {
-        if let Some(dir) = String::from_utf8_lossy(&b).lines().last() {
-            let mut text = String::new();
-            if std::fs::File::open(PathBuf::from(dir).join("vwt/state.toml"))
-                .and_then(|f| f.take(1024 * 1024).read_to_string(&mut text))
-                .is_ok()
-                && let Ok(s) = toml::from_str::<SlotState>(&text)
-            {
-                for slot in s.allocations {
-                    v.insert(slot.branch);
-                    v.insert(slot.path.to_string_lossy().into_owned());
-                }
+    ]) && let Some(dir) = String::from_utf8_lossy(&b).lines().last()
+    {
+        let mut text = String::new();
+        if std::fs::File::open(PathBuf::from(dir).join("vwt/state.toml"))
+            .and_then(|f| f.take(1024 * 1024).read_to_string(&mut text))
+            .is_ok()
+            && let Ok(s) = toml::from_str::<SlotState>(&text)
+        {
+            for slot in s.allocations {
+                v.insert(slot.branch);
+                v.insert(slot.path.to_string_lossy().into_owned());
             }
         }
     }

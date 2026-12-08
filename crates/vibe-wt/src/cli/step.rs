@@ -113,6 +113,9 @@ pub enum StepSubcommand {
         /// Request relocation even if ordinary checks warn.
         #[arg(long)]
         force: bool,
+        /// Attest that the external owner released this unmanaged checkout.
+        #[arg(long)]
+        ownership_released: bool,
     },
 }
 

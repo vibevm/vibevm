@@ -80,20 +80,19 @@ fn policy_precedence_and_stream_redirection() {
 }
 
 #[test]
-fn new_controls_do_not_silently_run_existing_operations() {
+fn new_controls_do_not_mutate_without_a_repository() {
+    let tmp = tempfile::tempdir().unwrap();
     for args in [
         "list --only-dirty",
         "remove topic --kill-holders",
         "init --background",
         "switch",
     ] {
-        let cli =
+        let mut cli =
             WtCli::try_parse_from(std::iter::once("vwt").chain(args.split_whitespace())).unwrap();
-        let err = run_from_args(cli, &WtEnv::empty()).unwrap_err();
-        assert!(
-            matches!(err, crate::WtError::FeatureUnavailable { .. }),
-            "{err}"
-        );
+        cli.chdir = Some(tmp.path().into());
+        assert!(run_from_args(cli, &WtEnv::empty()).is_err());
+        assert_eq!(tmp.path().read_dir().unwrap().count(), 0);
     }
 }
 

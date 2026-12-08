@@ -21,6 +21,32 @@ mod protocol;
 mod runner;
 pub use runner::{cancel_hook, hook_logs, hook_status, launch_pipeline, run_pipeline};
 
+// A synchronous dispatch may nest, and independent embedding threads can dispatch
+// concurrently. Restore the previous scheduling policy even on unwind.
+#[derive(Clone, Copy, Default)]
+struct Schedule {
+    wait: Option<bool>,
+    machine_output: bool,
+}
+thread_local! { static SCHEDULE: std::cell::Cell<Schedule> = const { std::cell::Cell::new(Schedule{wait:None,machine_output:false}) }; }
+pub(crate) fn with_scheduling<T>(
+    wait: Option<bool>,
+    machine_output: bool,
+    run: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Schedule);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SCHEDULE.set(self.0);
+        }
+    }
+    let _restore = Restore(SCHEDULE.replace(Schedule {
+        wait,
+        machine_output,
+    }));
+    run()
+}
+
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -504,6 +530,24 @@ impl ApprovedHookPlan {
         implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn run_phase(&self, phase: HookPhase, ctx: &HookContext) -> WtResult<Vec<HookRunResult>> {
+        if let Some(wait) = SCHEDULE.get().wait
+            && matches!(
+                phase,
+                HookPhase::PostInit | HookPhase::PostSwitch | HookPhase::PostMerge
+            )
+            && self.entries.iter().any(|e| e.phase == phase)
+        {
+            let common = self
+                .repo_key
+                .as_deref()
+                .ok_or_else(|| WtError::InvalidInput {
+                    field: "hooks".into(),
+                    reason: "missing approved repository identity".into(),
+                })?;
+            let exe = std::env::current_exe().map_err(|e| WtError::io("vwt", e))?;
+            launch_pipeline(self, phase, ctx, std::path::Path::new(common), &exe, wait)?;
+            return Ok(Vec::new());
+        }
         let mut results = Vec::new();
         for entry in self.entries.iter().filter(|e| e.phase == phase) {
             let vars = crate::template::hook_vars(ctx, phase, self.repo_key.as_deref());
@@ -514,7 +558,11 @@ impl ApprovedHookPlan {
                 "approved hooks",
                 phase.as_str(),
             )?;
-            let status = hook_command(&rendered, phase, ctx)
+            let mut command = hook_command(&rendered, phase, ctx);
+            if SCHEDULE.get().machine_output {
+                command.stdout(std::io::stderr());
+            }
+            let status = command
                 .status()
                 .map_err(|e| WtError::io(&ctx.worktree_path, e))?;
             if !status.success() {

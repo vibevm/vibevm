@@ -91,12 +91,12 @@ fn codename(s: &str, n: Option<usize>) -> Result<String, Error> {
         } else {
             ("adjective", include_str!("words/adjectives.txt"), 1198)
         };
-        for salt in 0..=len {
+        for salt in 0u64..=len {
             let mut h = Sha256::new();
             h.update(s);
             h.update([0]);
             h.update((i as u64).to_le_bytes());
-            h.update((salt as u64).to_le_bytes());
+            h.update(salt.to_le_bytes());
             h.update(pool);
             let digest = h.finalize();
             let mut b = [0; 8];

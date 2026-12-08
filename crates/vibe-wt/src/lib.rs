@@ -34,7 +34,9 @@ pub mod slots;
 pub mod step;
 pub mod template;
 
-pub use cli::{Cli, CliLinkMode, WtCli, WtCommand, run_from_args};
+pub use cli::{
+    Cli, CliLinkMode, HostHooks, WtCli, WtCommand, run_from_args, run_from_args_with_host,
+};
 pub use config::{
     ApprovalsStore, CliConfigOverrides, HooksConfig, HydrateRule, ResolvedConfig, TemplateVars,
     WtConfigLayer, expand_worktree_path, sanitize_branch_name,
