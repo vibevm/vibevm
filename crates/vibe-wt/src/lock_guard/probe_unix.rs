@@ -81,25 +81,19 @@ pub(super) fn scan(
             let (start, _, t, comm) = identity(pid)?;
             let matches =
                 |p: &Path| roots.iter().any(|rt| p.starts_with(rt)) || files.iter().any(|f| p == f);
-            let cwd = fs::read_link(base.join("cwd"));
-            let mut found = None;
-            match cwd {
-                Ok(p) if matches(&p) => found = Some(p),
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                _ => {}
-            }
-            if found.is_none() {
-                for (i, fd) in fs::read_dir(base.join("fd"))?.enumerate() {
+            let mut found =
+                readable_evidence(scope, fs::read_link(base.join("cwd")))?.filter(|p| matches(p));
+            if found.is_none()
+                && let Some(fds) = readable_evidence(scope, fs::read_dir(base.join("fd")))?
+            {
+                for (i, fd) in fds.enumerate() {
                     if i >= 2048 || Instant::now() >= end {
                         return Err(io::Error::other("fd inspection budget exhausted"));
                     }
-                    match fs::read_link(fd?.path()) {
-                        Ok(p) if matches(&p) => {
-                            found = Some(p);
-                            break;
-                        }
-                        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                        _ => {}
+                    let link = fd.and_then(|entry| fs::read_link(entry.path()));
+                    if let Some(path) = readable_evidence(scope, link)?.filter(|p| matches(p)) {
+                        found = Some(path);
+                        break;
                     }
                 }
             }
@@ -127,6 +121,45 @@ pub(super) fn scan(
         }
     }
 }
+// Only apply this policy to cwd/fd evidence. Failures to identify a process,
+// enumerate /proc, or finish within budget must still mark coverage partial.
+#[cfg(target_os = "linux")]
+fn readable_evidence<T>(scope: ScanScope, observation: io::Result<T>) -> io::Result<Option<T>> {
+    match observation {
+        Ok(value) => Ok(Some(value)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e)
+            if scope == ScanScope::CurrentUser && e.kind() == io::ErrorKind::PermissionDenied =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn unreadable_links_are_outside_only_the_default_probe() {
+    let denied = || Err::<(), _>(io::Error::from(io::ErrorKind::PermissionDenied));
+    assert!(matches!(
+        readable_evidence(ScanScope::CurrentUser, denied()),
+        Ok(None)
+    ));
+    assert_eq!(
+        readable_evidence(ScanScope::AllUsers, denied())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    assert!(
+        readable_evidence::<()>(
+            ScanScope::CurrentUser,
+            Err(io::Error::other("probe failure"))
+        )
+        .is_err()
+    );
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn scan(roots: &[PathBuf], files: &[PathBuf], end: Instant, r: &mut Inspection) {
     use std::{
