@@ -72,7 +72,9 @@ fn identity(file: &File) -> Option<(u64, [u8; 16])> {
             size_of::<FILE_ID_INFO>() as u32,
         )
     };
-    (ok != 0).then_some((info.VolumeSerialNumber, info.FileId.Identifier))
+    // A filesystem without 128-bit IDs may return the all-zero sentinel.
+    (ok != 0 && info.FileId.Identifier != [0; 16])
+        .then_some((info.VolumeSerialNumber, info.FileId.Identifier))
 }
 
 const PAGE_EXTENTS: usize = 64;
