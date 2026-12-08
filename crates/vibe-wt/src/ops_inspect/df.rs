@@ -4,12 +4,18 @@ use std::{fs::Metadata, path::Path};
 use walkdir::WalkDir;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod extents;
+#[cfg(windows)]
+mod windows;
 
 #[derive(Default)]
 pub(super) struct Usage {
     #[cfg(unix)]
     inodes: std::collections::HashSet<(u64, u64)>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(windows)]
+    inodes: std::collections::HashSet<(u64, [u8; 16])>,
+    #[cfg(windows)]
+    clusters: vibe_reflink::CapabilityCache,
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     devices: std::collections::HashMap<u64, Ranges>,
     #[cfg(target_os = "linux")]
     encoded: std::collections::HashSet<(u64, u64, u64)>,
@@ -26,11 +32,11 @@ enum ExtentSpan {
     },
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 #[derive(Default)]
 struct Ranges(std::collections::BTreeMap<u64, u64>);
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 impl Ranges {
     // The map contains disjoint half-open physical intervals; return previously seen bytes.
     fn insert(&mut self, start: u64, end: u64) -> u64 {
@@ -62,12 +68,25 @@ impl Usage {
         let mut physical = 0u64;
         for entry in WalkDir::new(path)
             .follow_links(false)
+            .follow_root_links(false)
             .into_iter()
-            .filter_entry(|e| e.depth() == 0 || e.file_name() != ".git")
+            .filter_entry(|e| {
+                #[cfg(windows)]
+                if e.file_type().is_dir() {
+                    if !e
+                        .metadata()
+                        .is_ok_and(|m| !vibe_reflink::is_symlink_or_junction(&m))
+                    {
+                        return false;
+                    }
+                }
+                e.depth() == 0 || e.file_name() != ".git"
+            })
             .flatten()
         {
             if entry.file_type().is_file()
                 && let Ok(meta) = entry.metadata()
+                && !vibe_reflink::is_symlink_or_junction(&meta)
             {
                 files += 1;
                 apparent = apparent.saturating_add(meta.len());
@@ -77,7 +96,7 @@ impl Usage {
         (files, apparent, physical)
     }
 
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     fn allocated(&mut self, _: &Path, meta: &Metadata) -> u64 {
         meta.len()
     }
