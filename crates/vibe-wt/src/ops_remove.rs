@@ -24,7 +24,7 @@ use crate::error::{WtError, WtResult};
 use crate::git::integration::check_branch_integration;
 use crate::git::{RepoContext, WorktreeInfo, canonicalize_with_parents, validate_branch_name};
 use crate::hooks::{ApprovedHookPlan, HookContext, HookPhase, HookPlan};
-use crate::ops_trash::{drain_trash, remove_tree_nofollow, spawn_background_drain, stage_to_trash};
+use crate::ops_trash::{drain_trash, remove_tree_nofollow, spawn_background_drain, stage_pending};
 use crate::shell::{SymlinkMapping, write_cd_directive};
 use crate::slots::SlotAllocator;
 
@@ -128,6 +128,28 @@ pub struct RemoveReport {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn run_remove(cwd: &Path, env: &WtEnv, opts: &RemoveOptions) -> WtResult<RemoveReport> {
+    run_remove_guarded(cwd, env, opts, None)
+}
+/// Explicit removal controls, separate from the legacy options and never implied by force.
+/// ```
+/// assert!(!vibe_wt::ops_remove::RemovalControls::default().kill_holders);
+/// ```
+#[derive(Default, Debug, Clone, Copy)]
+pub struct RemovalControls {
+    pub reap: bool,
+    pub kill_holders: bool,
+    pub wait: std::time::Duration,
+}
+/// Remove after inspecting holders; `None` preserves the legacy entry point.
+/// ```
+/// let _guarded=vibe_wt::ops_remove::run_remove_guarded;
+/// ```
+pub fn run_remove_guarded(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &RemoveOptions,
+    controls: Option<RemovalControls>,
+) -> WtResult<RemoveReport> {
     let repo = RepoContext::discover(cwd)?;
     let cli_ov = CliConfigOverrides::default();
     let cfg = ResolvedConfig::load(&repo, repo.worktree_root.as_deref(), env, &cli_ov)?;
@@ -142,7 +164,7 @@ pub fn run_remove(cwd: &Path, env: &WtEnv, opts: &RemoveOptions) -> WtResult<Rem
     .approve(&store, opts.yes, opts.is_tty)?;
 
     let target_wt = resolve_remove_target(&repo, cwd, opts.target.as_deref())?;
-    remove_worktree_with_plan(&repo, cwd, env, &cfg, &target_wt, opts, &approved)
+    remove_impl(&repo, cwd, env, &cfg, &target_wt, opts, &approved, controls)
 }
 
 pub(crate) fn remove_worktree_with_plan(
@@ -153,6 +175,19 @@ pub(crate) fn remove_worktree_with_plan(
     target_wt: &WorktreeInfo,
     opts: &RemoveOptions,
     approved: &ApprovedHookPlan,
+) -> WtResult<RemoveReport> {
+    remove_impl(repo, cwd, env, cfg, target_wt, opts, approved, None)
+}
+#[allow(clippy::too_many_arguments)]
+fn remove_impl(
+    repo: &RepoContext,
+    cwd: &Path,
+    env: &WtEnv,
+    cfg: &ResolvedConfig,
+    target_wt: &WorktreeInfo,
+    opts: &RemoveOptions,
+    approved: &ApprovedHookPlan,
+    controls: Option<RemovalControls>,
 ) -> WtResult<RemoveReport> {
     let canon_wt = canonicalize_with_parents(&target_wt.path);
     let default_branch = repo.default_branch()?.branch;
@@ -170,6 +205,17 @@ pub(crate) fn remove_worktree_with_plan(
         false,
     )?;
 
+    let deferred = controls.is_some_and(|c| c.reap);
+    if let Some(c) = controls {
+        crate::lock_guard::clear_with_consent(
+            repo,
+            &canon_wt,
+            c.wait,
+            c.kill_holders,
+            opts.yes,
+            opts.is_tty,
+        )?;
+    }
     let hook_ctx = HookContext {
         repo: repo.repo_name.clone(),
         repo_root: repo.repo_root.clone(),
@@ -224,11 +270,18 @@ pub(crate) fn remove_worktree_with_plan(
     }
 
     let leave_placeholder = removing_current && !opts.foreground;
-    let staged = stage_to_trash(
+    if controls.is_some() {
+        crate::lock_guard::require(
+            &[(&canon_wt, &admin.wt_admin_dir)],
+            std::time::Duration::ZERO,
+        )?;
+    }
+    let staged = stage_pending(
         &repo.git_common_dir,
         &canon_wt,
         &admin.reg_id,
         leave_placeholder,
+        deferred,
     )?;
 
     // Unlink ONLY the single `<common>/worktrees/<id>` directory (NEVER repo-wide `git worktree prune`!).
@@ -247,7 +300,15 @@ pub(crate) fn remove_worktree_with_plan(
         false
     };
 
-    let foreground_drained = if opts.foreground
+    if !staged.removed_in_place {
+        crate::ops_trash::ledger::ready(&repo.git_common_dir, &staged.staged_path)?;
+    }
+    let foreground_drained = if deferred {
+        if !spawn_background_drain(&repo.git_common_dir, staged.placeholder_path.as_deref())? {
+            eprintln!("Trash queued; run vwt trash empty to drain it.");
+        }
+        false
+    } else if opts.foreground
         || !spawn_background_drain(&repo.git_common_dir, staged.placeholder_path.as_deref())?
     {
         let _ = drain_trash(&repo.git_common_dir, true)?;

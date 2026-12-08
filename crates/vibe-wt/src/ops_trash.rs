@@ -12,7 +12,11 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+mod background;
+pub(crate) mod ledger;
 mod nofollow;
+mod volume;
+pub use ledger::{trash_empty, trash_status};
 
 use std::env;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -145,10 +149,31 @@ pub fn stage_to_trash(
     reg_id: &str,
     leave_placeholder: bool,
 ) -> WtResult<StagedTrash> {
+    let staged = stage_pending(
+        git_common_dir,
+        worktree_path,
+        reg_id,
+        leave_placeholder,
+        false,
+    )?;
+    if !staged.removed_in_place {
+        ledger::ready(git_common_dir, &staged.staged_path)?;
+    }
+    Ok(staged)
+}
+pub(crate) fn stage_pending(
+    git_common_dir: &Path,
+    worktree_path: &Path,
+    reg_id: &str,
+    leave_placeholder: bool,
+    deferred: bool,
+) -> WtResult<StagedTrash> {
     let root = trash_root(git_common_dir);
-    fs::create_dir_all(&root).map_err(|err| WtError::io(&root, err))?;
+    crate::ops_promote::journal::dir(&git_common_dir.join("vwt"))?;
+    crate::ops_promote::journal::dir(&root)?;
 
     let staged_path = allocate_unique_trash_path(&root, reg_id);
+    ledger::intent(git_common_dir, worktree_path, &staged_path)?;
     let rename = || fs::rename(worktree_path, &staged_path);
     let result = rename();
     // Scanners may briefly hold a handle without FILE_SHARE_DELETE. Never
@@ -184,7 +209,7 @@ pub fn stage_to_trash(
                 removed_in_place: false,
             })
         }
-        Err(err) if is_cross_device_error(&err) => {
+        Err(err) if !deferred && is_cross_device_error(&err) => {
             remove_tree_nofollow(worktree_path)?;
             Ok(StagedTrash {
                 staged_path: worktree_path.to_path_buf(),
@@ -251,26 +276,13 @@ pub fn drain_trash_with_placeholder(
         }
     };
 
-    let root = trash_root(git_common_dir);
-    let mut removed_entries = 0usize;
-    if root.exists() {
-        let entries = fs::read_dir(&root).map_err(|err| WtError::io(&root, err))?;
-        for entry_res in entries {
-            let entry = match entry_res {
-                Ok(e) => e,
-                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
-                Err(err) => return Err(WtError::io(&root, err)),
-            };
-            remove_tree_nofollow(&entry.path())?;
-            removed_entries = removed_entries.saturating_add(1);
-        }
-    }
-
+    let summary = ledger::drain(git_common_dir, blocking)?;
+    let removed_entries = summary["removed_entries"].as_u64().unwrap_or(0) as usize;
     let placeholder_removed = try_remove_empty_placeholder(placeholder);
 
     Ok(DrainReport {
         removed_entries,
-        already_running: false,
+        already_running: summary["already_running"].as_bool().unwrap_or(false),
         placeholder_removed,
     })
 }
@@ -317,6 +329,17 @@ pub fn spawn_background_drain(git_common_dir: &Path, placeholder: Option<&Path>)
     }
     for var in INHERITED_GIT_PATH_VARS {
         cmd.env_remove(var);
+    }
+    cmd.current_dir(git_common_dir);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x00000008 | 0x00000200);
     }
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -369,7 +392,7 @@ fn allocate_unique_trash_path(root: &Path, reg_id: &str) -> PathBuf {
     };
     let epoch = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_nanos())
         .unwrap_or(0);
     let pid = std::process::id();
     for seq in 0u32..10_000 {

@@ -67,7 +67,7 @@ pub fn remove_tree_nofollow(path: &Path) -> WtResult<()> {
     }
 }
 
-fn unlink_symlink_or_junction(path: &Path) -> WtResult<()> {
+pub(super) fn unlink_symlink_or_junction(path: &Path) -> WtResult<()> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
