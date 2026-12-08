@@ -1,4 +1,6 @@
 //! Parent admission, private transport, supervisor state machine and reader controls.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
+
 #[cfg(unix)]
 use super::control_unix::Owned;
 #[cfg(windows)]

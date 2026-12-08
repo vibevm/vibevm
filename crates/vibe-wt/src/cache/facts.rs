@@ -1,3 +1,5 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
+
 use super::{Cache, Family, now};
 use crate::git::RepoContext;
 use std::time::Duration;

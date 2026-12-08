@@ -8343,6 +8343,7 @@ dependencies = [
  "vibe-net",
  "vibe-publish",
  "vibe-registry",
+ "vibe-requirements",
  "vibe-workspace",
  "walkdir",
  "zip",

@@ -1,3 +1,5 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
+
 use super::{Cache, bounded, identity};
 use serde::{Deserialize, Serialize};
 use std::{

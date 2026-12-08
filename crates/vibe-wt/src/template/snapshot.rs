@@ -1,4 +1,6 @@
 //! Collect local metadata before entering the sandbox. Never fetch, reserve a slot or run hooks.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
+
 use crate::{
     cli::EvalArgs,
     config::ResolvedConfig,
