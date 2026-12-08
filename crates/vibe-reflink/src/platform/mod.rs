@@ -41,7 +41,7 @@ pub(crate) enum CloneOutcome {
 }
 
 #[cfg(windows)]
-pub(crate) use windows::{reflink_file, volume_cluster_size};
+pub(crate) use windows::{reflink_file, volume_cluster_size, volume_root};
 
 /// Attempt a platform-native CoW reflink from `src` to `dst` (`dst` must not exist).
 #[cfg(not(windows))]

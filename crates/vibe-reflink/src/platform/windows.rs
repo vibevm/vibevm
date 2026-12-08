@@ -194,15 +194,15 @@ fn volume_supports_block_refcounting(file: &File) -> io::Result<bool> {
 #[allow(unsafe_code)]
 #[specmark::spec(
     deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS",
-    reason = "GetVolumePathNameW and GetDiskFreeSpaceW FFI query for ReFS cluster alignment"
+    reason = "GetVolumePathNameW FFI query for the volume mount point"
 )]
-pub(crate) fn volume_cluster_size(path: &Path) -> io::Result<u64> {
+pub(crate) fn volume_root(path: &Path) -> io::Result<Vec<u16>> {
     let wide_path: Vec<u16> = path
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
-    let mut volume_buf = vec![0u16; wide_path.len().max(260)];
+    let mut volume_buf = vec![0u16; (wide_path.len() + 1).max(261)];
     // SAFETY: `wide_path` is NUL-terminated and `volume_buf` has `volume_buf.len()` writable u16s.
     let ok = unsafe {
         GetVolumePathNameW(
@@ -214,6 +214,16 @@ pub(crate) fn volume_cluster_size(path: &Path) -> io::Result<u64> {
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
+    Ok(volume_buf)
+}
+
+#[allow(unsafe_code)]
+#[specmark::spec(
+    deviates = "spec://org.vibevm.core/vibevm/common/PROP-072#VIBEDEPS-HYGIENE-AND-CAS",
+    reason = "GetVolumePathNameW and GetDiskFreeSpaceW FFI query for ReFS cluster alignment"
+)]
+pub(crate) fn volume_cluster_size(path: &Path) -> io::Result<u64> {
+    let volume_buf = volume_root(path)?;
     let mut sectors_per_cluster = 0u32;
     let mut bytes_per_sector = 0u32;
     let mut free_clusters = 0u32;

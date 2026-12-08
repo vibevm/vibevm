@@ -10,6 +10,7 @@ repository.workspace = true
 description = "Cross-OS 5-mode linking, CoW reflink, NTFS junction, and volume engine for VibeVM"
 
 [dependencies]
+tempfile = { workspace = true }
 serde = { workspace = true }
 specmark = { workspace = true }
 thiserror = { workspace = true }
@@ -34,4 +35,3 @@ windows-sys = { workspace = true, features = [
 
 [dev-dependencies]
 serde_json = { workspace = true }
-tempfile = { workspace = true }
