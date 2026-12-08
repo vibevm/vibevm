@@ -216,10 +216,22 @@ struct Plan {
     note: Option<String>,
 }
 
+// Keep canonical spellings for containment checks. Only local drive paths need
+// conversion for child processes; leave UNC and device namespaces intact.
+fn agent_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(std::path::Component::Prefix(prefix)) = path.components().next()
+        && matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_))
+    {
+        return vibe_wt::strip_verbatim_prefix(&path);
+    }
+    path
+}
+
 impl Plan {
     fn build(target_dir: PathBuf, cmd: ExecArgs) -> Result<Self> {
         let (root, source_kind) = source(&target_dir)?;
-        let carrier_path = carrier_file(&root)?;
+        let carrier_path = agent_path(carrier_file(&root)?);
         let path = carrier_path
             .to_str()
             .context("boot carrier path must be UTF-8")?;
@@ -282,7 +294,10 @@ impl Plan {
             }
         };
         let project = vibe_safefs::Project::open(&target_dir)?;
-        let store_access_roots = vibedeps::external_store_access_roots(&project)?;
+        let store_access_roots: Vec<_> = vibedeps::external_store_access_roots(&project)?
+            .into_iter()
+            .map(agent_path)
+            .collect();
         let store_access_enabled = !cmd.no_store_access && !store_access_roots.is_empty();
         if store_access_enabled {
             let paths = std::env::join_paths(&store_access_roots)?
@@ -321,7 +336,7 @@ impl Plan {
             carrier_path,
             source_kind,
             delivery_mode,
-            target_dir,
+            target_dir: agent_path(target_dir),
             store_access_roots,
             store_access_enabled,
             note,
