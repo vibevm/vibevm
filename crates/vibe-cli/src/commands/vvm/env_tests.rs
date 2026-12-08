@@ -1,7 +1,38 @@
 use super::*;
-use crate::commands::vvm::store::{BINARY_NAME, INDEX_BINARY_NAME};
+use crate::commands::vvm::store::{BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME};
 use specmark::verifies;
 use std::io::{self, Write};
+
+#[cfg(unix)]
+#[test]
+fn vwt_shim_follows_the_pointer_even_when_the_older_instance_lacks_vwt() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let store = VersionStore::new(tmp.path());
+    let modern = tmp.path().join("modern");
+    let historical = tmp.path().join("historical");
+    fs::create_dir_all(modern.join("bin")).unwrap();
+    fs::create_dir(&historical).unwrap();
+    fs::create_dir_all(store.data_dir()).unwrap();
+    let exe = modern.join("bin").join(VWT_BINARY_NAME);
+    fs::write(&exe, b"#!/bin/sh\nprintf '%s' \"$1\"\n").unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    write_shims(&store).unwrap();
+    let invoke = || {
+        std::process::Command::new(store.shim_dir().join("vwt"))
+            .env_remove("VIBEVM_SHELL_HOME")
+            .env_remove("VIBEVM_HOME")
+            .arg("two words")
+            .output()
+            .unwrap()
+    };
+    fs::write(store.current_path(), format!("{}\n", modern.display())).unwrap();
+    let active = invoke();
+    assert!(active.status.success());
+    assert_eq!(active.stdout, b"two words");
+    fs::write(store.current_path(), format!("{}\n", historical.display())).unwrap();
+    assert!(!invoke().status.success());
+}
 
 #[test]
 #[verifies("spec://org.vibevm.core/vibevm/common/PROP-019#activation", r = 2)]
@@ -51,7 +82,11 @@ fn shims_read_the_current_pointer() {
     let store = VersionStore::new(tmp.path());
     write_shims(&store).unwrap();
     let bin_dir = store.shim_dir();
-    for (command, binary) in [("vibe", BINARY_NAME), ("vibe-index", INDEX_BINARY_NAME)] {
+    for (command, binary) in [
+        ("vibe", BINARY_NAME),
+        ("vibe-index", INDEX_BINARY_NAME),
+        ("vwt", VWT_BINARY_NAME),
+    ] {
         let posix = fs::read_to_string(bin_dir.join(command)).unwrap();
         assert!(posix.contains("vibevm/current"), "reads the live pointer");
         assert!(posix.contains("$VIBEVM_SHELL_HOME"));
@@ -68,7 +103,11 @@ fn shims_read_the_current_pointer() {
         assert!(!posix.contains("vibe man use"));
     }
     if cfg!(windows) {
-        for (command, binary) in [("vibe", BINARY_NAME), ("vibe-index", INDEX_BINARY_NAME)] {
+        for (command, binary) in [
+            ("vibe", BINARY_NAME),
+            ("vibe-index", INDEX_BINARY_NAME),
+            ("vwt", VWT_BINARY_NAME),
+        ] {
             let cmd = fs::read_to_string(bin_dir.join(format!("{command}.cmd"))).unwrap();
             assert!(cmd.contains("current"));
             assert!(cmd.contains("%VIBEVM_SHELL_HOME%"));

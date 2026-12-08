@@ -5,7 +5,7 @@ use super::super::super::builder::{BuildOutput, Builder, ResolvedVersion};
 use super::super::super::model::{Kind, Origin, Profile, VersionId};
 use super::super::super::placer;
 use super::super::super::store::{
-    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VersionStore,
+    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore,
 };
 use super::super::{InstallRequest, perform_install};
 use crate::output;
@@ -81,8 +81,9 @@ impl Builder for CountingBuilder {
         fs::create_dir_all(&target)?;
         let binary = target.join(BINARY_NAME);
         let index_binary = target.join(INDEX_BINARY_NAME);
+        let vwt_binary = target.join(VWT_BINARY_NAME);
         let app_proxy_binary = target.join(APP_PROXY_BINARY_NAME);
-        for path in [&binary, &index_binary, &app_proxy_binary] {
+        for path in [&binary, &index_binary, &app_proxy_binary, &vwt_binary] {
             fs::write(path, b"fixed test artifact")?;
             #[cfg(unix)]
             {
@@ -94,6 +95,7 @@ impl Builder for CountingBuilder {
             binary,
             index_binary,
             app_proxy_binary,
+            vwt_binary,
             toolchain: self.toolchain.borrow().clone(),
         })
     }

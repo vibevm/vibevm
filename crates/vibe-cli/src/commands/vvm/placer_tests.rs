@@ -141,6 +141,26 @@ fn installed_manifest_shape_rejects_traversal_duplicates_and_extras() {
         super::super::model::Origin::Binary,
         &valid
     ));
+    let mut source = Manifest {
+        files: [BINARY_NAME, INDEX_BINARY_NAME, APP_PROXY_BINARY_NAME]
+            .map(|name| entry(&format!("bin/{name}")))
+            .to_vec(),
+        ..Manifest::default()
+    };
+    assert!(manifest_shape_valid(
+        super::super::model::Origin::External,
+        &source
+    ));
+    source.files.push(entry(&format!("bin/{VWT_BINARY_NAME}")));
+    assert!(manifest_shape_valid(
+        super::super::model::Origin::External,
+        &source
+    ));
+    source.files.last_mut().unwrap().hash = None;
+    assert!(!manifest_shape_valid(
+        super::super::model::Origin::External,
+        &source
+    ));
     for files in [
         vec![entry("../vibe")],
         vec![entry(BINARY_NAME), entry("extra")],

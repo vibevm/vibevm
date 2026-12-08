@@ -20,7 +20,8 @@ use super::bundle;
 use super::model::{InstallRecord, Kind, Origin, Profile, VersionId};
 use super::placer;
 use super::store::{
-    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VersionStore, open_regular_no_follow,
+    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore,
+    open_regular_no_follow,
 };
 use crate::output;
 
@@ -312,10 +313,14 @@ struct Companion {
     loss: &'static str,
 }
 
-const COMPANIONS: [Companion; 2] = [
+const COMPANIONS: [Companion; 3] = [
     Companion {
         name: APP_PROXY_BINARY_NAME,
         loss: "applications cannot be installed (`vibe install -g` refuses with proxy_image_missing)",
+    },
+    Companion {
+        name: VWT_BINARY_NAME,
+        loss: "the `vwt` command is unavailable",
     },
     Companion {
         name: INDEX_BINARY_NAME,

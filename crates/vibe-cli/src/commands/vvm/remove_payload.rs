@@ -48,19 +48,23 @@ pub(in crate::commands::vvm) fn guard(store: &VersionStore, record: &InstallReco
         }
         return Ok(());
     }
-    if !super::super::bundle::installed_bundle_intact(store, record) {
+    let Some(manifest) = super::super::bundle::archive::verified_installed_manifest(store, record)
+    else {
         bail!(
             "refusing to remove {}: the recorded binary bundle has changed; files were retained",
             home.display()
         );
-    }
+    };
     let mut expected = BTreeSet::from([
         "DISTRIBUTION.json".to_owned(),
         "vibevm-source.zip".to_owned(),
-        format!("bin/{}", super::super::store::BINARY_NAME),
-        format!("bin/{}", super::super::store::INDEX_BINARY_NAME),
-        format!("bin/{}", super::super::store::APP_PROXY_BINARY_NAME),
     ]);
+    expected.extend(
+        manifest
+            .components
+            .iter()
+            .map(|component| format!("bin/{}", component.path)),
+    );
     let receipt = super::super::placer::read_manifest(&home);
     for name in ["LICENSE.md", "README.md"] {
         let path = home.join(name);

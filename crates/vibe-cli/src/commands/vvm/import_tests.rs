@@ -345,7 +345,10 @@ fn a_bare_payload_brings_the_companions_beside_it() {
 
     let (_, missing) = loose_distribution(&payload);
     let missing: Vec<_> = missing.iter().map(|companion| companion.name).collect();
-    assert_eq!(missing, [APP_PROXY_BINARY_NAME, INDEX_BINARY_NAME]);
+    assert_eq!(
+        missing,
+        [APP_PROXY_BINARY_NAME, VWT_BINARY_NAME, INDEX_BINARY_NAME]
+    );
     let alone = perform_import(&quiet(), &store, &request(&payload, false)).unwrap();
     let id = alone.record.version_id();
     assert!(
@@ -355,6 +358,7 @@ fn a_bare_payload_brings_the_companions_beside_it() {
     );
 
     write_payload(&dir.join(APP_PROXY_BINARY_NAME), PROXY);
+    write_payload(&dir.join(VWT_BINARY_NAME), b"worktree");
     let (_, missing) = loose_distribution(&payload);
     assert_eq!(missing.len(), 1);
     assert_eq!(missing[0].name, INDEX_BINARY_NAME);
@@ -368,10 +372,14 @@ fn a_bare_payload_brings_the_companions_beside_it() {
         fs::read(store.app_proxy_binary_path(&id, instance)).unwrap(),
         PROXY
     );
+    assert_eq!(
+        fs::read(store.vwt_binary_path(&id, instance)).unwrap(),
+        b"worktree"
+    );
     assert_eq!(fs::read(store.binary_path(&id, instance)).unwrap(), b"bare");
     assert_eq!(
         instance_files(&with_proxy.home.join("bin")),
-        [BINARY_NAME, APP_PROXY_BINARY_NAME]
+        [BINARY_NAME, APP_PROXY_BINARY_NAME, VWT_BINARY_NAME]
             .into_iter()
             .map(str::to_owned)
             .collect()

@@ -6,10 +6,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
 
-use super::super::store::{BINARY_NAME, INDEX_BINARY_NAME, VersionStore, open_regular_no_follow};
+use super::super::store::{
+    BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore, open_regular_no_follow,
+};
 
 #[path = "env_shim_ownership.rs"]
 mod ownership;
+
+const SHIMS: [(&str, &str); 3] = [
+    ("vibe", BINARY_NAME),
+    ("vibe-index", INDEX_BINARY_NAME),
+    ("vwt", VWT_BINARY_NAME),
+];
 
 static TEMP_NONCE: AtomicU64 = AtomicU64::new(1);
 
@@ -63,7 +71,7 @@ struct PlannedShim {
 /// it never touches one of those a foreign tool put there.
 fn planned_shims(bin_dir: &Path) -> Vec<PlannedShim> {
     let mut planned = Vec::new();
-    for (command, binary_name) in [("vibe", BINARY_NAME), ("vibe-index", INDEX_BINARY_NAME)] {
+    for (command, binary_name) in SHIMS {
         planned.push(PlannedShim {
             name: command.to_owned(),
             path: bin_dir.join(command),
@@ -112,7 +120,7 @@ pub(crate) fn write_shims(store: &VersionStore) -> Result<()> {
 
 pub(crate) fn shim_statuses(store: &VersionStore) -> Vec<(&'static str, bool)> {
     let bin_dir = store.shim_dir();
-    [("vibe", BINARY_NAME), ("vibe-index", INDEX_BINARY_NAME)]
+    SHIMS
         .into_iter()
         .map(|(command, binary_name)| {
             let posix = shim_file_matches(

@@ -237,6 +237,7 @@ fn stage_members(
         let destination = match component.name {
             DistributionComponentName::Vibe => bin_dir.join(BINARY_NAME),
             DistributionComponentName::VibeIndex => bin_dir.join(INDEX_BINARY_NAME),
+            DistributionComponentName::Vwt => bin_dir.join(VWT_BINARY_NAME),
             DistributionComponentName::VibeAppProxy => bin_dir.join(APP_PROXY_BINARY_NAME),
         };
         if let Err(error) = copy_member(

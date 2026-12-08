@@ -7,7 +7,7 @@ use vibe_core::progress::ProgressTask;
 
 use super::error::VvmError;
 use super::model::{InstallRecord, Origin};
-use super::store::{INDEX_BINARY_NAME, VersionStore};
+use super::store::{INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore};
 use super::{VvmEnv, git, listing, selfloc, source};
 use crate::cli::VvmWhichArgs;
 use crate::output;
@@ -336,6 +336,7 @@ fn which_resolution(
     if let Some(RunningIdentity::Source(source)) = running {
         let path = match component {
             "vibe" => source.executable.clone(),
+            "vwt" => source.executable.with_file_name(VWT_BINARY_NAME),
             "vibe-index" => source.executable.with_file_name(INDEX_BINARY_NAME),
             "source" => source.source.clone(),
             other => return Err(VvmError::UnknownWhich(other.to_string()).into()),
@@ -351,6 +352,10 @@ fn which_resolution(
         "vibe" => {
             let record = record.ok_or(VvmError::NoActiveVersion)?;
             store.binary_path(&record.version_id(), record.instance)
+        }
+        "vwt" => {
+            let record = record.ok_or(VvmError::NoActiveVersion)?;
+            store.vwt_binary_path(&record.version_id(), record.instance)
         }
         "vibe-index" => {
             let record = record.ok_or(VvmError::NoActiveVersion)?;

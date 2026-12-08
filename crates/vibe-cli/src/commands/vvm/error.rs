@@ -51,7 +51,7 @@ pub(crate) enum VvmError {
     #[error(
         "unknown instance member `{0}` \
          (violates spec://org.vibevm.core/vibevm/common/PROP-019#surface; \
-          fix: use `vibe`, `vibe-index`, or `source`)"
+          fix: use `vibe`, `vibe-index`, `vwt`, or `source`)"
     )]
     UnknownWhich(String),
 

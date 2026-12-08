@@ -2,6 +2,9 @@
 
 /// The `vibe` binary's file name on this platform.
 pub const BINARY_NAME: &str = if cfg!(windows) { "vibe.exe" } else { "vibe" };
+/// The worktree frontend bundled with vibevm.
+pub const VWT_BINARY_NAME: &str = if cfg!(windows) { "vwt.exe" } else { "vwt" };
+
 /// The companion `vibe-index` binary's file name on this platform.
 pub const INDEX_BINARY_NAME: &str = if cfg!(windows) {
     "vibe-index.exe"

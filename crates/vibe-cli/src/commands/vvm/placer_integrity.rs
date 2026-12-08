@@ -76,7 +76,7 @@ pub(super) fn manifest_shape_valid(
             vec![BINARY_NAME.to_string()]
         } else {
             let mut expected = vec![format!("bin/{BINARY_NAME}")];
-            for companion in [INDEX_BINARY_NAME, APP_PROXY_BINARY_NAME] {
+            for companion in [INDEX_BINARY_NAME, APP_PROXY_BINARY_NAME, VWT_BINARY_NAME] {
                 let rel = format!("bin/{companion}");
                 if manifest.files.iter().any(|entry| entry.rel == rel) {
                     expected.push(rel);
@@ -85,11 +85,17 @@ pub(super) fn manifest_shape_valid(
             expected
         }
     } else {
-        vec![
+        let mut files = vec![
             format!("bin/{BINARY_NAME}"),
             format!("bin/{INDEX_BINARY_NAME}"),
             format!("bin/{APP_PROXY_BINARY_NAME}"),
-        ]
+        ];
+        // Pre-vwt source installations still have valid three-file receipts.
+        let vwt = format!("bin/{VWT_BINARY_NAME}");
+        if manifest.files.iter().any(|entry| entry.rel == vwt) {
+            files.push(vwt);
+        }
+        files
     };
     if manifest.files.len() != expected.len() {
         return false;

@@ -182,6 +182,13 @@ fn install_builds_publishes_and_records_under_the_temp_root() {
         "instance is under the temp root"
     );
     let bin = instance_dir.join("bin");
+    assert!(bin.join("vwt").is_file());
+    let shim = base.path().join("opt/bin/vwt");
+    Command::new(shim)
+        .env_remove("VIBEVM_SHELL_HOME")
+        .assert()
+        .success()
+        .stdout("tiny vwt\n");
     assert!(bin.join(bin_name()).is_file(), "vibe published under bin/");
     assert!(
         bin.join(index_bin_name()).is_file(),
@@ -230,7 +237,7 @@ fn update_builds_and_activates_latest_like_install() {
 }
 
 /// Write a minimal, dependency-free vibevm-shaped source tree (a cargo
-/// workspace with tiny `vibe`, `vibe-index`, and `vibe-app-proxy` bins) under a git repo, so the
+/// workspace with tiny `vibe`, `vibe-index`, `vibe-app-proxy`, and `vwt` bins) under a git repo, so the
 /// real `CargoBuilder` has something tiny and offline to compile.
 fn write_tiny_source(dir: &Path) {
     use std::fs;
@@ -239,7 +246,7 @@ fn write_tiny_source(dir: &Path) {
     fs::create_dir_all(dir.join("crates").join("vibe-index").join("src")).unwrap();
     fs::write(
         dir.join("Cargo.toml"),
-        "[workspace]\nmembers = [\"crates/vibe-cli\", \"crates/vibe-index\"]\nresolver = \"2\"\n",
+        "[workspace]\nmembers = [\"crates/vibe-cli\", \"crates/vibe-index\", \"crates/vibe-wt\"]\nresolver = \"2\"\n",
     )
     .unwrap();
     fs::write(
@@ -280,6 +287,14 @@ fn write_tiny_source(dir: &Path) {
         "fn main() { println!(\"tiny vibe-app-proxy\"); }\n",
     )
     .unwrap();
+    let wt = dir.join("crates/vibe-wt");
+    fs::create_dir_all(wt.join("src")).unwrap();
+    fs::write(wt.join("Cargo.toml"), "[package]\nname=\"vibe-wt\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[[bin]]\nname=\"vwt\"\npath=\"src/main.rs\"\n").unwrap();
+    fs::write(
+        wt.join("src/main.rs"),
+        "fn main(){println!(\"tiny vwt\");}\n",
+    )
+    .unwrap();
     // These workspace packages have no dependencies; this complete lock
     // keeps the real builder's production `cargo build --locked` contract.
     fs::write(
@@ -288,7 +303,8 @@ fn write_tiny_source(dir: &Path) {
          # It is not intended for manual editing.\n\
          version = 4\n\n\
          [[package]]\nname = \"vibe-cli\"\nversion = \"0.0.0\"\n\n\
-         [[package]]\nname = \"vibe-index\"\nversion = \"0.0.0\"\n",
+         [[package]]\nname = \"vibe-index\"\nversion = \"0.0.0\"\n\n\
+         [[package]]\nname = \"vibe-wt\"\nversion = \"0.0.0\"\n",
     )
     .unwrap();
     git(dir, &["init", "-q", "-b", "main"]);

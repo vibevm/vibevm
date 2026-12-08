@@ -17,7 +17,8 @@ use thiserror::Error;
 
 use super::model::VersionId;
 use super::store::{
-    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VersionStore, open_regular_no_follow,
+    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore,
+    open_regular_no_follow,
 };
 
 #[path = "placer_integrity.rs"]
@@ -141,7 +142,14 @@ fn content_hash(path: &Path) -> io::Result<String> {
 
 fn is_essential_binary(rel: &str) -> bool {
     Path::new(rel).file_name().is_some_and(|name| {
-        name == BINARY_NAME || name == INDEX_BINARY_NAME || name == APP_PROXY_BINARY_NAME
+        [
+            BINARY_NAME,
+            INDEX_BINARY_NAME,
+            APP_PROXY_BINARY_NAME,
+            VWT_BINARY_NAME,
+        ]
+        .iter()
+        .any(|binary| name == *binary)
     })
 }
 

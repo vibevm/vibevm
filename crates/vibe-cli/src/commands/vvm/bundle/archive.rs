@@ -37,7 +37,9 @@ pub(in crate::commands::vvm) use unpacked::{UnpackedRequest, import_unpacked, ve
 
 use super::super::model::{InstallRecord, Kind, Origin, Profile, VersionId};
 use super::super::placer;
-use super::super::store::{APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VersionStore};
+use super::super::store::{
+    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore,
+};
 
 const LICENSE_FILENAME: &str = "LICENSE.md";
 const README_FILENAME: &str = "README.md";
@@ -256,17 +258,9 @@ fn verified_existing_instance(
     for component in &expected.components {
         let task = progress.task(format!("Verifying {}", component.name.as_str()));
         task.set_progress(0, Some(component.size), "bytes");
-        let path = match component.name {
-            DistributionComponentName::Vibe => {
-                store.binary_path(&record.version_id(), record.instance)
-            }
-            DistributionComponentName::VibeIndex => {
-                store.index_binary_path(&record.version_id(), record.instance)
-            }
-            DistributionComponentName::VibeAppProxy => {
-                store.app_proxy_binary_path(&record.version_id(), record.instance)
-            }
-        };
+        let path = store
+            .instance_bin_dir(&record.version_id(), record.instance)
+            .join(&component.path);
         let Ok(digest) = hash_regular_exact(
             &path,
             component.size,
@@ -322,29 +316,32 @@ fn manifest_root_matches(expected: Option<&str>, bytes: &[u8]) -> bool {
 }
 
 pub(super) fn installed_bundle_intact(store: &VersionStore, record: &InstallRecord) -> bool {
+    verified_installed_manifest(store, record).is_some()
+}
+
+pub(in crate::commands::vvm) fn verified_installed_manifest(
+    store: &VersionStore,
+    record: &InstallRecord,
+) -> Option<BundleDistributionManifest> {
     let home = store.instance_dir(&record.version_id(), record.instance);
-    let Some(manifest) = read_regular_bounded(
+    let manifest = read_regular_bounded(
         &home.join(DISTRIBUTION_MANIFEST_FILENAME),
         DISTRIBUTION_MANIFEST_MAX_BYTES,
     )
     .ok()
-    .and_then(|bytes| BundleDistributionManifest::from_json_slice(&bytes).ok()) else {
-        return false;
-    };
-    verified_existing_instance(store, record, &manifest, &Progress::default())
+    .and_then(|bytes| BundleDistributionManifest::from_json_slice(&bytes).ok())?;
+    validate_platform_paths(&manifest).ok()?;
+    verified_existing_instance(store, record, &manifest, &Progress::default()).then_some(manifest)
 }
 
 fn validate_platform_paths(manifest: &BundleDistributionManifest) -> Result<()> {
-    let windows = manifest.target == "x86_64-pc-windows-msvc";
+    let suffix = if manifest.target == "x86_64-pc-windows-msvc" {
+        ".exe"
+    } else {
+        ""
+    };
     for component in &manifest.components {
-        let expected = match (&component.name, windows) {
-            (DistributionComponentName::Vibe, true) => "vibe.exe",
-            (DistributionComponentName::Vibe, false) => "vibe",
-            (DistributionComponentName::VibeIndex, true) => "vibe-index.exe",
-            (DistributionComponentName::VibeIndex, false) => "vibe-index",
-            (DistributionComponentName::VibeAppProxy, true) => "vibe-app-proxy.exe",
-            (DistributionComponentName::VibeAppProxy, false) => "vibe-app-proxy",
-        };
+        let expected = format!("{}{suffix}", component.name.as_str());
         if component.path != expected {
             bail!(
                 "component `{}` path `{}` is not canonical for target `{}` (expected `{expected}`)",
@@ -411,6 +408,7 @@ fn extract_verified_bundle(
         let destination = match component.name {
             DistributionComponentName::Vibe => bin_dir.join(BINARY_NAME),
             DistributionComponentName::VibeIndex => bin_dir.join(INDEX_BINARY_NAME),
+            DistributionComponentName::Vwt => bin_dir.join(VWT_BINARY_NAME),
             DistributionComponentName::VibeAppProxy => bin_dir.join(APP_PROXY_BINARY_NAME),
         };
         if let Err(error) = extract_hashed_entry(archive, component, &destination) {

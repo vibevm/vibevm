@@ -1,5 +1,5 @@
 //! The build seam (PROP-019 §2.7): compile a source tree into the essential
-//! `vibe`, `vibe-index`, and `vibe-app-proxy` binaries. A crate-internal seam so tests drive
+//! `vibe`, `vibe-index`, `vibe-app-proxy`, and `vwt` binaries. A crate-internal seam so tests drive
 //! the pipeline without a real cargo build.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#build");
@@ -41,6 +41,7 @@ pub(crate) struct BuildOutput {
     pub binary: PathBuf,
     pub index_binary: PathBuf,
     pub app_proxy_binary: PathBuf,
+    pub vwt_binary: PathBuf,
     pub toolchain: String,
 }
 
@@ -88,7 +89,7 @@ impl Builder for CargoBuilder {
         profile: Profile,
     ) -> Result<BuildOutput> {
         let build = self.progress.task("Building essential binaries");
-        build.set_progress(0, Some(3), "components");
+        build.set_progress(0, Some(4), "components");
         let result = self.build_observed(source_root, target_dir, profile, &build);
         if result.is_ok() {
             build.finish();
@@ -118,7 +119,7 @@ impl CargoBuilder {
             .arg(target_dir)
             .stderr(Stdio::piped());
         build.detail(format!(
-            "cargo build --locked -p vibe-cli -p vibe-index ({})",
+            "cargo build --locked -p vibe-cli -p vibe-index -p vibe-wt ({})",
             profile.target_subdir()
         ));
         let mut child = cmd
@@ -136,6 +137,7 @@ impl CargoBuilder {
         let components = build.progress();
         let vibe = components.task("Awaiting vibe artifact");
         let index = components.task("Awaiting vibe-index artifact");
+        let worktree = components.task("Awaiting vwt artifact");
         let proxy = components.task("Awaiting vibe-app-proxy artifact");
         let tail = Arc::new(Mutex::new(VecDeque::new()));
         let mut details = ProgressDetailWriter {
@@ -162,6 +164,7 @@ impl CargoBuilder {
             vibe.fail("component build did not complete");
             index.fail("component build did not complete");
             proxy.fail("component build did not complete");
+            worktree.fail("component build did not complete");
             bail!(
                 "cargo build ({}) failed (exit {:?}){}",
                 profile.target_subdir(),
@@ -169,37 +172,47 @@ impl CargoBuilder {
                 diagnostic_tail(&tail),
             );
         }
-        let (binary, index_binary, app_proxy_binary) = match selected {
+        let (binary, index_binary, app_proxy_binary, vwt_binary) = match selected {
             Ok(selected) => selected,
             Err(error) => {
                 vibe.fail("vibe artifact selection failed");
                 index.fail("vibe-index artifact selection failed");
                 proxy.fail("vibe-app-proxy artifact selection failed");
+                worktree.fail("vwt artifact selection failed");
                 return Err(error);
             }
         };
-        if !binary.is_file() || !index_binary.is_file() || !app_proxy_binary.is_file() {
+        if !binary.is_file()
+            || !index_binary.is_file()
+            || !app_proxy_binary.is_file()
+            || !vwt_binary.is_file()
+        {
             vibe.fail("vibe artifact is missing");
             index.fail("vibe-index artifact is missing");
             proxy.fail("vibe-app-proxy artifact is missing");
+            worktree.fail("vwt artifact is missing");
             bail!(
-                "build reported success but essential binaries are missing: `{}`, `{}`, `{}`",
+                "build reported success but essential binaries are missing: `{}`, `{}`, `{}`, `{}`",
                 binary.display(),
                 index_binary.display(),
-                app_proxy_binary.display()
+                app_proxy_binary.display(),
+                vwt_binary.display()
             );
         }
         vibe.finish();
-        build.set_progress(1, Some(3), "components");
+        build.set_progress(1, Some(4), "components");
         index.finish();
-        build.set_progress(2, Some(3), "components");
+        build.set_progress(2, Some(4), "components");
         proxy.finish();
-        build.set_progress(3, Some(3), "components");
+        build.set_progress(3, Some(4), "components");
+        worktree.finish();
+        build.set_progress(4, Some(4), "components");
         let toolchain = probe_toolchain(source_root).unwrap_or_else(|| "unknown".to_string());
         Ok(BuildOutput {
             binary,
             index_binary,
             app_proxy_binary,
+            vwt_binary,
             toolchain,
         })
     }
@@ -283,6 +296,8 @@ fn cargo_build_args(profile: Profile, offline: bool) -> Vec<&'static str> {
         "vibe-cli",
         "-p",
         "vibe-index",
+        "-p",
+        "vibe-wt",
         "--message-format=json-render-diagnostics",
     ];
     if profile == Profile::Release {
@@ -300,9 +315,10 @@ fn cargo_build_args(profile: Profile, offline: bool) -> Vec<&'static str> {
 fn select_artifacts(
     reader: impl BufRead,
     diagnostics: &mut impl Write,
-) -> Result<(PathBuf, PathBuf, PathBuf)> {
+) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf)> {
     let mut vibe = Vec::new();
     let mut index = Vec::new();
+    let mut vwt = Vec::new();
     let mut proxy = Vec::new();
     for line in reader.lines() {
         let line = line.context("reading Cargo JSON message")?;
@@ -327,7 +343,7 @@ fn select_artifacts(
                     continue;
                 }
                 let name = target["name"].as_str().unwrap_or_default();
-                if !matches!(name, "vibe" | "vibe-index" | "vibe-app-proxy") {
+                if !matches!(name, "vibe" | "vibe-index" | "vibe-app-proxy" | "vwt") {
                     continue;
                 }
                 let executable = value["executable"]
@@ -337,6 +353,7 @@ fn select_artifacts(
                     "vibe" => {
                         vibe.push(PathBuf::from(executable));
                     }
+                    "vwt" => vwt.push(PathBuf::from(executable)),
                     "vibe-index" => {
                         index.push(PathBuf::from(executable));
                     }
@@ -353,6 +370,7 @@ fn select_artifacts(
         exact_artifact("vibe", vibe)?,
         exact_artifact("vibe-index", index)?,
         exact_artifact("vibe-app-proxy", proxy)?,
+        exact_artifact("vwt", vwt)?,
     ))
 }
 
@@ -394,6 +412,7 @@ mod tests {
                 "vibe-index",
                 "target/aarch64-unknown-linux-musl/release/vibe-index",
             ),
+            artifact("vwt", "target/aarch64-unknown-linux-musl/release/vwt"),
             artifact(
                 "vibe-app-proxy",
                 "target/aarch64-unknown-linux-musl/release/vibe-app-proxy",
@@ -401,7 +420,8 @@ mod tests {
         ]
         .join("\n");
         let mut diagnostics = Vec::new();
-        let (vibe, index, proxy) = select_artifacts(messages.as_bytes(), &mut diagnostics).unwrap();
+        let (vibe, index, proxy, vwt) =
+            select_artifacts(messages.as_bytes(), &mut diagnostics).unwrap();
         assert_eq!(
             vibe,
             PathBuf::from("target/aarch64-unknown-linux-musl/release/vibe")
@@ -409,6 +429,10 @@ mod tests {
         assert_eq!(
             index,
             PathBuf::from("target/aarch64-unknown-linux-musl/release/vibe-index")
+        );
+        assert_eq!(
+            vwt,
+            PathBuf::from("target/aarch64-unknown-linux-musl/release/vwt")
         );
         assert_eq!(
             proxy,
@@ -430,6 +454,7 @@ mod tests {
             artifact("vibe", "cross/vibe-b"),
             artifact("vibe-index", "cross/vibe-index"),
             artifact("vibe-app-proxy", "cross/vibe-app-proxy"),
+            artifact("vwt", "cross/vwt"),
         ]
         .join("\n");
         assert!(
@@ -451,6 +476,7 @@ mod tests {
             artifact("vibe", "cross/vibe"),
             artifact("vibe-index", "cross/vibe-index"),
             artifact("vibe-app-proxy", "cross/vibe-app-proxy"),
+            artifact("vwt", "cross/vwt"),
         ]
         .join("\n");
         let mut diagnostics = Vec::new();

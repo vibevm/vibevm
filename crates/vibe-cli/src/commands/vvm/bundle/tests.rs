@@ -24,7 +24,7 @@ use crate::commands::vvm::VvmEnv;
 use crate::commands::vvm::env::{EnvPersister, Persisted};
 use crate::commands::vvm::model::{InstallRecord, Kind, Origin, VersionId};
 use crate::commands::vvm::store::{
-    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VersionStore,
+    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore,
 };
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -108,32 +108,66 @@ fn write_versioned_bundle(
     source: &[u8],
     extra_outer: bool,
 ) -> Fixture {
-    let vibe_index = b"index-binary";
-    let vibe_proxy = b"proxy-binary";
+    write_component_bundle(
+        root,
+        version,
+        actual_vibe,
+        declared_vibe,
+        source,
+        extra_outer,
+        4,
+    )
+}
+
+fn write_component_bundle(
+    root: &Path,
+    version: semver::Version,
+    actual_vibe: &[u8],
+    declared_vibe: &[u8],
+    source: &[u8],
+    extra_outer: bool,
+    component_count: usize,
+) -> Fixture {
+    let members = [
+        (
+            DistributionComponentName::Vibe,
+            BINARY_NAME,
+            declared_vibe,
+            actual_vibe,
+        ),
+        (
+            DistributionComponentName::VibeIndex,
+            INDEX_BINARY_NAME,
+            b"index-binary",
+            b"index-binary",
+        ),
+        (
+            DistributionComponentName::VibeAppProxy,
+            APP_PROXY_BINARY_NAME,
+            b"proxy-binary",
+            b"proxy-binary",
+        ),
+        (
+            DistributionComponentName::Vwt,
+            VWT_BINARY_NAME,
+            b"vwt",
+            b"vwt",
+        ),
+    ];
+    let members = &members[..component_count];
     let manifest = BundleDistributionManifest::new(
         version.clone(),
         COMMIT,
         current_target().unwrap(),
-        vec![
-            DistributionComponent {
-                name: DistributionComponentName::Vibe,
-                path: BINARY_NAME.to_string(),
-                size: declared_vibe.len() as u64,
-                digest: digest(declared_vibe),
-            },
-            DistributionComponent {
-                name: DistributionComponentName::VibeAppProxy,
-                path: APP_PROXY_BINARY_NAME.to_string(),
-                size: vibe_proxy.len() as u64,
-                digest: digest(vibe_proxy),
-            },
-            DistributionComponent {
-                name: DistributionComponentName::VibeIndex,
-                path: INDEX_BINARY_NAME.to_string(),
-                size: vibe_index.len() as u64,
-                digest: digest(vibe_index),
-            },
-        ],
+        members
+            .iter()
+            .map(|(name, path, declared, _)| DistributionComponent {
+                name: name.clone(),
+                path: path.to_string(),
+                size: declared.len() as u64,
+                digest: digest(declared),
+            })
+            .collect(),
         DistributionSourceArchive {
             path: DISTRIBUTION_SOURCE_ARCHIVE_FILENAME.to_string(),
             size: source.len() as u64,
@@ -144,14 +178,12 @@ fn write_versioned_bundle(
     .unwrap();
     let manifest_bytes = manifest.to_json_bytes().unwrap();
     let mut entries = vec![
-        (BINARY_NAME, actual_vibe),
-        (INDEX_BINARY_NAME, vibe_index.as_slice()),
-        (APP_PROXY_BINARY_NAME, vibe_proxy.as_slice()),
         (DISTRIBUTION_SOURCE_ARCHIVE_FILENAME, source),
         (DISTRIBUTION_MANIFEST_FILENAME, manifest_bytes.as_slice()),
         ("LICENSE.md", b"license".as_slice()),
         ("README.md", b"readme".as_slice()),
     ];
+    entries.extend(members.iter().map(|(_, path, _, actual)| (*path, *actual)));
     if extra_outer {
         entries.push(("surprise", b"no"));
     }
