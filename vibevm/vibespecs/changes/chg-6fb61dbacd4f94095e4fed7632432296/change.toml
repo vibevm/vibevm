@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-6fb61dbacd4f94095e4fed7632432296"
+selected_node = "."
+slug = "vwt-parity-polish-v2-rich-ux-forges-gitverse-scale-caches-ide-safe-mutations-vibesdd-fixes"
+title = "vwt Parity Polish v2: Rich UX, Forges (GitVerse), Scale Caches, IDE-Safe Mutations & VibeSDD Fixes"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
