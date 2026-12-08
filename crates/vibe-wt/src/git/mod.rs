@@ -216,13 +216,16 @@ impl RepoContext {
         implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn list_worktrees(&self) -> WtResult<Vec<WorktreeInfo>> {
-        let out = self.git(
+        let mut out = self.git(
             &self.git_common_dir,
             &["worktree", "list", "--porcelain", "-z"],
         )?;
+        if !out.success && out.status_code == Some(129) {
+            out = self.git(&self.git_common_dir, &["worktree", "list", "--porcelain"])?;
+        }
         if !out.success {
             return Err(WtError::Git {
-                args: "worktree list --porcelain -z".to_owned(),
+                args: "worktree list --porcelain".to_owned(),
                 stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
                 code: out.status_code,
             });

@@ -93,8 +93,12 @@ fn repo_values(p: &Path, v: &mut BTreeSet<String>) {
     ]) {
         v.extend(String::from_utf8_lossy(&b).lines().map(str::to_owned));
     }
-    if let Some(b) = git(&["worktree", "list", "--porcelain", "-z"]) {
-        for rec in b.split(|&x| x == 0) {
+    if let Some(b) = git(&["worktree", "list", "--porcelain", "-z"])
+        .or_else(|| git(&["worktree", "list", "--porcelain"]))
+    {
+        let sep = if b.contains(&0) { b'\0' } else { b'\n' };
+        for rec in b.split(|&x| x == sep) {
+            let rec = rec.strip_suffix(b"\r").unwrap_or(rec);
             if let Some(path) = rec
                 .strip_prefix(b"worktree ")
                 .and_then(|b| std::str::from_utf8(b).ok())

@@ -70,7 +70,10 @@ fn choose(p: &Path, hints: &[&Path], expected: Option<&Path>, trusted: bool) -> 
     if expected.is_some_and(|s| fs::canonicalize(s).ok().as_ref() != Some(&common)) {
         return None;
     }
-    let o = run_git(p, &["worktree", "list", "--porcelain", "-z"], &[], None).ok()?;
+    let mut o = run_git(p, &["worktree", "list", "--porcelain", "-z"], &[], None).ok()?;
+    if !o.success && o.status_code == Some(129) {
+        o = run_git(p, &["worktree", "list", "--porcelain"], &[], None).ok()?;
+    }
     if !o.success {
         return None;
     }

@@ -100,6 +100,7 @@ fn query(files: &[PathBuf]) -> io::Result<Vec<Holder>> {
                             .unwrap_or(r.strAppName.len())],
                     ),
                     evidence: PathBuf::from("Restart Manager registered file set"),
+                    #[allow(non_upper_case_globals)]
                     protected: matches!(r.ApplicationType, RmCritical | RmService | RmExplorer)
                         || super::identity_windows::protected(r.Process.dwProcessId),
                 }

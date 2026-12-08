@@ -2,11 +2,12 @@
 use clap::Parser;
 use std::{fs, path::Path, process::Command};
 use tempfile::tempdir;
+#[cfg(unix)]
+use vibe_wt::recover;
 use vibe_wt::{
     WtCli, WtCommand, WtEnv,
     cli::{ProfileArgs, ShellSubcommand},
     display::DisplayPolicy,
-    recover,
     shell::{ShellKind, complete, configure},
     step,
 };

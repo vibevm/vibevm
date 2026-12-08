@@ -119,7 +119,13 @@ pub struct DefaultBranchResult {
 pub fn parse_worktree_porcelain_z(raw: &[u8]) -> Vec<WorktreeInfo> {
     let mut out = Vec::new();
     let mut current: Option<WorktreeInfo> = None;
-    for token_bytes in raw.split(|&b| b == 0) {
+    let sep = if raw.contains(&0) { b'\0' } else { b'\n' };
+    for raw_token in raw.split(|&b| b == sep) {
+        let token_bytes = if sep == b'\n' {
+            raw_token.strip_suffix(b"\r").unwrap_or(raw_token)
+        } else {
+            raw_token
+        };
         if token_bytes.is_empty() {
             if let Some(wt) = current.take() {
                 out.push(wt);

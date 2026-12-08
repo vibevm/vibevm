@@ -4,11 +4,12 @@ mod maintenance;
 #[path = "standalone_dispatch/terminal.rs"]
 mod terminal;
 use serde_json::Value;
+#[cfg(unix)]
+use std::time::Instant;
 use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
-    time::Instant,
 };
 use tempfile::TempDir;
 

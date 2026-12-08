@@ -3,12 +3,19 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 use super::*;
 use crate::cli::PushArgs;
 fn local_safe(p: &Path, dest: &str) -> WtResult<()> {
-    let o = run_git(p, &["worktree", "list", "--porcelain", "-z"], &[], None)?;
+    let mut o = run_git(p, &["worktree", "list", "--porcelain", "-z"], &[], None)?;
+    if !o.success && o.status_code == Some(129) {
+        o = run_git(p, &["worktree", "list", "--porcelain"], &[], None)?;
+    }
     if !o.success {
         return Err(error("cannot verify target checkout state"));
     }
     let needle = format!("branch {dest}");
-    if o.stdout.split(|&b| b == 0).any(|s| s == needle.as_bytes()) {
+    let sep = if o.stdout.contains(&0) { b'\0' } else { b'\n' };
+    if o.stdout
+        .split(|&b| b == sep)
+        .any(|s| s.strip_suffix(b"\r").unwrap_or(s) == needle.as_bytes())
+    {
         return Err(error(
             "destination is checked out; fast-forward from its worktree instead",
         ));

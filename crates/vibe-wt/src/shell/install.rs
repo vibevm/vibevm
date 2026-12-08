@@ -25,7 +25,29 @@ fn inspect(path: &Path) -> WtResult<Option<fs::Metadata>> {
         };
         #[cfg(not(windows))]
         let link = meta.is_symlink();
-        if link || (p != path && !meta.is_dir()) || (p == path && !meta.is_file()) {
+        #[cfg(target_os = "macos")]
+        let system_root_link = p != path
+            && link
+            && matches!(
+                (p.to_str(), fs::read_link(p).ok().as_deref()),
+                (Some("/var"), Some(t)) if t == Path::new("private/var")
+            )
+            || (p != path
+                && link
+                && matches!(
+                    (p.to_str(), fs::read_link(p).ok().as_deref()),
+                    (Some("/tmp"), Some(t)) if t == Path::new("private/tmp")
+                ))
+            || (p != path
+                && link
+                && matches!(
+                    (p.to_str(), fs::read_link(p).ok().as_deref()),
+                    (Some("/etc"), Some(t)) if t == Path::new("private/etc")
+                ));
+        #[cfg(not(target_os = "macos"))]
+        let system_root_link = false;
+        let bad_dir = p != path && !meta.is_dir() && !system_root_link;
+        if (link && !system_root_link) || bad_dir || (p == path && !meta.is_file()) {
             return Err(err(format!(
                 "unexpected profile path type: {}",
                 p.display()
