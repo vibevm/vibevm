@@ -119,6 +119,21 @@ impl VersionStore {
         self.instance_bin_dir(id, instance).join(VWT_BINARY_NAME)
     }
 
+    pub fn component_binary_path(
+        &self,
+        id: &VersionId,
+        instance: u64,
+        component: &vibe_publish::release_manifest::DistributionComponentName,
+    ) -> PathBuf {
+        use vibe_publish::release_manifest::DistributionComponentName::*;
+        match component {
+            Vibe => self.binary_path(id, instance),
+            VibeIndex => self.index_binary_path(id, instance),
+            VibeAppProxy => self.app_proxy_binary_path(id, instance),
+            Vwt => self.vwt_binary_path(id, instance),
+        }
+    }
+
     pub fn app_proxy_binary_path(&self, id: &VersionId, instance: u64) -> PathBuf {
         self.instance_bin_dir(id, instance)
             .join(APP_PROXY_BINARY_NAME)

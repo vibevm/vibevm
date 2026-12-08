@@ -258,9 +258,8 @@ fn verified_existing_instance(
     for component in &expected.components {
         let task = progress.task(format!("Verifying {}", component.name.as_str()));
         task.set_progress(0, Some(component.size), "bytes");
-        let path = store
-            .instance_bin_dir(&record.version_id(), record.instance)
-            .join(&component.path);
+        let path =
+            store.component_binary_path(&record.version_id(), record.instance, &component.name);
         let Ok(digest) = hash_regular_exact(
             &path,
             component.size,
