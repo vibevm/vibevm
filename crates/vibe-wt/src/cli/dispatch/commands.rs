@@ -205,6 +205,16 @@ pub(super) fn step(
         output(value, p)
     }
 }
+pub(super) fn doctor(cwd: &Path, env: &WtEnv, policy: DisplayPolicy) -> WtResult<()> {
+    let report = crate::ops_inspect::run_doctor(cwd, env)?;
+    match policy {
+        DisplayPolicy::Json => print_json(&report)?,
+        DisplayPolicy::Quiet => (),
+        _ => print!("{}", report.human()),
+    }
+    Ok(())
+}
+
 pub(super) fn list(cwd: &Path, env: &WtEnv, c: &ListArgs, p: DisplayPolicy) -> WtResult<()> {
     let report = crate::list::progressive_list(cwd, env, c, p, None)?;
     for row in report["worktrees"].as_array().into_iter().flatten() {

@@ -251,6 +251,7 @@ fn dispatch(
             }
             Ok(())
         }
+        WtCommand::Doctor(_) => commands::doctor(&cwd, effective_env, policy),
         WtCommand::List(cmd) => commands::list(&cwd, effective_env, &cmd, policy),
         WtCommand::Remove(cmd) => {
             let opts = RemoveOptions {

@@ -147,6 +147,8 @@ pub enum WtCommand {
     Init(InitArgs),
     /// Switch to an existing worktree or create a new branch worktree (`^`, `@`, `-`).
     Switch(SwitchArgs),
+    /// Diagnose filesystem CoW support, hydration modes, and VibeVM storage layout.
+    Doctor(DoctorArgs),
     /// List worktrees with slot, dirty, ahead/behind, and 6-tier integration status.
     List(ListArgs),
     /// Safely remove a worktree after enforcing all 6 unconditional safety gates.
@@ -181,6 +183,13 @@ pub enum WtCommand {
     #[command(hide = true)]
     Internal(InternalArgs),
 }
+
+/// Filesystem and storage diagnostics; uses the global output and configuration options.
+#[derive(Debug, Clone, Args)]
+#[specmark::spec(
+    documents = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub struct DoctorArgs {}
 
 /// Arguments for `vwt init`.
 ///

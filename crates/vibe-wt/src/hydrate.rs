@@ -3,6 +3,9 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+mod hints;
+pub(crate) use hints::report_fallback;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;

@@ -256,6 +256,7 @@ pub(crate) fn init_worktree_with_plan(
         let cache = CapabilityCache::new();
         let report =
             hydrate_worktree_with_display(repo, src, &canon_wt, cfg, &live_paths, &cache, display)?;
+        crate::hydrate::report_fallback(repo, &canon_wt, env, &report, display);
         for entry in report.entries {
             hydrated_entries.push(InitHydratedEntry {
                 rel_path: entry.rel_path,

@@ -52,6 +52,8 @@ pub struct WtEnv {
     pub pwd: Option<PathBuf>,
     /// User home directory (`HOME` or platform home fallback).
     pub home: Option<PathBuf>,
+    /// Settings root for VibeVM package libraries.
+    pub vibe_settings: Option<PathBuf>,
     /// XDG configuration home override (`XDG_CONFIG_HOME`).
     pub xdg_config_home: Option<PathBuf>,
     /// Explicit user config file path override (`VWT_CONFIG_PATH`).
@@ -83,6 +85,12 @@ impl WtEnv {
             directive_cd_file: non_empty_path("VWT_DIRECTIVE_CD_FILE"),
             shell_cwd: non_empty_path("VWT_SHELL_CWD"),
             pwd: non_empty_path("PWD"),
+            vibe_settings: non_empty_path("VIBE_SETTINGS").or_else(|| {
+                let home = non_empty_path("HOME");
+                #[cfg(windows)]
+                let home = home.or_else(|| non_empty_path("USERPROFILE"));
+                home.map(|h| h.join(".vibe"))
+            }),
             home: non_empty_path("HOME").or_else(dirs::home_dir),
             xdg_config_home: non_empty_path("XDG_CONFIG_HOME"),
             config_path: non_empty_path("VWT_CONFIG_PATH"),
@@ -116,6 +124,7 @@ impl WtEnv {
             shell_cwd: None,
             pwd: None,
             home: None,
+            vibe_settings: None,
             xdg_config_home: None,
             config_path: None,
         }

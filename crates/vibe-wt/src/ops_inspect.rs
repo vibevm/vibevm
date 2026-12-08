@@ -4,7 +4,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod df;
+mod doctor;
 mod extra;
+pub(crate) use doctor::{run_doctor, storage_report};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

@@ -1,3 +1,6 @@
+#[path = "e2e_cli/doctor.rs"]
+mod doctor;
+
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
