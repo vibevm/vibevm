@@ -312,6 +312,9 @@ pub struct ListArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveArgs {
+    /// Inspect all users instead of just this user on Linux.
+    #[arg(long)]
+    pub strict_locks: bool,
     /// Detach eligible post hooks.
     #[arg(long, conflicts_with = "foreground")]
     pub background: bool,

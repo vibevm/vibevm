@@ -26,7 +26,25 @@ pub(super) fn identity(pid: u32) -> io::Result<(u64, u32, i64, String)> {
     ))
 }
 #[cfg(target_os = "linux")]
-pub(super) fn scan(roots: &[PathBuf], files: &[PathBuf], end: Instant, r: &mut Inspection) {
+#[allow(unsafe_code, reason = "Read-only scalar UID query")]
+#[specmark::spec(
+    deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+    reason = "geteuid takes no arguments or pointers."
+)]
+fn effective_uid() -> libc::uid_t {
+    // SAFETY: geteuid has no preconditions.
+    unsafe { libc::geteuid() }
+}
+#[cfg(target_os = "linux")]
+pub(super) fn scan(
+    roots: &[PathBuf],
+    files: &[PathBuf],
+    end: Instant,
+    r: &mut Inspection,
+    scope: ScanScope,
+) {
+    use std::os::unix::fs::MetadataExt;
+    let uid = effective_uid();
     let Ok((_, parent, tty, _)) = identity(std::process::id()) else {
         r.problem("cannot read caller identity");
         return;
@@ -56,8 +74,11 @@ pub(super) fn scan(roots: &[PathBuf], files: &[PathBuf], end: Instant, r: &mut I
             continue;
         }
         let observed = || -> io::Result<Option<Holder>> {
-            let (start, _, t, comm) = identity(pid)?;
             let base = item.path();
+            if scope == ScanScope::CurrentUser && fs::metadata(&base)?.uid() != uid {
+                return Ok(None);
+            }
+            let (start, _, t, comm) = identity(pid)?;
             let matches =
                 |p: &Path| roots.iter().any(|rt| p.starts_with(rt)) || files.iter().any(|f| p == f);
             let cwd = fs::read_link(base.join("cwd"));

@@ -171,7 +171,9 @@ pub fn promote(
     dry_run: bool,
     wait: Duration,
 ) -> WtResult<serde_json::Value> {
-    exchange(repo, primary, linked, dry_run, wait, require)
+    exchange(repo, primary, linked, dry_run, wait, |ends, wait| {
+        require(ends, wait, repo.lock_scope)
+    })
 }
 fn exchange(
     repo: &RepoContext,
@@ -266,6 +268,7 @@ fn exchange(
             ),
         };
         repo.git_checked(root, &args).map_err(|e| {
+            let e = crate::lock_guard::mutation_error(root, e);
             refused(
                 root,
                 format!("{e}; keep both paths and resume using {}", p.display()),

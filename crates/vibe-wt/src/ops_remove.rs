@@ -136,6 +136,7 @@ pub fn run_remove(cwd: &Path, env: &WtEnv, opts: &RemoveOptions) -> WtResult<Rem
 /// ```
 #[derive(Default, Debug, Clone, Copy)]
 pub struct RemovalControls {
+    pub strict_locks: bool,
     pub reap: bool,
     pub kill_holders: bool,
     pub wait: std::time::Duration,
@@ -150,7 +151,9 @@ pub fn run_remove_guarded(
     opts: &RemoveOptions,
     controls: Option<RemovalControls>,
 ) -> WtResult<RemoveReport> {
-    let repo = RepoContext::discover(cwd)?;
+    let mut repo = RepoContext::discover(cwd)?;
+    repo.lock_scope =
+        crate::lock_guard::ScanScope::for_strict(controls.is_some_and(|c| c.strict_locks));
     let cli_ov = CliConfigOverrides::default();
     let cfg = ResolvedConfig::load(&repo, repo.worktree_root.as_deref(), env, &cli_ov)?;
     let store = load_approvals(env)?;
@@ -274,6 +277,7 @@ fn remove_impl(
         crate::lock_guard::require(
             &[(&canon_wt, &admin.wt_admin_dir)],
             std::time::Duration::ZERO,
+            repo.lock_scope,
         )?;
     }
     let staged = stage_pending(

@@ -262,9 +262,10 @@ fn dispatch(
                 yes: args.yes,
                 is_tty,
             };
-            let controls = (cmd.reap || cmd.kill_holders || cmd.wait.is_some())
+            let controls = (cmd.reap || cmd.kill_holders || cmd.wait.is_some() || cmd.strict_locks)
                 .then(|| -> WtResult<_> {
                     Ok(RemovalControls {
+                        strict_locks: cmd.strict_locks,
                         reap: cmd.reap,
                         kill_holders: cmd.kill_holders,
                         wait: commands::wait(cmd.wait.as_deref())?,

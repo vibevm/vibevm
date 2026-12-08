@@ -90,6 +90,9 @@ pub enum StepSubcommand {
         /// Preview changes without modifying anything.
         #[arg(long)]
         dry_run: bool,
+        /// Inspect all users instead of just this user on Linux.
+        #[arg(long)]
+        strict_locks: bool,
         /// Wait for holders up to this duration.
         #[arg(long)]
         wait: Option<String>,
@@ -107,6 +110,9 @@ pub enum StepSubcommand {
         /// Preview changes without modifying anything.
         #[arg(long)]
         dry_run: bool,
+        /// Inspect all users instead of just this user on Linux.
+        #[arg(long)]
+        strict_locks: bool,
         /// Wait for holders up to this duration.
         #[arg(long)]
         wait: Option<String>,

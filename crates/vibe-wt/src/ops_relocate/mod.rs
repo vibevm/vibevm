@@ -25,6 +25,8 @@ use vibe_reflink::{
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ownership {
+    /// Explicit release from the external owner, not inferred from absence of markers.
+    AttestedRelease,
     Released,
     Managed,
     Unknown,
@@ -54,6 +56,9 @@ fn text(p: &Path) -> WtResult<&str> {
         .ok_or_else(|| refused(p, "non-UTF-8 path cannot be passed to Git without loss"))
 }
 fn ownership(root: &Path, o: Ownership) -> WtResult<()> {
+    if o == Ownership::AttestedRelease {
+        return Ok(());
+    }
     let orca = root.ancestors().any(|a| {
         a.file_name().is_some_and(|s| s == "workspaces")
             && a.parent()
@@ -67,7 +72,7 @@ fn ownership(root: &Path, o: Ownership) -> WtResult<()> {
     {
         return Err(refused(
             root,
-            "Orca/external ownership not released; close terminals and use the owning application's move or handoff workflow (--force cannot override ownership)",
+            "Orca/external ownership not released; close terminals and use the owning application's move or handoff workflow, or attest its release with --ownership-released outside Orca (--force cannot override ownership)",
         ));
     }
     Ok(())
@@ -190,9 +195,10 @@ pub fn relocate(
         dry_run,
         wait,
         progress,
-        require,
+        |ends, wait| require(ends, wait, repo.lock_scope),
         |_, _| Ok(()),
     )
+    .map_err(|err| crate::lock_guard::mutation_error(source, err))
 }
 #[allow(clippy::too_many_arguments)]
 fn transaction(

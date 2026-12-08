@@ -19,7 +19,7 @@ pub fn clear_with_consent(
     let admin = verify_ownership_backlink(repo, root)?.wt_admin_dir;
     let ends = [(root, admin.as_path())];
     if !kill_holders {
-        return require(&ends, wait);
+        return require(&ends, wait, repo.lock_scope);
     }
     if !yes && !(interactive && io::stdin().is_terminal() && io::stderr().is_terminal()) {
         return Err(refused(
@@ -27,7 +27,7 @@ pub fn clear_with_consent(
             "--kill-holders requires --yes in plain/non-interactive mode",
         ));
     }
-    let r = inspect(&ends, wait)?;
+    let r = inspect_scoped(&ends, wait, repo.lock_scope)?;
     if r.clear() {
         return Ok(());
     }
@@ -52,7 +52,7 @@ pub fn clear_with_consent(
         }
     }
     for force in [false, true] {
-        let current = inspect(&ends, Duration::ZERO)?;
+        let current = inspect_scoped(&ends, Duration::ZERO, repo.lock_scope)?;
         if current.clear() {
             break;
         }
@@ -72,7 +72,7 @@ pub fn clear_with_consent(
         }
         std::thread::sleep(Duration::from_millis(if force { 100 } else { 1000 }));
     }
-    require(&ends, Duration::ZERO)
+    require(&ends, Duration::ZERO, repo.lock_scope)
 }
 #[cfg(target_os = "linux")]
 #[allow(

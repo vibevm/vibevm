@@ -42,7 +42,7 @@ fn promote_exchanges_branches_or_preserves_both_on_incomplete_inspection() {
     );
 }
 #[test]
-fn relocation_requires_positive_release_independent_of_force() {
+fn relocation_checks_real_ownership_independent_of_force() {
     let r = Repo::new();
     let tree = linked(&r);
     let dest = r.dir.path().join("moved");
@@ -54,13 +54,17 @@ fn relocation_requires_positive_release_independent_of_force() {
         dest.to_str().unwrap(),
         "--force",
     ];
+    fs::write(tree.join(".orca-worktree"), "").unwrap();
     let err = r.out(&args);
     assert!(!err.status.success());
     assert!(String::from_utf8_lossy(&err.stderr).contains("--ownership-released"));
-    fs::write(tree.join(".orca-worktree"), "").unwrap();
-    let mut args = args.to_vec();
-    args.push("--ownership-released");
-    let err = r.out(&args);
+    let err = r
+        .cmd()
+        .env("ORCA_TERMINAL_HANDLE", "managed")
+        .args(args)
+        .arg("--ownership-released")
+        .output()
+        .unwrap();
     assert!(!err.status.success());
     assert!(String::from_utf8_lossy(&err.stderr).contains("Orca"));
     assert!(!dest.exists());
@@ -216,4 +220,35 @@ fn cancel_an_active_supervisor() {
         r.json(&["hooks", "status", id, "--wait"])["state"],
         "cancelled"
     );
+}
+
+/// Run explicitly on a non-root Linux host with readable same-UID processes.
+/// Unlike a multitenant CI run, partial coverage is a failure, never a skip.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires non-root Linux and complete coverage of the caller's processes"]
+fn non_root_mutations_require_no_release_or_escalation() {
+    use std::os::unix::fs::MetadataExt;
+    assert_ne!(fs::metadata("/proc/self").unwrap().uid(), 0);
+    let r = Repo::new();
+    let linked = r.dir.path().join("linked");
+    git(
+        &r.root,
+        &["worktree", "add", "-qb", "topic", linked.to_str().unwrap()],
+    );
+    r.json(&["step", "promote", "topic"]);
+    assert_eq!(git(&r.root, &["branch", "--show-current"]), "topic");
+    let dest = r.dir.path().join("moved");
+    r.json(&["step", "relocate", "main", "--to", dest.to_str().unwrap()]);
+    assert!(dest.join(".git").is_file());
+    if let Ok(other) = tempfile::tempdir_in("/dev/shm")
+        && other.path().metadata().unwrap().dev() != dest.metadata().unwrap().dev()
+    {
+        let cross = other.path().join("moved");
+        r.json(&["step", "relocate", "main", "--to", cross.to_str().unwrap()]);
+        assert_eq!(git(&cross, &["branch", "--show-current"]), "main");
+        r.json(&["step", "relocate", "main", "--to", dest.to_str().unwrap()]);
+    }
+    r.json(&["remove", "main", "--reap", "--keep-branch", "-D"]);
+    assert!(!dest.join(".git").exists());
 }

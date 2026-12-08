@@ -16,6 +16,22 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ScanScope {
+    #[default]
+    CurrentUser,
+    AllUsers,
+}
+impl ScanScope {
+    pub(crate) fn for_strict(strict: bool) -> Self {
+        if strict {
+            Self::AllUsers
+        } else {
+            Self::CurrentUser
+        }
+    }
+}
+
 /// Completeness within the platform's stated probe scope.
 /// ```
 /// use vibe_wt::lock_guard::Coverage;
@@ -80,6 +96,31 @@ const GIT_MARKERS: &[&str] = &[
     "REVERT_HEAD",
     "BISECT_LOG",
 ];
+pub(crate) fn mutation_error(path: &Path, err: WtError) -> WtError {
+    let blocked = match &err {
+        WtError::Io { source, .. } => matches!(
+            source.kind(),
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy
+        ),
+        WtError::Git { stderr, .. } => {
+            let msg = stderr.to_ascii_lowercase();
+            ["permission denied", "resource busy", "access is denied"]
+                .iter()
+                .any(|needle| msg.contains(needle))
+        }
+        _ => false,
+    };
+    if blocked {
+        refused(
+            path,
+            format!(
+                "{err}; close holding applications or retry with --strict-locks to inspect all users"
+            ),
+        )
+    } else {
+        err
+    }
+}
 pub(crate) fn refused(path: &Path, why: impl Into<String>) -> WtError {
     WtError::SafetyGate {
         gate: "worktree-preflight".into(),
@@ -106,6 +147,15 @@ fn marker(path: &Path, r: &mut Inspection) -> bool {
 /// assert!(vibe_wt::lock_guard::inspect(&[], Duration::ZERO).is_err());
 /// ```
 pub fn inspect(endpoints: &[(&Path, &Path)], wait: Duration) -> WtResult<Inspection> {
+    inspect_scoped(endpoints, wait, ScanScope::CurrentUser)
+}
+fn inspect_scoped(
+    endpoints: &[(&Path, &Path)],
+    wait: Duration,
+    scope: ScanScope,
+) -> WtResult<Inspection> {
+    #[cfg(not(target_os = "linux"))]
+    let _ = scope;
     let (rt, _) = endpoints
         .first()
         .ok_or_else(|| refused(Path::new("."), "no worktree to inspect"))?;
@@ -166,7 +216,9 @@ pub fn inspect(endpoints: &[(&Path, &Path)], wait: Duration) -> WtResult<Inspect
         } else {
             end.min(now + Duration::from_secs(2))
         };
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
+        probe_unix::scan(&roots, &files, deadline, &mut r, scope);
+        #[cfg(all(unix, not(target_os = "linux")))]
         probe_unix::scan(&roots, &files, deadline, &mut r);
         #[cfg(windows)]
         probe_windows::scan(&roots, &files, deadline, &mut r);
@@ -188,8 +240,12 @@ pub fn inspect(endpoints: &[(&Path, &Path)], wait: Duration) -> WtResult<Inspect
         );
     }
 }
-pub(crate) fn require(endpoints: &[(&Path, &Path)], wait: Duration) -> WtResult<()> {
-    let r = inspect(endpoints, wait)?;
+pub(crate) fn require(
+    endpoints: &[(&Path, &Path)],
+    wait: Duration,
+    scope: ScanScope,
+) -> WtResult<()> {
+    let r = inspect_scoped(endpoints, wait, scope)?;
     if r.clear() {
         Ok(())
     } else {

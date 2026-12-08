@@ -129,8 +129,10 @@ pub(super) fn step(
             branch,
             dry_run,
             wait: w,
+            strict_locks,
         } => {
-            let r = RepoContext::discover(cwd)?;
+            let mut r = RepoContext::discover(cwd)?;
+            r.lock_scope = crate::lock_guard::ScanScope::for_strict(*strict_locks);
             let linked = selected(&r, cwd, branch.as_deref())?;
             crate::ops_promote::promote(&r, &r.repo_root, &linked, *dry_run, wait(w.as_deref())?)?
         }
@@ -140,15 +142,12 @@ pub(super) fn step(
             reapply_template,
             dry_run,
             wait: w,
+            strict_locks,
             force,
             ownership_released,
         } => {
-            if !ownership_released {
-                return Err(invalid(
-                    "verify the checkout is unmanaged and released before passing --ownership-released; --force is not ownership evidence",
-                ));
-            }
-            let r = RepoContext::discover(cwd)?;
+            let mut r = RepoContext::discover(cwd)?;
+            r.lock_scope = crate::lock_guard::ScanScope::for_strict(*strict_locks);
             // An unfinished move may already have changed the registration. Let the
             // journal validate an explicit original absolute path on resume.
             let source = match worktree.as_deref().map(Path::new) {
@@ -164,6 +163,8 @@ pub(super) fn step(
             };
             let owner = if env.orca_handle_present {
                 ops_relocate::Ownership::Managed
+            } else if *ownership_released {
+                ops_relocate::Ownership::AttestedRelease
             } else {
                 ops_relocate::Ownership::Released
             };

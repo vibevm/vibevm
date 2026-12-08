@@ -88,6 +88,7 @@ pub(super) fn pick(
                     is_tty: true,
                 },
                 Some(RemovalControls {
+                    strict_locks: false,
                     reap: false,
                     kill_holders: false,
                     wait: Duration::ZERO,

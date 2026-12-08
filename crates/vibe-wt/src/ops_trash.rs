@@ -217,7 +217,10 @@ pub(crate) fn stage_pending(
                 removed_in_place: true,
             })
         }
-        Err(err) => Err(WtError::io(worktree_path, err)),
+        Err(err) => Err(crate::lock_guard::mutation_error(
+            worktree_path,
+            WtError::io(worktree_path, err),
+        )),
     }
 }
 

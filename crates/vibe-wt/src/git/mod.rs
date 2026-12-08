@@ -39,6 +39,7 @@ pub use exec::{
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RepoContext {
+    pub(crate) lock_scope: crate::lock_guard::ScanScope,
     /// Canonical path to the shared `.git` / bare directory (`--git-common-dir`).
     pub git_common_dir: PathBuf,
     /// Top-level working tree directory when discovered inside a worktree.
@@ -143,6 +144,7 @@ impl RepoContext {
             .to_owned();
 
         Ok(Self {
+            lock_scope: Default::default(),
             git_common_dir,
             worktree_root,
             repo_root,
