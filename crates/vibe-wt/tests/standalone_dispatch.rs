@@ -1,4 +1,6 @@
 //! Exercise the real CLI boundary; never run operations against the source checkout.
+#[path = "standalone_dispatch/disk_usage.rs"]
+mod disk_usage;
 #[path = "standalone_dispatch/maintenance.rs"]
 mod maintenance;
 #[path = "standalone_dispatch/terminal.rs"]

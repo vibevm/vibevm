@@ -4,14 +4,11 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 use std::collections::BTreeMap;
-#[cfg(unix)]
-use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
-use walkdir::WalkDir;
 
 use crate::config::{ApprovalsStore, CliConfigOverrides, ResolvedConfig};
 use crate::env::WtEnv;
@@ -213,22 +210,32 @@ pub fn run_df(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<DfReport> {
     let mut total_apparent = 0u64;
     let mut total_physical = 0u64;
 
+    let mut ordered = Vec::new();
+    let mut usage = super::df::Usage::default();
     for repo in repos {
         for wt in repo.list_worktrees()? {
-            let (files, apparent, physical) = measure_worktree_usage(&wt.path);
-            let saved = apparent.saturating_sub(physical);
-            total_apparent = total_apparent.saturating_add(apparent);
-            total_physical = total_physical.saturating_add(physical);
-            entries.push(DfEntry {
-                repo_name: repo.repo_name.clone(),
-                worktree_path: wt.path,
-                branch: wt.branch,
-                files,
-                apparent_bytes: apparent,
-                physical_bytes: physical,
-                cow_saved_bytes: saved,
-            });
+            ordered.push((
+                !is_main_worktree(&repo, &wt.path),
+                repo.repo_name.clone(),
+                wt,
+            ));
         }
+    }
+    ordered.sort_by(|a, b| (a.0, &a.2.path).cmp(&(b.0, &b.2.path)));
+    for (_, repo_name, wt) in ordered {
+        let (files, apparent, physical) = usage.measure(&wt.path);
+        let saved = apparent.saturating_sub(physical);
+        total_apparent = total_apparent.saturating_add(apparent);
+        total_physical = total_physical.saturating_add(physical);
+        entries.push(DfEntry {
+            repo_name,
+            worktree_path: wt.path,
+            branch: wt.branch,
+            files,
+            apparent_bytes: apparent,
+            physical_bytes: physical,
+            cow_saved_bytes: saved,
+        });
     }
 
     Ok(DfReport {
@@ -436,42 +443,4 @@ pub fn run_approvals(
             })
         }
     }
-}
-
-fn measure_worktree_usage(wt_path: &Path) -> (u64, u64, u64) {
-    let mut files = 0u64;
-    let mut apparent = 0u64;
-    let mut physical = 0u64;
-    #[cfg(unix)]
-    let mut seen_inodes: BTreeSet<(u64, u64)> = BTreeSet::new();
-
-    for entry in WalkDir::new(wt_path)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|e| e.depth() == 0 || e.file_name() != ".git")
-        .flatten()
-    {
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        files = files.saturating_add(1);
-        apparent = apparent.saturating_add(meta.len());
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let key = (meta.dev(), meta.ino());
-            if seen_inodes.insert(key) {
-                physical = physical.saturating_add(meta.blocks().saturating_mul(512));
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            physical = physical.saturating_add(meta.len());
-        }
-    }
-    (files, apparent, physical)
 }

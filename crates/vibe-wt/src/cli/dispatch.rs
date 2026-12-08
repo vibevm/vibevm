@@ -427,6 +427,20 @@ fn print_json<T: Serialize>(value: &T) -> WtResult<()> {
     Ok(())
 }
 
+fn bytes(n: u64) -> String {
+    let mut value = n as f64;
+    for unit in ["B", "KiB", "MiB", "GiB", "TiB"] {
+        if value < 1024.0 || unit == "TiB" {
+            return if unit == "B" {
+                format!("{n} B")
+            } else {
+                format!("{value:.1} {unit}")
+            };
+        }
+        value /= 1024.0;
+    }
+    unreachable!()
+}
 fn print_df_table(report: &DfReport) {
     for entry in &report.entries {
         let branch = entry.branch.as_deref().unwrap_or("(detached)");
@@ -434,10 +448,27 @@ fn print_df_table(report: &DfReport) {
             "{:<16} {:<18} apparent={} physical={} saved={} {}",
             safe_text(&entry.repo_name),
             safe_text(branch),
-            entry.apparent_bytes,
-            entry.physical_bytes,
-            entry.cow_saved_bytes,
+            bytes(entry.apparent_bytes),
+            bytes(entry.physical_bytes),
+            bytes(entry.cow_saved_bytes),
             safe_text(&entry.worktree_path.to_string_lossy())
+        );
+    }
+    if report.entries.len() > 1 {
+        let percent = if report.total_apparent_bytes > 0 {
+            format!(
+                " ({:.1}%)",
+                100.0 * report.total_cow_saved_bytes as f64 / report.total_apparent_bytes as f64
+            )
+        } else {
+            String::new()
+        };
+        println!(
+            "TOTAL apparent={} physical={} saved={}{}",
+            bytes(report.total_apparent_bytes),
+            bytes(report.total_physical_bytes),
+            bytes(report.total_cow_saved_bytes),
+            percent
         );
     }
 }
