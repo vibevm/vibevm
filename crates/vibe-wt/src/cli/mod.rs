@@ -86,6 +86,7 @@ impl From<CliLinkMode> for LinkMode {
 #[derive(Debug, Clone, Parser)]
 #[command(
     name = "vwt",
+    version = env!("CARGO_PKG_VERSION"),
     long_about = None,
     about = "Worktree manager with 5-mode linking, deterministic slots, and safe git plumbing"
 )]

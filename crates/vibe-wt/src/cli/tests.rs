@@ -110,3 +110,13 @@ fn completion_preserves_argv_and_pipeline_requires_a_digest() {
         WtCli::try_parse_from(["vwt", "internal", "run-pipeline", "--digest", "not-hex"]).is_err()
     );
 }
+
+#[test]
+fn reports_package_version() {
+    let version = WtCli::try_parse_from(["vwt", "--version"]).unwrap_err();
+    assert_eq!(version.kind(), clap::error::ErrorKind::DisplayVersion);
+    assert_eq!(
+        version.to_string().trim(),
+        format!("vwt {}", env!("CARGO_PKG_VERSION"))
+    );
+}
