@@ -3,6 +3,8 @@
 mod disk_usage;
 #[path = "standalone_dispatch/maintenance.rs"]
 mod maintenance;
+#[path = "standalone_dispatch/polish.rs"]
+mod polish;
 #[path = "standalone_dispatch/terminal.rs"]
 mod terminal;
 use serde_json::Value;

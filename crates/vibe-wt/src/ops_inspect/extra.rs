@@ -379,11 +379,7 @@ pub fn run_approvals(
             } else {
                 let repo = RepoContext::discover(cwd)?;
                 let key = repo.git_common_dir.to_string_lossy().into_owned();
-                let mut filtered = BTreeMap::new();
-                if let Some(cmds) = store.projects.remove(&key) {
-                    filtered.insert(key, cmds);
-                }
-                filtered
+                report_project(&store, &key)
             };
             Ok(ApprovalsReport {
                 action: "list".to_owned(),
@@ -417,10 +413,7 @@ pub fn run_approvals(
                 store.approve(&key, cmd)?;
             }
             store.save(&approvals_path)?;
-            let mut projects = BTreeMap::new();
-            if let Some(cmds) = store.projects.get(&key) {
-                projects.insert(key, cmds.clone());
-            }
+            let projects = report_project(&store, &key);
             Ok(ApprovalsReport {
                 action: "add".to_owned(),
                 approvals_path: Some(approvals_path),
@@ -433,7 +426,9 @@ pub fn run_approvals(
             } else {
                 let repo = RepoContext::discover(cwd)?;
                 let key = repo.git_common_dir.to_string_lossy().into_owned();
-                store.projects.remove(&key);
+                for domain in ApprovalsStore::project_domains(&key) {
+                    store.projects.remove(&domain);
+                }
             }
             store.save(&approvals_path)?;
             Ok(ApprovalsReport {
@@ -442,5 +437,19 @@ pub fn run_approvals(
                 projects: store.projects,
             })
         }
+    }
+}
+
+fn report_project(store: &ApprovalsStore, repo: &str) -> BTreeMap<String, Vec<String>> {
+    let commands: Vec<_> = ApprovalsStore::project_domains(repo)
+        .iter()
+        .filter_map(|k| store.projects.get(k))
+        .flatten()
+        .cloned()
+        .collect();
+    if commands.is_empty() {
+        BTreeMap::new()
+    } else {
+        BTreeMap::from([(repo.to_owned(), commands)])
     }
 }

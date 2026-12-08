@@ -228,6 +228,11 @@ impl ApprovalsStore {
             .is_some_and(|cmds| cmds.iter().any(|c| c == command_template))
     }
 
+    /// Both dialects belong to this project, but execution approvals stay separate.
+    pub(crate) fn project_domains(repo: &str) -> [String; 2] {
+        [repo.to_owned(), jinja_domain(repo)]
+    }
+
     /// Persist `approvals.toml` to `path`, refusing if any key contains `*`.
     ///
     /// ```
@@ -269,12 +274,16 @@ fn validate_repo_approval_key(repo_key: &str) -> WtResult<()> {
 // Separate map namespace: raw legacy approvals cannot alias a newly executable dialect.
 fn approval_domain(repo: &str, raw: &str) -> String {
     if crate::template::is_jinja(raw) {
-        format!(
-            "jinja-3.1/shell-v1/{}/{}\0{repo}",
-            std::env::consts::OS,
-            repo.len()
-        )
+        jinja_domain(repo)
     } else {
         repo.into()
     }
+}
+
+fn jinja_domain(repo: &str) -> String {
+    format!(
+        "jinja-3.1/shell-v1/{}/{}\0{repo}",
+        std::env::consts::OS,
+        repo.len()
+    )
 }
