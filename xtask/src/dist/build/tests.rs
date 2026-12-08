@@ -37,17 +37,20 @@ fn artifact_names_are_version_and_target_exact() {
 }
 
 #[test]
-fn cargo_messages_select_the_three_products_and_native_installer() {
+fn cargo_messages_select_the_four_products_and_native_installer() {
     let temp = tempfile::tempdir().unwrap();
     let vibe = temp.path().join("vibe");
     let index = temp.path().join("vibe-index");
     let proxy = temp.path().join("vibe-app-proxy");
+    let vwt = temp.path().join("vwt");
+    std::fs::write(&vwt, b"vwt").unwrap();
     let installer = temp.path().join("vibe-installer");
     std::fs::write(&vibe, b"vibe").unwrap();
     std::fs::write(&index, b"index").unwrap();
     std::fs::write(&proxy, b"proxy").unwrap();
     std::fs::write(&installer, b"installer").unwrap();
     let lines = [
+        serde_json::json!({"reason":"compiler-artifact","target":{"name":"vwt","kind":["bin"]},"executable":vwt}),
         serde_json::json!({
             "reason": "compiler-artifact",
             "target": {"name": "vibe-installer", "kind": ["bin"]},
@@ -80,10 +83,11 @@ fn cargo_messages_select_the_three_products_and_native_installer() {
         .collect::<Vec<_>>()
         .join("\n");
     let selected = select_binaries(input.as_bytes()).unwrap();
-    assert_eq!(selected.len(), 4);
+    assert_eq!(selected.len(), 5);
     assert!(selected["vibe-installer"].is_file());
     assert!(selected[COMPONENT_VIBE].is_file());
     assert!(selected[COMPONENT_INDEX].is_file());
+    assert!(selected[COMPONENT_VWT].is_file());
     assert!(selected[COMPONENT_PROXY].is_file());
 }
 

@@ -206,6 +206,12 @@ pub(super) fn platform(target: &str) -> (PlatformDistributionFragment, Vec<u8>, 
     let version = Version::parse("1.0.0").unwrap();
     let vibe = format!("vibe:{target}").into_bytes();
     let index = format!("vibe-index:{target}").into_bytes();
+    let vwt = format!("vwt:{target}").into_bytes();
+    let vwt_path = if target.contains("windows") {
+        "vwt.exe"
+    } else {
+        "vwt"
+    };
     let proxy = format!("vibe-app-proxy:{target}").into_bytes();
     let source_zip = write_zip(&[
         ArchiveEntry {
@@ -255,6 +261,12 @@ pub(super) fn platform(target: &str) -> (PlatformDistributionFragment, Vec<u8>, 
                 size: proxy.len() as u64,
                 digest: sha256_digest(&proxy),
             },
+            DistributionComponent {
+                name: DistributionComponentName::Vwt,
+                path: vwt_path.into(),
+                size: vwt.len() as u64,
+                digest: sha256_digest(&vwt),
+            },
         ],
         DistributionSourceArchive {
             path: DISTRIBUTION_SOURCE_ARCHIVE_FILENAME.to_string(),
@@ -279,6 +291,11 @@ pub(super) fn platform(target: &str) -> (PlatformDistributionFragment, Vec<u8>, 
         ArchiveEntry {
             name: proxy_path.to_string(),
             bytes: proxy,
+            mode: 0o755,
+        },
+        ArchiveEntry {
+            name: vwt_path.into(),
+            bytes: vwt,
             mode: 0o755,
         },
         ArchiveEntry {
@@ -520,7 +537,7 @@ mod workflow;
 
 #[test]
 fn a_manifest_reads_back_equal_whatever_order_its_components_were_pushed_in() {
-    // The bundle writer pushes `vibe`, `vibe-index`, `vibe-app-proxy`; the
+    // The bundle writer pushes `vibe`, `vibe-index`, `vibe-app-proxy`, `vwt`; the
     // wire form sorts by name. Both sides must agree, or the writer refuses
     // its own ZIP (the 1.0.8 release run).
     let (fragment, _, _, _) = platform("x86_64-unknown-linux-gnu");
@@ -544,5 +561,5 @@ fn a_manifest_reads_back_equal_whatever_order_its_components_were_pushed_in() {
         .iter()
         .map(|component| component.name.as_str())
         .collect();
-    assert_eq!(names, ["vibe", "vibe-app-proxy", "vibe-index"]);
+    assert_eq!(names, ["vibe", "vibe-app-proxy", "vibe-index", "vwt"]);
 }

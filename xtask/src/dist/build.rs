@@ -29,6 +29,7 @@ use output::{run_visible, write_output};
 
 const COMPONENT_VIBE: &str = "vibe";
 const COMPONENT_INDEX: &str = "vibe-index";
+const COMPONENT_VWT: &str = "vwt";
 const COMPONENT_PROXY: &str = "vibe-app-proxy";
 
 #[derive(Debug, Clone)]
@@ -301,6 +302,8 @@ fn build_binaries(
         "vibe-index",
         "-p",
         "vibe-bootstrap",
+        "-p",
+        "vibe-wt",
         "--bins",
     ]);
     let output = command
@@ -377,7 +380,11 @@ fn select_binaries(stdout: &[u8]) -> Result<BTreeMap<String, PathBuf>> {
         if !target.kind.iter().any(|kind| kind == "bin")
             || !matches!(
                 target.name.as_str(),
-                COMPONENT_VIBE | COMPONENT_INDEX | COMPONENT_PROXY | "vibe-installer"
+                COMPONENT_VIBE
+                    | COMPONENT_INDEX
+                    | COMPONENT_PROXY
+                    | COMPONENT_VWT
+                    | "vibe-installer"
             )
         {
             continue;
@@ -393,7 +400,12 @@ fn select_binaries(stdout: &[u8]) -> Result<BTreeMap<String, PathBuf>> {
             );
         }
     }
-    for required in [COMPONENT_VIBE, COMPONENT_INDEX, COMPONENT_PROXY] {
+    for required in [
+        COMPONENT_VIBE,
+        COMPONENT_INDEX,
+        COMPONENT_PROXY,
+        COMPONENT_VWT,
+    ] {
         let path = selected
             .get(required)
             .with_context(|| format!("Cargo emitted no compiler-artifact for `{required}`"))?;
@@ -414,38 +426,27 @@ fn assemble_bundle(
     binaries: &BTreeMap<String, PathBuf>,
 ) -> Result<(Vec<u8>, Vec<u8>, PlatformDistributionFragment)> {
     let windows = target == "x86_64-pc-windows-msvc";
-    let names = if windows {
-        [
-            (COMPONENT_VIBE, "vibe.exe"),
-            (COMPONENT_INDEX, "vibe-index.exe"),
-            (COMPONENT_PROXY, "vibe-app-proxy.exe"),
-        ]
-    } else {
-        [
-            (COMPONENT_VIBE, "vibe"),
-            (COMPONENT_INDEX, "vibe-index"),
-            (COMPONENT_PROXY, "vibe-app-proxy"),
-        ]
-    };
+    let suffix = if windows { ".exe" } else { "" };
     let mut entries = Vec::new();
     let mut components = Vec::new();
     let mut bootstrap_bytes = None;
-    for (component, bundle_name) in names {
+    for name in [
+        DistributionComponentName::Vibe,
+        DistributionComponentName::VibeIndex,
+        DistributionComponentName::VibeAppProxy,
+        DistributionComponentName::Vwt,
+    ] {
+        let component = name.as_str();
+        let bundle_name = format!("{component}{suffix}");
         let source = binaries
             .get(component)
             .with_context(|| format!("built component `{component}` is absent"))?;
         verify_version(source, component, version)?;
         let bytes = fs::read(source)
             .with_context(|| format!("reading built component `{}`", source.display()))?;
-        let name = match component {
-            COMPONENT_VIBE => DistributionComponentName::Vibe,
-            COMPONENT_INDEX => DistributionComponentName::VibeIndex,
-            COMPONENT_PROXY => DistributionComponentName::VibeAppProxy,
-            _ => unreachable!(),
-        };
         components.push(DistributionComponent {
             name,
-            path: bundle_name.to_string(),
+            path: bundle_name.clone(),
             size: bytes.len() as u64,
             digest: sha256_digest(&bytes),
         });
@@ -453,7 +454,7 @@ fn assemble_bundle(
             bootstrap_bytes = Some(bytes.clone());
         }
         entries.push(ArchiveEntry {
-            name: bundle_name.to_string(),
+            name: bundle_name,
             bytes,
             mode: 0o755,
         });
