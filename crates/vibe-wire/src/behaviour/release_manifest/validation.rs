@@ -88,8 +88,8 @@ pub(super) fn target_sort_key(target: &str) -> usize {
 }
 
 /// The canonical order of components inside a bundle manifest: the
-/// wire strings themselves, ascending. New manifests place `vibe-app-proxy`
-/// between `vibe` and `vibe-index`; historical manifests retain their pair.
+/// wire strings themselves, ascending. Current manifests contain `vibe`, `vibe-app-proxy`,
+/// `vibe-index`, `vwt`; historical manifests retain their smaller sets.
 /// The generated component name derives no `Ord` — ordering is a property of
 /// the wire vocabulary, not of the Rust enum's declaration order — so the
 /// sort key is stated here, beside the target order it stands next to.
@@ -111,11 +111,11 @@ pub(super) fn validate_components(
     ]
     .into_iter()
     .collect::<BTreeSet<_>>();
-    let mut current = historical.clone();
-    current.insert(DistributionComponentName::VibeAppProxy.as_str());
-    if !((components.len() == historical.len() && names == historical)
-        || (components.len() == current.len() && names == current))
-    {
+    let mut previous = historical.clone();
+    previous.insert(DistributionComponentName::VibeAppProxy.as_str());
+    let mut current = previous.clone();
+    current.insert(DistributionComponentName::Vwt.as_str());
+    if names.len() != components.len() || ![historical, previous, current].contains(&names) {
         return Err(ReleaseManifestError::Components {
             target: target.to_string(),
         });

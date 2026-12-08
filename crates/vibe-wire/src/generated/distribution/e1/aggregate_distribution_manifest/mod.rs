@@ -98,6 +98,9 @@ pub enum DistributionComponentName {
 
     #[serde(rename = "vibe-index")]
     VibeIndex,
+
+    #[serde(rename = "vwt")]
+    Vwt,
 }
 
 /// Non-executable source snapshot shipped alongside the runtime binaries.
