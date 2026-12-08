@@ -359,4 +359,14 @@ path={}
     let out = f.wt(&f.dst, &["init", "--link-mode", "copy"]);
     assert_eq!(out["project"]["prefix"]["needs_rebuild"], true);
     assert_eq!(fs::read(f.dst.join(DEPS)).unwrap(), b"locked cache bytes");
+    #[cfg(unix)]
+    {
+        let slot = f.dst.join(DEPS).parent().unwrap().to_owned();
+        fs::remove_dir_all(&slot).unwrap();
+        let linked = f.wt(&f.dst, &["init", "--link-mode", "symlink"]);
+        assert_eq!(linked["project"]["dependencies"]["from_cas"], 1);
+        assert!(slot.is_symlink());
+        let again = f.wt(&f.dst, &["init", "--link-mode", "symlink"]);
+        assert_eq!(again["project"]["dependencies"]["existing"], 1);
+    }
 }

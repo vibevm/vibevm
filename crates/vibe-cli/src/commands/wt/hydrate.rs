@@ -267,7 +267,20 @@ fn hydrate_deps(
         .flat_map(|l| &l.packages)
         .map(|p| ((&p.group, &p.name), p))
         .collect();
-    let root = path(dst, &vibe_core::layout::current_vibedeps_root())?;
+    let project = vibe_safefs::Project::open(dst)?;
+    let boundary = vibedeps::resolve_trusted_policy(&project)?;
+    let deps_rel = vibe_core::layout::current_vibedeps_root();
+    let root = dst.join(&deps_rel);
+    let shared_root = fs::symlink_metadata(&root).is_ok_and(|m| is_symlink_or_junction(&m));
+    if shared_root {
+        let components: Vec<_> = deps_rel
+            .iter()
+            .map(|p| p.to_str().context("invalid dependency root"))
+            .collect::<Result<_>>()?;
+        boundary.open_vibedeps_root(&project, &components)?;
+    } else {
+        path(dst, &deps_rel)?;
+    }
     let config = vibe_core::settings::settings_dir()
         .map(|dir| StorageConfig::load_from_path(&dir.join("storage.toml")))
         .transpose()?
@@ -281,7 +294,9 @@ fn hydrate_deps(
         let name = format!("{}.{}", pkg.group, pkg.name);
         let version = pkg.version.to_string();
         let dest = vibedeps::slot_abs_path(dst, &pkg.group, pkg.name.as_str(), &pkg.version);
-        path(dst, dest.parent().context("invalid slot path")?)?;
+        if !shared_root {
+            path(dst, dest.parent().context("invalid slot path")?)?;
+        }
         let overlay = if format.is_transformed() {
             let rel = vibe_core::layout::current_vibefacts_root().join(format!("{name}.toml"));
             optional(&path(dst, &rel)?)?
@@ -305,15 +320,36 @@ fn hydrate_deps(
             path(&store.store_root, &entry)?;
             exact_tree(&entry, &image.verify(&entry)?)
         };
+        if shared_root {
+            // A linked root belongs to multiple worktrees: verify existing slots but
+            // never materialize, prune, or write hygiene files through it.
+            let rel = vibedeps::slot_rel_path(&pkg.group, pkg.name.as_str(), &pkg.version);
+            let valid = vibedeps::open_declared_slot_with_policy(&project, &rel, &boundary)
+                .is_ok_and(|slot| {
+                    image
+                        .verify(slot.path())
+                        .and_then(|record| exact_tree(slot.path(), &record))
+                        .is_ok()
+                });
+            if valid {
+                report.existing += 1;
+            } else {
+                report.unresolved.push(format!("{name}@{version}"));
+            }
+            continue;
+        }
         match fs::symlink_metadata(&dest) {
             Ok(m) => {
                 let valid = if is_symlink_or_junction(&m) {
-                    verified_cas().is_ok()
-                        && dest
-                            .canonicalize()
-                            .ok()
-                            .zip(entry.canonicalize().ok())
-                            .is_some_and(|(a, b)| a == b)
+                    let rel = vibedeps::slot_rel_path(&pkg.group, pkg.name.as_str(), &pkg.version);
+                    vibedeps::open_declared_slot_with_policy(&project, &rel, &boundary).is_ok_and(
+                        |slot| {
+                            image
+                                .verify(slot.path())
+                                .and_then(|record| exact_tree(slot.path(), &record))
+                                .is_ok()
+                        },
+                    )
                 } else {
                     image.verify(&dest).is_ok() && vibedeps::lowered_trees_are_current(&dest)
                 };
@@ -347,7 +383,9 @@ fn hydrate_deps(
     if !report.unresolved.is_empty() {
         report.hint = Some("run vibe install");
     }
-    fs::create_dir_all(&root)?;
-    vibedeps::ensure_vibedeps_hygiene(&root)?;
+    if !shared_root {
+        fs::create_dir_all(&root)?;
+        vibedeps::ensure_vibedeps_hygiene(&root)?;
+    }
     Ok(report)
 }
