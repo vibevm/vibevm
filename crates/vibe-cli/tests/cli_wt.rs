@@ -92,6 +92,35 @@ impl Fixture {
     }
 }
 #[test]
+fn worktree_is_a_visible_alias_with_identical_help_and_inventory() {
+    let f = Fixture::new();
+    let home = f.base.path().join("home");
+    fs::create_dir(&home).unwrap();
+    let run = |args: &[&str]| {
+        exec(
+            Command::new(env!("CARGO_BIN_EXE_vibe"))
+                .current_dir(&f.src)
+                .env("HOME", &home)
+                .env("USERPROFILE", &home)
+                .env("VIBE_SETTINGS", home.join("vibe"))
+                .env("XDG_CONFIG_HOME", home.join("config"))
+                .env_remove("VWT_CONFIG")
+                .args(args),
+        )
+    };
+    assert!(
+        String::from_utf8(run(&["--help"]))
+            .unwrap()
+            .contains("[aliases: worktree]")
+    );
+    assert_eq!(run(&["worktree", "--help"]), run(&["wt", "--help"]));
+    let inventory =
+        |command| serde_json::from_slice::<Value>(&run(&[command, "list", "--json"])).unwrap();
+    let canonical = inventory("wt");
+    assert_eq!(canonical["worktrees"].as_array().unwrap().len(), 2);
+    assert_eq!(inventory("worktree"), canonical);
+}
+#[test]
 fn external_worktree_init_hydrates_exact_bytes_and_private_settings() {
     let f = Fixture::new();
     assert!(!f.dst.join(BOOT).join("SYSTEM.md").exists());

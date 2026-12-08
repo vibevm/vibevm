@@ -358,7 +358,7 @@ pub enum Command {
     Workspace(WorkspaceArgs),
 
     /// Manage and hydrate Git worktrees.
-    #[command(display_order = grouped_help::WORKSPACES)]
+    #[command(visible_alias = "worktree", display_order = grouped_help::WORKSPACES)]
     Wt(wt::WtArgs),
 
     /// Manage vibevm's own versions on this machine — the VibeVM Version
