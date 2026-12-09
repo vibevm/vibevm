@@ -5,7 +5,7 @@ use crate::commands::{tg_i18n::UiLang, tree::tui::theme::Theme};
 use ratatui_core::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    text::Line,
+    text::{Line, Span},
     widgets::Widget,
 };
 use ratatui_widgets::{block::Block, paragraph::Paragraph};
@@ -289,7 +289,7 @@ pub(super) fn draw_with_hits(
                     .map(|d| d.settings.target_alias.as_str())
             })
             .unwrap_or("—");
-        lines.push(Line::styled(
+        let mut line = Line::styled(
             format!(
                 "[{}] {:26} {:10} {:10} {}",
                 if state.store.is_staged_in(area_id, id) {
@@ -311,7 +311,19 @@ pub(super) fn draw_with_hits(
             } else {
                 theme.text()
             },
-        ));
+        );
+        if let Some(span) = info.and_then(|i| state.checkouts.marker(&i.path, theme)) {
+            // Preserve the first three cells: the mouse toggle hit is pinned to [x].
+            let body = line.spans[0].content.to_string();
+            if let Some((check, rest)) = body.split_once("] ") {
+                line.spans = vec![
+                    Span::raw(format!("{check}] ")),
+                    span,
+                    Span::raw(rest.to_owned()),
+                ];
+            }
+        }
+        lines.push(line);
     }
     if ids.is_empty() {
         lines.push(Line::styled(
@@ -335,7 +347,7 @@ pub(super) fn draw_with_hits(
         buf,
         theme,
     );
-    Paragraph::new(vec![Line::styled(format!("/ {}{}  {}", safe(&state.filter), if state.searching { "▏" } else { "" }, safe(&state.status)), theme.dim()), Line::styled(lang.tr("Tab panes · Space stage/fold · a/u all · P deploy · e settings · t tree", "Tab панели · Space выбор/свернуть · a/u все · P публикация · e настройки · t дерево"), theme.dim()), Line::styled(lang.tr("+ add · n area · r rename · x area delete · X remove package · m members · d default · z accordion", "+ добавить · n область · r имя · x удалить область · X убрать пакет · m состав · d по умолчанию · z аккордеон"), theme.dim())]).render(footer, buf);
+    Paragraph::new(vec![Line::styled(format!("/ {}{}  {}", safe(&state.filter), if state.searching { "▏" } else { "" }, safe(&state.status)), theme.dim()), Line::styled(lang.tr("Tab panes · Space stage/fold · a/u all · P deploy · e settings · t tree · f files · w worktree", "Tab панели · Space выбор/свернуть · a/u все · P публикация · e настройки · t дерево · f файлы · w рабочее дерево"), theme.dim()), Line::styled(lang.tr("+ add · n area · r rename · x area delete · X remove package · m members · d default · z accordion", "+ добавить · n область · r имя · x удалить область · X убрать пакет · m состав · d по умолчанию · z аккордеон"), theme.dim())]).render(footer, buf);
     super::mouse::footer_hits(footer, buf, lang, hits);
     if let Some(modal) = &state.modal {
         hits.block(area);

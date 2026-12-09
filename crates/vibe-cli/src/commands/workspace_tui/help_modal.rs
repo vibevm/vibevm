@@ -111,11 +111,14 @@ fn lines(l: UiLang, s: Screen) -> Vec<&'static str> {
         Screen::Worktrees => [
             s.label(l, false),
             "Enter: Tree · F: Files · a: Agent",
-            "F11: Zen / Full",
+            "F11: Zen / Full · Alt+W: Worktrees",
         ],
         Screen::Files => [s.label(l, false), "F11: Zen / Full", ""],
         Screen::Tree => [
-            l.tr("◆ Project tree", "◆ Дерево проекта"),
+            l.tr(
+                "◆ Project tree · Alt+W Worktrees",
+                "◆ Дерево проекта · Alt+W Рабочие деревья",
+            ),
             l.tr(
                 "↑ ↓   Select     Enter   Inspect      /   Search",
                 "↑ ↓   Выбор     Enter   Карточка      /   Поиск",

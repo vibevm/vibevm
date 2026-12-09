@@ -28,6 +28,11 @@ pub(crate) enum Outcome {
     Keep,
     Quit,
     OpenProject(PathBuf),
+    OpenFiles(PathBuf),
+    FocusWorktree {
+        common_dir: PathBuf,
+        path: PathBuf,
+    },
     EditSettings {
         area_id: String,
         package_id: Option<String>,
@@ -52,6 +57,7 @@ pub(super) struct PackageInfo {
 #[derive(Default)]
 pub(crate) struct ContribState {
     pub(crate) store: ContribStore,
+    pub(super) checkouts: super::search_worktrees::CheckoutIndex,
     layout: Option<TuiStoreLayout>,
     started: bool,
     area_selection: usize,

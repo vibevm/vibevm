@@ -49,6 +49,9 @@ impl WorkspaceApp {
                 },
                 _ => self.files.apply_probe_updates(owner, event),
             });
+        if changed {
+            self.update_checkout_index();
+        }
         changed
     }
 }

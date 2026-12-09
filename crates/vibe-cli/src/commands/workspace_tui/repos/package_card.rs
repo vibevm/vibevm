@@ -51,6 +51,7 @@ pub(super) struct PackageCard {
     new_meta: bool,
     editing: bool,
     pub(super) tree_link: bool,
+    pub(super) local_hint: Option<ratatui_core::text::Span<'static>>,
     focus: usize,
     text_edit: Option<super::forms::TextEdit>,
     scroll: u16,
@@ -103,6 +104,7 @@ impl PackageCard {
             new_meta: false,
             editing: false,
             tree_link: false,
+            local_hint: None,
             focus: 0,
             text_edit: None,
             scroll: 0,
@@ -175,6 +177,9 @@ impl PackageCard {
 
     pub(super) fn in_view(&self) -> bool {
         !self.editing && self.dialog.is_none()
+    }
+    pub(super) fn clean_local_view(&self) -> bool {
+        self.in_view() && !self.dirty()
     }
     pub(super) fn target(&self) -> &ActionTarget {
         &self.target

@@ -57,6 +57,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
                 .draw_with_hits(content, buf, theme, app.lang, &mut app.mouse.hits)
         }
         Screen::Repos => {
+            app.repos.update_local_hint(theme);
             app.repos
                 .draw_with_hits(content, buf, theme, app.lang, &mut app.mouse.hits);
             if app.repos.draw_editor_overlay(area, buf, theme, app.lang) {
@@ -271,6 +272,32 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             app.help.open = true;
             return Ok(Control::Changed);
         }
+        if !captures && key.kind == KeyEventKind::Press && key.modifiers == KeyModifiers::ALT {
+            let intent = match key.code {
+                KeyCode::Char('2') if app.active == Screen::Tree => match &app.tree_origin {
+                    Some(super::TreeOrigin::Worktrees { common_dir, path }) => {
+                        Some(super::NavIntent::FocusWorktree {
+                            common_dir: common_dir.clone(),
+                            path: path.clone(),
+                        })
+                    }
+                    _ => None,
+                },
+                KeyCode::Char('w') => {
+                    if let Some(row) = app.checkouts.containing(&app.root) {
+                        Some(row.intent())
+                    } else {
+                        app.worktree_notice("No known containing worktree");
+                        return Ok(Control::Changed);
+                    }
+                }
+                _ => None,
+            };
+            if let Some(intent) = intent {
+                app.navigate(Screen::Worktrees, intent);
+                return Ok(Control::Changed);
+            }
+        }
         if !captures {
             if key.code == KeyCode::Char('o')
                 && key.modifiers == KeyModifiers::CONTROL
@@ -341,6 +368,10 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             return Ok(Control::Changed);
         }
         if app.active == Screen::Repos {
+            if let Some((screen, intent)) = app.repos.local_jump(*key) {
+                app.navigate(screen, intent);
+                return Ok(Control::Changed);
+            }
             let quit = app.repos.handle(*key, app.lang);
             if let Some(plan) = app.repos.take_copy_plan() {
                 if let Some(layout) = &app.layout {

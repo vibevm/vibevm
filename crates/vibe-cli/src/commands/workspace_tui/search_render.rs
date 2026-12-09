@@ -156,6 +156,8 @@ pub(super) fn draw_with_hits(
 fn tab_label(category: Option<Category>, lang: UiLang) -> &'static str {
     match category {
         None => lang.tr("All", "Все"),
+        Some(Category::Worktree) => lang.tr("Worktrees", "Деревья Git"),
+        Some(Category::Dir) => lang.tr("Dirs", "Каталоги"),
         Some(Category::Package) => lang.tr("Packages", "Пакеты"),
         Some(Category::Repo) => lang.tr("Repos", "Репозитории"),
         Some(Category::Telegram) => "Telegram",
@@ -212,6 +214,7 @@ fn draw_results(
             buf,
             hit,
             start + offset == state.selected,
+            &state.checkouts,
             theme,
             lang,
         );
@@ -223,6 +226,7 @@ fn draw_hit(
     buf: &mut Buffer,
     hit: &Match,
     selected: bool,
+    checkouts: &super::search_worktrees::CheckoutIndex,
     theme: &Theme,
     lang: UiLang,
 ) {
@@ -233,7 +237,7 @@ fn draw_hit(
     };
     buf.set_style(area, base);
     let role = match hit.item.category {
-        Category::Package => Role::Accent,
+        Category::Worktree | Category::Dir | Category::Package => Role::Accent,
         Category::Repo => Role::Rose,
         Category::Telegram => Role::Foam,
         Category::Setting => Role::Gold,
@@ -245,6 +249,14 @@ fn draw_hit(
         .fg(theme.color(Role::Base))
         .bg(theme.color(role))
         .add_modifier(Modifier::BOLD);
+    let accent = match &hit.item.target {
+        Target::Worktree { path, .. } => checkouts
+            .containing(path)
+            .map(|c| checkouts.accent(c, theme)),
+        _ => None,
+    };
+    let badge_style = accent.unwrap_or(badge_style);
+    let base = accent.map_or(base, |s| base.patch(s));
     let badge = format!(" {} ", hit.item.category.badge());
     let [badge_area, title_area] = Layout::horizontal([
         Constraint::Length(badge.len() as u16 + 1),
@@ -297,6 +309,18 @@ fn draw_hit(
 
 fn target_hint(target: &Target, lang: UiLang) -> String {
     match target {
+        Target::Worktree { .. } => lang
+            .tr(
+                "Enter: Worktrees · Alt+Enter: project tree",
+                "Enter: рабочие деревья · Alt+Enter: дерево проекта",
+            )
+            .into(),
+        Target::Dir { .. } => lang
+            .tr(
+                "Enter: Files · Alt+Enter: Vibe project",
+                "Enter: файлы · Alt+Enter: проект Vibe",
+            )
+            .into(),
         Target::Package { .. } => lang
             .tr(
                 "Enter: open Package Card in [4] Repositories",

@@ -1,7 +1,7 @@
 //! Shell-level search and published-package navigation. All painting uses snapshots.
 use super::{
     published::PublishedLink,
-    search_everywhere::{Item, SearchOutcome, SearchState, Target},
+    search_everywhere::{Activation, Item, SearchOutcome, SearchState, Target},
     *,
 };
 use crate::commands::tree::tui::ui::Window;
@@ -30,6 +30,7 @@ impl WorkspaceApp {
     fn search_items(&self) -> Vec<Item> {
         let mut items = self.repos.search_rows();
         items.extend(search_providers::collect(self));
+        self.checkouts.search_items(self, &mut items);
         items.extend(quick_actions::items(self));
         items
     }
@@ -175,9 +176,56 @@ impl WorkspaceApp {
             return Ok(None);
         };
         if self.omni.search.is_open() {
-            if let SearchOutcome::Selected(target) = self.omni.search.handle(*k) {
+            if let SearchOutcome::Selected { target, activation } = self.omni.search.handle(*k) {
+                let alternate = activation == Activation::Alternate;
+                let jump = match &target {
+                    Target::Worktree { common_dir, path } if !alternate => Some((
+                        Screen::Worktrees,
+                        NavIntent::FocusWorktree {
+                            common_dir: common_dir.clone(),
+                            path: path.clone(),
+                        },
+                    )),
+                    Target::Dir { path } if !alternate => Some((
+                        Screen::Files,
+                        NavIntent::OpenFiles {
+                            left: path.clone(),
+                            right: None,
+                        },
+                    )),
+                    Target::Dir { path }
+                        if !self
+                            .dir_cache
+                            .peek(path)
+                            .is_some_and(|m| m.vibe_coord.is_some()) =>
+                    {
+                        self.worktree_notice(self.lang.tr(
+                            "Not a confirmed Vibe project",
+                            "Это не подтверждённый проект Vibe",
+                        ));
+                        return Ok(Some(Control::Changed));
+                    }
+                    Target::Worktree { path, .. } | Target::Dir { path } => {
+                        Some((Screen::Tree, NavIntent::OpenProject(path.clone())))
+                    }
+                    _ if alternate => {
+                        self.worktree_notice(
+                            self.lang
+                                .tr("No alternate action", "Нет альтернативного действия"),
+                        );
+                        return Ok(Some(Control::Changed));
+                    }
+                    _ => None,
+                };
                 self.flash = None;
-                return Ok(Some(self.teleport(target)?));
+                if let Some((screen, intent)) = jump {
+                    if self.navigate(screen, intent) {
+                        self.omni.search.accept(target);
+                    }
+                } else {
+                    self.omni.search.accept(target.clone());
+                    return Ok(Some(self.teleport(target)?));
+                }
             }
             return Ok(Some(Control::Changed));
         }
@@ -226,8 +274,7 @@ impl WorkspaceApp {
                     std::time::Duration::from_secs(4),
                 ));
             } else {
-                search_providers::prepare(self)?;
-                self.repos.start_index();
+                self.update_checkout_index();
                 self.flash = None;
                 let items = self.search_items();
                 self.omni
@@ -261,6 +308,7 @@ impl WorkspaceApp {
     }
     fn teleport(&mut self, target: Target) -> Result<Control<AppEvent>> {
         let screen = match &target {
+            Target::Worktree { .. } | Target::Dir { .. } => return Ok(Control::Continue),
             Target::Repo { .. } | Target::Package { .. } => Screen::Repos,
             Target::Telegram { .. } | Target::Torrent { .. } => Screen::Network,
             Target::Setting { .. } => Screen::Settings,

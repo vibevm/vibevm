@@ -251,6 +251,7 @@ fn draw_packages(
                 .map(|p| {
                     vec![
                         Line::from(vec![
+                            state.local_marker(repo, p, theme).unwrap_or_default(),
                             Span::styled(format!("{}/", safe(&p.group)), theme.dim()),
                             Span::styled(safe(&p.name), theme.title()),
                         ]),

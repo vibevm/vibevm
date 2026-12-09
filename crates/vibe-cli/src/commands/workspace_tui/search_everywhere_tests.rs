@@ -19,6 +19,11 @@ fn item(title: &str, category: Category) -> Item {
             page: title.into(),
             key: None,
         },
+        Category::Worktree => Target::Worktree {
+            common_dir: title.into(),
+            path: title.into(),
+        },
+        Category::Dir => Target::Dir { path: title.into() },
         Category::Tree => Target::Tree(title.into()),
         Category::Contrib => Target::Contrib {
             area: title.into(),
@@ -58,10 +63,10 @@ fn opens_with_context_for_every_screen_and_hides_absent_tree_tab() {
         state.open(screen, false, vec![]);
         assert!(state.is_open());
         assert_eq!(state.context, screen);
-        assert_eq!(state.tabs.len(), 7);
+        assert_eq!(state.tabs.len(), 9);
         assert!(!state.tabs.contains(&Some(Category::Tree)));
         state.open(screen, true, vec![]);
-        assert_eq!(state.tabs.len(), 8);
+        assert_eq!(state.tabs.len(), 10);
     }
 }
 
@@ -119,8 +124,9 @@ fn empty_query_suggests_context_and_keeps_eight_distinct_recents() {
         type_query(&mut state, &selected.to_string());
         assert!(matches!(
             state.handle(key(KeyCode::Enter)),
-            SearchOutcome::Selected(_)
+            SearchOutcome::Selected { .. }
         ));
+        state.accept(state.selected_item().unwrap().target.clone());
         assert!(!state.is_open());
     }
     assert_eq!(state.recents.len(), 8);
@@ -156,8 +162,12 @@ fn selected_targets_are_not_modified_by_search() {
         state.open(Screen::Tree, true, vec![entry.clone()]);
         assert_eq!(
             state.handle(key(KeyCode::Enter)),
-            SearchOutcome::Selected(entry.target)
+            SearchOutcome::Selected {
+                target: entry.target.clone(),
+                activation: Activation::Primary
+            }
         );
+        state.accept(entry.target);
         assert!(!state.is_open());
     }
 }

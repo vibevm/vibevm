@@ -21,12 +21,15 @@ mod runtime_project;
 mod search_everywhere;
 mod search_providers;
 mod search_render;
+mod search_worktrees;
 mod settings_screen;
 mod share_modal;
 mod shell;
 mod shortcut;
 mod task_render;
 mod task_runner;
+#[cfg(test)]
+mod tests_cross_nav;
 mod tg;
 pub(crate) mod tui_store;
 
@@ -68,12 +71,18 @@ enum PendingAction {
     Tg(tg::actions::PendingAction),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum TreeOrigin {
+    Contribute,
+    Worktrees { common_dir: PathBuf, path: PathBuf },
+}
 pub(crate) struct WorkspaceApp {
     pub active: Screen,
     contrib: contrib::ContribState,
     composer: contrib_bridge::Composer,
     layout: Option<tui_store::TuiStoreLayout>,
-    from_contrib: bool,
+    tree_origin: Option<TreeOrigin>,
+    checkouts: search_worktrees::CheckoutIndex,
     cache: cache_bridge::CachePanel,
     project_picker: Option<project_picker::ProjectPicker>,
     last_screen: Option<Screen>,
@@ -139,13 +148,14 @@ impl WorkspaceApp {
         if active == Screen::Network {
             tg.activate();
         }
-        Self {
+        let mut app = Self {
             active,
             last_screen: None,
             contrib: Default::default(),
             composer: Default::default(),
             layout: None,
-            from_contrib: false,
+            tree_origin: None,
+            checkouts: Default::default(),
             cache: Default::default(),
             project_picker: None,
             tg,
@@ -174,7 +184,11 @@ impl WorkspaceApp {
             root,
             offline,
             fatal: None,
+        };
+        if let Err(e) = search_providers::prepare_settings(&mut app) {
+            app.worktree_notice(&format!("Settings search unavailable: {e}"));
         }
+        app
     }
 }
 
@@ -260,12 +274,13 @@ fn launch(mut app: WorkspaceApp) -> Result<()> {
     if let Some(layout) = &store {
         app.restore_ui(layout);
         app.dir_cache = tui_store::dir_meta_cache::DirMetaCache::load(layout);
+        app.update_checkout_index();
     }
-    if app.active == Screen::Contribute {
-        app.activate_contrib();
+    if app.active != Screen::Worktrees {
+        app.refresh_worktrees(None);
     }
     app.repos.start_index();
-    app.tg.prepare_search();
+    search_providers::prepare(&mut app)?;
     loop {
         // Each run owns a new timer context and restores the terminal before returning.
         let mut global = Global::default();

@@ -78,6 +78,41 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
     ] {
         add(act, en, ru, keys);
     }
+    use super::search_everywhere::WorktreeView::*;
+    for (act, en, ru) in [
+        (
+            SetWorktreeView(List),
+            "Worktrees: list",
+            "Рабочие деревья: список",
+        ),
+        (
+            SetWorktreeView(Bricks),
+            "Worktrees: bricks",
+            "Рабочие деревья: плитки",
+        ),
+        (
+            SetWorktreeView(Treemap),
+            "Worktrees: treemap",
+            "Рабочие деревья: карта",
+        ),
+        (
+            ToggleWorktreeFamily,
+            "Toggle worktree family",
+            "Переключить семейства",
+        ),
+        (
+            ToggleWorktreeColor,
+            "Toggle worktree colors",
+            "Переключить цвета деревьев",
+        ),
+        (
+            WorktreeNewChild,
+            "Create child worktree",
+            "Создать дочернее дерево",
+        ),
+    ] {
+        add(act, en, ru, "[2]");
+    }
     for screen in Screen::ORDER {
         let en = format!("Open {}", screen.label(UiLang::En, false));
         let ru = format!("Открыть {}", screen.label(UiLang::Ru, false));
@@ -178,6 +213,11 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
                     &key(KeyCode::Char('s'), KeyModifiers::CONTROL),
                     app,
                 );
+            }
+        }
+        SetWorktreeView(_) | ToggleWorktreeFamily | ToggleWorktreeColor | WorktreeNewChild => {
+            if app.navigate(Screen::Worktrees, NavIntent::Plain) {
+                app.worktree_quick_action(action);
             }
         }
         ToggleShellMode => app.toggle_mode(),

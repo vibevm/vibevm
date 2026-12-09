@@ -20,6 +20,9 @@ use anyhow::Result;
 pub(super) fn prepare(app: &mut WorkspaceApp) -> Result<()> {
     app.activate_contrib();
     app.tg.prepare_search();
+    prepare_settings(app)
+}
+pub(super) fn prepare_settings(app: &mut WorkspaceApp) -> Result<()> {
     if app.settings.is_none() {
         let loaded = prefs::load(&app.root)?;
         let resolved = vibe_settings::resolver::resolve(

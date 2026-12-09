@@ -6,6 +6,7 @@ impl WorkspaceApp {
     pub(super) fn rebind_removed_project(&mut self, dst: &std::path::Path) -> Result<()> {
         if self.prepare_project(dst).is_err() {
             // Plain Git checkouts have no Tree model or project settings.
+            self.tree_origin = None;
             self.tree = None;
             self.settings = None;
             self.omni = Default::default();
@@ -69,7 +70,13 @@ impl WorkspaceApp {
                 self.files = FileManagerWidget::new(FileManagerMode::SinglePane, path, None);
                 true
             }
-            (Screen::Tree, NavIntent::OpenProject(path)) => self.prepare_project(&path).is_ok(),
+            (Screen::Tree, NavIntent::OpenProject(path)) => {
+                if let Err(err) = self.prepare_project(&path) {
+                    self.worktree_notice(&format!("Cannot open Vibe project: {err}"));
+                    return false;
+                }
+                true
+            }
             (Screen::Worktrees, NavIntent::FocusWorktree { common_dir, path }) => {
                 self.refresh_worktrees(Some((common_dir, path)))
             }

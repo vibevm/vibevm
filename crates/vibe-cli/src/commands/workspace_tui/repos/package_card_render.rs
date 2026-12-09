@@ -11,7 +11,7 @@ use crate::commands::{
 use ratatui_core::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    text::Line,
+    text::{Line, Span},
     widgets::Widget,
 };
 use ratatui_widgets::paragraph::{Paragraph, Wrap};
@@ -158,7 +158,14 @@ fn draw_impl(
     } else {
         help.to_owned()
     };
-    Paragraph::new(help)
+    let mut help_line = vec![];
+    if card.in_view()
+        && let Some(hint) = &card.local_hint
+    {
+        help_line.push(hint.clone());
+    }
+    help_line.push(Span::raw(help));
+    Paragraph::new(Line::from(help_line))
         .style(theme.key())
         .wrap(Wrap { trim: true })
         .render(footer, buf);

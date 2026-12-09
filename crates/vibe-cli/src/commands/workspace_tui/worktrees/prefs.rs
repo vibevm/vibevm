@@ -15,6 +15,7 @@ impl WorkspaceApp {
     pub(in crate::commands::workspace_tui) fn apply_worktree_prefs(&mut self, p: WorktreePrefs) {
         self.worktree_prefs = p;
         self.color_policy = p.into();
+        self.update_checkout_index();
         if !p.right_pane_visible {
             self.worktrees.files_focus = false;
         }
@@ -46,6 +47,9 @@ impl WorkspaceApp {
             ),
             _ => return,
         };
+        self.persist_worktree_pref(key, value);
+    }
+    pub(super) fn persist_worktree_pref(&mut self, key: &str, value: toml::Value) {
         let result = (|| -> Result<_> {
             let loaded = prefs::load(&self.root)?;
             let outcome = ui_prefs::set_worktree_pref_key(&loaded.paths, key, value)?;

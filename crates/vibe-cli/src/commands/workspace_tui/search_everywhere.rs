@@ -2,6 +2,14 @@
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use super::Screen;
+use std::path::PathBuf;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WorktreeView {
+    List,
+    Bricks,
+    Treemap,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -19,6 +27,10 @@ pub(crate) enum Action {
     Language,
     Open(Screen),
     ToggleShellMode,
+    SetWorktreeView(WorktreeView),
+    ToggleWorktreeFamily,
+    ToggleWorktreeColor,
+    WorktreeNewChild,
     Sort,
     Shape,
     Mode,
@@ -48,6 +60,13 @@ pub(crate) enum Target {
         key: Option<String>,
     },
     Tree(String),
+    Worktree {
+        common_dir: PathBuf,
+        path: PathBuf,
+    },
+    Dir {
+        path: PathBuf,
+    },
     Contrib {
         area: String,
         package: Option<String>,
@@ -57,6 +76,8 @@ pub(crate) enum Target {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Category {
+    Worktree,
+    Dir,
     Package,
     Repo,
     Telegram,
@@ -69,6 +90,8 @@ pub(crate) enum Category {
 impl Category {
     pub(crate) fn screen(self) -> Option<Screen> {
         match self {
+            Self::Worktree => Some(Screen::Worktrees),
+            Self::Dir => Some(Screen::Files),
             Self::Package | Self::Repo => Some(Screen::Repos),
             Self::Telegram => Some(Screen::Network),
             Self::Setting => Some(Screen::Settings),
@@ -80,6 +103,8 @@ impl Category {
 
     pub(crate) fn badge(self) -> &'static str {
         match self {
+            Self::Worktree => "WT",
+            Self::Dir => "DIR",
             Self::Package => "PKG",
             Self::Repo => "REPO",
             Self::Telegram => "TG",
@@ -110,15 +135,25 @@ pub(crate) struct Match {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Activation {
+    Primary,
+    Alternate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SearchOutcome {
     Ignored,
     Changed,
     Closed,
-    Selected(Target),
+    Selected {
+        target: Target,
+        activation: Activation,
+    },
 }
 
 pub(crate) struct SearchState {
     pub is_open: bool,
+    pub(super) checkouts: super::search_worktrees::CheckoutIndex,
     pub query: String,
     pub context: Screen,
     /// None denotes All; Tree is omitted when no project is open.
@@ -134,6 +169,7 @@ impl Default for SearchState {
     fn default() -> Self {
         Self {
             is_open: false,
+            checkouts: Default::default(),
             query: String::new(),
             context: Screen::Tree,
             tabs: vec![None],
@@ -160,6 +196,8 @@ impl SearchState {
             Some(Category::Telegram),
             Some(Category::Setting),
             Some(Category::Contrib),
+            Some(Category::Worktree),
+            Some(Category::Dir),
         ];
         if has_tree {
             self.tabs.push(Some(Category::Tree));
@@ -193,7 +231,7 @@ impl SearchState {
     }
 
     pub(crate) fn handle(&mut self, key: KeyEvent) -> SearchOutcome {
-        if !self.is_open || key.kind == KeyEventKind::Release {
+        if !self.is_open || key.kind != KeyEventKind::Press {
             return SearchOutcome::Ignored;
         }
         match key.code {
@@ -203,11 +241,15 @@ impl SearchState {
             }
             KeyCode::Enter => {
                 if let Some(item) = self.selected_item().cloned() {
-                    self.recents.retain(|old| *old != item.target);
-                    self.recents.insert(0, item.target.clone());
-                    self.recents.truncate(8);
-                    self.is_open = false;
-                    return SearchOutcome::Selected(item.target);
+                    let activation = match key.modifiers {
+                        KeyModifiers::NONE => Activation::Primary,
+                        KeyModifiers::ALT => Activation::Alternate,
+                        _ => return SearchOutcome::Ignored,
+                    };
+                    return SearchOutcome::Selected {
+                        target: item.target,
+                        activation,
+                    };
                 }
             }
             KeyCode::Tab | KeyCode::BackTab => {
@@ -255,6 +297,12 @@ impl SearchState {
         SearchOutcome::Changed
     }
 
+    pub(super) fn accept(&mut self, target: Target) {
+        self.recents.retain(|old| *old != target);
+        self.recents.insert(0, target);
+        self.recents.truncate(8);
+        self.is_open = false;
+    }
     pub(super) fn mouse_tab(&mut self, index: usize) {
         if index < self.tabs.len() {
             self.tab_idx = index;

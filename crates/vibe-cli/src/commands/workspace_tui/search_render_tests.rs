@@ -114,6 +114,13 @@ fn preview_distinguishes_all_target_kinds() {
             page: "Palette".into(),
             key: Some("vibe.tree.palette".into()),
         },
+        Target::Dir {
+            path: "/root".into(),
+        },
+        Target::Worktree {
+            common_dir: "/git".into(),
+            path: "/root".into(),
+        },
         Target::Tree("root".into()),
         Target::Action(Action::Publish),
     ];

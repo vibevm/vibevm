@@ -184,10 +184,61 @@ fn inventory(root: &Path, global_selection: Option<&str>, all: bool) -> Result<V
     Ok(entries)
 }
 
+// Only version_dirs is evidence for a package's local location. Registry names alone
+// are not identities: global and project registries can shadow one another.
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+pub(super) struct LocalRepoId(String, String, PathBuf, Option<String>);
+impl LocalRepoId {
+    fn of(r: &RepoEntry) -> Self {
+        Self(
+            r.source_scope.clone(),
+            r.name.clone(),
+            r.root.clone(),
+            r.registry.as_ref().map(|reg| reg.url.clone()),
+        )
+    }
+}
+#[derive(Default)]
+pub(super) struct LocalPathIndex(
+    std::collections::HashMap<(LocalRepoId, String, String, String), PathBuf>,
+);
+impl LocalPathIndex {
+    pub fn path(&self, repo: &RepoEntry, row: &PackageRow) -> Option<&Path> {
+        if !matches!(repo.kind, RepoKind::Local | RepoKind::Embedded) {
+            return None;
+        }
+        self.0
+            .get(&(
+                LocalRepoId::of(repo),
+                row.group.clone(),
+                row.name.clone(),
+                row.version.clone(),
+            ))
+            .map(PathBuf::as_path)
+    }
+}
+pub(super) type IndexedPackages = (Vec<PackageRow>, LocalPathIndex);
 pub(super) fn load_packages(
     repo: &RepoEntry,
     offline: bool,
     refresh: bool,
+) -> Result<Vec<PackageRow>> {
+    Ok(load_indexed(repo, offline, refresh)?.0)
+}
+pub(super) fn load_indexed(
+    repo: &RepoEntry,
+    offline: bool,
+    refresh: bool,
+) -> Result<IndexedPackages> {
+    let mut paths = LocalPathIndex::default();
+    let rows = load_rows(repo, offline, refresh, &mut paths)?;
+    Ok((rows, paths))
+}
+fn load_rows(
+    repo: &RepoEntry,
+    offline: bool,
+    refresh: bool,
+    paths: &mut LocalPathIndex,
 ) -> Result<Vec<PackageRow>> {
     match repo.kind {
         RepoKind::SpotRaw | RepoKind::SpotPlain | RepoKind::SpotEncrypted => {
@@ -249,7 +300,7 @@ pub(super) fn load_packages(
             } else {
                 repo.root.clone()
             };
-            local_inventory(&path, &repo.name)
+            local_inventory(&path, repo, paths)
         }
         RepoKind::Git => locked_inventory(repo), // No remote or Git process.
     }
@@ -330,7 +381,11 @@ fn safe_host(raw: &str) -> String {
     }
 }
 
-fn local_inventory(path: &Path, repo: &str) -> Result<Vec<PackageRow>> {
+fn local_inventory(
+    path: &Path,
+    repo: &RepoEntry,
+    paths: &mut LocalPathIndex,
+) -> Result<Vec<PackageRow>> {
     if !path.is_dir() {
         return Ok(Vec::new());
     }
@@ -343,6 +398,15 @@ fn local_inventory(path: &Path, repo: &str) -> Result<Vec<PackageRow>> {
             .ok()
             .and_then(|s| Manifest::parse_str(&s).ok())
             .and_then(|m| m.package);
+        paths.0.insert(
+            (
+                LocalRepoId::of(repo),
+                item.group.to_string(),
+                safe_text(&item.name),
+                item.version.to_string(),
+            ),
+            registry.root().join(item.path()),
+        );
         rows.push(PackageRow {
             group: item.group.to_string(),
             name: safe_text(&item.name),
@@ -361,7 +425,7 @@ fn local_inventory(path: &Path, repo: &str) -> Result<Vec<PackageRow>> {
                 &registry.root().join(item.path()),
             )
             .ok(),
-            repo: repo.into(),
+            repo: repo.name.clone(),
         });
     }
     Ok(rows)

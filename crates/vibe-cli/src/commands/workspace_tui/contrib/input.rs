@@ -40,6 +40,30 @@ pub(super) fn handle(state: &mut ContribState, key: KeyEvent, lang: UiLang) -> O
         state.package_selection = 0;
         return Outcome::Keep;
     }
+    if key.kind == KeyEventKind::Press
+        && key.modifiers.is_empty()
+        && state.pane == Pane::Packages
+        && matches!(key.code, KeyCode::Char('f' | 'w'))
+    {
+        if let Some(info) = state
+            .selected_package_id()
+            .and_then(|id| state.metadata.get(id))
+        {
+            if key.code == KeyCode::Char('f') {
+                return Outcome::OpenFiles(info.path.clone());
+            }
+            if let Some(c) = state.checkouts.containing(&info.path) {
+                return Outcome::FocusWorktree {
+                    common_dir: c.common.clone(),
+                    path: c.path.clone(),
+                };
+            }
+        }
+        state.status = lang
+            .tr("Local target unavailable", "Локальная цель недоступна")
+            .into();
+        return Outcome::Keep;
+    }
     match key.code {
         KeyCode::Char('q') | KeyCode::Esc => return Outcome::Quit,
         KeyCode::Char('/') => state.searching = true,

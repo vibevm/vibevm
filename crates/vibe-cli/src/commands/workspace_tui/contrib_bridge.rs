@@ -84,6 +84,15 @@ impl WorkspaceApp {
                 self.quit = true;
                 return Ok(Control::Quit);
             }
+            Outcome::OpenFiles(left) => {
+                self.navigate(Screen::Files, NavIntent::OpenFiles { left, right: None });
+            }
+            Outcome::FocusWorktree { common_dir, path } => {
+                self.navigate(
+                    Screen::Worktrees,
+                    NavIntent::FocusWorktree { common_dir, path },
+                );
+            }
             Outcome::OpenProject(path) => {
                 if self.open_project_in_tree(&path).is_err() {
                     self.contrib.status=self.lang.tr("Cannot open project; check its manifest and unsaved settings","Не удалось открыть проект: проверьте манифест и несохранённые настройки").into();

@@ -75,12 +75,31 @@ impl Worktrees {
             self.selected = Some(n.key.clone());
         }
     }
-    fn install(&mut self, model: WorktreeModel) {
+    pub(super) fn common_dir(&self) -> Option<&PathBuf> {
+        self.model.common.as_ref()
+    }
+    pub(super) fn checkouts(&self) -> impl Iterator<Item = search_worktrees::Checkout> + '_ {
+        self.model.nodes.iter().filter_map(|n| {
+            Some(search_worktrees::Checkout {
+                common: self.model.common.clone()?,
+                path: n.key.path.clone(),
+                branch: repos::safe_text(n.branch.as_deref().unwrap_or("detached")),
+                slot: Some(n.slot),
+            })
+        })
+    }
+    fn install(&mut self, mut model: WorktreeModel) {
         let same = self.model.common == model.common;
-        let explicit = self
-            .focus
-            .take()
-            .filter(|(c, _)| Some(c) == model.common.as_ref());
+        let explicit = self.focus.take();
+        let stale = explicit.as_ref().is_some_and(|(c, p)| {
+            Some(c) != model.common.as_ref() || !model.nodes.iter().any(|n| n.key.path == *p)
+        });
+        if stale && let Some((_, path)) = &explicit {
+            model.warning = Some(format!(
+                "Requested checkout is no longer live: {}",
+                repos::safe_text(&path.to_string_lossy())
+            ));
+        }
         let locate = |p: &PathBuf| model.nodes.iter().position(|n| n.key.path == *p);
         let selected = explicit
             .as_ref()
@@ -101,7 +120,9 @@ impl Worktrees {
         self.zoom.retain(|(k, _, _)| model.resolve(k).is_some());
         self.model = model;
         self.selected = None;
-        self.select(selected);
+        if !stale {
+            self.select(selected);
+        }
         let mut ancestor = self.model.nodes.get(selected).and_then(|n| n.parent);
         while let Some(i) = ancestor {
             self.collapsed.remove(&self.model.nodes[i].key);
@@ -111,8 +132,32 @@ impl Worktrees {
     }
 }
 
+impl WorkspaceApp {
+    pub(super) fn worktree_quick_action(&mut self, action: search_everywhere::Action) {
+        use search_everywhere::{Action::*, WorktreeView};
+        match action {
+            ToggleWorktreeFamily => self.toggle_worktree_pref('h'),
+            ToggleWorktreeColor => self.toggle_worktree_pref('c'),
+            WorktreeNewChild => {
+                let _ = self.worktree_key(KeyEvent::new(K::Char('n'), KeyModifiers::NONE));
+            }
+            SetWorktreeView(view) => {
+                let view = match view {
+                    WorktreeView::List => View::List,
+                    WorktreeView::Bricks => View::Bricks,
+                    WorktreeView::Treemap => View::Treemap,
+                };
+                self.persist_worktree_pref(ui_prefs::DEFAULT_VIEW, view.label().into());
+            }
+            _ => {}
+        }
+    }
+}
 #[cfg(test)]
 impl Worktrees {
+    pub(super) fn pending_focus(&self) -> Option<&(PathBuf, PathBuf)> {
+        self.focus.as_ref()
+    }
     pub(in crate::commands::workspace_tui) fn seed_test_checkout(&mut self, path: PathBuf) {
         let mut model = WorktreeModel::default();
         model.nodes.push(inventory::Node {

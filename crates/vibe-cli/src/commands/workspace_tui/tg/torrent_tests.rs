@@ -257,9 +257,12 @@ fn torrent_f1_search_finds_name_and_hash_and_returns_exact_target() {
         assert_eq!(search.matches.len(), 1);
         assert_eq!(
             search.handle(key(KeyCode::Enter)),
-            SearchOutcome::Selected(Target::Torrent {
-                info_hash: "a".repeat(40)
-            })
+            SearchOutcome::Selected {
+                activation: crate::commands::workspace_tui::search_everywhere::Activation::Primary,
+                target: Target::Torrent {
+                    info_hash: "a".repeat(40)
+                }
+            }
         );
     }
 }

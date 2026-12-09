@@ -112,7 +112,11 @@ impl WorkspaceApp {
             x = end.saturating_add(1);
         }
         if self.active == Screen::Tree && x < right {
-            if self.from_contrib {
+            if let Some(origin) = &self.tree_origin {
+                let screen = match origin {
+                    TreeOrigin::Contribute => Screen::Contribute,
+                    TreeOrigin::Worktrees { .. } => Screen::Worktrees,
+                };
                 let label = format!(
                     "{} [{}] {}",
                     if theme.glyphs().tree_horizontal.is_ascii() {
@@ -120,8 +124,8 @@ impl WorkspaceApp {
                     } else {
                         "←"
                     },
-                    Screen::Contribute.digit(),
-                    Screen::Contribute.label(l, false)
+                    screen.digit(),
+                    screen.label(l, false)
                 );
                 let width = Span::raw(&label).width() as u16;
                 if width < right - x {
@@ -129,11 +133,37 @@ impl WorkspaceApp {
                     self.mouse.hits.push(
                         Rect::new(x, bar.y, width, 1),
                         HitTarget::Key(
-                            KeyCode::Char(Screen::Contribute.digit()),
-                            KeyModifiers::NONE,
+                            KeyCode::Char(screen.digit()),
+                            if screen == Screen::Worktrees {
+                                KeyModifiers::ALT
+                            } else {
+                                KeyModifiers::NONE
+                            },
                         ),
                     );
                     x += width + 1;
+                }
+            }
+            if let Some(row) = self.checkouts.containing(&self.root) {
+                let prefix = if theme.glyphs().tree_horizontal.is_ascii() {
+                    "| WT "
+                } else {
+                    "▎⎇ "
+                };
+                let free = right.saturating_sub(x);
+                if free >= 9 {
+                    let (end, _) = buf.set_stringn(
+                        x,
+                        bar.y,
+                        format!("{prefix}{}", row.label()),
+                        usize::from(free),
+                        self.checkouts.accent(row, theme),
+                    );
+                    self.mouse.hits.push(
+                        Rect::new(x, bar.y, end - x, 1),
+                        HitTarget::Key(KeyCode::Char('w'), KeyModifiers::ALT),
+                    );
+                    x = end.saturating_add(1);
                 }
             }
             let available = Rect::new(bar.x, bar.y, right - bar.x, 1);

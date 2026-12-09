@@ -44,7 +44,7 @@ impl ReposState {
         Some(kind.pending(target, Default::default()))
     }
     /// A read-only profile is navigable; drafts, share, cover zoom and forms remain captive.
-    fn navigable_card(&self) -> bool {
+    pub(super) fn navigable_card(&self) -> bool {
         !self.preview.full
             && self.profile.share.is_none()
             && self.form.is_none()

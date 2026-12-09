@@ -47,11 +47,25 @@ impl WorkspaceApp {
         self.repos = repos;
         self.settings = None;
         self.omni = Default::default();
-        self.from_contrib = self.active == Screen::Contribute;
+        self.tree_origin = match self.active {
+            Screen::Contribute => Some(TreeOrigin::Contribute),
+            Screen::Worktrees => self
+                .checkouts
+                .containing(&root)
+                .map(|c| TreeOrigin::Worktrees {
+                    common_dir: c.common.clone(),
+                    path: c.path.clone(),
+                }),
+            _ => None,
+        };
         self.tree = Some(tree);
         self.root = root;
         self.prober.invalidate();
-        self.flash = None;
+        self.refresh_worktrees(None);
+        if let Err(e) = search_providers::prepare(self) {
+            self.worktree_notice(&format!("Search settings unavailable: {e}"));
+        }
+        self.update_checkout_index();
         Ok(())
     }
 }
@@ -79,7 +93,7 @@ mod tests {
         assert!(app.tree.is_none());
         app.open_project_in_tree(&project)?;
         assert_eq!(app.active, Screen::Tree);
-        assert!(app.from_contrib);
+        assert_eq!(app.tree_origin, Some(TreeOrigin::Contribute));
         assert_eq!(app.root, project.canonicalize()?);
         assert_eq!(
             app.tree.as_ref().unwrap().tree.project.self_coord,

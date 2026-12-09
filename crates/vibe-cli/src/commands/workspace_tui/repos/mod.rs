@@ -16,6 +16,7 @@ mod forms;
 mod forms_render;
 mod index;
 mod input;
+mod local_jump;
 mod menu;
 mod message_source;
 mod modal;
@@ -53,6 +54,7 @@ enum Pane {
 enum LoadResult {
     Repos(u64, anyhow::Result<Vec<RepoEntry>>),
     Packages(String, u64, anyhow::Result<Vec<PackageRow>>),
+    LocalPaths(String, u64, data::LocalPathIndex),
     RepoCard(String, Option<repo_card_data::Snapshot>),
 }
 
@@ -72,6 +74,8 @@ pub(crate) struct ReposState {
     started: bool,
     repos: Vec<RepoEntry>,
     packages: HashMap<String, Packages>,
+    local_paths: HashMap<String, data::LocalPathIndex>,
+    pub(super) checkouts: super::search_worktrees::CheckoutIndex,
     repo_selection: usize,
     package_selection: usize,
     package_anchors: HashMap<String, preferences::PackageKey>,
@@ -111,6 +115,8 @@ impl ReposState {
             started: false,
             repos: Vec::new(),
             packages: HashMap::new(),
+            local_paths: Default::default(),
+            checkouts: Default::default(),
             repo_selection: 0,
             package_selection: 0,
             package_anchors: HashMap::new(),
@@ -239,13 +245,14 @@ impl ReposState {
         if let Some(key) = self.package_key() {
             self.package_anchors.insert(name.clone(), key);
         }
+        self.local_paths.remove(&name);
         self.packages.insert(name.clone(), Packages::Loading);
         std::thread::spawn(move || {
-            let _ = tx.send(LoadResult::Packages(
-                name,
-                generation,
-                data::load_packages(&repo, offline, refresh),
-            ));
+            let result = data::load_indexed(&repo, offline, refresh).map(|(rows, paths)| {
+                let _ = tx.send(LoadResult::LocalPaths(name.clone(), generation, paths));
+                rows
+            });
+            let _ = tx.send(LoadResult::Packages(name, generation, result));
         });
     }
 
@@ -287,6 +294,11 @@ impl ReposState {
                         }
                         Err(_) => self.repo_error = true,
                     }
+                }
+                LoadResult::LocalPaths(name, generation, paths)
+                    if self.package_generations.get(&name) == Some(&generation) =>
+                {
+                    self.local_paths.insert(name, paths);
                 }
                 LoadResult::Packages(name, generation, result)
                     if self.package_generations.get(&name) == Some(&generation) =>
