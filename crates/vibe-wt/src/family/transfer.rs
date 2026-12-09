@@ -1,0 +1,189 @@
+//! Capture a parent index without letting Git refresh or lock the real one.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
+use super::{invalid, transfer_files};
+use crate::{WtError, WtResult, git::run_git, hydrate::ProtectionManifest};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+pub(crate) fn git(root: &Path, index: Option<&Path>, args: &[&str]) -> WtResult<Vec<u8>> {
+    let mut argv = vec!["--no-optional-locks", "-c", "core.fsmonitor=false"];
+    argv.extend_from_slice(args);
+    let env = index.map(|p| [("GIT_INDEX_FILE", p.as_os_str())]);
+    let out = run_git(root, &argv, env.as_ref().map_or(&[], |e| &e[..]), None)?;
+    if !out.success {
+        return Err(WtError::Git {
+            args: args.join(" "),
+            stderr: String::from_utf8_lossy(&out.stderr).trim().into(),
+            code: out.status_code,
+        });
+    }
+    Ok(out.stdout)
+}
+fn text(raw: &[u8]) -> WtResult<&str> {
+    std::str::from_utf8(raw)
+        .map_err(|_| invalid("non-UTF-8 Git path is not supported; use --no-stash"))
+}
+fn line(raw: &[u8]) -> WtResult<&str> {
+    let s = text(raw)?;
+    Ok(s.strip_suffix("\r\n")
+        .or_else(|| s.strip_suffix('\n'))
+        .unwrap_or(s))
+}
+pub(crate) fn head(root: &Path) -> WtResult<String> {
+    Ok(line(&git(
+        root,
+        None,
+        &["rev-parse", "--verify", "HEAD^{commit}"],
+    )?)?
+    .into())
+}
+fn records(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    bytes.split(|b| *b == 0).filter(|s| !s.is_empty())
+}
+fn read_index(path: &Path) -> WtResult<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(WtError::io(path, e)),
+    }
+}
+fn digest(bytes: Option<&[u8]>) -> Option<[u8; 32]> {
+    bytes.map(|b| Sha256::digest(b).into())
+}
+
+pub(crate) fn base_manifest(parent: &Path, oid: &str) -> WtResult<ProtectionManifest> {
+    let mut manifest = ProtectionManifest::from([PathBuf::from(".git"), PathBuf::from(".env.vwt")]);
+    for raw in records(&git(parent, None, &["ls-tree", "-rz", "--name-only", oid])?) {
+        manifest.insert(transfer_files::relative(text(raw)?)?);
+    }
+    Ok(manifest)
+}
+pub(crate) struct Snapshot {
+    real: PathBuf,
+    hash: Option<[u8; 32]>,
+    tree: String,
+    tracked: BTreeSet<PathBuf>,
+    others: BTreeSet<PathBuf>,
+    links: BTreeSet<PathBuf>,
+}
+impl Snapshot {
+    pub(crate) fn capture(root: &Path, oid: &str) -> WtResult<Self> {
+        let real = PathBuf::from(line(&git(
+            root,
+            None,
+            &["rev-parse", "--path-format=absolute", "--git-path", "index"],
+        )?)?);
+        let bytes = read_index(&real)?;
+        let hash = digest(bytes.as_deref());
+        let temp = tempfile::tempdir().map_err(|e| WtError::io(&real, e))?;
+        let index = temp.path().join("index");
+        if let Some(b) = bytes {
+            fs::write(&index, b).map_err(|e| WtError::io(&index, e))?;
+        }
+        let cmd = |args: &[&str]| git(root, Some(&index), args);
+        if !line(&cmd(&["rev-parse", "--shared-index-path"])?)?.is_empty() {
+            return Err(invalid("split index unsupported; use --no-stash"));
+        }
+        if !cmd(&["ls-files", "--unmerged", "-z"])?.is_empty() {
+            return Err(invalid("resolve unmerged entries or use --no-stash"));
+        }
+        let flags = cmd(&["ls-files", "-v", "-z"])?;
+        if records(&flags).any(|s| !s.starts_with(b"H ")) {
+            return Err(invalid(
+                "unsupported index flags (skip-worktree or assume-unchanged); use --no-stash",
+            ));
+        }
+        // Both staged and unstaged gitlink changes must fail, including a removed gitlink.
+        for args in [
+            vec![
+                "diff",
+                "--cached",
+                "--raw",
+                "--no-renames",
+                "--ignore-submodules=none",
+                "-z",
+                oid,
+                "--",
+            ],
+            vec![
+                "diff-files",
+                "--raw",
+                "--ignore-submodules=none",
+                "-z",
+                "--",
+            ],
+        ] {
+            for rec in records(&cmd(&args)?).step_by(2) {
+                if rec.starts_with(b":160000 ") || rec.get(8..15) == Some(b"160000 ") {
+                    return Err(invalid("changed gitlink; use --no-stash"));
+                }
+            }
+        }
+        let mut tracked = BTreeSet::new();
+        let mut links = BTreeSet::new();
+        for record in records(&cmd(&["ls-files", "--stage", "-z"])?) {
+            let (meta, name) = text(record)?
+                .split_once('\t')
+                .ok_or_else(|| invalid("malformed index entry"))?;
+            let p = transfer_files::relative(name)?;
+            if meta.starts_with("160000 ") {
+                links.insert(p);
+            } else {
+                tracked.insert(p);
+            }
+        }
+        let mut others = BTreeSet::new();
+        for name in records(&cmd(&["ls-files", "--others", "--exclude-standard", "-z"])?) {
+            others.insert(transfer_files::relative(text(name)?)?);
+        }
+        transfer_files::check_unlisted(root, &index, &links)?;
+        let tree = line(&cmd(&["write-tree"])?)?.to_owned();
+        let count = records(&cmd(&["ls-tree", "-rz", "--name-only", &tree])?).count();
+        if count != tracked.len() + links.len() {
+            return Err(invalid(
+                "intent-to-add index entries cannot be represented by a tree; use --no-stash",
+            ));
+        }
+        Ok(Self {
+            real,
+            hash,
+            tree,
+            tracked,
+            others,
+            links,
+        })
+    }
+    pub(crate) fn install(
+        &self,
+        parent: &Path,
+        child: &Path,
+        manifest: &mut ProtectionManifest,
+    ) -> WtResult<()> {
+        git(child, None, &["read-tree", &self.tree])?;
+        let cache = vibe_reflink::CapabilityCache::new();
+        for path in self.tracked.union(&self.others) {
+            transfer_files::copy(parent, child, path, self.tracked.contains(path), &cache)?;
+            manifest.insert(path.clone());
+        }
+        for path in &self.links {
+            transfer_files::empty_gitlink(parent, child, path)?;
+            manifest.insert(path.clone());
+        }
+        if line(&git(child, None, &["write-tree"])?)? != self.tree {
+            return Err(invalid("child index differs from snapshot"));
+        }
+        Ok(())
+    }
+    pub(crate) fn verify(&self) -> WtResult<()> {
+        if digest(read_index(&self.real)?.as_deref()) != self.hash {
+            return Err(invalid(
+                "source_changed: parent index changed during transfer",
+            ));
+        }
+        Ok(())
+    }
+}

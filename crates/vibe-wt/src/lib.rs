@@ -73,7 +73,8 @@ pub use ops_remove::{
     RemoveOptions, RemoveReport, parse_duration_secs, run_prune, run_remove,
 };
 pub use ops_switch::{
-    InitHydratedEntry, InitOptions, InitReport, SwitchOptions, SwitchReport, run_init, run_switch,
+    InitHydratedEntry, InitOptions, InitReport, SwitchOptions, SwitchReport,
+    finalize_pending_child, mark_pending_child_partial, run_init, run_switch,
 };
 pub use ops_trash::{
     DrainReport, StagedTrash, drain_trash, drain_trash_with_placeholder, remove_tree_nofollow,

@@ -14,7 +14,7 @@ use crate::error::{WtError, WtResult};
 use crate::git::{RepoContext, WorktreeInfo, canonicalize_with_parents};
 use crate::hooks::{ApprovedHookPlan, HookContext, HookPhase, HookPlan};
 use crate::hydrate::{
-    discover_worktreeinclude_entries, hydrate_worktree_with_display, resolve_rule_mode,
+    ProtectionManifest, discover_worktreeinclude_entries, hydrate_protected, resolve_rule_mode,
 };
 use crate::ops_remove::gates::is_main_worktree;
 use crate::slots::{RegisteredRepo, RepoRegistry, SlotAllocator};
@@ -178,9 +178,19 @@ pub fn run_init_with_display(
         )?
         .approve(&store, opts.yes, opts.is_tty)?
     };
-    init_worktree_with_plan(&repo, &wt_root, env, &cfg, opts, &approved, display)
+    init_worktree_with_plan(
+        &repo,
+        &wt_root,
+        env,
+        &cfg,
+        opts,
+        &approved,
+        display,
+        &ProtectionManifest::default(),
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn init_worktree_with_plan(
     repo: &RepoContext,
     wt_root: &Path,
@@ -189,6 +199,7 @@ pub(crate) fn init_worktree_with_plan(
     opts: &InitOptions,
     approved: &ApprovedHookPlan,
     display: crate::display::DisplayPolicy,
+    paths: &ProtectionManifest,
 ) -> WtResult<InitReport> {
     let canon_wt = canonicalize_with_parents(wt_root);
     let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
@@ -254,8 +265,16 @@ pub(crate) fn init_worktree_with_plan(
     let mut hydrated_entries = Vec::new();
     if let Some(src) = &source_wt {
         let cache = CapabilityCache::new();
-        let report =
-            hydrate_worktree_with_display(repo, src, &canon_wt, cfg, &live_paths, &cache, display)?;
+        let report = hydrate_protected(
+            repo,
+            src,
+            &canon_wt,
+            cfg,
+            &live_paths,
+            &cache,
+            display,
+            paths,
+        )?;
         crate::hydrate::report_fallback(repo, &canon_wt, env, &report, display);
         for entry in report.entries {
             hydrated_entries.push(InitHydratedEntry {

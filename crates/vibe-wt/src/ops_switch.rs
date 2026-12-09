@@ -14,6 +14,10 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+mod child;
+mod target;
+use crate::{family::TransferMode, hydrate::ProtectionManifest};
+pub use child::{finalize_pending_child, mark_pending_child_partial};
 mod history;
 mod init;
 mod review;
@@ -89,6 +93,12 @@ pub struct SwitchOptions {
     pub target: String,
     /// Create a new branch and worktree (`-c` / `--create`).
     pub create: bool,
+    /// Create a child of the calling checkout.
+    pub child: bool,
+    /// Copy commits only, without snapshotting the parent index.
+    pub no_stash: bool,
+    /// Leave publication to the embedding host after hydration.
+    pub defer_family_publish: bool,
     /// Require a fresh literal branch; never attach an existing branch.
     pub require_new_branch: bool,
     /// Base git ref when creating a new branch (`--base <ref>`).
@@ -127,6 +137,8 @@ pub struct SwitchOptions {
 ///     slot: Some(1),
 ///     hydrated_count: 0,
 ///     executed_exit_code: None,
+///     family_id:None,parent_family_id:None,parent_branch:None,parent_oid:None,
+///     transfer_mode:None,pending_op_id:None,protected_paths:Default::default(),
 /// };
 /// assert!(report.created);
 /// ```
@@ -154,6 +166,27 @@ pub struct SwitchReport {
     pub hydrated_count: usize,
     /// Exit code of `-x`/`--execute` command, if executed.
     pub executed_exit_code: Option<i32>,
+    /// Reserved child identity.
+    #[serde(default)]
+    pub family_id: Option<String>,
+    /// Live parent identity at creation.
+    #[serde(default)]
+    pub parent_family_id: Option<String>,
+    /// Pinned parent branch.
+    #[serde(default)]
+    pub parent_branch: Option<String>,
+    /// Pinned parent commit.
+    #[serde(default)]
+    pub parent_oid: Option<String>,
+    /// Child checkout strategy.
+    #[serde(default)]
+    pub transfer_mode: Option<TransferMode>,
+    /// Deferred publication token.
+    #[serde(default)]
+    pub pending_op_id: Option<String>,
+    /// Transferred or reserved paths excluded from subsequent hydration.
+    #[serde(default)]
+    pub protected_paths: ProtectionManifest,
 }
 
 /// Switch to an existing worktree or create a new branch worktree, honoring
@@ -203,16 +236,32 @@ pub fn run_switch_with_options(
     opts: &SwitchOptions,
     runtime: &SwitchRuntime<'_>,
 ) -> WtResult<SwitchReport> {
+    run_switch_observed(cwd, env, opts, runtime, &|| {})
+}
+
+/// Switch with an observation point after transfer and before source verification.
+/// ```
+/// let _switch=vibe_wt::ops_switch::run_switch_observed;
+/// ```
+#[doc(hidden)]
+pub fn run_switch_observed(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &SwitchOptions,
+    runtime: &SwitchRuntime,
+    before_verify: &dyn Fn(),
+) -> WtResult<SwitchReport> {
     let mut effective_env = env.clone();
     effective_env.offline |= runtime.offline;
     let env = &effective_env;
-    if opts.require_new_branch && !crate::is_valid_literal_branch_name(&opts.target) {
+    if !opts.child && opts.require_new_branch && !crate::is_valid_literal_branch_name(&opts.target)
+    {
         return Err(WtError::InvalidBranchName {
             name: opts.target.clone(),
             reason: "fresh branch requires a literal name".into(),
         });
     }
-    let review_target = review::is_review(opts.target.trim());
+    let review_target = !opts.child && review::is_review(opts.target.trim());
     if review_target && env.offline {
         return Err(WtError::InvalidInput {
             field: "review target".into(),
@@ -220,6 +269,15 @@ pub fn run_switch_with_options(
         });
     }
     let repo = RepoContext::discover(cwd)?;
+    let mut named;
+    let opts = if opts.child && opts.target.is_empty() {
+        named = opts.clone();
+        named.target = crate::allocate_unique_petname(&repo, &repo.list_worktrees()?, 32)?;
+        &named
+    } else {
+        opts
+    };
+    let parent = child::validate(&repo, opts)?;
     let raw_target = strip_trailing_slash(opts.target.trim());
     if raw_target.is_empty() {
         return Err(WtError::InvalidInput {
@@ -278,112 +336,145 @@ pub fn run_switch_with_options(
     } else {
         (opts, raw_target)
     };
-    let resolved = resolve_or_create_target(
-        &repo,
-        cwd,
-        &cfg,
-        &worktrees,
-        &default_branch,
-        &raw_target,
-        opts,
-    )?;
-
-    if review_target
-        && opts.base.as_deref()
-            != Some(&repo.git_checked(
-                &resolved.target_path,
-                &["rev-parse", "--verify", "HEAD^{commit}"],
-            )?)
-    {
-        return Err(WtError::InvalidInput {
-            field: "review checkout".into(),
-            reason: "review branch changed during checkout; inspect it before switching".into(),
-        });
-    }
-
-    let mut slot = None;
-    let mut hydrated_count = 0usize;
-    if resolved.created && !opts.no_init {
-        let init_opts = InitOptions {
-            link_mode: opts.link_mode,
-            from: current_wt.clone(),
-            dry_run: false,
-            yes: opts.yes,
-            is_tty: opts.is_tty,
-        };
-        let init_rep = init_worktree_with_plan(
-            &repo,
-            &resolved.target_path,
-            env,
-            &cfg,
-            &init_opts,
-            &approved,
-            runtime.display,
-        )?;
-        slot = Some(init_rep.slot);
-        hydrated_count = init_rep.hydrated_entries.len();
-    } else if let Ok(slots) =
-        SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride).list()
-    {
-        slot = slots
-            .iter()
-            .find(|r| r.path == resolved.target_path)
-            .map(|r| r.slot);
-    }
-
-    if let Some(prev_wt) = current_wt.as_deref() {
-        record_switch_history(&repo.git_common_dir, prev_wt, &resolved.target_path)?;
-    }
-
-    let post_ctx = HookContext {
-        repo: repo.repo_name.clone(),
-        repo_root: repo.repo_root.clone(),
-        worktree_path: resolved.target_path.clone(),
-        branch: resolved.branch.clone().unwrap_or_else(|| "HEAD".to_owned()),
-        target_branch: Some(default_branch),
-        slot,
-        port_offset: slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
-    };
-    approved.run_phase(HookPhase::PostSwitch, &post_ctx)?;
-
-    let cd_path = compute_cd_path(
-        env,
-        cwd,
-        current_wt.as_deref(),
-        &resolved.target_path,
-        opts.no_cd,
-    );
-    if let (Some(cd_file), Some(target_cd)) = (env.directive_cd_file.as_deref(), cd_path.as_deref())
-    {
-        write_cd_directive(cd_file, target_cd)?;
-    }
-
-    let executed_exit_code = if !opts.execute.is_empty() {
-        let code = spawn_execute_command(
-            &opts.execute,
-            &resolved.target_path,
-            slot,
-            slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
-        )?;
-        if let Some(cd_file) = env.directive_cd_file.as_deref() {
-            withdraw_missing_cd_target(cd_file)?;
-        }
-        Some(code)
+    let (resolved, child) = if let Some(parent) = parent {
+        let (res, ch) = child::create(&repo, cwd, &cfg, &worktrees, opts, parent, before_verify)?;
+        (res, Some(ch))
     } else {
-        None
+        (
+            target::resolve_or_create_target(
+                &repo,
+                cwd,
+                &cfg,
+                &worktrees,
+                &default_branch,
+                &raw_target,
+                opts,
+            )?,
+            None,
+        )
     };
+    let empty = ProtectionManifest::default();
+    let protected = child.as_ref().map_or(&empty, |c| &c.paths);
+    let result = (|| {
+        if review_target
+            && opts.base.as_deref()
+                != Some(&repo.git_checked(
+                    &resolved.target_path,
+                    &["rev-parse", "--verify", "HEAD^{commit}"],
+                )?)
+        {
+            return Err(WtError::InvalidInput {
+                field: "review checkout".into(),
+                reason: "review branch changed during checkout; inspect it before switching".into(),
+            });
+        }
 
-    Ok(SwitchReport {
-        target_path: resolved.target_path,
-        cd_path,
-        branch: resolved.branch,
-        created: resolved.created,
-        branch_created: resolved.branch_created,
-        clobbered_backup: resolved.clobbered_backup,
-        slot,
-        hydrated_count,
-        executed_exit_code,
-    })
+        let mut slot = None;
+        let mut hydrated_count = 0usize;
+        if resolved.created && !opts.no_init {
+            let init_opts = InitOptions {
+                link_mode: opts.link_mode,
+                from: current_wt.clone(),
+                dry_run: false,
+                yes: opts.yes,
+                is_tty: opts.is_tty,
+            };
+            let init_rep = init_worktree_with_plan(
+                &repo,
+                &resolved.target_path,
+                env,
+                &cfg,
+                &init_opts,
+                &approved,
+                runtime.display,
+                protected,
+            )?;
+            slot = Some(init_rep.slot);
+            hydrated_count = init_rep.hydrated_entries.len();
+        } else if let Ok(slots) =
+            SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride).list()
+        {
+            slot = slots
+                .iter()
+                .find(|r| r.path == resolved.target_path)
+                .map(|r| r.slot);
+        }
+
+        if let Some(prev_wt) = current_wt.as_deref() {
+            record_switch_history(&repo.git_common_dir, prev_wt, &resolved.target_path)?;
+        }
+
+        let post_ctx = HookContext {
+            repo: repo.repo_name.clone(),
+            repo_root: repo.repo_root.clone(),
+            worktree_path: resolved.target_path.clone(),
+            branch: resolved.branch.clone().unwrap_or_else(|| "HEAD".to_owned()),
+            target_branch: Some(default_branch),
+            slot,
+            port_offset: slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
+        };
+        approved.run_phase(HookPhase::PostSwitch, &post_ctx)?;
+
+        let cd_path = compute_cd_path(
+            env,
+            cwd,
+            current_wt.as_deref(),
+            &resolved.target_path,
+            opts.no_cd,
+        );
+        if let (Some(cd_file), Some(target_cd)) =
+            (env.directive_cd_file.as_deref(), cd_path.as_deref())
+        {
+            write_cd_directive(cd_file, target_cd)?;
+        }
+
+        let executed_exit_code = if !opts.execute.is_empty() {
+            let code = spawn_execute_command(
+                &opts.execute,
+                &resolved.target_path,
+                slot,
+                slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
+            )?;
+            if let Some(cd_file) = env.directive_cd_file.as_deref() {
+                withdraw_missing_cd_target(cd_file)?;
+            }
+            Some(code)
+        } else {
+            None
+        };
+
+        Ok(SwitchReport {
+            target_path: resolved.target_path,
+            cd_path,
+            branch: resolved.branch,
+            created: resolved.created,
+            branch_created: resolved.branch_created,
+            clobbered_backup: resolved.clobbered_backup,
+            slot,
+            hydrated_count,
+            executed_exit_code,
+            family_id: None,
+            parent_family_id: None,
+            parent_branch: None,
+            parent_oid: None,
+            transfer_mode: None,
+            pending_op_id: None,
+            protected_paths: Default::default(),
+        })
+    })();
+    let mut report = match result {
+        Ok(r) => r,
+        Err(e) => {
+            if let Some(c) = child {
+                mark_pending_child_partial(&repo, c.id())?;
+            }
+            return Err(e);
+        }
+    };
+    if let Some(c) = child {
+        c.finish(&repo, opts.defer_family_publish, &mut report)?;
+    }
+    Ok(report)
 }
 
 struct SwitchResolution {
@@ -392,147 +483,4 @@ struct SwitchResolution {
     created: bool,
     branch_created: bool,
     clobbered_backup: Option<PathBuf>,
-}
-
-fn resolve_or_create_target(
-    repo: &RepoContext,
-    cwd: &Path,
-    cfg: &ResolvedConfig,
-    worktrees: &[WorktreeInfo],
-    default_branch: &str,
-    raw_target: &str,
-    opts: &SwitchOptions,
-) -> WtResult<SwitchResolution> {
-    if raw_target == "@" {
-        let cur = repo
-            .worktree_root
-            .clone()
-            .ok_or_else(|| WtError::WorktreeNotFound {
-                query: "@".to_owned(),
-            })?;
-        let branch = worktrees
-            .iter()
-            .find(|w| w.path == cur)
-            .and_then(|w| w.branch.clone());
-        return Ok(SwitchResolution {
-            target_path: cur,
-            branch,
-            created: false,
-            branch_created: false,
-            clobbered_backup: None,
-        });
-    }
-
-    if raw_target == "-" {
-        let prev = read_previous_worktree(&repo.git_common_dir, repo.worktree_root.as_deref())?;
-        let branch = worktrees
-            .iter()
-            .find(|w| w.path == prev)
-            .and_then(|w| w.branch.clone());
-        return Ok(SwitchResolution {
-            target_path: prev,
-            branch,
-            created: false,
-            branch_created: false,
-            clobbered_backup: None,
-        });
-    }
-
-    let resolved_name = if raw_target == "^" {
-        default_branch.to_owned()
-    } else {
-        raw_target.to_owned()
-    };
-
-    let create = opts.create || opts.require_new_branch;
-    if !create {
-        if let Some(existing) = worktrees
-            .iter()
-            .find(|w| w.branch.as_deref() == Some(resolved_name.as_str()))
-        {
-            return Ok(SwitchResolution {
-                target_path: existing.path.clone(),
-                branch: existing.branch.clone(),
-                created: false,
-                branch_created: false,
-                clobbered_backup: None,
-            });
-        }
-        let path_candidate = {
-            let p = Path::new(&resolved_name);
-            if p.is_absolute() {
-                canonicalize_with_parents(p)
-            } else {
-                canonicalize_with_parents(&cwd.join(p))
-            }
-        };
-        if let Some(existing) = worktrees.iter().find(|w| w.path == path_candidate) {
-            return Ok(SwitchResolution {
-                target_path: existing.path.clone(),
-                branch: existing.branch.clone(),
-                created: false,
-                branch_created: false,
-                clobbered_backup: None,
-            });
-        }
-    }
-
-    validate_branch_name(&resolved_name)?;
-    let local_branch_exists = branch_exists(repo, &resolved_name)?;
-    if opts.require_new_branch && local_branch_exists {
-        return Err(WtError::InvalidBranchName {
-            name: resolved_name,
-            reason: "branch already exists; a fresh branch is required".into(),
-        });
-    }
-    if !create && !local_branch_exists {
-        return Err(WtError::WorktreeNotFound {
-            query: resolved_name,
-        });
-    }
-
-    let dest = compute_destination_path(repo, cwd, cfg, &resolved_name, opts)?;
-    validate_candidate_worktree_path(repo, worktrees, &dest)?;
-
-    let clobbered_backup = if fs::symlink_metadata(&dest).is_ok() {
-        if !opts.clobber {
-            return Err(WtError::PathOverlap {
-                candidate: dest.clone(),
-                existing: dest,
-            });
-        }
-        Some(atomic_clobber_backup(&dest)?)
-    } else {
-        None
-    };
-
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).map_err(|err| WtError::io(parent, err))?;
-    }
-
-    let create_flag = create && !local_branch_exists;
-    let base_ref = if create_flag {
-        opts.base.as_deref()
-    } else {
-        None
-    };
-    let add_args = worktree_add_args(&dest, &resolved_name, base_ref, create_flag)?;
-    let arg_refs: Vec<&str> = add_args.iter().map(String::as_str).collect();
-    let out = repo.git(&repo.git_common_dir, &arg_refs)?;
-    if !out.success {
-        // Deliberately NO destructive `git branch -D` rollback on failed worktree add.
-        return Err(WtError::Git {
-            args: add_args.join(" "),
-            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-            code: out.status_code,
-        });
-    }
-
-    Ok(SwitchResolution {
-        target_path: canonicalize_with_parents(&dest),
-        branch: Some(resolved_name),
-        created: true,
-        branch_created: create_flag,
-        clobbered_backup,
-    })
 }

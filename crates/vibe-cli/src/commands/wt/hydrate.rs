@@ -21,7 +21,10 @@ use vibe_workspace::{
     system_prompt::hydrate::{PrefixHydrationReport, hydrate_boot_prefix},
     vibedeps::{self, cas},
 };
-use vibe_wt::CliLinkMode;
+use vibe_wt::{
+    CliLinkMode,
+    hydrate::{ProtectionManifest, collides},
+};
 // Validate the parent even for an absent leaf; a checkout may contain a
 // tracked symlink where the adapter expects a writable local directory.
 fn path(root: &Path, rel: &Path) -> Result<PathBuf> {
@@ -45,6 +48,14 @@ pub(super) fn hydrate(
     dst: &Path,
     cli: Option<CliLinkMode>,
 ) -> Result<Option<ProjectReport>> {
+    hydrate_protected(src, dst, cli, &ProtectionManifest::default())
+}
+pub(super) fn hydrate_protected(
+    src: Option<&Path>,
+    dst: &Path,
+    cli: Option<CliLinkMode>,
+    protected: &ProtectionManifest,
+) -> Result<Option<ProjectReport>> {
     let manifest_path = path(dst, Path::new(Manifest::FILENAME))?;
     if !manifest_path.try_exists()? {
         return Ok(None);
@@ -53,7 +64,8 @@ pub(super) fn hydrate(
     let mut cache = CapabilityCache::new();
     let local = Path::new(".vibe/settings.local.toml");
     let to = path(dst, local)?;
-    if !to.try_exists()?
+    if !collides(protected, local)
+        && !to.try_exists()?
         && let Some(src) = src
     {
         let from = path(src, local)?;
@@ -84,9 +96,35 @@ pub(super) fn hydrate(
         user.linking.mode,
     ));
     let format = vibe_orchestrator::resolve_spec_format(&manifest, user.install.spec_format);
-    let dependencies = hydrate_deps(src, dst, format, mode, &mut cache)?;
+    let dependencies = hydrate_deps(src, dst, format, mode, &mut cache, protected)?;
     let complete = dependencies.unresolved.is_empty();
-    let prefix = match src.filter(|_| complete) {
+    use vibe_core::layout;
+    let boot = layout::current_boot_dir();
+    let blocked = |name: &str| collides(protected, &boot.join(name));
+    let prefix_blocked = [
+        layout::SYSTEM_MD,
+        layout::SYSTEM_META_JSON,
+        layout::AGENT_LANE_MD,
+        "local",
+    ]
+    .into_iter()
+    .any(blocked);
+    let rebuild_blocked = prefix_blocked
+        || [
+            "INDEX.md",
+            "STATIC.md",
+            "STATIC.xml",
+            layout::BOOT_GITIGNORE,
+            layout::BOOT_ARTIFACTS_LOCK,
+            ".vibe-boot-artifacts.transaction.toml",
+            ".vibe-boot-artifacts.rollback.toml",
+        ]
+        .into_iter()
+        .any(blocked)
+        || ["CLAUDE.md", "AGENTS.md", "GEMINI.md"]
+            .into_iter()
+            .any(|f| collides(protected, Path::new(f)));
+    let prefix = match src.filter(|_| complete && !prefix_blocked) {
         Some(src) => hydrate_boot_prefix(src, dst, mode, &mut cache)?,
         None => PrefixHydrationReport {
             needs_rebuild: true,
@@ -95,6 +133,7 @@ pub(super) fn hydrate(
     };
     let mut rebuilt = false;
     if complete
+        && !rebuild_blocked
         && prefix.needs_rebuild
         && path(dst, &vibe_core::layout::current_boot_system_template())?.is_file()
     {
@@ -258,6 +297,7 @@ fn hydrate_deps(
     format: SpecFormat,
     mode: LinkMode,
     cache: &mut CapabilityCache,
+    protected: &ProtectionManifest,
 ) -> Result<DependencyReport> {
     let mut report = DependencyReport::default();
     let target = lock(dst)?;
@@ -363,6 +403,10 @@ fn hydrate_deps(
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
         }
+        if collides(protected, dest.strip_prefix(dst)?) {
+            report.unresolved.push(format!("{name}@{version}"));
+            continue;
+        }
         if verified_cas().is_ok() {
             // Lock rows name children but not their static/dynamic link policy.
             // An owner may need a writable generated unit lane; auto shares only leaves.
@@ -390,7 +434,11 @@ fn hydrate_deps(
     if !report.unresolved.is_empty() {
         report.hint = Some("run vibe install");
     }
-    if !shared_root {
+    if !shared_root
+        && ![".gitignore", ".gitattributes", ".editorconfig"]
+            .into_iter()
+            .any(|n| collides(protected, &deps_rel.join(n)))
+    {
         fs::create_dir_all(&root)?;
         vibedeps::ensure_vibedeps_hygiene(&root)?;
     }

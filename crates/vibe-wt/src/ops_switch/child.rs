@@ -1,0 +1,203 @@
+//! Journal-backed creation rooted at the calling checkout.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
+use super::*;
+use crate::{
+    family::{self, FamilyNode, FamilyStore, PendingOp, PendingPhase, TransferMode, transfer},
+    hydrate::ProtectionManifest,
+};
+
+fn invalid(reason: &str) -> WtError {
+    WtError::InvalidInput {
+        field: "child".into(),
+        reason: reason.into(),
+    }
+}
+pub(super) struct Parent {
+    path: PathBuf,
+    branch: String,
+    oid: String,
+}
+pub(super) fn validate(repo: &RepoContext, opts: &SwitchOptions) -> WtResult<Option<Parent>> {
+    if !opts.child {
+        return if opts.no_stash {
+            Err(invalid("--no-stash requires --child"))
+        } else {
+            Ok(None)
+        };
+    }
+    if opts.base.is_some() {
+        return Err(invalid("--base conflicts with --child"));
+    }
+    if matches!(opts.target.as_str(), "@" | "^" | "-")
+        || opts.target.contains("{{")
+        || opts.target.contains("{%")
+        || !crate::is_valid_literal_branch_name(&opts.target)
+        || branch_exists(repo, &opts.target)?
+    {
+        return Err(invalid("a fresh literal branch name is required"));
+    }
+    validate_branch_name(&opts.target)?;
+    transfer::git(
+        &repo.git_common_dir,
+        None,
+        &["check-ref-format", "--branch", &opts.target],
+    )?;
+    let path = repo
+        .worktree_root
+        .as_ref()
+        .ok_or_else(|| invalid("child creation requires a checked-out parent"))?;
+    let branch = repo
+        .git_checked(path, &["symbolic-ref", "--short", "HEAD"])
+        .map_err(|_| invalid("parent is detached"))?;
+    let oid = transfer::head(path).map_err(|_| invalid("parent must have a committed HEAD"))?;
+    Ok(Some(Parent {
+        path: path.clone(),
+        branch,
+        oid,
+    }))
+}
+/// Publish the verified checkout only after host initialization succeeds.
+/// ```
+/// let _publish = vibe_wt::finalize_pending_child;
+/// ```
+pub fn finalize_pending_child(
+    repo: &RepoContext,
+    op_id: &str,
+    mode: TransferMode,
+) -> WtResult<FamilyNode> {
+    family::commit_create(&FamilyStore::new(&repo.git_common_dir), op_id, mode)
+}
+/// Keep a failed host initialization inspectable, without publishing a family edge.
+/// ```
+/// let _retain = vibe_wt::mark_pending_child_partial;
+/// ```
+pub fn mark_pending_child_partial(repo: &RepoContext, op_id: &str) -> WtResult<()> {
+    family::mark_partial(&FamilyStore::new(&repo.git_common_dir), op_id)
+}
+
+pub(super) struct Child {
+    op: PendingOp,
+    parent: Parent,
+    mode: TransferMode,
+    pub paths: ProtectionManifest,
+}
+impl Child {
+    pub(super) fn finish(
+        self,
+        repo: &RepoContext,
+        defer: bool,
+        report: &mut SwitchReport,
+    ) -> WtResult<()> {
+        if !defer && let Err(e) = finalize_pending_child(repo, &self.op.op_id, self.mode) {
+            mark_pending_child_partial(repo, &self.op.op_id)?;
+            return Err(e);
+        }
+        report.pending_op_id = defer.then_some(self.op.op_id);
+        report.family_id = Some(self.op.node_id);
+        report.parent_family_id = self.op.parent_id;
+        report.parent_branch = Some(self.parent.branch);
+        report.parent_oid = Some(self.parent.oid);
+        report.transfer_mode = Some(self.mode);
+        report.protected_paths = self.paths;
+        Ok(())
+    }
+    pub(super) fn id(&self) -> &str {
+        &self.op.op_id
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn create(
+    repo: &RepoContext,
+    cwd: &Path,
+    cfg: &ResolvedConfig,
+    worktrees: &[WorktreeInfo],
+    opts: &SwitchOptions,
+    parent: Parent,
+    before_verify: &dyn Fn(),
+) -> WtResult<(SwitchResolution, Child)> {
+    let dest = compute_destination_path(repo, cwd, cfg, &opts.target, opts)?;
+    validate_candidate_worktree_path(repo, worktrees, &dest)?;
+    let dest_str = dest
+        .to_str()
+        .ok_or_else(|| invalid("non-UTF-8 worktree path"))?;
+    let mut paths = transfer::base_manifest(&parent.path, &parent.oid)?;
+    let snapshot = (!opts.no_stash)
+        .then(|| transfer::Snapshot::capture(&parent.path, &parent.oid))
+        .transpose()?;
+    let store = FamilyStore::new(&repo.git_common_dir);
+    let doc = family::reconcile(&store)?;
+    let parent_id = doc
+        .nodes
+        .values()
+        .find(|n| Path::new(&n.path) == parent.path && n.branch.as_ref() == Some(&parent.branch))
+        .ok_or_else(|| invalid("parent is not a live attached family node"))?;
+    let op = family::reserve_create(&store, &parent_id.id, &opts.target, &dest, &parent.oid)?;
+    let result = (|| {
+        let backup = if fs::symlink_metadata(&dest).is_ok() {
+            if !opts.clobber {
+                return Err(WtError::PathOverlap {
+                    candidate: dest.clone(),
+                    existing: dest.clone(),
+                });
+            }
+            Some(atomic_clobber_backup(&dest)?)
+        } else {
+            None
+        };
+        let mut args = vec!["worktree", "add"];
+        if snapshot.is_some() {
+            args.push("--no-checkout");
+        }
+        args.extend(["-b", &opts.target, "--", dest_str, &parent.oid]);
+        transfer::git(&parent.path, None, &args)?;
+        family::mark_phase(&store, &op.op_id, PendingPhase::Added)?;
+        if let Some(s) = &snapshot {
+            family::mark_phase(&store, &op.op_id, PendingPhase::Transferring)?;
+            s.install(&parent.path, &dest, &mut paths)?;
+        }
+        before_verify();
+        if transfer::head(&dest)? != parent.oid {
+            return Err(invalid("child HEAD differs from pinned base"));
+        }
+        if transfer::head(&parent.path).ok().as_ref() != Some(&parent.oid)
+            || repo
+                .git_checked(&parent.path, &["symbolic-ref", "--short", "HEAD"])
+                .ok()
+                .as_ref()
+                != Some(&parent.branch)
+        {
+            return Err(invalid("source_changed: parent HEAD changed"));
+        }
+        if let Some(s) = &snapshot {
+            s.verify()?;
+        }
+        Ok(SwitchResolution {
+            target_path: dest.clone(),
+            branch: Some(opts.target.clone()),
+            created: true,
+            branch_created: true,
+            clobbered_backup: backup,
+        })
+    })();
+    match result {
+        Ok(res) => Ok((
+            res,
+            Child {
+                op,
+                parent,
+                mode: if opts.no_stash {
+                    TransferMode::CommitsOnly
+                } else {
+                    TransferMode::DirtyCopy
+                },
+                paths,
+            },
+        )),
+        Err(e) => {
+            if family::cancel_pending(&store, &op.op_id).is_err() {
+                family::mark_partial(&store, &op.op_id)?;
+            }
+            Err(e)
+        }
+    }
+}

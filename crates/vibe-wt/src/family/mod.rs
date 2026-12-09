@@ -15,6 +15,8 @@ mod reconcile;
 mod store;
 #[cfg(test)]
 mod tests;
+pub(crate) mod transfer;
+mod transfer_files;
 mod validate;
 
 pub use journal::{

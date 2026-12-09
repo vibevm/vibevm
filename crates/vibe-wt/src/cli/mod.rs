@@ -244,6 +244,12 @@ pub struct SwitchArgs {
     /// Create a new branch and worktree.
     #[arg(short = 'c', long = "create")]
     pub create: bool,
+    /// Create a fresh child of the calling worktree.
+    #[arg(long, conflicts_with = "base")]
+    pub child: bool,
+    /// Start the child from committed files only.
+    #[arg(long, requires = "child")]
+    pub no_stash: bool,
     /// Base git ref for `--create`.
     #[arg(long = "base")]
     pub base: Option<String>,

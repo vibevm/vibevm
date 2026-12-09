@@ -192,6 +192,17 @@ fn dispatch(
             Ok(())
         }
         WtCommand::Switch(mut cmd) => {
+            if cmd.child {
+                cmd.create = true;
+                if cmd.target.is_none() {
+                    let repo = crate::RepoContext::discover(&cwd)?;
+                    cmd.target = Some(crate::allocate_unique_petname(
+                        &repo,
+                        &repo.list_worktrees()?,
+                        32,
+                    )?);
+                }
+            }
             if cmd.target.is_none()
                 && !selection::pick(&cwd, effective_env, policy, host, &mut cmd, args.yes)?
             {
@@ -205,7 +216,10 @@ fn dispatch(
             let opts = SwitchOptions {
                 target: SwitchOptions::require_target(cmd.target)?,
                 create: cmd.create,
-                require_new_branch: false,
+                require_new_branch: cmd.child,
+                child: cmd.child,
+                no_stash: cmd.no_stash,
+                defer_family_publish: cmd.child && ready.is_some() && !cmd.no_init,
                 base: cmd.base,
                 path: cmd.path,
                 clobber: cmd.clobber,

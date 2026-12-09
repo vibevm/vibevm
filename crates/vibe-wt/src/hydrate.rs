@@ -4,7 +4,9 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod hints;
+mod protected;
 pub(crate) use hints::report_fallback;
+pub use protected::{ProtectionManifest, collides};
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -18,45 +20,10 @@ use vibe_reflink::{
     link_file, link_tree_with,
 };
 
-struct LiveCopy {
-    #[cfg(feature = "tui")]
-    bar: Option<indicatif::ProgressBar>,
-}
-impl LiveCopy {
-    fn new(policy: DisplayPolicy) -> Self {
-        #[cfg(not(feature = "tui"))]
-        let _ = policy;
-        Self {
-            #[cfg(feature = "tui")]
-            bar: policy
-                .allows_prompt()
-                .then(indicatif::ProgressBar::new_spinner),
-        }
-    }
-}
-impl ProgressSink for LiveCopy {
-    fn update(&self, p: CopyProgress) {
-        #[cfg(not(feature = "tui"))]
-        let _ = p;
-        #[cfg(feature = "tui")]
-        if let Some(b) = &self.bar {
-            b.set_message(format!("reflink {} · hardlink {} · copied {} ({} bytes written) · {} known logical bytes · {} opaque trees", p.reflinked_files, p.hardlinked_files, p.copied_files, p.copied_bytes_written, p.logical_bytes_done, p.cloned_trees));
-            b.tick();
-        }
-    }
-}
-impl Drop for LiveCopy {
-    fn drop(&mut self) {
-        #[cfg(feature = "tui")]
-        if let Some(b) = &self.bar {
-            b.finish_and_clear();
-        }
-    }
-}
-
 use crate::config::{HydrateRule, ResolvedConfig};
 use crate::error::{WtError, WtResult};
 use crate::git::{RepoContext, canonicalize_with_parents};
+use protected::LiveCopy;
 
 /// Built-in top-level directory names that are NEVER hydrated between worktrees.
 pub const BUILTIN_EXCLUDES: [&str; 5] = [".git", ".hg", ".jj", ".svn", ".worktrees"];
@@ -322,6 +289,29 @@ pub fn hydrate_worktree_with_display(
     cache: &CapabilityCache,
     display: DisplayPolicy,
 ) -> WtResult<HydrateReport> {
+    hydrate_protected(
+        repo,
+        source_root,
+        dest_root,
+        config,
+        nested_worktrees,
+        cache,
+        display,
+        &ProtectionManifest::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn hydrate_protected(
+    repo: &RepoContext,
+    source_root: &Path,
+    dest_root: &Path,
+    config: &ResolvedConfig,
+    nested_worktrees: &[PathBuf],
+    cache: &CapabilityCache,
+    display: DisplayPolicy,
+    paths: &ProtectionManifest,
+) -> WtResult<HydrateReport> {
     let mut candidates: BTreeSet<PathBuf> =
         discover_worktreeinclude_entries(repo, source_root, nested_worktrees)?
             .into_iter()
@@ -348,7 +338,14 @@ pub fn hydrate_worktree_with_display(
     }
 
     let mut report = HydrateReport::default();
-    for rel in candidates {
+    for rel in protected::candidates(
+        repo,
+        source_root,
+        dest_root,
+        candidates,
+        paths,
+        &canon_nested,
+    )? {
         let src = source_root.join(&rel);
         let dst = dest_root.join(&rel);
         let meta = match fs::symlink_metadata(&src) {

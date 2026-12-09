@@ -75,11 +75,48 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
         Err(e) => Err(host_error("agent", e)),
     };
     let ready = |source: Option<&Path>, dest: Option<&Path>, mode, report: &serde_json::Value| {
-        let project = dest
-            .map(|dst| hydrate(source, dst, mode))
-            .transpose()
-            .map_err(|e| host_error("project", e))?
-            .flatten();
+        let published;
+        let (report, project) = if let Some(id) = report["pending_op_id"].as_str() {
+            let root = source
+                .ok_or_else(|| host_error("project", anyhow::anyhow!("missing parent checkout")))?;
+            let repo = vibe_wt::RepoContext::discover(root)?;
+            let result = (|| -> Result<_> {
+                let mut child: vibe_wt::SwitchReport = serde_json::from_value(report.clone())?;
+                let project = hydrate::hydrate_protected(
+                    source,
+                    &child.target_path,
+                    mode,
+                    &child.protected_paths,
+                )?;
+                vibe_wt::finalize_pending_child(
+                    &repo,
+                    id,
+                    child
+                        .transfer_mode
+                        .ok_or_else(|| anyhow::anyhow!("missing transfer mode"))?,
+                )?;
+                child.pending_op_id = None;
+                Ok((serde_json::to_value(child)?, project))
+            })();
+            match result {
+                Ok((value, project)) => {
+                    published = value;
+                    (&published, project)
+                }
+                Err(e) => {
+                    vibe_wt::mark_pending_child_partial(&repo, id)?;
+                    return Err(host_error("project", e));
+                }
+            }
+        } else {
+            (
+                report,
+                dest.map(|dst| hydrate(source, dst, mode))
+                    .transpose()
+                    .map_err(|e| host_error("project", e))?
+                    .flatten(),
+            )
+        };
         if ctx.is_json() {
             #[derive(Serialize)]
             struct Envelope<'a> {
