@@ -250,8 +250,17 @@ pub fn run_prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<Prune
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
+    let family = crate::family::reconcile(&crate::family::FamilyStore::new(&repo.git_common_dir))?;
     for wt in &worktrees {
         if is_main_worktree(&repo, &wt.path) {
+            continue;
+        }
+        if crate::family::merge_target::nonleaf(&family, &wt.path)? {
+            report.skipped.push(PruneSkipped {
+                worktree_path: wt.path.clone(),
+                branch: wt.branch.clone(),
+                reason: "has living children".into(),
+            });
             continue;
         }
         let Some(branch) = wt.branch.as_deref() else {
@@ -328,6 +337,8 @@ pub fn run_prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<Prune
             });
         } else {
             let rm_opts = RemoveOptions {
+                reparent: false,
+                recursive: false,
                 target: Some(branch.to_owned()),
                 force: false,
                 force_delete: false,

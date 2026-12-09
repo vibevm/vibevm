@@ -271,10 +271,13 @@ fn dispatch(
             }
             Ok(())
         }
+        WtCommand::Family(cmd) => super::family::run(&cwd, cmd, args.json, args.plain),
         WtCommand::Doctor(_) => commands::doctor(&cwd, effective_env, policy),
         WtCommand::List(cmd) => commands::list(&cwd, effective_env, &cmd, policy),
         WtCommand::Remove(cmd) => {
             let opts = RemoveOptions {
+                reparent: cmd.reparent,
+                recursive: cmd.recursive,
                 target: cmd.target,
                 force: cmd.force,
                 force_delete: cmd.force_delete,
@@ -330,7 +333,8 @@ fn dispatch(
         }
         WtCommand::Merge(cmd) => {
             let opts = MergeOptions {
-                target: cmd.target,
+                expected_target_oid: None,
+                target: cmd.target.or(cmd.named_target),
                 rebase: cmd.rebase,
                 squash: cmd.squash,
                 message: cmd.message,
@@ -350,6 +354,9 @@ fn dispatch(
                     &report.old_target_oid[..report.old_target_oid.len().min(8)],
                     &report.new_target_oid[..report.new_target_oid.len().min(8)]
                 );
+                if let Some(reason) = report.preserved_reason {
+                    println!("{}", safe_text(&reason));
+                }
             }
             Ok(())
         }

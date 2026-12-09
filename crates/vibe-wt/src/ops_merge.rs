@@ -48,6 +48,8 @@ use crate::ops_remove::{RemoveOptions, remove_worktree_with_plan};
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct MergeOptions {
+    /// Reject mutation if the local target no longer has this commit.
+    pub expected_target_oid: Option<String>,
     /// Target branch name (defaults to repository default branch).
     pub target: Option<String>,
     /// Rebase the source branch onto target (`--no-update-refs`) before advancing.
@@ -165,7 +167,7 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
             validate_branch_name(t)?;
             t.to_owned()
         }
-        None => default_branch.clone(),
+        None => crate::family::merge_target::omitted(&repo, &canon_source, &default_branch)?,
     };
 
     let worktrees = repo.list_worktrees()?;
@@ -226,6 +228,15 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
             reason: format!("local target branch `{target_branch}` does not exist"),
         }
     })?;
+    if opts
+        .expected_target_oid
+        .as_ref()
+        .is_some_and(|pin| pin != &old_target_oid)
+    {
+        return Err(WtError::MergePrecondition {
+            reason: format!("target OID changed for {target_branch}; observed {old_target_oid}"),
+        });
+    }
     let (effective_ref, effective_oid) = resolve_effective_target(&repo, &target_branch)?;
     if effective_ref != local_target_ref && effective_oid != old_target_oid {
         return Err(WtError::MergePrecondition {
@@ -246,6 +257,11 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
     };
     approved.run_phase(HookPhase::PreMerge, &hook_ctx)?;
 
+    crate::family::merge_target::verify_oid(
+        &repo,
+        &target_branch,
+        opts.expected_target_oid.as_deref(),
+    )?;
     // Record backup ref before --squash mutates commits/working tree.
     let backup_ref = if opts.squash {
         let ref_name = create_backup_commit(
@@ -384,18 +400,25 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
     approved.run_phase(HookPhase::PostMerge, &hook_ctx)?;
 
     // Evaluate all 6 worktree preservation conditions.
-    let preserved_reason = check_preserve_conditions(
-        &repo,
-        &canon_source,
-        &source_branch,
-        &target_branch,
-        &default_branch,
-        &worktrees,
-        opts.keep,
-    );
+    let family = crate::family::reconcile(&crate::family::FamilyStore::new(&repo.git_common_dir))?;
+    let preserved_reason = if crate::family::merge_target::nonleaf(&family, &canon_source)? {
+        Some("merged; source worktree retained (has living children)".to_owned())
+    } else {
+        check_preserve_conditions(
+            &repo,
+            &canon_source,
+            &source_branch,
+            &target_branch,
+            &default_branch,
+            &worktrees,
+            opts.keep,
+        )
+    };
 
     let worktree_removed = if preserved_reason.is_none() {
         let rm_opts = RemoveOptions {
+            reparent: false,
+            recursive: false,
             target: Some(source_branch.clone()),
             force: false,
             force_delete: false,

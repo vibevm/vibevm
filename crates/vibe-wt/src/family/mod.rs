@@ -10,8 +10,12 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY"
 mod inventory;
 mod journal;
 mod lock;
+pub(crate) mod merge_target;
 mod model;
 mod reconcile;
+pub(crate) mod remove_exec;
+pub(crate) mod remove_plan;
+pub(crate) mod render;
 mod store;
 #[cfg(test)]
 mod tests;

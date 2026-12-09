@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use vibe_reflink::LinkMode;
 
+mod family;
+pub use family::FamilyArgs;
 mod hooks;
 mod inspect;
 mod internal;
@@ -144,6 +146,8 @@ pub struct WtCli {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub enum WtCommand {
+    /// Inspect or edit worktree family relationships.
+    Family(FamilyArgs),
     /// Launch an agent in a worktree.
     Agent(agent_forward::AgentForwardArgs),
     /// Initialize and hydrate the current worktree (Orca / `git worktree add` ready).
@@ -331,6 +335,12 @@ pub struct ListArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveArgs {
+    /// Promote direct children to their surviving ancestor.
+    #[arg(long, conflicts_with = "recursive")]
+    pub reparent: bool,
+    /// Remove the entire integrated subtree, leaves first.
+    #[arg(long, conflicts_with_all = ["force", "force_delete", "kill_holders", "reap"])]
+    pub recursive: bool,
     /// Inspect all users instead of just this user on Linux.
     #[arg(long)]
     pub strict_locks: bool,
@@ -420,7 +430,10 @@ pub struct MergeArgs {
     #[arg(long)]
     pub wait: bool,
 
-    /// Target branch name (defaults to repository default branch).
+    /// Named alternative to the positional target branch.
+    #[arg(long = "target", conflicts_with = "target", value_name = "BRANCH")]
+    pub named_target: Option<String>,
+    /// Target branch (defaults to the living parent for a family child).
     pub target: Option<String>,
     /// Rebase onto target (`--no-update-refs`) before advancing.
     #[arg(long = "rebase")]

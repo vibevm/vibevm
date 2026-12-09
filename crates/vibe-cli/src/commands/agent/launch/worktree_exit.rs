@@ -88,6 +88,8 @@ impl WorktreeLease {
             &repo.git_common_dir,
             env,
             &RemoveOptions {
+                reparent: false,
+                recursive: false,
                 target: Some(self.path.to_str().context("non-UTF8 worktree path")?.into()),
                 force,
                 force_delete: false,

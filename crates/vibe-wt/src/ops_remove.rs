@@ -52,6 +52,10 @@ use gates::{
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveOptions {
+    /// Promote direct children after successful removal.
+    pub reparent: bool,
+    /// Remove an integrated subtree in postorder.
+    pub recursive: bool,
     /// Target branch name, worktree path, or `@` (defaults to current worktree).
     pub target: Option<String>,
     /// Allow removing a dirty worktree after recording `refs/vwt-backup/<branch>`.
@@ -167,7 +171,7 @@ pub fn run_remove_guarded(
     .approve(&store, opts.yes, opts.is_tty)?;
 
     let target_wt = resolve_remove_target(&repo, cwd, opts.target.as_deref())?;
-    remove_impl(&repo, cwd, env, &cfg, &target_wt, opts, &approved, controls)
+    crate::family::remove_exec::run(&repo, cwd, env, &cfg, &target_wt, opts, &approved, controls)
 }
 
 pub(crate) fn remove_worktree_with_plan(
@@ -179,10 +183,10 @@ pub(crate) fn remove_worktree_with_plan(
     opts: &RemoveOptions,
     approved: &ApprovedHookPlan,
 ) -> WtResult<RemoveReport> {
-    remove_impl(repo, cwd, env, cfg, target_wt, opts, approved, None)
+    crate::family::remove_exec::run(repo, cwd, env, cfg, target_wt, opts, approved, None)
 }
 #[allow(clippy::too_many_arguments)]
-fn remove_impl(
+pub(crate) fn remove_impl(
     repo: &RepoContext,
     cwd: &Path,
     env: &WtEnv,
@@ -191,9 +195,11 @@ fn remove_impl(
     opts: &RemoveOptions,
     approved: &ApprovedHookPlan,
     controls: Option<RemovalControls>,
+    default_branch: &str,
+    guard: &crate::family::remove_exec::Guard,
 ) -> WtResult<RemoveReport> {
     let canon_wt = canonicalize_with_parents(&target_wt.path);
-    let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
+    let integration_branch = guard.pin.map_or(default_branch, |p| p.branch.as_str());
     let branch_label = target_wt
         .branch
         .clone()
@@ -203,7 +209,7 @@ fn remove_impl(
         repo,
         &canon_wt,
         target_wt.branch.as_deref(),
-        &default_branch,
+        default_branch,
         opts,
         false,
     )?;
@@ -224,7 +230,7 @@ fn remove_impl(
         repo_root: repo.repo_root.clone(),
         worktree_path: canon_wt.clone(),
         branch: branch_label.clone(),
-        target_branch: Some(default_branch.clone()),
+        target_branch: Some(integration_branch.to_owned()),
         slot: None,
         port_offset: None,
     };
@@ -235,7 +241,7 @@ fn remove_impl(
         repo,
         &canon_wt,
         target_wt.branch.as_deref(),
-        &default_branch,
+        default_branch,
         opts,
         true,
     )?;
@@ -248,7 +254,7 @@ fn remove_impl(
         .as_deref()
         .is_some_and(|cur| canonicalize_with_parents(cur) == canon_wt);
 
-    let fallback_dir = fallback_cd_target(repo, &canon_wt, &default_branch);
+    let fallback_dir = fallback_cd_target(repo, &canon_wt, default_branch);
     let cd_path = if removing_current && !opts.no_cd {
         let mapped = SymlinkMapping::from_env(env, cwd)
             .map(|m| m.to_logical(&fallback_dir))
@@ -273,13 +279,14 @@ fn remove_impl(
     }
 
     let leave_placeholder = removing_current && !opts.foreground;
-    if controls.is_some() {
+    if controls.is_some() || guard.pin.is_some() {
         crate::lock_guard::require(
             &[(&canon_wt, &admin.wt_admin_dir)],
             std::time::Duration::ZERO,
             repo.lock_scope,
         )?;
     }
+    guard.check(repo)?;
     let staged = stage_pending(
         &repo.git_common_dir,
         &canon_wt,
@@ -295,8 +302,12 @@ fn remove_impl(
     let reclaimed_slot = allocator.release(&canon_wt)?;
 
     let branch_deleted = if !opts.keep_branch {
-        if let Some(branch) = target_wt.branch.as_deref() {
-            maybe_delete_branch(repo, branch, &default_branch, opts.force_delete)?
+        if let Some(branch) = target_wt.branch.as_deref()
+            && guard.pin.is_some()
+        {
+            guard.delete_integrated_ref(repo, branch)?
+        } else if let Some(branch) = target_wt.branch.as_deref() {
+            maybe_delete_branch(repo, branch, default_branch, opts.force_delete)?
         } else {
             false
         }
@@ -338,7 +349,7 @@ fn remove_impl(
     })
 }
 
-fn check_all_six_gates(
+pub(crate) fn check_all_six_gates(
     repo: &RepoContext,
     canon_wt: &Path,
     branch: Option<&str>,

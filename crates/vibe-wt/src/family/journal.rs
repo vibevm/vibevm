@@ -167,7 +167,18 @@ pub fn commit_create(s: &FamilyStore, id: &str, mode: TransferMode) -> WtResult<
 /// # }
 /// ```
 pub fn reserve_remove(s: &FamilyStore, node: &str, reparent: bool) -> WtResult<PendingOp> {
+    reserve_remove_at(s, node, reparent, None)
+}
+pub(super) fn reserve_remove_at(
+    s: &FamilyStore,
+    node: &str,
+    reparent: bool,
+    revision: Option<u64>,
+) -> WtResult<PendingOp> {
     s.change(|d| {
+        if revision.is_some_and(|r| r != d.revision) {
+            return Err(invalid("family revision drift"));
+        }
         let n = available(d, node)?;
         if node == "wt0"
             || d.pending
