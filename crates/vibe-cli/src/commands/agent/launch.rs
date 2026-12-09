@@ -38,14 +38,20 @@ mod request;
 mod store_access;
 pub(crate) use process::{ChildOutcome, LaunchDisposition};
 pub(crate) use request::Request;
+#[path = "launch/worktree_exit.rs"]
+pub(crate) mod worktree_exit;
+#[path = "launch/worktree_mods.rs"]
+pub(crate) mod worktree_mods;
 use store_access::StoreAccess;
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-SOFT-LAUNCH")]
-pub(crate) fn run(ctx: &output::Context, argv: Vec<String>, _offline: bool) -> Result<i32> {
+pub(crate) fn run(ctx: &output::Context, argv: Vec<String>, offline: bool) -> Result<i32> {
     let request = Request::parse(argv, false)?;
     let cwd = std::env::current_dir()?;
-    if request.worktree.is_some() || request.pick {
-        return crate::commands::wt::agent::launch_request(ctx, &cwd, request);
+    if request.mods.target != worktree_mods::WorktreeTarget::Plain || request.pick {
+        let mut env = vibe_wt::WtEnv::from_process();
+        env.offline |= offline;
+        return crate::commands::wt::agent::launch_request(ctx, &cwd, &env, false, request);
     }
     Ok(launch_at(
         ctx,
@@ -74,6 +80,7 @@ pub(crate) fn launch_at(
         no_store,
         dry_run,
         json,
+        mods,
         ..
     } = request;
     let name = name.context("missing launcher name")?;
@@ -103,7 +110,8 @@ pub(crate) fn launch_at(
             launcher: &launcher,
             source: source_root,
             source_kind,
-            target: target_dir,
+            target: (source_kind != "pending").then_some(target_dir),
+            worktree_target: &mods.target,
             store: &store,
             args: &rest,
             options: &options,

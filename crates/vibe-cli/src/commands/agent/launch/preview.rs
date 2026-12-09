@@ -17,7 +17,8 @@ pub(super) struct Preview<'a> {
     pub launcher: &'a Launcher,
     pub source: &'a Path,
     pub source_kind: &'a str,
-    pub target: &'a Path,
+    pub target: Option<&'a Path>,
+    pub worktree_target: &'a super::worktree_mods::WorktreeTarget,
     pub store: &'a StoreAccess,
     pub args: &'a [String],
     pub options: &'a PrefixFlags,
@@ -29,6 +30,7 @@ impl Preview<'_> {
             source,
             source_kind,
             target,
+            worktree_target,
             store,
             args,
             options,
@@ -66,7 +68,7 @@ impl Preview<'_> {
         } else {
             note
         };
-        let plan = serde_json::json!({"agent":launcher.kind.as_str(),"launcher":launcher.name,"program":program,"argv":([standing,*args].concat()),"env_overrides":env,"use_prefix":policy.use_prefix,"agy_carrier":(launcher.kind==HarnessKind::Agy).then_some(policy.carrier.as_str()),"target_dir":target,"source_kind":source_kind,"delivery_mode":mode,"store_access_roots":store.roots,"store_access_enabled":store.value.is_some(),"note":note});
+        let plan = serde_json::json!({"agent":launcher.kind.as_str(),"launcher":launcher.name,"program":program,"argv":([standing,*args].concat()),"env_overrides":env,"use_prefix":policy.use_prefix,"agy_carrier":(launcher.kind==HarnessKind::Agy).then_some(policy.carrier.as_str()),"worktree_target":worktree_target.label(),"target_dir":target,"source_kind":source_kind,"delivery_mode":mode,"store_access_roots":store.roots,"store_access_enabled":store.value.is_some(),"note":note});
         if ctx.is_json() {
             ctx.emit_json(&plan)?;
         } else if json {

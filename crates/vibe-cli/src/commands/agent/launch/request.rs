@@ -1,11 +1,15 @@
 //! Separate wrapper options from native arguments exactly once.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-AGENT");
-use super::{prefix_flags::PrefixFlags, worker_prefix};
+use super::{
+    prefix_flags::PrefixFlags,
+    worker_prefix,
+    worktree_mods::{WorktreeMods, WorktreeTarget},
+};
 use anyhow::{Context, Result, ensure};
 
 pub(crate) struct Request {
     pub name: Option<String>,
-    pub worktree: Option<String>,
+    pub mods: WorktreeMods,
     pub pick: bool,
     pub dry_run: bool,
     pub json: bool,
@@ -16,37 +20,61 @@ pub(crate) struct Request {
 }
 impl Request {
     pub(crate) fn parse(argv: Vec<String>, hosted: bool) -> Result<Self> {
-        let mut words = argv.into_iter();
+        let mut words = argv.into_iter().peekable();
         let first = words
             .next()
             .context("missing launcher name; `vibe agent list` names the ones you have")?;
+        ensure!(
+            !first.starts_with('+'),
+            "put the launcher first: vibe agent claude +wt"
+        );
         let pick = first == "--pick-launcher";
         let name = (!pick).then_some(first);
-        let mut native = Vec::new();
-        let mut worktree = None;
+        let mut mods = WorktreeMods::new(hosted);
         let (mut dry_run, mut json, mut no_store) = (false, false, false);
-        let mut boundary = false;
-        while let Some(word) = words.next() {
+        let mut header = Vec::new();
+        while let Some(word) = words.peek().cloned() {
+            if word == "--" {
+                break;
+            }
+            // --json alone is native; only the contiguous Vibe header can pair it with --dry-run.
+            if !(word.starts_with('+')
+                || matches!(
+                    word.split('=').next(),
+                    Some(
+                        "--worktree"
+                            | "--on-exit"
+                            | "--force-merge"
+                            | "--force-remove"
+                            | "--no-store-access"
+                            | "--dry-run"
+                            | "--json"
+                            | "--worker-prefix"
+                            | "--use-prefix"
+                            | "--no-prefix"
+                            | "--agy-carrier"
+                    )
+                ))
+            {
+                break;
+            }
+            words.next();
+            if mods.take(&word, &mut words)? {
+                continue;
+            }
             match word.as_str() {
-                "--" => {
-                    boundary = true;
-                    break;
-                }
-                "--worktree" => {
-                    ensure!(worktree.is_none(), "duplicate --worktree");
-                    worktree = Some(words.next().context("--worktree needs a branch or path")?);
-                }
-                w if w.starts_with("--worktree=") => {
-                    ensure!(worktree.is_none(), "duplicate --worktree");
-                    worktree = Some(w[11..].to_owned());
-                }
-                "--no-store-access" => no_store = true,
                 "--dry-run" => dry_run = true,
-                _ => native.push(word),
+                "--no-store-access" => no_store = true,
+                "--agy-carrier" => {
+                    header.push(word);
+                    header.push(words.next().context("--agy-carrier needs hook or agent")?);
+                }
+                _ => header.push(word),
             }
         }
+        mods.finish()?;
         if dry_run {
-            native.retain(|w| {
+            header.retain(|w| {
                 if w == "--json" {
                     json = true;
                     false
@@ -55,15 +83,20 @@ impl Request {
                 }
             });
         }
-        let prefix = PrefixFlags::take(&mut native)?;
-        let worker = worker_prefix::take(&mut native)?;
-        if boundary && !(hosted || worktree.is_some()) {
-            native.push("--".into());
+        let prefix = PrefixFlags::take(&mut header)?;
+        let worker = worker_prefix::take(&mut header)?;
+        let mut native = header;
+        let mut consume_boundary = hosted || mods.target != WorktreeTarget::Plain;
+        for word in words {
+            if consume_boundary && word == "--" {
+                consume_boundary = false;
+            } else {
+                native.push(word);
+            }
         }
-        native.extend(words);
         Ok(Self {
             name,
-            worktree,
+            mods,
             pick,
             dry_run,
             json,

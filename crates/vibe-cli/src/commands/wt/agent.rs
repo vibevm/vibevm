@@ -55,9 +55,9 @@ pub(crate) fn target_dir(cwd: &Path, selector: Option<&str>) -> Result<PathBuf> 
 pub(crate) fn run(
     ctx: &Context,
     cwd: &Path,
-    _env: &WtEnv,
-    _yes: bool,
-    _offline: bool,
+    env: &WtEnv,
+    yes: bool,
+    offline: bool,
     args: Vec<OsString>,
 ) -> Result<i32> {
     let words = args
@@ -68,7 +68,9 @@ pub(crate) fn run(
                 .context("launcher arguments must be UTF-8")
         })
         .collect::<Result<Vec<_>>>()?;
-    launch_request(ctx, cwd, Request::parse(words, true)?)
+    let mut env = env.clone();
+    env.offline |= offline;
+    launch_request(ctx, cwd, &env, yes, Request::parse(words, true)?)
 }
 pub(crate) fn run_picker(ctx: &Context, path: &Path, env: &WtEnv, offline: bool) -> Result<i32> {
     run(
@@ -80,8 +82,195 @@ pub(crate) fn run_picker(ctx: &Context, path: &Path, env: &WtEnv, offline: bool)
         vec!["--pick-launcher".into(), "--worktree".into(), path.into()],
     )
 }
-pub(crate) fn launch_request(ctx: &Context, cwd: &Path, mut request: Request) -> Result<i32> {
-    let target = target_dir(cwd, request.worktree.as_deref())?;
+use launch::{
+    worktree_exit::{self, WorktreeLease},
+    worktree_mods::WorktreeTarget as Target,
+};
+use std::io::{self, IsTerminal};
+use vibe_wt::{
+    RepoContext, WtError,
+    ops_switch::{SwitchOptions, SwitchReport, run_switch},
+};
+
+fn switch(
+    repo: &RepoContext,
+    cwd: &Path,
+    env: &WtEnv,
+    yes: bool,
+    base: &str,
+    name: Option<&str>,
+) -> Result<SwitchReport> {
+    for _ in 0..8 {
+        let branch = match name {
+            Some(s) => s.to_owned(),
+            None => vibe_wt::allocate_unique_petname(repo, &repo.list_worktrees()?, 32)?,
+        };
+        anyhow::ensure!(
+            vibe_wt::is_valid_literal_branch_name(&branch),
+            "invalid literal branch name"
+        );
+        let create = if name.is_none() {
+            true
+        } else {
+            let result = repo.git(
+                cwd,
+                &[
+                    "show-ref",
+                    "--verify",
+                    "--quiet",
+                    &format!("refs/heads/{branch}"),
+                ],
+            )?;
+            match result.status_code {
+                Some(0) => false,
+                Some(1) => true,
+                _ => anyhow::bail!("cannot inspect local branch {branch}"),
+            }
+        };
+        let opts = SwitchOptions {
+            target: branch.clone(),
+            create,
+            require_new_branch: create,
+            base: create.then(|| base.to_owned()),
+            no_cd: true,
+            yes,
+            ..Default::default()
+        };
+        match run_switch(cwd, env, &opts) {
+            Err(WtError::InvalidBranchName { name: n, reason })
+                if name.is_none()
+                    && n == branch
+                    && reason.starts_with("branch already exists;") =>
+            {
+                continue;
+            }
+            Err(WtError::Git { stderr, .. })
+                if name.is_none()
+                    && stderr.contains(&format!("branch named '{branch}' already exists")) =>
+            {
+                continue;
+            }
+            other => return Ok(other?),
+        }
+    }
+    anyhow::bail!("petname creation raced repeatedly; retry the launch")
+}
+
+pub(crate) fn launch_request(
+    ctx: &Context,
+    cwd: &Path,
+    env: &WtEnv,
+    yes: bool,
+    mut request: Request,
+) -> Result<i32> {
+    let mods = request.mods.clone();
+    if request.dry_run {
+        // RepoContext::discover records an audit file; preview must not even create that.
+        let donor = target_dir(cwd, None)?;
+        ensure!(!request.pick, "dry-run requires an explicit launcher name");
+        let selected = match &mods.target {
+            Target::Existing(s) => Some(target_dir(cwd, Some(s))?),
+            Target::CreateAuto | Target::Picker => None,
+            Target::CreateOrOpenNamed(s) => {
+                let out = run_git(cwd, &["worktree", "list", "--porcelain", "-z"], &[], None)?;
+                ensure!(out.success, "cannot list worktrees");
+                parse_worktree_porcelain_z(&out.stdout)
+                    .into_iter()
+                    .find(|w| !w.is_prunable && w.branch.as_ref() == Some(s))
+                    .map(|w| w.path)
+            }
+            _ => Some(donor.to_owned()),
+        };
+        return if let Some(target) = selected {
+            Ok(start(ctx, &target, request)?.code)
+        } else {
+            Ok(launch::launch_at(
+                ctx,
+                &donor,
+                &donor,
+                "pending",
+                request,
+                LaunchDisposition::Wait,
+            )?
+            .code)
+        };
+    }
+    let repo = RepoContext::discover(cwd)?;
+    let donor = repo
+        .worktree_root
+        .as_deref()
+        .context("launch requires a calling worktree")?;
+    let base = repo.git_checked(cwd, &["symbolic-ref", "--short", "HEAD"])?;
+    let oid = vibe_wt::branch_oid(&repo, &base)?;
+    let target = if mods.target == Target::Picker {
+        ensure!(
+            !ctx.is_unattended()
+                && !ctx.is_quiet()
+                && !ctx.is_json()
+                && !ctx.is_plain()
+                && io::stdin().is_terminal()
+                && io::stderr().is_terminal(),
+            "+wtui requires an interactive terminal"
+        );
+        use vibe_wt::picker::{PickerOutcome, run_picker};
+        match run_picker(
+            cwd,
+            env,
+            vibe_wt::display::DisplayPolicy::Rich,
+            false,
+            &|_| Default::default(),
+        )? {
+            PickerOutcome::Switch(path) => {
+                Target::Existing(path.to_str().context("non-UTF8 picker path")?.into())
+            }
+            PickerOutcome::Create(name) => Target::CreateOrOpenNamed(name),
+            _ => return Ok(0),
+        }
+    } else {
+        mods.target.clone()
+    };
+    let (path, dir_created, branch_created, wanted) = match target {
+        Target::CreateAuto | Target::CreateOrOpenNamed(_) => {
+            let name = if let Target::CreateOrOpenNamed(s) = &target {
+                Some(s.as_str())
+            } else {
+                None
+            };
+            let r = switch(&repo, cwd, env, yes, &base, name)?;
+            (r.target_path, r.created, r.branch_created, r.branch)
+        }
+        Target::Existing(s) => (target_dir(cwd, Some(&s))?, false, false, None),
+        _ => (donor.to_owned(), false, false, None),
+    };
+    let path = vibe_wt::strip_verbatim_prefix(&path);
+    let worktrees = repo.list_worktrees()?;
+    let (index, entry) = worktrees
+        .iter()
+        .enumerate()
+        .find(|(_, w)| w.path == path && !w.is_bare && !w.is_prunable)
+        .context("not a registered worktree")?;
+    let branch = entry
+        .branch
+        .clone()
+        .context("detached worktree has no launch branch")?;
+    ensure!(
+        wanted.as_ref().is_none_or(|n| n == &branch),
+        "worktree changed during acquisition"
+    );
+    let lease = WorktreeLease {
+        path,
+        branch,
+        launch_base_branch: base,
+        launch_base_oid: oid,
+        dir_created,
+        branch_created,
+        is_primary: index == 0,
+    };
+    lease.admit(&mods)?;
+    if lease.dir_created {
+        super::hydrate::hydrate(Some(donor), &lease.path, None)?;
+    }
+    lease.verify(&repo)?;
     if request.pick {
         let settings = crate::commands::app::global::settings_root()?;
         let config = vibe_app::AgentsConfig::load(&settings).map_err(vibe_app::AppError::from)?;
@@ -96,12 +285,48 @@ pub(crate) fn launch_request(ctx: &Context, cwd: &Path, mut request: Request) ->
         };
         request.name = Some(names[i].clone());
     }
+    let terminal = TerminalState::capture()?;
+    let outcome = start(ctx, &lease.path, request);
+    terminal.restore()?;
+    worktree_exit::finish(ctx, &repo, env, yes, &lease, &mods, outcome?)
+}
+
+// A child which exits abnormally can leave the controlling terminal in raw mode.
+struct TerminalState(Option<String>);
+impl TerminalState {
+    fn capture() -> Result<Self> {
+        #[cfg(unix)]
+        if io::stdin().is_terminal() {
+            let o = std::process::Command::new("stty")
+                .arg("-g")
+                .stdin(std::process::Stdio::inherit())
+                .output()?;
+            ensure!(o.status.success(), "cannot capture terminal state");
+            return Ok(Self(Some(String::from_utf8(o.stdout)?.trim().to_owned())));
+        }
+        Ok(Self(None))
+    }
+    fn restore(self) -> Result<()> {
+        if let Some(mode) = self.0 {
+            ensure!(
+                std::process::Command::new("stty")
+                    .arg(mode)
+                    .status()?
+                    .success(),
+                "cannot restore terminal state"
+            );
+        }
+        Ok(())
+    }
+}
+
+fn start(ctx: &Context, target: &Path, request: Request) -> Result<launch::ChildOutcome> {
     let mut source = None;
     if !target.join("vibe.toml").try_exists()?
         && let Some(settings) = vibe_core::settings::settings_dir()
     {
         source = vibe_workspace::user_project::stealth::resolve_stealth_override_for_path(
-            &settings, &target,
+            &settings, target,
         )?;
     }
     let kind = if source.is_some() {
@@ -111,16 +336,12 @@ pub(crate) fn launch_request(ctx: &Context, cwd: &Path, mut request: Request) ->
     } else {
         "none"
     };
-    let outcome = launch::launch_at(
+    launch::launch_at(
         ctx,
-        &target,
-        source.as_deref().unwrap_or(&target),
+        target,
+        source.as_deref().unwrap_or(target),
         kind,
         request,
         LaunchDisposition::Wait,
-    )?;
-    if outcome.interrupted {
-        ctx.diagnostic("agent interrupted; worktree retained");
-    }
-    Ok(outcome.code)
+    )
 }
