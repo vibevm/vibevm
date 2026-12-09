@@ -76,6 +76,7 @@ pub(crate) enum ShellMode {
 pub(crate) enum NavIntent {
     #[default]
     Plain,
+    SingleFiles(PathBuf),
     OpenFiles {
         left: PathBuf,
         right: Option<PathBuf>,

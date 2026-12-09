@@ -39,8 +39,8 @@ fn vfs3_seven_tabs_zen_chrome_hits_escalation_dirty_refusal_and_nav_intent_path_
         }
     ));
     assert_eq!(a.mode, ShellMode::Full);
-    assert_eq!(a.files.left, PathBuf::from("/left"));
-    assert_eq!(a.files.right, Some("/right".into()));
+    assert_eq!(a.files.root(0), PathBuf::from("/left"));
+    assert_eq!(a.files.root(1), std::path::Path::new("/right"));
     assert!(a.flash.is_some());
     assert!(a.navigate(Screen::Settings, NavIntent::Plain));
     a.settings
@@ -60,7 +60,7 @@ fn vfs3_seven_tabs_zen_chrome_hits_escalation_dirty_refusal_and_nav_intent_path_
         (&a.root, a.active, a.mode),
         (&root, Screen::Settings, ShellMode::Zen)
     );
-    assert_eq!(a.files.left, PathBuf::from("/left"));
+    assert_eq!(a.files.root(0), PathBuf::from("/left"));
     Ok(())
 }
 #[test]

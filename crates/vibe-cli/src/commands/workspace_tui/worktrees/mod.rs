@@ -45,29 +45,35 @@ impl WorkspaceApp {
     }
     pub(super) fn probe_tick(&mut self) -> bool {
         let w = &mut self.worktrees;
-        self.prober.drain(&mut self.dir_cache, |pane, event| {
-            if pane != 0 {
-                return;
-            }
-            match event {
-                Update::Listing { paths, common } => {
-                    let wanted = w
-                        .focus
-                        .take()
-                        .filter(|(c, _)| common.as_ref() == Some(c))
-                        .map(|(_, p)| p)
-                        .or_else(|| common.as_ref().and_then(|c| w.remember.get(c).cloned()))
-                        .or_else(|| w.launch_path.take());
-                    w.selected = wanted
-                        .and_then(|p| paths.iter().position(|v| *v == p))
-                        .unwrap_or(0);
-                    w.paths = paths;
-                    w.common = common
+        if self.active == Screen::Files {
+            self.files.visible_probe_requests(&mut self.prober);
+        }
+        let changed = self.files.tick();
+        changed
+            | self.prober.drain(&mut self.dir_cache, |pane, event| {
+                if pane != 0 {
+                    self.files.apply_probe_updates(pane, event);
+                    return;
                 }
-                Update::Error(e) => w.error = Some(e),
-                _ => {}
-            }
-        })
+                match event {
+                    Update::Listing { paths, common } => {
+                        let wanted = w
+                            .focus
+                            .take()
+                            .filter(|(c, _)| common.as_ref() == Some(c))
+                            .map(|(_, p)| p)
+                            .or_else(|| common.as_ref().and_then(|c| w.remember.get(c).cloned()))
+                            .or_else(|| w.launch_path.take());
+                        w.selected = wanted
+                            .and_then(|p| paths.iter().position(|v| *v == p))
+                            .unwrap_or(0);
+                        w.paths = paths;
+                        w.common = common
+                    }
+                    Update::Error(e) => w.error = Some(e),
+                    _ => {}
+                }
+            })
     }
     pub(super) fn draw_worktrees(&mut self, area: Rect, buf: &mut Buffer) {
         if area.is_empty() {

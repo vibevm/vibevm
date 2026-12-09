@@ -133,6 +133,8 @@ pub struct ShowSectionArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct TreeArgs {
+    #[command(flatten)]
+    pub launch: super::files::LaunchArgs,
     /// Tree report schema. Version 2 requires --json and cannot be used with --layers.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=2))]
     pub schema_version: u8,

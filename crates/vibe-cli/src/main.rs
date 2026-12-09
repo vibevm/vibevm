@@ -435,6 +435,7 @@ fn run() -> ExitCode {
             Command::Lang { lang } => commands::lang::run(&ctx, lang.as_deref()),
             Command::Tg(args) => commands::tg::run(&ctx, args, cli.offline),
             Command::Prefs(args) => commands::prefs::run(&ctx, args, cli.offline),
+            Command::Files(args) => commands::files::run(&ctx, args, cli.offline),
             Command::Tree(args) => commands::tree::run(&ctx, args, cli.offline),
             Command::Publish(args) => match commands::registry::run(
                 &ctx,

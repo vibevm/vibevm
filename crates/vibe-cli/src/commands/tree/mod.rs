@@ -39,8 +39,21 @@ use tui::settings::TreeSettings;
 /// requested surface.
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-036#CLI-SURFACE")]
 pub fn run(ctx: &output::Context, args: TreeArgs, offline: bool) -> Result<()> {
+    let Some(ui_mode) = super::files::mode(&args.launch, &args.path)? else {
+        return Ok(());
+    };
     if args.schema_version == 2 && (!ctx.is_json() || args.layers) {
         bail!("--schema-version 2 requires --json and cannot be used with --layers");
+    }
+    let simple = ui_mode == tui::settings::ui_prefs::UiLaunchMode::Simple;
+    if simple
+        && !ctx.is_json()
+        && !args.layers
+        && !args.plain
+        && console::user_attended()
+        && vibe_wt::RepoContext::discover(&args.path).is_ok()
+    {
+        return super::files::simple_picker(ctx, &args.path, offline);
     }
     let settings = TreeSettings::new();
     let prefs = settings.load();
@@ -122,7 +135,17 @@ pub fn run(ctx: &output::Context, args: TreeArgs, offline: bool) -> Result<()> {
     // it would block on a non-tty — so it falls back to spawning the app.
     if args.terminal && !args.plain {
         if host::in_vibeterm() && console::user_attended() {
-            return host::run_upgraded(|| super::workspace_tui::run_with_tree(tree, offline));
+            return host::run_upgraded(|| {
+                super::workspace_tui::run_with_tree(
+                    tree,
+                    offline,
+                    if simple {
+                        super::workspace_tui::ShellMode::Zen
+                    } else {
+                        super::files::shell_mode(ui_mode)
+                    },
+                )
+            });
         }
         return open_in_vibeterm_mode(&root, false, offline);
     }
@@ -138,7 +161,17 @@ pub fn run(ctx: &output::Context, args: TreeArgs, offline: bool) -> Result<()> {
             tui::settings::LaunchMode::Vibeterm if !host::in_vibeterm() => {
                 open_in_vibeterm_mode(&root, false, offline)
             }
-            _ => host::run_upgraded(|| super::workspace_tui::run_with_tree(tree, offline)),
+            _ => host::run_upgraded(|| {
+                super::workspace_tui::run_with_tree(
+                    tree,
+                    offline,
+                    if simple {
+                        super::workspace_tui::ShellMode::Zen
+                    } else {
+                        super::files::shell_mode(ui_mode)
+                    },
+                )
+            }),
         };
     }
     print!("{}", plain::render(&tree));

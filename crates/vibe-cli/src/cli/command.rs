@@ -317,6 +317,10 @@ pub enum Command {
     #[command(display_order = grouped_help::INSPECTION)]
     Tree(TreeArgs),
 
+    /// Browse files in one or two panes (+simple, +full, or +zen).
+    #[command(display_order = grouped_help::WORKSPACES)]
+    Files(files::FilesArgs),
+
     /// Manage the registry cache (clone, sync).
     #[command(display_order = grouped_help::PACKAGES)]
     Registry(RegistryArgs),

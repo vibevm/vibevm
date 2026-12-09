@@ -39,18 +39,14 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     }
     match app.active {
         Screen::Worktrees => app.draw_worktrees(content, buf),
-        Screen::Files => {
-            if !content.is_empty() {
-                let right = app.files.right.as_deref().unwrap_or(&app.files.left);
-                buf.set_stringn(
-                    content.x,
-                    content.y,
-                    format!("{} | {}", app.files.left.display(), right.display()),
-                    content.width as usize,
-                    theme.text(),
-                );
-            }
-        }
+        Screen::Files => app.files.draw(
+            content,
+            buf,
+            theme,
+            &app.color_policy,
+            &mut app.dir_cache,
+            app.lang,
+        ),
         Screen::Tree => {
             if let Some(tree) = &mut app.tree {
                 tui::render::draw_with_hits(content, buf, tree, &mut app.mouse.hits)
@@ -145,6 +141,18 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             },
         );
     }
+    if matches!(event, Event::Mouse(_))
+        && app.active == Screen::Files
+        && !app.navigation_open()
+        && !app.jobs_open()
+        && !app.help.open
+        && !app.cache_open()
+        && !app.composer_open()
+        && app.project_picker.is_none()
+        && app.files.mouse_hit(event)
+    {
+        return Ok(app.file_input(event));
+    }
     if let Some(result) = super::mouse::handle(event, app) {
         return result;
     }
@@ -188,6 +196,9 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         && app.contrib.paste(text)
     {
         return Ok(Control::Changed);
+    }
+    if app.active == Screen::Files && matches!(event, Event::Paste(_)) && !app.navigation_open() {
+        return Ok(app.file_input(event));
     }
     let captures = captures(app);
     // Modal editors and search fields retain literal input. Only the command layer uses physical keys.
@@ -275,8 +286,8 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         if app.active == Screen::Worktrees {
             return Ok(app.worktree_key(*key));
         }
-        if app.active == Screen::Files && key.code == KeyCode::Char('q') {
-            return Ok(Control::Quit);
+        if app.active == Screen::Files {
+            return Ok(app.file_input(event));
         }
         if app.active == Screen::Contribute {
             return app.contrib_key(*key);
@@ -361,7 +372,8 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
 
 fn captures(app: &WorkspaceApp) -> bool {
     match app.active {
-        Screen::Worktrees | Screen::Files => false,
+        Screen::Worktrees => false,
+        Screen::Files => app.files.captures(),
         Screen::Contribute => app.contrib.captures_keys(),
         Screen::Network => app.tg.captures_keys(),
         Screen::Repos => app.repos.captures_keys(),

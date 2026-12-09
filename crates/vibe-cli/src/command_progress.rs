@@ -320,7 +320,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
         },
         Command::Tree(args) if args.terminal && !args.plain => TerminalPassthrough,
         Command::Tree(args) if args.plain || !terminal_attached => FiniteFallback("Command tree"),
-        Command::Tree(_) => Interactive,
+        Command::Tree(_) | Command::Files(_) => Interactive,
         Command::Remap(_) => FastMetadata,
         Command::Lang { .. } => FastMetadata,
         Command::Tg(args) => crate::commands::tg_progress::policy(args),

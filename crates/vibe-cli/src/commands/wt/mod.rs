@@ -36,7 +36,26 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
     if args.config.is_some() {
         env.config_path.clone_from(&args.config);
     }
-    let command = args.command;
+    use super::tree::tui::settings::ui_prefs::UiLaunchMode;
+    let command = if let Some(command) = args.command {
+        anyhow::ensure!(
+            args.launch.default_mode.is_none() && args.launch.launch_mode.is_none(),
+            "launch and --default-mode options cannot be combined with a worktree verb"
+        );
+        command
+    } else {
+        let root = std::env::current_dir()?.join(args.chdir.as_deref().unwrap_or(Path::new(".")));
+        let Some(mode) = super::files::mode(&args.launch, &root)? else {
+            return Ok(0);
+        };
+        super::files::require_terminal(ctx)?;
+        if mode != UiLaunchMode::Simple {
+            super::files::worktrees(&root, mode, offline)?;
+            return Ok(0);
+        }
+        use clap::Parser;
+        WtCli::try_parse_from(["vwt", "switch"])?.command
+    };
     if matches!(command, WtCommand::Agent(_)) {
         let cwd = mutation_cwd(args.chdir.as_deref(), &env, &command, ctx.is_json())?;
         if let WtCommand::Agent(cmd) = command {
@@ -167,7 +186,10 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
     Ok(HostHooks {
         transport: Some(&http),
         exec_agent: Some(&picker_agent),
-        open_full: None,
+        open_full: Some(&|path| {
+            super::files::worktrees(path, UiLaunchMode::Full, offline)
+                .map_err(|e| host_error("worktrees", e))
+        }),
         display_override: Some(display),
         offline,
     }

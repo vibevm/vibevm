@@ -1,0 +1,91 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
+use super::{file_manager::FileManagerAction as A, *};
+impl WorkspaceApp {
+    pub(super) fn invalidate_foreground_probes(&mut self) {
+        self.prober.invalidate();
+        self.files.refresh();
+    }
+    pub(super) fn file_input(&mut self, event: &Event) -> Control<AppEvent> {
+        match self.files.handle(event, &mut self.dir_cache) {
+            Some(A::Quit) => return Control::Quit,
+            Some(A::OpenProjectInTree(p)) => {
+                self.navigate(Screen::Tree, NavIntent::OpenProject(p));
+            }
+            Some(A::OpenInDualFiles(p)) => {
+                self.navigate(
+                    Screen::Files,
+                    NavIntent::OpenFiles {
+                        left: p,
+                        right: None,
+                    },
+                );
+            }
+            Some(A::JumpToWorktree(common_dir, path)) => {
+                self.navigate(
+                    Screen::Worktrees,
+                    NavIntent::FocusWorktree { common_dir, path },
+                );
+            }
+            Some(A::LaunchAgentHere(p)) => {
+                self.foreground = Some(ForegroundRequest::Agent(p));
+                return Control::Quit;
+            }
+            Some(A::RunExternalEditor(p)) => {
+                self.foreground = Some(ForegroundRequest::Editor(p));
+                return Control::Quit;
+            }
+            Some(A::Notify(s)) => self.files.status = s,
+            Some(A::RequestFsOp(op)) => self.files.execute(op, self.root.clone()),
+            None => {}
+        }
+        Control::Changed
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn vfs4_worktrees_bridge_files_links_and_foreground_editor_agent_handoff_invalidate_probes()
+-> Result<()> {
+    use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers};
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().to_path_buf();
+    let path = root.join("test.txt");
+    std::fs::write(&path, b"data")?;
+    let mut app = WorkspaceApp::new(Screen::Worktrees, None, root.clone(), None, true);
+    app.worktrees.paths.push(root.clone());
+    let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    assert!(matches!(
+        shell::handle(&key(K::Char('f')), &mut app)?,
+        Control::Changed
+    ));
+    assert_eq!(app.active, Screen::Files);
+    let load = |app: &mut WorkspaceApp| {
+        app.files.visible_probe_requests(&mut app.prober);
+        app.files.apply_probe_updates(
+            1,
+            dir_prober::Update::Files(vec![(path.clone(), false)], false),
+        );
+    };
+    load(&mut app);
+    assert!(matches!(
+        shell::handle(&key(K::F(4)), &mut app)?,
+        Control::Quit
+    ));
+    assert_eq!(app.active, Screen::Files);
+    assert!(matches!(app.foreground.take(),Some(ForegroundRequest::Editor(p)) if p==path));
+    app.invalidate_foreground_probes();
+    app.files
+        .apply_probe_updates(1, dir_prober::Update::Files(Vec::new(), false));
+    assert!(matches!(
+        shell::handle(&key(K::F(4)), &mut app)?,
+        Control::Quit
+    ));
+    assert!(matches!(app.foreground.take(),Some(ForegroundRequest::Editor(p)) if p==path));
+    load(&mut app);
+    assert!(matches!(
+        shell::handle(&key(K::Char('ф')), &mut app)?,
+        Control::Quit
+    ));
+    assert!(matches!(app.foreground.take(),Some(ForegroundRequest::Agent(p)) if p==root));
+    Ok(())
+}

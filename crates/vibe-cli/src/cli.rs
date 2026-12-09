@@ -69,6 +69,7 @@ pub(crate) mod torrent;
 pub use torrent::*;
 mod tool;
 pub use tool::*;
+pub mod files;
 mod process;
 mod transfers;
 mod user;
@@ -392,8 +393,9 @@ impl Cli {
             }
             usage::exit(error, &args, terminal_vocabulary)
         };
+        let normalized = files::normalize(&args, &cmd);
         let matches = grouped_help::grouped_root(cmd)
-            .try_get_matches_from(&args)
+            .try_get_matches_from(&normalized)
             .unwrap_or_else(|error| exit_on_parse_error(error, protected));
         let explicit_path = matches.subcommand().is_some_and(|(_, sub)| {
             sub.try_contains_id("path").unwrap_or(false)

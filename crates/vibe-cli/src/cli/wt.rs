@@ -14,8 +14,10 @@ pub struct WtArgs {
     /// Approve repository worktree hooks for this invocation.
     #[arg(short = 'y', long, global = true)]
     pub yes: bool,
+    #[command(flatten)]
+    pub launch: super::files::LaunchArgs,
     #[command(subcommand)]
-    pub command: vibe_wt::WtCommand,
+    pub command: Option<vibe_wt::WtCommand>,
 }
 
 #[cfg(test)]

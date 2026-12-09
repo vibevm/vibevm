@@ -2,11 +2,6 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::*;
 use crate::commands::tree::tui::ui::{Toast, ToastKind};
-#[derive(Default)]
-pub(super) struct FilesBridge {
-    pub left: PathBuf,
-    pub right: Option<PathBuf>,
-}
 impl WorkspaceApp {
     pub(super) fn toggle_mode(&mut self) {
         self.mode = match self.mode {
@@ -48,7 +43,11 @@ impl WorkspaceApp {
         let prepared = match (target, intent) {
             (_, NavIntent::Select(item)) => search_providers::select(self, target, item),
             (Screen::Files, NavIntent::OpenFiles { left, right }) => {
-                self.files = FilesBridge { left, right };
+                self.files = FileManagerWidget::new(FileManagerMode::DualPane, left, right);
+                true
+            }
+            (Screen::Files, NavIntent::SingleFiles(path)) => {
+                self.files = FileManagerWidget::new(FileManagerMode::SinglePane, path, None);
                 true
             }
             (Screen::Tree, NavIntent::OpenProject(path)) => self.prepare_project(&path).is_ok(),

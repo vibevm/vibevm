@@ -26,6 +26,7 @@ pub(crate) enum Listing {
     Directory(PathBuf),
 }
 pub(crate) enum Update {
+    Files(Vec<(PathBuf, bool)>, bool),
     Listing {
         common: Option<PathBuf>,
         paths: Vec<PathBuf>,
@@ -183,13 +184,19 @@ fn work(job: Job, out: &SyncSender<Reply>) {
                 .collect::<Vec<_>>();
             Ok((Some(repo.git_common_dir), paths))
         }
-        Listing::Directory(root) => Ok((
-            None,
-            std::fs::read_dir(root)?
-                .filter_map(Result::ok)
-                .map(|e| e.path())
-                .collect(),
-        )),
+        Listing::Directory(root) => {
+            let mut rows = Vec::new();
+            let mut iter = std::fs::read_dir(&root)?;
+            for e in iter.by_ref().take(4096) {
+                let e = e?;
+                rows.push((e.path(), e.file_type()?.is_dir()));
+            }
+            let paths = std::iter::once(root)
+                .chain(rows.iter().filter(|(_, dir)| *dir).map(|(p, _)| p.clone()))
+                .collect();
+            send(Update::Files(rows, iter.next().is_some()));
+            Ok((None, paths))
+        }
     })();
     let (common, paths) = match listing {
         Ok(list) => list,
@@ -198,10 +205,12 @@ fn work(job: Job, out: &SyncSender<Reply>) {
             return;
         }
     };
-    if !send(Update::Listing {
-        common,
-        paths: paths.clone(),
-    }) {
+    if common.is_some()
+        && !send(Update::Listing {
+            common,
+            paths: paths.clone(),
+        })
+    {
         return;
     }
     let mut snapshot = phase_a::Snapshot::default();

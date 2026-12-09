@@ -166,6 +166,7 @@ const DISPOSITION_RULES: &[DispositionRule] = &[
     rule("workflow move", ServedViaMcp("workflow_move")),
     rule("workflow diagnose", ServedViaMcp("workflow_diagnose")),
     rule("workflow slop", ServedViaMcp("workflow_slop")),
+    rule("files", InteractiveTuiOrShell),
     rule("wt", LocalFilesystemOrTransportPlumbing),
     rule("wt family", DiagnosticOrMetaCliOnly),
     rule("wt family reparent", DestructiveOrPrivilegedAdmin),

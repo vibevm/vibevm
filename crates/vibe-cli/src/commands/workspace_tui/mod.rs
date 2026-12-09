@@ -47,7 +47,10 @@ use super::tree::model::PackageTree;
 use super::tree::tui::{settings::TreeSettings, state::App as TreeApp, theme::Theme};
 
 mod dir_prober;
+mod file_manager;
+mod files_bridge;
 mod foreground;
+use file_manager::{FileManagerMode, FileManagerWidget};
 mod navigation;
 mod screens;
 mod worktrees;
@@ -85,7 +88,7 @@ pub(crate) struct WorkspaceApp {
     pub quit: bool,
     foreground: Option<ForegroundRequest>,
     mode: ShellMode,
-    files: navigation::FilesBridge,
+    files: FileManagerWidget,
     worktrees: worktrees::Worktrees,
     prober: dir_prober::AsyncDirProber,
     dir_cache: tui_store::dir_meta_cache::DirMetaCache,
@@ -153,10 +156,7 @@ impl WorkspaceApp {
             quit: false,
             foreground: None,
             mode: ShellMode::Full,
-            files: navigation::FilesBridge {
-                left: root.clone(),
-                right: None,
-            },
+            files: FileManagerWidget::new(FileManagerMode::DualPane, root.clone(), None),
             worktrees: Default::default(),
             prober: Default::default(),
             dir_cache: Default::default(),
@@ -223,15 +223,11 @@ pub(crate) fn run_with_entry(entry: LaunchEntry) -> Result<()> {
 }
 
 /// Start with the exact tree already resolved by `vibe tree`.
-pub(crate) fn run_with_tree(tree: PackageTree, offline: bool) -> Result<()> {
+pub(crate) fn run_with_tree(tree: PackageTree, offline: bool, mode: ShellMode) -> Result<()> {
     let root = PathBuf::from(&tree.project.root);
-    launch(WorkspaceApp::new(
-        Screen::Tree,
-        Some(tree),
-        root,
-        None,
-        offline,
-    ))
+    let mut app = WorkspaceApp::new(Screen::Tree, Some(tree), root, None, offline);
+    app.mode = mode;
+    launch(app)
 }
 
 #[derive(Debug)]
@@ -283,11 +279,11 @@ fn launch(mut app: WorkspaceApp) -> Result<()> {
         let Some(request) = app.foreground.take() else {
             break;
         };
-        app.prober.invalidate();
         let login = matches!(&request, ForegroundRequest::Login(_));
         if let Err(e) = request.run(&app) {
             eprintln!("{e:#}");
         }
+        app.invalidate_foreground_probes();
         if login && !return_to_browser(app.lang)? {
             break;
         }
