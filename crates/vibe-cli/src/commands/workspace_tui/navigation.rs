@@ -1,0 +1,96 @@
+//! Prepare the destination before committing a screen or changing shell mode.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
+use super::*;
+use crate::commands::tree::tui::ui::{Toast, ToastKind};
+#[derive(Default)]
+pub(super) struct FilesBridge {
+    pub left: PathBuf,
+    pub right: Option<PathBuf>,
+}
+impl WorkspaceApp {
+    pub(super) fn toggle_mode(&mut self) {
+        self.mode = match self.mode {
+            ShellMode::Full => ShellMode::Zen,
+            ShellMode::Zen => ShellMode::Full,
+        };
+        self.mouse.invalidate()
+    }
+    pub(super) fn navigate(&mut self, target: Screen, intent: NavIntent) -> bool {
+        let cross = self.active != target;
+        let project = matches!(intent, NavIntent::OpenProject(_));
+        if (project || cross && self.active == Screen::Settings)
+            && self
+                .settings
+                .as_ref()
+                .is_some_and(|s| s.has_unsaved_changes())
+        {
+            self.flash = Some(Toast::new(
+                self.lang.tr(
+                    "Save or discard settings before switching",
+                    "Сохраните или отмените изменения перед переходом",
+                ),
+                ToastKind::Warning,
+                Duration::from_secs(4),
+            ));
+            return false;
+        }
+        if !target.available(self.tree.is_some()) && !project {
+            self.flash = Some(Toast::new(
+                self.lang.tr(
+                    "No Vibe project in current directory · Ctrl+O: open project",
+                    "В текущей директории нет проекта Vibe · Ctrl+O: открыть проект",
+                ),
+                ToastKind::Warning,
+                Duration::from_secs(4),
+            ));
+            return false;
+        }
+        let prepared = match (target, intent) {
+            (_, NavIntent::Select(item)) => search_providers::select(self, target, item),
+            (Screen::Files, NavIntent::OpenFiles { left, right }) => {
+                self.files = FilesBridge { left, right };
+                true
+            }
+            (Screen::Tree, NavIntent::OpenProject(path)) => self.prepare_project(&path).is_ok(),
+            (Screen::Worktrees, NavIntent::FocusWorktree { common_dir, path }) => {
+                self.refresh_worktrees(Some((common_dir, path)))
+            }
+            (_, NavIntent::Plain) => match target {
+                Screen::Worktrees if cross => self.refresh_worktrees(None),
+                Screen::Settings => settings_screen::activate(self).is_ok(),
+                Screen::Repos => {
+                    self.repos.activate();
+                    true
+                }
+                Screen::Network => {
+                    self.tg.activate();
+                    true
+                }
+                Screen::Contribute => {
+                    self.activate_contrib();
+                    true
+                }
+                _ => true,
+            },
+            _ => false,
+        };
+        if !prepared {
+            self.unavailable();
+            return false;
+        }
+        self.active = target;
+        if cross {
+            self.mouse.invalidate();
+            if self.mode == ShellMode::Zen {
+                self.mode = ShellMode::Full;
+                self.flash = Some(Toast::new(
+                    self.lang
+                        .tr("Switched to Full mode", "Включён полный режим"),
+                    ToastKind::Info,
+                    Duration::from_secs(3),
+                ))
+            }
+        }
+        true
+    }
+}

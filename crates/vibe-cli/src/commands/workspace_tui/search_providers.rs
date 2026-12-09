@@ -270,39 +270,38 @@ fn tree_items(app: &TreeApp, lang: UiLang, items: &mut Vec<Item>) {
     }
 }
 
-pub(super) fn jump_telegram(
-    app: &mut WorkspaceApp,
-    account: Option<&str>,
-    repo: Option<&str>,
-) -> bool {
-    if !app.tg.select_search_target(account, repo) {
-        return false;
+pub(super) fn select(app: &mut WorkspaceApp, screen: Screen, target: Target) -> bool {
+    match (screen, target) {
+        (Screen::Network, Target::Telegram { account, repo }) => app
+            .tg
+            .select_search_target(account.as_deref(), repo.as_deref()),
+        (Screen::Network, Target::Torrent { info_hash }) => app.tg.select_torrent(&info_hash),
+        (Screen::Tree, Target::Tree(key)) => app
+            .tree
+            .as_mut()
+            .is_some_and(|t| t.select_search_target(&key)),
+        (Screen::Contribute, Target::Contrib { area, package }) => {
+            app.contrib.focus(&area, package.as_deref())
+        }
+        (Screen::Repos, Target::Repo { repo, scope }) => app.repos.jump_repo(&repo, &scope),
+        (
+            Screen::Repos,
+            Target::Package {
+                repo,
+                scope,
+                coordinate,
+            },
+        ) => app.repos.jump_package(&repo, &scope, &coordinate),
+        (Screen::Settings, Target::Setting { page, key }) => {
+            if app.settings.is_none() && super::settings_screen::activate(app).is_err() {
+                return false;
+            }
+            app.settings
+                .as_mut()
+                .is_some_and(|s| s.select_search_target(&page, key.as_deref()))
+        }
+        _ => false,
     }
-    app.active = Screen::Network;
-    true
-}
-
-pub(super) fn jump_setting(app: &mut WorkspaceApp, page: &str, key: Option<&str>) -> Result<bool> {
-    prepare(app)?;
-    let opened = app
-        .settings
-        .as_mut()
-        .is_some_and(|s| s.select_search_target(page, key));
-    if opened {
-        app.active = Screen::Settings;
-    }
-    Ok(opened)
-}
-
-pub(super) fn jump_tree(app: &mut WorkspaceApp, key: &str) -> bool {
-    let selected = app
-        .tree
-        .as_mut()
-        .is_some_and(|t| t.select_search_target(key));
-    if selected {
-        app.active = Screen::Tree;
-    }
-    selected
 }
 
 pub(super) fn select_root(tree: &mut TreeApp) -> bool {

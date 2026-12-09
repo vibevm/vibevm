@@ -93,8 +93,8 @@ fn render_impl(
         } else if runner.remote_ssh {
             rows.push(
                 lang.tr(
-                    "SSH: configure a Write-PIN in [3] Network",
-                    "SSH: настройте PIN записи в [3] Сеть",
+                    "SSH: configure a Write-PIN in [5] Network",
+                    "SSH: настройте PIN записи в [5] Сеть",
                 )
                 .into(),
             );

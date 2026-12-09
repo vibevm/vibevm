@@ -279,6 +279,7 @@ fn focus(app: &mut WorkspaceApp, pane: u8) -> bool {
         return app.omni.search.is_open();
     }
     match app.active {
+        Screen::Files | Screen::Worktrees => false,
         Screen::Repos => app.repos.mouse_focus(pane),
         Screen::Network => app.tg.mouse_focus(pane),
         Screen::Contribute => app.contrib.mouse_focus(pane),
@@ -315,6 +316,7 @@ fn select(app: &mut WorkspaceApp, pane: u8, index: usize) -> bool {
         return false;
     }
     match app.active {
+        Screen::Files | Screen::Worktrees => false,
         Screen::Repos => app.repos.mouse_select(pane, index),
         Screen::Network => app.tg.mouse_select(pane, index),
         Screen::Contribute => app.contrib.mouse_select(pane, index),
@@ -402,7 +404,7 @@ mod tests {
         assert_eq!(app.active, Screen::Network);
         app.mouse.hits.push(
             Rect::new(0, 0, 10, 10),
-            HitTarget::Key(KeyCode::Char('2'), KeyModifiers::NONE),
+            HitTarget::Key(KeyCode::Char(Screen::Repos.digit()), KeyModifiers::NONE),
         );
         assert!(matches!(
             handle(&event(MouseEventKind::Up(MouseButton::Left)), &mut app),

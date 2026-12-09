@@ -408,8 +408,8 @@ fn onboarding(area: Rect, buf: &mut Buffer, theme: &Theme, lang: UiLang) {
             "2. Служба и Write-Gate защищают запись",
         )),
         Line::raw(lang.tr(
-            "3. Manage Spot repos in [2]",
-            "3. Управляйте репозиториями Spot в [2]",
+            "3. Manage Spot repos in [4]",
+            "3. Управляйте репозиториями Spot в [4]",
         )),
     ])
     .wrap(Wrap { trim: true })

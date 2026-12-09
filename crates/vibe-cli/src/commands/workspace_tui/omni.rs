@@ -147,15 +147,14 @@ impl WorkspaceApp {
         }
     }
     fn go_published(&mut self, link: &PublishedLink) {
-        if self
-            .repos
-            .jump_package(&link.repo, &link.scope, &link.coordinate)
-        {
-            self.active = Screen::Repos;
-            self.flash = None;
-        } else {
-            self.unavailable();
-        }
+        self.navigate(
+            Screen::Repos,
+            super::NavIntent::Select(Target::Package {
+                repo: link.repo.clone(),
+                scope: link.scope.clone(),
+                coordinate: link.coordinate.clone(),
+            }),
+        );
     }
     pub(super) fn unavailable(&mut self) {
         self.flash = Some(crate::commands::tree::tui::ui::Toast::new(
@@ -254,60 +253,22 @@ impl WorkspaceApp {
                     .return_from_profile(&tree.tree.project.self_coord)
             {
                 search_providers::select_root(tree);
-                self.active = Screen::Tree;
-                self.flash = None;
+                self.navigate(Screen::Tree, super::NavIntent::Plain);
                 return Ok(Some(Control::Changed));
             }
         }
         Ok(None)
     }
     fn teleport(&mut self, target: Target) -> Result<Control<AppEvent>> {
-        let ok = match target {
-            Target::Repo { repo, scope } => {
-                let ok = self.repos.jump_repo(&repo, &scope);
-                if ok {
-                    self.active = Screen::Repos;
-                }
-                ok
-            }
-            Target::Package {
-                repo,
-                scope,
-                coordinate,
-            } => {
-                let ok = self.repos.jump_package(&repo, &scope, &coordinate);
-                if ok {
-                    self.active = Screen::Repos;
-                }
-                ok
-            }
-            Target::Telegram { account, repo } => {
-                search_providers::jump_telegram(self, account.as_deref(), repo.as_deref())
-            }
-            Target::Torrent { info_hash } => {
-                let selected = self.tg.select_torrent(&info_hash);
-                if selected {
-                    self.active = Screen::Network;
-                }
-                selected
-            }
-            Target::Setting { page, key } => {
-                search_providers::jump_setting(self, &page, key.as_deref())?
-            }
-            Target::Tree(id) => search_providers::jump_tree(self, &id),
-            Target::Contrib { area, package } => {
-                let selected = self.contrib.focus(&area, package.as_deref());
-                if selected {
-                    self.activate_contrib();
-                    self.active = Screen::Contribute;
-                }
-                selected
-            }
-            Target::Action(action) => return quick_actions::run(self, action),
+        let screen = match &target {
+            Target::Repo { .. } | Target::Package { .. } => Screen::Repos,
+            Target::Telegram { .. } | Target::Torrent { .. } => Screen::Network,
+            Target::Setting { .. } => Screen::Settings,
+            Target::Contrib { .. } => Screen::Contribute,
+            Target::Tree(_) => Screen::Tree,
+            Target::Action(action) => return quick_actions::run(self, action.clone()),
         };
-        if !ok {
-            self.unavailable();
-        }
+        self.navigate(screen, super::NavIntent::Select(target));
         Ok(Control::Changed)
     }
 }

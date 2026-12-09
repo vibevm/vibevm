@@ -94,8 +94,8 @@ fn lines(l: UiLang, s: Screen) -> Vec<&'static str> {
     let mut rows = vec![
         l.tr("◆ Workspace", "◆ Рабочая область"),
         l.tr(
-            "1–5 / F4   Switch screens       F9   Settings",
-            "1–5 / F4   Сменить экран       F9   Настройки",
+            "1–7 / F4   Switch screens       F9   Settings",
+            "1–7 / F4   Сменить экран       F9   Настройки",
         ),
         l.tr(
             "F1 / Ctrl+P / Ctrl+Shift+P / Shift twice   Search everywhere",
@@ -106,7 +106,14 @@ fn lines(l: UiLang, s: Screen) -> Vec<&'static str> {
             "?   Справка       Esc / Ctrl+W   Назад       q   Выход",
         ),
     ];
+    rows.extend(Screen::ORDER.map(|screen| screen.label(l, false)));
     rows.extend(match s {
+        Screen::Worktrees => [
+            s.label(l, false),
+            "Enter: Tree · F: Files · a: Agent",
+            "F11: Zen / Full",
+        ],
+        Screen::Files => [s.label(l, false), "F11: Zen / Full", ""],
         Screen::Tree => [
             l.tr("◆ Project tree", "◆ Дерево проекта"),
             l.tr(

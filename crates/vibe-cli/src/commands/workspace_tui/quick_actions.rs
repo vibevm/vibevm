@@ -18,91 +18,79 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
         })
     };
     for (act, en, ru, keys) in [
-        (Publish, "Publish package", "Опубликовать пакет", "[2] p"),
+        (
+            ToggleShellMode,
+            "Toggle Zen / Full",
+            "Полный режим / Дзен",
+            "F11",
+        ),
+        (Publish, "Publish package", "Опубликовать пакет", "[4] p"),
         (
             Create,
             "Create Spot repository",
             "Создать Spot-репозиторий",
-            "[2] c",
+            "[4] c",
         ),
-        (Add, "Add repository", "Добавить репозиторий", "[2] +"),
+        (Add, "Add repository", "Добавить репозиторий", "[4] +"),
         (
             Gc,
             "Inspect orphaned Spot posts (GC dry-run)",
             "Предпросмотр очистки Spot (GC)",
-            "[2] g",
+            "[4] g",
         ),
         (
             Sync,
             "Sync Git registries",
             "Синхронизировать Git-реестры",
-            "[2] S",
+            "[4] S",
         ),
         (
             Refresh,
             "Refresh repositories",
             "Обновить репозитории",
-            "[2] r",
+            "[4] r",
         ),
-        (Login, "Telegram login", "Войти в Telegram", "[3] l"),
+        (Login, "Telegram login", "Войти в Telegram", "[5] l"),
         (
             StartDaemon,
             "Start Telegram daemon",
             "Запустить демон Telegram",
-            "[3] D",
+            "[5] D",
         ),
         (
             StopDaemon,
             "Stop Telegram daemon",
             "Остановить демон Telegram",
-            "[3] K",
+            "[5] K",
         ),
         (
             Palette,
             "Switch color palette",
             "Сменить цветовую палитру",
-            "[5]",
+            "[7]",
         ),
         (
             Language,
             "Toggle EN/RU language",
             "Переключить язык EN/RU",
-            "[5]",
+            "[7]",
         ),
     ] {
         add(act, en, ru, keys);
     }
-    for (screen, en, ru, key) in [
-        (
-            Screen::Tree,
-            "Open Project Tree",
-            "Открыть дерево проекта",
-            "1",
-        ),
-        (
-            Screen::Repos,
-            "Open Repositories",
-            "Открыть репозитории",
-            "2",
-        ),
-        (Screen::Network, "Open Network", "Открыть сеть", "3"),
-        (
-            Screen::Contribute,
-            "Open Contribute",
-            "Открыть контрибьютор",
-            "4",
-        ),
-        (Screen::Settings, "Open Settings", "Открыть настройки", "5"),
-    ] {
+    for screen in Screen::ORDER {
+        let en = format!("Open {}", screen.label(UiLang::En, false));
+        let ru = format!("Открыть {}", screen.label(UiLang::Ru, false));
+        let key = screen.digit().to_string();
         if screen != Screen::Tree || app.tree.is_some() {
             add(
                 Open(screen),
-                en,
-                ru,
+                &en,
+                &ru,
                 if app.last_screen == Some(screen) {
                     app.lang.tr("Last screen", "Последний экран")
                 } else {
-                    key
+                    &key
                 },
             );
         }
@@ -132,8 +120,9 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
     use repos::actions::ActionKind as R;
     match action {
         Publish | Create | Add | Gc | Sync | Refresh => {
-            app.active = Screen::Repos;
-            app.repos.activate();
+            if !app.navigate(Screen::Repos, NavIntent::Plain) {
+                return Ok(Control::Changed);
+            }
             if action == Refresh {
                 return shell::handle(&key(KeyCode::Char('r'), KeyModifiers::NONE), app);
             }
@@ -159,8 +148,9 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
             }
         }
         Login | StartDaemon | StopDaemon => {
-            app.active = Screen::Network;
-            app.tg.activate();
+            if !app.navigate(Screen::Network, NavIntent::Plain) {
+                return Ok(Control::Changed);
+            }
             let c = match action {
                 Login => 'l',
                 StartDaemon => 'D',
@@ -174,7 +164,13 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
             } else {
                 ("vibe.prefs.appearance.language", "vibe.ui.language")
             };
-            if !search_providers::jump_setting(app, page, Some(field))? {
+            if !app.navigate(
+                Screen::Settings,
+                NavIntent::Select(Target::Setting {
+                    page: page.into(),
+                    key: Some(field.into()),
+                }),
+            ) {
                 app.unavailable();
             } else if action == Language {
                 let _ = settings_screen::handle(&key(KeyCode::Right, KeyModifiers::NONE), app)?;
@@ -184,23 +180,14 @@ pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppE
                 );
             }
         }
+        ToggleShellMode => app.toggle_mode(),
         Open(screen) => {
-            if screen == Screen::Tree && app.tree.is_none() {
-                app.unavailable();
-            } else {
-                match screen {
-                    Screen::Repos => app.repos.activate(),
-                    Screen::Network => app.tg.activate(),
-                    Screen::Settings => settings_screen::activate(app)?,
-                    Screen::Contribute => app.activate_contrib(),
-                    Screen::Tree => {}
-                }
-                app.active = screen;
-            }
+            app.navigate(screen, NavIntent::Plain);
         }
         Sort | Shape | Mode => {
-            if let Some(tree) = &mut app.tree {
-                app.active = Screen::Tree;
+            if app.navigate(Screen::Tree, NavIntent::Plain)
+                && let Some(tree) = &mut app.tree
+            {
                 let code = if action == Mode { 3 } else { 2 };
                 let _ = crate::commands::tree::tui::input::handle(
                     &key(KeyCode::F(code), KeyModifiers::NONE),

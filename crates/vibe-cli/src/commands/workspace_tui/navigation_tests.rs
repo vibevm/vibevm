@@ -3,13 +3,7 @@ use super::*;
 #[test]
 fn universal_keys_open_and_close_on_every_screen() -> Result<()> {
     let mut a = app(Some(tree()), UiLang::En);
-    for screen in [
-        Screen::Tree,
-        Screen::Repos,
-        Screen::Network,
-        Screen::Contribute,
-        Screen::Settings,
-    ] {
+    for screen in Screen::ORDER {
         a.active = screen;
         let _ = shell::handle(&key(KeyCode::F(1)), &mut a)?;
         assert!(a.omni.search.is_open());

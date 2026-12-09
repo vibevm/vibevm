@@ -11,7 +11,8 @@ use serde::{Serialize, de::DeserializeOwned};
 
 #[allow(dead_code)] // Typed contributor state is consumed by the upcoming contributor screen.
 pub(crate) mod contrib;
-mod filesystem;
+pub(super) mod dir_meta_cache;
+pub(super) mod filesystem;
 mod filters;
 pub(super) mod network;
 pub(super) mod packs;

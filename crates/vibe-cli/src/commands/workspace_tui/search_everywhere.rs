@@ -18,6 +18,7 @@ pub(crate) enum Action {
     Palette,
     Language,
     Open(Screen),
+    ToggleShellMode,
     Sort,
     Shape,
     Mode,

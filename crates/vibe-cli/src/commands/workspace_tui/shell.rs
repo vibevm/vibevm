@@ -8,7 +8,7 @@ use ratatui_core::{
 };
 use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 
-use super::{AppEvent, Screen, UiLang, WorkspaceApp};
+use super::{AppEvent, Screen, WorkspaceApp};
 use crate::commands::tree::tui;
 
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
@@ -19,44 +19,62 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
                 .map(|t| t.tree.project.self_coord.as_str()),
         );
     }
-    let regions = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(0)])
-        .split(area);
     app.mouse.hits.clear();
-    app.draw_chrome(regions[0], buf);
+    let content = if app.mode == super::ShellMode::Zen {
+        area
+    } else {
+        let r = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(1), Constraint::Min(0)])
+            .split(area);
+        app.draw_chrome(r[0], buf);
+        r[1]
+    };
     let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
     if app.active != Screen::Tree {
-        buf.set_style(regions[1], theme.panel());
+        buf.set_style(content, theme.panel());
     }
     if captures(app) {
         app.mouse.hits.block(area);
     }
     match app.active {
+        Screen::Worktrees => app.draw_worktrees(content, buf),
+        Screen::Files => {
+            if !content.is_empty() {
+                let right = app.files.right.as_deref().unwrap_or(&app.files.left);
+                buf.set_stringn(
+                    content.x,
+                    content.y,
+                    format!("{} | {}", app.files.left.display(), right.display()),
+                    content.width as usize,
+                    theme.text(),
+                );
+            }
+        }
         Screen::Tree => {
             if let Some(tree) = &mut app.tree {
-                tui::render::draw_with_hits(regions[1], buf, tree, &mut app.mouse.hits)
+                tui::render::draw_with_hits(content, buf, tree, &mut app.mouse.hits)
             }
         }
         Screen::Network => {
             app.tg
-                .draw_with_hits(regions[1], buf, theme, app.lang, &mut app.mouse.hits)
+                .draw_with_hits(content, buf, theme, app.lang, &mut app.mouse.hits)
         }
         Screen::Repos => {
             app.repos
-                .draw_with_hits(regions[1], buf, theme, app.lang, &mut app.mouse.hits);
+                .draw_with_hits(content, buf, theme, app.lang, &mut app.mouse.hits);
             if app.repos.draw_editor_overlay(area, buf, theme, app.lang) {
                 app.mouse.hits.block(area);
             }
         }
         Screen::Contribute => {
             app.contrib
-                .draw_with_hits(regions[1], buf, theme, app.lang, &mut app.mouse.hits)
+                .draw_with_hits(content, buf, theme, app.lang, &mut app.mouse.hits)
         }
         Screen::Settings => {
             if let Some(settings) = &mut app.settings {
                 super::super::prefs::tui::render::draw_with_hits(
-                    regions[1],
+                    content,
                     buf,
                     settings,
                     &mut app.mouse.hits,
@@ -172,6 +190,21 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         return Ok(Control::Changed);
     }
     let captures = captures(app);
+    // Modal editors and search fields retain literal input. Only the command layer uses physical keys.
+    let command_event;
+    let event = if !captures
+        && !app.navigation_open()
+        && let Event::Key(k) = event
+        && let KeyCode::Char(c) = k.code
+    {
+        command_event = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent {
+            code: KeyCode::Char(super::screens::normalize_command_char(c)),
+            ..*k
+        });
+        &command_event
+    } else {
+        event
+    };
     if double_shift && !captures {
         let open = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent::new(
             KeyCode::F(1),
@@ -185,6 +218,10 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         return Ok(result);
     }
     if let Event::Key(key) = event {
+        if !captures && super::screens::toggle_chord(*key) {
+            app.toggle_mode();
+            return Ok(Control::Changed);
+        }
         if key.kind == KeyEventKind::Release
             || (key.kind != KeyEventKind::Press && key.code == KeyCode::Enter)
         {
@@ -223,75 +260,23 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 return Ok(Control::Changed);
             }
             let target = match (key.code, key.modifiers) {
-                (KeyCode::Char('1'), KeyModifiers::NONE | KeyModifiers::ALT) => Some(Screen::Tree),
-                (KeyCode::Char('2'), KeyModifiers::NONE | KeyModifiers::ALT) => Some(Screen::Repos),
-                (KeyCode::Char('3'), KeyModifiers::NONE | KeyModifiers::ALT) => {
-                    Some(Screen::Network)
+                (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::ALT) => Screen::from_digit(c),
+                (KeyCode::F(9), KeyModifiers::NONE) => Some(Screen::Settings),
+                (KeyCode::F(4), KeyModifiers::NONE) if app.active != Screen::Files => {
+                    Some(app.active.next(app.tree.is_some()))
                 }
-                (KeyCode::Char('4'), KeyModifiers::NONE | KeyModifiers::ALT) => {
-                    Some(Screen::Contribute)
-                }
-                (KeyCode::Char('5'), KeyModifiers::NONE | KeyModifiers::ALT)
-                | (KeyCode::F(9), KeyModifiers::NONE) => Some(Screen::Settings),
-                (KeyCode::F(4), KeyModifiers::NONE) => Some(match app.active {
-                    Screen::Tree => Screen::Repos,
-                    Screen::Repos => Screen::Network,
-                    Screen::Network => Screen::Contribute,
-                    Screen::Contribute => Screen::Settings,
-                    Screen::Settings if app.tree.is_some() => Screen::Tree,
-                    Screen::Settings => Screen::Repos,
-                }),
                 _ => None,
             };
             if let Some(target) = target {
-                if target != Screen::Settings
-                    && app.active == Screen::Settings
-                    && app
-                        .settings
-                        .as_ref()
-                        .is_some_and(|settings| settings.has_unsaved_changes())
-                {
-                    app.flash = Some(crate::commands::tree::tui::ui::Toast::new(
-                        app.lang.tr(
-                            "Save or discard settings before switching",
-                            "Сохраните или отмените изменения перед переходом",
-                        ),
-                        crate::commands::tree::tui::ui::ToastKind::Warning,
-                        std::time::Duration::from_secs(4),
-                    ));
-                    return Ok(Control::Changed);
-                }
-                if target == Screen::Tree && app.tree.is_none() {
-                    app.flash = Some(crate::commands::tree::tui::ui::Toast::new(
-                        match app.lang {
-                            UiLang::En => {
-                                "No Vibe project in current directory · Ctrl+O: open project"
-                            }
-                            UiLang::Ru => {
-                                "В текущей директории нет проекта Vibe · Ctrl+O: открыть проект"
-                            }
-                        },
-                        crate::commands::tree::tui::ui::ToastKind::Warning,
-                        std::time::Duration::from_secs(4),
-                    ));
-                } else {
-                    app.flash = None;
-                    if target == Screen::Contribute {
-                        app.activate_contrib();
-                    }
-                    if target == Screen::Settings {
-                        super::settings_screen::activate(app)?;
-                    }
-                    app.active = target;
-                    if target == Screen::Network {
-                        app.tg.activate();
-                    }
-                    if target == Screen::Repos {
-                        app.repos.activate();
-                    }
-                }
+                app.navigate(target, super::NavIntent::Plain);
                 return Ok(Control::Changed);
             }
+        }
+        if app.active == Screen::Worktrees {
+            return Ok(app.worktree_key(*key));
+        }
+        if app.active == Screen::Files && key.code == KeyCode::Char('q') {
+            return Ok(Control::Quit);
         }
         if app.active == Screen::Contribute {
             return app.contrib_key(*key);
@@ -309,8 +294,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 }
                 Outcome::Jump(repo) => app.jump_to_repo(&repo),
                 Outcome::CreateSpot(alias) => {
-                    app.active = Screen::Repos;
-                    app.repos.activate();
+                    app.navigate(Screen::Repos, super::NavIntent::Plain);
                     app.repos.create_for_account(&alias, app.lang);
                 }
                 Outcome::RepoToggle(repo, enabled) => {
@@ -377,6 +361,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
 
 fn captures(app: &WorkspaceApp) -> bool {
     match app.active {
+        Screen::Worktrees | Screen::Files => false,
         Screen::Contribute => app.contrib.captures_keys(),
         Screen::Network => app.tg.captures_keys(),
         Screen::Repos => app.repos.captures_keys(),

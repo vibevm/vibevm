@@ -268,13 +268,13 @@ pub(crate) fn render_with_hits(
         );
         let label = if page_id.ends_with(".accounts") {
             lang.tr(
-                "[Enter] Open Telegram Manager ([3])",
-                "[Enter] Открыть управление Telegram ([3])",
+                "[Enter] Open Telegram Manager ([5])",
+                "[Enter] Открыть управление Telegram ([5])",
             )
         } else {
             lang.tr(
-                "[Enter] Open Repositories Browser ([2])",
-                "[Enter] Открыть браузер репозиториев ([2])",
+                "[Enter] Open Repositories Browser ([4])",
+                "[Enter] Открыть браузер репозиториев ([4])",
             )
         };
         let mut button =

@@ -6,6 +6,13 @@ use std::path::Path;
 impl WorkspaceApp {
     pub(crate) fn open_project_in_tree(&mut self, project_dir: &Path) -> Result<()> {
         anyhow::ensure!(
+            self.navigate(Screen::Tree, NavIntent::OpenProject(project_dir.into())),
+            "cannot open project"
+        );
+        Ok(())
+    }
+    pub(super) fn prepare_project(&mut self, project_dir: &Path) -> Result<()> {
+        anyhow::ensure!(
             !self
                 .settings
                 .as_ref()
@@ -43,7 +50,7 @@ impl WorkspaceApp {
         self.from_contrib = self.active == Screen::Contribute;
         self.tree = Some(tree);
         self.root = root;
-        self.active = Screen::Tree;
+        self.prober.invalidate();
         self.flash = None;
         Ok(())
     }

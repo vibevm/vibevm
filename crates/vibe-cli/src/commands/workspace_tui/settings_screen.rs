@@ -50,13 +50,11 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 return Ok(Control::Changed);
             }
             Some("vibe.prefs.spot.accounts") => {
-                app.active = Screen::Network;
-                app.tg.activate();
+                app.navigate(Screen::Network, super::NavIntent::Plain);
                 return Ok(Control::Changed);
             }
             Some("vibe.prefs.spot.repositories" | "vibe.prefs.spot.packages") => {
-                app.active = Screen::Repos;
-                app.repos.activate();
+                app.navigate(Screen::Repos, super::NavIntent::Plain);
                 return Ok(Control::Changed);
             }
             _ => {}

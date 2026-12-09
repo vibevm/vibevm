@@ -94,11 +94,17 @@ fn anchored(path: &Path) -> io::Result<(Project, Vec<&str>)> {
 }
 
 pub(super) fn read(path: &Path) -> io::Result<Vec<u8>> {
+    read_bounded(path, MAX_BYTES)
+}
+pub(in crate::commands::workspace_tui) fn read_bounded(
+    path: &Path,
+    cap: usize,
+) -> io::Result<Vec<u8>> {
     let (project, parts) = anchored(path)?;
     // Safefs performs nonblocking, regular-single-link admission, enforces the
     // allocation cap, and verifies that the final name still identifies the file.
     project
-        .read_file_bounded(&parts.join("/"), MAX_BYTES)
+        .read_file_bounded(&parts.join("/"), cap)
         .map_err(io_error)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "TUI state is absent"))
 }

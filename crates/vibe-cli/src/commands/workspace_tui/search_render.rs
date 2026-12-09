@@ -167,13 +167,7 @@ fn tab_label(category: Option<Category>, lang: UiLang) -> &'static str {
 }
 
 fn screen_label(screen: Screen, lang: UiLang) -> &'static str {
-    match screen {
-        Screen::Tree => lang.tr("Project Tree", "Дерево проекта"),
-        Screen::Repos => lang.tr("Repositories", "Репозитории"),
-        Screen::Network => lang.tr("Network", "Сеть"),
-        Screen::Contribute => lang.tr("Contribute", "Контрибьютор"),
-        Screen::Settings => lang.tr("Settings", "Настройки"),
-    }
+    screen.label(lang, false)
 }
 
 fn draw_results(
@@ -305,26 +299,26 @@ fn target_hint(target: &Target, lang: UiLang) -> String {
     match target {
         Target::Package { .. } => lang
             .tr(
-                "Enter: open Package Card in [2] Repositories",
-                "Enter: открыть карточку пакета в [2] Репозитории",
+                "Enter: open Package Card in [4] Repositories",
+                "Enter: открыть карточку пакета в [4] Репозитории",
             )
             .to_owned(),
         Target::Repo { .. } => lang
             .tr(
-                "Enter: select repository in [2] Repositories",
-                "Enter: выбрать репозиторий в [2] Репозитории",
+                "Enter: select repository in [4] Repositories",
+                "Enter: выбрать репозиторий в [4] Репозитории",
             )
             .to_owned(),
         Target::Telegram { .. } | Target::Torrent { .. } => lang
             .tr(
-                "Enter: open target in [3] Network",
-                "Enter: открыть в [3] Сеть",
+                "Enter: open target in [5] Network",
+                "Enter: открыть в [5] Сеть",
             )
             .to_owned(),
         Target::Contrib { .. } => lang
             .tr(
-                "Enter: open in [4] Contribute",
-                "Enter: открыть в [4] Контрибьютор",
+                "Enter: open in [6] Contribute",
+                "Enter: открыть в [6] Контрибьютор",
             )
             .to_owned(),
         Target::Setting { page, key } => format!(

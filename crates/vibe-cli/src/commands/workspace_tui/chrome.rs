@@ -13,6 +13,7 @@ impl WorkspaceApp {
         buf.set_style(bar, base);
         let l = self.lang;
         let mut pills = vec![
+            ("FULL", KeyCode::F(11), base),
             ("?", KeyCode::Char('?'), base),
             (
                 if bar.width >= 116 {
@@ -26,7 +27,11 @@ impl WorkspaceApp {
         ];
         let running = self.tg.daemon_running();
         pills.push((
-            if running { "● TG" } else { "○ TG" },
+            if running {
+                theme.glyphs().flag_on
+            } else {
+                theme.glyphs().flag_off
+            },
             KeyCode::Null,
             if running {
                 theme.success()
@@ -40,7 +45,13 @@ impl WorkspaceApp {
         let mut right = bar.right();
         for (label, key, style) in pills {
             let w = Span::raw(label).width() as u16;
-            if right.saturating_sub(bar.x) < w + 1 {
+            if right.saturating_sub(bar.x)
+                < w + 1
+                    + Screen::ORDER
+                        .iter()
+                        .map(|s| Span::raw(s.label(l, true)).width() as u16 + 5)
+                        .sum::<u16>()
+            {
                 break;
             }
             right -= w;
@@ -56,35 +67,19 @@ impl WorkspaceApp {
             buf.set_stringn(right, bar.y, label, w as usize, style);
             right = right.saturating_sub(1);
         }
-        let compact = right.saturating_sub(bar.x) < 103;
-        let labels = if compact {
-            [
-                l.tr("Tree", "Дерево"),
-                l.tr("Repos", "Репо"),
-                l.tr("Net", "Сеть"),
-                l.tr("Contrib", "Вклад"),
-                l.tr("Prefs", "Настр."),
-            ]
-        } else {
-            [
-                l.tr("Project Tree", "Дерево проекта"),
-                l.tr("Repositories", "Репозитории"),
-                l.tr("Network", "Сеть"),
-                l.tr("Contribute", "Контрибьютор"),
-                l.tr("Settings", "Настройки"),
-            ]
+        let size = |compact| {
+            Screen::ORDER
+                .iter()
+                .map(|s| Span::raw(s.label(l, compact)).width() as u16 + 5)
+                .sum::<u16>()
         };
+        let compact = right - bar.x < size(false) + 14;
+        let narrow = right - bar.x < size(true);
         let mut x = bar.x;
-        for (i, screen) in [
-            Screen::Tree,
-            Screen::Repos,
-            Screen::Network,
-            Screen::Contribute,
-            Screen::Settings,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for screen in Screen::ORDER {
+            if narrow && screen != self.active {
+                continue;
+            }
             if x >= right {
                 break;
             }
@@ -93,11 +88,13 @@ impl WorkspaceApp {
             } else {
                 ""
             };
-            let label = format!("[{}] {}{}", i + 1, labels[i], suffix);
-            let hit = HitTarget::Key(
-                KeyCode::Char(['1', '2', '3', '4', '5'][i]),
-                KeyModifiers::NONE,
+            let label = format!(
+                "[{}] {}{}",
+                screen.digit(),
+                screen.label(l, compact),
+                suffix
             );
+            let hit = HitTarget::Key(KeyCode::Char(screen.digit()), KeyModifiers::NONE);
             let style = if screen == self.active {
                 theme.status_value().add_modifier(Modifier::BOLD)
             } else if screen == Screen::Tree && self.tree.is_none() {
@@ -116,13 +113,25 @@ impl WorkspaceApp {
         }
         if self.active == Screen::Tree && x < right {
             if self.from_contrib {
-                let label = l.tr("← [4] Contribute", "← [4] Контрибьютор");
-                let width = Span::raw(label).width() as u16;
+                let label = format!(
+                    "{} [{}] {}",
+                    if theme.glyphs().tree_horizontal.is_ascii() {
+                        "<-"
+                    } else {
+                        "←"
+                    },
+                    Screen::Contribute.digit(),
+                    Screen::Contribute.label(l, false)
+                );
+                let width = Span::raw(&label).width() as u16;
                 if width < right - x {
                     buf.set_stringn(x, bar.y, label, width as usize, theme.dim());
                     self.mouse.hits.push(
                         Rect::new(x, bar.y, width, 1),
-                        HitTarget::Key(KeyCode::Char('4'), KeyModifiers::NONE),
+                        HitTarget::Key(
+                            KeyCode::Char(Screen::Contribute.digit()),
+                            KeyModifiers::NONE,
+                        ),
                     );
                     x += width + 1;
                 }

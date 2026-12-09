@@ -79,7 +79,7 @@ impl WorkspaceApp {
             return Control::Unchanged;
         }
         if let PendingAction::Tg(login @ Tg::Login { .. }) = action {
-            self.login = Some(login);
+            self.foreground = Some(super::ForegroundRequest::Login(login));
             return Control::Quit;
         }
         self.jobs.result = None;
@@ -409,13 +409,13 @@ mod tests {
             app.submit(PendingAction::Tg(login)),
             Control::Quit
         ));
-        assert!(app.login.take().is_some() && app.jobs.running.is_none());
+        assert!(app.foreground.take().is_some() && app.jobs.running.is_none());
         let gc =
             super::repos::actions::ActionKind::Gc.pending(Default::default(), Default::default());
         assert!(matches!(
             app.submit(PendingAction::Repo(gc)),
             Control::Changed
         ));
-        assert!(app.login.is_none() && app.jobs.running.is_some());
+        assert!(app.foreground.is_none() && app.jobs.running.is_some());
     }
 }
