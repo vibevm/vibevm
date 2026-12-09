@@ -95,7 +95,7 @@ pub(crate) fn run_doctor(cwd: &Path, env: &WtEnv) -> WtResult<DoctorReport> {
         })
         .collect::<Vec<_>>();
     let storage = storage_report(root, env, cow)?;
-    let recommendations = recommendations(cow, &hydration, storage.as_ref());
+    let recommendations = recommendations(&filesystem, cow, &hydration, storage.as_ref());
     Ok(DoctorReport {
         repo_root: root.to_owned(),
         filesystem,
@@ -181,12 +181,23 @@ pub(crate) fn storage_report(root: &Path, env: &WtEnv, cow: bool) -> WtResult<Op
         library_path: selected.path,
         filesystem,
         same_volume,
-        effective_mode: effective(LinkMode::Auto, cow && same_volume).0,
+        effective_mode: if !same_volume {
+            "copy (full copy)"
+        } else if cow {
+            "reflink (CoW)"
+        } else {
+            "hardlink (read-only CAS)"
+        },
         warning,
     }))
 }
 
-fn recommendations(cow: bool, rules: &[Rule], storage: Option<&Storage>) -> Vec<String> {
+fn recommendations(
+    filesystem: &str,
+    cow: bool,
+    rules: &[Rule],
+    storage: Option<&Storage>,
+) -> Vec<String> {
     let mut tips = Vec::new();
     if !cow {
         let fs = if cfg!(windows) {
@@ -199,9 +210,22 @@ fn recommendations(cow: bool, rules: &[Rule], storage: Option<&Storage>) -> Vec<
         tips.push(format!(
             "For CoW on mutable build directories such as target/, use {fs}."
         ));
+        if storage.is_some_and(|s| s.same_volume) {
+            tips.push(
+                "VibeVM packages already share space via read-only hardlinks on this volume."
+                    .into(),
+            );
+        }
         tips.push(if cfg!(windows) { "For immutable directories, use hardlink or symlink (an unprivileged NTFS junction)." } else { "For immutable directories, use hardlink or symlink." }.into());
     } else if storage.is_some_and(|s| s.same_volume) {
         tips.push(if rules.iter().all(|r| matches!(r.configured_mode,LinkMode::Reflink | LinkMode::Auto)) { "Copy-on-write cloning is active for both build artifacts and VibeVM packages." } else { "Copy-on-write cloning is available for build artifacts and VibeVM packages; explicit hydration modes take precedence." }.into());
+    }
+    if filesystem == "zfs" {
+        if cow {
+            tips.push("On Linux, OpenZFS 2.2.7+ supports FICLONE with feature@block_cloning enabled. Without FIEMAP, `vwt df` counts allocated blocks (st_blocks) and may count cloned blocks more than once. Use `zpool get bclonesaved <pool>` for pool-wide savings.".into());
+        } else {
+            tips.push("For CoW on Linux with OpenZFS 2.2.7+, check `zpool get feature@block_cloning <pool>`.".into());
+        }
     }
     if let Some(warning) = storage.and_then(|s| s.warning.as_ref()) {
         tips.push(format!(
@@ -303,11 +327,19 @@ mod tests {
             effective_mode: "reflink (CoW)",
             warning: None,
         };
-        assert!(recommendations(true, &[r], Some(&store))[0].contains("explicit hydration modes"));
         assert!(
-            recommendations(false, &[], Some(&store))
-                .iter()
-                .any(|tip| tip.contains("hardlink"))
+            recommendations("xfs", true, &[r], Some(&store))[0]
+                .contains("explicit hydration modes")
+        );
+        for filesystem in ["ext4", "NTFS"] {
+            let tips = recommendations(filesystem, false, &[], Some(&store));
+            assert!(tips.iter().any(|tip| tip.contains("read-only hardlinks")));
+            assert!(tips.iter().any(|tip| tip.contains("target/")));
+        }
+        let zfs = recommendations("zfs", true, &[], None);
+        assert!(
+            zfs.iter()
+                .any(|tip| tip.contains("FICLONE") && tip.contains("zpool get bclonesaved"))
         );
     }
 }

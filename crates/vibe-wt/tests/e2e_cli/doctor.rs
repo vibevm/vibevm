@@ -41,6 +41,14 @@ fn doctor_reports_live_volume_examples_and_actual_modes() {
     assert_eq!(fresh["hydration"][0]["saves_space"], cow);
     assert_eq!(fresh["storage"]["library_id"], "default");
     assert_eq!(fresh["storage"]["same_volume"], true);
+    assert_eq!(
+        fresh["storage"]["effective_mode"],
+        if cow {
+            "reflink (CoW)"
+        } else {
+            "hardlink (read-only CAS)"
+        }
+    );
     assert!(fresh["storage"]["warning"].is_null());
     let text = invoke(&repo, &settings, &["doctor", "--plain"]);
     let text = String::from_utf8(text.stdout).unwrap();

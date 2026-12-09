@@ -87,7 +87,7 @@ pub(crate) fn report_fallback(
     let fs = vibe_reflink::filesystem_name(dest).unwrap_or_else(|_| "unknown filesystem".into());
     // Cross-volume copies can fall back even if both filesystems support CoW locally.
     let mut hint = format!(
-        "Hint: copy-on-write (reflink) was unavailable for this hydration on {}; copied in full: {entries}.\nFor immutable directories (vibedeps, static assets), use hardlink or symlink (an unprivileged NTFS junction on Windows).\nFor CoW on target/, use XFS (reflink=1), Btrfs, APFS, or a Windows Dev Drive (ReFS).\n",
+        "Hint: copy-on-write (reflink) was unavailable for this hydration on {}; copied in full: {entries}.\nOn the same volume, VibeVM packages use read-only hardlinks automatically when reflinks are unavailable.\nFor CoW on mutable directories such as target/, use XFS (reflink=1), Btrfs, OpenZFS 2.2.7+ with block cloning enabled, APFS, or a Windows Dev Drive (ReFS).\n",
         safe_text(&fs)
     );
     if env.vibe_settings.as_ref().is_some_and(|s| s.exists())
@@ -96,7 +96,7 @@ pub(crate) fn report_fallback(
             .flatten()
             .is_some_and(|s| !s.same_volume)
     {
-        hint.push_str("The VibeVM library is on another volume; add a same-volume library in your VibeVM storage.toml (normally ~/.vibe/storage.toml).\n");
+        hint.push_str("The VibeVM library is on another volume. Add a same-volume library in storage.toml (normally ~/.vibe/storage.toml), or use --link-mode symlink for immutable packages.\n");
     }
     // Broken stderr or unwritable state must never change hydration success.
     let _ = writeln!(
