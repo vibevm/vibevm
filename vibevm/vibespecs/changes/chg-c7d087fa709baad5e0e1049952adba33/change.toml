@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-c7d087fa709baad5e0e1049952adba33"
+selected_node = "."
+slug = "cycle-d1-jsonslug-standalone-crate-sqlite-wal-jsonb-fts5-jaq-shadow-json-cross-os-leader-daemon-cli-binary-and-distribution"
+title = "Cycle D1: jsonslug standalone crate (SQLite WAL + JSONB + FTS5 + jaq + shadow JSON), cross-OS leader daemon, CLI binary, and distribution"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
