@@ -108,16 +108,28 @@ pub fn publish(
                 format!("selected dependency {}/{} missing", key.0, key.1),
             )
         })?;
-        inputs.push(fingerprint(&row.content_dir, Manifest::FILENAME)?);
-        inputs.push(fingerprint(&row.content_dir, "specmap.toml")?);
         let package_safe =
             vibe_safefs::Project::open(&row.content_dir).map_err(|e| fail(node, e))?;
-        let package_config = package_safe
-            .read_file_snapshot_bounded("specmap.toml", 4 * 1024 * 1024)
-            .map_err(|e| fail(node, e))?
-            .map(|s| -> Result<_, WorkspaceError> {
+        // Installed dependency inputs are observed, not owned. Fingerprint and
+        // parse the same bounded observation, including read-only CAS hardlinks.
+        let mut observe = |path: &str| -> Result<_, WorkspaceError> {
+            let bytes = package_safe
+                .read_source_bytes_bounded(path, 4 * 1024 * 1024)
+                .map_err(|e| fail(node, e))?;
+            inputs.push(Input {
+                root: vibe_core::machine_json_path(authority_path(&row.content_dir)),
+                path: path.into(),
+                sha256: bytes
+                    .as_deref()
+                    .map(|b| Box::new(crate::vibedeps::sha256_bytes(b))),
+            });
+            Ok(bytes)
+        };
+        observe(Manifest::FILENAME)?;
+        let package_config = observe("specmap.toml")?
+            .map(|bytes| -> Result<_, WorkspaceError> {
                 specmap_core::config::Config::parse_authoring(
-                    std::str::from_utf8(&s.bytes).map_err(|e| fail(node, e))?,
+                    std::str::from_utf8(&bytes).map_err(|e| fail(node, e))?,
                 )
                 .map_err(|e| fail(node, e))
             })

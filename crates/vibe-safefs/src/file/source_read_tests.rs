@@ -57,6 +57,16 @@ fn shared_source_reads_preserve_both_names_and_strict_snapshot_refusal() {
         project.read_source_bytes("alias").unwrap().unwrap(),
         b"shared source"
     );
+    let cap = b"shared source".len();
+    assert_eq!(
+        project.read_source_bytes_bounded("alias", cap).unwrap(),
+        Some(b"shared source".to_vec())
+    );
+    assert!(project.read_source_bytes_bounded("alias", cap - 1).is_err());
+    assert_eq!(
+        project.read_source_bytes_bounded("absent", 0).unwrap(),
+        None
+    );
     assert!(project.read_file_snapshot_bounded("source", 32).is_err());
     assert_eq!(
         fs::read(root.path().join("source")).unwrap(),

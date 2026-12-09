@@ -295,12 +295,9 @@ pub fn materialize_slot_from_cas(
             path: cas_entry.to_path_buf(),
         });
     }
-    let opts = LinkOptions {
-        mode,
-        preserve_mtime: true,
+    let opts = |mode| LinkOptions {
         readonly_hardlink_source: mode == LinkMode::Hardlink,
-        force_overwrite: false,
-        tolerate_vanished: false,
+        ..LinkOptions::with_link_mode(mode)
     };
     let link_err = |source| CasError::Link {
         path: slot_dest.to_path_buf(),
@@ -315,26 +312,105 @@ pub fn materialize_slot_from_cas(
         })?;
     real_directory(parent)?;
     if mode == LinkMode::Symlink {
-        return vibe_reflink::link_tree(cas_entry, slot_dest, opts, cache).map_err(link_err);
+        return vibe_reflink::link_tree(cas_entry, slot_dest, opts(mode), cache).map_err(link_err);
     }
-    let stage = tempfile::Builder::new()
-        .prefix(".vibe-slot-stage-")
-        .tempdir_in(parent)
-        .map_err(|s| cas_io(parent, s))?;
-    let stats = vibe_reflink::link_tree(cas_entry, stage.path(), opts, cache).map_err(link_err)?;
+    // Only CAS entries are immutable. Never use this ladder for donor slots or target/.
+    let mut attempt = match mode {
+        LinkMode::Auto if matches!(vibe_reflink::same_volume(cas_entry, parent), Ok(true)) => {
+            LinkMode::Reflink
+        }
+        LinkMode::Auto => LinkMode::Copy,
+        explicit => explicit,
+    };
+    let (stage, stats) = loop {
+        let stage = tempfile::Builder::new()
+            .prefix(".vibe-slot-stage-")
+            .tempdir_in(parent)
+            .map_err(|s| cas_io(parent, s))?;
+        match vibe_reflink::link_tree(cas_entry, stage.path(), opts(attempt), cache) {
+            Ok(stats) => break (stage, stats),
+            Err(err) => {
+                discard_stage(stage)?;
+                attempt = match (mode, attempt, &err) {
+                    (LinkMode::Auto, LinkMode::Reflink, LinkError::ReflinkUnsupported { .. }) => {
+                        LinkMode::Hardlink
+                    }
+                    (LinkMode::Auto, LinkMode::Hardlink, e) if hardlink_unavailable(e) => {
+                        LinkMode::Copy
+                    }
+                    _ => return Err(link_err(err)),
+                };
+            }
+        }
+    };
 
-    // Reflinks and copies are private working files, unlike hardlinks.
-    if stats.hardlinked_files == 0 {
-        set_image_permissions(stage.path(), true)?;
+    let publish = || {
+        // Reflinks and copies are private working files, unlike hardlinks.
+        if stats.hardlinked_files == 0 {
+            set_image_permissions(stage.path(), true)?;
+        }
+        tempfile::TempPath::try_from_path(stage.path())
+            .and_then(|path| path.persist_noclobber(slot_dest).map_err(|e| e.error))
+            .map_err(|e| cas_io(slot_dest, e))
+    };
+    if let Err(err) = publish() {
+        discard_stage(stage)?;
+        return Err(err);
     }
-
-    // TempDir retains cleanup responsibility; the separate TempPath publishes
-    // its name exclusively (renameat2/renameatx_np/MoveFileExW). Filesystems
-    // without exclusive directory rename fail closed, never replace a winner.
-    tempfile::TempPath::try_from_path(stage.path())
-        .and_then(|path| path.persist_noclobber(slot_dest).map_err(|e| e.error))
-        .map_err(|e| cas_io(slot_dest, e))?;
     Ok(stats)
+}
+
+fn hardlink_unavailable(error: &LinkError) -> bool {
+    match error {
+        LinkError::CrossVolume { .. } => true,
+        LinkError::Io { source, .. } => {
+            if source.kind() == io::ErrorKind::Unsupported {
+                return true;
+            }
+            #[cfg(unix)]
+            return matches!(
+                source.raw_os_error(),
+                Some(libc::EPERM | libc::EOPNOTSUPP | libc::ENOSYS)
+            );
+            #[cfg(windows)] // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED
+            return matches!(source.raw_os_error(), Some(1 | 50));
+            #[cfg(not(any(unix, windows)))]
+            false
+        }
+        _ => false,
+    }
+}
+
+fn discard_stage(stage: tempfile::TempDir) -> Result<(), CasError> {
+    // link_tree can restore read-only directory permissions even on failure.
+    // Only directories are private: never chmod a file to unlink a CAS hardlink.
+    // Windows std::fs::remove_dir_all (TempDir::close) ignores the read-only attribute.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut pending = vec![stage.path().to_owned()];
+        while let Some(dir) = pending.pop() {
+            let perms = fs::symlink_metadata(&dir)
+                .map_err(|e| cas_io(&dir, e))?
+                .permissions();
+            if perms.mode() & 0o700 != 0o700 {
+                fs::set_permissions(&dir, fs::Permissions::from_mode(perms.mode() | 0o700))
+                    .map_err(|e| cas_io(&dir, e))?;
+            }
+            for entry in fs::read_dir(&dir).map_err(|e| cas_io(&dir, e))? {
+                let entry = entry.map_err(|e| cas_io(&dir, e))?;
+                if entry
+                    .file_type()
+                    .map_err(|e| cas_io(&entry.path(), e))?
+                    .is_dir()
+                {
+                    pending.push(entry.path());
+                }
+            }
+        }
+    }
+    let path = stage.path().to_owned();
+    stage.close().map_err(|e| cas_io(&path, e))
 }
 
 // The unpublished stage is private; never descend through a link or chmod its target.

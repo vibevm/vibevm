@@ -6,6 +6,101 @@ use tempfile::TempDir;
 use vibe_core::ContentHash;
 use vibe_core::manifest::SpecFormat;
 
+#[test]
+fn auto_cas_uses_readonly_hardlinks_when_reflinks_are_unavailable() {
+    use vibe_reflink::{CapabilityCache, LinkMode, volume_id};
+    let tmp = tempfile::tempdir().unwrap();
+    let entry = tmp.path().join("legacy-entry");
+    // Legacy images weren't necessarily frozen on publication.
+    write(&entry, "payload", "immutable");
+    let mut cache = CapabilityCache::new();
+    let volume = volume_id(tmp.path()).unwrap();
+    cache.record(volume, volume, false);
+    let slot = tmp.path().join("slot");
+    for _ in 0..2 {
+        let stats =
+            cas::materialize_slot_from_cas(&entry, &slot, LinkMode::Auto, &mut cache).unwrap();
+        assert_eq!((stats.hardlinked_files, stats.copied_files), (1, 0));
+        assert!(
+            slot.join("payload")
+                .metadata()
+                .unwrap()
+                .permissions()
+                .readonly()
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let a = entry.join("payload").metadata().unwrap();
+            let b = slot.join("payload").metadata().unwrap();
+            assert_eq!((a.dev(), a.ino()), (b.dev(), b.ino()));
+        }
+        fs::remove_dir_all(&slot).unwrap();
+        assert!(
+            entry
+                .join("payload")
+                .metadata()
+                .unwrap()
+                .permissions()
+                .readonly()
+        );
+    }
+    let stats = cas::materialize_slot_from_cas(&entry, &slot, LinkMode::Copy, &mut cache).unwrap();
+    assert_eq!((stats.hardlinked_files, stats.copied_files), (0, 1));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_ne!(
+            entry.join("payload").metadata().unwrap().ino(),
+            slot.join("payload").metadata().unwrap().ino()
+        );
+    }
+    assert!(
+        !slot
+            .join("payload")
+            .metadata()
+            .unwrap()
+            .permissions()
+            .readonly()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn auto_cas_copies_between_volumes_without_linking() {
+    use vibe_reflink::{CapabilityCache, LinkMode, same_volume};
+    let source = tempfile::tempdir().unwrap();
+    let Ok(other) = tempfile::tempdir_in("/dev/shm") else {
+        return;
+    };
+    if same_volume(source.path(), other.path()).unwrap() {
+        return;
+    }
+    let dest = other.path().join("slot");
+    write(source.path(), "payload", "original");
+    let stats = cas::materialize_slot_from_cas(
+        source.path(),
+        &dest,
+        LinkMode::Auto,
+        &mut CapabilityCache::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            stats.copied_files,
+            stats.hardlinked_files,
+            stats.symlinked_entries
+        ),
+        (1, 0, 0)
+    );
+    assert!(!dest.is_symlink());
+    fs::write(dest.join("payload"), "updated").unwrap();
+    assert_eq!(
+        fs::read(source.path().join("payload")).unwrap(),
+        b"original"
+    );
+}
+
 const LEGACY_MANIFEST: &str =
     "[package]\ngroup='org.vibevm'\nname='wal'\nversion='1.0.0'\nkind='flow'\n";
 

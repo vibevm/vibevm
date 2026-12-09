@@ -409,15 +409,13 @@ fn materialise_resolution_with_prepared(
                 (
                     policy.store_root.as_path(),
                     match placement::link_mode_for_dep(dep, policy.mode) {
-                        vibe_reflink::LinkMode::Symlink
-                            if placement::may_generate_unit_lane(dep, resolution) =>
-                        {
-                            vibe_reflink::LinkMode::Copy
-                        }
-                        vibe_reflink::LinkMode::Hardlink | vibe_reflink::LinkMode::Symlink
-                            if lifecycle
-                                .callback()
-                                .is_some_and(|cb| cb.needs_private_slot(dep)) =>
+                        vibe_reflink::LinkMode::Auto
+                        | vibe_reflink::LinkMode::Hardlink
+                        | vibe_reflink::LinkMode::Symlink
+                            if placement::may_generate_unit_lane(dep, resolution)
+                                || lifecycle
+                                    .callback()
+                                    .is_some_and(|cb| cb.needs_private_slot(dep)) =>
                         {
                             vibe_reflink::LinkMode::Copy
                         }

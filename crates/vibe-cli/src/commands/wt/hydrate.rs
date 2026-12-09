@@ -364,7 +364,14 @@ fn hydrate_deps(
             Err(e) => return Err(e.into()),
         }
         if verified_cas().is_ok() {
-            cas::materialize_slot_from_cas(&entry, &dest, mode, cache)?;
+            // Lock rows name children but not their static/dynamic link policy.
+            // An owner may need a writable generated unit lane; auto shares only leaves.
+            let placement = if mode == LinkMode::Auto && !pkg.dependencies.is_empty() {
+                LinkMode::Copy
+            } else {
+                mode
+            };
+            cas::materialize_slot_from_cas(&entry, &dest, placement, cache)?;
             report.from_cas += 1;
         } else if let Some(src) = src
             && donors.get(&(&pkg.group, &pkg.name)).is_some_and(|d| {

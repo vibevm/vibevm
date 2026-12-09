@@ -69,6 +69,17 @@ impl Project {
             .map(SourceObservation::into_bytes))
     }
 
+    /// Read a regular source (possibly hardlinked), refusing lengths above `cap`
+    /// before allocation. The same two-pass content and final-name checks apply.
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-035#URI-OBSERVED-SOURCE-READ"
+    )]
+    pub fn read_source_bytes_bounded(&self, relative: &str, cap: usize) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .observe_source_in(&self.root_dir()?, relative, cap as u64)?
+            .map(SourceObservation::into_bytes))
+    }
+
     /// Observe bytes and mode together without retaining a per-file handle.
     pub fn read_source_observation(&self, relative: &str) -> Result<Option<SourceObservation>> {
         self.read_source_observation_in(&self.root_dir()?, relative)
@@ -106,6 +117,15 @@ impl Project {
         directory: &Pinned,
         relative: &str,
     ) -> Result<Option<SourceObservation>> {
+        self.observe_source_in(directory, relative, u64::MAX)
+    }
+
+    fn observe_source_in(
+        &self,
+        directory: &Pinned,
+        relative: &str,
+        cap: u64,
+    ) -> Result<Option<SourceObservation>> {
         let Some((holder, name)) = self.holder_of(directory, relative)? else {
             return Ok(None);
         };
@@ -120,6 +140,9 @@ impl Project {
             }
         };
         let before = regular(&held, &path)?;
+        if before.len() > cap {
+            bail!("source `{}` exceeds {cap} bytes", path.display());
+        }
         let identity = file_identity(&held, &path)?;
         let mut bytes = reserve_source(before.len())?;
         crate::race_hook::before_bounded_read(&holder, &name);

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 #[derive(Debug, clap::Args)]
 pub struct ReinstallArgs {
     /// Placement of fresh immutable slots; requires a pinned --force reinstall.
+    /// Auto tries reflink, then read-only hardlink on the same CAS volume; otherwise it copies.
     #[arg(long, value_enum, requires = "force")]
     pub link_mode: Option<super::LinkModeArg>,
     /// Any directory inside the workspace. Discovery bubbles up to the

@@ -64,9 +64,9 @@ fn locked_hash(project: &Path) -> String {
 /// A project installed from a machine-file `file://` registry, and the
 /// registry root so the test can edit the package afterwards.
 fn installed(user: &UserScratch, outer: &Path, project: &Path) -> PathBuf {
-    installed_mode(user, outer, project, "auto")
+    installed_mode(user, outer, project, None)
 }
-fn installed_mode(user: &UserScratch, outer: &Path, project: &Path, mode: &str) -> PathBuf {
+fn installed_mode(user: &UserScratch, outer: &Path, project: &Path, mode: Option<&str>) -> PathBuf {
     let registry = outer.join("registry");
     write_package(&registry, "first");
     fs::write(
@@ -78,15 +78,13 @@ fn installed_mode(user: &UserScratch, outer: &Path, project: &Path, mode: &str) 
     )
     .unwrap();
     user.init_project(project);
-    user.vibe()
-        .args([
-            "install",
-            "org.example/my-skills",
-            "--link-mode",
-            mode,
-            "--assume-yes",
-            "--path",
-        ])
+    let mut install = user.vibe();
+    install.args(["install", "org.example/my-skills"]);
+    if let Some(mode) = mode {
+        install.args(["--link-mode", mode]);
+    }
+    install
+        .args(["--assume-yes", "--path"])
         .arg(project)
         .assert()
         .success();
@@ -216,6 +214,85 @@ fn a_forced_reinstall_refuses_bytes_the_lock_does_not_pin_and_update_moves_the_l
         .success();
 }
 
+#[cfg(unix)]
+#[test]
+fn default_install_reinstall_and_worktree_switch_use_immutable_cas() {
+    use std::os::unix::fs::MetadataExt;
+    let outer = tempfile::tempdir().unwrap();
+    let user = UserScratch::new_in(outer.path());
+    let project = outer.path().join("project");
+    fs::create_dir(&project).unwrap();
+    common::run_git(&project, &["init", "-b", "main"]);
+    installed(&user, outer.path(), &project);
+    let version = user
+        .settings
+        .join("opt/store/vibedeps/org.example.my-skills/0.1.0");
+    let entry = fs::read_dir(version)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let cas = entry.join("vibe.toml").metadata().unwrap();
+    assert!(cas.permissions().readonly());
+    let reflinks = vibe_reflink::probe_reflink_support(outer.path()).unwrap();
+    let verify = |root: &Path| {
+        let slot = slot_dir(root);
+        assert!(!slot.is_symlink());
+        let payload = slot.join("vibe.toml").metadata().unwrap();
+        assert_eq!(
+            (cas.dev(), cas.ino()) == (payload.dev(), payload.ino()),
+            !reflinks
+        );
+        assert_eq!(payload.permissions().readonly(), !reflinks);
+        let (ok, findings) = check(&user, root);
+        assert!(ok, "{findings:?}");
+    };
+    verify(&project);
+    common::run_git(
+        &project,
+        &["add", "vibe.toml", "vibe.lock", "vibevm/vibespecs/boot"],
+    );
+    common::run_git(
+        &project,
+        &[
+            "-c",
+            "user.name=Tester",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "locked project",
+        ],
+    );
+    let worktree = outer.path().join("feature");
+    let out = user
+        .vibe()
+        .current_dir(&project)
+        .args([
+            "--json", "worktree", "switch", "-c", "feature", "--no-cd", "--path",
+        ])
+        .arg(&worktree)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["project"]["dependencies"]["from_cas"], 1, "{report}");
+    verify(&worktree);
+
+    // Force reconciles an existing real directory rather than replacing it as
+    // a fresh slot. Its input can be read-only; the pin and CAS must survive.
+    let pin = locked_hash(&project);
+    user.vibe()
+        .current_dir(&project)
+        .args(["reinstall", "--force", "--assume-yes"])
+        .assert()
+        .success();
+    assert_eq!(locked_hash(&project), pin);
+    assert!(check(&user, &project).0);
+    verify(&worktree);
+}
+
 #[test]
 fn check_reports_a_slot_whose_hash_the_lock_does_not_pin() {
     let user = UserScratch::new();
@@ -277,7 +354,7 @@ fn linked_install_check_and_force_replacement_respect_store_boundary() {
         format!("[[library]]\nid='registered'\npath='{}'\n", lib.display()),
     )
     .unwrap();
-    installed_mode(&user, outer.path(), project.path(), "symlink");
+    installed_mode(&user, outer.path(), project.path(), Some("symlink"));
     let slot = slot_dir(project.path());
     assert!(slot.is_symlink());
     let entry = slot.canonicalize().unwrap();

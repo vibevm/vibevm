@@ -105,7 +105,8 @@ pub(crate) fn link_choice(mode: LinkModeArg) -> vibe_core::user_config::LinkingM
 
 #[derive(Debug, Clone, clap::Args)]
 pub struct InstallArgs {
-    /// Placement of fresh immutable project dependency slots.
+    /// Placement of fresh immutable project dependency slots. Auto tries reflink, then
+    /// read-only hardlink on the same CAS volume; otherwise it copies.
     #[arg(long, value_enum, conflicts_with = "global")]
     pub link_mode: Option<LinkModeArg>,
     #[arg(skip)]
