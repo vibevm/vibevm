@@ -88,7 +88,7 @@ fn package_binding_defaults_to_every_project_skill_loader_and_hashes_selected_so
             .iter()
             .map(|target| target.agent.as_str())
             .collect::<Vec<_>>(),
-        ["claude", "opencode", "codex", "qwen-code", "pi"]
+        ["claude", "opencode", "codex", "qwen-code", "pi", "agy"]
     );
     assert_eq!(
         binding
@@ -101,6 +101,7 @@ fn package_binding_defaults_to_every_project_skill_loader_and_hashes_selected_so
             project.path().join(".opencode/skills/demo"),
             project.path().join(".agents/skills/demo"),
             project.path().join(".qwen/skills/demo"),
+            project.path().join(".agents/skills/demo"),
             project.path().join(".agents/skills/demo"),
         ]
     );
@@ -472,7 +473,7 @@ version = "0.1.0"
     assert_eq!(
         unknown_agent.to_string(),
         "unknown --agent value `nope` (expected one of `all`, `claude`, \
-         `claude-desktop`, `cursor`, `opencode`, `codex`, `qwen-code`, `pi`, `hermes`)"
+         `claude-desktop`, `cursor`, `opencode`, `codex`, `qwen-code`, `pi`, `hermes`, `agy`)"
     );
 
     let no_match = prepare_declared_skill_projection(

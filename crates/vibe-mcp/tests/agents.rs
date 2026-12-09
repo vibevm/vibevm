@@ -306,6 +306,7 @@ fn json_agents_entry_is_plain_vibe_off_windows() {
         Agent::ClaudeCodeDesktop,
         Agent::Cursor,
         Agent::QwenCode,
+        Agent::Agy,
     ] {
         let v = json_payload(agent, false);
         assert_eq!(v["command"], "vibe", "{}", agent.as_str());
@@ -328,6 +329,7 @@ fn json_agents_entry_wraps_cmd_c_on_windows() {
         Agent::ClaudeCodeDesktop,
         Agent::Cursor,
         Agent::QwenCode,
+        Agent::Agy,
     ] {
         let v = json_payload(agent, true);
         assert_eq!(v["command"], "cmd", "{}", agent.as_str());

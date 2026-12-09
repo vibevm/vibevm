@@ -11,6 +11,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-027#registration");
 
 use specmark::spec;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::{Map, Value as JsonValue};
@@ -84,6 +85,7 @@ pub fn substituted_args(decl_args: &[String], project_root: &Path) -> Vec<String
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-027#REG-COMMAND-PATH")]
 pub fn entry_payload(agent: Agent, command: &str, args: &[String]) -> ConfigPayload {
     match agent {
+        Agent::Agy => agy_stdio_entry(command, args, &BTreeMap::new()),
         Agent::ClaudeCode
         | Agent::ClaudeCodeDesktop
         | Agent::Cursor
@@ -118,12 +120,50 @@ pub fn entry_payload(agent: Agent, command: &str, args: &[String]) -> ConfigPayl
     }
 }
 
+/// Render an Antigravity stdio entry with caller-supplied environment variables.
+///
+/// ```
+/// use vibe_mcp::{agents::ConfigPayload, pkg_servers::agy_stdio_entry};
+/// let env = [("MODE".to_owned(), "local".to_owned())].into();
+/// let ConfigPayload::Json(entry) = agy_stdio_entry("server", &[], &env) else { unreachable!() };
+/// assert_eq!(entry["env"]["MODE"], "local");
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-027#REG-COMMAND-PATH")]
+pub fn agy_stdio_entry(
+    command: &str,
+    args: &[String],
+    env: &BTreeMap<String, String>,
+) -> ConfigPayload {
+    let mut entry = serde_json::json!({"command": command, "args": args});
+    if !env.is_empty() {
+        entry["env"] = serde_json::json!(env);
+    }
+    ConfigPayload::Json(entry)
+}
+
+/// Render an Antigravity Streamable HTTP entry, omitting headers when none were supplied.
+///
+/// ```
+/// use vibe_mcp::{agents::ConfigPayload, pkg_servers::agy_remote_entry};
+/// let ConfigPayload::Json(entry) = agy_remote_entry("https://example.test/mcp", &Default::default()) else { unreachable!() };
+/// assert_eq!(entry, serde_json::json!({"url": "https://example.test/mcp"}));
+/// ```
+#[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-027#REG-REMOTE-URL")]
+pub fn agy_remote_entry(url: &str, headers: &BTreeMap<String, String>) -> ConfigPayload {
+    let mut entry = serde_json::json!({"url": url});
+    if !headers.is_empty() {
+        entry["headers"] = serde_json::json!(headers);
+    }
+    ConfigPayload::Json(entry)
+}
+
 /// Render one package-declared Streamable HTTP endpoint in the native MCP
 /// configuration shape of the selected agent. The URL is package metadata;
 /// authentication remains owned by the client and its user.
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-mcp/PROP-027#REG-REMOTE-URL")]
 pub fn remote_entry_payload(agent: Agent, url: &str) -> anyhow::Result<ConfigPayload> {
     Ok(match agent {
+        Agent::Agy => agy_remote_entry(url, &BTreeMap::new()),
         Agent::Hermes => ConfigPayload::Yaml(serde_json::json!({"url":url})),
         Agent::ClaudeCode => ConfigPayload::Json(serde_json::json!({
             "type": "http",
@@ -264,6 +304,24 @@ pub fn unmark_managed(doc: &mut JsonValue, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agy_remote_entry_payload() -> anyhow::Result<()> {
+        let url = "https://example.test/mcp";
+        let ConfigPayload::Json(plain) = remote_entry_payload(Agent::Agy, url)? else {
+            panic!("expected JSON")
+        };
+        assert_eq!(plain, serde_json::json!({"url": url}));
+        let headers = BTreeMap::from([("X-Trace".into(), "test".into())]);
+        let ConfigPayload::Json(custom) = agy_remote_entry(url, &headers) else {
+            panic!("expected JSON")
+        };
+        assert_eq!(
+            custom,
+            serde_json::json!({"url": url, "headers": {"X-Trace": "test"}})
+        );
+        Ok(())
+    }
 
     #[test]
     fn remote_endpoint_uses_each_clients_http_field() {

@@ -240,6 +240,76 @@ mod tests {
     use super::*;
 
     #[test]
+    fn agy_stdio_install_uninstall_roundtrip() -> Result<()> {
+        use crate::{
+            agent_config,
+            agents::{AgentUserDirectories, ConfigPayload},
+            pkg_servers,
+        };
+        use serde_json::json;
+        use vibe_agent_projection::{activation::BuiltinAdoption, pkgskill};
+
+        let tmp = tempfile::tempdir()?;
+        let home = tmp.path().join("home");
+        let project = tmp.path().join("project");
+        let dirs = AgentUserDirectories {
+            home: Some(home.clone()),
+            ..Default::default()
+        };
+        let agent = Agent::Agy;
+        let config = agent
+            .config_path_with_dirs(Scope::User, None, &dirs)?
+            .unwrap();
+        assert_eq!(config, home.join(".gemini/config/mcp_config.json"));
+        fs::create_dir_all(config.parent().unwrap())?;
+        let original = json!({"theme": "dark", "mcpServers": {"other": {"command": "keep"}}});
+        fs::write(&config, serde_json::to_vec(&original)?)?;
+        let ConfigPayload::Json(entry) =
+            pkg_servers::entry_payload(agent, "server", &["--test".into()])
+        else {
+            panic!("expected JSON")
+        };
+        assert_eq!(entry, json!({"command":"server", "args":["--test"]}));
+        let section = agent.mcp_section_key();
+        let merged = agent_config::merge_json(&config, section, "demo", &entry)?;
+        fs::write(&config, serde_json::to_vec(&merged)?)?;
+        assert_eq!(
+            agent_config::read_json(&config)?["mcpServers"]["demo"],
+            entry
+        );
+        let stripped = agent_config::strip_json_entry(&config, section, "demo")?;
+        fs::write(&config, serde_json::to_vec(&stripped)?)?;
+        assert_eq!(agent_config::read_json(&config)?, original);
+
+        let shared = project.join(".agents/skills");
+        let neighbor = shared.join("other/SKILL.md");
+        fs::create_dir_all(neighbor.parent().unwrap())?;
+        fs::write(&neighbor, "keep this skill")?;
+        let report = install_skill_adopting_with_dirs(
+            agent,
+            Scope::Project,
+            Some(&project),
+            BuiltinAdoption::explicit("vibe mcp install"),
+            false,
+            &dirs,
+        )?;
+        assert_eq!(report.status, "created");
+        let owned = shared.join("vibevm/SKILL.md");
+        assert_eq!(fs::read_to_string(&owned)?, SKILL_TEMPLATE);
+        pkgskill::uninstall_package_skill_with_dirs(
+            agent,
+            Scope::Project,
+            Some(&project),
+            "vibevm",
+            false,
+            &dirs,
+        )?;
+        assert!(!owned.exists());
+        assert_eq!(fs::read_to_string(neighbor)?, "keep this skill");
+        Ok(())
+    }
+
+    #[test]
     fn hermes_profile_skill_lifecycle_keeps_existing_receipt_owner() {
         use crate::agents::AgentUserDirectories;
         use vibe_agent_projection::{activation::BuiltinAdoption, pkgskill};

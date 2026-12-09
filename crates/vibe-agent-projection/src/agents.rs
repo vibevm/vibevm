@@ -137,7 +137,7 @@ pub const SKILL_NAME: &str = "vibevm";
 /// ```
 /// use vibe_agent_projection::agents::Agent;
 /// assert_eq!(Agent::ClaudeCode.as_str(), "claude");
-/// assert_eq!(Agent::parse_filter("all").unwrap().len(), 8);
+/// assert_eq!(Agent::parse_filter("all").unwrap().len(), 9);
 /// // Codex configures via TOML; the others via JSON.
 /// assert!(Agent::Codex.supports_project_scope());
 /// ```
@@ -151,6 +151,7 @@ pub enum Agent {
     QwenCode,
     Pi,
     Hermes,
+    Agy,
 }
 
 /// User directories supplied by the caller when resolving agent config paths.
@@ -228,6 +229,7 @@ impl Agent {
         Agent::QwenCode,
         Agent::Pi,
         Agent::Hermes,
+        Agent::Agy,
     ];
 
     /// Return this agent's canonical identity.
@@ -243,6 +245,7 @@ impl Agent {
             Agent::QwenCode => AgentId::Qwen,
             Agent::Pi => AgentId::Pi,
             Agent::Hermes => AgentId::Hermes,
+            Agent::Agy => AgentId::Agy,
         }
     }
 
@@ -262,6 +265,7 @@ impl Agent {
             Agent::QwenCode => "qwen-code",
             Agent::Pi => "pi",
             Agent::Hermes => "hermes",
+            Agent::Agy => "agy",
         }
     }
 
@@ -280,7 +284,7 @@ impl Agent {
                 Some(agent) => Ok(vec![agent]),
                 None => bail!(
                     "unknown --agent value `{other}` (expected one of `all`, \
-                     `claude`, `claude-desktop`, `cursor`, `opencode`, `codex`, `qwen-code`, `pi`, `hermes`)"
+                     `claude`, `claude-desktop`, `cursor`, `opencode`, `codex`, `qwen-code`, `pi`, `hermes`, `agy`)"
                 ),
             },
         }
@@ -317,7 +321,7 @@ impl Agent {
             | Agent::QwenCode
             | Agent::Codex
             | Agent::Pi => true,
-            Agent::ClaudeCodeDesktop | Agent::Hermes => false,
+            Agent::ClaudeCodeDesktop | Agent::Hermes | Agent::Agy => false,
         }
     }
 
@@ -331,7 +335,8 @@ impl Agent {
             | Agent::Codex
             | Agent::QwenCode
             | Agent::Pi
-            | Agent::Hermes => true,
+            | Agent::Hermes
+            | Agent::Agy => true,
             Agent::ClaudeCodeDesktop | Agent::Cursor => false,
         }
     }
@@ -390,7 +395,8 @@ impl Agent {
             | Agent::ClaudeCodeDesktop
             | Agent::Cursor
             | Agent::QwenCode
-            | Agent::Pi => ConfigPayload::Json(serde_json::json!({
+            | Agent::Pi
+            | Agent::Agy => ConfigPayload::Json(serde_json::json!({
                 "command": command,
                 "args": args,
             })),
@@ -424,6 +430,7 @@ impl Agent {
             Agent::OpenCode => &[".opencode", "opencode.json", "opencode.jsonc", "AGENTS.md"],
             Agent::QwenCode => &[".qwen", "QWEN.md"],
             Agent::Pi => &[".pi"],
+            Agent::Agy => &[".gemini/antigravity-cli", ".gemini/config"],
             Agent::Hermes => &[],
             Agent::ClaudeCodeDesktop | Agent::Codex => &[],
         }
@@ -436,12 +443,12 @@ impl Agent {
     /// `~/.claude.json`, whose parent (`~`) always exists — so we probe
     /// the `~/.claude` data dir instead, the real "Claude Code has run
     /// here" signal.
-    fn host_marker(self) -> Option<PathBuf> {
+    fn host_marker(self, dirs: &AgentUserDirectories) -> Option<PathBuf> {
         match self {
-            Agent::ClaudeCode => dirs::home_dir().map(|h| h.join(".claude")),
+            Agent::ClaudeCode => dirs.home.as_ref().map(|h| h.join(".claude")),
             Agent::Hermes => None, // Presence requires caller-resolved native profile, never guessed HOME.
             _ => self
-                .config_path(Scope::User, None)
+                .config_path_with_dirs(Scope::User, None, dirs)
                 .ok()
                 .flatten()
                 .and_then(|c| c.parent().map(Path::to_path_buf)),
@@ -452,7 +459,18 @@ impl Agent {
     /// exists. Lets `--auto` and the wizard mark host-installed agents
     /// even when the project tree has no markers.
     pub fn host_present(self) -> bool {
-        self.host_marker().map(|p| p.exists()).unwrap_or(false)
+        self.host_present_with_dirs(&AgentUserDirectories::ambient())
+    }
+
+    fn host_present_with_dirs(self, dirs: &AgentUserDirectories) -> bool {
+        if self == Agent::Agy {
+            return dirs.home.as_ref().is_some_and(|home| {
+                self.presence_markers()
+                    .iter()
+                    .any(|marker| home.join(marker).is_dir())
+            });
+        }
+        self.host_marker(dirs).is_some_and(|p| p.exists())
     }
 
     /// Combined presence: project markers OR user-level dir exists.

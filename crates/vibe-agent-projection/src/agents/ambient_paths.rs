@@ -59,6 +59,9 @@ impl Agent {
                     "native agent directory must be an absolute normalized path; refusing fallback write"
                 );
             }
+            if self == Agent::Agy {
+                return Ok(Some(directory.join("mcp_config.json")));
+            }
             if self == Agent::Pi {
                 return Ok(Some(directory.join("mcp.json")));
             }
@@ -89,7 +92,7 @@ impl Agent {
                 Ok(project_root.map(|p| p.join(".codex").join("config.toml")))
             }
             (Agent::Pi, Scope::Project) => Ok(project_root.map(|p| p.join(".pi").join("mcp.json"))),
-            (Agent::ClaudeCodeDesktop | Agent::Hermes, Scope::Project) => Ok(None),
+            (Agent::ClaudeCodeDesktop | Agent::Hermes | Agent::Agy, Scope::Project) => Ok(None),
             // ---- User scope ----
             (Agent::ClaudeCode, Scope::User) => {
                 // User-scope MCP servers live in the top-level `mcpServers`
@@ -140,6 +143,13 @@ impl Agent {
             (Agent::Hermes, Scope::User) => bail!(
                 "Hermes requires an explicitly resolved native profile home; refusing default-home fallback"
             ),
+            (Agent::Agy, Scope::User) => {
+                let home = directories
+                    .home
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("could not resolve home dir for Agy"))?;
+                Ok(Some(home.join(".gemini/config/mcp_config.json")))
+            }
             (Agent::Pi, Scope::User) => {
                 let home = directories
                     .home
@@ -216,7 +226,7 @@ impl Agent {
                     .join(SKILL_NAME)
                     .join("SKILL.md")
             })),
-            (Agent::Codex | Agent::Pi, Scope::Project) => Ok(project_root.map(|p| {
+            (Agent::Codex | Agent::Pi | Agent::Agy, Scope::Project) => Ok(project_root.map(|p| {
                 p.join(".agents")
                     .join("skills")
                     .join(SKILL_NAME)
@@ -249,6 +259,9 @@ impl Agent {
                         .join("SKILL.md"),
                 ))
             }
+            (Agent::Agy, Scope::User) => Ok(self
+                .skills_root(scope, project_root)?
+                .map(|root| root.join(SKILL_NAME).join("SKILL.md"))),
             (Agent::Codex | Agent::Pi, Scope::User) => {
                 let home = dirs::home_dir()
                     .ok_or_else(|| anyhow!("could not resolve home dir for Codex skill"))?;
@@ -321,7 +334,7 @@ impl Agent {
             (Agent::QwenCode, Scope::Project) => {
                 Ok(project_root.map(|p| p.join(".qwen").join("skills")))
             }
-            (Agent::Codex | Agent::Pi, Scope::Project) => {
+            (Agent::Codex | Agent::Pi | Agent::Agy, Scope::Project) => {
                 Ok(project_root.map(|p| p.join(".agents").join("skills")))
             }
             (Agent::Cursor | Agent::ClaudeCodeDesktop | Agent::Hermes, _) => Ok(None),
@@ -335,6 +348,11 @@ impl Agent {
                 let home = dirs::home_dir()
                     .ok_or_else(|| anyhow!("could not resolve home dir for OpenCode skills"))?;
                 Ok(Some(home.join(".config").join("opencode").join("skills")))
+            }
+            (Agent::Agy, Scope::User) => {
+                let home = dirs::home_dir()
+                    .ok_or_else(|| anyhow!("could not resolve home dir for Agy skills"))?;
+                Ok(self.user_skills_root_from_home(&home))
             }
             (Agent::Codex | Agent::Pi, Scope::User) => {
                 let home = dirs::home_dir()
