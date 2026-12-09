@@ -17,6 +17,8 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 mod history;
 mod init;
 mod review;
+#[cfg(test)]
+mod uwt_tests;
 pub use review::SwitchRuntime;
 
 use std::fs;
@@ -37,9 +39,10 @@ use crate::slots::SlotAllocator;
 
 pub use init::{InitHydratedEntry, InitOptions, InitReport, run_init, run_init_with_display};
 
+pub(crate) use history::branch_exists;
 use history::{
-    atomic_clobber_backup, branch_exists, compute_cd_path, compute_destination_path,
-    read_previous_worktree, record_switch_history, spawn_execute_command, strip_trailing_slash,
+    atomic_clobber_backup, compute_cd_path, compute_destination_path, read_previous_worktree,
+    record_switch_history, spawn_execute_command, strip_trailing_slash,
     validate_candidate_worktree_path,
 };
 use init::{init_worktree_with_plan, load_approvals, register_repo_in_env};
@@ -86,6 +89,8 @@ pub struct SwitchOptions {
     pub target: String,
     /// Create a new branch and worktree (`-c` / `--create`).
     pub create: bool,
+    /// Require a fresh literal branch; never attach an existing branch.
+    pub require_new_branch: bool,
     /// Base git ref when creating a new branch (`--base <ref>`).
     pub base: Option<String>,
     /// Explicit destination worktree directory (`--path <dir>`).
@@ -117,6 +122,7 @@ pub struct SwitchOptions {
 ///     cd_path: Some(PathBuf::from("/ws/demo.feat")),
 ///     branch: Some("feat".to_owned()),
 ///     created: true,
+///     branch_created: true,
 ///     clobbered_backup: None,
 ///     slot: Some(1),
 ///     hydrated_count: 0,
@@ -137,6 +143,9 @@ pub struct SwitchReport {
     pub branch: Option<String>,
     /// True if a new worktree directory was created.
     pub created: bool,
+    /// True only when this switch created the local branch as well.
+    #[serde(default)]
+    pub branch_created: bool,
     /// Backup path created by `--clobber` if a blocking non-worktree path existed.
     pub clobbered_backup: Option<PathBuf>,
     /// Allocated `VWT_SLOT`, if initialized.
@@ -197,6 +206,12 @@ pub fn run_switch_with_options(
     let mut effective_env = env.clone();
     effective_env.offline |= runtime.offline;
     let env = &effective_env;
+    if opts.require_new_branch && !crate::is_valid_literal_branch_name(&opts.target) {
+        return Err(WtError::InvalidBranchName {
+            name: opts.target.clone(),
+            reason: "fresh branch requires a literal name".into(),
+        });
+    }
     let review_target = review::is_review(opts.target.trim());
     if review_target && env.offline {
         return Err(WtError::InvalidInput {
@@ -363,6 +378,7 @@ pub fn run_switch_with_options(
         cd_path,
         branch: resolved.branch,
         created: resolved.created,
+        branch_created: resolved.branch_created,
         clobbered_backup: resolved.clobbered_backup,
         slot,
         hydrated_count,
@@ -374,6 +390,7 @@ struct SwitchResolution {
     target_path: PathBuf,
     branch: Option<String>,
     created: bool,
+    branch_created: bool,
     clobbered_backup: Option<PathBuf>,
 }
 
@@ -401,6 +418,7 @@ fn resolve_or_create_target(
             target_path: cur,
             branch,
             created: false,
+            branch_created: false,
             clobbered_backup: None,
         });
     }
@@ -415,6 +433,7 @@ fn resolve_or_create_target(
             target_path: prev,
             branch,
             created: false,
+            branch_created: false,
             clobbered_backup: None,
         });
     }
@@ -425,7 +444,8 @@ fn resolve_or_create_target(
         raw_target.to_owned()
     };
 
-    if !opts.create {
+    let create = opts.create || opts.require_new_branch;
+    if !create {
         if let Some(existing) = worktrees
             .iter()
             .find(|w| w.branch.as_deref() == Some(resolved_name.as_str()))
@@ -434,6 +454,7 @@ fn resolve_or_create_target(
                 target_path: existing.path.clone(),
                 branch: existing.branch.clone(),
                 created: false,
+                branch_created: false,
                 clobbered_backup: None,
             });
         }
@@ -450,6 +471,7 @@ fn resolve_or_create_target(
                 target_path: existing.path.clone(),
                 branch: existing.branch.clone(),
                 created: false,
+                branch_created: false,
                 clobbered_backup: None,
             });
         }
@@ -457,7 +479,13 @@ fn resolve_or_create_target(
 
     validate_branch_name(&resolved_name)?;
     let local_branch_exists = branch_exists(repo, &resolved_name)?;
-    if !opts.create && !local_branch_exists {
+    if opts.require_new_branch && local_branch_exists {
+        return Err(WtError::InvalidBranchName {
+            name: resolved_name,
+            reason: "branch already exists; a fresh branch is required".into(),
+        });
+    }
+    if !create && !local_branch_exists {
         return Err(WtError::WorktreeNotFound {
             query: resolved_name,
         });
@@ -482,7 +510,7 @@ fn resolve_or_create_target(
         fs::create_dir_all(parent).map_err(|err| WtError::io(parent, err))?;
     }
 
-    let create_flag = opts.create && !local_branch_exists;
+    let create_flag = create && !local_branch_exists;
     let base_ref = if create_flag {
         opts.base.as_deref()
     } else {
@@ -504,6 +532,7 @@ fn resolve_or_create_target(
         target_path: canonicalize_with_parents(&dest),
         branch: Some(resolved_name),
         created: true,
+        branch_created: create_flag,
         clobbered_backup,
     })
 }

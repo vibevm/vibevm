@@ -27,6 +27,10 @@ use std::path::PathBuf;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct WtEnv {
+    /// Executable search path for sibling delegation.
+    pub path: Option<std::ffi::OsString>,
+    /// True when this invocation already crossed the standalone delegation boundary.
+    pub vwt_delegated: bool,
     /// Effective command/host policy: do not contact remotes.
     pub offline: bool,
     /// Whether VWT_PLAIN explicitly requests agent output.
@@ -75,6 +79,9 @@ impl WtEnv {
     pub fn from_process() -> Self {
         Self {
             offline: false,
+            path: env::var_os("PATH"),
+            vwt_delegated: env::var_os("VIBE_VWT_DELEGATED").as_deref()
+                == Some(std::ffi::OsStr::new("1")),
             plain: env::var_os("VWT_PLAIN").as_deref() == Some(std::ffi::OsStr::new("1")),
             no_color: env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
             term: env::var("TERM").ok(),
@@ -113,6 +120,8 @@ impl WtEnv {
     pub const fn empty() -> Self {
         Self {
             offline: false,
+            path: None,
+            vwt_delegated: false,
             plain: false,
             no_color: false,
             term: None,

@@ -61,7 +61,7 @@ impl Usage {
     deviates = "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
     reason = "ReFS identities require FileIdInfo; the legacy 64-bit index can collide."
 )]
-fn identity(file: &File) -> Option<(u64, [u8; 16])> {
+pub(crate) fn identity(file: &File) -> Option<(u64, [u8; 16])> {
     let mut info = FILE_ID_INFO::default();
     // SAFETY: FileIdInfo writes one FILE_ID_INFO, and the handle and buffer live through the call.
     let ok = unsafe {

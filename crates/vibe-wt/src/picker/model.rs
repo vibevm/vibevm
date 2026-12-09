@@ -141,7 +141,7 @@ impl Model {
                     if host_exec {
                         return target.map(PickerOutcome::ExecAgent);
                     } else {
-                        self.message = "Host action unavailable. Run: vibe wt exec --help".into();
+                        self.message = "Host action unavailable. Run: vibe wt agent --help".into();
                     }
                 }
                 _ => (),

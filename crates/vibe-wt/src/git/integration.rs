@@ -238,6 +238,78 @@ fn evaluate_ladder(
     Ok(None)
 }
 
+/// Resolve the exact local branch tip without consulting other ref namespaces.
+/// ```no_run
+/// # use vibe_wt::{branch_oid, RepoContext};
+/// # let repo = RepoContext::discover(std::path::Path::new("."))?;
+/// let tip = branch_oid(&repo, "main")?;
+/// # Ok::<(), vibe_wt::WtError>(())
+/// ```
+pub fn branch_oid(repo: &RepoContext, branch: &str) -> WtResult<String> {
+    repo.git_checked(
+        &repo.git_common_dir,
+        &["rev-parse", "--verify", &local_ref(branch)?],
+    )
+}
+
+fn local_ref(branch: &str) -> WtResult<String> {
+    if !crate::is_valid_literal_branch_name(branch) {
+        return Err(WtError::InvalidBranchName {
+            name: branch.into(),
+            reason: "expected a literal local branch name".into(),
+        });
+    }
+    Ok(format!("refs/heads/{branch}"))
+}
+
+/// Check ancestry against an immutable launch tip without staging any changes.
+/// ```no_run
+/// # use vibe_wt::{branch_oid, is_branch_integrated_into_oid, RepoContext};
+/// # let repo = RepoContext::discover(std::path::Path::new("."))?;
+/// let launch = branch_oid(&repo, "main")?;
+/// let merged = is_branch_integrated_into_oid(&repo, "topic", &launch)?;
+/// # Ok::<(), vibe_wt::WtError>(())
+/// ```
+pub fn is_branch_integrated_into_oid(
+    repo: &RepoContext,
+    branch: &str,
+    target_oid: &str,
+) -> WtResult<bool> {
+    if !matches!(target_oid.len(), 40 | 64) || !target_oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(WtError::InvalidInput {
+            field: "target_oid".into(),
+            reason: "expected a full commit object ID".into(),
+        });
+    }
+    let source = local_ref(branch)?;
+    let args = ["merge-base", "--is-ancestor", &source, target_oid];
+    let out = repo.git(&repo.git_common_dir, &args)?;
+    match out.status_code {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        code => Err(WtError::Git {
+            args: args.join(" "),
+            stderr: String::from_utf8_lossy(&out.stderr).trim().into(),
+            code,
+        }),
+    }
+}
+
+/// Check whether a local branch is reachable from another local branch's current tip.
+/// ```no_run
+/// # use vibe_wt::{is_branch_integrated_into, RepoContext};
+/// # let repo = RepoContext::discover(std::path::Path::new("."))?;
+/// let merged = is_branch_integrated_into(&repo, "topic", "main")?;
+/// # Ok::<(), vibe_wt::WtError>(())
+/// ```
+pub fn is_branch_integrated_into(
+    repo: &RepoContext,
+    branch: &str,
+    target_branch: &str,
+) -> WtResult<bool> {
+    is_branch_integrated_into_oid(repo, branch, &branch_oid(repo, target_branch)?)
+}
+
 fn common_git_dir_arg(repo: &RepoContext) -> String {
     repo.git_common_dir.to_string_lossy().into_owned()
 }

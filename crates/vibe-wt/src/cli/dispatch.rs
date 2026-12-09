@@ -152,6 +152,11 @@ fn dispatch(
 ) -> WtResult<()> {
     let is_tty = policy.allows_prompt() && io::stdin().is_terminal();
     match args.command {
+        WtCommand::Agent(ref cmd) => super::agent_forward::forward(
+            &super::agent_forward::global_flags(&args),
+            &cmd.args,
+            effective_env,
+        ),
         WtCommand::Init(cmd) => {
             let opts = InitOptions {
                 link_mode: cmd.link_mode.map(LinkMode::from),
@@ -200,6 +205,7 @@ fn dispatch(
             let opts = SwitchOptions {
                 target: SwitchOptions::require_target(cmd.target)?,
                 create: cmd.create,
+                require_new_branch: false,
                 base: cmd.base,
                 path: cmd.path,
                 clobber: cmd.clobber,

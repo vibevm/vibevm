@@ -3,6 +3,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+pub mod agent_forward;
 mod dispatch;
 
 use std::path::PathBuf;
@@ -143,6 +144,8 @@ pub struct WtCli {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub enum WtCommand {
+    /// Launch an agent in a worktree.
+    Agent(agent_forward::AgentForwardArgs),
     /// Initialize and hydrate the current worktree (Orca / `git worktree add` ready).
     Init(InitArgs),
     /// Switch to an existing worktree or create a new branch worktree (`^`, `@`, `-`).

@@ -27,6 +27,7 @@ pub mod ops_relocate;
 pub mod ops_remove;
 pub mod ops_switch;
 pub mod ops_trash;
+pub mod petname;
 pub mod picker;
 pub mod recover;
 pub mod shell;
@@ -45,7 +46,8 @@ pub use env::WtEnv;
 pub use error::{WtError, WtResult};
 pub use git::audit::{AUDIT_ROTATE_BYTES, AuditEntry, CommandAuditLog};
 pub use git::integration::{
-    IntegrationCheck, IntegrationReason, MAX_PATCH_ID_COMMITS, check_branch_integration,
+    IntegrationCheck, IntegrationReason, MAX_PATCH_ID_COMMITS, branch_oid,
+    check_branch_integration, is_branch_integrated_into, is_branch_integrated_into_oid,
     resolve_effective_target,
 };
 pub use git::{
@@ -59,6 +61,7 @@ pub use hydrate::{
     BUILTIN_EXCLUDES, HydrateEntryReport, HydrateReport, discover_worktreeinclude_entries,
     hydrate_worktree, resolve_rule_mode,
 };
+pub use lock_guard::clear_with_consent;
 pub use ops_inspect::{
     ApprovalsAction, ApprovalsReport, DfEntry, DfReport, ForEachEntryResult, ForEachReport,
     ListReport, Tri, WorktreeListEntry, run_approvals, run_df, run_for_each, run_list,
@@ -75,6 +78,7 @@ pub use ops_trash::{
     DrainReport, StagedTrash, drain_trash, drain_trash_with_placeholder, remove_tree_nofollow,
     spawn_background_drain, stage_to_trash, trash_lock_path, trash_root,
 };
+pub use petname::{allocate_unique_petname, generate_petname, is_valid_literal_branch_name};
 pub use shell::{
     ShellKind, SymlinkMapping, preserve_subdir, shell_init, withdraw_missing_cd_target,
     write_cd_directive,

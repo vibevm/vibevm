@@ -157,7 +157,7 @@ mod tests {
         let ctrl = |c| KeyEvent::new(K::Char(c), M::CONTROL);
         let key = |k| KeyEvent::new(k, M::NONE);
         assert_eq!(m.key(ctrl('e'), false), None);
-        assert!(m.message.contains("vibe wt exec"));
+        assert!(m.message.contains("vibe wt agent"));
         assert_eq!(
             m.key(ctrl('e'), true),
             Some(PickerOutcome::ExecAgent("tree".into()))

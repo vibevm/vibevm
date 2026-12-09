@@ -241,7 +241,15 @@ pub(crate) fn branch_exists(repo: &RepoContext, branch: &str) -> WtResult<bool> 
             &full_ref,
         ],
     )?;
-    Ok(out.success)
+    match out.status_code {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        code => Err(WtError::Git {
+            args: format!("show-ref --verify --quiet {full_ref}"),
+            stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            code,
+        }),
+    }
 }
 
 pub(crate) fn strip_trailing_slash(raw: &str) -> String {

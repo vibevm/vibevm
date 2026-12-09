@@ -98,7 +98,7 @@ pub(super) fn pick(
         }
         ExecAgent(path) => {
             host.exec_agent
-                .ok_or_else(|| commands::invalid("use vibe wt exec to launch an agent"))?(
+                .ok_or_else(|| commands::invalid("use vibe wt agent to launch an agent"))?(
                 &path
             )?;
             return Ok(false);

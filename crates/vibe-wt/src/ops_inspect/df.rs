@@ -6,6 +6,8 @@ use walkdir::WalkDir;
 mod extents;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub(crate) use windows::identity as file_identity;
 
 #[derive(Default)]
 pub(super) struct Usage {

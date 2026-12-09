@@ -4,6 +4,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
 mod df;
+#[cfg(windows)]
+pub(crate) use df::file_identity;
 mod doctor;
 mod extra;
 pub(crate) use doctor::{run_doctor, storage_report};
