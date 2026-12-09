@@ -98,6 +98,13 @@ pub(super) fn pick(
             )?;
             return Ok(false);
         }
+        OpenFull(path) => {
+            let open = host
+                .open_full
+                .ok_or_else(|| commands::invalid("full mode unavailable; run vibe wt +full"))?;
+            open(&path)?;
+            return Ok(false);
+        }
         ExecAgent(path) => {
             host.exec_agent
                 .ok_or_else(|| commands::invalid("use vibe wt agent to launch an agent"))?(

@@ -28,11 +28,17 @@ pub struct AgentForwardArgs {
 /// assert_eq!(agent_index(&["--quiet".into(), "agent".into()]), Some(1));
 /// ```
 pub fn agent_index(argv: &[OsString]) -> Option<usize> {
+    let i = first_command(argv);
+    (argv.get(i)?.as_encoded_bytes() == b"agent").then_some(i)
+}
+
+/// First argument not consumed by standalone global options.
+fn first_command(argv: &[OsString]) -> usize {
     let mut i = 0;
     while i < argv.len() {
         let token = argv[i].as_encoded_bytes();
         match token {
-            b"agent" => return Some(i),
+            s if s.len() > 1 && s[0] == b'-' && s[1..].iter().all(|c| b"qvy".contains(c)) => i += 1,
             b"-C" | b"--chdir" | b"--config" => i += 2,
             b"-y" | b"--yes" | b"--quiet" | b"-q" | b"--plain" | b"--simple" | b"--no-color"
             | b"--offline" | b"--json" | b"--verbose" | b"-v" => i += 1,
@@ -42,10 +48,23 @@ pub fn agent_index(argv: &[OsString]) -> Option<usize> {
             {
                 i += 1
             }
-            _ => return None,
+            _ => break,
         }
     }
-    None
+    i
+}
+
+/// Locate a top-level launch mode, leaving native arguments intact for forwarding.
+/// ```
+/// use vibe_wt::cli::agent_forward::mode_index;
+/// assert_eq!(mode_index(&["--quiet".into(), "+full".into()]), Some(1));
+/// ```
+pub fn mode_index(argv: &[OsString]) -> Option<usize> {
+    let i = first_command(argv);
+    let token = argv.get(i)?.as_encoded_bytes();
+    (matches!(token, b"+full" | b"+zen" | b"+simple" | b"--default-mode")
+        || token.starts_with(b"--default-mode="))
+    .then_some(i)
 }
 
 pub(crate) fn global_flags(cli: &WtCli) -> Vec<OsString> {
@@ -72,7 +91,7 @@ pub(crate) fn global_flags(cli: &WtCli) -> Vec<OsString> {
 
 fn invalid(reason: &str) -> WtError {
     WtError::InvalidInput {
-        field: "vwt agent".into(),
+        field: "vwt delegation".into(),
         reason: reason.into(),
     }
 }
@@ -127,7 +146,7 @@ fn sibling(env: &WtEnv) -> WtResult<PathBuf> {
         }
     }
     Err(invalid(
-        "no distinct executable vibe sibling found beside vwt or on absolute PATH entries",
+        "no distinct executable vibe sibling found; install vibe beside vwt or on an absolute PATH entry",
     ))
 }
 
@@ -139,14 +158,33 @@ fn sibling(env: &WtEnv) -> WtResult<PathBuf> {
 /// assert!(forward(&[], &[], &env).is_err());
 /// ```
 pub fn forward(globals: &[OsString], args: &[OsString], env: &WtEnv) -> WtResult<()> {
+    let args = globals
+        .iter()
+        .map(OsString::as_os_str)
+        .chain(std::iter::once(std::ffi::OsStr::new("agent")))
+        .chain(args.iter().map(OsString::as_os_str));
+    delegate(args, env, "vibe wt agent")
+}
+
+/// Forward native worktree launch arguments without treating them as agent options.
+/// ```
+/// let _launch = vibe_wt::cli::agent_forward::forward_mode;
+/// ```
+pub fn forward_mode(args: &[OsString], env: &WtEnv) -> WtResult<()> {
+    delegate(args, env, "vibe wt")
+}
+
+fn delegate(
+    args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
+    env: &WtEnv,
+    command: &str,
+) -> WtResult<()> {
     if env.vwt_delegated {
-        return Err(invalid("refusing recursive vwt agent delegation"));
+        return Err(invalid("refusing recursive vwt delegation"));
     }
     let program = sibling(env)?;
     let status = Command::new(&program)
         .arg("wt")
-        .args(globals)
-        .arg("agent")
         .args(args)
         .env("VIBE_VWT_DELEGATED", "1")
         .status()
@@ -155,7 +193,7 @@ pub fn forward(globals: &[OsString], args: &[OsString], env: &WtEnv) -> WtResult
         Ok(())
     } else {
         Err(WtError::CommandExit {
-            command: "vibe wt agent".into(),
+            command: command.into(),
             code: status.code(),
         })
     }

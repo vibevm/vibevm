@@ -99,6 +99,16 @@ impl Model {
             .unwrap_or_default()
     }
     pub(super) fn key(&mut self, k: KeyEvent, host_exec: bool) -> Option<PickerOutcome> {
+        if k.kind != ratatui_crossterm::crossterm::event::KeyEventKind::Press {
+            return None;
+        }
+        if matches!(self.focus, Focus::Nav) && opens_full(k) {
+            if let Some(i) = self.current() {
+                return Some(PickerOutcome::OpenFull(self.rows[i].path.clone()));
+            }
+            self.message = "Select a worktree to open in full mode".into();
+            return None;
+        }
         if k.code == K::Esc || (k.modifiers.contains(M::CONTROL) && k.code == K::Char('c')) {
             return Some(PickerOutcome::Cancelled);
         }
@@ -182,6 +192,65 @@ impl Model {
         None
     }
 }
+fn opens_full(k: KeyEvent) -> bool {
+    match (k.code, k.modifiers) {
+        (K::F(11), M::NONE) | (K::Char('f' | 'F' | 'а' | 'А'), M::NONE | M::SHIFT) => true,
+        (K::Char('Z' | 'Я'), M::CONTROL) => true,
+        (K::Char('z' | 'Z' | 'я' | 'Я'), m) => {
+            m == M::ALT || m == M::ALT | M::SHIFT || m == M::CONTROL | M::SHIFT
+        }
+        _ => false,
+    }
+}
+#[test]
+fn vfs1_picker_nav_emits_open_full_handles_empty_query_name_confirm_and_ignores_repeat() {
+    use ratatui_crossterm::crossterm::event::KeyEventKind;
+    let mut m = Model::default();
+    let f = KeyEvent::new(K::Char('f'), M::NONE);
+    assert_eq!(m.key(f, false), None);
+    assert!(m.message.contains("Select a worktree"));
+    m.rows.push(Row {
+        path: "picked".into(),
+        ..Default::default()
+    });
+    m.rank();
+    let expected = Some(PickerOutcome::OpenFull("picked".into()));
+    let mut keys = vec![KeyEvent::new(K::F(11), M::NONE)];
+    for c in "fFаА".chars() {
+        keys.push(KeyEvent::new(K::Char(c), M::NONE));
+    }
+    for c in "zZяЯ".chars() {
+        for modifiers in [M::CONTROL | M::SHIFT, M::ALT] {
+            keys.push(KeyEvent::new(K::Char(c), modifiers));
+        }
+    }
+    for c in ['Z', 'Я'] {
+        for modifiers in [M::CONTROL, M::ALT | M::SHIFT] {
+            keys.push(KeyEvent::new(K::Char(c), modifiers));
+        }
+    }
+    for key in keys {
+        for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+            assert_eq!(m.key(KeyEvent { kind, ..key }, false), None);
+        }
+        assert_eq!(m.key(key, false), expected);
+    }
+    assert_eq!(m.key(KeyEvent::new(K::Char('z'), M::CONTROL), false), None);
+    m.focus = Focus::Query;
+    for c in "fFаА".chars() {
+        assert_eq!(m.key(KeyEvent::new(K::Char(c), M::NONE), false), None);
+    }
+    assert_eq!(m.query, "fFаА");
+    m.query.clear();
+    m.rank();
+    m.focus = Focus::Name(String::new());
+    assert_eq!(m.key(f, false), None);
+    assert!(matches!(&m.focus, Focus::Name(s) if s == "f"));
+    m.focus = Focus::Confirm(PickerOutcome::Remove("picked".into()));
+    assert_eq!(m.key(f, false), None);
+    assert!(matches!(m.focus, Focus::Nav));
+}
+
 fn valid_name(s: &str) -> bool {
     crate::git::validate_branch_name(s).is_ok()
         && !s.starts_with('-')

@@ -24,6 +24,7 @@ pub enum PickerOutcome {
     Create(String),
     Remove(PathBuf),
     ExecAgent(PathBuf),
+    OpenFull(PathBuf),
     Cancelled,
 }
 

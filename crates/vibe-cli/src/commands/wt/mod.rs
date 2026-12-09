@@ -167,6 +167,7 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
     Ok(HostHooks {
         transport: Some(&http),
         exec_agent: Some(&picker_agent),
+        open_full: None,
         display_override: Some(display),
         offline,
     }

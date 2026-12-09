@@ -11,7 +11,10 @@ use ratatui_crossterm::{
     CrosstermBackend,
     crossterm::{
         cursor::{Hide, Show},
-        event::{self, Event, KeyEventKind},
+        event::{
+            self, Event, KeyEventKind, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+            PushKeyboardEnhancementFlags,
+        },
         execute,
         terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
     },
@@ -22,9 +25,14 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-struct Screen;
+struct Screen {
+    keyboard_pushed: bool,
+}
 impl Drop for Screen {
     fn drop(&mut self) {
+        if self.keyboard_pushed {
+            let _ = execute!(io::stderr(), PopKeyboardEnhancementFlags);
+        }
         let _ = execute!(io::stderr(), Show, LeaveAlternateScreen);
         let _ = terminal::disable_raw_mode();
     }
@@ -87,7 +95,7 @@ fn draw(area: Rect, buf: &mut Buffer, m: &mut Model) {
     };
     Paragraph::new(body).render(right, buf);
     if area.height >= 4 {
-        Paragraph::new(format!("{}\nEnter switch · / filter · Tab preview · ^N create · ^X remove · ^E agent · Esc cancel",safe_text(&m.message))).render(Rect::new(0,area.height-2,area.width,2),buf);
+        Paragraph::new(format!("{}\nEnter switch · [F] Full · / filter · Tab preview · ^N create · ^X remove · ^E agent · Esc cancel",safe_text(&m.message))).render(Rect::new(0,area.height-2,area.width,2),buf);
     }
 }
 pub(super) fn run(
@@ -98,8 +106,18 @@ pub(super) fn run(
 ) -> WtResult<PickerOutcome> {
     let err = |e| WtError::io("interactive terminal", e);
     terminal::enable_raw_mode().map_err(err)?;
-    let _restore = Screen;
+    let mut restore = Screen {
+        keyboard_pushed: false,
+    };
     execute!(io::stderr(), EnterAlternateScreen, Hide).map_err(err)?;
+    restore.keyboard_pushed = execute!(
+        io::stderr(),
+        PushKeyboardEnhancementFlags(
+            KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
+        )
+    )
+    .is_ok();
     let mut term = Terminal::new(CrosstermBackend::new(io::stderr())).map_err(err)?;
     let mut m = Model {
         message: "Reading worktree inventory…".into(),
@@ -122,7 +140,7 @@ pub(super) fn run(
         }
         if event::poll(next.saturating_duration_since(Instant::now())).map_err(err)? {
             match event::read().map_err(err)? {
-                Event::Key(k) if k.kind != KeyEventKind::Release => {
+                Event::Key(k) if k.kind == KeyEventKind::Press => {
                     if let Some(out) = m.key(k, host) {
                         return Ok(out);
                     }

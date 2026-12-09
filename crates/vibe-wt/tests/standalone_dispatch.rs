@@ -179,6 +179,7 @@ fn host_boundary_uses_explicit_transport_and_policy() {
         let host = HostHooks {
             transport: Some(&fake),
             exec_agent: Some(&agent),
+            open_full: None,
             display_override: Some(vibe_wt::display::DisplayPolicy::Plain),
             offline,
         };

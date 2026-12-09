@@ -58,6 +58,9 @@ pub struct HostHooks<'a> {
     /// Agent launcher for the interactive picker.
     #[allow(clippy::type_complexity)]
     pub exec_agent: Option<&'a dyn Fn(&Path) -> Result<(), WtError>>,
+    /// Open the full worktree UI at the selected path after terminal restoration.
+    #[allow(clippy::type_complexity)]
+    pub open_full: Option<&'a dyn Fn(&Path) -> WtResult<()>>,
     /// Display mode already resolved by the host.
     pub display_override: Option<DisplayPolicy>,
     /// Host policy can forbid network even without the CLI flag.
