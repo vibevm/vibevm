@@ -78,6 +78,9 @@ fn shared_flags_help_and_cache_only_statusline() {
         for args in [
             &["--help"][..],
             &["switch", "--help"],
+            &["family", "--help"],
+            &["family", "children", "--help"],
+            &["family", "reparent", "--help"],
             &["hooks", "cancel", "-h"],
         ] {
             let help = String::from_utf8(invoke(args)).unwrap();

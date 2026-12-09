@@ -68,7 +68,13 @@ impl Preview<'_> {
         } else {
             note
         };
-        let plan = serde_json::json!({"agent":launcher.kind.as_str(),"launcher":launcher.name,"program":program,"argv":([standing,*args].concat()),"env_overrides":env,"use_prefix":policy.use_prefix,"agy_carrier":(launcher.kind==HarnessKind::Agy).then_some(policy.carrier.as_str()),"worktree_target":worktree_target.label(),"target_dir":target,"source_kind":source_kind,"delivery_mode":mode,"store_access_roots":store.roots,"store_access_enabled":store.value.is_some(),"note":note});
+        let (parent, transfer_dirty) = match worktree_target {
+            super::worktree_mods::WorktreeTarget::Child { transfer_dirty, .. } => {
+                (Some(parent_snapshot(source)?), Some(*transfer_dirty))
+            }
+            _ => (None, None),
+        };
+        let plan = serde_json::json!({"agent":launcher.kind.as_str(),"launcher":launcher.name,"program":program,"argv":([standing,*args].concat()),"env_overrides":env,"use_prefix":policy.use_prefix,"agy_carrier":(launcher.kind==HarnessKind::Agy).then_some(policy.carrier.as_str()),"worktree_target":worktree_target.label(),"parent_worktree":parent,"transfer_dirty":transfer_dirty,"target_dir":target,"source_kind":source_kind,"delivery_mode":mode,"store_access_roots":store.roots,"store_access_enabled":store.value.is_some(),"note":note});
         if ctx.is_json() {
             ctx.emit_json(&plan)?;
         } else if json {
@@ -78,4 +84,41 @@ impl Preview<'_> {
         }
         Ok(ChildOutcome::from_code(0))
     }
+}
+
+// Read Git and the last published family snapshot, never discover/reconcile on preview.
+fn parent_snapshot(path: &Path) -> Result<serde_json::Value> {
+    let read = |args: &[&str]| -> Result<String> {
+        let output = vibe_wt::run_git(path, args, &[], None)?;
+        anyhow::ensure!(
+            output.success,
+            "cannot preview child parent: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let text = std::str::from_utf8(&output.stdout)?;
+        Ok(text
+            .strip_suffix("\r\n")
+            .or_else(|| text.strip_suffix("\n"))
+            .unwrap_or(text)
+            .to_owned())
+    };
+    let common = read(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let admin = read(&["rev-parse", "--absolute-git-dir"])?;
+    let family = vibe_wt::family::FamilyStore::new(Path::new(&common)).read()?;
+    let primary = Path::new(&admin) == Path::new(&common);
+    let relative = Path::new(&admin)
+        .strip_prefix(&common)?
+        .to_str()
+        .context("non-UTF8 Git admin path")?
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    let git_id = if primary { "primary" } else { &relative };
+    let id = family
+        .nodes
+        .values()
+        .find(|n| n.git_id == git_id)
+        .map(|n| n.id.as_str())
+        .or(primary.then_some("wt0"));
+    Ok(
+        serde_json::json!({"id":id,"path":vibe_wt::strip_verbatim_prefix(path),"branch":read(&["symbolic-ref","--short","HEAD"])?,"oid":read(&["rev-parse","--verify","HEAD^{commit}"])?}),
+    )
 }

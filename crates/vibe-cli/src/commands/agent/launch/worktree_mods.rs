@@ -10,6 +10,10 @@ pub(crate) enum WorktreeTarget {
     CurrentWorktree,
     CreateAuto,
     CreateOrOpenNamed(String),
+    Child {
+        name: Option<String>,
+        transfer_dirty: bool,
+    },
     Existing(String),
     Picker,
 }
@@ -21,6 +25,8 @@ impl WorktreeTarget {
             Self::CreateAuto => "create-auto",
             Self::CreateOrOpenNamed(_) => "create-or-open-named",
             Self::Existing(_) => "existing",
+            Self::Child { name: None, .. } => "create-child-auto",
+            Self::Child { name: Some(_), .. } => "create-child-named",
             Self::Picker => "picker",
         }
     }
@@ -39,6 +45,8 @@ pub(crate) struct WorktreeMods {
     pub explicit_strategy: bool,
     pub force_merge: bool,
     pub force_remove: bool,
+    child_flag: bool,
+    no_stash: bool,
 }
 impl WorktreeMods {
     pub(super) fn new(hosted: bool) -> Self {
@@ -52,6 +60,8 @@ impl WorktreeMods {
             explicit_strategy: false,
             force_merge: false,
             force_remove: false,
+            child_flag: false,
+            no_stash: false,
         }
     }
     fn set_target(&mut self, target: WorktreeTarget) -> Result<()> {
@@ -102,6 +112,35 @@ impl WorktreeMods {
                 );
                 self.set_target(CreateOrOpenNamed(name.into()))?;
             }
+            "+child" => {
+                let name = words.next_if(|s| is_valid_literal_branch_name(s));
+                self.set_target(Child {
+                    name,
+                    transfer_dirty: true,
+                })?;
+            }
+            w if w.starts_with("+child=") => {
+                let name = &w[7..];
+                ensure!(
+                    is_valid_literal_branch_name(name),
+                    "invalid literal child branch name"
+                );
+                self.set_target(Child {
+                    name: Some(name.into()),
+                    transfer_dirty: true,
+                })?;
+            }
+            "--child" => {
+                ensure!(!self.child_flag, "duplicate --child");
+                self.child_flag = true;
+            }
+            "--no-stash" | "+no-stash" => {
+                ensure!(!self.no_stash, "duplicate no-stash option");
+                self.no_stash = true;
+            }
+            w if w.starts_with("--child=") || w.starts_with("--no-stash=") => {
+                bail!("boolean option does not accept a value: {w}")
+            }
             "+wtui" => self.set_target(Picker)?,
             "--worktree" => self.set_target(Existing(
                 words
@@ -133,7 +172,7 @@ impl WorktreeMods {
                 self.force_remove = true;
             }
             w if w.starts_with('+') => bail!(
-                "unknown modifier {w}; expected +wt[=<name>], +wtui, +ask, +keep, +merge[/force] or +remove[/force]; use -- +... to pass a native argument"
+                "unknown modifier {w}; expected +wt[=<name>], +child[=<name>], +no-stash, +wtui, +ask, +keep, +merge[/force] or +remove[/force]; use -- +... to pass a native argument"
             ),
             _ => return Ok(false),
         }
@@ -145,6 +184,23 @@ impl WorktreeMods {
             !(self.force_merge && self.force_remove),
             "conflicting force flags"
         );
+        if self.child_flag {
+            let name = match &self.target {
+                WorktreeTarget::CreateAuto => None,
+                WorktreeTarget::CreateOrOpenNamed(n) => Some(n.clone()),
+                _ => bail!("--child requires +wt without another worktree selector"),
+            };
+            self.target = WorktreeTarget::Child {
+                name,
+                transfer_dirty: true,
+            };
+        }
+        if self.no_stash {
+            let WorktreeTarget::Child { transfer_dirty, .. } = &mut self.target else {
+                bail!("--no-stash requires child mode");
+            };
+            *transfer_dirty = false;
+        }
         let forced = if self.force_merge {
             Some(Merge)
         } else if self.force_remove {
@@ -169,6 +225,7 @@ impl WorktreeMods {
             self.target,
             WorktreeTarget::CreateAuto
                 | WorktreeTarget::CreateOrOpenNamed(_)
+                | WorktreeTarget::Child { .. }
                 | WorktreeTarget::Picker
         ) {
             self.strategy = Ask;
@@ -215,6 +272,64 @@ mod tests {
                 .strategy,
             Keep
         );
+    }
+    #[test]
+    fn wtf_child_grammar_and_native_boundary() {
+        for hosted in [false, true] {
+            for (args, name, dirty, tail) in [
+                (vec!["+child"], None, true, vec![]),
+                (vec!["+child", "fix"], Some("fix"), true, vec![]),
+                (vec!["+child=fix", "--no-stash"], Some("fix"), false, vec![]),
+                (vec!["+wt", "--child", "fix"], None, true, vec!["fix"]),
+                (vec!["+wt", "fix", "--child"], Some("fix"), true, vec![]),
+                (
+                    vec!["+wt=fix", "--child", "+no-stash"],
+                    Some("fix"),
+                    false,
+                    vec![],
+                ),
+                (vec!["+child", "--", "fix"], None, true, vec!["fix"]),
+                (
+                    vec!["+child", "--", "--", "+no-stash"],
+                    None,
+                    true,
+                    vec!["--", "+no-stash"],
+                ),
+            ] {
+                let request = parse(&[&["probe"][..], &args].concat(), hosted).unwrap();
+                assert_eq!(
+                    request.mods.target,
+                    Child {
+                        name: name.map(str::to_owned),
+                        transfer_dirty: dirty
+                    }
+                );
+                assert_eq!(request.mods.strategy, Ask);
+                assert_eq!(request.native, tail);
+            }
+            for args in [
+                vec!["--child"],
+                vec!["--no-stash"],
+                vec!["+wt", "+no-stash"],
+                vec!["+wt", "+child"],
+                vec!["+wtui", "--child"],
+                vec!["+wtui", "+child"],
+                vec!["--worktree", "fix", "--child"],
+                vec!["+child", "--child"],
+                vec!["+wt", "--child", "--child"],
+                vec!["+child", "+child"],
+                vec!["+child", "+no-stash", "--no-stash"],
+                vec!["+wt/child"],
+                vec!["+child="],
+                vec!["+child=a b"],
+                vec!["+wt", "--child=fix"],
+            ] {
+                assert!(
+                    parse(&[&["probe"][..], &args].concat(), hosted).is_err(),
+                    "{args:?}"
+                );
+            }
+        }
     }
     #[test]
     fn uwt_distinct_force_flags() {

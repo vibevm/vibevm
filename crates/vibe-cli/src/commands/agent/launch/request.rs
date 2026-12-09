@@ -43,6 +43,8 @@ impl Request {
                     word.split('=').next(),
                     Some(
                         "--worktree"
+                            | "--child"
+                            | "--no-stash"
                             | "--on-exit"
                             | "--force-merge"
                             | "--force-remove"

@@ -19,6 +19,9 @@ use vibe_wt::{
 
 pub(crate) struct WorktreeLease {
     pub path: PathBuf,
+    pub child_family_id: Option<String>,
+    pub parent_family_id: Option<String>,
+    pub parent_parent_id: Option<String>,
     pub branch: String,
     pub launch_base_branch: String,
     pub launch_base_oid: String,
@@ -51,6 +54,42 @@ impl WorktreeLease {
                     && w.branch.as_ref() == Some(&self.branch)),
             "worktree path, repository or branch changed during launch"
         );
+        if let Some(id) = &self.child_family_id {
+            let family = vibe_wt::family::reconcile(&vibe_wt::family::FamilyStore::new(
+                &repo.git_common_dir,
+            ))?;
+            let child = family.nodes.get(id).context("child identity changed")?;
+            ensure!(
+                std::path::Path::new(&child.path) == self.path
+                    && child.branch.as_ref() == Some(&self.branch),
+                "child checkout changed"
+            );
+            ensure!(
+                child.parent_id == self.parent_family_id,
+                "child parent changed"
+            );
+            let parent = self
+                .parent_family_id
+                .as_ref()
+                .and_then(|id| family.nodes.get(id))
+                .context("parent no longer live")?;
+            ensure!(
+                parent.branch.as_ref() == Some(&self.launch_base_branch)
+                    && parent.parent_id == self.parent_parent_id,
+                "parent branch or parent edge changed"
+            );
+            ensure!(
+                std::path::Path::new(&parent.path).is_dir(),
+                "parent checkout unavailable"
+            );
+            ensure!(
+                !family
+                    .nodes
+                    .values()
+                    .any(|n| n.parent_id.as_ref() == Some(id)),
+                "worktree has living children"
+            );
+        }
         Ok(())
     }
     fn dirty(&self, repo: &RepoContext) -> Result<bool> {
@@ -145,6 +184,7 @@ impl WorktreeLease {
             &MergeOptions {
                 target: Some(self.launch_base_branch.clone()),
                 keep: true,
+                expected_target_oid: (!force).then(|| self.launch_base_oid.clone()),
                 squash: force && (dirty || diverged),
                 rebase: force && diverged,
                 yes,

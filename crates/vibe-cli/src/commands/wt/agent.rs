@@ -170,7 +170,7 @@ pub(crate) fn launch_request(
         ensure!(!request.pick, "dry-run requires an explicit launcher name");
         let selected = match &mods.target {
             Target::Existing(s) => Some(target_dir(cwd, Some(s))?),
-            Target::CreateAuto | Target::Picker => None,
+            Target::CreateAuto | Target::Picker | Target::Child { .. } => None,
             Target::CreateOrOpenNamed(s) => {
                 let out = run_git(cwd, &["worktree", "list", "--porcelain", "-z"], &[], None)?;
                 ensure!(out.success, "cannot list worktrees");
@@ -200,8 +200,8 @@ pub(crate) fn launch_request(
         .worktree_root
         .as_deref()
         .context("launch requires a calling worktree")?;
-    let base = repo.git_checked(cwd, &["symbolic-ref", "--short", "HEAD"])?;
-    let oid = vibe_wt::branch_oid(&repo, &base)?;
+    let mut base = repo.git_checked(cwd, &["symbolic-ref", "--short", "HEAD"])?;
+    let mut oid = vibe_wt::branch_oid(&repo, &base)?;
     let target = if mods.target == Target::Picker {
         ensure!(
             !ctx.is_unattended()
@@ -229,6 +229,7 @@ pub(crate) fn launch_request(
     } else {
         mods.target.clone()
     };
+    let mut family = None;
     let (path, dir_created, branch_created, wanted) = match target {
         Target::CreateAuto | Target::CreateOrOpenNamed(_) => {
             let name = if let Target::CreateOrOpenNamed(s) = &target {
@@ -238,6 +239,80 @@ pub(crate) fn launch_request(
             };
             let r = switch(&repo, cwd, env, yes, &base, name)?;
             (r.target_path, r.created, r.branch_created, r.branch)
+        }
+        Target::Child {
+            name,
+            transfer_dirty,
+        } => {
+            let report = run_switch(
+                cwd,
+                env,
+                &SwitchOptions {
+                    target: name.unwrap_or_default(),
+                    child: true,
+                    create: true,
+                    no_cd: true,
+                    yes,
+                    no_stash: !transfer_dirty,
+                    require_new_branch: true,
+                    defer_family_publish: true,
+                    ..Default::default()
+                },
+            )?;
+            let op = report
+                .pending_op_id
+                .as_deref()
+                .context("missing deferred child operation")?;
+            let mut publish = || -> Result<_> {
+                let parent_id = report
+                    .parent_family_id
+                    .as_ref()
+                    .context("missing parent ID")?;
+                let snapshot = vibe_wt::family::FamilyStore::new(&repo.git_common_dir).read()?;
+                let parent = snapshot
+                    .nodes
+                    .get(parent_id)
+                    .context("parent disappeared during acquisition")?;
+                base = report
+                    .parent_branch
+                    .clone()
+                    .context("missing verified parent branch")?;
+                oid = report
+                    .parent_oid
+                    .clone()
+                    .context("missing verified parent OID")?;
+                ensure!(
+                    parent.branch.as_ref() == Some(&base),
+                    "parent branch changed during acquisition"
+                );
+                super::hydrate::hydrate_protected(
+                    Some(donor),
+                    &report.target_path,
+                    None,
+                    &report.protected_paths,
+                )?;
+                let node = vibe_wt::finalize_pending_child(
+                    &repo,
+                    op,
+                    report.transfer_mode.context("missing transfer mode")?,
+                )?;
+                Ok((node.id, parent_id.clone(), parent.parent_id.clone()))
+            };
+            family = Some(match publish() {
+                Ok(ids) => ids,
+                Err(error) => {
+                    vibe_wt::mark_pending_child_partial(&repo, op).context(format!(
+                        "child retained after acquisition failure: {error:#}"
+                    ))?;
+                    return Err(error);
+                }
+            });
+            (
+                report.target_path,
+                report.created,
+                report.branch_created,
+                report.branch,
+            )
         }
         Target::Existing(s) => (target_dir(cwd, Some(&s))?, false, false, None),
         _ => (donor.to_owned(), false, false, None),
@@ -257,7 +332,14 @@ pub(crate) fn launch_request(
         wanted.as_ref().is_none_or(|n| n == &branch),
         "worktree changed during acquisition"
     );
+    let (child_family_id, parent_family_id, parent_parent_id) = family
+        .map_or((None, None, None), |(child, parent, edge)| {
+            (Some(child), Some(parent), edge)
+        });
     let lease = WorktreeLease {
+        child_family_id,
+        parent_family_id,
+        parent_parent_id,
         path,
         branch,
         launch_base_branch: base,
@@ -267,7 +349,7 @@ pub(crate) fn launch_request(
         is_primary: index == 0,
     };
     lease.admit(&mods)?;
-    if lease.dir_created {
+    if lease.dir_created && lease.child_family_id.is_none() {
         super::hydrate::hydrate(Some(donor), &lease.path, None)?;
     }
     lease.verify(&repo)?;
