@@ -14,6 +14,7 @@ pub mod config;
 pub mod display;
 pub mod env;
 pub mod error;
+pub mod family;
 pub mod forge;
 pub mod git;
 pub mod hooks;
