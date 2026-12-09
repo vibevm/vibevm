@@ -24,7 +24,7 @@ pub struct Frappe;
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Latte;
 
-const MOCHA: [(Role, Rgb); 16] = [
+const MOCHA: [(Role, Rgb); 17] = [
     (Role::Base, Rgb(30, 30, 46)),       // #1e1e2e
     (Role::Surface0, Rgb(49, 50, 68)),   // #313244
     (Role::Surface1, Rgb(69, 71, 90)),   // #45475a
@@ -41,9 +41,10 @@ const MOCHA: [(Role, Rgb); 16] = [
     (Role::Paper, Rgb(49, 50, 68)),
     (Role::ButtonOn, Rgb(203, 166, 247)),
     (Role::ButtonOff, Rgb(69, 71, 90)),
+    (Role::VibeOrange, Rgb::hex(0xfab387)),
 ];
 
-const MACCHIATO: [(Role, Rgb); 16] = [
+const MACCHIATO: [(Role, Rgb); 17] = [
     (Role::Base, Rgb(36, 39, 58)),       // #24273a
     (Role::Surface0, Rgb(54, 58, 79)),   // #363a4f
     (Role::Surface1, Rgb(73, 77, 100)),  // #494d64
@@ -60,9 +61,10 @@ const MACCHIATO: [(Role, Rgb); 16] = [
     (Role::Paper, Rgb(54, 58, 79)),
     (Role::ButtonOn, Rgb(198, 160, 246)),
     (Role::ButtonOff, Rgb(73, 77, 100)),
+    (Role::VibeOrange, Rgb::hex(0xf5a97f)),
 ];
 
-const FRAPPE: [(Role, Rgb); 16] = [
+const FRAPPE: [(Role, Rgb); 17] = [
     (Role::Base, Rgb(48, 52, 70)),       // #303446
     (Role::Surface0, Rgb(65, 69, 89)),   // #414559
     (Role::Surface1, Rgb(81, 87, 109)),  // #51576d
@@ -79,9 +81,10 @@ const FRAPPE: [(Role, Rgb); 16] = [
     (Role::Paper, Rgb(65, 69, 89)),
     (Role::ButtonOn, Rgb(202, 158, 230)),
     (Role::ButtonOff, Rgb(81, 87, 109)),
+    (Role::VibeOrange, Rgb::hex(0xef9f76)),
 ];
 
-const LATTE: [(Role, Rgb); 16] = [
+const LATTE: [(Role, Rgb); 17] = [
     (Role::Base, Rgb(239, 241, 245)),     // #eff1f5
     (Role::Surface0, Rgb(204, 208, 218)), // #ccd0da
     (Role::Surface1, Rgb(188, 192, 204)), // #bcc0cc
@@ -98,11 +101,12 @@ const LATTE: [(Role, Rgb); 16] = [
     (Role::Paper, Rgb(204, 208, 218)),
     (Role::ButtonOn, Rgb(136, 57, 239)),
     (Role::ButtonOff, Rgb(188, 192, 204)),
+    (Role::VibeOrange, Rgb::hex(0x9a4c10)),
 ];
 
 /// Look up a role in a Catppuccin table. Total over `Role`; falls back to the
 /// base rather than panicking (domain logic never unwinds).
-fn lookup(table: &[(Role, Rgb); 16], role: Role) -> Rgb {
+fn lookup(table: &[(Role, Rgb); 17], role: Role) -> Rgb {
     for (r, rgb) in table.iter() {
         if *r == role {
             return *rgb;
@@ -113,6 +117,20 @@ fn lookup(table: &[(Role, Rgb); 16], role: Role) -> Rgb {
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens")]
 impl Palette for Mocha {
+    fn rainbow(&self) -> &[Rgb; 8] {
+        const SLOTS: [Rgb; 8] = [
+            Rgb::hex(0xf38b98),
+            Rgb::hex(0xfab387),
+            Rgb::hex(0xc5de82),
+            Rgb::hex(0x94e2bc),
+            Rgb::hex(0x89dceb),
+            Rgb::hex(0x89b4fa),
+            Rgb::hex(0xcba6f7),
+            Rgb::hex(0xf5a2d0),
+        ];
+        &SLOTS
+    }
+
     fn role(&self, role: Role) -> Rgb {
         lookup(&MOCHA, role)
     }
@@ -126,6 +144,20 @@ impl Palette for Mocha {
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens")]
 impl Palette for Macchiato {
+    fn rainbow(&self) -> &[Rgb; 8] {
+        const SLOTS: [Rgb; 8] = [
+            Rgb::hex(0xed8796),
+            Rgb::hex(0xf5a97f),
+            Rgb::hex(0xbed781),
+            Rgb::hex(0x8bd5ad),
+            Rgb::hex(0x91d7e3),
+            Rgb::hex(0x8aadf4),
+            Rgb::hex(0xc6a0f6),
+            Rgb::hex(0xf0a0ca),
+        ];
+        &SLOTS
+    }
+
     fn role(&self, role: Role) -> Rgb {
         lookup(&MACCHIATO, role)
     }
@@ -139,6 +171,20 @@ impl Palette for Macchiato {
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens")]
 impl Palette for Frappe {
+    fn rainbow(&self) -> &[Rgb; 8] {
+        const SLOTS: [Rgb; 8] = [
+            Rgb::hex(0xe78284),
+            Rgb::hex(0xef9f76),
+            Rgb::hex(0xbbd27c),
+            Rgb::hex(0x81c8a9),
+            Rgb::hex(0x99d1db),
+            Rgb::hex(0x8caaee),
+            Rgb::hex(0xca9ee6),
+            Rgb::hex(0xe99cc3),
+        ];
+        &SLOTS
+    }
+
     fn role(&self, role: Role) -> Rgb {
         lookup(&FRAPPE, role)
     }
@@ -152,6 +198,20 @@ impl Palette for Frappe {
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens")]
 impl Palette for Latte {
+    fn rainbow(&self) -> &[Rgb; 8] {
+        const SLOTS: [Rgb; 8] = [
+            Rgb::hex(0xb63244),
+            Rgb::hex(0x9a4c10),
+            Rgb::hex(0x647218),
+            Rgb::hex(0x26734c),
+            Rgb::hex(0x086d85),
+            Rgb::hex(0x395aa6),
+            Rgb::hex(0x7839ab),
+            Rgb::hex(0xa42e72),
+        ];
+        &SLOTS
+    }
+
     fn role(&self, role: Role) -> Rgb {
         lookup(&LATTE, role)
     }
@@ -216,6 +276,7 @@ mod tests {
             Role::Paper,
             Role::ButtonOn,
             Role::ButtonOff,
+            Role::VibeOrange,
         ];
         for r in all {
             for table in [MOCHA, MACCHIATO, FRAPPE, LATTE] {

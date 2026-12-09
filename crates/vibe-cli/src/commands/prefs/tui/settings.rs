@@ -17,13 +17,19 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#r
 
 use super::form::default_body;
 use super::registry::{PageDecl, PageRegistry};
+use crate::commands::tree::tui::settings::ui_prefs::{
+    COLOR_HEURISTIC, DEFAULT_MODE, DEFAULT_VIEW, FAMILY_MODE, MONOCHROME_ROLE,
+};
 
 // ── the group ids (stable, #stable-id-law) ───────────────────────────────────
 
 /// The "Appearance" group — presentation keys (palette + rendering tier).
 pub const GROUP_APPEARANCE: &str = "vibe.prefs.appearance";
 
-/// The "Tree" group — `vibe tree` behaviour keys (mode / sort / shape / order).
+/// Worktree family colors, view and grouping.
+pub const GROUP_WORKTREES: &str = "vibe.prefs.worktrees";
+
+/// Tree display mode, sort, shape and block order.
 pub const GROUP_TREE: &str = "vibe.prefs.tree";
 
 /// The "Spots" group — Telegram accounts, Spot repositories, and Spot package buffer (`PROP-088`).
@@ -109,6 +115,51 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         .with_parent(GROUP_APPEARANCE)
         .with_weight(40)
         .with_keys(&["vibe.editor.width", "vibe.editor.column-width"])
+        .with_body(default_body),
+        PageDecl::new(
+            "vibe.prefs.appearance.startup-mode",
+            "Startup mode",
+            l.tr(
+                "Choose full, zen or simple at startup.",
+                "Выбор режима full, zen или simple при запуске.",
+            ),
+        )
+        .with_weight(50)
+        .with_parent(GROUP_APPEARANCE)
+        .with_keys(&[DEFAULT_MODE])
+        .with_body(default_body),
+        PageDecl::new(
+            GROUP_WORKTREES,
+            "Worktrees",
+            l.tr(
+                "Worktree colors and views.",
+                "Цвета и представления рабочих деревьев.",
+            ),
+        )
+        .with_weight(40),
+        PageDecl::new(
+            "vibe.prefs.worktrees.color",
+            "Color",
+            l.tr(
+                "Family colors or one semantic color.",
+                "Цвета семейств или единый цвет.",
+            ),
+        )
+        .with_weight(10)
+        .with_parent(GROUP_WORKTREES)
+        .with_keys(&[COLOR_HEURISTIC, MONOCHROME_ROLE])
+        .with_body(default_body),
+        PageDecl::new(
+            "vibe.prefs.worktrees.view",
+            "View",
+            l.tr(
+                "Default layout and family grouping.",
+                "Представление по умолчанию и группировка по семействам.",
+            ),
+        )
+        .with_weight(20)
+        .with_parent(GROUP_WORKTREES)
+        .with_keys(&[DEFAULT_VIEW, FAMILY_MODE])
         .with_body(default_body),
         // ── Tree group ──────────────────────────────────────────────────────
         PageDecl::new(
@@ -217,6 +268,15 @@ pub(crate) fn localized_page_name<'a>(
     lang: crate::commands::tg_i18n::UiLang,
 ) -> &'a str {
     match (id, name) {
+        ("vibe.prefs.appearance.startup-mode", "Startup mode" | "Режим запуска") => {
+            lang.tr("Startup mode", "Режим запуска")
+        }
+        (GROUP_WORKTREES, "Worktrees" | "Рабочие деревья") => {
+            lang.tr("Worktrees", "Рабочие деревья")
+        }
+        ("vibe.prefs.worktrees.color", "Color" | "Цвет") => lang.tr("Color", "Цвет"),
+        ("vibe.prefs.worktrees.view", "View" | "Вид") => lang.tr("View", "Вид"),
+
         ("vibe.prefs.appearance.editor", "Editor") => lang.tr("Editor", "Редактор"),
         (GROUP_APPEARANCE, "Appearance") => lang.tr("Appearance", "Внешний вид"),
         ("vibe.prefs.appearance.language", "Language / Язык") => {
@@ -281,16 +341,16 @@ mod tests {
     }
 
     #[test]
-    fn builtin_registry_has_three_groups_and_eleven_leaf_pages() {
+    fn builtin_registry_has_four_groups_and_fifteen_leaf_pages() {
         let r = builtin_registry();
-        // 3 group declarations (Appearance, Tree, Spot) + 11 leaf pages = 14 declarations.
-        assert_eq!(r.pages().len(), 15);
+        // Four groups + fifteen leaf pages.
+        assert_eq!(r.pages().len(), 19);
         let leaves = r.pages().iter().filter(|d| d.parent_id.is_some()).count();
-        assert_eq!(leaves, 12, "eleven leaf pages under the three groups");
+        assert_eq!(leaves, 15);
     }
 
     #[test]
-    fn builtin_tree_resolves_three_groups_with_their_children() {
+    fn builtin_tree_resolves_four_groups_with_their_children() {
         let r = builtin_registry();
         let roots = r.tree(true);
         // No unresolved parents → no synthetic "Other".
@@ -299,15 +359,61 @@ mod tests {
             "built-in pages resolve cleanly, no Other group"
         );
         let group_ids: Vec<&str> = roots.iter().map(|n| n.id.as_str()).collect();
-        assert_eq!(group_ids, [GROUP_APPEARANCE, GROUP_TREE, GROUP_SPOT]);
+        assert_eq!(
+            group_ids,
+            [GROUP_APPEARANCE, GROUP_TREE, GROUP_SPOT, GROUP_WORKTREES]
+        );
         // Appearance has language + palette + tier; Tree has mode + sort + shape + static-first;
         // Spot has accounts + repositories + packages + local cache.
         let appearance = roots.iter().find(|n| n.id == GROUP_APPEARANCE).unwrap();
-        assert_eq!(appearance.children.len(), 4);
+        assert_eq!(appearance.children.len(), 5);
         let tree = roots.iter().find(|n| n.id == GROUP_TREE).unwrap();
         assert_eq!(tree.children.len(), 4);
+        let worktrees = roots.iter().find(|n| n.id == GROUP_WORKTREES).unwrap();
+        assert_eq!(worktrees.children.len(), 2);
         let spot = roots.iter().find(|n| n.id == GROUP_SPOT).unwrap();
         assert_eq!(spot.children.len(), 4);
+    }
+
+    #[test]
+    fn vfs2_pref_pages_render_all_five_defaults_with_typed_controls() {
+        use super::super::{form::control::FieldControl, registry::BodyCtx};
+        use crate::commands::tree::tui::settings::build_schema;
+        let schema = build_schema();
+        let prefs = vibe_settings::resolver::resolve(
+            Default::default(),
+            &schema,
+            Default::default(),
+            Default::default(),
+        );
+        let ctx = BodyCtx {
+            prefs: &prefs,
+            schema: &schema,
+            has_project: false,
+        };
+        let pages = builtin_pages();
+        for (page, keys) in [
+            ("vibe.prefs.appearance.startup-mode", &[DEFAULT_MODE][..]),
+            (
+                "vibe.prefs.worktrees.color",
+                &[COLOR_HEURISTIC, MONOCHROME_ROLE],
+            ),
+            ("vibe.prefs.worktrees.view", &[DEFAULT_VIEW, FAMILY_MODE]),
+        ] {
+            let decl = pages.iter().find(|p| p.id == page).unwrap();
+            let form = (decl.body)(decl, &ctx).form;
+            assert_eq!(form.fields.len(), keys.len());
+            for (field, key) in form.fields.iter().zip(keys) {
+                assert_eq!(&field.key, key);
+                match *key {
+                    DEFAULT_MODE | MONOCHROME_ROLE | DEFAULT_VIEW => {
+                        assert!(matches!(field.control, FieldControl::Selection(_)))
+                    }
+                    _ => assert!(matches!(field.control, FieldControl::Toggle(true))),
+                }
+                assert_eq!(Some(&field.control.current_value()), prefs.get(key));
+            }
+        }
     }
 
     #[test]

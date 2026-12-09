@@ -182,6 +182,13 @@ pub(crate) fn ansi_16(role: Role, is_light: bool) -> Color {
     match role {
         Role::Accent | Role::Selection | Role::ButtonOn => Color::Magenta,
         Role::Love => Color::Red,
+        Role::VibeOrange => {
+            if is_light {
+                Color::Red
+            } else {
+                Color::LightYellow
+            }
+        }
         Role::Gold => Color::Yellow,
         Role::Foam => Color::Green,
         Role::Rose => Color::LightMagenta,

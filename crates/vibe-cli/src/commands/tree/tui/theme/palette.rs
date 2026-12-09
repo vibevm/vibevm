@@ -9,9 +9,9 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens");
 
-/// The sixteen semantic role tokens (PROP-037 §2.2.1). A component names a
+/// The semantic role tokens (PROP-037 §2.2.1). A component names a
 /// role; the active [`Palette`] resolves it to a colour. The first eleven are
-/// the "base" roles (the palette's identity); the last five are **derived**
+/// the "base" roles (the palette's identity); the next five are **derived**
 /// composition tokens (`Selection` = accent ground + base text, `Border` =
 /// muted, `Paper` = surface0, `ButtonOn`/`ButtonOff` = accent/surface1) a
 /// palette may override but usually maps to a base role.
@@ -55,6 +55,8 @@ pub enum Role {
     ButtonOn,
     /// A disabled button (usually `Surface1`).
     ButtonOff,
+    /// Vibe directory identity, independent of the selection accent.
+    VibeOrange,
 }
 
 /// A canonical `sRGB` colour value — the single carrier a [`Palette`] emits.
@@ -66,6 +68,11 @@ pub enum Role {
 pub struct Rgb(pub u8, pub u8, pub u8);
 
 impl Rgb {
+    pub(super) const fn hex(value: u32) -> Self {
+        let [_, r, g, b] = value.to_be_bytes();
+        Self(r, g, b)
+    }
+
     /// const constructor — the only way to build a palette table at const time.
     #[cfg(test)]
     #[must_use]
@@ -106,6 +113,16 @@ impl Rgb {
 pub trait Palette: Send + Sync {
     /// Resolve a semantic [`Role`] to its exact [`Rgb`] in this palette.
     fn role(&self, role: Role) -> Rgb;
+
+    /// Stable family slots: coral, amber, lime, teal, sky, indigo, violet, rose.
+    fn rainbow(&self) -> &[Rgb; 8] {
+        use super::palettes::{Latte, RosePine};
+        if self.is_light() {
+            Latte.rainbow()
+        } else {
+            RosePine.rainbow()
+        }
+    }
     /// Whether this is a light-background palette (drives selection/paper
     /// inversion, PROP-037 §2.2.1).
     fn is_light(&self) -> bool;

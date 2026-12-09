@@ -20,7 +20,7 @@ pub struct RosePine;
 /// first eleven rows are the canonical base roles; the last five are the
 /// derived composition tokens (PROP-037 §2.2.1). Read by the [`Palette`] impl
 /// and the fidelity snapshot test below — so the hex appears exactly once.
-const TABLE: [(Role, Rgb); 16] = [
+const TABLE: [(Role, Rgb); 17] = [
     (Role::Base, Rgb(25, 23, 36)),       // #191724
     (Role::Surface0, Rgb(31, 29, 46)),   // #1f1d2e
     (Role::Surface1, Rgb(38, 35, 58)),   // #26233a
@@ -38,10 +38,25 @@ const TABLE: [(Role, Rgb); 16] = [
     (Role::Paper, Rgb(31, 29, 46)),        // = Surface0
     (Role::ButtonOn, Rgb(196, 167, 231)),  // = Accent
     (Role::ButtonOff, Rgb(38, 35, 58)),    // = Surface1
+    (Role::VibeOrange, Rgb::hex(0xf3a36a)),
 ];
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens")]
 impl Palette for RosePine {
+    fn rainbow(&self) -> &[Rgb; 8] {
+        const SLOTS: [Rgb; 8] = [
+            Rgb::hex(0xe98686),
+            Rgb::hex(0xf3a36a),
+            Rgb::hex(0xc2c77f),
+            Rgb::hex(0x83c4a4),
+            Rgb::hex(0x9ccfd8),
+            Rgb::hex(0x94aafa),
+            Rgb::hex(0xc4a7e7),
+            Rgb::hex(0xed9bbd),
+        ];
+        &SLOTS
+    }
+
     fn role(&self, role: Role) -> Rgb {
         for (r, rgb) in TABLE.iter() {
             if *r == role {
@@ -123,10 +138,11 @@ mod tests {
             Role::Paper,
             Role::ButtonOn,
             Role::ButtonOff,
+            Role::VibeOrange,
         ];
         for r in all {
             let _ = RosePine.role(r);
         }
-        assert_eq!(TABLE.len(), 16);
+        assert_eq!(TABLE.len(), 17);
     }
 }

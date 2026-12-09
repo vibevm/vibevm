@@ -526,6 +526,7 @@ fn builtin_schema() -> Result<Schema, vibe_settings::schema::SchemaError> {
         )?
         .with_default(toml::Value::Integer(78)),
     )?;
+    ui_prefs::register(&mut schema)?;
     Ok(schema)
 }
 
@@ -569,3 +570,4 @@ fn repo_dot_vibe() -> PathBuf {
 mod tests;
 
 mod store;
+pub mod ui_prefs;

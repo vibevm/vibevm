@@ -17,6 +17,10 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#glyph-
 /// `&Glyphs` to every component that draws.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Glyphs {
+    pub vibe_folder: &'static str,
+    pub wt_stripe: &'static str,
+    pub wt_branch: &'static str,
+    pub wt_primary: &'static str,
     /// Tree vertical connector (`│` rich / `|` ascii).
     pub tree_vertical: &'static str,
     /// Tree branch connector (`├` rich / `+` ascii).
@@ -60,6 +64,10 @@ impl Glyphs {
     #[must_use]
     pub fn rich() -> Self {
         Self {
+            vibe_folder: "◧",
+            wt_stripe: "▎",
+            wt_branch: "⎇",
+            wt_primary: "★",
             tree_vertical: "│",
             tree_branch: "├",
             tree_corner: "└",
@@ -86,6 +94,10 @@ impl Glyphs {
     #[must_use]
     pub fn ascii() -> Self {
         Self {
+            vibe_folder: "V",
+            wt_stripe: "|",
+            wt_branch: "Y",
+            wt_primary: "*",
             tree_vertical: "|",
             tree_branch: "+",
             tree_corner: "+",
@@ -161,7 +173,12 @@ mod tests {
             g.scroll_up,
             g.scroll_down,
         ];
-        for s in all {
+        for s in all.into_iter().chain(g.bar).chain([
+            g.vibe_folder,
+            g.wt_stripe,
+            g.wt_branch,
+            g.wt_primary,
+        ]) {
             assert!(s.is_ascii(), "{s:?} must be ASCII at Tier 0");
         }
         assert_eq!(g.bar[0], "#");

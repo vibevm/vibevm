@@ -11,7 +11,7 @@ pub struct MisanthropicLight;
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct MisanthropicDark;
 
-fn color(role: Role, colors: [Rgb; 11]) -> Rgb {
+fn color(role: Role, colors: [Rgb; 12]) -> Rgb {
     match role {
         Role::Base => colors[0],
         Role::Surface0 | Role::Paper => colors[1],
@@ -24,10 +24,11 @@ fn color(role: Role, colors: [Rgb; 11]) -> Rgb {
         Role::Gold => colors[8],
         Role::Foam => colors[9],
         Role::Rose => colors[10],
+        Role::VibeOrange => colors[11],
     }
 }
 
-const LIGHT: [Rgb; 11] = [
+const LIGHT: [Rgb; 12] = [
     Rgb(250, 249, 245),
     Rgb(240, 238, 230),
     Rgb(229, 226, 215),
@@ -39,8 +40,9 @@ const LIGHT: [Rgb; 11] = [
     Rgb(166, 109, 31),
     Rgb(47, 111, 109),
     Rgb(217, 119, 87),
+    Rgb::hex(0x9e501e),
 ];
-const DARK: [Rgb; 11] = [
+const DARK: [Rgb; 12] = [
     Rgb(20, 20, 19),
     Rgb(30, 29, 27),
     Rgb(43, 42, 38),
@@ -52,12 +54,27 @@ const DARK: [Rgb; 11] = [
     Rgb(229, 181, 103),
     Rgb(127, 181, 168),
     Rgb(232, 155, 126),
+    Rgb::hex(0xe7a269),
 ];
 
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens"
 )]
 impl Palette for MisanthropicLight {
+    fn rainbow(&self) -> &[Rgb; 8] {
+        const SLOTS: [Rgb; 8] = [
+            Rgb::hex(0xaa3a37),
+            Rgb::hex(0x9e501e),
+            Rgb::hex(0x6a721f),
+            Rgb::hex(0x327452),
+            Rgb::hex(0x256e7a),
+            Rgb::hex(0x455e98),
+            Rgb::hex(0x764c91),
+            Rgb::hex(0xa73e69),
+        ];
+        &SLOTS
+    }
+
     fn role(&self, role: Role) -> Rgb {
         color(role, LIGHT)
     }
@@ -73,6 +90,20 @@ impl Palette for MisanthropicLight {
     implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens"
 )]
 impl Palette for MisanthropicDark {
+    fn rainbow(&self) -> &[Rgb; 8] {
+        const SLOTS: [Rgb; 8] = [
+            Rgb::hex(0xe98276),
+            Rgb::hex(0xe7a269),
+            Rgb::hex(0xc3ca7c),
+            Rgb::hex(0x82b99b),
+            Rgb::hex(0x87c1c7),
+            Rgb::hex(0x98aae0),
+            Rgb::hex(0xbb9bd2),
+            Rgb::hex(0xdf96b5),
+        ];
+        &SLOTS
+    }
+
     fn role(&self, role: Role) -> Rgb {
         color(role, DARK)
     }

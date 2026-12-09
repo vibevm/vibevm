@@ -213,6 +213,77 @@ fn set_recovers_a_scalar_blocking_the_dotted_descent() {
 }
 
 #[test]
+fn vfs2_ui_and_worktree_prefs_round_trip_l1_failure_and_l2_shadow_reporting() -> anyhow::Result<()>
+{
+    use super::ui_prefs::*;
+    use crate::commands::prefs::LayerPaths;
+    let tmp = tempdir()?;
+    let paths = LayerPaths {
+        l1: tmp.path().join("l1"),
+        l2: tmp.path().join("l2"),
+        l3: tmp.path().join("l3"),
+    };
+    let settings = TreeSettings::with_paths(paths.l1.clone(), paths.l2.clone(), paths.l3.clone());
+    let (mode, wt) = read_ui_prefs(&settings.load());
+    assert_eq!(mode, UiLaunchMode::Full);
+    assert_eq!(
+        wt,
+        WorktreePrefs {
+            color_heuristic: true,
+            monochrome_role: MonochromeRole::Accent,
+            default_view: WorktreeViewMode::Auto,
+            family_mode: true
+        }
+    );
+    for key in [
+        DEFAULT_MODE,
+        COLOR_HEURISTIC,
+        MONOCHROME_ROLE,
+        DEFAULT_VIEW,
+        FAMILY_MODE,
+    ] {
+        assert_eq!(settings.schema().get(key).unwrap().scope, Scope::User);
+        assert!(settings.load().get(key).is_some());
+    }
+    std::fs::write(
+        &paths.l1,
+        "[vibe.ui]\nlanguage = 'en'\n[vibe.worktrees]\ncolor_heuristic = false\nmonochrome_role = 'vibe-orange'\ndefault_view = 'bricks'\nfamily_mode = false\n",
+    )?;
+    assert_eq!(
+        write_default_mode_l1(&paths, UiLaunchMode::Simple)?.shadowed_by,
+        None
+    );
+    assert_eq!(
+        read_ui_prefs(&settings.load()),
+        (
+            UiLaunchMode::Simple,
+            WorktreePrefs {
+                color_heuristic: false,
+                monochrome_role: MonochromeRole::VibeOrange,
+                default_view: WorktreeViewMode::Bricks,
+                family_mode: false
+            }
+        )
+    );
+    assert!(std::fs::read_to_string(&paths.l1)?.contains("language"));
+    for (path, layer) in [(&paths.l2, Layer::L2), (&paths.l3, Layer::L3)] {
+        std::fs::write(path, "[vibe.ui]\ndefault_mode = 'zen'\n")?;
+        assert_eq!(
+            write_default_mode_l1(&paths, UiLaunchMode::Full)?.shadowed_by,
+            Some(layer)
+        );
+        assert_eq!(read_ui_prefs(&settings.load()).0, UiLaunchMode::Zen);
+    }
+    // A regular file as the parent fails on all platforms, even as root.
+    let blocked = LayerPaths {
+        l1: paths.l1.join("not-a-directory"),
+        ..paths
+    };
+    assert!(write_default_mode_l1(&blocked, UiLaunchMode::Zen).is_err());
+    Ok(())
+}
+
+#[test]
 fn classify_helper_is_total() {
     // Smoke: the classifier never panics on the conventional paths.
     let _ = classify(std::path::Path::new("/x/.vibe/settings.toml"));

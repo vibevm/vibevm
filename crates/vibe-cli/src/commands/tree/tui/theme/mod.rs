@@ -44,6 +44,7 @@ pub mod glyphs;
 pub mod palette;
 pub mod palettes;
 pub mod tier;
+pub mod worktree_color;
 
 // ---------------------------------------------------------------------------
 // Theme — the single source of truth (PROP-037 §1.4, §2.2)

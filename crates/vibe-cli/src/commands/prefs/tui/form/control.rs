@@ -35,7 +35,11 @@ use crate::commands::tree::tui::ui::TextField;
 /// spellings the resolver already accepts, listed once here so the form renders
 /// a selection instead of asking the user to type a closed-set value.
 fn known_options(key: &str) -> Option<&'static [&'static str]> {
+    use crate::commands::tree::tui::settings::ui_prefs::*;
     match key {
+        DEFAULT_MODE => Some(UiLaunchMode::OPTIONS),
+        MONOCHROME_ROLE => Some(MonochromeRole::OPTIONS),
+        DEFAULT_VIEW => Some(WorktreeViewMode::OPTIONS),
         "vibe.editor.width" => Some(&["centered-column", "fit-to-screen"]),
         "vibe.ui.language" => Some(&["en", "ru"]),
         "vibe.tree.palette" => Some(&[
