@@ -1029,7 +1029,15 @@ fn malformed_binding_maps_and_unknown_managed_identities_fail_closed() {
         selected
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
-    for harness in ["codex", "opencode", "hermes", "claude", "not-a-harness"] {
+    for harness in [
+        "codex",
+        "opencode",
+        "hermes",
+        "claude",
+        "agy",
+        "gemini",
+        "not-a-harness",
+    ] {
         assert!(
             !f.run(
                 &[

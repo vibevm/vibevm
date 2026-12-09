@@ -87,6 +87,8 @@ pub enum AgentCommand {
     /// outside this bounded route; READY conversation delivery and strict
     /// delivery remain unavailable.
     ///
+    /// Before `--`, `--use-prefix` and `--no-prefix` override user prefix policy;
+    /// `--agy-carrier hook|agent` selects an Agy runtime carrier.
     /// `--worker-prefix` (kind `claude`, with `-p`/`--print` before any
     /// `--`) also passes `--append-subagent-system-prompt-file` naming the
     /// same lane file, so every subagent of the session starts with the

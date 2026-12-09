@@ -433,6 +433,8 @@ fn show_config_user_layer_provides_default_for_unset_env() {
         r#"[env]
 VIBE_REGISTRY_CACHE = "/from-user-config"
 VIBE_LOG = "vibe_registry=info"
+[system_prompt.harness.agy]
+carrier = "agent"
 "#,
     )
     .unwrap();
@@ -455,6 +457,10 @@ VIBE_LOG = "vibe_registry=info"
         String::from_utf8_lossy(&out.stderr)
     );
     let payload: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    assert_eq!(
+        payload["system_prompt"]["harness"]["agy"]["carrier"],
+        "agent"
+    );
     let env_arr = payload["env"].as_array().unwrap();
     let cache_entry = env_arr
         .iter()
@@ -1780,35 +1786,37 @@ fn mcp_install_scope_user_works_without_vibe_toml() {
     let project = tempfile::tempdir().unwrap();
     // Deliberately no init_project — no vibe.toml.
 
-    let out = user
-        .vibe()
-        .arg("--json")
-        .arg("mcp")
-        .arg("install")
-        .arg("--path")
-        .arg(project.path())
-        .arg("--agent")
-        .arg("claude")
-        .arg("--scope")
-        .arg("user")
-        .arg("--what")
-        .arg("mcp")
-        .arg("--dry-run")
-        .arg("--force")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(v["scope"], "user");
-    assert!(v["project"].is_null() || v["project"].as_str().is_some());
-    let results = v["results"].as_array().unwrap();
-    assert_eq!(results.len(), 1);
-    assert_eq!(results[0]["agent"], "claude");
-    assert_eq!(results[0]["scope"], "user");
+    for agent in ["claude", "agy"] {
+        let out = user
+            .vibe()
+            .arg("--json")
+            .arg("mcp")
+            .arg("install")
+            .arg("--path")
+            .arg(project.path())
+            .arg("--agent")
+            .arg(agent)
+            .arg("--scope")
+            .arg("user")
+            .arg("--what")
+            .arg("mcp")
+            .arg("--dry-run")
+            .arg("--force")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["scope"], "user");
+        assert!(v["project"].is_null() || v["project"].as_str().is_some());
+        let results = v["results"].as_array().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["agent"], agent);
+        assert_eq!(results[0]["scope"], "user");
+    }
 }
 
 #[test]
@@ -4413,6 +4421,8 @@ fn reinstall_force_refetches_corrupted_vibedeps() {
         corrupted.is_file(),
         "org.vibevm.world/wal ships WAL-PROTOCOL in either serialisation"
     );
+    // Replace the directory entry, not the immutable inode shared with the CAS.
+    fs::remove_file(&corrupted).unwrap();
     fs::write(&corrupted, "CORRUPTED — hand-edited garbage").unwrap();
 
     // `vibe reinstall --force` re-fetches from source and overwrites the

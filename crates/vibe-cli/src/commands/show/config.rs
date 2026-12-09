@@ -35,6 +35,7 @@ struct ConfigReport {
     mirrors: Vec<ConfigMirror>,
     overrides: Vec<ConfigOverride>,
     env: Vec<ConfigEnvEntry>,
+    system_prompt: vibe_core::user_config::SystemPromptUserConfig,
     user_config: ConfigUserConfigSummary,
     /// The applied site profile (`PROP-019#site-profile`): the layer below
     /// the user's own files.
@@ -219,7 +220,7 @@ pub(super) fn run_config(ctx: &output::Context, args: ShowConfigArgs) -> Result<
     // inspection of the other layers.
     let user_config_path = UserConfig::default_path();
     let (user_config, user_config_summary) = match &user_config_path {
-        Some(path) => match UserConfig::load_from(path) {
+        Some(path) => match UserConfig::load_own() {
             Ok(cfg) => {
                 let loaded = path.exists();
                 (
@@ -327,6 +328,7 @@ pub(super) fn run_config(ctx: &output::Context, args: ShowConfigArgs) -> Result<
         mirrors,
         overrides,
         env,
+        system_prompt: user_config.system_prompt.clone(),
         user_config: user_config_summary,
         site_profile,
         versions,

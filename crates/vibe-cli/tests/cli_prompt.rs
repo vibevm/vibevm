@@ -24,6 +24,7 @@ struct Project {
 impl Project {
     fn opted_in() -> Self {
         let project = Self::fresh();
+        fs::write(project.user.settings.join("agents.toml"), format!("[launchers.fixture-codex]\nkind='codex'\ncommand=['codex']\nharness_version='{}'\n",vibe_workspace::system_prompt::CODEX_VERIFIED_VERSION)).unwrap();
         fs::write(
             project
                 .dir
@@ -371,7 +372,7 @@ fn flags_print_flags_only_and_never_a_program_or_lane_bytes() {
 
     let output = project
         .prompt("flags")
-        .args(["--harness", "codex", "--json"])
+        .args(["--harness", "fixture-codex", "--json"])
         .assert()
         .success()
         .get_output()
@@ -431,7 +432,7 @@ fn flags_with_workers_for_codex_print_no_worker_flag_and_say_so() {
     project.prompt("build").assert().success();
     let output = project
         .prompt("flags")
-        .args(["--harness", "codex", "--json"])
+        .args(["--harness", "fixture-codex", "--json"])
         .assert()
         .success()
         .get_output()
@@ -440,7 +441,7 @@ fn flags_with_workers_for_codex_print_no_worker_flag_and_say_so() {
     let usual: serde_json::Value = serde_json::from_slice(&output).unwrap();
     let output = project
         .prompt("flags")
-        .args(["--harness", "codex", "--workers", "--json"])
+        .args(["--harness", "fixture-codex", "--workers", "--json"])
         .assert()
         .success()
         .get_output()

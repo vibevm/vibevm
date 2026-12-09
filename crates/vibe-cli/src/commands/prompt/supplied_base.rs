@@ -507,6 +507,7 @@ fn carrier_slot_name(kind: HarnessKind) -> &'static str {
         | HarnessKind::Codex
         | HarnessKind::Qwen
         | HarnessKind::Hermes
+        | HarnessKind::Agy
         | HarnessKind::Pi => "this harness's instruction slot",
     }
 }

@@ -838,3 +838,81 @@ fn personal_launch_in_selected_member_keeps_workspace_relative_markers() {
     assert!(!text.contains("pkg/member/pkg/member/"));
     assert!(!text.contains("MEMBER-TEMPLATE-CANARY"));
 }
+
+#[test]
+fn agy_flags_hook_and_agent_modes_and_no_prefix() {
+    let world = World::build(&Recipe::default());
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = tmp.path().join("config.toml");
+    fs::write(&cfg, "[system_prompt]\nuse_prefix=false\n").unwrap();
+    let flags = |kind, opts: &[&str]| {
+        document(
+            world
+                .prompt("flags")
+                .env("VIBE_SETTINGS", tmp.path())
+                .env("VIBEVM_USER_CONFIG", &cfg)
+                .args(["--json", "--harness", kind])
+                .args(opts),
+        )
+    };
+    for kind in ["claude", "codex", "qwen", "opencode", "pi", "hermes", "agy"] {
+        let plan = flags(kind, &[]);
+        assert_eq!(plan["flags"], serde_json::json!([]));
+        assert_eq!(plan["env"], serde_json::json!([]));
+    }
+    for mode in ["hook", "agent"] {
+        let plan = flags("agy", &["--use-prefix", "--agy-carrier", mode]);
+        let argv = plan["flags"].as_array().unwrap();
+        assert_eq!(argv[0], "--add-dir");
+        assert_eq!(argv.len(), if mode == "hook" { 2 } else { 4 });
+        if mode == "agent" {
+            assert_eq!(argv[2], "--agent");
+            assert_eq!(argv[3], "vibe-boot");
+        }
+        assert!(plan["notes"].to_string().contains("materializes"));
+        assert!(!std::path::Path::new(argv[1].as_str().unwrap()).exists());
+    }
+    world
+        .prompt("flags")
+        .args(["--harness", "claude", "--agy-carrier", "hook"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("only valid for agy"));
+}
+
+#[test]
+fn agy_hook_chunks_310kb_and_excludes_children() {
+    let user = common::UserScratch::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let lane = tmp.path().join("hook lane");
+    let text = "λ\n".repeat(104_000);
+    fs::write(&lane, &text).unwrap();
+    let run = |root| {
+        user.vibe()
+            .args(["prompt", "agy-hook", "--lane"])
+            .arg(&lane)
+            .write_stdin(
+                serde_json::json!({"conversationId":"a", "rootConversationId":root}).to_string(),
+            )
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone()
+    };
+    let value: serde_json::Value = serde_json::from_slice(&run("a")).unwrap();
+    let steps = value["injectSteps"].as_array().unwrap();
+    assert!(steps.len() > 1);
+    assert_eq!(
+        steps
+            .iter()
+            .map(|s| {
+                let chunk = s["systemMessage"]["systemMessage"].as_str().unwrap();
+                assert!(chunk.len() <= 24000);
+                chunk
+            })
+            .collect::<String>(),
+        text
+    );
+    assert_eq!(run("parent"), b"{}");
+}

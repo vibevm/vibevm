@@ -14,11 +14,12 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-EXEC
 
 use std::path::PathBuf;
 
+use crate::commands::agent::prefix_flags::{Policy, PrefixFlags};
 use anyhow::{Result, bail};
 use specmark::spec;
 use vibe_app::{AgentsConfig, AppError};
-use vibe_core::manifest::HarnessDelivery;
 use vibe_wire::generated::prompt_flags as wire;
+use vibe_workspace::system_prompt::agy::{AgyCarrierPlan, plan_agy_carrier};
 use vibe_workspace::system_prompt::{
     HarnessKind, LaunchFlags, LaunchInputs, check_node_prompt, launch_flags, worker_prefix_flags,
 };
@@ -38,6 +39,7 @@ pub(crate) fn run(
     selected: &Selected,
     harness: &str,
     workers: bool,
+    options: PrefixFlags,
 ) -> Result<()> {
     let (kind, launcher) = resolve_kind(selected, harness)?;
     // **No launch arguments, because there is no launch.** A kind whose
@@ -45,7 +47,8 @@ pub(crate) fn run(
     // configuration, which is what a launch with no `-m` of its own would
     // do too; the note below says so, because a reader who goes on to pass
     // `-m` is being shown an assignment for a different model.
-    let composed = compose(selected, kind, launcher.as_ref(), &[])?;
+    let policy = options.resolve(kind, Some(&selected.manifest))?;
+    let composed = compose_with_personal(selected, kind, launcher.as_ref(), &[], None, policy)?;
     let lane = composed.lane.clone();
     // **A command whose job is to print refuses what it may not print.**
     // `vibe agent` starts the harness anyway on exactly these reasons, with
@@ -111,7 +114,12 @@ pub(crate) fn run(
         node: selected.node_rel.clone(),
         launcher: launcher.map(|launcher| launcher.name),
         kind: kind.as_str().to_owned(),
-        delivery: kind.delivery(&selected.manifest).as_str().to_owned(),
+        delivery: if policy.read_note().is_some() {
+            "read"
+        } else {
+            "launch"
+        }
+        .to_owned(),
         flags: composed.flags.clone(),
         env: composed
             .env
@@ -144,12 +152,26 @@ pub(crate) fn run(
     if !nothing_to_pass {
         println!("{}", shell_line(&composed.flags));
     }
-    let text = hints(
-        &composed.notes,
-        kind.as_str(),
-        kind.delivery(&selected.manifest).as_str(),
-        nothing_to_pass,
-    );
+    let text = if let Some(note) = policy.read_note() {
+        let note = if policy.delivery
+            == vibe_workspace::system_prompt::agy::EffectiveDelivery::ReadProject
+        {
+            format!(
+                "{} reads its boot files itself · delivery read · no flags to pass · {note}",
+                kind.as_str()
+            )
+        } else {
+            note
+        };
+        format!("  {}", language::hint(&note))
+    } else {
+        hints(
+            &composed.notes,
+            kind.as_str(),
+            &report.delivery,
+            nothing_to_pass,
+        )
+    };
     if !text.is_empty() {
         ctx.block_err(&text);
     }
@@ -250,6 +272,7 @@ impl Undeliverable {
 
 /// What one kind's launch would carry for this node.
 pub(crate) struct Composed {
+    pub(crate) agy: Option<(AgyCarrierPlan, String)>,
     /// The flags, notes and carrier as composed over the artifacts that are
     /// on disk now. Present even when the lane must not be delivered,
     /// because `vibe prompt flags` prints what is there for the one reason
@@ -285,23 +308,15 @@ pub(crate) struct Composed {
 /// anything to deliver; `vibe agent` asks [`opted_in`] before calling this
 /// and starts the harness unchanged, so the refusal is reached only by the
 /// surface that prints (`#SYS-SOFT-LAUNCH`).
-pub(crate) fn compose(
-    selected: &Selected,
-    kind: HarnessKind,
-    launcher: Option<&launchers::Launcher>,
-    launch_args: &[String],
-) -> Result<Composed> {
-    compose_with_personal(selected, kind, launcher, launch_args, None)
-}
-
 pub(crate) fn compose_for_launch(
     ctx: &output::Context,
     selected: &Selected,
     kind: HarnessKind,
     launcher: Option<&launchers::Launcher>,
     launch_args: &[String],
+    policy: Policy,
 ) -> Result<Composed> {
-    compose_with_personal(selected, kind, launcher, launch_args, Some(ctx))
+    compose_with_personal(selected, kind, launcher, launch_args, Some(ctx), policy)
 }
 
 fn compose_with_personal(
@@ -310,7 +325,19 @@ fn compose_with_personal(
     launcher: Option<&launchers::Launcher>,
     launch_args: &[String],
     personal: Option<&output::Context>,
+    policy: Policy,
 ) -> Result<Composed> {
+    if let Some(note) = policy.read_note() {
+        return Ok(Composed {
+            agy: None,
+            flags: LaunchFlags {
+                notes: vec![note],
+                ..Default::default()
+            },
+            undeliverable: None,
+            lane: None,
+        });
+    }
     let tracked = selected.tracked();
     let request = selected.request(&tracked, None);
     let answer = check_node_prompt(&request)?;
@@ -322,31 +349,7 @@ fn compose_with_personal(
             vibe_workspace::path_to_slash(&vibe_core::layout::current_boot_system_template())
         );
     }
-    // **C2 — no injection for a harness that is not in `launch`.** The
-    // project asked for the router to do the work, so there is no lane to
-    // point at, no carrier to gate against a harness version and nothing a
-    // user's own slot flag could conflict with. Asking those questions
-    // anyway is how a launch comes to be refused over a delivery it was
-    // never going to perform (`HARNESS-DELIVERY.md` §4).
     let delivery = kind.delivery(&selected.manifest);
-    if delivery == HarnessDelivery::Read {
-        return Ok(Composed {
-            flags: launch_flags(
-                kind,
-                delivery,
-                &LaunchInputs {
-                    node_id: "",
-                    lane: &answer.lane.path,
-                    lane_bytes: "",
-                    codex_limit: 0,
-                    supplied: None,
-                    qwen: None,
-                },
-            ),
-            undeliverable: None,
-            lane: None,
-        });
-    }
     if matches!(kind, HarnessKind::Hermes | HarnessKind::Pi) {
         bail!(
             "{} native launch carrier has not yet been admitted; use explicit read delivery until the native bootstrap is available",
@@ -355,6 +358,7 @@ fn compose_with_personal(
     }
     if !answer.lane.present {
         return Ok(Composed {
+            agy: None,
             flags: LaunchFlags::default(),
             undeliverable: Some(Undeliverable::hard(
                 format!("`{}` has not been generated", answer.lane.path.display()),
@@ -380,7 +384,11 @@ fn compose_with_personal(
         Some(local) => local,
         None => (
             answer.lane.path.clone(),
-            std::fs::read_to_string(&answer.lane.path)?,
+            if kind == HarnessKind::Agy {
+                super::read_agy_lane(&answer.lane.path)?
+            } else {
+                std::fs::read_to_string(&answer.lane.path)?
+            },
         ),
     };
     let limit = selected.manifest.system_prompt.as_ref().map_or(
@@ -398,16 +406,20 @@ fn compose_with_personal(
     // a supplied base when the kind needs one, which is why it runs before
     // the flags rather than beside them.
     let settings = global::settings_root()?;
-    let gate = super::harness_version::gate(
-        kind,
-        launcher,
-        &super::harness_version::GateRequest {
-            settings: &settings,
-            project_root: &selected.workspace.root,
-            lane: &lane_path,
-            launch_args,
-        },
-    )?;
+    let gate = if kind == HarnessKind::Agy && personal.is_none() {
+        super::harness_version::Gate::deliver()
+    } else {
+        super::harness_version::gate(
+            kind,
+            launcher,
+            &super::harness_version::GateRequest {
+                settings: &settings,
+                project_root: &selected.workspace.root,
+                lane: &lane_path,
+                launch_args,
+            },
+        )?
+    };
     let (notes, supplied, qwen) = match gate {
         super::harness_version::Gate::Deliver {
             notes,
@@ -416,16 +428,30 @@ fn compose_with_personal(
         } => (notes, supplied, qwen),
         super::harness_version::Gate::Undeliverable(undeliverable) => {
             return Ok(Composed {
+                agy: None,
                 flags: LaunchFlags::default(),
                 undeliverable: Some(undeliverable),
                 lane: None,
             });
         }
     };
+    let agy = if kind == HarnessKind::Agy {
+        let path = crate::commands::wt_exec::agent_path;
+        Some(plan_agy_carrier(
+            &path(settings.path().into()),
+            policy.carrier,
+            &path(std::env::current_exe()?),
+            &path(lane_path.clone()),
+            Some(&bytes),
+        )?)
+    } else {
+        None
+    };
     let mut flags = launch_flags(
         kind,
         delivery,
         &LaunchInputs {
+            agy: agy.as_ref(),
             node_id: &node_id,
             lane: &lane_path,
             lane_bytes: &bytes,
@@ -434,6 +460,11 @@ fn compose_with_personal(
             qwen: qwen.as_ref().map(|composed| &composed.carrier),
         },
     );
+    if agy.is_some() && personal.is_none() {
+        flags
+            .notes
+            .push("vibe agent agy materializes this runtime carrier at launch".into());
+    }
     flags.notes.extend(notes);
     let undeliverable = (!answer.verdict.is_equal()).then(|| {
         Undeliverable::printable(
@@ -446,6 +477,7 @@ fn compose_with_personal(
         )
     });
     Ok(Composed {
+        agy: agy.map(|plan| (plan, bytes)),
         flags,
         undeliverable,
         lane: Some(lane_path),

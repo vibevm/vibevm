@@ -116,6 +116,17 @@ fn canonical_preset_name_roundtrips() {
 
     let presets = fixture.json(&["agent", "presets", "--json"]);
     assert_eq!(presets["protocol"], "vibe-agent-presets/1");
+    assert_eq!(
+        named(&presets, "presets", "agy")["unattended"],
+        json!(["-p={prompt}"])
+    );
+    assert!(
+        !presets["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["name"] == "gemini")
+    );
     let claude = named(&presets, "presets", "claude-code");
     assert_eq!(claude["command"], "claude");
     assert_eq!(AgentId::Claude.row().preset, Some("claude-code"));

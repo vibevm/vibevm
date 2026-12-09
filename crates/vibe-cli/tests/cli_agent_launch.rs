@@ -1505,3 +1505,80 @@ fn qwen_identity_prove_runs_the_real_offline_capture() {
     );
     assert!(report.contains("VERDICT: PASS"), "{report}");
 }
+
+#[test]
+fn agy_launch_hook_agent_no_prefix_and_conflict() {
+    let machine = Machine::new(WRAPPER);
+    machine.shim("agy");
+    let run = |args: &[&str]| machine.agent_reporting(args, "agy 1.5.27");
+    for args in [
+        vec!["agy", "--agy-carrier=agent", "--agent=mine"],
+        vec!["agy", "--no-prefix", "--use-prefix"],
+        vec!["agy", "--use-prefix=true"],
+        vec!["claude", "--agy-carrier", "hook"],
+    ] {
+        run(&args).assert().failure();
+    }
+    run(&["agy", "--no-prefix", "--agy-carrier=agent", "--agent=mine"])
+        .assert()
+        .success();
+    assert_eq!(machine.argv(), ["--agent=mine"]);
+    machine
+        .agent_reporting(&["agy", "--agy-carrier=agent", "--agent=mine"], "2.0.0")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("unverified"));
+    assert!(!machine.user.settings.join("runtime/agy").exists());
+    run(&["agy", "--agy-carrier", "hook", "--agent=mine"])
+        .assert()
+        .success();
+    let argv = machine.argv();
+    assert_eq!(argv[0], "--add-dir");
+    assert!(PathBuf::from(&argv[1]).join(".agents/hooks.json").is_file());
+    assert_eq!(argv[2], "--agent=mine");
+    run(&["agy", "--agy-carrier=agent"]).assert().success();
+    let argv = machine.argv();
+    assert_eq!(argv[2..], ["--agent", "vibe-boot"]);
+    assert!(
+        PathBuf::from(&argv[1])
+            .join(".agents/agents/vibe-boot.md")
+            .is_file()
+    );
+    machine.declare("[system_prompt.harness.agy]\ndelivery=\"read\"\n");
+    run(&["agy", "--use-prefix", "--agy-carrier=agent", "--agent=mine"])
+        .assert()
+        .success();
+    assert_eq!(machine.argv(), ["--agent=mine"]);
+}
+
+#[test]
+fn agy_seven_kind_user_use_prefix_and_pass_through_delimiter() {
+    let machine = Machine::new(WRAPPER);
+    let cfg = machine.bin.path().join("config.toml");
+    fs::write(&cfg, "[system_prompt]\nuse_prefix=false\n").unwrap();
+    for name in ["agy", "pi", "hermes"] {
+        machine.shim(name);
+    }
+    for kind in ["claude", "codex", "opencode", "qwen", "pi", "hermes", "agy"] {
+        machine
+            .agent(&[kind, "--", "--use-prefix", "--agy-carrier=agent"])
+            .env("VIBEVM_USER_CONFIG", &cfg)
+            .assert()
+            .success();
+        let args = machine.argv();
+        assert!(args.ends_with(&[
+            "--".into(),
+            "--use-prefix".into(),
+            "--agy-carrier=agent".into()
+        ]));
+        assert!(!args.iter().any(|a| a == "--add-dir"
+            || a == "--append-system-prompt-file"
+            || a == "--standalone"));
+    }
+    machine
+        .agent_reporting(&["agy", "--use-prefix"], "1.5.27")
+        .env("VIBEVM_USER_CONFIG", &cfg)
+        .assert()
+        .success();
+    assert_eq!(machine.argv()[0], "--add-dir");
+}

@@ -34,12 +34,10 @@ fn mutation_cwd(
 }
 
 fn picker_exec(ctx: &Context, cwd: &Path) -> Result<()> {
-    let agents = [
-        "claude", "codex", "qwen", "opencode", "pi", "hermes", "gemini",
-    ];
+    let agents = ["claude", "codex", "qwen", "opencode", "pi", "hermes", "agy"];
     if let Some(i) = dialoguer::Select::new()
         .with_prompt("Launch agent")
-        .items(&agents)
+        .items(agents)
         .interact_opt()?
     {
         let agent = agents[i].parse().map_err(anyhow::Error::msg)?;
@@ -51,6 +49,9 @@ fn picker_exec(ctx: &Context, cwd: &Path) -> Result<()> {
                 worktree: None,
                 dry_run: false,
                 no_store_access: false,
+                use_prefix: false,
+                no_prefix: false,
+                agy_carrier: None,
                 args: Vec::new(),
             },
         )?;

@@ -242,7 +242,8 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
             PromptCommand::Build { .. } => FiniteFallback("Command prompt build"),
             PromptCommand::Compose { .. } => FiniteFallback("Command prompt compose"),
             PromptCommand::Types { .. } => FiniteFallback("Command prompt types"),
-            PromptCommand::Check { .. }
+            PromptCommand::AgyHook { .. }
+            | PromptCommand::Check { .. }
             | PromptCommand::Prepare { .. }
             | PromptCommand::Capture { .. }
             | PromptCommand::Path { .. }

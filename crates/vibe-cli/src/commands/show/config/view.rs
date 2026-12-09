@@ -178,10 +178,11 @@ fn render_with_provenance(
         ])
         .meta_column(),
     );
-    section(
-        "effective choices",
-        List::new(effective.to_vec()).meta_column(),
-    );
+    let mut effective = effective.to_vec();
+    if let Some(row) = system_prompt_row(&report.system_prompt) {
+        effective.push(row);
+    }
+    section("effective choices", List::new(effective).meta_column());
     section(
         "environment",
         List::new(
@@ -228,6 +229,25 @@ fn render_with_provenance(
     sections.join("\n\n")
 }
 
+fn system_prompt_row(config: &vibe_core::user_config::SystemPromptUserConfig) -> Option<Row> {
+    (!config.is_default()).then(|| {
+        Row::new(vec![
+            Cell::text("system_prompt"),
+            Cell::text(serde_json::json!(config).to_string()),
+        ])
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn agy_show_config_default_and_override() {
+    let mut cfg = vibe_core::user_config::SystemPromptUserConfig::default();
+    assert!(system_prompt_row(&cfg).is_none());
+    cfg.use_prefix = Some(false);
+    assert!(system_prompt_row(&cfg).is_some());
+    assert_eq!(serde_json::json!(cfg)["use_prefix"], false);
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{
@@ -271,6 +291,7 @@ mod tests {
                 provenance: "default",
                 description: "Publish token.",
             }],
+            system_prompt: Default::default(),
             user_config: ConfigUserConfigSummary {
                 path: Some("/u/.vibe/config.toml".into()),
                 loaded: true,

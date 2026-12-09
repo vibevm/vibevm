@@ -28,8 +28,8 @@ pub enum McpSubcommand {
     /// Detect supported coding agents and write the per-agent MCP
     /// server configuration plus an optional `vibevm` SKILL.md so the
     /// agent picks up vibevm automatically on its next session start.
-    /// Six agents supported: Claude Code, Claude Desktop, Cursor,
-    /// OpenCode, Codex, Qwen Code. Idempotent — already-correct configs surface
+    /// Supported agents: Claude Code, Claude Desktop, Cursor,
+    /// OpenCode, Codex, Qwen Code, Hermes, and Agy. Idempotent — already-correct configs surface
     /// as `unchanged`.
     ///
     /// Without flags, drops into an interactive multi-select picker
@@ -80,7 +80,7 @@ pub struct McpInstallArgs {
     pub path: PathBuf,
 
     /// Restrict to a specific agent. One of `all`, `claude`,
-    /// `claude-desktop`, `cursor`, `opencode`, `codex`, `qwen-code`. When absent
+    /// `claude-desktop`, `cursor`, `opencode`, `codex`, `qwen-code`, `hermes`, `agy`. When absent
     /// and `--auto` is also absent, the wizard's agents step asks
     /// (TTY required). Conflicts with `--auto`.
     #[arg(long, conflicts_with = "auto")]
@@ -160,7 +160,7 @@ pub struct McpUninstallArgs {
 
     /// Restrict to one or more agents. Same vocabulary as install:
     /// `all`, `claude`, `claude-desktop`, `cursor`, `opencode`,
-    /// `codex`, `qwen-code`. Default: all six.
+    /// `codex`, `qwen-code`, `hermes`, `agy`. Default: all supported agents.
     #[arg(long)]
     pub agent: Option<String>,
 
@@ -201,7 +201,7 @@ pub struct McpUpgradeArgs {
 
     /// Restrict the scan to one or more agents. Same vocabulary as
     /// `mcp install`: `all`, `claude`, `claude-desktop`, `cursor`,
-    /// `opencode`, `codex`, `qwen-code`. Default: scan all six.
+    /// `opencode`, `codex`, `qwen-code`, `hermes`, `agy`. Default: scan all supported agents.
     #[arg(long)]
     pub agent: Option<String>,
 

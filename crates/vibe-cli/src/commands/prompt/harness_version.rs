@@ -108,6 +108,26 @@ pub(crate) fn gate(
 ) -> Result<Gate> {
     match kind {
         HarnessKind::Claude => return Ok(Gate::deliver()),
+        HarnessKind::Agy => {
+            use vibe_workspace::system_prompt::agy::{AGY_VERIFIED_VERSION, agy_carrier_verdict};
+            let verdict = match declared_or_probed_for(kind, launcher) {
+                Declared::Stated(s) | Declared::Probed(s) => agy_carrier_verdict(&s),
+                Declared::Unreachable(reason) => CarrierVerdict::Unknown { reason },
+            };
+            return Ok(match verdict {
+                CarrierVerdict::Verified => Gate::deliver(),
+                CarrierVerdict::Unverified { installed } => {
+                    Gate::Undeliverable(Undeliverable::hard(
+                        format!("unverified agy version {installed}"),
+                        format!("use verified agy {AGY_VERIFIED_VERSION}"),
+                    ))
+                }
+                CarrierVerdict::Unknown { reason } => Gate::Undeliverable(Undeliverable::hard(
+                    reason,
+                    format!("use verified agy {AGY_VERIFIED_VERSION}"),
+                )),
+            });
+        }
         // **The one carrier gated on data rather than on a constant.**
         // Which base an OpenCode launch must be given is a fact about the
         // installed version and this launch's model, recorded in OpenCode's
@@ -180,7 +200,7 @@ pub(crate) fn gate(
 
 impl Gate {
     /// A carrier that may be delivered with nothing to say.
-    fn deliver() -> Self {
+    pub(super) fn deliver() -> Self {
         Gate::Deliver {
             notes: Vec::new(),
             supplied: None,

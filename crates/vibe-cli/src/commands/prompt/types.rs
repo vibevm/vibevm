@@ -55,7 +55,15 @@ pub(crate) fn refresh_agent_types(
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-WORKER-TYPES")]
 pub(crate) fn run(ctx: &output::Context, selected: &Selected, check: bool) -> Result<()> {
-    let composed = super::compose_launch_flags(ctx, selected, HarnessKind::Claude, None, &[])?;
+    let composed = super::compose_launch_flags(
+        ctx,
+        selected,
+        HarnessKind::Claude,
+        None,
+        &[],
+        crate::commands::agent::prefix_flags::PrefixFlags::default()
+            .resolve(HarnessKind::Claude, Some(&selected.manifest))?,
+    )?;
     let lane = if let Some(undeliverable) = &composed.undeliverable {
         Err(undeliverable.sentence())
     } else if let Some(path) = &composed.lane {

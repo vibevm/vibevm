@@ -27,20 +27,16 @@ const SETUP: &str = "run `vibe init` or `vibe user override init --stealth` (spe
 const BOOT: &str = "vibevm/vibespecs/boot";
 
 #[derive(Debug, Clone, Copy)]
-pub enum ExecAgent {
-    Native(HarnessKind),
-    Gemini,
-}
+pub struct ExecAgent(HarnessKind);
 
 impl FromStr for ExecAgent {
     type Err = String;
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
         let name = raw.to_ascii_lowercase();
         match name.as_str() {
-            "gemini" => Ok(Self::Gemini),
-            "claude-code" => Ok(Self::Native(HarnessKind::Claude)),
-            "qwen-code" => Ok(Self::Native(HarnessKind::Qwen)),
-            name => HarnessKind::parse(name).map(Self::Native).ok_or_else(|| format!("unknown agent `{raw}`; choose claude, codex, qwen, opencode, pi, hermes, or gemini")),
+            "claude-code" => Ok(Self(HarnessKind::Claude)),
+            "qwen-code" => Ok(Self(HarnessKind::Qwen)),
+            name => HarnessKind::parse(name).map(Self).ok_or_else(|| format!("unknown agent `{raw}`; choose claude, codex, qwen, opencode, pi, hermes, or agy")),
         }
     }
 }
@@ -98,11 +94,16 @@ fn source(target: &Path) -> Result<(PathBuf, &'static str)> {
     Ok((root, "stealth-override"))
 }
 
-fn carrier_file(root: &Path) -> Result<PathBuf> {
+fn carrier_file(root: &Path, kind: HarnessKind) -> Result<PathBuf> {
     let root = root.canonicalize()?;
+    let preferred = if kind == HarnessKind::Agy {
+        ["AGENT-LANE.md", "SYSTEM.md"]
+    } else {
+        ["SYSTEM.md", "AGENT-LANE.md"]
+    };
     for name in [
-        "SYSTEM.md",
-        "AGENT-LANE.md",
+        preferred[0],
+        preferred[1],
         "STATIC.xml",
         "STATIC.md",
         "INDEX.md",
@@ -206,7 +207,10 @@ struct Plan {
     program: &'static str,
     argv: Vec<String>,
     env_overrides: BTreeMap<String, String>,
-    carrier_path: PathBuf,
+    carrier_path: Option<PathBuf>,
+    use_prefix: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agy_carrier: Option<&'static str>,
     source_kind: &'static str,
     delivery_mode: &'static str,
     target_dir: PathBuf,
@@ -218,7 +222,7 @@ struct Plan {
 
 // Keep canonical spellings for containment checks. Only local drive paths need
 // conversion for child processes; leave UNC and device namespaces intact.
-fn agent_path(path: PathBuf) -> PathBuf {
+pub(crate) fn agent_path(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
     if let Some(std::path::Component::Prefix(prefix)) = path.components().next()
         && matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_))
@@ -231,67 +235,110 @@ fn agent_path(path: PathBuf) -> PathBuf {
 impl Plan {
     fn build(target_dir: PathBuf, cmd: ExecArgs) -> Result<Self> {
         let (root, source_kind) = source(&target_dir)?;
-        let carrier_path = agent_path(carrier_file(&root)?);
-        let path = carrier_path
-            .to_str()
-            .context("boot carrier path must be UTF-8")?;
+        let kind = cmd.agent.0;
+        let manifest_path = root.join(Manifest::FILENAME);
+        let manifest = if manifest_path.try_exists()? {
+            Some(Manifest::parse_str(&fs::read_to_string(manifest_path)?)?)
+        } else {
+            None
+        };
+        let policy = super::agent::prefix_flags::PrefixFlags::new(
+            cmd.use_prefix,
+            cmd.no_prefix,
+            cmd.agy_carrier,
+        )?
+        .resolve(kind, manifest.as_ref())?;
         let mut argv = Vec::new();
         let mut env_overrides = BTreeMap::new();
-        let mut note = None;
-        let program = match cmd.agent {
-            ExecAgent::Gemini => "gemini",
-            ExecAgent::Native(k) => k.as_str(),
-        };
-        let delivery_mode = match cmd.agent {
-            ExecAgent::Native(HarnessKind::Claude | HarnessKind::Pi) => {
-                argv.push(
-                    if program == "claude" {
-                        "--append-system-prompt-file"
-                    } else {
-                        "--append-system-prompt"
-                    }
-                    .into(),
-                );
-                argv.push(path.into());
-                "append-file"
+        let mut note = policy.read_note();
+        let mut carrier_path = None;
+        let mut agy_carrier = None;
+        let program = kind.as_str();
+        let delivery_mode = if note.is_some() {
+            if policy.delivery == vibe_workspace::system_prompt::agy::EffectiveDelivery::ReadProject
+            {
+                "read"
+            } else {
+                "read-no-prefix"
             }
-            ExecAgent::Native(HarnessKind::Codex) => {
-                argv.extend([
-                    "-c".into(),
-                    format!("model_instructions_file={}", serde_json::to_string(path)?),
-                ]);
-                "model-instructions-file"
-            }
-            ExecAgent::Native(HarnessKind::Qwen) => {
-                env_overrides.insert(QWEN_IDENTITY_ENV.into(), path.into());
-                "identity-file"
-            }
-            ExecAgent::Native(HarnessKind::OpenCode) => {
-                if let Some(doc) = replacement(&root, &carrier_path, &cmd.args)? {
-                    argv = doc.flags;
-                    env_overrides.insert(doc.env, doc.value);
-                    "primary-agent-replacement"
-                } else {
-                    argv.push("--standalone".into());
-                    env_overrides.insert(
-                        "OPENCODE_CONFIG_CONTENT".into(),
-                        serde_json::json!({"instructions":[path]}).to_string(),
+        } else {
+            let lane = agent_path(carrier_file(&root, kind)?);
+            let path = lane.to_str().context("boot carrier path must be UTF-8")?;
+            let mode = match kind {
+                HarnessKind::Claude | HarnessKind::Pi => {
+                    argv.push(
+                        if program == "claude" {
+                            "--append-system-prompt-file"
+                        } else {
+                            "--append-system-prompt"
+                        }
+                        .into(),
                     );
-                    note = Some("No measured OpenCode base installed: these instructions also reach subagents.".into());
-                    "stealth-instructions-fallback"
+                    argv.push(path.into());
+                    "append-file"
                 }
-            }
-            ExecAgent::Native(HarnessKind::Hermes) => {
-                env_overrides.insert("VIBE_BOOT_CARRIER_PATH".into(), path.into());
-                note = Some(format!(
-                    "Hermes does not load this file automatically. Ask it to read {path} (VIBE_BOOT_CARRIER_PATH)."
-                ));
-                "manual-read-fallback"
-            }
-            ExecAgent::Gemini => {
-                env_overrides.insert("GEMINI_SYSTEM_MD".into(), path.into());
-                "system-file"
-            }
+                HarnessKind::Codex => {
+                    argv.extend([
+                        "-c".into(),
+                        format!("model_instructions_file={}", serde_json::to_string(path)?),
+                    ]);
+                    "model-instructions-file"
+                }
+                HarnessKind::Qwen => {
+                    env_overrides.insert(QWEN_IDENTITY_ENV.into(), path.into());
+                    "identity-file"
+                }
+                HarnessKind::OpenCode => {
+                    if let Some(doc) = replacement(&root, &lane, &cmd.args)? {
+                        argv = doc.flags;
+                        env_overrides.insert(doc.env, doc.value);
+                        "primary-agent-replacement"
+                    } else {
+                        argv.push("--standalone".into());
+                        env_overrides.insert(
+                            "OPENCODE_CONFIG_CONTENT".into(),
+                            serde_json::json!({"instructions":[path]}).to_string(),
+                        );
+                        note = Some("No measured OpenCode base installed: these instructions also reach subagents.".into());
+                        "stealth-instructions-fallback"
+                    }
+                }
+                HarnessKind::Hermes => {
+                    env_overrides.insert("VIBE_BOOT_CARRIER_PATH".into(), path.into());
+                    note = Some(format!(
+                        "Hermes does not load this file automatically. Ask it to read {path} (VIBE_BOOT_CARRIER_PATH)."
+                    ));
+                    "manual-read-fallback"
+                }
+                HarnessKind::Agy => {
+                    use vibe_workspace::system_prompt::agy::{
+                        materialize_agy_carrier, plan_agy_carrier,
+                    };
+                    super::agent::prefix_flags::check_agy_conflict(policy.carrier, &cmd.args)?;
+                    let settings = agent_path(
+                        vibe_core::settings::settings_dir().context("no settings directory")?,
+                    );
+                    let bytes = super::prompt::read_agy_lane(&lane)?;
+                    let plan = plan_agy_carrier(
+                        &settings,
+                        policy.carrier,
+                        &agent_path(std::env::current_exe()?),
+                        &lane,
+                        Some(&bytes),
+                    )?;
+                    argv.extend(plan.launch_flags());
+                    if !cmd.dry_run {
+                        materialize_agy_carrier(&plan, &settings, &bytes)?;
+                    }
+                    agy_carrier = Some(policy.carrier.as_str());
+                    match policy.carrier {
+                        vibe_core::manifest::AgyCarrierMode::Hook => "agy-session-start-hook",
+                        vibe_core::manifest::AgyCarrierMode::Agent => "agy-custom-agent",
+                    }
+                }
+            };
+            carrier_path = Some(lane);
+            mode
         };
         let project = vibe_safefs::Project::open(&target_dir)?;
         let store_access_roots: Vec<_> = vibedeps::external_store_access_roots(&project)?
@@ -303,17 +350,15 @@ impl Plan {
             let paths = std::env::join_paths(&store_access_roots)?
                 .into_string()
                 .map_err(|_| anyhow::anyhow!("store paths must be UTF-8"))?;
-            let flag = match cmd.agent {
-                ExecAgent::Native(HarnessKind::Claude | HarnessKind::Codex) => Some("--add-dir"),
-                ExecAgent::Native(HarnessKind::Qwen) | ExecAgent::Gemini => {
-                    Some("--include-directories")
-                }
-                ExecAgent::Native(HarnessKind::Hermes) => {
+            let flag = match kind {
+                HarnessKind::Claude | HarnessKind::Codex | HarnessKind::Agy => Some("--add-dir"),
+                HarnessKind::Qwen => Some("--include-directories"),
+                HarnessKind::Hermes => {
                     note.get_or_insert_with(String::new)
                         .push_str(&format!(" Linked dependency store: {paths}."));
                     None
                 }
-                ExecAgent::Native(HarnessKind::Pi | HarnessKind::OpenCode) => None,
+                HarnessKind::Pi | HarnessKind::OpenCode => None,
             };
             if let Some(flag) = flag {
                 for root in &store_access_roots {
@@ -334,6 +379,8 @@ impl Plan {
             argv,
             env_overrides,
             carrier_path,
+            agy_carrier,
+            use_prefix: policy.use_prefix,
             source_kind,
             delivery_mode,
             target_dir: agent_path(target_dir),

@@ -28,7 +28,7 @@ pub enum WtCommand {
 
 #[derive(Debug, clap::Args)]
 pub struct ExecArgs {
-    /// Agent: claude, codex, qwen, opencode, pi, hermes, or gemini.
+    /// Agent: claude, codex, qwen, opencode, pi, hermes, or agy.
     pub agent: crate::commands::wt_exec::ExecAgent,
     /// Select a registered worktree by branch or directory.
     #[arg(long)]
@@ -39,6 +39,15 @@ pub struct ExecArgs {
     /// Do not grant the agent access to external linked dependency stores.
     #[arg(long)]
     pub no_store_access: bool,
+    /// Enable prefix delivery for this invocation.
+    #[arg(long, conflicts_with = "no_prefix")]
+    pub use_prefix: bool,
+    /// Disable prefix delivery for this invocation.
+    #[arg(long, conflicts_with = "use_prefix")]
+    pub no_prefix: bool,
+    /// Agy carrier: hook or agent.
+    #[arg(long, value_parser = crate::commands::agent::prefix_flags::carrier_arg, value_name = "hook|agent")]
+    pub agy_carrier: Option<vibe_core::manifest::AgyCarrierMode>,
     /// Arguments forwarded verbatim after `--`.
     #[arg(last = true)]
     pub args: Vec<String>,

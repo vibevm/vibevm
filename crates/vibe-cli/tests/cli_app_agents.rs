@@ -490,6 +490,7 @@ fn agents_are_listed_configured_and_presets_shown() {
         .iter()
         .map(|preset| preset["name"].as_str().unwrap())
         .collect();
+    assert!(!names.contains(&"gemini"));
     assert_eq!(
         names,
         [
@@ -497,7 +498,7 @@ fn agents_are_listed_configured_and_presets_shown() {
             "codex",
             "opencode",
             "qwen-code",
-            "gemini",
+            "agy",
             "cursor",
             "hermes",
             "pi"

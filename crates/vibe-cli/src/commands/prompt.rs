@@ -24,6 +24,8 @@ use crate::cli::{PromptArgs, PromptCommand};
 use crate::output;
 
 mod adapter;
+mod agy_hook;
+pub(crate) use agy_hook::read_lane as read_agy_lane;
 mod build;
 mod capture;
 mod check;
@@ -110,6 +112,7 @@ pub(crate) fn reporting_the_prompt<T: Succeeded>(
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-OPERATIONS-SURFACE")]
 pub fn run(ctx: &output::Context, args: PromptArgs) -> Result<()> {
     match args.command {
+        PromptCommand::AgyHook { lane } => agy_hook::run(&lane),
         PromptCommand::Init { node, path } => init::run(ctx, &select(&path, node.as_deref())?),
         PromptCommand::Build { node, path } => build::run(ctx, &select(&path, node.as_deref())?),
         PromptCommand::Compose {
@@ -160,7 +163,20 @@ pub fn run(ctx: &output::Context, args: PromptArgs) -> Result<()> {
             node,
             path,
             workers,
-        } => flags::run(ctx, &select(&path, node.as_deref())?, &harness, workers),
+            use_prefix,
+            no_prefix,
+            agy_carrier,
+        } => flags::run(
+            ctx,
+            &select(&path, node.as_deref())?,
+            &harness,
+            workers,
+            crate::commands::agent::prefix_flags::PrefixFlags::new(
+                use_prefix,
+                no_prefix,
+                agy_carrier,
+            )?,
+        ),
         PromptCommand::Types { node, path, check } => {
             types::run(ctx, &select(&path, node.as_deref())?, check)
         }

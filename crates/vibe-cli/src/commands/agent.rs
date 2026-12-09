@@ -14,6 +14,7 @@ use crate::cli::{AgentArgs, AgentCommand};
 /// Starting one launcher with the composed lane in its instruction slot.
 #[path = "agent/launch.rs"]
 mod launch;
+pub(crate) use launch::prefix_flags;
 /// Agent launchers — a name bound to a harness kind and to the argv that
 /// starts it. Out of line along the PROP-064/PROP-076 seam: the definitions
 /// above configure which agent runs an installer's prompt, and a launcher

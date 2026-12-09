@@ -53,6 +53,8 @@ use super::launchers;
 
 #[path = "launch/agent_types.rs"]
 mod agent_types;
+#[path = "launch/prefix_flags.rs"]
+pub(crate) mod prefix_flags;
 #[path = "launch/route.rs"]
 mod route;
 #[path = "launch/soft.rs"]
@@ -68,6 +70,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
         bail!("`vibe agent` needs a launcher name; `vibe agent list` names the ones you have");
     };
     let mut rest: Vec<String> = argv.collect();
+    let options = prefix_flags::PrefixFlags::take(&mut rest)?;
     let worker_prefix = worker_prefix::take(&mut rest)?;
 
     // A repository must never choose which program runs here, and this is
@@ -78,6 +81,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
     let settings = global::settings_root()?;
     let config = AgentsConfig::load(&settings).map_err(AppError::from)?;
     let launcher = launchers::resolve(&settings, &config, &name)?;
+    options.validate(launcher.kind)?;
     if matches!(launcher.kind, HarnessKind::Pi | HarnessKind::Qwen) {
         let program = launcher.command.first().context("empty agent launcher")?;
         if let Err(error) = super::program::locate(program).and_then(|path| {
@@ -161,6 +165,20 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
         }
     };
 
+    let policy = options.resolve(launcher.kind, Some(&selected.manifest))?;
+    if let Some(note) = policy.read_note() {
+        hints(ctx, &[note]);
+        if let Some(selection) = native_selection {
+            std::process::exit(selection.launch(None)?);
+        }
+        agent_types::withdraw(ctx, launcher.kind, &selected);
+        return exec(
+            launcher.kind,
+            &[launcher.command.as_slice(), &rest].concat(),
+            &[],
+            &scrub(launcher.kind),
+        );
+    }
     // Recompose first, so the slot carries the files as they are now.
     let built = build_node_prompt(&selected.workspace, &selected.node_rel);
     if !ctx.is_quiet() {
@@ -230,20 +248,11 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
     }
 
     if let Some(selection) = native_selection {
-        let prefix = if launcher.kind.delivery(&selected.manifest)
-            == vibe_core::manifest::HarnessDelivery::Launch
-        {
-            Some(prompt::native_launch_lane(ctx, &selected)?)
-        } else {
-            None
-        };
-        std::process::exit(selection.launch(prefix.as_deref())?);
+        let prefix = prompt::native_launch_lane(ctx, &selected)?;
+        std::process::exit(selection.launch(Some(&prefix))?);
     }
 
-    if matches!(launcher.kind, HarnessKind::Pi | HarnessKind::Hermes)
-        && launcher.kind.delivery(&selected.manifest)
-            == vibe_core::manifest::HarnessDelivery::Launch
-    {
+    if matches!(launcher.kind, HarnessKind::Pi | HarnessKind::Hermes) {
         let prefix = prompt::native_launch_lane(ctx, &selected)?;
         let (program, standing) = launcher
             .command
@@ -272,17 +281,6 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
         return exec(launcher.kind, &prepared.command, &[], &[]);
     }
 
-    // **The host mismatch, as a note and nothing more.** `vibe agent`
-    // starts a session on *this* machine, so it is the one launch surface
-    // that can see what `vibe prompt check` would say about it — and a
-    // worker who never runs `check` is exactly the reader the sentence is
-    // for. PROP-076 `#SYS-HOST-AND-TARGET` names only `check` and
-    // `prepare`, so this is a deliberate addition rather than a stated
-    // requirement, and it is kept to the weakest form that still informs:
-    // stderr, no flag, no JSON document of its own (this verb has none —
-    // it becomes the harness), and never a refusal. Refusing here would be
-    // the precise failure the decision forbids, a cross-platform worker
-    // unable to start an agent in its own project.
     let mismatch = host_mismatch_warning(
         selected
             .manifest
@@ -301,33 +299,42 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
     // prints — `vibe agent` has already asked the opt-in question — so an
     // error here is a reason nobody foresaw, and a reason nobody foresaw is
     // still not a reason to leave a developer without a session.
-    let composed =
-        match prompt::compose_launch_flags(ctx, &selected, launcher.kind, Some(&launcher), &rest) {
-            Ok(composed) => composed,
-            Err(error) => {
-                agent_types::withdraw(ctx, launcher.kind, &selected);
-                return soft(
-                    &launcher,
-                    &rest,
-                    &prompt::Undeliverable::hard(
-                        format!("the launch flags could not be composed ({error:#})"),
-                        format!("run `{}`", build_remedy(&selected.node_rel)),
-                    ),
-                );
-            }
-        };
+    let composed = match prompt::compose_launch_flags(
+        ctx,
+        &selected,
+        launcher.kind,
+        Some(&launcher),
+        &rest,
+        policy,
+    ) {
+        Ok(composed) => composed,
+        Err(error) => {
+            agent_types::withdraw(ctx, launcher.kind, &selected);
+            return soft(
+                &launcher,
+                &rest,
+                &prompt::Undeliverable::hard(
+                    format!("the launch flags could not be composed ({error:#})"),
+                    format!("run `{}`", build_remedy(&selected.node_rel)),
+                ),
+            );
+        }
+    };
     if let Some(undeliverable) = &composed.undeliverable {
         agent_types::withdraw(ctx, launcher.kind, &selected);
         return soft(&launcher, &rest, undeliverable);
     }
     let lane = composed.lane.clone();
+    let agy = composed.agy;
     let composed = composed.flags;
     // **C2 — `vibe agent` injects only for a harness in `launch` delivery**,
     // so the conflict question is asked only when vibe is about to pass the
     // slot flag itself. In `read` delivery it passes none, and a user's own
     // slot flag then conflicts with nothing — the same reasoning the
     // opted-out branch above already applies (`HARNESS-DELIVERY.md` §4).
-    if !composed.flags.is_empty() || !composed.env.is_empty() {
+    if agy.is_some() {
+        prefix_flags::check_agy_conflict(policy.carrier, &native_arguments)?;
+    } else if !composed.flags.is_empty() || !composed.env.is_empty() {
         refuse_conflicting(launcher.kind, &rest)?;
     }
     let mut notes = composed.notes.clone();
@@ -344,12 +351,28 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
     if worker_prefix && let Some(lane) = &lane {
         command.extend(worker_prefix_flags(launcher.kind, lane));
     }
-    command.extend(rest);
+    command.extend(rest.iter().cloned());
     let scrub = if composed.env.is_empty() {
         scrub(launcher.kind)
     } else {
         Vec::new()
     };
+    if let Some((plan, bytes)) = agy
+        && let Err(error) = vibe_workspace::system_prompt::agy::materialize_agy_carrier(
+            &plan,
+            &crate::commands::wt_exec::agent_path(settings.path().into()),
+            &bytes,
+        )
+    {
+        return soft(
+            &launcher,
+            &rest,
+            &prompt::Undeliverable::hard(
+                format!("cannot publish agy carrier: {error}"),
+                "check your settings directory permissions".into(),
+            ),
+        );
+    }
     exec(launcher.kind, &command, &composed.env, &scrub)
 }
 

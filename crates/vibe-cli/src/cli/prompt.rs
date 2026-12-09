@@ -26,6 +26,11 @@ pub enum PromptPart {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum PromptCommand {
+    #[command(hide = true)]
+    AgyHook {
+        #[arg(long)]
+        lane: PathBuf,
+    },
     /// Opt this project in to the system prompt: write a minimal authored
     /// SYSTEM-TEMPLATE.md naming the project. Builds nothing.
     Init {
@@ -143,6 +148,15 @@ pub enum PromptCommand {
         /// a harness without such a flag gets a note and no flag.
         #[arg(long)]
         workers: bool,
+        /// Enable prefix delivery for this invocation.
+        #[arg(long, conflicts_with = "no_prefix")]
+        use_prefix: bool,
+        /// Disable prefix delivery for this invocation.
+        #[arg(long, conflicts_with = "use_prefix")]
+        no_prefix: bool,
+        /// Agy carrier: hook or agent.
+        #[arg(long, value_parser = crate::commands::agent::prefix_flags::carrier_arg, value_name = "hook|agent")]
+        agy_carrier: Option<vibe_core::manifest::AgyCarrierMode>,
     },
 
     /// Write this node's generated subagent types (`vibe-worker`,
