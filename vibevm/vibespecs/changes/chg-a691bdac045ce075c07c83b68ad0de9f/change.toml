@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-a691bdac045ce075c07c83b68ad0de9f"
+selected_node = "."
+slug = "unified-worktree-agent-engine-wt-modifiers-vwt-agent-and-wt-exec-retirement"
+title = "Unified worktree agent engine, +wt modifiers, vwt agent, and wt exec retirement"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

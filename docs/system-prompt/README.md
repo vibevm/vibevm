@@ -403,10 +403,22 @@ carrier = "hook"             # "hook" (default) | "agent"
 Precedence: one-shot CLI `--use-prefix` / `--no-prefix` (before `--`, mutually
 exclusive) > `[system_prompt.harness.<kind>] use_prefix` > `[system_prompt]
 use_prefix` > built-in `true`. Whenever effective `use_prefix` is `false`,
-`vibe prompt flags`, `vibe agent`, and `vibe worktree exec` (including
-`--dry-run --json` and the `Ctrl-E` picker) emit no prefix flags or environment
-overrides, create no runtime carrier, and fall back to classic `read` boot.
-Explicit user overrides appear in `vibe show config`.
+`vibe prompt flags`, `vibe agent`, and `vibe worktree agent` (`vwt agent`,
+including `--dry-run --json` and the `Ctrl-E` picker) emit no prefix flags or
+environment overrides, create no runtime carrier, and fall back to classic
+`read` boot. Explicit user overrides appear in `vibe show config`.
+
+**Worktree launches share the same engine (`+wt` modifiers & `vibe worktree agent` / `vwt agent`).**
+`vibe agent <launcher>` accepts `+wt` (auto petname branch/worktree),
+`+wt <name>` / `+wt=<name>`, and `+wtui` (interactive picker) together with
+post-exit strategies `+ask` (default on created/picked worktrees; degrades
+safely to `+keep` on non-TTY/`--quiet`), `+keep`, `+merge`, `+merge/force`
+(`--force-merge`), `+remove`, and `+remove/force` (`--force-remove`). The same
+engine powers `vibe wt agent` / `vibe worktree agent`, standalone `vwt agent`
+(one-hop delegation to sibling `vibe`), and the `Ctrl-E` picker — including
+full `PROP-076` cache-stable prefix delivery, named `agents.toml` launchers,
+and external `vibedeps` store access (`--no-store-access` opt-out). Legacy
+`vibe wt exec` is removed.
 
 **`read` and `launch` share one byte-identical block.** The router's test is
 “are the lane markers anywhere in your context”, never “above”. Launched
