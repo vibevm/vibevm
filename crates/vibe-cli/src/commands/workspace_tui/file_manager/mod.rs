@@ -8,7 +8,7 @@ mod pane;
 mod render;
 mod viewer;
 use super::{
-    dir_prober::{AsyncDirProber, Listing, Update},
+    dir_prober::{AsyncDirProber, Listing, ProbeOwner, Update},
     tui_store::dir_meta_cache::DirMetaCache,
 };
 use crate::commands::tree::tui::ui::{DangerModalState, hit_map::HitMap};
@@ -25,6 +25,7 @@ pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
     mode: FileManagerMode,
     panes: [Pane; 2],
+    owners: [Option<ProbeOwner>; 2],
     focus: usize,
     modal: Modal,
     hits: HitMap,
@@ -37,6 +38,7 @@ impl FileManagerWidget {
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
             mode,
+            owners: [Some(ProbeOwner::FilesLeft), Some(ProbeOwner::FilesRight)],
             panes: [Pane::new(left.clone()), Pane::new(right.unwrap_or(left))],
             focus: 0,
             modal: Modal::None,
@@ -46,6 +48,33 @@ impl FileManagerWidget {
             op: None,
             compare: None,
         }
+    }
+    pub(crate) fn with_probe_owner(mut self, left: ProbeOwner, right: Option<ProbeOwner>) -> Self {
+        self.owners = [Some(left), right];
+        self
+    }
+    pub(crate) fn is_busy(&self) -> bool {
+        self.op.is_some() || self.compare.is_some() || matches!(self.modal, Modal::Loading(_))
+    }
+    pub(crate) fn retarget_left(&mut self, dir: PathBuf) -> bool {
+        if self.is_busy() {
+            return false;
+        }
+        self.panes[0].enter(dir);
+        self.focus = 0;
+        self.modal = Modal::None;
+        self.hits.clear();
+        self.last_click = None;
+        self.status.clear();
+        true
+    }
+    pub(crate) fn retarget_dual(&mut self, left: PathBuf, right: PathBuf) -> bool {
+        if !self.retarget_left(left) {
+            return false;
+        }
+        self.panes[1].enter(right);
+        self.mode = FileManagerMode::DualPane;
+        true
     }
     pub fn root(&self, index: usize) -> &Path {
         &self.panes[index].root
@@ -67,23 +96,18 @@ impl FileManagerWidget {
         for (i, p) in self.panes.iter_mut().enumerate() {
             if p.pending
                 && (i == 0 || self.mode == FileManagerMode::DualPane)
-                && prober.submit(
-                    (i + 1) as u8,
-                    p.generation,
-                    Listing::Directory(p.root.clone()),
-                )
+                && let Some(owner) = self.owners[i]
+                && prober.submit(owner, p.generation, Listing::Directory(p.root.clone()))
             {
                 p.pending = false;
             }
         }
     }
-    pub fn apply_probe_updates(&mut self, id: u8, update: Update) {
-        let Some(p) = id
-            .checked_sub(1)
-            .and_then(|i| self.panes.get_mut(i as usize))
-        else {
+    pub fn apply_probe_updates(&mut self, owner: ProbeOwner, update: Update) {
+        let Some(i) = self.owners.iter().position(|id| *id == Some(owner)) else {
             return;
         };
+        let p = &mut self.panes[i];
         if p.pending {
             return;
         }
@@ -149,3 +173,37 @@ impl FileManagerWidget {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn wtw1_busy_retarget_keeps_receiver_and_both_roots() {
+    let mut files = FileManagerWidget::new(FileManagerMode::DualPane, "a".into(), Some("b".into()))
+        .with_probe_owner(ProbeOwner::EmbeddedLeft, None);
+    let (tx, rx) = std::sync::mpsc::channel();
+    files.op = Some(rx);
+    assert!(files.is_busy());
+    assert!(!files.retarget_left("x".into()));
+    assert!(!files.retarget_dual("x".into(), "y".into()));
+    assert_eq!(
+        (files.root(0), files.root(1)),
+        (Path::new("a"), Path::new("b"))
+    );
+    tx.send(Ok("done".into())).unwrap();
+    assert!(files.tick());
+    assert_eq!(files.status, "done");
+    assert!(!files.is_busy());
+    assert!(files.retarget_left("c".into()));
+    assert_eq!(
+        (files.root(0), files.root(1)),
+        (Path::new("c"), Path::new("b"))
+    );
+    assert!(files.retarget_dual("x".into(), "y".into()));
+    assert_eq!(
+        (files.root(0), files.root(1)),
+        (Path::new("x"), Path::new("y"))
+    );
+    files.panes[0].pending = false;
+    files.apply_probe_updates(ProbeOwner::FilesLeft, Update::Error("wrong".into()));
+    assert!(files.status.is_empty());
+    files.apply_probe_updates(ProbeOwner::EmbeddedLeft, Update::Error("embedded".into()));
+    assert_eq!(files.status, "embedded");
+}

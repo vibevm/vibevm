@@ -2,6 +2,8 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 mod phase_a;
 mod phase_b;
+mod worktree_inventory;
+pub(crate) use worktree_inventory::WorktreeInventorySnapshot;
 #[cfg(test)]
 mod tests;
 use super::tui_store::dir_meta_cache::{DirMeta, DirMetaCache};
@@ -16,7 +18,13 @@ use std::{
     thread,
     time::Duration,
 };
-pub(crate) type PaneId = u8;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ProbeOwner {
+    Inventory = 0,
+    FilesLeft = 1,
+    FilesRight = 2,
+    EmbeddedLeft = 3,
+}
 pub(crate) enum Listing {
     Worktrees(PathBuf),
     #[allow(
@@ -27,16 +35,13 @@ pub(crate) enum Listing {
 }
 pub(crate) enum Update {
     Files(Vec<(PathBuf, bool)>, bool),
-    Listing {
-        common: Option<PathBuf>,
-        paths: Vec<PathBuf>,
-    },
+    WorktreeInventory(WorktreeInventorySnapshot),
     Error(String),
     Identity(Box<DirMeta>),
     Status(PathBuf, phase_b::Status),
 }
 struct Ticket {
-    pane: PaneId,
+    pane: ProbeOwner,
     generation: u64,
     sequence: u64,
     live: Arc<AtomicBool>,
@@ -46,7 +51,7 @@ struct Job {
     listing: Listing,
 }
 struct Reply {
-    pane: PaneId,
+    pane: ProbeOwner,
     generation: u64,
     sequence: u64,
     update: Update,
@@ -54,7 +59,7 @@ struct Reply {
 pub(crate) struct AsyncDirProber {
     tx: SyncSender<Job>,
     rx: Receiver<Reply>,
-    tokens: HashMap<PaneId, (u64, u64, Arc<AtomicBool>)>,
+    tokens: HashMap<ProbeOwner, (u64, u64, Arc<AtomicBool>)>,
     next: u64,
 }
 impl Drop for AsyncDirProber {
@@ -96,7 +101,7 @@ impl AsyncDirProber {
             token.store(false, Ordering::Release)
         }
     }
-    pub fn submit(&mut self, pane: PaneId, generation: u64, listing: Listing) -> bool {
+    pub fn submit(&mut self, pane: ProbeOwner, generation: u64, listing: Listing) -> bool {
         self.next += 1;
         let live = Arc::new(AtomicBool::new(true));
         let ticket = Ticket {
@@ -113,7 +118,11 @@ impl AsyncDirProber {
         }
         true
     }
-    pub fn drain(&mut self, cache: &mut DirMetaCache, mut on: impl FnMut(PaneId, Update)) -> bool {
+    pub fn drain(
+        &mut self,
+        cache: &mut DirMetaCache,
+        mut on: impl FnMut(ProbeOwner, Update),
+    ) -> bool {
         let mut changed = false;
         for reply in self.rx.try_iter().take(16) {
             if !self
@@ -173,16 +182,13 @@ fn work(job: Job, out: &SyncSender<Reply>) {
         }
         false
     };
-    let listing: anyhow::Result<_> = (|| match job.listing {
+    let mut snapshot = phase_a::Snapshot::default();
+    let listing: anyhow::Result<Vec<PathBuf>> = (|| match job.listing {
         Listing::Worktrees(root) => {
-            let repo = vibe_wt::RepoContext::discover(&root)?;
-            let paths = repo
-                .list_worktrees()?
-                .into_iter()
-                .filter(|w| !w.is_bare && !w.is_prunable)
-                .map(|w| w.path)
-                .collect::<Vec<_>>();
-            Ok((Some(repo.git_common_dir), paths))
+            let inventory = WorktreeInventorySnapshot::load(&root, &mut snapshot)?;
+            let paths = inventory.rows.iter().map(|row| row.path.clone()).collect();
+            send(Update::WorktreeInventory(inventory));
+            Ok(paths)
         }
         Listing::Directory(root) => {
             let mut rows = Vec::new();
@@ -195,25 +201,16 @@ fn work(job: Job, out: &SyncSender<Reply>) {
                 .chain(rows.iter().filter(|(_, dir)| *dir).map(|(p, _)| p.clone()))
                 .collect();
             send(Update::Files(rows, iter.next().is_some()));
-            Ok((None, paths))
+            Ok(paths)
         }
     })();
-    let (common, paths) = match listing {
+    let paths = match listing {
         Ok(list) => list,
         Err(e) => {
             send(Update::Error(e.to_string()));
             return;
         }
     };
-    if common.is_some()
-        && !send(Update::Listing {
-            common,
-            paths: paths.clone(),
-        })
-    {
-        return;
-    }
-    let mut snapshot = phase_a::Snapshot::default();
     let mut git = Vec::new();
     for path in paths {
         if !live() {

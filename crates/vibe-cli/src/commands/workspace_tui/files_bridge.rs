@@ -62,7 +62,7 @@ fn vfs4_worktrees_bridge_files_links_and_foreground_editor_agent_handoff_invalid
     let load = |app: &mut WorkspaceApp| {
         app.files.visible_probe_requests(&mut app.prober);
         app.files.apply_probe_updates(
-            1,
+            dir_prober::ProbeOwner::FilesLeft,
             dir_prober::Update::Files(vec![(path.clone(), false)], false),
         );
     };
@@ -74,8 +74,10 @@ fn vfs4_worktrees_bridge_files_links_and_foreground_editor_agent_handoff_invalid
     assert_eq!(app.active, Screen::Files);
     assert!(matches!(app.foreground.take(),Some(ForegroundRequest::Editor(p)) if p==path));
     app.invalidate_foreground_probes();
-    app.files
-        .apply_probe_updates(1, dir_prober::Update::Files(Vec::new(), false));
+    app.files.apply_probe_updates(
+        dir_prober::ProbeOwner::FilesLeft,
+        dir_prober::Update::Files(Vec::new(), false),
+    );
     assert!(matches!(
         shell::handle(&key(K::F(4)), &mut app)?,
         Control::Quit

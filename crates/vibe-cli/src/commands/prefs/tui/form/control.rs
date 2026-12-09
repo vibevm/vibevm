@@ -39,6 +39,7 @@ fn known_options(key: &str) -> Option<&'static [&'static str]> {
     match key {
         DEFAULT_MODE => Some(UiLaunchMode::OPTIONS),
         MONOCHROME_ROLE => Some(MonochromeRole::OPTIONS),
+        TREEMAP_METRIC => Some(TreemapMetric::OPTIONS),
         DEFAULT_VIEW => Some(WorktreeViewMode::OPTIONS),
         "vibe.editor.width" => Some(&["centered-column", "fit-to-screen"]),
         "vibe.ui.language" => Some(&["en", "ru"]),

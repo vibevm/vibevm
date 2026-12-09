@@ -1,7 +1,7 @@
 //! Off-thread inventory and selected-path memory for the worktree list.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{
-    dir_prober::{Listing, Update},
+    dir_prober::{Listing, ProbeOwner, Update},
     screens::normalize_command_char,
     *,
 };
@@ -25,10 +25,11 @@ impl WorkspaceApp {
         let root = focus
             .as_ref()
             .map_or_else(|| self.root.clone(), |(_, p)| p.clone());
-        if !self
-            .prober
-            .submit(0, generation, Listing::Worktrees(root.clone()))
-        {
+        if !self.prober.submit(
+            ProbeOwner::Inventory,
+            generation,
+            Listing::Worktrees(root.clone()),
+        ) {
             return false;
         }
         if let (Some(common), Some(path)) = (&w.common, w.paths.get(w.selected)) {
@@ -51,12 +52,16 @@ impl WorkspaceApp {
         let changed = self.files.tick();
         changed
             | self.prober.drain(&mut self.dir_cache, |pane, event| {
-                if pane != 0 {
+                if pane != ProbeOwner::Inventory {
                     self.files.apply_probe_updates(pane, event);
                     return;
                 }
                 match event {
-                    Update::Listing { paths, common } => {
+                    Update::WorktreeInventory(inventory) => {
+                        let common = Some(inventory.common_dir);
+                        let paths: Vec<_> =
+                            inventory.rows.into_iter().map(|row| row.path).collect();
+                        w.error = inventory.family_error;
                         let wanted = w
                             .focus
                             .take()
@@ -94,6 +99,12 @@ impl WorkspaceApp {
                 theme.dim(),
             );
             return;
+        }
+        let mut area = area;
+        if let Some(message) = &w.error {
+            buf.set_stringn(area.x, area.y, message, area.width as usize, theme.dim());
+            area.y += 1;
+            area.height -= 1;
         }
         let start = (w.selected + 1).saturating_sub(area.height as usize);
         for (i, path) in w

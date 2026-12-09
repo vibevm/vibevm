@@ -18,7 +18,8 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#r
 use super::form::default_body;
 use super::registry::{PageDecl, PageRegistry};
 use crate::commands::tree::tui::settings::ui_prefs::{
-    COLOR_HEURISTIC, DEFAULT_MODE, DEFAULT_VIEW, FAMILY_MODE, MONOCHROME_ROLE,
+    AUTO_THRESHOLD, COLOR_HEURISTIC, DEFAULT_MODE, DEFAULT_VIEW, FAMILY_MODE, MONOCHROME_ROLE,
+    RIGHT_PANE_VISIBLE, SPLIT_PERCENT, TREEMAP_METRIC,
 };
 
 // ── the group ids (stable, #stable-id-law) ───────────────────────────────────
@@ -159,7 +160,14 @@ pub fn builtin_pages() -> Vec<PageDecl> {
         )
         .with_weight(20)
         .with_parent(GROUP_WORKTREES)
-        .with_keys(&[DEFAULT_VIEW, FAMILY_MODE])
+        .with_keys(&[
+            DEFAULT_VIEW,
+            FAMILY_MODE,
+            RIGHT_PANE_VISIBLE,
+            SPLIT_PERCENT,
+            AUTO_THRESHOLD,
+            TREEMAP_METRIC,
+        ])
         .with_body(default_body),
         // ── Tree group ──────────────────────────────────────────────────────
         PageDecl::new(
@@ -376,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn vfs2_pref_pages_render_all_five_defaults_with_typed_controls() {
+    fn wtw1_pref_pages_render_defaults_with_typed_controls() {
         use super::super::{form::control::FieldControl, registry::BodyCtx};
         use crate::commands::tree::tui::settings::build_schema;
         let schema = build_schema();
@@ -398,7 +406,17 @@ mod tests {
                 "vibe.prefs.worktrees.color",
                 &[COLOR_HEURISTIC, MONOCHROME_ROLE],
             ),
-            ("vibe.prefs.worktrees.view", &[DEFAULT_VIEW, FAMILY_MODE]),
+            (
+                "vibe.prefs.worktrees.view",
+                &[
+                    DEFAULT_VIEW,
+                    FAMILY_MODE,
+                    RIGHT_PANE_VISIBLE,
+                    SPLIT_PERCENT,
+                    AUTO_THRESHOLD,
+                    TREEMAP_METRIC,
+                ],
+            ),
         ] {
             let decl = pages.iter().find(|p| p.id == page).unwrap();
             let form = (decl.body)(decl, &ctx).form;
@@ -406,7 +424,10 @@ mod tests {
             for (field, key) in form.fields.iter().zip(keys) {
                 assert_eq!(&field.key, key);
                 match *key {
-                    DEFAULT_MODE | MONOCHROME_ROLE | DEFAULT_VIEW => {
+                    SPLIT_PERCENT | AUTO_THRESHOLD => {
+                        assert!(matches!(field.control, FieldControl::Text { .. }))
+                    }
+                    DEFAULT_MODE | MONOCHROME_ROLE | DEFAULT_VIEW | TREEMAP_METRIC => {
                         assert!(matches!(field.control, FieldControl::Selection(_)))
                     }
                     _ => assert!(matches!(field.control, FieldControl::Toggle(true))),

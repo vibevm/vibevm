@@ -232,7 +232,11 @@ fn vfs2_ui_and_worktree_prefs_round_trip_l1_failure_and_l2_shadow_reporting() ->
             color_heuristic: true,
             monochrome_role: MonochromeRole::Accent,
             default_view: WorktreeViewMode::Auto,
-            family_mode: true
+            family_mode: true,
+            right_pane_visible: true,
+            split_percent: 50,
+            auto_threshold: 8,
+            treemap_metric: TreemapMetric::Descendants,
         }
     );
     for key in [
@@ -261,7 +265,11 @@ fn vfs2_ui_and_worktree_prefs_round_trip_l1_failure_and_l2_shadow_reporting() ->
                 color_heuristic: false,
                 monochrome_role: MonochromeRole::VibeOrange,
                 default_view: WorktreeViewMode::Bricks,
-                family_mode: false
+                family_mode: false,
+                right_pane_visible: true,
+                split_percent: 50,
+                auto_threshold: 8,
+                treemap_metric: TreemapMetric::Descendants,
             }
         )
     );
@@ -330,4 +338,60 @@ fn canonical_history_uses_explicit_settings_root_and_legacy_fallback() {
         s.last_project(&s.load()),
         Some(PathBuf::from("/legacy/project"))
     );
+}
+
+#[test]
+fn wtw1_worktree_defaults_clamps_round_trip_and_shadowed_writes() -> anyhow::Result<()> {
+    use super::ui_prefs::*;
+    use crate::commands::prefs::LayerPaths;
+    let tmp = tempdir()?;
+    let paths = LayerPaths {
+        l1: tmp.path().join("l1"),
+        l2: tmp.path().join("l2"),
+        l3: tmp.path().join("l3"),
+    };
+    let settings = TreeSettings::with_paths(paths.l1.clone(), paths.l2.clone(), paths.l3.clone());
+    let wt = || read_ui_prefs(&settings.load()).1;
+    let prefs = wt();
+    assert!(prefs.right_pane_visible);
+    assert_eq!(
+        (
+            prefs.split_percent,
+            prefs.auto_threshold,
+            prefs.treemap_metric
+        ),
+        (50, 8, TreemapMetric::Descendants)
+    );
+    assert_eq!(TreemapMetric::OPTIONS, &["descendants", "disk-bytes"]);
+    for (key, value) in [
+        (RIGHT_PANE_VISIBLE, false.into()),
+        (TREEMAP_METRIC, "disk-bytes".into()),
+        (SPLIT_PERCENT, 1000.into()),
+        (AUTO_THRESHOLD, (-1).into()),
+    ] {
+        assert_eq!(set_worktree_pref_key(&paths, key, value)?.shadowed_by, None);
+    }
+    let prefs = wt();
+    assert!(!prefs.right_pane_visible);
+    assert_eq!(
+        (
+            prefs.split_percent,
+            prefs.auto_threshold,
+            prefs.treemap_metric
+        ),
+        (75, 1, TreemapMetric::DiskBytes)
+    );
+    set_worktree_pref_key(&paths, SPLIT_PERCENT, 0.into())?;
+    set_worktree_pref_key(&paths, AUTO_THRESHOLD, 1000.into())?;
+    assert_eq!((wt().split_percent, wt().auto_threshold), (25, 64));
+    for (layer, path) in [(Layer::L2, &paths.l2), (Layer::L3, &paths.l3)] {
+        std::fs::write(path, "[vibe.worktrees]\nsplit_percent = 42\n")?;
+        assert_eq!(
+            set_worktree_pref_key(&paths, SPLIT_PERCENT, 60.into())?.shadowed_by,
+            Some(layer)
+        );
+        assert_eq!(wt().split_percent, 42);
+    }
+    assert!(std::fs::read_to_string(paths.l1)?.contains("split_percent = 60"));
+    Ok(())
 }

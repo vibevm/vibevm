@@ -25,6 +25,8 @@ pub(crate) struct DirMeta {
     pub ahead_behind: Option<(u64, u64)>,
     pub lock_holder_count: Option<usize>,
     pub probed_at_unix_ms: u64,
+    #[serde(default)]
+    pub disk_bytes: Option<u64>,
     pub dir_mtime_ms: Option<u64>,
 }
 #[derive(Serialize, Deserialize)]
@@ -65,6 +67,12 @@ impl DirMetaCache {
             entries: &self.entries,
         })?;
         layout.write_bytes(&layout.root().join("dir_meta_cache.json"), &bytes)
+    }
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&PathBuf, &DirMeta)> {
+        self.entries.iter().map(|row| (&row.path, row))
+    }
+    pub(crate) fn peek(&self, path: &Path) -> Option<&DirMeta> {
+        self.entries.iter().find(|row| row.path == path)
     }
     pub fn get(&mut self, path: &Path) -> Option<&DirMeta> {
         let i = self.entries.iter().position(|v| v.path == path)?;

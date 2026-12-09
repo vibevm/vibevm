@@ -53,10 +53,10 @@ fn vfs3_phase_b_enforces_timeout_output_cap_generation_cancel_and_identity_patch
     let mut cache = DirMetaCache::default();
     let path = PathBuf::from("dir");
     let live = Arc::new(AtomicBool::new(true));
-    p.tokens.insert(1, (2, 2, live));
+    p.tokens.insert(ProbeOwner::FilesLeft, (2, 2, live));
     let send = |generation, sequence, update| {
         tx.send(Reply {
-            pane: 1,
+            pane: ProbeOwner::FilesLeft,
             generation,
             sequence,
             update,
@@ -88,4 +88,110 @@ fn vfs3_phase_b_enforces_timeout_output_cap_generation_cancel_and_identity_patch
     assert_eq!(count, 16);
     p.invalidate();
     assert!(!p.drain(&mut cache, |_, _| panic!()));
+}
+
+#[test]
+fn wtw1_probe_owners_are_independent_with_identical_generations() {
+    let mut p = AsyncDirProber::default();
+    let empty = tempfile::tempdir().unwrap();
+    for owner in [ProbeOwner::FilesLeft, ProbeOwner::EmbeddedLeft] {
+        assert!(p.submit(owner, 1, Listing::Directory(empty.path().into())));
+    }
+    let mut received = std::collections::HashSet::new();
+    while received.len() != 2 {
+        let reply = p.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        if matches!(reply.update, Update::Files(..)) {
+            assert_eq!(reply.generation, 1);
+            let token = &p.tokens[&reply.pane];
+            assert!(token.2.load(Ordering::Acquire));
+            assert_eq!(reply.sequence, token.1);
+            received.insert(reply.pane);
+        }
+    }
+}
+
+#[test]
+fn wtw1_inventory_precedes_status_preserves_git_facts_and_reads_family_once() -> anyhow::Result<()>
+{
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("main");
+    let linked = tmp.path().join("linked");
+    fs::create_dir(&root)?;
+    let git = |args: &[&str]| -> anyhow::Result<()> {
+        let result = Command::new("git").current_dir(&root).args(args).output()?;
+        anyhow::ensure!(
+            result.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        Ok(())
+    };
+    git(&["init", "-b", "main"])?;
+    let list = || {
+        let (tx, rx) = mpsc::sync_channel(64);
+        phase_a::FAMILY_READS.set(0);
+        work(
+            Job {
+                ticket: Ticket {
+                    pane: ProbeOwner::Inventory,
+                    generation: 1,
+                    sequence: 1,
+                    live: Arc::new(AtomicBool::new(true)),
+                },
+                listing: Listing::Worktrees(root.clone()),
+            },
+            &tx,
+        );
+        drop(tx);
+        let mut replies = rx.into_iter().map(|r| r.update);
+        let Some(Update::WorktreeInventory(inv)) = replies.next() else {
+            panic!("expected inventory as first reply")
+        };
+        let updates: Vec<_> = replies.collect();
+        assert!(updates.iter().any(|u| matches!(u, Update::Identity(_))));
+        assert_eq!(phase_a::FAMILY_READS.get(), 1);
+        (inv, updates)
+    };
+    let (unborn, _) = list();
+    assert_eq!(unborn.common_dir, root.join(".git").canonicalize()?);
+    assert_eq!(unborn.rows.len(), 1);
+    let row = &unborn.rows[0];
+    assert!(row.is_primary && !row.is_detached);
+    assert_eq!(row.head, None);
+    assert_eq!(row.branch.as_deref(), Some("main"));
+    assert!(unborn.family.is_some() && unborn.family_error.is_none());
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgSign=false",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "test",
+    ])?;
+    git(&["worktree", "add", "--detach", linked.to_str().unwrap()])?;
+    git(&["worktree", "lock", linked.to_str().unwrap()])?;
+    let vwt = root.join(".git/vwt");
+    fs::create_dir_all(&vwt)?;
+    for malformed in [b"invalid\x1b[31m".to_vec(), vec![b' '; 1024 * 1024 + 1]] {
+        fs::write(vwt.join("family.json"), malformed)?;
+        let (inv, updates) = list();
+        assert!(updates.iter().any(|u| matches!(u, Update::Status(..))));
+        assert!(inv.family.is_none());
+        let message = inv.family_error.unwrap();
+        assert!(message.contains("family.json") && !message.chars().any(char::is_control));
+        assert!(!vwt.join("family.lock").exists());
+        let detached = inv.rows.iter().find(|r| r.is_detached).unwrap();
+        assert!(detached.is_locked && !detached.is_primary);
+        assert_eq!(detached.branch, None);
+        assert!(detached.head.is_some());
+        assert_eq!(
+            detached.head,
+            inv.rows.iter().find(|r| r.is_primary).unwrap().head
+        );
+    }
+    Ok(())
 }

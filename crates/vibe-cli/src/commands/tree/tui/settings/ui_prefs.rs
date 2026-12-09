@@ -17,6 +17,11 @@ pub const MONOCHROME_ROLE: &str = "vibe.worktrees.monochrome_role";
 pub const DEFAULT_VIEW: &str = "vibe.worktrees.default_view";
 pub const FAMILY_MODE: &str = "vibe.worktrees.family_mode";
 
+pub const RIGHT_PANE_VISIBLE: &str = "vibe.worktrees.right_pane_visible";
+pub const SPLIT_PERCENT: &str = "vibe.worktrees.split_percent";
+pub const AUTO_THRESHOLD: &str = "vibe.worktrees.auto_threshold";
+pub const TREEMAP_METRIC: &str = "vibe.worktrees.treemap_metric";
+
 // Parsing, the stored spelling and the Prefs radio options share one list.
 macro_rules! wire_enum {
     ($name:ident { $first:ident => $default:literal, $($variant:ident => $label:literal),+ }) => {
@@ -35,6 +40,7 @@ macro_rules! wire_enum {
 }
 wire_enum!(UiLaunchMode { Full => "full", Zen => "zen", Simple => "simple" });
 wire_enum!(WorktreeViewMode { Auto => "auto", List => "list", Bricks => "bricks", Treemap => "treemap" });
+wire_enum!(TreemapMetric { Descendants => "descendants", DiskBytes => "disk-bytes" });
 wire_enum!(MonochromeRole { Accent => "accent", VibeOrange => "vibe-orange", Love => "love", Gold => "gold", Foam => "foam", Rose => "rose" });
 
 impl From<MonochromeRole> for Role {
@@ -56,6 +62,10 @@ pub struct WorktreePrefs {
     pub monochrome_role: MonochromeRole,
     pub default_view: WorktreeViewMode,
     pub family_mode: bool,
+    pub right_pane_visible: bool,
+    pub split_percent: u8,
+    pub auto_threshold: u16,
+    pub treemap_metric: TreemapMetric,
 }
 
 #[cfg_attr(
@@ -64,6 +74,12 @@ pub struct WorktreePrefs {
 )]
 pub fn read_ui_prefs(prefs: &ResolvedPrefs) -> (UiLaunchMode, WorktreePrefs) {
     let string = |key| prefs.get(key).and_then(toml::Value::as_str);
+    let integer = |key, fallback| {
+        prefs
+            .get(key)
+            .and_then(toml::Value::as_integer)
+            .unwrap_or(fallback)
+    };
     let flag = |key| {
         prefs
             .get(key)
@@ -83,6 +99,12 @@ pub fn read_ui_prefs(prefs: &ResolvedPrefs) -> (UiLaunchMode, WorktreePrefs) {
                 .and_then(WorktreeViewMode::parse)
                 .unwrap_or_default(),
             family_mode: flag(FAMILY_MODE),
+            right_pane_visible: flag(RIGHT_PANE_VISIBLE),
+            split_percent: integer(SPLIT_PERCENT, 50).clamp(25, 75) as u8,
+            auto_threshold: integer(AUTO_THRESHOLD, 8).clamp(1, 64) as u16,
+            treemap_metric: string(TREEMAP_METRIC)
+                .and_then(TreemapMetric::parse)
+                .unwrap_or_default(),
         },
     )
 }
@@ -119,6 +141,30 @@ pub(super) fn register(schema: &mut Schema) -> Result<(), SchemaError> {
             true.into(),
             "Group worktrees by family / Группировка по семействам",
         ),
+        (
+            RIGHT_PANE_VISIBLE,
+            KeyType::Bool,
+            true.into(),
+            "Show right pane / Показывать правую панель",
+        ),
+        (
+            SPLIT_PERCENT,
+            KeyType::Int,
+            50.into(),
+            "Left pane width (%) / Ширина левой панели (%)",
+        ),
+        (
+            AUTO_THRESHOLD,
+            KeyType::Int,
+            8.into(),
+            "Automatic view threshold / Порог автоматического вида",
+        ),
+        (
+            TREEMAP_METRIC,
+            KeyType::String,
+            TreemapMetric::Descendants.label().into(),
+            "Treemap metric / Метрика карты дерева",
+        ),
     ] {
         schema.register(KeyMeta::new(key, ty, Scope::User, description)?.with_default(default))?;
     }
@@ -140,17 +186,27 @@ pub(in crate::commands) fn write_default_mode_l1(
     paths: &LayerPaths,
     mode: UiLaunchMode,
 ) -> Result<ModeWriteOutcome> {
+    write_pref_l1(paths, DEFAULT_MODE, mode.label().into())
+}
+
+pub(in crate::commands) fn set_worktree_pref_key(
+    paths: &LayerPaths,
+    key: &str,
+    value: toml::Value,
+) -> Result<ModeWriteOutcome> {
+    anyhow::ensure!(
+        key.starts_with("vibe.worktrees."),
+        "not a worktree preference"
+    );
+    write_pref_l1(paths, key, value)
+}
+
+fn write_pref_l1(paths: &LayerPaths, key: &str, value: toml::Value) -> Result<ModeWriteOutcome> {
     let schema = super::build_schema();
     let mut raw = load_all(&paths.l1, &paths.l2, &paths.l3)?;
-    vibe_settings::cli::set_in_layer(
-        &schema,
-        &mut raw.l1,
-        DEFAULT_MODE,
-        mode.label().into(),
-        Layer::L1,
-    )?;
+    vibe_settings::cli::set_in_layer(&schema, &mut raw.l1, key, value, Layer::L1)?;
     let resolved = resolver::resolve(raw.clone(), &schema, toml::Table::new(), toml::Table::new());
-    let shadowed_by = match resolved.inspect(DEFAULT_MODE).map(|v| v.origin) {
+    let shadowed_by = match resolved.inspect(key).map(|v| v.origin) {
         Some(Origin::L2) => Some(Layer::L2),
         Some(Origin::L3) => Some(Layer::L3),
         _ => None,

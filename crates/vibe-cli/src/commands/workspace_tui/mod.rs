@@ -53,7 +53,9 @@ mod foreground;
 use file_manager::{FileManagerMode, FileManagerWidget};
 mod navigation;
 mod screens;
+mod worktree_identity;
 mod worktrees;
+use super::tree::tui::settings::ui_prefs::{WorktreePrefs, read_ui_prefs};
 use foreground::ForegroundRequest;
 pub(crate) use screens::{LaunchEntry, NavIntent, Screen, ShellMode};
 enum PendingAction {
@@ -92,6 +94,7 @@ pub(crate) struct WorkspaceApp {
     worktrees: worktrees::Worktrees,
     prober: dir_prober::AsyncDirProber,
     dir_cache: tui_store::dir_meta_cache::DirMetaCache,
+    worktree_prefs: WorktreePrefs,
     color_policy: super::tree::tui::theme::worktree_color::WorktreeColorPolicy,
     jobs: jobs::Jobs,
     root: PathBuf,
@@ -115,6 +118,7 @@ impl WorkspaceApp {
     ) -> Self {
         let settings = TreeSettings::new();
         let prefs = settings.load();
+        let (_, worktree_prefs) = read_ui_prefs(&prefs);
         let theme = settings.theme(&prefs);
         let tree = tree.map(|tree| {
             let mut app = TreeApp::new(tree);
@@ -160,9 +164,8 @@ impl WorkspaceApp {
             worktrees: Default::default(),
             prober: Default::default(),
             dir_cache: Default::default(),
-            color_policy: super::tree::tui::settings::ui_prefs::read_ui_prefs(&prefs)
-                .1
-                .into(),
+            worktree_prefs,
+            color_policy: worktree_prefs.into(),
             jobs: jobs::Jobs::default(),
             root,
             offline,
