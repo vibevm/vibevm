@@ -13,6 +13,10 @@ pub(super) struct SelectionKey {
 pub(super) struct Node {
     pub key: SelectionKey,
     pub label: String,
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    pub detached: bool,
+    pub pin: Option<std::sync::Arc<vibe_safefs::Project>>,
     pub primary: bool,
     pub slot: u64,
     pub parent: Option<usize>,
@@ -52,12 +56,12 @@ impl WorktreeModel {
                 .copied()
                 .flatten();
             let branch = if row.is_detached {
-                row.head.map_or_else(
+                row.head.as_ref().map_or_else(
                     || "detached".into(),
                     |oid| format!("detached @{}", oid.chars().take(7).collect::<String>()),
                 )
             } else {
-                row.branch.unwrap_or_default()
+                row.branch.clone().unwrap_or_default()
             };
             let key = SelectionKey {
                 common: model.common.clone(),
@@ -75,6 +79,12 @@ impl WorktreeModel {
             ));
             links.push((
                 Node {
+                    pin: vibe_safefs::Project::open(&key.path)
+                        .ok()
+                        .map(std::sync::Arc::new),
+                    branch: row.branch,
+                    head: row.head,
+                    detached: row.is_detached,
                     key,
                     label,
                     primary: row.is_primary,

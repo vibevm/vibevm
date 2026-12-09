@@ -100,6 +100,10 @@ impl WorkspaceApp {
         if self.embedded_focused() {
             return self.embedded_input(&Event::Key(KeyEvent { code, ..k }));
         }
+        if let Some(command) = actions::WorktreeCommand::from_key(code) {
+            self.open_lifecycle(command);
+            return Control::Changed;
+        }
         if code == K::Char('q') {
             return Control::Quit;
         }

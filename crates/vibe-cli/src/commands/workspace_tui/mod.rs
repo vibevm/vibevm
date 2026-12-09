@@ -59,6 +59,7 @@ use super::tree::tui::settings::ui_prefs::{WorktreePrefs, read_ui_prefs};
 use foreground::ForegroundRequest;
 pub(crate) use screens::{LaunchEntry, NavIntent, Screen, ShellMode};
 enum PendingAction {
+    Worktree(Box<worktrees::WorktreeJobRequest>),
     Copy(PathBuf, Box<repos::cherry_pick::CopyPlan>),
     Cache(PathBuf, cache_bridge::CacheJob),
     Deploy(contrib::deploy::DeployPlan),

@@ -10,6 +10,13 @@ use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers};
 use std::collections::{HashMap, HashSet};
 use worktree_identity::ColorToken;
 mod accent;
+mod actions;
+mod dialogs;
+mod executor;
+mod recovery;
+#[cfg(test)]
+mod tests_actions;
+pub(super) use actions::WorktreeJobRequest;
 mod bricks;
 mod embedded;
 mod input;
@@ -26,6 +33,7 @@ mod tests_views;
 mod treemap;
 #[derive(Default)]
 pub(super) struct Worktrees {
+    dialog: Option<dialogs::Dialog>,
     model: WorktreeModel,
     selected: Option<SelectionKey>,
     remember: HashMap<PathBuf, PathBuf>,

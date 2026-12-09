@@ -78,6 +78,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
             }
         }
     }
+    app.draw_lifecycle(area, buf);
     if app.project_picker.is_some() {
         app.mouse.hits.block(area);
     }
@@ -123,6 +124,9 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
+    if let Some(result) = app.lifecycle_event(event) {
+        return Ok(result);
+    }
     if let Event::Mouse(mouse) = event
         && !app.jobs_open()
         && !app.cache_open()

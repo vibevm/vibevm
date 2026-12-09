@@ -95,38 +95,17 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
     };
     let ready = |source: Option<&Path>, dest: Option<&Path>, mode, report: &serde_json::Value| {
         let published;
-        let (report, project) = if let Some(id) = report["pending_op_id"].as_str() {
+        let (report, project) = if report["pending_op_id"].as_str().is_some() {
             let root = source
                 .ok_or_else(|| host_error("project", anyhow::anyhow!("missing parent checkout")))?;
             let repo = vibe_wt::RepoContext::discover(root)?;
-            let result = (|| -> Result<_> {
-                let mut child: vibe_wt::SwitchReport = serde_json::from_value(report.clone())?;
-                let project = hydrate::hydrate_protected(
-                    source,
-                    &child.target_path,
-                    mode,
-                    &child.protected_paths,
-                )?;
-                vibe_wt::finalize_pending_child(
-                    &repo,
-                    id,
-                    child
-                        .transfer_mode
-                        .ok_or_else(|| anyhow::anyhow!("missing transfer mode"))?,
-                )?;
-                child.pending_op_id = None;
-                Ok((serde_json::to_value(child)?, project))
-            })();
-            match result {
-                Ok((value, project)) => {
-                    published = value;
-                    (&published, project)
-                }
-                Err(e) => {
-                    vibe_wt::mark_pending_child_partial(&repo, id)?;
-                    return Err(host_error("project", e));
-                }
-            }
+            let mut child: vibe_wt::SwitchReport = serde_json::from_value(report.clone())
+                .map_err(|e| host_error("project", e.into()))?;
+            let project = hydrate_child_project(&repo, source, mode, &child)
+                .map_err(|e| host_error("project", e))?;
+            child.pending_op_id = None;
+            published = serde_json::to_value(child).map_err(|e| host_error("project", e.into()))?;
+            (&published, project)
         } else {
             (
                 report,
@@ -194,6 +173,49 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
         offline,
     }
     .run_with_ready(cli, &env, &ready)?)
+}
+
+pub(crate) fn hydrate_and_finalize_child(
+    repo: &vibe_wt::RepoContext,
+    child: &vibe_wt::SwitchReport,
+) -> Result<()> {
+    let source = repo
+        .worktree_root
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("Missing parent worktree"))?;
+    hydrate_child_project(repo, Some(source), None, child).map(|_| ())
+}
+
+fn hydrate_child_project(
+    repo: &vibe_wt::RepoContext,
+    source: Option<&Path>,
+    mode: Option<vibe_wt::CliLinkMode>,
+    child: &vibe_wt::SwitchReport,
+) -> Result<Option<ProjectReport>> {
+    let id = child
+        .pending_op_id
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("created child missing pending operation"))?;
+    let result = (|| -> Result<_> {
+        let project =
+            hydrate::hydrate_protected(source, &child.target_path, mode, &child.protected_paths)?;
+        vibe_wt::finalize_pending_child(
+            repo,
+            id,
+            child
+                .transfer_mode
+                .ok_or_else(|| anyhow::anyhow!("missing transfer mode"))?,
+        )?;
+        Ok(project)
+    })();
+    if let Err(e) = result {
+        let mark = vibe_wt::mark_pending_child_partial(repo, id);
+        bail!(
+            "Partial child {} (operation {id}): {e:#}; partial marker: {mark:?}; not retried",
+            child.target_path.display()
+        );
+    }
+    result
 }
 
 #[derive(Serialize)]

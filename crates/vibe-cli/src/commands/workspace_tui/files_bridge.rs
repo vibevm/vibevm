@@ -20,6 +20,7 @@ impl WorkspaceApp {
         self.dispatch_file_action(Origin::Embedded, action)
     }
     fn dispatch_file_action(&mut self, origin: Origin, action: Option<A>) -> Control<AppEvent> {
+        let lifecycle_busy = self.worktree_job_running();
         let widget = match origin {
             Origin::Files => &mut self.files,
             Origin::Embedded => &mut self.embedded_files,
@@ -53,6 +54,9 @@ impl WorkspaceApp {
                 return Control::Quit;
             }
             Some(A::Notify(s)) => widget.status = s,
+            Some(A::RequestFsOp(_)) if lifecycle_busy => {
+                widget.status = "Worktree operation in progress; Files operation refused".into()
+            }
             Some(A::RequestFsOp(op)) => widget.execute(op, self.root.clone()),
             None => {}
         }
@@ -108,4 +112,21 @@ fn vfs4_worktrees_bridge_files_links_and_foreground_editor_agent_handoff_invalid
     ));
     assert!(matches!(app.foreground.take(),Some(ForegroundRequest::Agent(p)) if p==root));
     Ok(())
+}
+
+#[cfg(test)]
+impl WorkspaceApp {
+    pub(super) fn wtw3_request_mkdir(&mut self, embedded: bool, path: PathBuf) {
+        let _ = self.dispatch_file_action(
+            if embedded {
+                Origin::Embedded
+            } else {
+                Origin::Files
+            },
+            Some(A::RequestFsOp(file_manager::FsOp::Mkdir(
+                path,
+                "probe-dir".into(),
+            ))),
+        );
+    }
 }

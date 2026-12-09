@@ -74,6 +74,15 @@ impl WorkspaceApp {
             l.pills.push((Rect::new(x, bar.y, end - x, 1), hot));
             x = end.saturating_add(1);
         }
+        if x < bar.right() {
+            buf.set_stringn(
+                x,
+                bar.y,
+                "n: New  m: Merge  d: Remove",
+                usize::from(bar.right() - x),
+                self.theme.dim(),
+            );
+        }
         if let Some(msg) = &w.model.warning {
             let r = line(&mut a);
             if !r.is_empty() {

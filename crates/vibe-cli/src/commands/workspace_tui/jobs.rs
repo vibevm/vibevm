@@ -14,11 +14,13 @@ pub(super) struct Jobs {
     result: Option<ResultView>,
     gc_preview: Option<repos::actions::ActionValues>,
     toast: Option<Toast>,
+    worktree_refresh_due: bool,
     batch_warning: Option<&'static str>,
 }
 // Keep only completion metadata in the UI. PIN-bearing actions move into the
 // worker without cloning secret input or retaining it until the next redraw.
 enum Completion {
+    Worktree(Box<worktrees::WorktreeJobRequest>),
     Copy(Box<super::repos::cherry_pick::CopyPlan>),
     Cache(ResultKind),
     Repo(Repo),
@@ -33,6 +35,7 @@ enum Completion {
 impl Completion {
     fn for_action(action: &PendingAction) -> Self {
         match action {
+            PendingAction::Worktree(job) => Self::Worktree(job.clone()),
             PendingAction::Copy(_, plan) => Self::Copy(plan.clone()),
             PendingAction::Cache(_, job) => Self::Cache(job.result_kind()),
             PendingAction::Repo(a) => Self::Repo(a.clone()),
@@ -74,9 +77,18 @@ impl Completion {
     }
 }
 impl WorkspaceApp {
+    pub(super) fn worktree_job_running(&self) -> bool {
+        matches!(self.jobs.running, Some((_, Completion::Worktree(_))))
+    }
     pub(super) fn submit(&mut self, action: PendingAction) -> Control<AppEvent> {
         if self.jobs.running.is_some() {
             return Control::Unchanged;
+        }
+        if let PendingAction::Worktree(job) = &action
+            && let Err(e) = self.guard_worktree(job)
+        {
+            self.worktree_notice(&e.to_string());
+            return Control::Changed;
         }
         if let PendingAction::Tg(login @ Tg::Login { .. }) = action {
             self.foreground = Some(super::ForegroundRequest::Login(login));
@@ -102,6 +114,10 @@ impl WorkspaceApp {
         self.jobs.running.is_some() || self.jobs.result.is_some()
     }
     pub(super) fn poll_jobs(&mut self) -> bool {
+        if self.jobs.worktree_refresh_due && self.refresh_worktrees(None) {
+            self.jobs.worktree_refresh_due = false;
+            return true;
+        }
         if let Some((runner, _)) = self.jobs.running.as_mut() {
             if let Some(result) = runner.poll()
                 && let Some((_, action)) = self.jobs.running.take()
@@ -117,6 +133,38 @@ impl WorkspaceApp {
         false
     }
     fn finish_job(&mut self, action: Completion, result: TaskResult) {
+        if let Completion::Worktree(job) = &action {
+            let recovery = self.recover_worktree(job);
+            self.invalidate_foreground_probes();
+            let refreshed = self.refresh_worktrees(None);
+            self.jobs.worktree_refresh_due = !refreshed;
+            let failed = result.error.is_some() || recovery.is_err() || !refreshed;
+            let mut summary = result
+                .error
+                .or_else(|| {
+                    result
+                        .payloads
+                        .iter()
+                        .find_map(|p| p["summary"].as_str().map(String::from))
+                })
+                .unwrap_or_else(|| "No worktree report".into());
+            if let Err(e) = recovery {
+                summary.push_str(&format!("; recovery: {e}"));
+            }
+            if !refreshed {
+                summary.push_str("; inventory refresh queued");
+            }
+            self.jobs.toast = Some(Toast::new(
+                repos::safe_text(&summary),
+                if failed {
+                    ToastKind::Warning
+                } else {
+                    ToastKind::Success
+                },
+                Duration::from_secs(8),
+            ));
+            return;
+        }
         if matches!(&action, Completion::Deploy) {
             self.repos.invalidate_until_activated();
             // A Spot command can return exit-success with failed batch items.
@@ -203,7 +251,7 @@ impl WorkspaceApp {
                 }
                 self.open_cache();
             }
-            Completion::ProfileBatch | Completion::Deploy => {}
+            Completion::ProfileBatch | Completion::Deploy | Completion::Worktree(_) => {}
             Completion::Network {
                 alias,
                 status,

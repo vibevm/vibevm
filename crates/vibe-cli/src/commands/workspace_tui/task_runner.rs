@@ -47,6 +47,7 @@ impl TaskRunner {
         lang: crate::commands::tg_i18n::UiLang,
     ) -> Self {
         let title = match &action {
+            PendingAction::Worktree(_) => lang.tr("Worktree action", "Операция с рабочим деревом"),
             PendingAction::Copy(..) => lang.tr("Copy packages", "Копирование пакетов"),
             PendingAction::Cache(..) => lang.tr("Spot cache operation", "Операция с кэшем Spot"),
             PendingAction::Repo(a) => a.parts().0.label(lang),
@@ -62,6 +63,13 @@ impl TaskRunner {
             }
         };
         Self::spawn_contexts(title.into(), lang, move |context| match action {
+            PendingAction::Worktree(job) => {
+                let mut env = vibe_wt::WtEnv::from_process();
+                env.offline |= offline;
+                env.directive_cd_file = None;
+                let summary = job.execute(&env)?;
+                context().emit_json(&serde_json::json!({"summary":summary}))
+            }
             PendingAction::Copy(settings, plan) => {
                 super::super::tg_spot::copy::run_reviewed(&context(), &settings, &plan, offline)
             }
