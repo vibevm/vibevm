@@ -117,7 +117,12 @@ pub fn probe_reflink_support(dir: &Path) -> io::Result<bool> {
     let scratch = builder.tempdir_in(dir)?;
     let src = scratch.path().join("source");
     use io::Write;
-    std::fs::File::create_new(&src)?.write_all(&[0x5a; 4096])?;
+    {
+        let mut file = std::fs::File::create_new(&src)?;
+        file.write_all(&[0x5a; 4096])?;
+        // OpenZFS may reject cloning dirty blocks even when the pool supports CoW.
+        file.sync_data()?;
+    }
     match link_file(
         &src,
         &scratch.path().join("clone"),
@@ -134,6 +139,29 @@ pub fn probe_reflink_support(dir: &Path) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn strict_clone_does_not_count_a_byte_copy_on_tmpfs() {
+        let Ok(dir) = tempfile::tempdir_in("/dev/shm") else {
+            return;
+        };
+        if filesystem_name(dir.path()).unwrap() != "tmpfs" {
+            return;
+        }
+        let src = dir.path().join("src");
+        let dst = dir.path().join("dst");
+        std::fs::write(&src, [0x5a; 4096]).unwrap();
+        let result = link_file(
+            &src,
+            &dst,
+            LinkOptions::with_link_mode(LinkMode::Reflink),
+            &CapabilityCache::new(),
+        );
+        assert!(matches!(result, Err(LinkError::ReflinkUnsupported { .. })));
+        assert!(!dst.exists());
+        assert!(!probe_reflink_support(dir.path()).unwrap());
+    }
 
     #[test]
     fn live_probe_preserves_directory_and_distinguishes_io_errors() {

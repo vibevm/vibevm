@@ -29,6 +29,8 @@ pub(crate) fn reflink_file(
         Err(err) => return CloneOutcome::Error(err),
     };
 
+    // Keep this strict on OpenZFS too: copy_file_range can succeed by copying
+    // bytes when feature@block_cloning is disabled. That is not a reflink.
     match rustix::fs::ioctl_ficlone(&dst_file, &src_file) {
         Ok(()) => {
             if let Err(err) = apply_file_metadata(&dst_file, src_meta, preserve_mtime) {
