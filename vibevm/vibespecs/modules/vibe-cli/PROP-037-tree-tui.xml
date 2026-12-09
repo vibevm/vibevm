@@ -211,10 +211,14 @@ lives in the design doc
 the normative REQs the code is traceable to are the four anchors below.</visual-language-note></p>
       <palette-tokens title="2.2.1 Palette tokens">
         <p><PALETTE-TOKENS-REQ fact="true" status="spec/done">REQ. Colour reaches a component only through a **`Palette`** — a data-driven
-mapping from **semantic role tokens** to `Color`. The role set is exactly:
+mapping from **semantic role tokens** to `Color`. The role set is:
 `base`, `surface0`, `surface1`, `muted`, `subtext`, `text`, `accent`, `love`,
 `gold`, `foam`, `rose`, `selection`, `border`, `paper`, `button_on`,
-`button_off`. No component names a `Color` literal; it names a role.</PALETTE-TOKENS-REQ></p>
+`button_off`, plus `vibe_orange` (appended for Vibe-project folder badges) and
+per-palette 8-hue `rainbow()` tables with OKLCH gamut-clamped family shade ramps
+and monochrome override across all seven shipped palettes (Rosé Pine, Catppuccin
+Mocha/Macchiato/Frappé/Latte, Misanthropic Light/Dark). No component names a
+`Color` literal; it names a role or `Theme::worktree_accent`.</PALETTE-TOKENS-REQ></p>
         <p><FIVE-PALETTES fact="true" status="spec/done">REQ. Five palettes ship, each a complete role→`Color` mapping. **Rosé Pine**
 (the cosmic-violet look already in `theme.rs`) is **canonical-locked**: its
 eleven `Color::Rgb` values are preserved exactly (a snapshot test pins them).

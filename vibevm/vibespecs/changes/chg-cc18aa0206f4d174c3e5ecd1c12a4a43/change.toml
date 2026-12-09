@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-cc18aa0206f4d174c3e5ecd1c12a4a43"
+selected_node = "."
+slug = "vibe-files-and-shell"
+title = "Vibe Tree Files, Shell Modes (+full/+zen/+simple), DirMetaCache, and PROP-037 Rainbow Theme"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
