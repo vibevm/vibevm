@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-8d40db27b527ece0cab5bc9735265092"
+selected_node = "."
+slug = "antigravity-cli-agy-cache-stable-prefix-universal-use-prefix-full-projection-and-legacy-gemini-retirement"
+title = "Antigravity CLI (agy) cache-stable prefix, universal use_prefix, full projection, and legacy Gemini retirement"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

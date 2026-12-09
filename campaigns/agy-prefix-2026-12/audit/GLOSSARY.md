@@ -1,0 +1,12 @@
+# Mode 1 Audit Glossary — `agy-prefix-2026-12`
+
+Closed vocabulary and case-settled terms for `agy` cache-stable prefix support. Exact spellings MUST stay identical across `PROP-076`, `CONTRACT.md`, VibeSDD change artifacts, code, and tests.
+
+| Term | Exact Meaning / Closed Values | Settling Case / Distinction |
+|---|---|---|
+| `agy` | Antigravity CLI (`/home/olegchir/.local/bin/agy`, verified `1.5.27`), distinct from Google's open-source `@google/gemini-cli` (`gemini`). | `HarnessKind::Agy` (`"agy"`), `AgentId::Agy`, `vibe-app` preset `"agy"`. Never conflated with `GEMINI_SYSTEM_MD` or `@google/gemini-cli`. |
+| `delivery` (`HarnessDelivery`) | Closed enum in `vibe.toml` `[system_prompt.harness.<kind>]`: `"launch"` \| `"read"`. | Project-level preference of whether the harness *wants* slot delivery (`launch`) or classic router boot (`read`). For `agy`, `launch` STILL requires user-level paid-prefix consent! |
+| `use_prefix` (updated per owner 2026-12-09) | User-level per-harness toggle in `~/.vibe/config.toml` across ALL harnesses (`claude`, `codex`, `opencode`, `qwen`, `hermes`, `pi`, `agy`): `bool` (`true` by default when unset; `false` disables prefix injection and forces classic `read` boot). | **Case:** Project `vibe.toml` sets `[system_prompt.harness.<kind>] delivery = "launch"`, while user `~/.vibe/config.toml` sets `use_prefix = false` for that harness. Result MUST be `read` (no prefix carrier attached); project `vibe.toml` never overrides user's `use_prefix = false`. |
+| **Soft launch (`#SYS-SOFT-LAUNCH`)** | Starting the harness bare (no custom prefix carrier attached), letting the managed block in `GEMINI.md` / `AGENTS.md` / `CLAUDE.md` perform classic `read` boot. | Used when user sets `use_prefix = false` (quiet note, no error) or when carrier/lane build fails (loud warning, never suppressed under `--quiet`). |
+| **Carrier** | Zero-repo-mutation runtime artifact produced at launch (never committed to the repo) that delivers `AGENT-LANE.md` to `agy` for that launch only. | Must satisfy `#SYS-WORKER-EXCLUSION` (must not leak into quiet workers or unrelated `agy` sessions outside that launch). |
+| **Store access (`--add-dir`)** | Granting `agy` read access to external symlinked `vibedeps` CAS roots via `--add-dir <store_root>` + `VIBE_VIBEDEPS_STORE_ROOT` (opt-out: `--no-store-access`). | Orthogonal to paid-prefix delivery: works even when `agy` runs in `read` mode (`paid_prefix = "deny"`), because `--add-dir <store_root>` does not inject a custom system prefix. |

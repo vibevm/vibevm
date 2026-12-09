@@ -384,8 +384,29 @@ Three tiers, one mode per harness, set by
 | **read** | the router block in your instruction file tells the agent to read the files with its tools | after the entrypoint, as tool results |
 | **import** | an `@path` line inside the managed block — **refused in this version** (§6) |  |
 
-Default: `launch` for `claude`, `codex` and `opencode`, `read` for every
-other harness.
+Default: `launch` for `claude`, `codex`, `opencode`, `qwen`, and `agy`; `read` for `hermes` and `pi`.
+
+**User-level `use_prefix` switch (`~/.vibe/config.toml`).** Any user can disable
+prefix injection for one harness or for all harnesses without touching a
+repository's `vibe.toml` (and a repository can never enable `use_prefix` for a
+user):
+
+```toml
+[system_prompt]
+use_prefix = true            # global user default for all 7 harnesses (default: true)
+
+[system_prompt.harness.agy]
+use_prefix = false           # disable prefix injection for agy only
+carrier = "hook"             # "hook" (default) | "agent"
+```
+
+Precedence: one-shot CLI `--use-prefix` / `--no-prefix` (before `--`, mutually
+exclusive) > `[system_prompt.harness.<kind>] use_prefix` > `[system_prompt]
+use_prefix` > built-in `true`. Whenever effective `use_prefix` is `false`,
+`vibe prompt flags`, `vibe agent`, and `vibe worktree exec` (including
+`--dry-run --json` and the `Ctrl-E` picker) emit no prefix flags or environment
+overrides, create no runtime carrier, and fall back to classic `read` boot.
+Explicit user overrides appear in `vibe show config`.
 
 **`read` and `launch` share one byte-identical block.** The router's test is
 “are the lane markers anywhere in your context”, never “above”. Launched
@@ -423,11 +444,14 @@ that a harness's downward discovery would also read is `vibe check`'s
 | Codex | yes — `developer_instructions` at the **top level** of a launch-time profile file | yes | `launch` |
 | OpenCode | yes — one per-launch configuration layer declaring vibe's own primary agent, with OpenCode's **own** base prompt in front of the lane (see below) | yes | `launch` |
 | Qwen Code | yes — one environment path to a file holding Qwen Code's **own** identity sentence, sampled from the installed program at launch, and then the lane (see below) | yes | `launch` |
-| Gemini CLI, pi, dsh | no file-based slot known | yes | `read` |
+| Antigravity CLI (`agy`) | yes — two zero-repo-mutation carriers via `--add-dir <carrier>` selected by `--agy-carrier` / `carrier`: `hook` (default: `SessionStart` invoking `vibe prompt agy-hook --lane <path>`, chunked `<= 24,000` UTF-8 bytes per step, child-filtered via `conversationId == rootConversationId`) or `agent` (`--agent vibe-boot` with verified 14-tool roster) | yes (`GEMINI.md` / `AGENTS.md`) | `launch` |
+| Hermes, Pi | native bootstrap / `--append-system-prompt` | yes | `read` |
 
-The Gemini CLI, pi and dsh rows are **research, not measured here**: those
-harnesses are not installed on the machine this was written on, so their
-delivery stays `read`.
+Antigravity CLI (`agy`) was measured live on **`1.5.27`** (`hook` chunked at
+353,646 bytes with exact-once `--conversation` resume, `agent` at 353,646 bytes
+with all 14 tools, and `--no-prefix` read fallback). Legacy `@google/gemini-cli`
+(`gemini`) is retired; `GEMINI.md` remains generated because `agy` reads it
+natively.
 
 ### OpenCode
 
