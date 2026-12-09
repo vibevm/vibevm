@@ -28823,9 +28823,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/prefs/tui/form/control.rs",
       "item_kind": "fn",
-      "line": 258,
+      "line": 259,
       "symbol": "vibe_cli::commands::prefs::tui::form::control::build_control",
-      "end_line": 306,
+      "end_line": 307,
       "fingerprint": "tok1:689741cfb5df6a53c735ed6f0231ac513e16665fe885edecf30a3f8336bad60d"
     },
     {
@@ -35886,6 +35886,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/dir_prober/worktree_inventory.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::dir_prober::worktree_inventory",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/mod.rs",
       "item_kind": "mod",
       "line": 2,
@@ -36021,6 +36030,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/repos/local_jump.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::repos::local_jump",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/screens.rs",
       "item_kind": "mod",
       "line": 2,
@@ -36030,12 +36048,30 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/search_worktrees.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::search_worktrees",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/shell_tests.rs",
       "item_kind": "mod",
       "line": 1,
       "symbol": "vibe_cli::commands::workspace_tui::shell_tests",
       "end_line": 1,
       "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/tests_cross_nav.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::tests_cross_nav",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
     },
     {
       "crate_name": "vibe-cli",
@@ -36084,12 +36120,192 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktree_identity.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::worktree_identity",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktree_selector.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::worktree_selector",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/mod.rs",
       "item_kind": "mod",
       "line": 2,
       "symbol": "vibe_cli::commands::workspace_tui::worktrees",
       "end_line": 2,
-      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/accent.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::accent",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/actions.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::actions",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/bricks.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::bricks",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/dialogs.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::dialogs",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/embedded.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::embedded",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/executor.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::executor",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/input.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::input",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/inventory.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::inventory",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/list.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::list",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/prefs.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::prefs",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/probe.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::probe",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/recovery.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::recovery",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/render.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::render",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/squarify.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::squarify",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_actions.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::tests_actions",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_embedded.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::tests_embedded",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_views.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::tests_views",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/treemap.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::worktrees::treemap",
+      "end_line": 1,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
     },
     {
       "crate_name": "vibe-cli",
@@ -42291,6 +42507,15 @@
       "symbol": "vibe_cli::tests::cli_wt_parity",
       "end_line": 2,
       "fingerprint": "tok1:aac7a866104460546639eef4cf89c5fcd7dad588f9e58cb2c444c6d731def22f"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/cli_wt_selector.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::tests::cli_wt_selector",
+      "end_line": 2,
+      "fingerprint": "tok1:1fd6d74469e2455d2fa707d0a4abfd5aa63812770a4ad03727f6207d99bb5ea6"
     },
     {
       "crate_name": "vibe-cli",
@@ -125495,7 +125720,7 @@
     {
       "file": "crates/vibe-cli/src/commands/prefs/tui/form/control.rs",
       "from_symbol": "vibe_cli::commands::prefs::tui::form::control::build_control",
-      "line": 263,
+      "line": 264,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-settings/PROP-041#form-per-type",
       "verb": "implements"
@@ -131901,6 +132126,14 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/dir_prober/worktree_inventory.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::dir_prober::worktree_inventory",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/mod.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::file_manager",
       "line": 2,
@@ -132023,6 +132256,14 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/repos/local_jump.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::repos::local_jump",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/workspace_tui/screens.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::screens",
       "line": 2,
@@ -132031,11 +132272,27 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/search_worktrees.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::search_worktrees",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/workspace_tui/shell_tests.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::shell_tests",
       "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/tests_cross_nav.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::tests_cross_nav",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
       "verb": "implements"
     },
     {
@@ -132079,11 +132336,171 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktree_identity.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktree_identity",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktree_selector.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktree_selector",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/mod.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::worktrees",
       "line": 2,
       "provenance": "authored",
-      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/accent.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::accent",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/actions.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::actions",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/bricks.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::bricks",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/dialogs.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::dialogs",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/embedded.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::embedded",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/executor.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::executor",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/input.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::input",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/inventory.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::inventory",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/list.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::list",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/prefs.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::prefs",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/probe.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::probe",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/recovery.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::recovery",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/render.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::render",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/squarify.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::squarify",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_actions.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::tests_actions",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_embedded.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::tests_embedded",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/tests_views.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::tests_views",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/worktrees/treemap.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::worktrees::treemap",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
       "verb": "implements"
     },
     {
@@ -137918,6 +138335,14 @@
       "line": 2,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/tests/cli_wt_selector.rs",
+      "from_symbol": "vibe_cli::tests::cli_wt_selector",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES",
       "verb": "implements"
     },
     {
@@ -227861,6 +228286,24 @@
       "heading": "WorkspaceApp extends vibe tree to seven descriptor-driven tabs ([1] Tree, [2] Worktrees, [3] Files, [4] Repos, [5] Network, [6] Contribute, [7] Prefs) with ShellMode::Full and chrome-less ShellMode::Zen (toggled via Ctrl+Shift+Z / Ctrl+Shift+Я, Alt+Z / Alt+Я, F11, chrome pill, or F1 action, auto-escalating Zen to Full on any committed cross-tab navigation through one guarded navigate seam) plus lightweight +simple picker mode offering [F] Full mode escalation into WorkspaceApp(Worktrees, Full). Persistent user preferences under unified Settings (vibe.ui.default_mode, vibe.worktrees.color_heuristic, vibe.worktrees.monochrome_role, vibe.worktrees.default_view, vibe.worktrees.family_mode) are editable both graphically in [7] Prefs and via CLI --default-mode alongside one-shot +full/+zen/+simple flags on vibe tree, vibe files, vibe wt/worktree, and vwt. PROP-037 adds Role::VibeOrange, an 8-hue rainbow palette with OKLCH gamut-clamped family shades and monochrome override across all seven palettes and four tiers, plus semantic folder/worktree glyphs with strict ASCII Tier 0 parity. A bounded advisory DirMetaCache (tui_store/dir_meta_cache.json) and two-phase non-blocking AsyncDirProber (Phase A pure FS bounded reads of vibe.toml, .git/gitdir/HEAD, and bounded lock-free FamilyStore::read; Phase B lazy git status with generation cancellation) power an encapsulated reusable FileManagerWidget (SinglePane + DualPane MC modes, pure FileManagerAction intents, bounded F3 viewer, foreground F4 editor and agent launch between run_tui sessions, staged no-clobber vibe-reflink CoW F5 copy, same-volume no-replace F6 move, exclusive single-component F7 mkdir, and live Git-inventory worktree-guarded DangerModal F8 delete) exposed as [3] Files and vibe files. Implemented across VFS-01 (b37b8b05d), VFS-02 (751c207f0), VFS-03 (432030021), and VFS-04 (c7a36138a) and verified in campaigns/vibe-files-and-shell-2026-12/VERIFICATION-REPORT.md. @status:impl/done",
       "line": 93,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL-SPEC"
+    },
+    {
+      "anchor": "WORKTREE-TUI-WORKTREES",
+      "content_hash": "sha256:e595fc53ce13df3b3085db30ac139b906bfe4b5905e87e118993cf42be0bb62a",
+      "doc_path": "common/PROP-074",
+      "file": "vibevm/vibespecs/common/PROP-074-user-project.xml",
+      "heading": "Dual-Pane [2] Worktrees Tab (List, Flat Brick Grid, Squarified Treemap Mosaic), Embedded Files, Cross-Navigation, and +wtui Zen Selection",
+      "line": 95,
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES"
+    },
+    {
+      "anchor": "WORKTREE-TUI-WORKTREES-SPEC",
+      "content_hash": "sha256:6abb5de1382054add5968479875478dd564d5cbf3fea06dca78505cfd92a27a5",
+      "doc_path": "common/PROP-074",
+      "file": "vibevm/vibespecs/common/PROP-074-user-project.xml",
+      "heading": "Tab [2] Worktrees upgrades the Cycle B bridge into a dual-pane workspace backed by coherent typed ProbeOwner inventory snapshots (single bounded lock-free FamilyStore::read shared with Phase A, explicit detached/unborn HEAD handling, and durable [vibe.worktrees] preferences for right_pane_visible, split_percent, auto_threshold, and treemap_metric synced bidirectionally with [7] Prefs -> Worktrees): the left pane renders worktrees in three live-switchable views — hierarchical List/Tree (with worktree-only ASCII/rich connectors and branch collapse/expand), Flat Brick Grid (2D arrow-navigable tile wall with full list-action parity), and Squarified Treemap Mosaic (Bruls-Huizing-van Wijk integer-cell layout weighted by 1 + descendant count or optional disk size with whole-cluster fallback, 2D nearest-center navigation, reachable overflow bucket, Enter drill-down with parent-colored breadcrumbs, Backspace climb-up, and strictly view-local zoom-level color heuristic re-evaluation so clusters with K <= 8 children receive distinct base hues without mutating DirMetaCache or FamilyStore). The right pane embeds the encapsulated FileManagerWidget(SinglePane) on ProbeOwner::EmbeddedLeft synced to the highlighted worktree, collapsible via z, with F resolving the verified family parent or primary worktree into DualPane [3] Files and F4/F8 preserving full editor precedence and live Git-inventory worktree delete guards. Unified WorktreeCommand lifecycle actions (n create/child with dirty transfer/--no-stash and protected host child hydration, m parent-default merge with expected_target_oid, d leaf and non-leaf reparent/recursive DangerModal preserving all six vibe-wt safety gates) bind to immutable checkout identities across all three views and enforce bidirectional active-root, process-cwd, hidden-Files, and busy-operation interlocks. Cross-tab navigation adds F1 Search Everywhere WT (worktree-accented branches/paths/family IDs, Enter focus, Alt+Enter project switch) and DIR (DirMetaCache projects/directories) providers plus Worktrees quick actions; a clickable rainbow active-worktree badge in chrome.rs/[1] Tree (Alt+W jump in Full and Zen) and Option<TreeOrigin> <- [2] Worktrees return breadcrumb; worktree markers and Files/Worktrees jumps from [4] Repos (side-indexed real version_dirs paths) and [6] Contribute; and upgrades +wtui to launch WorkspaceApp(Worktrees, Zen) in an inspection-only selection mode with a centralized dispatch allowlist returning Result<Option<PathBuf>> after clean terminal/Kitty teardown while preserving +simple and default_mode=simple routing to the lightweight vibe-wt picker. Implemented across WTW-01 (4106f12d4), WTW-02 (098d475d9), WTW-03 (6783e373b), WTW-04 (e7dc00cd6), and WTW-05 (0303e9c03) and verified in campaigns/vibe-tree-worktrees-2026-12/VERIFICATION-REPORT.md. @status:impl/done",
+      "line": 96,
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES-SPEC"
     },
     {
       "anchor": "purpose",
