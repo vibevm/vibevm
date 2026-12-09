@@ -1,0 +1,37 @@
+# WTF-02b — Family-Aware `merge` & `remove` Guards + Agent-First `vwt family` CLI
+
+Outcome: `vwt merge` supports both positional `<branch>` and `--target <branch>` plus `MergeOptions.expected_target_oid` (defaulting omitted target on a family child to its verified living family parent branch, retaining non-leaf sources with exact message `"merged; source worktree retained (has living children)"`); centralized non-leaf removal guard blocks silent orphaning across `remove`, `merge` auto-cleanup, and `prune`, adding `--reparent` and safe-only postorder `--recursive` (preflighting ALL descendants against one pinned surviving target before any deletion, rejecting force/kill/reap escalation); `vwt family` / `vibe wt family` emits byte-exact single-line `pairs` (lossless percent-encoded paths, auto-plain on non-TTY), `tsv`, JSON Lines, scalar `parent|children|siblings|root|lineage`, and cycle-free `reparent` (classified as mutation in `recover/mod.rs`); all out-of-crate `RemoveOptions` literals updated cleanly so workspace compiles green.
+Write:   `crates/vibe-wt/src/lib.rs`, `crates/vibe-wt/src/family/**`, `crates/vibe-wt/src/cli/{mod.rs,dispatch.rs,family.rs}`, `crates/vibe-wt/src/cli/dispatch/selection.rs`, `crates/vibe-wt/src/ops_merge.rs`, `crates/vibe-wt/src/ops_remove.rs`, `crates/vibe-wt/src/ops_remove/**`, `crates/vibe-wt/src/recover/**`, `crates/vibe-wt/tests/wtf_family_cli.rs`, `crates/vibe-cli/src/commands/agent/launch/worktree_exit.rs`
+Check:   `bash tools/cargo-test-ran.sh -p vibe-wt --lib wtf_ && bash tools/cargo-test-ran.sh -p vibe-wt --test wtf_family_cli wtf_ && cargo test -p vibe-wt && cargo test -p vibe-wt --no-default-features && cargo check -p vibe-cli --bin vibe`
+State:   accepted ca496399d, packets 1/6, failed checks 0/2
+Note:    Depends on: WTF-02a. Spec: `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY`. Keep EVERY modified/new file strictly `< 600` lines (`ops_merge.rs` has 43 lines headroom, `ops_remove.rs` 68, `cli/mod.rs` 75 — delegate into focused `family/{render,merge_target,remove_plan,remove_exec}.rs` and `cli/family.rs`!).
+
+## Required Implementation Details (Post-Gate F)
+1. **Agent-First `vwt family` CLI (`crates/vibe-wt/src/cli/family.rs` + `crates/vibe-wt/src/family/render.rs`, each `< 320` lines):**
+   - `WtCommand::Family(FamilyArgs)` with default `Tree` and subcommands `Parent`, `Children [--recursive]`, `Siblings`, `Root`, `Lineage`, `Reparent <target> --onto <parent>`. Concise clap help with ZERO triple backticks or `use clap::Parser`.
+   - `family [tree] [--root <sel>] [--flat] [--format pairs|tsv|json]`:
+     - Preorder DFS sorted by **numeric** ID (`wt0`, `wt1`, `wt2`, …, `wt10`), strictly 1 LF-terminated line per worktree, zero headers/blank lines/wrapping/truncation/ANSI in data tokens, auto-plain ASCII on non-TTY (`|- `, `` `- ``).
+     - Exact 8-key `pairs` schema: `id=<id> parent=<id|-> depth=<u32> slot=<rainbow_slot> state=<clean|dirty|conflict|unknown> ahead=<u32|-> locks=<u32|-> path=<percent_encoded>`.
+     - Lossless percent-encoding on `path` (`[A-Za-z0-9._~/-]` unescaped; `%25`, `%20`, `%09`, `%0A`, `%1B`, `%5C`, `%3D`, non-ASCII UTF-8 bytes uppercase hex).
+     - `--format tsv`: same 8 values separated by TAB.
+     - `--format json` and global `--json`: JSON Lines (1 compact JSON object per line, numbers as numbers, unset/unknown as `null`); reject `--json --format pairs|tsv` as usage error!
+   - Scalar queries (`parent`, `children`, `siblings`, `root`, `lineage`): selector accepts `@`, `id:`, `branch:`, `path:`, or unambiguous bare ID/branch/path; default projection `--id` (or `--branch`, `--path`, `--json`); 1 scalar per line; empty relation = 0 bytes, exit 0!
+   - `recover/mod.rs`: classify `WtCommand::Family` with `Reparent` as mutation (read-only queries remain read-only!).
+2. **Family-Aware `merge` (`crates/vibe-wt/src/family/merge_target.rs` + thin delegation in `ops_merge.rs`, keeping `ops_merge.rs < 595` lines!):**
+   - Keep positional `[target]` in `MergeArgs` AND add `--target <branch>` (reject both).
+   - Add `pub expected_target_oid: Option<String>` to `MergeOptions` (default `None`) and **ENFORCE** it against the observed target OID right before merge mutation (rejecting stale/drifted target OID cleanly!).
+   - When target is omitted: reconcile family; if source is a family child, use its verified living parent's currently checked-out local branch (report ancestor promotion if intermediate parent was deleted); if a known child has no living ancestor or parent is detached/unborn, refuse clearly before any mutation (never silently fall back to `main`!).
+   - Post-merge auto-cleanup: if source has living family children, skip removal and record exact message `"merged; source worktree retained (has living children)"` in report!
+3. **Centralized Non-Leaf `remove` Guard + `--reparent` & `--recursive` (`crates/vibe-wt/src/family/{remove_plan.rs,remove_exec.rs}` + thin delegation in `ops_remove.rs`, `ops_remove/prune.rs`, `cli/dispatch/selection.rs`, and `vibe-cli/.../worktree_exit.rs`):**
+   - Non-leaf check runs inside shared removal path (blocking CLI `remove`, `merge` cleanup, and causing `prune` to skip non-leaf with clear reason!).
+   - Add `reparent: bool` and `recursive: bool` to `RemoveOptions` and `RemoveArgs` (mutually exclusive; reject `--recursive` combined with `force`, `force_delete`, `kill_holders`, or `reap`!). Update the 2 out-of-area `RemoveOptions` struct literals (`cli/dispatch/selection.rs` and `vibe-cli/src/commands/agent/launch/worktree_exit.rs`) with `reparent: false, recursive: false` so workspace stays 100% green!
+   - `--reparent`: reserve promotion under lock, prevalidate target removal, remove ONLY target, then publish promotion of direct living children to nearest living ancestor (keeping subtrees, IDs, and `rainbow_slot`).
+   - `--recursive`: build immutable postorder plan, pin ONE surviving integration target outside deletion set (used in BOTH preflight AND execution — never falling back to unrelated repo default inside `remove_impl`!), preflight ALL nodes (primary/default, nesting, admin lock, complete live-holder coverage, dirt incl. untracked, integration into pinned surviving target) BEFORE deleting ANY node; on any blocker abort with ZERO deletions listing all blocking IDs; execute bottom-up rechecking revision/identity before each node and report removed/retained/unattempted truthfully on mid-execution drift!
+4. **Bounded Witness Tests (`crates/vibe-wt/tests/wtf_family_cli.rs`, `< 550` lines, `wtf_` prefix):**
+   - `wtf_family_tree_pairs_tsv_jsonl_percent_encoding_and_grep_invariants` (asserts numeric `wt2`/`wt10` ordering, no ANSI on pipe, `%20`/`%09`/`%3D`/`%25` round-trip, `--json --format pairs` rejection, exact JSONL types!)
+   - `wtf_family_queries_parent_children_siblings_root_lineage_and_reparent` (empty stdout/exit 0, ambiguous selectors, `--id`/`--branch`/`--path`/`--json`, unchanged IDs & `rainbow_slot`)
+   - `wtf_family_readonly_recovery_and_mutating_reparent`
+   - `wtf_merge_defaults_to_linked_family_parent_and_retains_nonleaf_source`
+   - `wtf_merge_detached_or_missing_parent_requires_explicit_target`
+   - `wtf_prune_skips_nonleaf`
+   - `wtf_recursive_preflight_execution_and_drift` (rejects `-f`/`-D`/`--kill-holders`/`--reap`, preserves ALL nodes on last-leaf blocker or incomplete holder coverage, proves leaf-first removal on clean integrated subtree, and truthful partial report on post-first-delete drift!)

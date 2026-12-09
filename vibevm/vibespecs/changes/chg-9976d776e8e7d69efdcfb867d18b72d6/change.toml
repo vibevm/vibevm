@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-9976d776e8e7d69efdcfb867d18b72d6"
+selected_node = "."
+slug = "worktree-family"
+title = "Worktree Family: concurrent hierarchy, safe dirty transfer, and agent-first CLI"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
