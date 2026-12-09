@@ -15,5 +15,7 @@ fn reference_harnesses_match_agent_vocabulary() {
         }
     }
 
+    assert!(known_reference_harness("agy"));
+    assert!(!reference_binding_supported("agy"));
     assert!(!reference_binding_supported("qwen-code"));
 }

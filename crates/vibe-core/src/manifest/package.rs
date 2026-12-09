@@ -71,9 +71,9 @@ pub use process::{ProcessDecl, process_name_is_valid};
 pub use skill::{SkillDecl, SkillResourceDecl};
 pub use source_export::SourceExport;
 pub use system_prompt::{
-    CODEX_DOC_MAX_BYTES_DEFAULT, ClaudeHarness, CodexHarness, DocMaxBytes, EntrypointChoice,
-    EntrypointFile, HarnessDelivery, HarnessTable, HostChoice, LaneForm, NativeHarness,
-    OpenCodeHarness, QwenHarness, SystemPromptSection, TargetSelection,
+    AgyCarrierMode, AgyHarness, CODEX_DOC_MAX_BYTES_DEFAULT, ClaudeHarness, CodexHarness,
+    DocMaxBytes, EntrypointChoice, EntrypointFile, HarnessDelivery, HarnessTable, HostChoice,
+    LaneForm, NativeHarness, OpenCodeHarness, QwenHarness, SystemPromptSection, TargetSelection,
 };
 pub use template::{
     CHANNEL_NAME_RULE, ChannelRule, DigestSource, PrereleasePolicy, Scalar, TemplateSection, Ttl,

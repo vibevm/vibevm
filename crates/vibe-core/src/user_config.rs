@@ -66,6 +66,11 @@ pub(crate) use location::config_file_candidates;
 use location::warn_once_about_a_left_behind_config;
 mod slot;
 pub use slot::{SlotConfig, SlotExtras, read_item_lines};
+mod system_prompt;
+pub use system_prompt::{
+    AgyCarrierMode, AgyUserHarnessConfig, SystemPromptUserConfig, UserHarnessPrefixConfig,
+    UserHarnessPrefixTable,
+};
 mod template;
 pub use template::{TemplateConfig, TemplateRefreshMode};
 mod versions;
@@ -170,6 +175,9 @@ pub struct UserConfig {
     /// system-launcher registration defaults.
     #[serde(default, skip_serializing_if = "LaunchersConfig::is_default")]
     pub launchers: LaunchersConfig,
+    /// `[system_prompt]` — user-only prefix and carrier preferences.
+    #[serde(default, skip_serializing_if = "SystemPromptUserConfig::is_default")]
+    pub system_prompt: SystemPromptUserConfig,
     /// `[linking]` — user-global dependency materialisation linking defaults.
     #[serde(default, skip_serializing_if = "LinkingConfig::is_empty")]
     pub linking: LinkingConfig,
@@ -572,6 +580,11 @@ pub enum UserConfigError {
         #[source]
         source: toml::ser::Error,
     },
+    /// No path could be resolved for an explicit save of the user's file.
+    #[error(
+        "cannot locate user config (violates spec://org.vibevm.core/vibevm/common/PROP-076#SYS-USER-USE-PREFIX; fix: set VIBEVM_USER_CONFIG or VIBE_SETTINGS)"
+    )]
+    NoDefaultPath,
     /// The applied site profile (`PROP-019#site-profile`) is unreadable.
     #[error(transparent)]
     Site(Box<crate::site_profile::SiteProfileError>),

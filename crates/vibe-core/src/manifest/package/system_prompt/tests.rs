@@ -41,6 +41,56 @@ fn the_table_round_trips_through_the_wire_and_back() {
 }
 
 #[test]
+fn agy_project_carrier_and_delivery_round_trip() {
+    let base = "[project]\nname='demo'\nversion='1.0.0'\n[system_prompt.harness.agy]\n";
+    for (fields, delivery, carrier) in [
+        ("", HarnessDelivery::Launch, None),
+        (
+            "delivery='launch'\ncarrier='hook'",
+            HarnessDelivery::Launch,
+            Some(AgyCarrierMode::Hook),
+        ),
+        (
+            "delivery='read'\ncarrier='agent'",
+            HarnessDelivery::Read,
+            Some(AgyCarrierMode::Agent),
+        ),
+    ] {
+        let manifest = Manifest::parse_str(&format!("{base}{fields}")).unwrap();
+        let harness = &manifest.system_prompt.as_ref().unwrap().harness;
+        assert_eq!(harness.delivery("agy"), delivery);
+        assert_eq!(harness.agy_carrier(), carrier);
+        assert_eq!(
+            Manifest::parse_str(&toml::to_string(&manifest).unwrap())
+                .unwrap()
+                .system_prompt,
+            manifest.system_prompt
+        );
+    }
+    assert_eq!(
+        HarnessTable::default().delivery("agy"),
+        HarnessDelivery::Launch
+    );
+}
+
+#[test]
+fn agy_project_refuses_user_prefix_and_legacy_gemini() {
+    for (section, field, unknown) in [
+        ("system_prompt", "use_prefix=false", "use_prefix"),
+        (
+            "system_prompt.harness.agy",
+            "use_prefix=false",
+            "use_prefix",
+        ),
+        ("system_prompt.harness.gemini", "", "gemini"),
+    ] {
+        let text = format!("[project]\nname='demo'\nversion='1.0.0'\n[{section}]\n{field}");
+        let error = Manifest::parse_str(&text).unwrap_err().to_string();
+        assert!(error.contains(unknown), "{error}");
+    }
+}
+
+#[test]
 fn native_harness_declarations_round_trip_and_refuse_unknown_keys() {
     let text = "[project]\nname='native'\nversion='1.0.0'\n[system_prompt.harness.hermes]\ndelivery='launch'\n[system_prompt.harness.pi]\ndelivery='read'\n";
     let parsed = Manifest::parse_str(text).unwrap();

@@ -395,7 +395,7 @@ pub enum CondOs {
     Linux,
 }
 
-/// The agents a `when` condition names — the six
+/// The agents a `when` condition names — the seven
 /// `vibe_agent_projection::agents::Agent` values, spelled here
 /// (see [`Cond`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -406,6 +406,7 @@ pub enum CondAgent {
     OpenCode,
     Codex,
     QwenCode,
+    Agy,
 }
 
 impl CondOs {
@@ -429,6 +430,7 @@ impl CondAgent {
         CondAgent::OpenCode,
         CondAgent::Codex,
         CondAgent::QwenCode,
+        CondAgent::Agy,
     ];
 
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-045#DOC-VOCAB-WHEN-SLOT")]
@@ -440,6 +442,7 @@ impl CondAgent {
             CondAgent::OpenCode => "opencode",
             CondAgent::Codex => "codex",
             CondAgent::QwenCode => "qwen-code",
+            CondAgent::Agy => "agy",
         }
     }
 }

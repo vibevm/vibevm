@@ -208,7 +208,7 @@ fn when_values_are_a_closed_list_with_a_hint() {
         installed.contains("unknown `when` condition"),
         "{installed}"
     );
-    assert_eq!(Cond::all().len(), 9, "three systems and six agents");
+    assert_eq!(Cond::all().len(), 10, "three systems and seven agents");
     assert_eq!(
         Cond::parse("agent:qwen-code"),
         Some(Cond::Agent(CondAgent::QwenCode))
@@ -287,4 +287,12 @@ fn cdata_is_legal_in_the_verbatim_elements_and_named_elsewhere() {
     // Outside that list the refusal names where CDATA may live.
     let err = doc_err("  <p><![CDATA[x]]></p>\n");
     assert!(err.contains("<run>, <expect>, <stderr>, <assert>"), "{err}");
+}
+
+#[test]
+fn agy_condition_parses_displays_and_round_trips() {
+    let cond = Cond::Agent(CondAgent::Agy);
+    assert_eq!(Cond::parse("agent:agy"), Some(cond));
+    assert_eq!(cond.to_string(), "agent:agy");
+    assert_byte_stable("  <p when=\"agent:agy\">Antigravity only.</p>\n");
 }

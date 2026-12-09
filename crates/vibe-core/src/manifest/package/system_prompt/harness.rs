@@ -9,6 +9,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-DELIVERY");
 
+pub use crate::user_config::AgyCarrierMode;
 use specmark::spec;
 use std::fmt;
 
@@ -20,7 +21,7 @@ pub const CODEX_DOC_MAX_BYTES_DEFAULT: usize = 32 * 1024;
 
 /// `[system_prompt.harness]` — per-harness delivery settings.
 ///
-/// A closed table of four in this version. An unknown harness name refuses
+/// A closed table. An unknown harness name refuses
 /// by name rather than being ignored, because a setting silently ignored is
 /// the one failure a configuration table must not have.
 ///
@@ -55,6 +56,9 @@ pub struct HarnessTable {
     /// `[system_prompt.harness.pi]` — native session carrier settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pi: Option<NativeHarness>,
+    /// `[system_prompt.harness.agy]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy: Option<AgyHarness>,
 }
 
 impl HarnessTable {
@@ -63,12 +67,18 @@ impl HarnessTable {
         *self == Self::default()
     }
 
+    /// The project carrier, before applying user or built-in preferences.
+    pub fn agy_carrier(&self) -> Option<AgyCarrierMode> {
+        self.agy.as_ref()?.carrier
+    }
+
     /// The declared delivery of one harness by name, or its default.
     ///
     /// The default is `launch` for every harness whose lane vibe can
     /// deliver — the two with an additive file-based instruction slot,
     /// OpenCode, whose per-launch agent carries the harness's own supplied
-    /// base in front of the lane, and Qwen Code, whose per-launch file
+    /// base in front of the lane, Antigravity with its hook or main agent,
+    /// and Qwen Code, whose per-launch file
     /// carries the harness's own identity sentence in front of it — and
     /// `read` for every other name, which is every harness this version has
     /// no dialect for. It is safe before any live run either way: a project
@@ -110,14 +120,34 @@ impl HarnessTable {
                 .and_then(|opencode| opencode.delivery),
             "qwen" => self.qwen.as_ref().and_then(|qwen| qwen.delivery),
             "hermes" => self.hermes.as_ref().and_then(|native| native.delivery),
+            "agy" => self.agy.as_ref().and_then(|agy| agy.delivery),
             "pi" => self.pi.as_ref().and_then(|native| native.delivery),
             _ => None,
         };
         declared.unwrap_or(match harness {
-            "claude" | "codex" | "opencode" | "qwen" => HarnessDelivery::Launch,
+            "claude" | "codex" | "opencode" | "qwen" | "agy" => HarnessDelivery::Launch,
             _ => HarnessDelivery::Read,
         })
     }
+}
+
+/// Project defaults for Antigravity CLI.
+/// ```
+/// use vibe_core::manifest::{AgyCarrierMode, AgyHarness};
+/// let agy: AgyHarness = toml::from_str("carrier = \"agent\"")?;
+/// assert_eq!(agy.carrier, Some(AgyCarrierMode::Agent));
+/// # Ok::<(), toml::de::Error>(())
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-AGY")]
+pub struct AgyHarness {
+    /// How the lane reaches Antigravity. Absent means `launch`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<HarnessDelivery>,
+    /// Project carrier preference; absent leaves the built-in hook.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carrier: Option<AgyCarrierMode>,
 }
 
 /// `[system_prompt.harness.claude]`.

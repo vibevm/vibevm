@@ -167,8 +167,8 @@ pub struct Invocation {
 /// let external = ExternalAgent { command: "gui-agent".into(), args: vec![] };
 /// let chosen = select_agent(&config, None, Some(external.clone())).unwrap().unwrap();
 /// assert_eq!(chosen.source, AgentSource::External);
-/// let chosen = select_agent(&config, Some("gemini"), Some(external)).unwrap().unwrap();
-/// assert_eq!((chosen.id.as_str(), chosen.source), ("gemini", AgentSource::Flag));
+/// let chosen = select_agent(&config, Some("agy"), Some(external)).unwrap().unwrap();
+/// assert_eq!((chosen.id.as_str(), chosen.source), ("agy", AgentSource::Flag));
 /// assert_eq!(select_agent(&config, None, None).unwrap().unwrap().id, "codex");
 /// assert!(select_agent(&AgentsConfig::default(), None, None).unwrap().is_none());
 /// ```

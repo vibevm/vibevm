@@ -49,13 +49,17 @@ fn agent_registry_refusals_explain_empty_and_near_miss() {
         );
     }
 
-    let known = "claude-code, codex, opencode, qwen-code, gemini, cursor, hermes, pi";
-    let error = config.use_agent("nosuch").unwrap_err();
+    let agy = config.resolve("agy").unwrap();
+    assert_eq!(agy.command, "agy");
+    assert_eq!(agy.interactive, ["-i={prompt}"]);
+    assert_eq!(agy.unattended, ["-p={prompt}"]);
+    let known = "claude-code, codex, opencode, qwen-code, agy, cursor, hermes, pi";
+    let error = config.use_agent("gemini").unwrap_err();
     assert_eq!(error.code(), "agent_unknown");
     assert_eq!(
         error.to_string(),
         format!(
-            "agent `nosuch` is neither defined in agents.toml nor a built-in preset; known: {known} \
+            "agent `gemini` is neither defined in agents.toml nor a built-in preset; known: {known} \
              (violates spec://org.vibevm.core/vibevm/common/PROP-064#selection; fix: name a listed agent, \
              see `vibe agent list` and `vibe agent presets`)"
         )

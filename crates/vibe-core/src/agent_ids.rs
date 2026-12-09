@@ -22,8 +22,8 @@ pub enum AgentId {
     Codex,
     /// Qwen Code.
     Qwen,
-    /// Gemini.
-    Gemini,
+    /// Antigravity CLI.
+    Agy,
     /// Hermes.
     Hermes,
     /// Pi.
@@ -103,11 +103,11 @@ pub const AGENTS: [AgentRow; 9] = [
         reference_binding: true,
     },
     AgentRow {
-        id: AgentId::Gemini,
-        harness: None,
-        projection: None,
-        preset: Some("gemini"),
-        specdoc: None,
+        id: AgentId::Agy,
+        harness: Some("agy"),
+        projection: Some("agy"),
+        preset: Some("agy"),
+        specdoc: Some("agy"),
         reference_binding: false,
     },
     AgentRow {
@@ -195,6 +195,12 @@ mod tests {
         assert_eq!(AgentId::from_projection("qwen-code"), Some(AgentId::Qwen));
         assert_eq!(AgentId::from_preset("claude-code"), Some(AgentId::Claude));
         assert_eq!(AgentId::from_harness("gemini"), None);
+        assert_eq!(AgentId::from_projection("gemini"), None);
+        assert_eq!(AgentId::from_preset("gemini"), None);
+        assert_eq!(AgentId::from_harness("agy"), Some(AgentId::Agy));
+        assert_eq!(AgentId::from_projection("agy"), Some(AgentId::Agy));
+        assert_eq!(AgentId::from_preset("agy"), Some(AgentId::Agy));
+        assert_eq!(AgentId::Agy.row().specdoc, Some("agy"));
         assert_eq!(AgentId::from_harness("qwen-code"), None);
         let reference_bindings: HashSet<_> = AGENTS
             .iter()

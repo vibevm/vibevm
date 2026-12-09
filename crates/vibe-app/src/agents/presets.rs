@@ -56,11 +56,11 @@ const PRESETS: &[Preset] = &[
         unattended: &["--prompt", "{prompt}"],
     },
     Preset {
-        name: "gemini",
-        harness: "Gemini CLI",
-        command: "gemini",
-        interactive: &["--prompt-interactive", "{prompt}"],
-        unattended: &["--prompt", "{prompt}"],
+        name: "agy",
+        harness: "Antigravity CLI",
+        command: "agy",
+        interactive: &["-i={prompt}"],
+        unattended: &["-p={prompt}"],
     },
     Preset {
         name: "cursor",
@@ -89,7 +89,7 @@ const PRESETS: &[Preset] = &[
 ///
 /// ```
 /// let names: Vec<&str> = vibe_app::agent_presets().iter().map(|p| p.name).collect();
-/// assert_eq!(names, ["claude-code", "codex", "opencode", "qwen-code", "gemini", "cursor", "hermes", "pi"]);
+/// assert_eq!(names, ["claude-code", "codex", "opencode", "qwen-code", "agy", "cursor", "hermes", "pi"]);
 /// ```
 pub fn presets() -> &'static [Preset] {
     PRESETS

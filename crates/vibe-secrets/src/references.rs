@@ -17,7 +17,8 @@ pub use native_settings::{
 
 /// Canonical harness IDs admitted by the existing AI reference binding grammar,
 /// in the order every per-harness listing reports them.
-pub const REFERENCE_HARNESSES: [&str; 6] = ["claude", "codex", "opencode", "qwen", "hermes", "pi"];
+pub const REFERENCE_HARNESSES: [&str; 7] =
+    ["claude", "codex", "opencode", "qwen", "hermes", "pi", "agy"];
 
 /// Whether `harness` is one of [`REFERENCE_HARNESSES`].
 /// No alias resolution, launcher selection or native execution authority.
