@@ -1,0 +1,39 @@
+//! Errors preserve the underlying SQLite/OS codes for callers.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE");
+/// A failed write never publishes a partial revision.
+/// ```
+/// use jsonslug::JsonslugError;
+/// assert!(JsonslugError::Overflow.to_string().contains("revision"));
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE")]
+#[derive(Debug, thiserror::Error)]
+pub enum JsonslugError {
+    #[error(
+        "filesystem: {0}; check path ownership and permissions (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Io(#[from] std::io::Error),
+    #[error(
+        "sqlite: {0}; inspect the SQLite error before retrying (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Sql(#[from] rusqlite::Error),
+    #[error(
+        "JSON: {0}; supply valid JSON with unique keys (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Json(#[from] serde_json::Error),
+    #[error(
+        "{0}; check the input against the storage contract (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Invalid(&'static str),
+    #[error(
+        "unrecognized or unsupported database schema; select a compatible database (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Schema,
+    #[error(
+        "revision conflict: expected {expected}, found {actual}; reread the document before retrying (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Conflict { expected: u64, actual: u64 },
+    #[error(
+        "revision exhausted; start a new store after archival (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Overflow,
+}

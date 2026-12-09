@@ -54,6 +54,7 @@ audit_crates = ["vibe-ext", "vibe-native-loader", "vibe-test-support"]
 # a crate enters when its seams are doctested and its error layer carries REQ
 # edges).
 gated = [
+    "jsonslug",
     "progress-core",
     "vibe-bootstrap",
     "vibe-core",
@@ -100,6 +101,7 @@ gated = [
 # with no lib target, so `cargo test --doc` cannot compile its examples;
 # gating it would enforce uncompiled prose, the opposite of the rule.
 gated_pub_doctest = [
+    "jsonslug",
     "vibe-app",
     "vibe-core",
     "vibe-template",

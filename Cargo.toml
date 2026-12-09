@@ -6,6 +6,7 @@ resolver = "3"
 # into them.
 exclude = ["vibevm"]
 members = [
+    "crates/jsonslug",
     "crates/progress-core",
     "crates/vibe-bootstrap",
     "crates/vibe-actions",
@@ -55,6 +56,7 @@ members = [
     "xtask",
 ]
 default-members = [
+    "crates/jsonslug",
     "crates/progress-core",
     "crates/vibe-bootstrap",
     "crates/vibe-actions",
@@ -117,6 +119,11 @@ keywords = ["spec-driven", "ai", "cli", "package-manager"]
 categories = ["command-line-utilities", "development-tools"]
 
 [workspace.dependencies]
+jsonslug = { path = "crates/jsonslug", version = "1.0.15" }
+rusqlite = { version = "=0.40.2", features = ["bundled", "modern_sqlite", "serde_json"] }
+jaq-core = "=3.1.2"
+jaq-std = "=3.0.4"
+jaq-json = "=2.0.3"
 librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
 # Local crates
 vibe-bootstrap = { path = "crates/vibe-bootstrap", version = "1.0.15" }
