@@ -1,0 +1,189 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
+use super::*;
+use crate::commands::tree::tui::theme::Tier;
+use ratatui_core::{style::Modifier, widgets::Widget};
+use ratatui_widgets::block::Block;
+fn line(a: &mut Rect) -> Rect {
+    let r = Rect::new(a.x, a.y, a.width, a.height.min(1));
+    a.y += r.height;
+    a.height -= r.height;
+    r
+}
+impl WorkspaceApp {
+    pub(in crate::commands::workspace_tui) fn draw_worktrees(
+        &mut self,
+        mut a: Rect,
+        buf: &mut Buffer,
+    ) {
+        let p = self.worktree_prefs;
+        let w = &mut self.worktrees;
+        let mut l = Layout::default();
+        if a.is_empty() {
+            w.layout = l;
+            return;
+        }
+        let bar = line(&mut a);
+        let width = if p.right_pane_visible && a.width >= 2 {
+            ((u32::from(a.width) * u32::from(p.split_percent)) / 100).max(1) as u16
+        } else {
+            a.width
+        };
+        l.view = match p.default_view {
+            View::Auto if w.model.nodes.len() > usize::from(p.auto_threshold) && width >= 20 => {
+                View::Bricks
+            }
+            View::Auto => View::List,
+            View::Bricks if width < 20 => View::List,
+            v => v,
+        };
+        let mut x = bar.x;
+        let on = |b| if b { "ON" } else { "OFF" };
+        for (hot, text) in [
+            (
+                'v',
+                if p.default_view == View::Auto {
+                    format!("Auto({:?})", l.view)
+                } else {
+                    format!("{:?}", p.default_view)
+                },
+            ),
+            ('h', format!("Family: {}", on(p.family_mode))),
+            (
+                'c',
+                format!(
+                    "Color: {}",
+                    if p.color_heuristic { "Rainbow" } else { "Mono" }
+                ),
+            ),
+            ('z', format!("Files: {}", on(p.right_pane_visible))),
+        ] {
+            if x >= bar.right() {
+                break;
+            }
+            let (end, _) = buf.set_stringn(
+                x,
+                bar.y,
+                format!("[{text}]"),
+                usize::from(bar.right() - x),
+                if (hot == 'z' && w.files_focus) || (hot == 'v' && !w.files_focus) {
+                    self.theme.text().add_modifier(Modifier::REVERSED)
+                } else {
+                    self.theme.text()
+                },
+            );
+            l.pills.push((Rect::new(x, bar.y, end - x, 1), hot));
+            x = end.saturating_add(1);
+        }
+        if let Some(msg) = &w.model.warning {
+            let r = line(&mut a);
+            if !r.is_empty() {
+                buf.set_stringn(r.x, r.y, msg, r.width.into(), self.theme.dim());
+            }
+        }
+        let right = Rect::new(a.x + width, a.y, a.width - width, a.height);
+        l.right = right;
+        a.width = width;
+        let ascii = self.theme.tier() == Tier::T0;
+        let mut info = Rect::default();
+        if l.view == View::Treemap {
+            treemap::reveal(w, p);
+            if !w.zoom.is_empty() {
+                let r = line(&mut a);
+                let mut x = r.x;
+                for (key, token, _) in &w.zoom {
+                    if x >= r.right() || r.is_empty() {
+                        break;
+                    }
+                    if let Some(i) = w.model.resolve(key) {
+                        let label = &w.model.nodes[i].label;
+                        (x, _) = buf.set_stringn(
+                            x,
+                            r.y,
+                            format!("{} {} ", label, if ascii { ">" } else { "›" }),
+                            usize::from(r.right() - x),
+                            self.theme
+                                .worktree_accent(token.slot, token.step, &self.color_policy),
+                        );
+                    }
+                }
+            }
+            info = line(&mut a);
+        }
+        l.area = a;
+        match l.view {
+            View::Bricks => bricks::layout(w, &mut l, p),
+            View::Treemap => treemap::layout(w, &mut l, p, &self.dir_cache),
+            _ => list::layout(w, &mut l, p, ascii),
+        }
+        if !info.is_empty() {
+            let pos = w
+                .cursor()
+                .and_then(|i| l.order.iter().position(|v| *v == i))
+                .unwrap_or(0);
+            let text = format!(
+                "{}{}",
+                if l.fallback {
+                    "Disk incomplete: descendants. "
+                } else {
+                    ""
+                },
+                if l.order.len() > l.page_size {
+                    format!(
+                        "PgUp/PgDn {}/{}",
+                        pos / l.page_size + 1,
+                        l.order.len().div_ceil(l.page_size)
+                    )
+                } else {
+                    String::new()
+                }
+            );
+            buf.set_stringn(info.x, info.y, text, info.width.into(), self.theme.dim());
+        }
+        let selected = w.cursor();
+        for tile in &l.tiles {
+            let mut r = tile.rect;
+            if r.is_empty() {
+                continue;
+            }
+            let style =
+                self.theme
+                    .worktree_accent(tile.token.slot, tile.token.step, &self.color_policy);
+            if r.height >= 3 && r.width >= 4 {
+                let block = Block::bordered().style(style);
+                let inner = block.inner(r);
+                block.render(r, buf);
+                r = inner;
+            } else if l.view == View::Treemap {
+                buf.set_style(r, style.add_modifier(Modifier::UNDERLINED));
+            }
+            let text = format!(
+                "{}{}{}",
+                if Some(tile.id) == selected { ">" } else { " " },
+                tile.prefix,
+                w.model.nodes[tile.id].label
+            );
+            buf.set_stringn(r.x, r.y, text, r.width.into(), style);
+        }
+        if w.model.nodes.is_empty() && !a.is_empty() {
+            buf.set_stringn(
+                a.x,
+                a.y,
+                "No worktrees loaded",
+                a.width.into(),
+                self.theme.dim(),
+            );
+        }
+        w.layout = l;
+        if self.embedded_visible() {
+            self.sync_embedded();
+            self.embedded_files.draw(
+                right,
+                buf,
+                &self.theme,
+                &self.color_policy,
+                &self.dir_cache,
+                self.lang,
+            );
+        }
+    }
+}

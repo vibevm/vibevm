@@ -40,6 +40,16 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Option<Result<Con
     let Event::Mouse(mouse) = event else {
         return None;
     };
+    if !app.navigation_open()
+        && !app.help.open
+        && !app.jobs_open()
+        && !app.cache_open()
+        && !app.composer_open()
+        && app.project_picker.is_none()
+        && let Some(result) = app.worktree_mouse(event)
+    {
+        return Some(Ok(result));
+    }
     let target = app.mouse.hits.hit(mouse.column, mouse.row);
     if mouse.kind == MouseEventKind::Moved {
         let hovered = target.filter(|t| *t != HitTarget::Block);

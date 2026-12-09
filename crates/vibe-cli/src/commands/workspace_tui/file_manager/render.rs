@@ -19,7 +19,7 @@ impl FileManagerWidget {
         buf: &mut Buffer,
         theme: &Theme,
         policy: &WorktreeColorPolicy,
-        cache: &mut DirMetaCache,
+        cache: &DirMetaCache,
         lang: UiLang,
     ) {
         self.hits.clear();
@@ -78,7 +78,7 @@ impl FileManagerWidget {
                 let mut style = theme.text();
                 let mut prefix = String::new();
                 let mut branch = String::new();
-                if let Some(row) = cache.get(path) {
+                if let Some(row) = cache.peek(path) {
                     if row.git_common_dir.is_some() {
                         prefix.push_str(g.wt_stripe);
                         style = theme.worktree_accent(

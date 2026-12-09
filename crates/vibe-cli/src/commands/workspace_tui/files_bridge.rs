@@ -1,12 +1,30 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{file_manager::FileManagerAction as A, *};
+#[derive(Clone, Copy)]
+enum Origin {
+    Files,
+    Embedded,
+}
 impl WorkspaceApp {
     pub(super) fn invalidate_foreground_probes(&mut self) {
         self.prober.invalidate();
         self.files.refresh();
+        self.embedded_files.refresh();
     }
     pub(super) fn file_input(&mut self, event: &Event) -> Control<AppEvent> {
-        match self.files.handle(event, &mut self.dir_cache) {
+        let action = self.files.handle(event, &mut self.dir_cache);
+        self.dispatch_file_action(Origin::Files, action)
+    }
+    pub(super) fn embedded_input(&mut self, event: &Event) -> Control<AppEvent> {
+        let action = self.embedded_files.handle(event, &mut self.dir_cache);
+        self.dispatch_file_action(Origin::Embedded, action)
+    }
+    fn dispatch_file_action(&mut self, origin: Origin, action: Option<A>) -> Control<AppEvent> {
+        let widget = match origin {
+            Origin::Files => &mut self.files,
+            Origin::Embedded => &mut self.embedded_files,
+        };
+        match action {
             Some(A::Quit) => return Control::Quit,
             Some(A::OpenProjectInTree(p)) => {
                 self.navigate(Screen::Tree, NavIntent::OpenProject(p));
@@ -34,8 +52,8 @@ impl WorkspaceApp {
                 self.foreground = Some(ForegroundRequest::Editor(p));
                 return Control::Quit;
             }
-            Some(A::Notify(s)) => self.files.status = s,
-            Some(A::RequestFsOp(op)) => self.files.execute(op, self.root.clone()),
+            Some(A::Notify(s)) => widget.status = s,
+            Some(A::RequestFsOp(op)) => widget.execute(op, self.root.clone()),
             None => {}
         }
         Control::Changed
@@ -52,7 +70,7 @@ fn vfs4_worktrees_bridge_files_links_and_foreground_editor_agent_handoff_invalid
     let path = root.join("test.txt");
     std::fs::write(&path, b"data")?;
     let mut app = WorkspaceApp::new(Screen::Worktrees, None, root.clone(), None, true);
-    app.worktrees.paths.push(root.clone());
+    app.worktrees.seed_test_checkout(root.clone());
     let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
     assert!(matches!(
         shell::handle(&key(K::Char('f')), &mut app)?,

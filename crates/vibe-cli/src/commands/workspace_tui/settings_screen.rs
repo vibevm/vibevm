@@ -60,13 +60,25 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             _ => {}
         }
     }
+    let dirty = settings.has_unsaved_changes();
     let result = tui::input::handle(event, settings)?;
+    let saved = dirty && !settings.has_unsaved_changes();
     app.lang = settings.lang;
     let palette = parse_palette(Some(settings.theme.palette_name()));
     let tier = settings.theme.tier();
     app.theme = Theme::new(palette, tier);
     if let Some(tree) = &mut app.tree {
         tree.theme = Theme::new(palette, tier);
+    }
+    if saved {
+        let loaded = prefs::load(&app.root)?;
+        let resolved = resolver::resolve(
+            loaded.raw,
+            &loaded.schema,
+            Default::default(),
+            Default::default(),
+        );
+        app.apply_worktree_prefs(super::read_ui_prefs(&resolved).1);
     }
     Ok(match result {
         Control::Quit => {

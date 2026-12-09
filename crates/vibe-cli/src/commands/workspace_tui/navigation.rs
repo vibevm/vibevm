@@ -43,10 +43,18 @@ impl WorkspaceApp {
         let prepared = match (target, intent) {
             (_, NavIntent::Select(item)) => search_providers::select(self, target, item),
             (Screen::Files, NavIntent::OpenFiles { left, right }) => {
-                self.files = FileManagerWidget::new(FileManagerMode::DualPane, left, right);
+                let right = right.unwrap_or_else(|| left.clone());
+                if !self.files.retarget_dual(left, right) {
+                    self.worktree_notice("Files is busy; comparison not opened");
+                    return false;
+                }
                 true
             }
             (Screen::Files, NavIntent::SingleFiles(path)) => {
+                if self.files.is_busy() {
+                    self.worktree_notice("Files is busy");
+                    return false;
+                }
                 self.files = FileManagerWidget::new(FileManagerMode::SinglePane, path, None);
                 true
             }

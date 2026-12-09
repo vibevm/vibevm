@@ -149,7 +149,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         && !app.cache_open()
         && !app.composer_open()
         && app.project_picker.is_none()
-        && app.files.mouse_hit(event)
+        && (app.files.captures() || app.files.mouse_hit(event))
     {
         return Ok(app.file_input(event));
     }
@@ -173,6 +173,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         event
     };
     if matches!(event, Event::Resize(..)) {
+        app.worktrees.clear_geometry();
         app.mouse.hits.clear();
         return Ok(Control::Changed);
     }
@@ -196,6 +197,13 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         && app.contrib.paste(text)
     {
         return Ok(Control::Changed);
+    }
+    if app.embedded_focused()
+        && !app.navigation_open()
+        && (matches!(event, Event::Paste(_))
+            || (app.embedded_files.captures() && matches!(event, Event::Key(_))))
+    {
+        return Ok(app.embedded_input(event));
     }
     if app.active == Screen::Files && matches!(event, Event::Paste(_)) && !app.navigation_open() {
         return Ok(app.file_input(event));
@@ -273,7 +281,9 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             let target = match (key.code, key.modifiers) {
                 (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::ALT) => Screen::from_digit(c),
                 (KeyCode::F(9), KeyModifiers::NONE) => Some(Screen::Settings),
-                (KeyCode::F(4), KeyModifiers::NONE) if app.active != Screen::Files => {
+                (KeyCode::F(4), KeyModifiers::NONE)
+                    if app.active != Screen::Files && !app.embedded_focused() =>
+                {
                     Some(app.active.next(app.tree.is_some()))
                 }
                 _ => None,
@@ -372,7 +382,7 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
 
 fn captures(app: &WorkspaceApp) -> bool {
     match app.active {
-        Screen::Worktrees => false,
+        Screen::Worktrees => app.embedded_focused() && app.embedded_files.captures(),
         Screen::Files => app.files.captures(),
         Screen::Contribute => app.contrib.captures_keys(),
         Screen::Network => app.tg.captures_keys(),

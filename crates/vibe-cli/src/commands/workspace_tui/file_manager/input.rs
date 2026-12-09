@@ -257,3 +257,13 @@ pub(super) fn compare_target(path: &Path) -> anyhow::Result<PathBuf> {
         .map(|w| w.path.clone())
         .ok_or_else(|| anyhow::anyhow!("No verified parent or primary checkout"))
 }
+
+#[cfg(test)]
+impl FileManagerWidget {
+    pub(in crate::commands::workspace_tui) fn hold_test_op(
+        &mut self,
+        rx: Receiver<anyhow::Result<String>>,
+    ) {
+        self.op = Some(rx);
+    }
+}

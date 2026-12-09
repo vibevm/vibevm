@@ -91,6 +91,7 @@ pub(crate) struct WorkspaceApp {
     foreground: Option<ForegroundRequest>,
     mode: ShellMode,
     files: FileManagerWidget,
+    embedded_files: FileManagerWidget,
     worktrees: worktrees::Worktrees,
     prober: dir_prober::AsyncDirProber,
     dir_cache: tui_store::dir_meta_cache::DirMetaCache,
@@ -161,6 +162,8 @@ impl WorkspaceApp {
             foreground: None,
             mode: ShellMode::Full,
             files: FileManagerWidget::new(FileManagerMode::DualPane, root.clone(), None),
+            embedded_files: FileManagerWidget::new(FileManagerMode::SinglePane, root.clone(), None)
+                .with_probe_owner(dir_prober::ProbeOwner::EmbeddedLeft, None),
             worktrees: Default::default(),
             prober: Default::default(),
             dir_cache: Default::default(),
