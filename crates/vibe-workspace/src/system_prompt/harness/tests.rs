@@ -23,6 +23,7 @@ fn inputs<'a>(supplied: Option<&'a CarrierDocument>) -> LaunchInputs<'a> {
         codex_limit: 32 * 1024,
         supplied,
         qwen: None,
+        agy: None,
     }
 }
 
@@ -143,6 +144,7 @@ fn codex_takes_the_profile_and_the_declared_doc_limit() {
             codex_limit: 262_144,
             supplied: None,
             qwen: None,
+            agy: None,
         },
     );
     assert_eq!(
@@ -454,6 +456,36 @@ fn a_version_that_cannot_be_read_claims_nothing_either_way() {
                 CarrierVerdict::Unknown { .. }
             ),
             "{reported:?}"
+        );
+    }
+}
+
+#[test]
+fn agy_launch_needs_a_plan_and_read_ignores_it() {
+    use vibe_core::manifest::AgyCarrierMode::{Agent, Hook};
+    let kind = HarnessKind::parse("agy").unwrap();
+    assert!(kind.conflicting_flags().is_empty());
+    assert_eq!(kind.base_package(), None);
+    let no_plan = flags(kind, HarnessDelivery::Launch);
+    assert!(no_plan.flags.is_empty());
+    assert_eq!(no_plan.notes.len(), 1);
+    for mode in [Hook, Agent] {
+        let plan = AgyCarrierPlan {
+            mode,
+            carrier_dir: PathBuf::from("carrier"),
+            hook_command: None,
+        };
+        let inputs = LaunchInputs {
+            agy: Some(&plan),
+            ..inputs(None)
+        };
+        let launch = launch_flags(kind, HarnessDelivery::Launch, &inputs);
+        assert_eq!(launch.flags, plan.launch_flags());
+        assert!(launch.notes[0].contains(mode.as_str()));
+        assert!(
+            launch_flags(kind, HarnessDelivery::Read, &inputs)
+                .flags
+                .is_empty()
         );
     }
 }

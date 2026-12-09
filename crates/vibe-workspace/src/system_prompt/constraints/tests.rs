@@ -70,20 +70,14 @@ fn every_tier_version_one_can_declare_needs_the_same_block_shape() {
 
 #[test]
 fn c1_refuses_two_tiers_that_need_different_blocks() {
-    let refusal = one_block_shape(&[
-        ("claude", BlockShape::Router),
-        ("gemini", BlockShape::Import),
-    ])
-    .expect_err("C1 refuses the mixture");
+    let refusal = one_block_shape(&[("claude", BlockShape::Router), ("agy", BlockShape::Import)])
+        .expect_err("C1 refuses the mixture");
     assert!(refusal.starts_with("C1:"), "{refusal}");
     assert!(
         refusal.contains("system_prompt.harness.claude"),
         "{refusal}"
     );
-    assert!(
-        refusal.contains("system_prompt.harness.gemini"),
-        "{refusal}"
-    );
+    assert!(refusal.contains("system_prompt.harness.agy"), "{refusal}");
     assert!(refusal.contains("byte-identical"), "{refusal}");
 }
 
@@ -94,7 +88,7 @@ fn c1_admits_any_number_of_harnesses_that_agree() {
         one_block_shape(&[
             ("claude", BlockShape::Import),
             ("codex", BlockShape::Import),
-            ("gemini", BlockShape::Import),
+            ("agy", BlockShape::Import),
         ]),
         Ok(BlockShape::Import),
         "all-or-none is satisfied by all, not only by the default"

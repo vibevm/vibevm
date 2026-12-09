@@ -179,6 +179,7 @@ pub fn qwen_closed_slots() -> String {
 pub(super) fn no_slot_note(kind: HarnessKind, lane: &Path) -> Option<String> {
     match kind {
         HarnessKind::Claude | HarnessKind::Codex => None,
+        HarnessKind::Agy => Some("Agy starts without a boot carrier".to_owned()),
         HarnessKind::Hermes | HarnessKind::Pi => Some(format!(
             "{} uses an admitted native session bootstrap, not an inline prompt flag; the agent reads its project boot until that carrier is available",
             kind.as_str()
@@ -198,5 +199,22 @@ pub(super) fn no_slot_note(kind: HarnessKind, lane: &Path) -> Option<String> {
             qwen_closed_slots(),
             lane.display()
         )),
+    }
+}
+
+pub(super) fn agy_launch(plan: Option<&super::AgyCarrierPlan>, lane: &Path) -> super::LaunchFlags {
+    match plan {
+        Some(plan) => super::LaunchFlags {
+            flags: plan.launch_flags(),
+            notes: vec![format!(
+                "Agy delivers the boot lane through its {} carrier",
+                plan.mode.as_str()
+            )],
+            ..Default::default()
+        },
+        None => super::LaunchFlags {
+            notes: no_slot_note(HarnessKind::Agy, lane).into_iter().collect(),
+            ..Default::default()
+        },
     }
 }

@@ -25,6 +25,7 @@ pub fn worker_prefix_flags(kind: HarnessKind, lane: &Path) -> Vec<String> {
         | HarnessKind::OpenCode
         | HarnessKind::Qwen
         | HarnessKind::Hermes
+        | HarnessKind::Agy
         | HarnessKind::Pi => Vec::new(),
     }
 }

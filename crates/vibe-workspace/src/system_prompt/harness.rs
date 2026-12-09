@@ -26,6 +26,7 @@ use std::path::Path;
 
 use vibe_core::manifest::{HarnessDelivery, HarnessTable, Manifest};
 
+use super::agy::AgyCarrierPlan;
 use super::qwen::QwenCarrier;
 use super::supplied_base::CarrierDocument;
 
@@ -59,7 +60,7 @@ pub use workers::worker_prefix_flags;
 /// assert_eq!(HarnessKind::parse("qwen"), Some(HarnessKind::Qwen));
 /// assert_eq!(HarnessKind::parse("gemini"), None);
 /// assert_eq!(HarnessKind::Codex.as_str(), "codex");
-/// assert_eq!(HarnessKind::ALL.len(), 6, "the set is closed at six");
+/// assert_eq!(HarnessKind::ALL.len(), 7, "the set is closed at seven");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HarnessKind {
@@ -81,17 +82,20 @@ pub enum HarnessKind {
     Hermes,
     /// Pi Coding Agent — admitted native runtime bootstrap.
     Pi,
+    /// Agy — SessionStart hook or custom main agent.
+    Agy,
 }
 
 impl HarnessKind {
     /// Every kind, in the order a refusal lists them.
-    pub const ALL: [HarnessKind; 6] = [
+    pub const ALL: [HarnessKind; 7] = [
         HarnessKind::Claude,
         HarnessKind::Codex,
         HarnessKind::OpenCode,
         HarnessKind::Qwen,
         HarnessKind::Hermes,
         HarnessKind::Pi,
+        HarnessKind::Agy,
     ];
 
     /// The kind's own name, which is also the manifest's harness key.
@@ -104,6 +108,7 @@ impl HarnessKind {
             HarnessKind::Qwen => "qwen",
             HarnessKind::Hermes => "hermes",
             HarnessKind::Pi => "pi",
+            HarnessKind::Agy => "agy",
         }
     }
 
@@ -145,7 +150,7 @@ impl HarnessKind {
             // carrier would contradict, and honouring the request while
             // saying what was not delivered beats refusing to start their
             // session (`#SYS-QWEN`, `#SYS-SOFT-LAUNCH`).
-            HarnessKind::Qwen => &[],
+            HarnessKind::Qwen | HarnessKind::Agy => &[],
             // Native argument admission belongs to the version-bound bootstrap;
             // this registry alone does not admit a native launch carrier.
             HarnessKind::Hermes | HarnessKind::Pi => &[],
@@ -174,7 +179,8 @@ impl HarnessKind {
             | HarnessKind::Codex
             | HarnessKind::Qwen
             | HarnessKind::Hermes
-            | HarnessKind::Pi => None,
+            | HarnessKind::Pi
+            | HarnessKind::Agy => None,
         }
     }
 
@@ -269,14 +275,10 @@ pub struct LaunchInputs<'a> {
     /// refused, and the caller's gate has already turned that into a soft
     /// launch (`#SYS-SUPPLIED-BASE`, `#SYS-SOFT-LAUNCH`).
     pub supplied: Option<&'a CarrierDocument>,
-    /// Qwen Code's composed identity carrier, when one could be composed
-    /// for this launch. A separate field from `supplied` and not a second
-    /// spelling of it: that one is a configuration *document* with a base
-    /// prompt inside it, and this one is a **file on disk** the harness
-    /// re-reads on every prompt rebuild, so the two carry different facts
-    /// and a launch that confused them would pass a document where a path
-    /// belongs (`#SYS-QWEN`).
+    /// The file Qwen re-reads on each prompt rebuild.
     pub qwen: Option<&'a QwenCarrier>,
+    /// Planned Agy carrier, absent for a soft launch.
+    pub agy: Option<&'a AgyCarrierPlan>,
 }
 
 /// Compose one kind's launch flags.
@@ -389,6 +391,7 @@ pub fn launch_flags(
             )],
             ..LaunchFlags::default()
         },
+        HarnessKind::Agy => notes::agy_launch(inputs.agy, inputs.lane),
         HarnessKind::Qwen => match inputs.qwen {
             Some(carrier) => LaunchFlags {
                 flags: Vec::new(),
