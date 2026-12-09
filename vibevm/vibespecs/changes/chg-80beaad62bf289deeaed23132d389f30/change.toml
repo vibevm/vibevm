@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-80beaad62bf289deeaed23132d389f30"
+selected_node = "."
+slug = "cycle-c-dual-pane-worktrees-tab-list-bricks-squarified-treemap-embedded-files-cross-navigation-f1-tree-badge-repos-contribute-and-wtui-zen-launch"
+title = "Cycle C: Dual-pane Worktrees tab (List, Bricks, Squarified Treemap, embedded Files), cross-navigation (F1, Tree badge, Repos/Contribute), and +wtui Zen launch"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

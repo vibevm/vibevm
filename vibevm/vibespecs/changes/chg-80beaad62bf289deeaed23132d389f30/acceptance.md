@@ -1,0 +1,8 @@
+# Acceptance — Cycle C (`vibe-tree-worktrees-2026-12`)
+
+- `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES` and `#WORKTREE-TUI-WORKTREES-SPEC` promoted to `impl/done`; `cargo xtask specmap` (0 suspects, 0 gated orphans, 0 unresolved host edges) and `target/debug/vibe check` (0 errors) pass.
+- All three `[2] Worktrees` views (`List`, `Bricks`, `Treemap`) render cleanly across dark/light palettes and Tier 0 strict ASCII, support 2D keyboard + mouse navigation, zoom drill-down/climb-up with local color re-evaluation, bidirectional sync with `[7] Prefs -> Worktrees`, and right-pane `FileManagerWidget(SinglePane)` synced to the selected worktree with `F` dual-pane compare (`worktree` vs parent/primary).
+- Worktree mutations (`create`/`child`, `merge`, `remove`) run off the render hot path with full `vibe-wt` + Worktree Family safety guards and never leave stale selected/root paths dangling after deletion.
+- `F1` Search Everywhere searches `WT` and `DIR`, supports `Alt+Enter` direct project switch, `chrome.rs` renders the clickable rainbow active-worktree badge + `← [2] Worktrees` breadcrumb, and `[4] Repos` / `[6] Contribute` expose worktree badges and jumps.
+- `+wtui` uses `WorkspaceApp(Worktrees, Zen)` in selection mode by default while keeping `+simple` / `default_mode = simple` on `vibe-wt`'s lightweight picker and preserving all existing `cli_wt_agent*` non-TTY contracts.
+- Every modified/new production `src/**` file stays strictly `< 600` lines (`< 450` inside `worktrees/**`), bare-Tree 5 snapshot goldens remain unchanged, `fs-guard` (0 stale/violations), `conform` (0 new), and Windows GNU cross-check pass.
