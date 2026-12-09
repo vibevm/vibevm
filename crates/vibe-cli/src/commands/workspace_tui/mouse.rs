@@ -80,6 +80,14 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Option<Result<Con
     // No target can be reused after a state transition until a fresh frame exists.
     app.mouse.hits.clear();
     app.mouse.hovered = None;
+    if app.is_selector()
+        && !matches!(
+            target,
+            HitTarget::Key(_, _) | HitTarget::SearchTab(_) | HitTarget::DismissToast
+        )
+    {
+        return Some(Ok(app.inspection_only()));
+    }
     if wheel {
         app.mouse.last_click = None;
         let pane = match target {

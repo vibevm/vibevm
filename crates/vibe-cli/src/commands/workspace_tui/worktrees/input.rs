@@ -101,11 +101,24 @@ impl WorkspaceApp {
             return self.embedded_input(&Event::Key(KeyEvent { code, ..k }));
         }
         if let Some(command) = actions::WorktreeCommand::from_key(code) {
+            if self.is_selector() {
+                return self.inspection_only();
+            }
             self.open_lifecycle(command);
             return Control::Changed;
         }
         if code == K::Char('q') {
             return Control::Quit;
+        }
+        let selector = self.is_selector();
+        if selector && code == K::Enter {
+            return if k.modifiers.is_empty()
+                && k.kind == ratatui_crossterm::crossterm::event::KeyEventKind::Press
+            {
+                self.choose_worktree()
+            } else {
+                Control::Continue
+            };
         }
         let w = &mut self.worktrees;
         let Some(i) = w.cursor() else {
@@ -116,15 +129,16 @@ impl WorkspaceApp {
         let pos = l.order.iter().position(|v| *v == i).unwrap_or(0);
         let destination = match code {
             K::Char('a') => {
-                self.foreground = Some(ForegroundRequest::Agent(node.key.path.clone()));
-                return Control::Quit;
+                let path = node.key.path.clone();
+                return self.request_foreground(ForegroundRequest::Agent(path));
             }
             K::Char('f') => {
                 self.open_worktree_compare();
                 return Control::Changed;
             }
-            K::Enter
-                if l.view == View::Treemap
+            K::Enter | K::Right | K::Char('l')
+                if (code == K::Enter || selector)
+                    && l.view == View::Treemap
                     && self.worktree_prefs.family_mode
                     && !node.children.is_empty() =>
             {

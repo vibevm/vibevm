@@ -20,6 +20,9 @@ impl WorkspaceApp {
         self.dispatch_file_action(Origin::Embedded, action)
     }
     fn dispatch_file_action(&mut self, origin: Origin, action: Option<A>) -> Control<AppEvent> {
+        if self.is_selector() && matches!(action, Some(A::RequestFsOp(_))) {
+            return self.inspection_only();
+        }
         let lifecycle_busy = self.worktree_job_running();
         let widget = match origin {
             Origin::Files => &mut self.files,
@@ -46,12 +49,10 @@ impl WorkspaceApp {
                 );
             }
             Some(A::LaunchAgentHere(p)) => {
-                self.foreground = Some(ForegroundRequest::Agent(p));
-                return Control::Quit;
+                return self.request_foreground(ForegroundRequest::Agent(p));
             }
             Some(A::RunExternalEditor(p)) => {
-                self.foreground = Some(ForegroundRequest::Editor(p));
-                return Control::Quit;
+                return self.request_foreground(ForegroundRequest::Editor(p));
             }
             Some(A::Notify(s)) => widget.status = s,
             Some(A::RequestFsOp(_)) if lifecycle_busy => {

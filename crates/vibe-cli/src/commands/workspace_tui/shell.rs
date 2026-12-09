@@ -30,6 +30,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         app.draw_chrome(r[0], buf);
         r[1]
     };
+    let content = app.selector_frame(content, buf);
     let theme = app.tree.as_ref().map_or(&app.theme, |tree| &tree.theme);
     if app.active != Screen::Tree {
         buf.set_style(content, theme.panel());
@@ -125,6 +126,12 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
+    if app.is_selector()
+        && matches!(event, Event::Paste(_))
+        && !matches!(app.active, Screen::Worktrees | Screen::Files)
+    {
+        return Ok(app.inspection_only());
+    }
     if let Some(result) = app.lifecycle_event(event) {
         return Ok(result);
     }
@@ -251,7 +258,16 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
         {
             return Ok(Control::Continue);
         }
-        if key.kind == KeyEventKind::Press
+        if app.is_selector()
+            && !captures
+            && key.kind == KeyEventKind::Press
+            && key.modifiers.is_empty()
+            && matches!(key.code, KeyCode::Esc | KeyCode::Char('q'))
+        {
+            return Ok(Control::Quit);
+        }
+        if !app.is_selector()
+            && key.kind == KeyEventKind::Press
             && key.code == KeyCode::Char('C')
             && !key
                 .modifiers
@@ -299,7 +315,8 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
             }
         }
         if !captures {
-            if key.code == KeyCode::Char('o')
+            if !app.is_selector()
+                && key.code == KeyCode::Char('o')
                 && key.modifiers == KeyModifiers::CONTROL
                 && matches!(
                     app.active,
@@ -323,6 +340,9 @@ pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<Ap
                 app.navigate(target, super::NavIntent::Plain);
                 return Ok(Control::Changed);
             }
+        }
+        if !app.allow_tab_key(*key) {
+            return Ok(app.inspection_only());
         }
         if app.active == Screen::Worktrees {
             return Ok(app.worktree_key(*key));

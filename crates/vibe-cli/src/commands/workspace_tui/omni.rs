@@ -177,6 +177,11 @@ impl WorkspaceApp {
         };
         if self.omni.search.is_open() {
             if let SearchOutcome::Selected { target, activation } = self.omni.search.handle(*k) {
+                if let Target::Action(action) = &target
+                    && !self.allow_action(action)
+                {
+                    return Ok(Some(self.inspection_only()));
+                }
                 let alternate = activation == Activation::Alternate;
                 let jump = match &target {
                     Target::Worktree { common_dir, path } if !alternate => Some((

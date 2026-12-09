@@ -81,6 +81,9 @@ impl WorkspaceApp {
         matches!(self.jobs.running, Some((_, Completion::Worktree(_))))
     }
     pub(super) fn submit(&mut self, action: PendingAction) -> Control<AppEvent> {
+        if self.is_selector() {
+            return self.inspection_only();
+        }
         if self.jobs.running.is_some() {
             return Control::Unchanged;
         }
@@ -91,8 +94,7 @@ impl WorkspaceApp {
             return Control::Changed;
         }
         if let PendingAction::Tg(login @ Tg::Login { .. }) = action {
-            self.foreground = Some(super::ForegroundRequest::Login(login));
-            return Control::Quit;
+            return self.request_foreground(super::ForegroundRequest::Login(login));
         }
         self.jobs.result = None;
         self.jobs.gc_preview = None;

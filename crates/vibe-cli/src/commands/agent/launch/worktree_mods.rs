@@ -1,5 +1,6 @@
 //! Worktree options are admitted only in the launcher's contiguous wrapper header.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-AGENT");
+use crate::commands::tree::tui::settings::ui_prefs::UiLaunchMode;
 use anyhow::{Context, Result, bail, ensure};
 use std::{iter::Peekable, vec::IntoIter};
 use vibe_wt::is_valid_literal_branch_name;
@@ -41,6 +42,7 @@ pub(crate) enum WorktreeExitStrategy {
 #[derive(Clone, Debug)]
 pub(crate) struct WorktreeMods {
     pub target: WorktreeTarget,
+    pub selector_mode: Option<UiLaunchMode>,
     pub strategy: WorktreeExitStrategy,
     pub explicit_strategy: bool,
     pub force_merge: bool,
@@ -56,6 +58,7 @@ impl WorktreeMods {
             } else {
                 WorktreeTarget::Plain
             },
+            selector_mode: None,
             strategy: WorktreeExitStrategy::Keep,
             explicit_strategy: false,
             force_merge: false,
@@ -141,6 +144,13 @@ impl WorktreeMods {
             w if w.starts_with("--child=") || w.starts_with("--no-stash=") => {
                 bail!("boolean option does not accept a value: {w}")
             }
+            "+full" | "+simple" | "+zen" => {
+                ensure!(
+                    self.selector_mode.is_none(),
+                    "duplicate or conflicting selector UI mode"
+                );
+                self.selector_mode = UiLaunchMode::parse(&word[1..]);
+            }
             "+wtui" => self.set_target(Picker)?,
             "--worktree" => self.set_target(Existing(
                 words
@@ -183,6 +193,10 @@ impl WorktreeMods {
         ensure!(
             !(self.force_merge && self.force_remove),
             "conflicting force flags"
+        );
+        ensure!(
+            self.selector_mode.is_none() || self.target == WorktreeTarget::Picker,
+            "selector UI mode requires +wtui"
         );
         if self.child_flag {
             let name = match &self.target {
@@ -240,6 +254,29 @@ mod tests {
     use crate::commands::agent::launch::Request;
     fn parse(words: &[&str], hosted: bool) -> anyhow::Result<Request> {
         Request::parse(words.iter().map(|s| s.to_string()).collect(), hosted)
+    }
+    #[test]
+    fn wtw5_selector_mode_grammar() {
+        use super::UiLaunchMode::*;
+        for hosted in [false, true] {
+            for mode in [Simple, Full, Zen] {
+                let m = format!("+{}", mode.label());
+                for pair in [["+wtui", m.as_str()], [m.as_str(), "+wtui"]] {
+                    let r = parse(&["probe", pair[0], pair[1], "--", "+simple"], hosted).unwrap();
+                    assert_eq!(r.mods.target, Picker);
+                    assert_eq!(r.mods.selector_mode, Some(mode));
+                    assert_eq!(r.native, ["+simple"]);
+                }
+                assert!(parse(&["probe", &m], hosted).is_err());
+                for other in ["+simple", "+full", "+zen"] {
+                    assert!(parse(&["probe", "+wtui", &m, other], hosted).is_err());
+                }
+            }
+        }
+        assert_eq!(
+            parse(&["probe", "--", "+simple"], false).unwrap().native,
+            ["--", "+simple"]
+        );
     }
     #[test]
     fn uwt_target_and_prompt_boundaries() {

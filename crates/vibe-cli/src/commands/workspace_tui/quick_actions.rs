@@ -9,6 +9,9 @@ pub(super) fn items(app: &WorkspaceApp) -> Vec<Item> {
     use Action::*;
     let mut list = Vec::new();
     let mut add = |action, en: &str, ru: &str, keys: &str| {
+        if !app.allow_action(&action) {
+            return;
+        }
         list.push(Item {
             category: Category::Action,
             target: Target::Action(action),
@@ -153,6 +156,9 @@ fn key(code: KeyCode, mods: KeyModifiers) -> Event {
 pub(super) fn run(app: &mut WorkspaceApp, action: Action) -> Result<Control<AppEvent>> {
     use Action::*;
     use repos::actions::ActionKind as R;
+    if !app.allow_action(&action) {
+        return Ok(app.inspection_only());
+    }
     match action {
         Publish | Create | Add | Gc | Sync | Refresh => {
             if !app.navigate(Screen::Repos, NavIntent::Plain) {

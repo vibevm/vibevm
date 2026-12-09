@@ -92,6 +92,29 @@ use vibe_wt::{
     ops_switch::{SwitchOptions, SwitchReport, run_switch},
 };
 
+use crate::commands::{tree::tui::settings::ui_prefs::UiLaunchMode, workspace_tui::ShellMode};
+fn selector_backend(explicit: Option<UiLaunchMode>, resolved: UiLaunchMode) -> Option<ShellMode> {
+    match explicit.unwrap_or(resolved) {
+        UiLaunchMode::Simple => None,
+        UiLaunchMode::Full if explicit.is_some() => Some(ShellMode::Full),
+        _ => Some(ShellMode::Zen),
+    }
+}
+
+#[test]
+fn wtw5_backend_precedence() {
+    use UiLaunchMode::*;
+    for default in [Simple, Full, Zen] {
+        assert_eq!(selector_backend(Some(Simple), default), None);
+        assert_eq!(selector_backend(Some(Full), default), Some(ShellMode::Full));
+        assert_eq!(selector_backend(Some(Zen), default), Some(ShellMode::Zen));
+        assert_eq!(
+            selector_backend(None, default),
+            (default != Simple).then_some(ShellMode::Zen)
+        );
+    }
+}
+
 fn switch(
     repo: &RepoContext,
     cwd: &Path,
@@ -203,28 +226,50 @@ pub(crate) fn launch_request(
     let mut base = repo.git_checked(cwd, &["symbolic-ref", "--short", "HEAD"])?;
     let mut oid = vibe_wt::branch_oid(&repo, &base)?;
     let target = if mods.target == Target::Picker {
+        use crate::commands::{files::resolve_ui_mode, workspace_tui};
         ensure!(
             !ctx.is_unattended()
                 && !ctx.is_quiet()
                 && !ctx.is_json()
                 && !ctx.is_plain()
-                && io::stdin().is_terminal()
-                && io::stderr().is_terminal(),
+                && io::stdin().is_terminal(),
             "+wtui requires an interactive terminal"
         );
-        use vibe_wt::picker::{PickerOutcome, run_picker};
-        match run_picker(
-            cwd,
-            env,
-            vibe_wt::display::DisplayPolicy::Rich,
-            false,
-            &|_| Default::default(),
-        )? {
-            PickerOutcome::Switch(path) => {
-                Target::Existing(path.to_str().context("non-UTF8 picker path")?.into())
+        let backend = selector_backend(mods.selector_mode, resolve_ui_mode(mods.selector_mode)?);
+        if let Some(mode) = backend {
+            ensure!(
+                io::stdout().is_terminal(),
+                "+wtui requires an interactive terminal on stdout"
+            );
+            let Some(path) = workspace_tui::run_worktree_selector(
+                donor.to_owned(),
+                mode,
+                repo.git_common_dir.clone(),
+                env.offline,
+            )?
+            else {
+                return Ok(0);
+            };
+            Target::Existing(path.to_str().context("non-UTF8 picker path")?.into())
+        } else {
+            ensure!(
+                io::stderr().is_terminal(),
+                "+wtui requires an interactive terminal on stderr"
+            );
+            use vibe_wt::picker::{PickerOutcome, run_picker};
+            match run_picker(
+                cwd,
+                env,
+                vibe_wt::display::DisplayPolicy::Rich,
+                false,
+                &|_| Default::default(),
+            )? {
+                PickerOutcome::Switch(path) => {
+                    Target::Existing(path.to_str().context("non-UTF8 picker path")?.into())
+                }
+                PickerOutcome::Create(name) => Target::CreateOrOpenNamed(name),
+                _ => return Ok(0),
             }
-            PickerOutcome::Create(name) => Target::CreateOrOpenNamed(name),
-            _ => return Ok(0),
         }
     } else {
         mods.target.clone()

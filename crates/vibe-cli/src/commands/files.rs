@@ -38,6 +38,20 @@ pub(super) fn mode(args: &LaunchArgs, root: &Path) -> Result<Option<UiLaunchMode
     ))
 }
 
+pub(crate) fn resolve_ui_mode(explicit: Option<UiLaunchMode>) -> Result<UiLaunchMode> {
+    if let Some(mode) = explicit {
+        return Ok(mode);
+    }
+    let loaded = prefs::load(Path::new("."))?;
+    let resolved = vibe_settings::resolver::resolve(
+        loaded.raw,
+        &loaded.schema,
+        Default::default(),
+        Default::default(),
+    );
+    Ok(ui_prefs::read_ui_prefs(&resolved).0)
+}
+
 pub(super) fn require_terminal(ctx: &Context) -> Result<()> {
     ensure!(
         !ctx.is_json()

@@ -23,33 +23,47 @@ impl WorkspaceApp {
         self.mouse.invalidate();
     }
     pub(super) fn toggle_worktree_pref(&mut self, c: char) {
-        let p = self.worktree_prefs;
+        let mut p = self.worktree_prefs;
         let (key, value) = match c {
-            'v' => (
-                ui_prefs::DEFAULT_VIEW,
-                match p.default_view {
+            'v' => {
+                p.default_view = match p.default_view {
                     View::Auto => View::List,
                     View::List => View::Bricks,
                     View::Bricks => View::Treemap,
                     View::Treemap => View::Auto,
+                };
+                (ui_prefs::DEFAULT_VIEW, p.default_view.label().into())
+            }
+            'h' => {
+                p.family_mode = !p.family_mode;
+                (ui_prefs::FAMILY_MODE, p.family_mode.into())
+            }
+            'z' => {
+                p.right_pane_visible = !p.right_pane_visible;
+                (ui_prefs::RIGHT_PANE_VISIBLE, p.right_pane_visible.into())
+            }
+            'c' => {
+                p.color_heuristic = !p.color_heuristic;
+                (ui_prefs::COLOR_HEURISTIC, p.color_heuristic.into())
+            }
+            '[' | ']' => {
+                p.split_percent = if c == '[' {
+                    p.split_percent.saturating_sub(5)
+                } else {
+                    p.split_percent.saturating_add(5)
                 }
-                .label()
-                .into(),
-            ),
-            'h' => (ui_prefs::FAMILY_MODE, (!p.family_mode).into()),
-            'z' => (ui_prefs::RIGHT_PANE_VISIBLE, (!p.right_pane_visible).into()),
-            'c' => (ui_prefs::COLOR_HEURISTIC, (!p.color_heuristic).into()),
-            '[' | ']' => (
-                ui_prefs::SPLIT_PERCENT,
-                (i64::from(p.split_percent) + if c == '[' { -5 } else { 5 })
-                    .clamp(25, 75)
-                    .into(),
-            ),
+                .clamp(25, 75);
+                (ui_prefs::SPLIT_PERCENT, i64::from(p.split_percent).into())
+            }
             _ => return,
         };
-        self.persist_worktree_pref(key, value);
+        self.change_worktree_pref(p, key, value);
     }
-    pub(super) fn persist_worktree_pref(&mut self, key: &str, value: toml::Value) {
+    pub(super) fn change_worktree_pref(&mut self, p: WorktreePrefs, key: &str, value: toml::Value) {
+        if self.is_selector() {
+            self.apply_worktree_prefs(p);
+            return;
+        }
         let result = (|| -> Result<_> {
             let loaded = prefs::load(&self.root)?;
             let outcome = ui_prefs::set_worktree_pref_key(&loaded.paths, key, value)?;

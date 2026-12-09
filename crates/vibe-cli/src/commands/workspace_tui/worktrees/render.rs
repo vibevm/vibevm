@@ -15,6 +15,7 @@ impl WorkspaceApp {
         mut a: Rect,
         buf: &mut Buffer,
     ) {
+        let selector = self.is_selector();
         let p = self.worktree_prefs;
         let w = &mut self.worktrees;
         let mut l = Layout::default();
@@ -78,7 +79,12 @@ impl WorkspaceApp {
             buf.set_stringn(
                 x,
                 bar.y,
-                "n: New  m: Merge  d: Remove",
+                if selector {
+                    self.lang
+                        .tr("p: Inspect · →: Drill", "p: Просмотр · →: Глубже")
+                } else {
+                    "n: New  m: Merge  d: Remove"
+                },
                 usize::from(bar.right() - x),
                 self.theme.dim(),
             );

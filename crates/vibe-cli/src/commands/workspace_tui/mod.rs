@@ -57,10 +57,12 @@ use file_manager::{FileManagerMode, FileManagerWidget};
 mod navigation;
 mod screens;
 mod worktree_identity;
+mod worktree_selector;
 mod worktrees;
 use super::tree::tui::settings::ui_prefs::{WorktreePrefs, read_ui_prefs};
 use foreground::ForegroundRequest;
 pub(crate) use screens::{LaunchEntry, NavIntent, Screen, ShellMode};
+pub(crate) use worktree_selector::{Purpose, run_worktree_selector};
 enum PendingAction {
     Worktree(Box<worktrees::WorktreeJobRequest>),
     Copy(PathBuf, Box<repos::cherry_pick::CopyPlan>),
@@ -77,6 +79,7 @@ enum TreeOrigin {
     Worktrees { common_dir: PathBuf, path: PathBuf },
 }
 pub(crate) struct WorkspaceApp {
+    purpose: Purpose,
     pub active: Screen,
     contrib: contrib::ContribState,
     composer: contrib_bridge::Composer,
@@ -149,6 +152,7 @@ impl WorkspaceApp {
             tg.activate();
         }
         let mut app = Self {
+            purpose: Purpose::Browse,
             active,
             last_screen: None,
             contrib: Default::default(),
@@ -217,6 +221,9 @@ fn run_with_root(
     })
 }
 pub(crate) fn run_with_entry(entry: LaunchEntry) -> Result<()> {
+    run_for_purpose(entry, Purpose::Browse).map(drop)
+}
+fn run_for_purpose(entry: LaunchEntry, purpose: Purpose) -> Result<Option<PathBuf>> {
     let LaunchEntry {
         screen,
         mode,
@@ -234,6 +241,7 @@ pub(crate) fn run_with_entry(entry: LaunchEntry) -> Result<()> {
         screen
     };
     let mut app = WorkspaceApp::new(active, tree, root, selected, offline);
+    app.purpose = purpose;
     if active == Screen::Worktrees && matches!(intent, NavIntent::Plain) {
         app.refresh_worktrees(None);
     } else if !matches!(intent, NavIntent::Plain) || active == Screen::Settings {
@@ -248,7 +256,7 @@ pub(crate) fn run_with_tree(tree: PackageTree, offline: bool, mode: ShellMode) -
     let root = PathBuf::from(&tree.project.root);
     let mut app = WorkspaceApp::new(Screen::Tree, Some(tree), root, None, offline);
     app.mode = mode;
-    launch(app)
+    launch(app).map(drop)
 }
 
 #[derive(Debug)]
@@ -268,11 +276,13 @@ impl From<TimeOut> for AppEvent {
 }
 type Global = SalsaAppContext<AppEvent, anyhow::Error>;
 
-fn launch(mut app: WorkspaceApp) -> Result<()> {
+fn launch(mut app: WorkspaceApp) -> Result<Option<PathBuf>> {
     let store = tui_store::TuiStoreLayout::discover();
     app.layout = store.clone();
     if let Some(layout) = &store {
-        app.restore_ui(layout);
+        if !app.is_selector() {
+            app.restore_ui(layout);
+        }
         app.dir_cache = tui_store::dir_meta_cache::DirMetaCache::load(layout);
         app.update_checkout_index();
     }
@@ -298,6 +308,9 @@ fn launch(mut app: WorkspaceApp) -> Result<()> {
         if let Some(err) = app.fatal.take() {
             return Err(err);
         }
+        if let Purpose::SelectWorktree { selected, .. } = &mut app.purpose {
+            return Ok(selected.take());
+        }
         let Some(request) = app.foreground.take() else {
             break;
         };
@@ -320,7 +333,7 @@ fn launch(mut app: WorkspaceApp) -> Result<()> {
         app.save_ui(layout);
         let _ = app.dir_cache.save(layout);
     }
-    Ok(())
+    Ok(None)
 }
 /// This pause runs in canonical terminal mode, after any child has exited.
 fn return_to_browser(lang: UiLang) -> std::io::Result<bool> {

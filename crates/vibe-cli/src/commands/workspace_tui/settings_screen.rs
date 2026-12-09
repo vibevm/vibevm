@@ -35,6 +35,9 @@ pub(super) fn activate(app: &mut WorkspaceApp) -> Result<()> {
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
+    if app.is_selector() && !matches!(event, Event::Key(k) if app.allow_tab_key(*k)) {
+        return Ok(app.inspection_only());
+    }
     let Some(settings) = &mut app.settings else {
         return Ok(Control::Continue);
     };

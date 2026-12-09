@@ -133,6 +133,46 @@ impl Worktrees {
 }
 
 impl WorkspaceApp {
+    fn choose_worktree(&mut self) -> Control<AppEvent> {
+        let Purpose::SelectWorktree {
+            originating_common,
+            selected,
+        } = &mut self.purpose
+        else {
+            return Control::Continue;
+        };
+        let Some(node) = self
+            .worktrees
+            .cursor()
+            .map(|i| &self.worktrees.model.nodes[i])
+        else {
+            self.unavailable();
+            return Control::Changed;
+        };
+        if node.key.common.as_ref() != Some(originating_common) {
+            self.worktree_notice(self.lang.tr(
+                "Choose a worktree from the originating repository",
+                "Выберите рабочее дерево исходного репозитория",
+            ));
+            return Control::Changed;
+        }
+        if node
+            .pin
+            .as_ref()
+            .and_then(|pin| pin.root_identity().ok())
+            .is_none_or(|id| {
+                vibe_safefs::Project::open(&node.key.path)
+                    .and_then(|p| p.root_identity())
+                    .ok()
+                    != Some(id)
+            })
+        {
+            self.unavailable();
+            return Control::Changed;
+        }
+        *selected = Some(node.key.path.clone());
+        Control::Quit
+    }
     pub(super) fn worktree_quick_action(&mut self, action: search_everywhere::Action) {
         use search_everywhere::{Action::*, WorktreeView};
         match action {
@@ -147,7 +187,14 @@ impl WorkspaceApp {
                     WorktreeView::Bricks => View::Bricks,
                     WorktreeView::Treemap => View::Treemap,
                 };
-                self.persist_worktree_pref(ui_prefs::DEFAULT_VIEW, view.label().into());
+                self.change_worktree_pref(
+                    WorktreePrefs {
+                        default_view: view,
+                        ..self.worktree_prefs
+                    },
+                    ui_prefs::DEFAULT_VIEW,
+                    view.label().into(),
+                );
             }
             _ => {}
         }
@@ -155,6 +202,31 @@ impl WorkspaceApp {
 }
 #[cfg(test)]
 impl Worktrees {
+    pub(super) fn wtw5_seed_family(&mut self, root: &std::path::Path) -> Result<()> {
+        let common = root.join(".git");
+        let mut model = WorktreeModel {
+            common: Some(common.clone()),
+            ..Default::default()
+        };
+        for (i, path) in [root.to_owned(), root.join("child")]
+            .into_iter()
+            .enumerate()
+        {
+            model.nodes.push(inventory::Node {
+                key: SelectionKey {
+                    common: Some(common.clone()),
+                    path: path.clone(),
+                    family_id: Some(i.to_string()),
+                },
+                pin: Some(std::sync::Arc::new(vibe_safefs::Project::open(&path)?)),
+                parent: (i == 1).then_some(0),
+                ..Default::default()
+            });
+        }
+        model.finish();
+        self.install(model);
+        Ok(())
+    }
     pub(super) fn pending_focus(&self) -> Option<&(PathBuf, PathBuf)> {
         self.focus.as_ref()
     }
