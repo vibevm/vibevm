@@ -1,48 +1,14 @@
-//! `vibe agent <launcher> [args…]` — start one launcher with this project's
-//! composed boot lane already in the harness's own instruction slot.
-//!
-//! **A thin layer over `vibe prompt flags`, deliberately.** There is one
-//! code path that decides which flags a kind takes, and this cell adds only
-//! what printing cannot do: it recomposes the lane first, writes Codex's
-//! launch-time profile file, refuses a user argument that would conflict
-//! with the slot flag, says so when this machine is not the declared
-//! `host`, and then becomes the harness (decision D10). In a project that
-//! has not opted in it passes no flag and starts the harness unchanged.
-//!
-//! **The lane is recomposed at every launch**, which is how band U keeps the
-//! "current bytes" meaning `#SYS-NO-FROZEN-INDEX` gives it: a mid-session
-//! edit of a user boot snippet is seen at the next launch, exactly as it is
-//! today once the agent has read it (`#SYS-AGENT-LANE`).
-//!
-//! **No lane bytes go on a command line.** A single argument is capped at
-//! 128 KiB on Linux and the whole command line at about 32,767 characters on
-//! Windows, against a lane of roughly 310 KB, so every mechanism here is
-//! file-based (`#SYS-HARNESS-DELIVERY`).
-//!
-//! **Every agent starts softly.** A launcher's job is to start a harness,
-//! and vibe's inability to deliver a lane is not a reason to leave a
-//! developer without a session. So every delivery failure — a build that
-//! failed, a lane that is absent or stale after it, a carrier precondition
-//! that did not hold — starts the harness with **no** slot flag and **no**
-//! carrier, which is the classic boot the managed block's router already
-//! handles, behind one loud warning `--quiet` does not suppress. What
-//! remains a refusal is what is not about delivery at all: a project
-//! manifest naming a launcher, an unknown launcher name, and a slot flag of
-//! the user's own when vibe is about to pass its own
-//! (`#SYS-SOFT-LAUNCH`).
-
+//! Resolve launchers and compose PROP-076 delivery independently of the child working directory.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-SOFT-LAUNCH");
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use vibe_app::{AgentsConfig, AppError};
 use vibe_core::manifest::TargetOs;
 use vibe_workspace::boot_artifacts::build_node_prompt;
 use vibe_workspace::system_prompt::{
-    CodexProfile, EnvAssignment, HarnessKind, build_remedy, host_mismatch_warning,
-    worker_prefix_flags,
+    CodexProfile, HarnessKind, build_remedy, host_mismatch_warning, worker_prefix_flags,
 };
 
 use crate::commands::app::global;
@@ -61,27 +27,102 @@ mod route;
 mod soft;
 #[path = "launch/worker_prefix.rs"]
 mod worker_prefix;
-use route::{admit_route_kind, route_child};
+use route::admit_route_kind;
+#[path = "launch/preview.rs"]
+mod preview;
+#[path = "launch/process.rs"]
+pub(crate) mod process;
+#[path = "launch/request.rs"]
+mod request;
+#[path = "launch/store_access.rs"]
+mod store_access;
+pub(crate) use process::{ChildOutcome, LaunchDisposition};
+pub(crate) use request::Request;
+use store_access::StoreAccess;
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-SOFT-LAUNCH")]
-pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
-    let mut argv = argv.into_iter();
-    let Some(name) = argv.next() else {
-        bail!("`vibe agent` needs a launcher name; `vibe agent list` names the ones you have");
-    };
-    let mut rest: Vec<String> = argv.collect();
-    let options = prefix_flags::PrefixFlags::take(&mut rest)?;
-    let worker_prefix = worker_prefix::take(&mut rest)?;
+pub(crate) fn run(ctx: &output::Context, argv: Vec<String>, _offline: bool) -> Result<i32> {
+    let request = Request::parse(argv, false)?;
+    let cwd = std::env::current_dir()?;
+    if request.worktree.is_some() || request.pick {
+        return crate::commands::wt::agent::launch_request(ctx, &cwd, request);
+    }
+    Ok(launch_at(
+        ctx,
+        &cwd,
+        &cwd,
+        "in-repo",
+        request,
+        LaunchDisposition::Replace,
+    )?
+    .code)
+}
 
-    // A repository must never choose which program runs here, and this is
-    // asked **before** the workspace is opened: the manifest parser would
-    // reject the table as an unknown field, and "unknown field `agent`" is
-    // not the sentence a contributor needs to read.
-    launchers::refuse_project_launchers(Path::new("."))?;
+pub(crate) fn launch_at(
+    ctx: &output::Context,
+    target_dir: &Path,
+    source_root: &Path,
+    source_kind: &str,
+    request: Request,
+    disposition: LaunchDisposition,
+) -> Result<ChildOutcome> {
+    let Request {
+        name,
+        prefix: options,
+        worker: worker_prefix,
+        mut native,
+        no_store,
+        dry_run,
+        json,
+        ..
+    } = request;
+    let name = name.context("missing launcher name")?;
+    launchers::refuse_project_launchers(source_root)?;
     let settings = global::settings_root()?;
     let config = AgentsConfig::load(&settings).map_err(AppError::from)?;
     let launcher = launchers::resolve(&settings, &config, &name)?;
     options.validate(launcher.kind)?;
+    let store = StoreAccess::resolve(target_dir, launcher.kind, no_store)?;
+    let child_env = process::ChildEnv {
+        cwd: target_dir,
+        store: store.value.as_deref(),
+    };
+    let exec = |kind, command: &[String], env: &[_], scrub: &[&str]| {
+        process::execute(disposition, target_dir, &store, kind, command, env, scrub)
+    };
+    let mut native_arguments = launcher.command[1..].to_vec();
+    native_arguments.extend_from_slice(&native);
+    if worker_prefix {
+        worker_prefix::admit(launcher.kind, &native_arguments)?;
+    }
+    // Store grants precede all user arguments, including a literal native `--`.
+    let mut rest = store.flags.clone();
+    rest.append(&mut native);
+    if dry_run {
+        return preview::Preview {
+            launcher: &launcher,
+            source: source_root,
+            source_kind,
+            target: target_dir,
+            store: &store,
+            args: &rest,
+            options: &options,
+        }
+        .emit(ctx, json);
+    }
+    if let Some(note) = &store.note {
+        ctx.diagnostic(note);
+    }
+    let soft =
+        |launcher: &launchers::Launcher, rest: &[String], problem: &prompt::Undeliverable| {
+            eprintln!(
+                "{}",
+                soft::soft_warning(&launcher.name, problem, crate::output::language::viewport())
+            );
+            let mut command = launcher.command.clone();
+            command.extend_from_slice(rest);
+            exec(launcher.kind, &command, &[], &scrub(launcher.kind))
+        };
     if matches!(launcher.kind, HarnessKind::Pi | HarnessKind::Qwen) {
         let program = launcher.command.first().context("empty agent launcher")?;
         if let Err(error) = super::program::locate(program).and_then(|path| {
@@ -100,11 +141,6 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
         }
     }
 
-    let mut native_arguments = launcher.command.iter().skip(1).cloned().collect::<Vec<_>>();
-    native_arguments.extend(rest.iter().cloned());
-    if worker_prefix {
-        worker_prefix::admit(launcher.kind, &native_arguments)?;
-    }
     if launcher.kind == HarnessKind::Hermes
         && let Some(request) = super::native::hermes_ready_session::parse(&native_arguments)?
     {
@@ -112,11 +148,12 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
             super::program::locate(launcher.command.first().context("empty Hermes launcher")?)?;
         // Explicit transport is not prompt delivery: never compose, bind a
         // plugin, or silently enter this route after a delivery failure.
-        std::process::exit(super::native::hermes_ready_session::run(
+        return super::native::hermes_ready_session::run(
             settings.path(),
             &program,
             request,
-        )?);
+            &child_env,
+        );
     }
     // READY above is local-only attachment. Every other unqualified harness
     // must refuse an explicitly selected corporate route before native effects.
@@ -129,7 +166,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
         Some(super::native::hermes_selected::Selection::start(
             settings.path(),
             &program,
-            &std::env::current_dir()?,
+            &child_env,
             &native_arguments,
         )?)
     } else {
@@ -138,7 +175,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
     let effective_cwd = native_selection
         .as_ref()
         .map(|selection| selection.cwd().to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
+        .unwrap_or_else(|| source_root.to_path_buf());
 
     // **The workspace is opened after the launcher is resolved, and a
     // directory that is not a project is a soft launch.** `vibe agent` is a
@@ -152,7 +189,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
                 ctx.diagnostic(&format!(
                     "selected Hermes project prefix unavailable; native read delivery only ({error})"
                 ));
-                std::process::exit(selection.launch(None)?);
+                return selection.launch(None);
             }
             return soft(
                 &launcher,
@@ -169,7 +206,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
     if let Some(note) = policy.read_note() {
         hints(ctx, &[note]);
         if let Some(selection) = native_selection {
-            std::process::exit(selection.launch(None)?);
+            return selection.launch(None);
         }
         agent_types::withdraw(ctx, launcher.kind, &selected);
         return exec(
@@ -193,7 +230,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
             ctx.diagnostic(&format!(
                 "selected Hermes project prefix could not be built; native read delivery only ({error})"
             ));
-            std::process::exit(selection.launch(None)?);
+            return selection.launch(None);
         }
         agent_types::withdraw(ctx, launcher.kind, &selected);
         return soft(
@@ -218,7 +255,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
                 ctx.diagnostic(&format!(
                     "selected Hermes project prefix unavailable; native read delivery only ({error})"
                 ));
-                std::process::exit(selection.launch(None)?);
+                return selection.launch(None);
             }
             agent_types::withdraw(ctx, launcher.kind, &selected);
             return soft(
@@ -233,7 +270,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
     };
     if !opted_in {
         if let Some(selection) = native_selection {
-            std::process::exit(selection.launch(None)?);
+            return selection.launch(None);
         }
         hints(
             ctx,
@@ -249,7 +286,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
 
     if let Some(selection) = native_selection {
         let prefix = prompt::native_launch_lane(ctx, &selected)?;
-        std::process::exit(selection.launch(Some(&prefix))?);
+        return selection.launch(Some(&prefix));
     }
 
     if matches!(launcher.kind, HarnessKind::Pi | HarnessKind::Hermes) {
@@ -266,17 +303,11 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
                 settings.path(),
                 &program,
                 &prefix,
-                &selected.node_dir,
+                target_dir,
                 &arguments,
             )?
         } else {
-            super::native::prepare_pi(
-                settings.path(),
-                &program,
-                &prefix,
-                &selected.node_dir,
-                &arguments,
-            )?
+            super::native::prepare_pi(settings.path(), &program, &prefix, target_dir, &arguments)?
         };
         return exec(launcher.kind, &prepared.command, &[], &[]);
     }
@@ -360,7 +391,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>) -> Result<()> {
     if let Some((plan, bytes)) = agy
         && let Err(error) = vibe_workspace::system_prompt::agy::materialize_agy_carrier(
             &plan,
-            &crate::commands::wt_exec::agent_path(settings.path().into()),
+            &super::paths::agent_path(settings.path().into()),
             &bytes,
         )
     {
@@ -399,74 +430,6 @@ fn scrub(kind: HarnessKind) -> Vec<&'static str> {
         .collect()
 }
 
-/// Start the harness with no slot flag and no carrier, behind one loud
-/// warning.
-///
-/// **The warning is not suppressed by `--quiet`, and that is the whole
-/// reason it is a warning rather than a note.** `--quiet` asks for less
-/// narration about what vibe did; this sentence is about what the *agent*
-/// receives — a session without its boot lane, which the developer is about
-/// to spend tokens in. Hiding it would make the two launches
-/// indistinguishable at the terminal, and the failure mode of the carriers
-/// this guards is already silence.
-///
-/// No conflict check runs here: vibe passes no slot flag, so a slot flag of
-/// the user's own conflicts with nothing — the same reasoning the opted-out
-/// and `read`-delivery branches apply (`HARNESS-DELIVERY.md` §4, C2).
-fn soft(
-    launcher: &launchers::Launcher,
-    rest: &[String],
-    undeliverable: &prompt::Undeliverable,
-) -> Result<()> {
-    eprintln!(
-        "{}",
-        soft::soft_warning(
-            &launcher.name,
-            undeliverable,
-            crate::output::language::viewport()
-        )
-    );
-    let mut command: Vec<String> = launcher.command.clone();
-    command.extend(rest.iter().cloned());
-    exec(launcher.kind, &command, &[], &scrub(launcher.kind))
-}
-
-/// Measured in the P9 live check (row C7, Claude Code 2.1.322): a resumed
-/// session resends the system prompt it was started with, so a lane edited
-/// since then does not arrive, and the router cannot notice a changed band-U
-/// file because its block carries only the static lane's id.
-const RESUME_NOTE: &str = "a resumed Claude Code session keeps the boot lane it started with; \
-     boot files edited since then reach the agent only in a new session";
-
-/// Whether the user's own arguments resume an earlier session.
-fn resumes(rest: &[String]) -> bool {
-    rest.iter().any(|argument| {
-        matches!(argument.as_str(), "-c" | "--continue" | "-r" | "--resume")
-            || argument.starts_with("--resume=")
-    })
-}
-
-/// Refuse a user argument that would land a second system prompt in the
-/// slot. Passing two is not an error the harness reports — it is a session
-/// that silently takes a prompt nobody chose.
-fn refuse_conflicting(kind: HarnessKind, rest: &[String]) -> Result<()> {
-    for flag in kind.conflicting_flags() {
-        if rest
-            .iter()
-            .any(|argument| argument == flag || argument.starts_with(&format!("{flag}=")))
-        {
-            bail!(
-                "`{flag}` is already in your own arguments, and `vibe agent` passes the slot \
-                 flag for kind `{}` itself — drop one of the two, or use `vibe prompt flags \
-                 --harness {}` and compose the command line yourself",
-                kind.as_str(),
-                kind.as_str()
-            );
-        }
-    }
-    Ok(())
-}
-
 /// Write Codex's launch-time profile file into `$CODEX_HOME`.
 ///
 /// Written by `vibe agent` and by nothing else — never by an install, which
@@ -496,98 +459,4 @@ fn write_profile(profile: &CodexProfile) -> Result<()> {
     std::fs::write(&path, &profile.body).with_context(|| format!("writing `{}`", path.display()))
 }
 
-/// Become the harness.
-///
-/// On a POSIX host this process is **replaced**, so the harness inherits the
-/// terminal, the signals and the exit status with nothing of vibe's left in
-/// the way. `execvp` searches `PATH` itself, so a bare program name needs no
-/// resolution here. Windows has no `exec`: spawn, wait, and exit with the
-/// child's own code, which is the same observable contract by the only means
-/// the platform offers — and there a bare name has to be resolved through
-/// `PATHEXT` first, or an npm-installed `claude.cmd` is «program not found»
-/// (`super::program`).
-#[cfg(unix)]
-fn exec(
-    kind: HarnessKind,
-    command: &[String],
-    env: &[EnvAssignment],
-    scrub: &[&str],
-) -> Result<()> {
-    use std::os::unix::process::CommandExt;
-
-    let (program, arguments) = command
-        .split_first()
-        .context("a launcher's `command` is an empty argv prefix")?;
-    let mut spawn = Command::new(program);
-    spawn.args(arguments);
-    for name in scrub {
-        spawn.env_remove(name);
-    }
-    for assignment in env {
-        spawn.env(&assignment.name, &assignment.value);
-    }
-    if let Some(code) = route_child(kind, &mut spawn)? {
-        std::process::exit(code);
-    }
-    let error = spawn.exec();
-    Err(anyhow::Error::new(error).context(format!("starting `{program}`")))
-}
-
-#[cfg(not(unix))]
-fn exec(
-    kind: HarnessKind,
-    command: &[String],
-    env: &[EnvAssignment],
-    scrub: &[&str],
-) -> Result<()> {
-    let (program, arguments) = command
-        .split_first()
-        .context("a launcher's `command` is an empty argv prefix")?;
-    // The RESOLVED file, not the word: `Command::new("claude")` finds only
-    // `claude.exe`, and a `.bat` / `.cmd` target is handed to the standard
-    // library whole so its own CVE-2024-24576 argument escaping applies.
-    let resolved =
-        super::program::resolve(program).with_context(|| format!("starting `{program}`"))?;
-    let mut spawn = Command::new(&resolved);
-    spawn.args(arguments);
-    for name in scrub {
-        spawn.env_remove(name);
-    }
-    for assignment in env {
-        spawn.env(&assignment.name, &assignment.value);
-    }
-    if let Some(code) = route_child(kind, &mut spawn)? {
-        std::process::exit(code);
-    }
-    let status = spawn
-        .status()
-        .with_context(|| format!("starting `{program}`"))?;
-    std::process::exit(status.code().unwrap_or(1));
-}
-
-fn hint_lines(lines: &[String]) -> String {
-    lines
-        .iter()
-        .map(|line| format!("  {}", crate::output::language::hint(line)))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn hints(ctx: &output::Context, lines: &[String]) {
-    if !lines.is_empty() {
-        ctx.block_err(&hint_lines(lines));
-    }
-}
-
-#[cfg(test)]
-mod hint_tests {
-    use super::hint_lines;
-
-    #[test]
-    fn launch_notes_are_dim_hints() {
-        assert_eq!(
-            hint_lines(&["first".to_owned(), "second".to_owned()]),
-            "  first\n  second"
-        );
-    }
-}
+use soft::{RESUME_NOTE, hints, refuse_conflicting, resumes};

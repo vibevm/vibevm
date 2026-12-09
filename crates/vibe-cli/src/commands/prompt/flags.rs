@@ -436,7 +436,7 @@ fn compose_with_personal(
         }
     };
     let agy = if kind == HarnessKind::Agy {
-        let path = crate::commands::wt_exec::agent_path;
+        let path = crate::commands::agent::paths::agent_path;
         Some(plan_agy_carrier(
             &path(settings.path().into()),
             policy.carrier,

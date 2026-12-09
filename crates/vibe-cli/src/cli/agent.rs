@@ -89,6 +89,9 @@ pub enum AgentCommand {
     ///
     /// Before `--`, `--use-prefix` and `--no-prefix` override user prefix policy;
     /// `--agy-carrier hook|agent` selects an Agy runtime carrier.
+    /// `--worktree <branch|path>` launches in a registered checkout. `--dry-run`
+    /// previews without probing harnesses or publishing carriers; `--no-store-access`
+    /// withholds linked dependency store grants.
     /// `--worker-prefix` (kind `claude`, with `-p`/`--print` before any
     /// `--`) also passes `--append-subagent-system-prompt-file` naming the
     /// same lane file, so every subagent of the session starts with the

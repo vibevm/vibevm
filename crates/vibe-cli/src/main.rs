@@ -363,7 +363,13 @@ fn run() -> ExitCode {
             Command::Shell(args) => commands::shell::run(&ctx, args),
             Command::Hook(args) => commands::hook::run(&ctx, args),
             Command::Storage(args) => commands::storage::run(&ctx, args),
-            Command::Agent(args) => commands::agent::run(&ctx, args),
+            Command::Agent(args) => {
+                match commands::agent::run(&ctx, args, composition::vvm_offline(cli.offline)) {
+                    Ok(0) => Ok(()),
+                    Ok(code) => return ExitCode::from(u8::try_from(code).unwrap_or(1)),
+                    Err(error) => Err(error),
+                }
+            }
             Command::Term(args) => commands::term::run(&ctx, args),
             Command::Frame(args) => commands::term::run_frame(&ctx, args),
             Command::Skill(args) => commands::skill::run(&ctx, args, cli.offline),

@@ -177,7 +177,7 @@ fn deleted_cwd_recovers_but_never_launches_an_agent() {
             .status
             .success()
     );
-    for (i, (embedded, verb)) in [(false, "recover"), (true, "recover"), (true, "exec")]
+    for (i, (embedded, verb)) in [(false, "recover"), (true, "recover"), (true, "agent")]
         .into_iter()
         .enumerate()
     {
@@ -196,7 +196,7 @@ fn deleted_cwd_recovers_but_never_launches_an_agent() {
             c.arg("wt");
         }
         c.arg(verb);
-        if verb == "exec" {
+        if verb == "agent" {
             c.args(["codex", "--dry-run"]);
         }
         let out = c.output().unwrap();
@@ -210,7 +210,7 @@ fn deleted_cwd_recovers_but_never_launches_an_agent() {
             Path::new(fs::read_to_string(cd).unwrap().trim()),
             repo.canonicalize().unwrap()
         );
-        if verb == "exec" {
+        if verb == "agent" {
             assert!(out.stdout.is_empty());
         }
     }

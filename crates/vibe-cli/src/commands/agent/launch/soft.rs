@@ -50,6 +50,59 @@ fn fix_lines(fix: &str) -> (Option<String>, Vec<String>) {
     (substantive.then_some(sentence), commands)
 }
 
+fn hint_lines(lines: &[String]) -> String {
+    lines
+        .iter()
+        .map(|line| format!("  {}", crate::output::language::hint(line)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub(super) fn hints(ctx: &crate::output::Context, lines: &[String]) {
+    if !lines.is_empty() {
+        ctx.block_err(&hint_lines(lines));
+    }
+}
+
+/// Measured in the P9 live check (row C7, Claude Code 2.1.322): a resumed
+/// session resends the system prompt it was started with, so a lane edited
+/// since then does not arrive, and the router cannot notice a changed band-U
+/// file because its block carries only the static lane's id.
+pub(super) const RESUME_NOTE: &str = "a resumed Claude Code session keeps the boot lane it started with; \
+     boot files edited since then reach the agent only in a new session";
+
+/// Whether the user's own arguments resume an earlier session.
+pub(super) fn resumes(rest: &[String]) -> bool {
+    rest.iter().any(|argument| {
+        matches!(argument.as_str(), "-c" | "--continue" | "-r" | "--resume")
+            || argument.starts_with("--resume=")
+    })
+}
+
+/// Refuse a user argument that would land a second system prompt in the
+/// slot. Passing two is not an error the harness reports — it is a session
+/// that silently takes a prompt nobody chose.
+pub(super) fn refuse_conflicting(
+    kind: vibe_workspace::system_prompt::HarnessKind,
+    rest: &[String],
+) -> anyhow::Result<()> {
+    for flag in kind.conflicting_flags() {
+        if rest
+            .iter()
+            .any(|argument| argument == flag || argument.starts_with(&format!("{flag}=")))
+        {
+            anyhow::bail!(
+                "`{flag}` is already in your own arguments, and `vibe agent` passes the slot \
+                 flag for kind `{}` itself — drop one of the two, or use `vibe prompt flags \
+                 --harness {}` and compose the command line yourself",
+                kind.as_str(),
+                kind.as_str()
+            );
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,5 +175,18 @@ mod tests {
         );
         let reason = Undeliverable::hard("missing `base`".to_owned(), "`vibe init`".to_owned());
         assert!(!soft_warning("fake", &reason, 100).contains('`'));
+    }
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::hint_lines;
+
+    #[test]
+    fn launch_notes_are_dim_hints() {
+        assert_eq!(
+            hint_lines(&["first".to_owned(), "second".to_owned()]),
+            "  first\n  second"
+        );
     }
 }

@@ -1,12 +1,10 @@
 //! Vibe-specific post-init work; Git, slots and approvals stay in `vibe-wt`.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+pub(crate) mod agent;
 mod hydrate;
 mod net;
-use crate::{
-    cli::wt::{ExecArgs, WtArgs},
-    output::Context,
-};
+use crate::{cli::wt::WtArgs, output::Context};
 use anyhow::{Result, bail};
 use hydrate::{DependencyReport, hydrate};
 use serde::Serialize;
@@ -33,50 +31,18 @@ fn mutation_cwd(
     }
 }
 
-fn picker_exec(ctx: &Context, cwd: &Path) -> Result<()> {
-    let agents = ["claude", "codex", "qwen", "opencode", "pi", "hermes", "agy"];
-    if let Some(i) = dialoguer::Select::new()
-        .with_prompt("Launch agent")
-        .items(agents)
-        .interact_opt()?
-    {
-        let agent = agents[i].parse().map_err(anyhow::Error::msg)?;
-        super::wt_exec::run(
-            ctx,
-            cwd,
-            ExecArgs {
-                agent,
-                worktree: None,
-                dry_run: false,
-                no_store_access: false,
-                use_prefix: false,
-                no_prefix: false,
-                agy_carrier: None,
-                args: Vec::new(),
-            },
-        )?;
-    }
-    Ok(())
-}
-
 pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
     let mut env = WtEnv::from_process();
     if args.config.is_some() {
         env.config_path.clone_from(&args.config);
     }
-    let command = match args.command {
-        crate::cli::wt::WtCommand::Exec(cmd) => {
-            let cwd = mutation_cwd(
-                args.chdir.as_deref(),
-                &env,
-                &WtCommand::Recover,
-                ctx.is_json(),
-            )?;
-            super::wt_exec::run(ctx, &cwd, cmd)?;
-            return Ok(0);
+    let command = args.command;
+    if matches!(command, WtCommand::Agent(_)) {
+        let cwd = mutation_cwd(args.chdir.as_deref(), &env, &command, ctx.is_json())?;
+        if let WtCommand::Agent(cmd) = command {
+            return agent::run(ctx, &cwd, &env, args.yes, offline, cmd.args);
         }
-        crate::cli::wt::WtCommand::Standalone(command) => command,
-    };
+    }
     let cli = WtCli {
         chdir: args.chdir,
         config: args.config,
@@ -100,7 +66,14 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
         field: field.into(),
         reason: format!("{e:#}"),
     };
-    let exec = |path: &Path| picker_exec(ctx, path).map_err(|e| host_error("exec", e));
+    let picker_agent = |path: &Path| match agent::run_picker(ctx, path, &env, offline) {
+        Ok(0) => Ok(()),
+        Ok(code) => Err(WtError::CommandExit {
+            command: "agent".into(),
+            code: Some(code),
+        }),
+        Err(e) => Err(host_error("agent", e)),
+    };
     let ready = |source: Option<&Path>, dest: Option<&Path>, mode, report: &serde_json::Value| {
         let project = dest
             .map(|dst| hydrate(source, dst, mode))
@@ -156,7 +129,7 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
     };
     Ok(HostHooks {
         transport: Some(&http),
-        exec_agent: Some(&exec),
+        exec_agent: Some(&picker_agent),
         display_override: Some(display),
         offline,
     }

@@ -1,5 +1,6 @@
 //! One owned native supervisor stays alive across project-prefix selection.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HARNESS-EXECUTABLE");
+use crate::commands::agent::launch::{ChildOutcome, process::ChildEnv};
 use anyhow::{Result, bail};
 use specmark::spec;
 use std::path::{Path, PathBuf};
@@ -61,9 +62,10 @@ impl Selection {
     pub(crate) fn start(
         settings: &Path,
         program: &Path,
-        cwd: &Path,
+        child_env: &ChildEnv,
         args: &[String],
     ) -> Result<Self> {
+        let cwd = child_env.cwd;
         let runtime = super::hermes_runtime::discover(program)?;
         let carrier = super::publish_asset(
             settings,
@@ -90,7 +92,9 @@ impl Selection {
         let signals = crate::commands::app::interrupt::Signals::install()?;
         let code = "import runpy,sys;root,entry,*args=sys.argv[1:];sys.path.insert(0,root);sys.argv=[entry,*args];runpy.run_path(entry,run_name='__main__')";
         let route_required = vibe_net::current().route().mode_name() != "direct";
-        let child = Command::new(&runtime.python)
+        let mut command = Command::new(&runtime.python);
+        child_env.apply(&mut command);
+        let child = command
             .args(["-I", "-c", code])
             .arg(&runtime.root)
             .arg(entry)
@@ -150,8 +154,8 @@ impl Selection {
     }
 
     #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HERMES-PI-NATIVE")]
-    pub(crate) fn launch(mut self, prefix: Option<&Path>) -> Result<i32> {
-        let interrupted = self.signals.poll(Some(self.child.id()));
+    pub(crate) fn launch(mut self, prefix: Option<&Path>) -> Result<ChildOutcome> {
+        let mut interrupted = self.signals.poll(Some(self.child.id()));
         let capability = Project::open(self.temporary.path())?;
         self.route = crate::commands::tool::px::AgentRoute::selected()?;
         let ack = self
@@ -161,21 +165,13 @@ impl Selection {
             .transpose()?;
         acknowledge(&capability, &self.ready, prefix, interrupted, ack.as_ref())?;
         loop {
-            self.signals.poll(Some(self.child.id()));
+            interrupted |= self.signals.poll(Some(self.child.id()));
             if let Some(status) = self.child.try_wait()? {
                 if let Some(route) = &self.route {
                     route.close();
                 }
                 // The child is reaped before exit; its supervisor already released native owners.
-                #[cfg(unix)]
-                {
-                    use std::os::unix::process::ExitStatusExt;
-                    return Ok(status
-                        .code()
-                        .unwrap_or_else(|| 128 + status.signal().unwrap_or(1)));
-                }
-                #[cfg(not(unix))]
-                return Ok(status.code().unwrap_or(1));
+                return Ok(ChildOutcome::from_status(status, interrupted));
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }

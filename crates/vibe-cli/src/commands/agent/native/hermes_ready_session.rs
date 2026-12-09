@@ -1,5 +1,6 @@
 //! Explicit non-delivery attachment to one already-READY native conversation.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HERMES-PI-NATIVE");
+use crate::commands::agent::launch::{ChildOutcome, process::ChildEnv};
 use anyhow::{Context, Result, bail};
 use specmark::spec;
 use std::path::Path;
@@ -69,7 +70,12 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Request>> {
 }
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-HERMES-PI-NATIVE")]
-pub(crate) fn run(settings: &Path, program: &Path, request: Request) -> Result<i32> {
+pub(crate) fn run(
+    settings: &Path,
+    program: &Path,
+    request: Request,
+    child_env: &ChildEnv,
+) -> Result<ChildOutcome> {
     let runtime = super::hermes_runtime::discover(program)?;
     super::hermes_runtime::admit_ready(&runtime.root)?;
     let entry = super::publish_asset(
@@ -83,7 +89,9 @@ pub(crate) fn run(settings: &Path, program: &Path, request: Request) -> Result<i
     );
     let signals = crate::commands::app::interrupt::Signals::install()?;
     let code = "import runpy,sys;root,entry,*args=sys.argv[1:];sys.path.insert(0,root);sys.argv=[entry,*args];runpy.run_path(entry,run_name='__main__')";
-    let child = Command::new(runtime.python)
+    let mut command = Command::new(runtime.python);
+    child_env.apply(&mut command);
+    let child = command
         .args(["-I", "-B", "-c", code])
         .arg(runtime.root)
         .arg(entry)
@@ -91,18 +99,11 @@ pub(crate) fn run(settings: &Path, program: &Path, request: Request) -> Result<i
         .args(request.profile_args)
         .spawn()?;
     let mut child = OwnedViewer(child);
+    let mut interrupted = false;
     loop {
-        signals.poll(Some(child.0.id()));
+        interrupted |= signals.poll(Some(child.0.id()));
         if let Some(status) = child.0.try_wait()? {
-            #[cfg(unix)]
-            {
-                use std::os::unix::process::ExitStatusExt;
-                return Ok(status
-                    .code()
-                    .unwrap_or_else(|| 128 + status.signal().unwrap_or(1)));
-            }
-            #[cfg(not(unix))]
-            return Ok(status.code().unwrap_or(1));
+            return Ok(ChildOutcome::from_status(status, interrupted));
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }

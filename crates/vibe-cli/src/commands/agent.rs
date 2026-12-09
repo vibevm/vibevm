@@ -13,7 +13,8 @@ use crate::cli::{AgentArgs, AgentCommand};
 
 /// Starting one launcher with the composed lane in its instruction slot.
 #[path = "agent/launch.rs"]
-mod launch;
+pub(crate) mod launch;
+pub(crate) mod paths;
 pub(crate) use launch::prefix_flags;
 /// Agent launchers — a name bound to a harness kind and to the argv that
 /// starts it. Out of line along the PROP-064/PROP-076 seam: the definitions
@@ -40,7 +41,7 @@ use vibe_wire::generated::agent_list::AgentList;
 use vibe_wire::generated::agent_presets::AgentPresets;
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-064#agent-definition")]
-pub fn run(ctx: &output::Context, args: AgentArgs) -> Result<()> {
+pub fn run(ctx: &output::Context, args: AgentArgs, offline: bool) -> Result<i32> {
     let settings = global::settings_root()?;
     match args.command {
         AgentCommand::List => list(
@@ -83,13 +84,14 @@ pub fn run(ctx: &output::Context, args: AgentArgs) -> Result<()> {
                 Ok(())
             })
         }
-        AgentCommand::Launch(argv) => launch::run(ctx, argv),
+        AgentCommand::Launch(argv) => return launch::run(ctx, argv, offline),
         AgentCommand::Remove { name } => {
             edit(ctx, &settings, &format!("removed agent {name}"), |config| {
                 config.remove(&name)
             })
         }
-    }
+    }?;
+    Ok(0)
 }
 
 /// Apply one edit under the settings lock, save, then show its result.

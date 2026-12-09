@@ -1582,3 +1582,46 @@ fn agy_seven_kind_user_use_prefix_and_pass_through_delimiter() {
         .success();
     assert_eq!(machine.argv()[0], "--add-dir");
 }
+
+#[test]
+fn uwt_plain_agent_grants_external_store_access_and_honors_no_store_access() {
+    let m = Machine::new(WRAPPER);
+    let store = m.user.settings.join("opt/store/vibedeps");
+    fs::create_dir_all(&store).unwrap();
+    let deps = m.project.path().join("vibevm/vibedeps");
+    if deps.is_dir() {
+        fs::remove_dir(&deps).unwrap();
+    }
+    std::os::unix::fs::symlink(&store, &deps).unwrap();
+    let shim = m.bin.path().join("my-claude");
+    fs::write(
+        shim,
+        r#"#!/bin/sh
+printf "%s\n" "$@" > "$SHIM_ARGV"
+printf "%s" "${VIBE_VIBEDEPS_STORE_ROOT-unset}" > "$SHIM_ENV"
+"#,
+    )
+    .unwrap();
+    for disable in [false, true] {
+        let mut args = vec!["claude", "--no-prefix"];
+        if disable {
+            args.push("--no-store-access");
+        }
+        args.extend(["--", "--native"]);
+        m.agent(&args)
+            .env("VIBE_VIBEDEPS_STORE_ROOT", "stale")
+            .assert()
+            .success();
+        assert_eq!(
+            m.carrier(),
+            if disable {
+                "unset"
+            } else {
+                store.to_str().unwrap()
+            }
+        );
+        let argv = m.argv();
+        assert_eq!(argv.contains(&"--add-dir".into()), !disable);
+        assert_eq!(&argv[argv.len() - 2..], ["--", "--native"]);
+    }
+}
