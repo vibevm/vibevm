@@ -38181,6 +38181,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/output/prompts/help_custom.rs",
+      "item_kind": "mod",
+      "line": 4,
+      "symbol": "vibe_cli::output::prompts::help_custom",
+      "end_line": 4,
+      "fingerprint": "tok1:e00e8f4774371cc57c95303345ae19419b263bf00bae6fc7f224374794f5edbf"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/output/prompts/tests.rs",
       "item_kind": "impl",
       "line": 443,
@@ -38246,9 +38255,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/output/prompts.rs",
       "item_kind": "fn",
-      "line": 46,
+      "line": 48,
       "symbol": "vibe_cli::output::prompts::themed",
-      "end_line": 85,
+      "end_line": 87,
       "fingerprint": "tok1:dc77554148b60498014367599a871260215f3737eddd1e82fd4b7192fd41fd30"
     },
     {
@@ -135119,6 +135128,14 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/output/prompts/help_custom.rs",
+      "from_symbol": "vibe_cli::output::prompts::help_custom",
+      "line": 4,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-067#question",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/output/prompts/tests.rs",
       "from_symbol": "vibe_cli::output::prompts::tests::<impl super::ask::ListTerminal for QuestionTerminal>",
       "line": 443,
@@ -135177,7 +135194,7 @@
     {
       "file": "crates/vibe-cli/src/output/prompts.rs",
       "from_symbol": "vibe_cli::output::prompts::themed",
-      "line": 50,
+      "line": 52,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#display",
       "verb": "implements"

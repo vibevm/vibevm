@@ -84,10 +84,14 @@ pub(super) fn prompt_fields(
             .collect();
     }
     if args.license.is_none() {
-        fields.license = choice_help(
-            InitField::License,
-            &["UPL-1.0", "MIT", "Apache-2.0", "Proprietary"],
+        let lang = ui_lang();
+        fields.license = prompts::choose_with_custom_and_help(
+            label(InitField::License, package, lang),
+            lang.tr("Your own: ", "Своя: "),
+            lang.tr("<type license name>", "<введите название>"),
+            &["Proprietary", "UPL-1.0", "Apache-2.0", "MIT", "GPLv3"],
             &fields.license,
+            article(InitField::License, lang),
         )?;
     }
     if args.description.is_none() {

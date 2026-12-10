@@ -21,12 +21,14 @@ use super::language::{self, Glyph, GlyphSet, Kind, PromptGlyphs, Role, Stream, p
 mod ask;
 mod columns;
 mod help;
+mod help_custom;
 pub(crate) use ask::{
     choose, choose_many, choose_opt, choose_opt_interruptible, confirm, confirm_then, named,
     secret, text,
 };
 pub(crate) use columns::{ItemStyles, column_items};
 pub(crate) use help::{choose_opt_interruptible_with_help, choose_with_help, text_with_help};
+pub(crate) use help_custom::choose_with_custom_and_help;
 
 /// A role's style for `dialoguer`, which writes to stderr.
 fn role_style(role: Role) -> console::Style {

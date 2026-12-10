@@ -157,30 +157,30 @@ fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
     lines
 }
 
-fn terminal_columns(term: &Term) -> usize {
+pub(super) fn terminal_columns(term: &Term) -> usize {
     match usize::from(term.size().1) {
         0 => 80,
         cols => cols,
     }
 }
 
-fn physical_lines(line: &str, columns: usize) -> usize {
+pub(super) fn physical_lines(line: &str, columns: usize) -> usize {
     measure_text_width(line).div_ceil(columns.max(1)).max(1)
 }
 
-struct RawGuard;
+pub(super) struct RawGuard;
 impl Drop for RawGuard {
     fn drop(&mut self) {
         let _ = terminal::disable_raw_mode();
     }
 }
 
-fn write_raw_line(term: &Term, line: &str) -> std::io::Result<()> {
+pub(super) fn write_raw_line(term: &Term, line: &str) -> std::io::Result<()> {
     term.write_str(line)?;
     term.write_str("\r\n")
 }
 
-fn read_press_key() -> std::io::Result<KeyEvent> {
+pub(super) fn read_press_key() -> std::io::Result<KeyEvent> {
     loop {
         if let Event::Key(key) = event::read()?
             && matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)

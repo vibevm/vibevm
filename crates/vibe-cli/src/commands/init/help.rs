@@ -96,14 +96,18 @@ pub(super) fn article(field: InitField, lang: UiLang) -> &'static str {
              Примеры: `Ivan Petrov`, `Platform Team`.",
         ),
         InitField::License => lang.tr(
-            "License identifier for this repository (SPDX id or `Proprietary`).\n\n\
+            "License identifier for this repository (SPDX id or custom name).\n\n\
+             - Your own: move to row 1 and type any custom or SPDX license (e.g. `BSD-3-Clause`, `MPL-2.0`, `Commercial EULA`).\n\
+             - Proprietary: closed-source / internal project.\n\
              - UPL-1.0: permissive open-source license with explicit patent grant (VibeVM default).\n\
-             - MIT / Apache-2.0: standard permissive open-source licenses.\n\
-             - Proprietary: closed-source / internal project.",
-            "Идентификатор лицензии проекта или пакета (SPDX или `Proprietary`).\n\n\
+             - Apache-2.0 / MIT: standard permissive open-source licenses.\n\
+             - GPLv3: strong copyleft open-source license.",
+            "Идентификатор лицензии проекта или пакета (SPDX или произвольное название).\n\n\
+             - Своя: перейдите на первую строку и введите любое название лицензии (например, `BSD-3-Clause`, `MPL-2.0`, `Commercial EULA`).\n\
+             - Proprietary: закрытый внутренний проект или коммерческий код.\n\
              - UPL-1.0: пермиссивная open-source лицензия с явным патентным грантом (по умолчанию в VibeVM).\n\
-             - MIT / Apache-2.0: популярные пермиссивные open-source лицензии.\n\
-             - Proprietary: закрытый внутренний проект или коммерческий код.",
+             - Apache-2.0 / MIT: популярные пермиссивные open-source лицензии.\n\
+             - GPLv3: строгая копилефтная open-source лицензия.",
         ),
         InitField::Description => lang.tr(
             "One-line summary of what this project or package does (optional). Shown in search results, `vibe tree`, and catalog cards.\n\n\
