@@ -18,6 +18,8 @@ mod inspect;
 mod internal;
 mod shell;
 mod step;
+mod syncdb;
+pub use syncdb::SyncDbArgs;
 #[cfg(test)]
 mod tests;
 mod trash;
@@ -146,6 +148,9 @@ pub struct WtCli {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub enum WtCommand {
+    /// Reconcile the family database with Git and publish its JSON shadow.
+    #[command(name = "syncdb")]
+    Syncdb(SyncDbArgs),
     /// Inspect or edit worktree family relationships.
     Family(FamilyArgs),
     /// Launch an agent in a worktree.

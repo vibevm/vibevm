@@ -210,6 +210,14 @@ pub fn parse_duration_secs(raw: &str) -> WtResult<u64> {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn run_prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<PruneReport> {
+    if opts.dry_run {
+        crate::git::audit::without_preview_writes(|| prune(cwd, env, opts))
+    } else {
+        prune(cwd, env, opts)
+    }
+}
+
+fn prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<PruneReport> {
     let repo = RepoContext::discover(cwd)?;
     let cli_ov = CliConfigOverrides::default();
     let cfg = ResolvedConfig::load(&repo, repo.worktree_root.as_deref(), env, &cli_ov)?;
@@ -250,7 +258,12 @@ pub fn run_prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<Prune
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
-    let family = crate::family::reconcile(&crate::family::FamilyStore::new(&repo.git_common_dir))?;
+    let store = crate::family::FamilyStore::new(&repo.git_common_dir);
+    let family = if opts.dry_run {
+        crate::family::overlay_live_inventory(&store)?
+    } else {
+        crate::family::reconcile(&store)?
+    };
     for wt in &worktrees {
         if is_main_worktree(&repo, &wt.path) {
             continue;

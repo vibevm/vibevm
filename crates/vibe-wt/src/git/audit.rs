@@ -14,6 +14,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{WtError, WtResult};
 
+thread_local! {
+    static PREVIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A prune preview must not create repository state, even during discovery.
+/// Restore the caller's policy for nested calls and on unwind.
+pub(crate) fn without_preview_writes<T>(f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PREVIEW.set(self.0);
+        }
+    }
+    let _restore = Restore(PREVIEW.replace(true));
+    f()
+}
+
 /// Default rotation threshold for `commands.jsonl` (1 MiB).
 pub const AUDIT_ROTATE_BYTES: u64 = 1024 * 1024;
 
@@ -201,6 +218,9 @@ impl CommandAuditLog {
         implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn record(&self, entry: &AuditEntry) -> WtResult<()> {
+        if PREVIEW.get() {
+            return Ok(());
+        }
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent).map_err(|err| WtError::io(parent, err))?;
         }

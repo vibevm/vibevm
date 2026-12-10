@@ -115,7 +115,14 @@ pub(super) fn run(cwd: &Path, args: FamilyArgs, global_json: bool, plain: bool) 
     }
     let repo = RepoContext::discover(cwd)?;
     let store = FamilyStore::new(&repo.git_common_dir);
-    let doc = reconcile(&store)?;
+    let doc = match ensure_initialized(&repo.git_common_dir).and_then(|_| reconcile(&store)) {
+        Ok(doc) => doc,
+        Err(e) if !matches!(cmd, Family::Reparent { .. }) && is_readonly_fs_error(&e) => {
+            eprintln!("vwt: family store is read-only; showing live Git inventory");
+            overlay_live_inventory(&store)?
+        }
+        Err(e) => return Err(e),
+    };
     let node = |s: &str| select(&doc, &repo, cwd, s);
     let q = match &cmd {
         Family::Tree(l) => {

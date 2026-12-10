@@ -154,7 +154,9 @@ fn dispatch(
     ready: Option<&ReadyCallback<'_>>,
 ) -> WtResult<()> {
     let is_tty = policy.allows_prompt() && io::stdin().is_terminal();
+    commands::initialize(&cwd, effective_env, &args.command)?;
     match args.command {
+        WtCommand::Syncdb(_) => super::syncdb::run(&cwd, policy),
         WtCommand::Agent(ref cmd) => super::agent_forward::forward(
             &super::agent_forward::global_flags(&args),
             &cmd.args,

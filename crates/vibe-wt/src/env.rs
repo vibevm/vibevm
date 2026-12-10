@@ -27,6 +27,10 @@ use std::path::PathBuf;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct WtEnv {
+    /// Captured JSONSLUG_MODE, never a request to start a daemon.
+    pub jsonslug_mode: Option<String>,
+    /// Captured JSONSLUG_RUNTIME_DIR.
+    pub jsonslug_runtime_dir: Option<PathBuf>,
     /// Executable search path for sibling delegation.
     pub path: Option<std::ffi::OsString>,
     /// True when this invocation already crossed the standalone delegation boundary.
@@ -79,6 +83,8 @@ impl WtEnv {
     pub fn from_process() -> Self {
         Self {
             offline: false,
+            jsonslug_mode: env::var("JSONSLUG_MODE").ok().filter(|s| !s.is_empty()),
+            jsonslug_runtime_dir: non_empty_path("JSONSLUG_RUNTIME_DIR"),
             path: env::var_os("PATH"),
             vwt_delegated: env::var_os("VIBE_VWT_DELEGATED").as_deref()
                 == Some(std::ffi::OsStr::new("1")),
@@ -120,6 +126,8 @@ impl WtEnv {
     pub const fn empty() -> Self {
         Self {
             offline: false,
+            jsonslug_mode: None,
+            jsonslug_runtime_dir: None,
             path: None,
             vwt_delegated: false,
             plain: false,
@@ -137,6 +145,16 @@ impl WtEnv {
             xdg_config_home: None,
             config_path: None,
         }
+    }
+
+    /// Borrow the captured mode without consulting the process environment.
+    pub fn jsonslug_mode(&self) -> Option<&str> {
+        self.jsonslug_mode.as_deref()
+    }
+
+    /// Borrow the captured runtime path.
+    pub fn jsonslug_runtime_dir(&self) -> Option<&std::path::Path> {
+        self.jsonslug_runtime_dir.as_deref()
     }
 
     /// Resolve the per-user `vwt` configuration directory (`$XDG_CONFIG_HOME/vwt`

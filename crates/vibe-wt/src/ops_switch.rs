@@ -286,6 +286,7 @@ pub fn run_switch_observed(
         });
     }
 
+    crate::family::ensure_initialized(&repo.git_common_dir)?;
     let cli_ov = CliConfigOverrides {
         default_link_mode: opts.link_mode,
         ..CliConfigOverrides::default()
@@ -353,6 +354,12 @@ pub fn run_switch_observed(
             None,
         )
     };
+    if resolved.created && !opts.child {
+        crate::family::register_added_worktree(
+            &crate::family::FamilyStore::new(&repo.git_common_dir),
+            &resolved.target_path,
+        )?;
+    }
     let empty = ProtectionManifest::default();
     let protected = child.as_ref().map_or(&empty, |c| &c.paths);
     let result = (|| {

@@ -6,6 +6,57 @@ use crate::{RepoContext, ResolvedConfig, ops_relocate};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+fn initialize_inspection(repo: &RepoContext) -> WtResult<()> {
+    match crate::family::ensure_initialized(&repo.git_common_dir) {
+        Ok(_) => Ok(()),
+        Err(e) if crate::family::is_readonly_fs_error(&e) => {
+            eprintln!("vwt: family store is read-only; showing live Git inventory");
+            // Do not conceal a malformed legacy snapshot behind a lock-open error.
+            crate::family::FamilyStore::new(&repo.git_common_dir).read()?;
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
+}
+
+pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResult<()> {
+    let all = match command {
+        WtCommand::Df(c) => Some(c.all),
+        WtCommand::List(c) => Some(c.all),
+        _ => None,
+    };
+    if let Some(all) = all {
+        for repo in crate::ops_inspect::resolve_target_repos(cwd, env, all)? {
+            initialize_inspection(&repo)?;
+        }
+        return Ok(());
+    }
+    let needed = match command {
+        WtCommand::Step(c) => !match &c.action {
+            StepSubcommand::Diff { dry_run, .. }
+            | StepSubcommand::Rebase { dry_run, .. }
+            | StepSubcommand::Squash { dry_run, .. }
+            | StepSubcommand::Promote { dry_run, .. }
+            | StepSubcommand::Relocate { dry_run, .. } => *dry_run,
+            StepSubcommand::Push(c) | StepSubcommand::Publish(c) => c.dry_run,
+        },
+        WtCommand::Trash(c) => !matches!(c.action, TrashSubcommand::Empty { dry_run: true, .. }),
+        WtCommand::Prune(c) => !c.dry_run,
+        WtCommand::Doctor(_)
+        | WtCommand::Eval(_)
+        | WtCommand::Hooks(_)
+        | WtCommand::Merge(_)
+        | WtCommand::Remove(_)
+        | WtCommand::ForEach(_) => true,
+        // Switch, family and syncdb initialize inside their validated handlers.
+        _ => false,
+    };
+    if needed {
+        crate::family::ensure_initialized(&RepoContext::discover(cwd)?.git_common_dir)?;
+    }
+    Ok(())
+}
+
 pub(super) fn invalid(reason: &str) -> WtError {
     WtError::InvalidInput {
         field: "vwt".into(),

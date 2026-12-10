@@ -8,6 +8,7 @@
 //! ```
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
 mod backend;
+mod init;
 mod inventory;
 mod journal;
 mod lock;
@@ -26,6 +27,7 @@ pub(crate) mod transfer;
 mod transfer_files;
 mod validate;
 
+pub use init::{InitReport, ensure_initialized, is_readonly_fs_error};
 pub use journal::{
     cancel_pending, commit_create, commit_remove, mark_partial, mark_phase, reparent_node,
     reserve_create, reserve_remove,
@@ -34,7 +36,7 @@ pub use jsonslug::ProjectionStatus;
 pub use model::{
     FamilyDocument, FamilyNode, FamilySelector, PendingKind, PendingOp, PendingPhase, TransferMode,
 };
-pub use reconcile::reconcile;
+pub use reconcile::{overlay_live_inventory, reconcile, register_added_worktree};
 pub use shadow::ShadowFlushReport;
 pub use store::FamilyStore;
 

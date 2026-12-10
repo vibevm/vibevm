@@ -205,6 +205,7 @@ fn wtf_family_readonly_recovery_and_mutating_reparent() {
     f.add("feature", "feature", "main");
     for (args, readonly) in [
         (vec!["family", "root"], true),
+        (vec!["syncdb"], false),
         (
             vec!["family", "reparent", "feature", "--onto", "main"],
             false,
