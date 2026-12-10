@@ -9,6 +9,14 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE"
 #[derive(Debug, thiserror::Error)]
 pub enum JsonslugError {
     #[error(
+        "isolated evaluator unavailable; configure a trusted worker executable (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    BoundedEvalUnavailable,
+    #[error(
+        "{0} limit exceeded; reduce the query or snapshot (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Limit(&'static str),
+    #[error(
         "filesystem: {0}; check path ownership and permissions (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
     )]
     Io(#[from] std::io::Error),

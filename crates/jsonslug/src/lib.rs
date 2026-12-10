@@ -2,6 +2,12 @@
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE");
 mod error;
+mod eval;
+mod projection;
+mod query;
+pub use eval::{EvalLimits, EvalRunner, run_eval_worker_stdio};
+pub use projection::ProjectionStatus;
+pub use query::{ExecutionPlan, QueryResult};
 mod model;
 mod platform;
 mod store;
