@@ -11,6 +11,8 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+mod branch_delete;
+use branch_delete::maybe_delete_branch;
 pub(crate) mod gates;
 mod prune;
 
@@ -21,8 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{ApprovalsStore, CliConfigOverrides, ResolvedConfig};
 use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
-use crate::git::integration::check_branch_integration;
-use crate::git::{RepoContext, WorktreeInfo, canonicalize_with_parents, validate_branch_name};
+use crate::git::{RepoContext, WorktreeInfo, canonicalize_with_parents};
 use crate::hooks::{ApprovedHookPlan, HookContext, HookPhase, HookPlan};
 use crate::ops_trash::{drain_trash, remove_tree_nofollow, spawn_background_drain, stage_pending};
 use crate::shell::{SymlinkMapping, write_cd_directive};
@@ -426,39 +427,6 @@ pub(crate) fn check_all_six_gates(
     };
 
     Ok((admin, backup_ref))
-}
-
-fn maybe_delete_branch(
-    repo: &RepoContext,
-    branch: &str,
-    default_branch: &str,
-    force_delete: bool,
-) -> WtResult<bool> {
-    if branch == default_branch && !force_delete {
-        return Ok(false);
-    }
-    validate_branch_name(branch)?;
-    let should_delete = if force_delete {
-        true
-    } else {
-        check_branch_integration(repo, branch, default_branch)?.is_integrated()
-    };
-    if !should_delete {
-        return Ok(false);
-    }
-    let common = repo.git_common_dir.to_string_lossy().into_owned();
-    let out = repo.git(
-        &repo.git_common_dir,
-        &[
-            "--git-dir",
-            &common,
-            "branch",
-            "-D",
-            "--end-of-options",
-            branch,
-        ],
-    )?;
-    Ok(out.success)
 }
 
 fn resolve_remove_target(

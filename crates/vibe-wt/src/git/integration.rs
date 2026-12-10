@@ -61,6 +61,7 @@ pub enum IntegrationReason {
 ///
 /// let res = IntegrationCheck {
 ///     branch: "feat/a".to_owned(),
+///     source_oid: None,
 ///     target_ref: "refs/heads/main".to_owned(),
 ///     target_oid: "0123456789abcdef".to_owned(),
 ///     reason: Some(IntegrationReason::SameCommit),
@@ -74,6 +75,8 @@ pub enum IntegrationReason {
 pub struct IntegrationCheck {
     /// Branch evaluated for integration.
     pub branch: String,
+    /// Local branch tip actually evaluated by the integration ladder.
+    pub source_oid: Option<String>,
     /// Effective target ref (local or upstream when upstream is ahead).
     pub target_ref: String,
     /// Commit OID of `target_ref`.
@@ -90,6 +93,7 @@ impl IntegrationCheck {
     ///
     /// let unmerged = IntegrationCheck {
     ///     branch: "wip".to_owned(),
+    ///     source_oid: None,
     ///     target_ref: "refs/heads/main".to_owned(),
     ///     target_oid: "abc".to_owned(),
     ///     reason: None,
@@ -189,15 +193,11 @@ pub fn check_branch_integration(
 ) -> WtResult<IntegrationCheck> {
     validate_branch_name(branch)?;
     let (target_ref, target_oid) = resolve_effective_target(repo, target_branch)?;
-    let branch_oid = resolve_commit_oid(repo, branch)?.ok_or_else(|| WtError::Git {
-        args: format!("rev-parse --verify --end-of-options {branch}^{{commit}}"),
-        stderr: format!("cannot resolve branch `{branch}`"),
-        code: Some(128),
-    })?;
-
+    let branch_oid = branch_oid(repo, branch)?;
     let reason = evaluate_ladder(repo, &branch_oid, &target_oid)?;
     Ok(IntegrationCheck {
         branch: branch.to_owned(),
+        source_oid: Some(branch_oid),
         target_ref,
         target_oid,
         reason,

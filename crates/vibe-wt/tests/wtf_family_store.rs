@@ -83,11 +83,21 @@ impl Fixture {
         );
     }
     fn unchanged(&self) {
-        let path = self.repo.join(".git/vwt/family.json");
+        let path = self.s.shadow_path();
+        let db = || {
+            jsonslug::Store::open_existing(&self.s.db_path())
+                .unwrap()
+                .unwrap()
+                .revision()
+                .unwrap()
+        };
+        let engine_rev = db();
         let before = fs::read(&path).unwrap();
         let old = self.s.read().unwrap();
         assert_eq!(reconcile(&self.s).unwrap(), old);
         assert_eq!(fs::read(path).unwrap(), before);
+        assert_eq!(self.s.read().unwrap(), old);
+        assert_eq!(db(), engine_rev);
     }
 }
 

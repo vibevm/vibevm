@@ -7740,6 +7740,7 @@ dependencies = [
  "dirs",
  "glob",
  "indicatif",
+ "jsonslug",
  "libc",
  "minijinja",
  "ratatui-core",

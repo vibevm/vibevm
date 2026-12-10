@@ -206,6 +206,8 @@ fn wtf_child_rejects_invalid_input_before_mutation() {
         assert!(git(&dir, &["branch", "--list"]).is_empty());
     }
     assert!(!p.join(".git/vwt/family.json").exists());
+    assert!(!p.join(".git/vwt/family-store/family.db").exists());
+    assert!(!p.join(".git/vwt/family-store/family.json").exists());
 }
 #[test]
 fn wtf_transfer_rejects_unsafe_entries() {

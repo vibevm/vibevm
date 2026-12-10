@@ -7,15 +7,18 @@
 //! # Ok::<(), vibe_wt::WtError>(())
 //! ```
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY");
+mod backend;
 mod inventory;
 mod journal;
 mod lock;
 pub(crate) mod merge_target;
+mod migration;
 mod model;
 mod reconcile;
 pub(crate) mod remove_exec;
 pub(crate) mod remove_plan;
 pub(crate) mod render;
+mod shadow;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -27,10 +30,12 @@ pub use journal::{
     cancel_pending, commit_create, commit_remove, mark_partial, mark_phase, reparent_node,
     reserve_create, reserve_remove,
 };
+pub use jsonslug::ProjectionStatus;
 pub use model::{
     FamilyDocument, FamilyNode, FamilySelector, PendingKind, PendingOp, PendingPhase, TransferMode,
 };
 pub use reconcile::reconcile;
+pub use shadow::ShadowFlushReport;
 pub use store::FamilyStore;
 
 fn invalid(message: impl Into<String>) -> crate::WtError {

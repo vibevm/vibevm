@@ -20,6 +20,7 @@ jinja = ["dep:minijinja"]
 forge-http = ["dep:reqwest"]
 
 [dependencies]
+jsonslug.workspace = true
 clap = { workspace = true }
 dirs = { workspace = true }
 glob = { workspace = true }

@@ -8,6 +8,7 @@ use std::{
     process::{Command, Output},
 };
 use tempfile::TempDir;
+use vibe_wt::family::{FamilyDocument, FamilyStore, PendingPhase, TransferMode};
 
 fn ok(out: Output) -> String {
     assert!(
@@ -86,8 +87,8 @@ impl Fixture {
         );
         path
     }
-    fn family(&self) -> Value {
-        serde_json::from_slice(&fs::read(self.root.join(".git/vwt/family.json")).unwrap()).unwrap()
+    fn family(&self) -> FamilyDocument {
+        FamilyStore::new(&self.root.join(".git")).read().unwrap()
     }
 }
 #[test]
@@ -149,7 +150,10 @@ fn wtf_agent_child_transfers_dirty_state_and_plain_remove_retains_inherited_dirt
             "unstaged"
         );
         assert_eq!(fs::read_to_string(path.join("extra")).unwrap(), "untracked");
-        assert_eq!(f.family()["nodes"]["wt1"]["transfer_mode"], "dirty-copy");
+        assert_eq!(
+            f.family().nodes["wt1"].transfer_mode,
+            TransferMode::DirtyCopy
+        );
     }
 }
 #[test]
@@ -230,8 +234,8 @@ fn wtf_post_exit_retains_grandchildren_and_removes_clean_leaf() {
         ok(out);
         let nodes = f.family();
         assert!(f.launched().is_dir());
-        assert!(Path::new(nodes["nodes"]["wt2"]["path"].as_str().unwrap()).is_dir());
-        assert_eq!(nodes["nodes"]["wt2"]["parent_id"], "wt1");
+        assert!(Path::new(&nodes.nodes["wt2"].path).is_dir());
+        assert_eq!(nodes.nodes["wt2"].parent_id.as_deref(), Some("wt1"));
     }
     let f = Fixture::new();
     fs::write(f.root.join("dirty"), "local").unwrap();
@@ -251,8 +255,11 @@ fn wtf_host_hydration_error_leaves_partial_without_launching() {
     assert!(!out.status.success());
     assert!(!f.temp.path().join("launched").exists());
     let family = f.family();
-    assert_eq!(family["nodes"].as_object().unwrap().len(), 1);
-    let pending = family["pending"].as_object().unwrap();
+    assert_eq!(family.nodes.len(), 1);
+    let pending = family.pending;
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending.values().next().unwrap()["phase"], "partial");
+    assert_eq!(
+        pending.values().next().unwrap().phase,
+        PendingPhase::Partial
+    );
 }

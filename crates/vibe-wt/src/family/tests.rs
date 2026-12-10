@@ -42,41 +42,68 @@ fn wtf_graph_validator_rejects_cycles_and_duplicate_ids() {
     assert!(d.validate().is_err());
 }
 #[test]
-fn wtf_cas_and_corrupt_json_never_reset() {
+fn wtf_corrupt_legacy_json_never_reset() {
     let dir = tempfile::tempdir().unwrap();
     let s = FamilyStore::new(dir.path());
-    let path = dir.path().join("vwt/family.json");
-    s.change(|d| {
-        d.allocate()?;
-        Ok(())
-    })
-    .unwrap();
-    let mut bytes = fs::read(&path).unwrap();
-    bytes.push(b' ');
-    fs::write(&path, &bytes).unwrap();
-    let mut attempts = 0;
-    let (_, after) = s
+    let parent = dir.path().join("vwt");
+    fs::create_dir(&parent).unwrap();
+    let path = parent.join("family.json");
+    let doc = FamilyDocument {
+        revision: 1,
+        ..Default::default()
+    };
+    let unknown = serde_json::to_string(&FamilyDocument { schema: 2, ..doc }).unwrap();
+    for bad in [
+        "{",
+        &unknown,
+        "{}",
+        &serde_json::to_string(&FamilyDocument::default()).unwrap(),
+    ] {
+        fs::write(&path, bad).unwrap();
+        assert!(s.read().is_err());
+        assert!(s.change(|d| d.allocate()).is_err());
+        assert!(!s.is_initialized().unwrap());
+        assert_eq!(fs::read(&path).unwrap(), bad.as_bytes());
+    }
+}
+#[test]
+fn d2_fam_writer_full_and_no_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = FamilyStore::new(dir.path());
+    let (_, empty) = s.change(|_| Ok(())).unwrap();
+    assert_eq!(empty, FamilyDocument::default());
+    assert!(!s.is_initialized().unwrap());
+    assert_eq!(s.writer().unwrap().synchronous_mode().unwrap(), 2);
+    let (_, before) = s.change(|d| d.allocate()).unwrap();
+    let mut calls = 0;
+    let conflict = s
         .change(|d| {
-            attempts += 1;
-            if attempts == 1 {
-                bytes.push(b'\n');
-                fs::write(&path, &bytes).unwrap()
-            }
+            calls += 1;
+            let mut external = s.writer().unwrap();
+            let mut other = d.clone();
+            other.next_id += 8;
+            external
+                .write_json(
+                    &serde_json::to_vec(&other).unwrap(),
+                    &backend::family_specs(),
+                    Some(1),
+                )
+                .unwrap();
             d.allocate()
         })
-        .unwrap();
-    assert_eq!(attempts, 2);
-    assert_eq!(after.revision, 2);
+        .unwrap_err();
+    assert!(conflict.to_string().contains("revision conflict"));
+    assert_eq!(calls, 1);
+    let prev = s.read().unwrap();
+    assert_eq!(before.next_id + 8, prev.next_id);
+    let (_, after) = s.change(|d| d.allocate()).unwrap();
     assert_eq!(
         after.prev_sha256,
-        Some(format!("{:x}", Sha256::digest(&bytes)))
+        Some(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&prev).unwrap())
+        ))
     );
-    let unknown = serde_json::to_string(&FamilyDocument { schema: 2, ..after }).unwrap();
-    for bad in ["{", &unknown, "{}"] {
-        fs::write(&path, bad).unwrap();
-        assert!(s.change(|d| d.allocate()).is_err());
-        assert_eq!(fs::read(&path).unwrap(), bad.as_bytes())
-    }
 }
 #[test]
 fn wtf_lock_timeout_reports_contention_without_mutation() {
