@@ -20,8 +20,8 @@ use crate::ops_inspect::{
 };
 use crate::ops_merge::{MergeOptions, run_merge};
 use crate::ops_remove::{
-    PruneOptions, RemovalControls, RemoveOptions, parse_duration_secs, run_prune,
-    run_remove_guarded,
+    PruneOptions, RemovalControls, RemoveOptions, parse_duration_secs, run_prune_observed,
+    run_remove_observed,
 };
 use crate::ops_switch::{
     InitOptions, SwitchOptions, run_init_with_display, run_switch_with_options,
@@ -61,6 +61,8 @@ pub struct HostHooks<'a> {
     /// Open the full worktree UI at the selected path after terminal restoration.
     #[allow(clippy::type_complexity)]
     pub open_full: Option<&'a dyn Fn(&Path) -> WtResult<()>>,
+    /// Observe actual checkout removals, including children and vanished slots.
+    pub on_removed: Option<&'a crate::ops_remove::OnRemoved<'a>>,
     /// Display mode already resolved by the host.
     pub display_override: Option<DisplayPolicy>,
     /// Host policy can forbid network even without the CLI flag.
@@ -302,7 +304,8 @@ fn dispatch(
                     })
                 })
                 .transpose()?;
-            let report = run_remove_guarded(&cwd, effective_env, &opts, controls)?;
+            let report =
+                run_remove_observed(&cwd, effective_env, &opts, controls, host.on_removed)?;
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
@@ -322,7 +325,7 @@ fn dispatch(
                 yes: args.yes,
                 is_tty,
             };
-            let report = run_prune(&cwd, effective_env, &opts)?;
+            let report = run_prune_observed(&cwd, effective_env, &opts, host.on_removed)?;
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {

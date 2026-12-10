@@ -19,7 +19,7 @@ use crate::ops_remove::gates::{
     dirty_files_porcelain_z, find_nested_worktree, is_locked_on_disk, is_main_worktree,
     verify_ownership_backlink,
 };
-use crate::ops_remove::{RemoveOptions, load_approvals, remove_worktree_with_plan};
+use crate::ops_remove::{OnRemoved, RemoveOptions, load_approvals};
 use crate::slots::SlotAllocator;
 
 /// Default minimum worktree age for `vwt prune` (1 day = 86,400 seconds).
@@ -210,14 +210,28 @@ pub fn parse_duration_secs(raw: &str) -> WtResult<u64> {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn run_prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<PruneReport> {
+    run_prune_observed(cwd, env, opts, None)
+}
+
+pub(crate) fn run_prune_observed(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &PruneOptions,
+    on_removed: Option<&OnRemoved>,
+) -> WtResult<PruneReport> {
     if opts.dry_run {
-        crate::git::audit::without_preview_writes(|| prune(cwd, env, opts))
+        crate::git::audit::without_preview_writes(|| prune(cwd, env, opts, None))
     } else {
-        prune(cwd, env, opts)
+        prune(cwd, env, opts, on_removed)
     }
 }
 
-fn prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<PruneReport> {
+fn prune(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &PruneOptions,
+    on_removed: Option<&OnRemoved>,
+) -> WtResult<PruneReport> {
     let repo = RepoContext::discover(cwd)?;
     let cli_ov = CliConfigOverrides::default();
     let cfg = ResolvedConfig::load(&repo, repo.worktree_root.as_deref(), env, &cli_ov)?;
@@ -242,7 +256,22 @@ fn prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<PruneReport> 
     let reclaimed_orphan_slots = if opts.dry_run {
         Vec::new()
     } else {
-        allocator.reclaim_vanished(&live_paths)?
+        let reclaimed = allocator.reclaim_vanished_records(&live_paths)?;
+        if let Some(notify) = on_removed {
+            let missing: Vec<_> = reclaimed
+                .iter()
+                .filter(|r| {
+                    !live_paths.contains(&r.path)
+                        && fs::symlink_metadata(&r.path)
+                            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                })
+                .map(|r| r.path.clone())
+                .collect();
+            if !missing.is_empty() {
+                notify(&repo.git_common_dir, &missing);
+            }
+        }
+        reclaimed.into_iter().map(|r| r.slot).collect()
     };
 
     let mut report = PruneReport {
@@ -310,7 +339,12 @@ fn prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<PruneReport> 
             });
             continue;
         }
-        if !dirty_files_porcelain_z(&repo, &wt.path)?.is_empty() {
+        // Only a genuinely missing, prunable registration lacks a checkout to inspect.
+        let vanished = wt.is_prunable
+            && !wt.is_locked
+            && fs::symlink_metadata(&wt.path)
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        if !vanished && !dirty_files_porcelain_z(&repo, &wt.path)?.is_empty() {
             report.skipped.push(PruneSkipped {
                 worktree_path: wt.path.clone(),
                 branch: Some(branch.to_owned()),
@@ -340,14 +374,28 @@ fn prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<PruneReport> 
             continue;
         };
 
-        if opts.dry_run {
-            report.candidates.push(PruneCandidate {
-                worktree_path: wt.path.clone(),
-                branch: branch.to_owned(),
-                integration: reason,
-                removed: false,
-                reclaimed_slot: None,
-            });
+        let reclaimed_slot = if opts.dry_run {
+            None
+        } else if vanished {
+            // Forget exactly this Git backlink, retaining its branch. Do not remove
+            // anything if a directory has appeared since eligibility was checked.
+            if !fs::symlink_metadata(&wt.path)
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            {
+                return Err(WtError::InvalidInput {
+                    field: "prune".into(),
+                    reason: "missing worktree changed during prune".into(),
+                });
+            }
+            let path = wt.path.to_str().ok_or_else(|| WtError::InvalidInput {
+                field: "worktree path".into(),
+                reason: "not UTF-8".into(),
+            })?;
+            repo.git_checked(&repo.git_common_dir, &["worktree", "remove", "--", path])?;
+            if let Some(notify) = on_removed {
+                notify(&repo.git_common_dir, std::slice::from_ref(&wt.path));
+            }
+            None
         } else {
             let rm_opts = RemoveOptions {
                 reparent: false,
@@ -361,16 +409,18 @@ fn prune(cwd: &Path, env: &WtEnv, opts: &PruneOptions) -> WtResult<PruneReport> 
                 yes: opts.yes,
                 is_tty: opts.is_tty,
             };
-            let removed =
-                remove_worktree_with_plan(&repo, cwd, env, &cfg, wt, &rm_opts, &approved)?;
-            report.candidates.push(PruneCandidate {
-                worktree_path: wt.path.clone(),
-                branch: branch.to_owned(),
-                integration: reason,
-                removed: true,
-                reclaimed_slot: removed.reclaimed_slot,
-            });
-        }
+            let removed = crate::family::remove_exec::run(
+                &repo, cwd, env, &cfg, wt, &rm_opts, &approved, None, on_removed,
+            )?;
+            removed.reclaimed_slot
+        };
+        report.candidates.push(PruneCandidate {
+            worktree_path: wt.path.clone(),
+            branch: branch.to_owned(),
+            integration: reason,
+            removed: !opts.dry_run,
+            reclaimed_slot,
+        });
     }
 
     Ok(report)

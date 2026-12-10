@@ -29,6 +29,11 @@ use crate::ops_trash::{drain_trash, remove_tree_nofollow, spawn_background_drain
 use crate::shell::{SymlinkMapping, write_cd_directive};
 use crate::slots::SlotAllocator;
 
+pub(crate) use prune::run_prune_observed;
+
+/// Embedding host notification after a checkout is removed.
+pub type OnRemoved<'a> = dyn Fn(&Path, &[PathBuf]) + 'a;
+
 pub use prune::{
     DEFAULT_PRUNE_MIN_AGE_SECS, PruneCandidate, PruneOptions, PruneReport, PruneSkipped,
     parse_duration_secs, run_prune,
@@ -156,6 +161,17 @@ pub fn run_remove_guarded(
     opts: &RemoveOptions,
     controls: Option<RemovalControls>,
 ) -> WtResult<RemoveReport> {
+    run_remove_observed(cwd, env, opts, controls, None)
+}
+
+/// The guarded removal path with an optional post-removal host notification.
+pub fn run_remove_observed(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &RemoveOptions,
+    controls: Option<RemovalControls>,
+    on_removed: Option<&OnRemoved>,
+) -> WtResult<RemoveReport> {
     let mut repo = RepoContext::discover(cwd)?;
     repo.lock_scope =
         crate::lock_guard::ScanScope::for_strict(controls.is_some_and(|c| c.strict_locks));
@@ -172,7 +188,9 @@ pub fn run_remove_guarded(
     .approve(&store, opts.yes, opts.is_tty)?;
 
     let target_wt = resolve_remove_target(&repo, cwd, opts.target.as_deref())?;
-    crate::family::remove_exec::run(&repo, cwd, env, &cfg, &target_wt, opts, &approved, controls)
+    crate::family::remove_exec::run(
+        &repo, cwd, env, &cfg, &target_wt, opts, &approved, controls, on_removed,
+    )
 }
 
 pub(crate) fn remove_worktree_with_plan(
@@ -184,7 +202,7 @@ pub(crate) fn remove_worktree_with_plan(
     opts: &RemoveOptions,
     approved: &ApprovedHookPlan,
 ) -> WtResult<RemoveReport> {
-    crate::family::remove_exec::run(repo, cwd, env, cfg, target_wt, opts, approved, None)
+    crate::family::remove_exec::run(repo, cwd, env, cfg, target_wt, opts, approved, None, None)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn remove_impl(
@@ -198,7 +216,16 @@ pub(crate) fn remove_impl(
     controls: Option<RemovalControls>,
     default_branch: &str,
     guard: &crate::family::remove_exec::Guard,
+    on_removed: Option<&OnRemoved>,
 ) -> WtResult<RemoveReport> {
+    let removed_key_path = on_removed
+        .map(|_| {
+            target_wt.path.canonicalize().map_err(|source| WtError::Io {
+                path: target_wt.path.clone(),
+                source,
+            })
+        })
+        .transpose()?;
     let canon_wt = canonicalize_with_parents(&target_wt.path);
     let integration_branch = guard.pin.map_or(default_branch, |p| p.branch.as_str());
     let branch_label = target_wt
@@ -298,6 +325,9 @@ pub(crate) fn remove_impl(
 
     // Unlink ONLY the single `<common>/worktrees/<id>` directory (NEVER repo-wide `git worktree prune`!).
     remove_tree_nofollow(&admin.wt_admin_dir)?;
+    if let (Some(notify), Some(path)) = (on_removed, removed_key_path) {
+        notify(&repo.git_common_dir, std::slice::from_ref(&path));
+    }
 
     let allocator = SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride);
     let reclaimed_slot = allocator.release(&canon_wt)?;

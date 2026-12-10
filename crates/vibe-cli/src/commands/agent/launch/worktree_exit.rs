@@ -14,7 +14,7 @@ use std::{
 use vibe_wt::{
     RepoContext, WtEnv, branch_oid, clear_with_consent, is_branch_integrated_into_oid,
     ops_merge::{MergeOptions, run_merge},
-    ops_remove::{RemovalControls, RemoveOptions, run_remove_guarded},
+    ops_remove::{RemovalControls, RemoveOptions, run_remove_observed},
 };
 
 pub(crate) struct WorktreeLease {
@@ -123,7 +123,7 @@ impl WorktreeLease {
             wait: Duration::ZERO,
             strict_locks: false,
         };
-        let report = run_remove_guarded(
+        let report = run_remove_observed(
             &repo.git_common_dir,
             env,
             &RemoveOptions {
@@ -139,6 +139,7 @@ impl WorktreeLease {
                 is_tty: false,
             },
             Some(controls),
+            Some(&crate::commands::wt::cleanup_removed),
         )?;
         if let Some(oid) = recovery {
             eprintln!("Recovery branch: {} at {oid}", self.branch);

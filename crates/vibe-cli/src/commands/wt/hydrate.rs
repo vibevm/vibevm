@@ -58,6 +58,22 @@ pub(super) fn hydrate_protected(
 ) -> Result<Option<ProjectReport>> {
     let manifest_path = path(dst, Path::new(Manifest::FILENAME))?;
     if !manifest_path.try_exists()? {
+        use vibe_workspace::user_project::stealth;
+        if src.is_some_and(stealth::has_managed_redirects)
+            && let Some(settings) = vibe_core::settings::settings_dir().filter(|s| s.is_dir())
+            && let Some(root) = stealth::resolve_stealth_override_for_path(&settings, dst)?
+        {
+            let names: Vec<_> = protected
+                .iter()
+                .filter_map(|p| p.iter().next()?.to_str())
+                .collect();
+            stealth::materialize_protected(
+                &stealth::Repository::discover(dst)?,
+                &root,
+                false,
+                &names,
+            )?;
+        }
         return Ok(None);
     }
     let manifest = Manifest::read(manifest_path)?;

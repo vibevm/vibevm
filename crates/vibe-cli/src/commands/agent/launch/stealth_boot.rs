@@ -18,7 +18,6 @@ use vibe_workspace::{
 
 use super::super::paths::agent_path;
 
-const STEALTH_LANE_FILE: &str = "STEALTH-BOOT.md";
 const LOCAL_GITIGNORE: &str = "# Private VibeVM local launch artifacts — never commit.\n*\n";
 
 /// Additional harness CLI flags granting read access to an out-of-tree
@@ -45,26 +44,116 @@ pub(super) fn access_flags(
     Ok(flag.map_or_else(Vec::new, |f| vec![f.to_owned(), dir_str]))
 }
 
-/// Write `<source_root>/vibevm/vibespecs/boot/local/STEALTH-BOOT.md` (with
-/// `boot/local/.gitignore` ignoring `*`) and return its path and bytes.
-pub(super) fn write_lane(source_root: &Path) -> Result<(PathBuf, String)> {
-    let local_dir = source_root
-        .join(vibe_core::layout::current_boot_dir())
-        .join("local");
-    std::fs::create_dir_all(&local_dir)?;
-    let ignore = local_dir.join(".gitignore");
-    if !ignore.exists() {
-        std::fs::write(&ignore, LOCAL_GITIGNORE)?;
+/// Publish complete, checkout-specific bytes; concurrent readers never see a partial lane.
+fn write_lane(source_root: &Path, target_dir: &Path) -> Result<(PathBuf, String)> {
+    use std::io::Write;
+    use vibe_safefs::{ChildKind, Project};
+    let key = vibe_workspace::user_project::stealth::checkout_key(target_dir)?;
+    let project = Project::open(source_root)?;
+    let relative = vibe_core::layout::current_boot_dir().join("local");
+    let parts = relative
+        .iter()
+        .map(|p| p.to_str().context("invalid boot path"))
+        .collect::<Result<Vec<_>>>()?;
+    let local = project.dir(&parts, true)?;
+    let local_dir = local.path();
+    let ignore = ".gitignore";
+    match local.child_kind(ignore)? {
+        None => {
+            let mut temp = tempfile::NamedTempFile::new_in(local_dir)?;
+            temp.write_all(LOCAL_GITIGNORE.as_bytes())?;
+            if let Err(e) = temp.persist_noclobber(local.join(ignore))
+                && e.error.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                return Err(e.into());
+            }
+        }
+        Some(ChildKind::Regular) => (),
+        Some(_) => anyhow::bail!("invalid boot/local/.gitignore"),
     }
-    let lane_path = local_dir.join(STEALTH_LANE_FILE);
-    let body = render_stealth_redirect(source_root, None);
-    if std::fs::read(&lane_path).ok().as_deref() != Some(body.as_bytes()) {
-        std::fs::write(&lane_path, body.as_bytes())?;
-    }
+    let lane_path = local.join(&format!("STEALTH-BOOT-{key}.md"));
+    let body = render_stealth_redirect(source_root, Some(target_dir));
+    let mut temp = tempfile::NamedTempFile::new_in(local_dir)?;
+    temp.write_all(body.as_bytes())?;
+    temp.persist(&lane_path)?;
     Ok((lane_path, body))
 }
 
-/// Compose launch flags for delivering `STEALTH-BOOT.md` through the harness's
+#[allow(clippy::too_many_arguments)]
+pub(super) fn deliver(
+    launcher: &super::launchers::Launcher,
+    source_root: &Path,
+    target_dir: &Path,
+    native_selection: Option<super::super::native::hermes_selected::Selection>,
+    selected: &super::prompt::Selected,
+    carrier: AgyCarrierMode,
+    settings: &Path,
+    rest: &[String],
+    exec: impl FnOnce(
+        HarnessKind,
+        &[String],
+        &[vibe_workspace::system_prompt::EnvAssignment],
+        &[&str],
+    ) -> Result<super::ChildOutcome>,
+) -> Result<super::ChildOutcome> {
+    let (lane_path, lane_bytes) = write_lane(source_root, target_dir)?;
+    if let Some(selection) = native_selection {
+        return selection.launch(Some(&lane_path));
+    }
+    if matches!(launcher.kind, HarnessKind::Pi | HarnessKind::Hermes) {
+        let (program, standing) = launcher
+            .command
+            .split_first()
+            .context("empty native Pi launcher")?;
+        let program = super::super::program::locate(program)?;
+        let mut arguments = standing.to_vec();
+        arguments.extend_from_slice(rest);
+        let prepared = if launcher.kind == HarnessKind::Hermes {
+            super::super::native::prepare_hermes(
+                settings, &program, &lane_path, target_dir, &arguments,
+            )?
+        } else {
+            super::super::native::prepare_pi(
+                settings, &program, &lane_path, target_dir, &arguments,
+            )?
+        };
+        return exec(launcher.kind, &prepared.command, &[], &[]);
+    }
+    let node_id = selected
+        .manifest
+        .consumer_node()
+        .map(|n| n.name.to_owned())
+        .unwrap_or_else(|| selected.node_rel.clone());
+    let (composed, agy) = compose_flags(
+        launcher.kind,
+        &node_id,
+        &lane_path,
+        &lane_bytes,
+        carrier,
+        settings,
+    )?;
+    if let Some(profile) = &composed.profile {
+        super::write_profile(profile)?;
+    }
+    let mut command: Vec<String> = launcher.command.clone();
+    command.extend(composed.flags.iter().cloned());
+    command.extend(rest.iter().cloned());
+    if let Some((plan, bytes)) = agy {
+        vibe_workspace::system_prompt::agy::materialize_agy_carrier(
+            &plan,
+            &agent_path(settings.into()),
+            &bytes,
+        )?;
+    }
+    let scrub = if composed.env.is_empty() {
+        super::scrub(launcher.kind)
+    } else {
+        Vec::new()
+    };
+    exec(launcher.kind, &command, &composed.env, &scrub)
+}
+
+/// Compose launch flags for delivering the checkout-specific lane through the harness's
 /// native system-prompt slot when `source_root != target_dir` and `!opted_in`.
 pub(super) fn compose_flags(
     kind: HarnessKind,

@@ -91,8 +91,27 @@ impl Snapshot {
         let Ok(path) = path.canonicalize() else {
             return row;
         };
-        if let Some(t) =
-            read(&path.join("vibe.toml"), 65536).and_then(|s| s.parse::<toml::Table>().ok())
+        let git = topology(&path);
+        let local = path.join("vibe.toml");
+        let manifest = if git.is_some()
+            && fs::symlink_metadata(&local).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            vibe_core::settings::settings_dir()
+                .filter(|p| plain_dir(p))
+                .and_then(|settings| {
+                    vibe_workspace::user_project::stealth::resolve_stealth_override_for_path(
+                        &settings, &path,
+                    )
+                    .ok()
+                    .flatten()
+                })
+                .map(|root| root.join("vibe.toml"))
+        } else {
+            Some(local)
+        };
+        if let Some(t) = manifest
+            .and_then(|m| read(&m, 65536))
+            .and_then(|s| s.parse::<toml::Table>().ok())
         {
             for kind in ["project", "package"] {
                 if let Some(v) = t.get(kind)
@@ -112,7 +131,7 @@ impl Snapshot {
                 }
             }
         }
-        let Some((admin, common, primary)) = topology(&path) else {
+        let Some((admin, common, primary)) = git else {
             return row;
         };
         let Some(head) = line(&admin.join("HEAD")) else {

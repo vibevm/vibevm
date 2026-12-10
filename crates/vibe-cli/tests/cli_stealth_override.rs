@@ -322,7 +322,7 @@ fn vibe_init_stealth_and_agent_cli_overrides_work_end_to_end() {
         external
     );
 
-    // 2b. Actual launch without SYSTEM-TEMPLATE.md writes boot/local/STEALTH-BOOT.md and injects it.
+    // 2b. Actual launch without SYSTEM-TEMPLATE.md writes a checkout-specific boot lane and injects it.
     let launched = String::from_utf8(ok(Command::new(env!("CARGO_BIN_EXE_vibe"))
         .env("VIBE_SETTINGS", &settings)
         .current_dir(&base)
@@ -331,12 +331,15 @@ fn vibe_init_stealth_and_agent_cli_overrides_work_end_to_end() {
         .unwrap()))
     .unwrap();
     assert!(launched.contains("--append-system-prompt-file"));
-    assert!(launched.contains("STEALTH-BOOT.md"));
+    let key = vibe_workspace::user_project::stealth::checkout_key(&repo).unwrap();
+    let lane = format!("STEALTH-BOOT-{key}.md");
+    assert!(launched.contains(&lane));
     assert!(launched.contains("--add-dir"));
     assert!(launched.contains(&external.display().to_string()));
     assert!(
         external
-            .join("vibevm/vibespecs/boot/local/STEALTH-BOOT.md")
+            .join("vibevm/vibespecs/boot/local")
+            .join(lane)
             .is_file()
     );
     clean(&repo);

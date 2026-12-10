@@ -17,6 +17,7 @@ pub(super) struct Preview<'a> {
     pub launcher: &'a Launcher,
     pub source: &'a Path,
     pub source_kind: &'a str,
+    pub donor: Option<&'a Path>,
     pub target: Option<&'a Path>,
     pub worktree_target: &'a super::worktree_mods::WorktreeTarget,
     pub store: &'a StoreAccess,
@@ -30,6 +31,7 @@ impl Preview<'_> {
             source,
             source_kind,
             target,
+            donor,
             worktree_target,
             store,
             args,
@@ -52,10 +54,10 @@ impl Preview<'_> {
                 .is_file()
         }) {
             ("deferred", "Prefix composition, harness probes and carrier publication are deferred until launch; argv lists only known arguments.".into())
-        } else if target.is_some_and(|t| t != *source) && selected.is_some() {
+        } else if target.or(*donor).is_some_and(|t| t != *source) && selected.is_some() {
             (
                 "stealth-boot",
-                "Out-of-tree Vibe project without SYSTEM.md template: launch injects STEALTH-BOOT.md into the harness slot and grants read access to source_root.".into(),
+                "Out-of-tree Vibe project without SYSTEM.md template: launch injects the checkout-specific STEALTH-BOOT lane into the harness slot and grants read access to source_root.".into(),
             )
         } else {
             (
@@ -74,9 +76,12 @@ impl Preview<'_> {
             note
         };
         let (parent, transfer_dirty) = match worktree_target {
-            super::worktree_mods::WorktreeTarget::Child { transfer_dirty, .. } => {
-                (Some(parent_snapshot(source)?), Some(*transfer_dirty))
-            }
+            super::worktree_mods::WorktreeTarget::Child { transfer_dirty, .. } => (
+                Some(parent_snapshot(
+                    donor.context("missing child preview donor")?,
+                )?),
+                Some(*transfer_dirty),
+            ),
             _ => (None, None),
         };
         let plan = serde_json::json!({"agent":launcher.kind.as_str(),"launcher":launcher.name,"program":program,"argv":([standing,*args].concat()),"env_overrides":env,"use_prefix":policy.use_prefix,"agy_carrier":(launcher.kind==HarnessKind::Agy).then_some(policy.carrier.as_str()),"worktree_target":worktree_target.label(),"parent_worktree":parent,"transfer_dirty":transfer_dirty,"target_dir":target,"source_root":source,"source_kind":source_kind,"delivery_mode":mode,"store_access_roots":store.roots,"store_access_enabled":store.value.is_some(),"note":note});

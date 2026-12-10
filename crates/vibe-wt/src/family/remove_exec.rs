@@ -46,6 +46,7 @@ pub(crate) fn run(
     opts: &RemoveOptions,
     approved: &ApprovedHookPlan,
     controls: Option<RemovalControls>,
+    on_removed: Option<&crate::ops_remove::OnRemoved>,
 ) -> WtResult<RemoveReport> {
     let store = FamilyStore::new(&repo.git_common_dir);
     let doc = reconcile(&store)?;
@@ -86,6 +87,7 @@ pub(crate) fn run(
                 controls,
                 &plan.default,
                 &guard,
+                on_removed,
             );
             if result.is_err() {
                 let inv = inventory::read(&repo.git_common_dir)?;

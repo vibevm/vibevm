@@ -213,15 +213,18 @@ pub(crate) fn launch_request(
         return if let Some(target) = selected {
             Ok(start(ctx, origin_cwd, &target, request)?.code)
         } else {
-            let source = match request.vibe_dir.as_deref() {
-                Some(raw) => launch::resolve_explicit_dir(origin_cwd, raw, "--vibe-dir")?,
-                None => donor.clone(),
-            };
+            let (source, kind) = launch::resolve_source_project(
+                origin_cwd,
+                &donor,
+                request.vibe_dir.as_deref(),
+                "pending",
+            )?;
             Ok(launch::launch_at(
                 ctx,
                 &donor,
                 &source,
-                "pending",
+                kind,
+                Some(&donor),
                 request,
                 LaunchDisposition::Wait,
             )?
@@ -465,5 +468,13 @@ fn start(
 ) -> Result<launch::ChildOutcome> {
     let (source, kind) =
         launch::resolve_source_project(origin_cwd, target, request.vibe_dir.as_deref(), "none")?;
-    launch::launch_at(ctx, target, &source, kind, request, LaunchDisposition::Wait)
+    launch::launch_at(
+        ctx,
+        target,
+        &source,
+        kind,
+        None,
+        request,
+        LaunchDisposition::Wait,
+    )
 }

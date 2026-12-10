@@ -115,6 +115,7 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>, offline: bool) -> Re
         &target,
         &source_root,
         source_kind,
+        None,
         request,
         LaunchDisposition::Replace,
     )?
@@ -126,6 +127,7 @@ pub(crate) fn launch_at(
     target_dir: &Path,
     source_root: &Path,
     source_kind: &str,
+    pending_donor: Option<&Path>,
     request: Request,
     disposition: LaunchDisposition,
 ) -> Result<ChildOutcome> {
@@ -173,7 +175,8 @@ pub(crate) fn launch_at(
             launcher: &launcher,
             source: source_root,
             source_kind,
-            target: (source_kind != "pending").then_some(target_dir),
+            target: pending_donor.is_none().then_some(target_dir),
+            donor: pending_donor,
             worktree_target: &mods.target,
             store: &store,
             args: &rest,
@@ -341,69 +344,17 @@ pub(crate) fn launch_at(
     };
     if !opted_in {
         if source_root != target_dir {
-            let (lane_path, lane_bytes) = stealth_boot::write_lane(source_root)?;
-            if let Some(selection) = native_selection {
-                return selection.launch(Some(&lane_path));
-            }
-            if matches!(launcher.kind, HarnessKind::Pi | HarnessKind::Hermes) {
-                let (program, standing) = launcher
-                    .command
-                    .split_first()
-                    .context("empty native Pi launcher")?;
-                let program = super::program::locate(program)?;
-                let mut arguments = standing.to_vec();
-                arguments.extend(rest);
-                let prepared = if launcher.kind == HarnessKind::Hermes {
-                    super::native::prepare_hermes(
-                        settings.path(),
-                        &program,
-                        &lane_path,
-                        target_dir,
-                        &arguments,
-                    )?
-                } else {
-                    super::native::prepare_pi(
-                        settings.path(),
-                        &program,
-                        &lane_path,
-                        target_dir,
-                        &arguments,
-                    )?
-                };
-                return exec(launcher.kind, &prepared.command, &[], &[]);
-            }
-            let node_id = selected
-                .manifest
-                .consumer_node()
-                .map(|n| n.name.to_owned())
-                .unwrap_or_else(|| selected.node_rel.clone());
-            let (composed, agy) = stealth_boot::compose_flags(
-                launcher.kind,
-                &node_id,
-                &lane_path,
-                &lane_bytes,
+            return stealth_boot::deliver(
+                &launcher,
+                source_root,
+                target_dir,
+                native_selection,
+                &selected,
                 policy.carrier,
                 settings.path(),
-            )?;
-            if let Some(profile) = &composed.profile {
-                write_profile(profile)?;
-            }
-            let mut command: Vec<String> = launcher.command.clone();
-            command.extend(composed.flags.iter().cloned());
-            command.extend(rest.iter().cloned());
-            if let Some((plan, bytes)) = agy {
-                vibe_workspace::system_prompt::agy::materialize_agy_carrier(
-                    &plan,
-                    &super::paths::agent_path(settings.path().into()),
-                    &bytes,
-                )?;
-            }
-            let scrub = if composed.env.is_empty() {
-                scrub(launcher.kind)
-            } else {
-                Vec::new()
-            };
-            return exec(launcher.kind, &command, &composed.env, &scrub);
+                &rest,
+                exec,
+            );
         }
         if let Some(selection) = native_selection {
             return selection.launch(None);

@@ -326,6 +326,17 @@ impl SlotAllocator {
         implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     )]
     pub fn reclaim_vanished(&self, live_worktrees: &[PathBuf]) -> WtResult<Vec<u32>> {
+        Ok(self
+            .reclaim_vanished_records(live_worktrees)?
+            .into_iter()
+            .map(|r| r.slot)
+            .collect())
+    }
+
+    pub(crate) fn reclaim_vanished_records(
+        &self,
+        live_worktrees: &[PathBuf],
+    ) -> WtResult<Vec<SlotRecord>> {
         let _guard = self.acquire_lock()?;
         let mut state = self.load_unlocked()?;
         let live_set: BTreeSet<PathBuf> = live_worktrees
@@ -340,7 +351,7 @@ impl SlotAllocator {
                 live_set.contains(&rec.path) && rec.path.exists()
             };
             if !keep {
-                reclaimed.push(rec.slot);
+                reclaimed.push(rec.clone());
             }
             keep
         });

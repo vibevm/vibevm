@@ -180,6 +180,7 @@ fn host_boundary_uses_explicit_transport_and_policy() {
             transport: Some(&fake),
             exec_agent: Some(&agent),
             open_full: None,
+            on_removed: None,
             display_override: Some(vibe_wt::display::DisplayPolicy::Plain),
             offline,
         };

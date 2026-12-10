@@ -15,6 +15,54 @@ use std::{
 use vibe_workspace::system_prompt::hydrate::PrefixHydrationReport;
 use vibe_wt::{HostHooks, WtCli, WtCommand, WtEnv, WtError, display::DisplayPolicy};
 
+pub(crate) fn cleanup_removed(common: &Path, paths: &[PathBuf]) {
+    let settings = vibe_core::settings::settings_dir();
+    // Git uses display-form paths; stealth bindings use filesystem-canonical identities.
+    let common = match common.canonicalize() {
+        Ok(path) => path,
+        Err(e) => {
+            eprintln!("stealth cleanup: {e}");
+            return;
+        }
+    };
+    for path in paths {
+        #[cfg(windows)]
+        let path = &windows_key_path(path);
+        if let Err(e) = vibe_workspace::user_project::stealth::cleanup_worktree_stealth_artifacts(
+            settings.as_deref(),
+            &common,
+            path,
+        ) {
+            eprintln!("stealth cleanup for {}: {e:#}", path.display());
+        }
+    }
+}
+
+// Stored slots and Git registrations have already lost their verbatim prefix.
+#[cfg(windows)]
+fn windows_key_path(path: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    let Some(Component::Prefix(prefix)) = parts.next() else {
+        return path.to_owned();
+    };
+    match prefix.kind() {
+        Prefix::Disk(_) => {
+            let mut p = std::ffi::OsString::from(r"\\?\");
+            p.push(path);
+            PathBuf::from(p)
+        }
+        Prefix::UNC(server, share) => {
+            parts.next(); // root separator
+            Path::new(r"\\?\UNC")
+                .join(server)
+                .join(share)
+                .join(parts.as_path())
+        }
+        _ => path.to_owned(),
+    }
+}
+
 fn mutation_cwd(
     dir: Option<&Path>,
     env: &WtEnv,
@@ -164,6 +212,7 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
     };
     Ok(HostHooks {
         transport: Some(&http),
+        on_removed: Some(&cleanup_removed),
         exec_agent: Some(&picker_agent),
         open_full: Some(&|path| {
             super::files::worktrees(path, UiLaunchMode::Full, offline)

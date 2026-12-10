@@ -74,7 +74,7 @@ pub(super) fn pick(
             cmd.create = true;
         }
         Remove(path) => {
-            run_remove_guarded(
+            run_remove_observed(
                 cwd,
                 env,
                 &RemoveOptions {
@@ -95,6 +95,7 @@ pub(super) fn pick(
                     kill_holders: false,
                     wait: Duration::ZERO,
                 }),
+                host.on_removed,
             )?;
             return Ok(false);
         }
