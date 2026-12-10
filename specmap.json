@@ -28319,9 +28319,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/init/mod.rs",
       "item_kind": "fn",
-      "line": 47,
+      "line": 48,
       "symbol": "vibe_cli::commands::init::run",
-      "end_line": 266,
+      "end_line": 267,
       "fingerprint": "tok1:d442a74ebc4c1b56f0342eb069198e06e5d83f1c6ca64568102137e83e349972"
     },
     {
@@ -38172,6 +38172,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/output/prompts/help.rs",
+      "item_kind": "mod",
+      "line": 8,
+      "symbol": "vibe_cli::output::prompts::help",
+      "end_line": 8,
+      "fingerprint": "tok1:e00e8f4774371cc57c95303345ae19419b263bf00bae6fc7f224374794f5edbf"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/output/prompts/tests.rs",
       "item_kind": "impl",
       "line": 443,
@@ -38237,9 +38246,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/output/prompts.rs",
       "item_kind": "fn",
-      "line": 44,
+      "line": 46,
       "symbol": "vibe_cli::output::prompts::themed",
-      "end_line": 83,
+      "end_line": 85,
       "fingerprint": "tok1:dc77554148b60498014367599a871260215f3737eddd1e82fd4b7192fd41fd30"
     },
     {
@@ -126204,7 +126213,7 @@
     {
       "file": "crates/vibe-cli/src/commands/init/mod.rs",
       "from_symbol": "vibe_cli::commands::init::run",
-      "line": 47,
+      "line": 48,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initialization",
       "verb": "implements"
@@ -135102,6 +135111,14 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/output/prompts/help.rs",
+      "from_symbol": "vibe_cli::output::prompts::help",
+      "line": 8,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-067#question",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/output/prompts/tests.rs",
       "from_symbol": "vibe_cli::output::prompts::tests::<impl super::ask::ListTerminal for QuestionTerminal>",
       "line": 443,
@@ -135160,7 +135177,7 @@
     {
       "file": "crates/vibe-cli/src/output/prompts.rs",
       "from_symbol": "vibe_cli::output::prompts::themed",
-      "line": 48,
+      "line": 50,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-065#display",
       "verb": "implements"

@@ -138,18 +138,20 @@ impl IdentityDialogue for TerminalIdentity<'_> {
     }
 
     fn group(&mut self, default: &str) -> Result<String> {
-        prompts::text("Group (reverse-DNS)", default, false)
+        prompts::text_help(super::help::InitField::Group, false, default, false)
     }
 
     fn name(&mut self, default: &str) -> Result<String> {
-        prompts::text("Name within the group", default, false)
+        prompts::text_help(super::help::InitField::Name, false, default, false)
     }
 
     fn role(&mut self) -> Result<InitType> {
-        let selected = crate::output::prompts::choose_opt_interruptible(
-            "Root declaration",
+        let lang = super::help::ui_lang();
+        let selected = crate::output::prompts::choose_opt_interruptible_with_help(
+            super::help::label(super::help::InitField::Role, false, lang),
             &crate::output::prompts::named(&["project", "package"]),
             0,
+            super::help::article(super::help::InitField::Role, lang),
         )?
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::Interrupted))?;
         Ok(if selected == 0 {

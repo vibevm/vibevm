@@ -1,12 +1,13 @@
 //! Field collection for init. Callers suspend progress around every dialogue.
 
+use super::help::{InitField, article, intro_banner, label, ui_lang};
 use crate::cli::InitArgs;
 use crate::output::prompts;
 use anyhow::Result;
 use vibe_core::{PackageKind, user_config::UserConfig};
 
 pub(super) fn identity_introduction(ctx: &crate::output::Context) {
-    ctx.hint("Your project or package will be named like org.acme/package-name: org.acme is the group, package-name is the name within the group.");
+    ctx.hint(intro_banner(ui_lang()));
 }
 
 #[derive(Clone)]
@@ -65,22 +66,15 @@ pub(super) fn prompt_fields(
     package: bool,
 ) -> Result<ProjectFields> {
     if args.name.is_none() {
-        fields.name = text(
-            if package {
-                "Package name"
-            } else {
-                "Project name"
-            },
-            &fields.name,
-            false,
-        )?;
+        fields.name = text_help(InitField::Name, package, &fields.name, false)?;
     }
     if args.version.is_none() {
-        fields.version = text("Version", &fields.version, false)?;
+        fields.version = text_help(InitField::Version, package, &fields.version, false)?;
     }
     if args.authors.is_empty() {
-        let author = text(
-            "Author",
+        let author = text_help(
+            InitField::Author,
+            package,
             fields.authors.first().map_or("", String::as_str),
             true,
         )?;
@@ -90,33 +84,29 @@ pub(super) fn prompt_fields(
             .collect();
     }
     if args.license.is_none() {
-        fields.license = choice(
-            "License",
+        fields.license = choice_help(
+            InitField::License,
             &["UPL-1.0", "MIT", "Apache-2.0", "Proprietary"],
             &fields.license,
         )?;
     }
     if args.description.is_none() {
-        fields.description = text("Description", "", true)?;
+        fields.description = text_help(InitField::Description, package, "", true)?;
     }
     if args.format.is_none() {
-        fields.format = choice(
-            "Node compilation format",
-            &["normal", "simple"],
-            &fields.format,
-        )?;
+        fields.format = choice_help(InitField::Format, &["normal", "simple"], &fields.format)?;
     }
     if args.spec_format.is_none() {
-        let picked = choice(
-            "Spec format (vibedeps)",
+        let picked = choice_help(
+            InitField::SpecFormat,
             &["mixed", "markdown", "xml"],
             fields.spec_format.as_deref().unwrap_or("mixed"),
         )?;
         fields.spec_format = (picked != "mixed").then_some(picked);
     }
     if args.materialization.is_none() {
-        let picked = choice(
-            "Materialization",
+        let picked = choice_help(
+            InitField::Materialization,
             &["copy", "hardlink", "in-place"],
             fields.materialization.as_deref().unwrap_or("copy"),
         )?;
@@ -125,15 +115,28 @@ pub(super) fn prompt_fields(
     Ok(fields)
 }
 
-pub(super) fn text(label: &str, default: &str, empty: bool) -> Result<String> {
-    Ok(prompts::text(label, default, empty)?)
+pub(super) fn text_help(
+    field: InitField,
+    package: bool,
+    default: &str,
+    empty: bool,
+) -> Result<String> {
+    let lang = ui_lang();
+    Ok(prompts::text_with_help(
+        label(field, package, lang),
+        default,
+        empty,
+        article(field, lang),
+    )?)
 }
 
-fn choice(label: &str, items: &[&str], default: &str) -> Result<String> {
-    let selected = prompts::choose(
-        label,
+fn choice_help(field: InitField, items: &[&str], default: &str) -> Result<String> {
+    let lang = ui_lang();
+    let selected = prompts::choose_with_help(
+        label(field, false, lang),
         &prompts::named(items),
         items.iter().position(|item| *item == default).unwrap_or(0),
+        article(field, lang),
     )?;
     Ok(items[selected].to_string())
 }
@@ -143,8 +146,8 @@ pub(super) fn prompt_kind(args: &InitArgs) -> Result<PackageKind> {
         return super::package::requested_kind(args);
     }
     use std::str::FromStr;
-    Ok(PackageKind::from_str(&choice(
-        "Package kind",
+    Ok(PackageKind::from_str(&choice_help(
+        InitField::Kind,
         &[
             "tool", "flow", "feat", "stack", "mcp", "lang", "doc", "app", "remap",
         ],

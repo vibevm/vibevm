@@ -15,6 +15,7 @@ mod detect;
 mod dialect;
 mod doc;
 mod from_flow;
+mod help;
 mod helpers;
 mod kinds;
 mod package;
