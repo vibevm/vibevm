@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-13ad0ce0c218103374dd575fdb939a00"
+selected_node = "."
+slug = "unified-vibe-specdoc-grammar-in-openspec-and-speckit-dialects"
+title = "Unified Vibe SpecDoc grammar in OpenSpec and SpecKit dialects"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
