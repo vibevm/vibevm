@@ -114,3 +114,10 @@ pub fn validate_alias(alias: &str) -> Result<()> {
 pub fn override_root(settings: &Path, binding: &Binding) -> PathBuf {
     settings.join("project-overrides").join(&binding.id)
 }
+
+/// Resolve the effective override project root: `<settings>/project-overrides/<id>`
+/// when it holds `vibe.toml` directly, or the external directory named by
+/// `<settings>/project-overrides/<id>/location.toml`.
+pub fn resolve_override_root(settings: &Path, binding: &Binding) -> Result<PathBuf> {
+    super::location::resolve_slot(settings, &binding.id)
+}

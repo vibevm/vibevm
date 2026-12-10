@@ -186,6 +186,12 @@ pub(crate) fn launch_request(
     yes: bool,
     mut request: Request,
 ) -> Result<i32> {
+    let resolved_cwd = match request.source_dir.as_deref() {
+        Some(raw) => launch::resolve_explicit_dir(cwd, raw, "--source-dir")?,
+        None => cwd.to_path_buf(),
+    };
+    let origin_cwd = cwd;
+    let cwd = resolved_cwd.as_path();
     let mods = request.mods.clone();
     if request.dry_run {
         // RepoContext::discover records an audit file; preview must not even create that.
@@ -205,12 +211,16 @@ pub(crate) fn launch_request(
             _ => Some(donor.to_owned()),
         };
         return if let Some(target) = selected {
-            Ok(start(ctx, &target, request)?.code)
+            Ok(start(ctx, origin_cwd, &target, request)?.code)
         } else {
+            let source = match request.vibe_dir.as_deref() {
+                Some(raw) => launch::resolve_explicit_dir(origin_cwd, raw, "--vibe-dir")?,
+                None => donor.clone(),
+            };
             Ok(launch::launch_at(
                 ctx,
                 &donor,
-                &donor,
+                &source,
                 "pending",
                 request,
                 LaunchDisposition::Wait,
@@ -413,7 +423,7 @@ pub(crate) fn launch_request(
         request.name = Some(names[i].clone());
     }
     let terminal = TerminalState::capture()?;
-    let outcome = start(ctx, &lease.path, request);
+    let outcome = start(ctx, origin_cwd, &lease.path, request);
     terminal.restore()?;
     worktree_exit::finish(ctx, &repo, env, yes, &lease, &mods, outcome?)
 }
@@ -447,28 +457,13 @@ impl TerminalState {
     }
 }
 
-fn start(ctx: &Context, target: &Path, request: Request) -> Result<launch::ChildOutcome> {
-    let mut source = None;
-    if !target.join("vibe.toml").try_exists()?
-        && let Some(settings) = vibe_core::settings::settings_dir()
-    {
-        source = vibe_workspace::user_project::stealth::resolve_stealth_override_for_path(
-            &settings, target,
-        )?;
-    }
-    let kind = if source.is_some() {
-        "stealth-override"
-    } else if target.join("vibe.toml").is_file() {
-        "in-repo"
-    } else {
-        "none"
-    };
-    launch::launch_at(
-        ctx,
-        target,
-        source.as_deref().unwrap_or(target),
-        kind,
-        request,
-        LaunchDisposition::Wait,
-    )
+fn start(
+    ctx: &Context,
+    origin_cwd: &Path,
+    target: &Path,
+    request: Request,
+) -> Result<launch::ChildOutcome> {
+    let (source, kind) =
+        launch::resolve_source_project(origin_cwd, target, request.vibe_dir.as_deref(), "none")?;
+    launch::launch_at(ctx, target, &source, kind, request, LaunchDisposition::Wait)
 }

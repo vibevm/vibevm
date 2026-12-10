@@ -57,12 +57,17 @@ pub enum UserOverrideCommand {
         stealth: bool,
         #[arg(long, required_unless_present = "stealth")]
         alias: Option<String>,
-        #[arg(long, default_value = ".")]
+        /// Target source project or Git repository directory.
+        #[arg(long, alias = "source-dir", default_value = ".")]
         path: std::path::PathBuf,
+        /// Store or bind the VibeVM project at this external directory instead
+        /// of inside `<settings>/project-overrides/<id>/` (writes a `location.toml` pointer).
+        #[arg(long = "vibe-dir", value_name = "PATH")]
+        vibe_dir: Option<std::path::PathBuf>,
     },
     /// Install or remove Git-excluded local pointers to an enabled stealth override.
     MaterializeLocal {
-        #[arg(long, default_value = ".")]
+        #[arg(long, alias = "source-dir", default_value = ".")]
         path: std::path::PathBuf,
         #[arg(long)]
         remove: bool,
@@ -71,22 +76,22 @@ pub enum UserOverrideCommand {
     Bind {
         #[arg(long)]
         alias: String,
-        #[arg(long, default_value = ".")]
+        #[arg(long, alias = "source-dir", default_value = ".")]
         path: std::path::PathBuf,
     },
     /// Observe the selected project's binding without writes.
     Status {
-        #[arg(long, default_value = ".")]
+        #[arg(long, alias = "source-dir", default_value = ".")]
         path: std::path::PathBuf,
     },
     /// Enable an existing valid override for the next session.
     Enable {
-        #[arg(long, default_value = ".")]
+        #[arg(long, alias = "source-dir", default_value = ".")]
         path: std::path::PathBuf,
     },
     /// Disable loading without removing any authored files.
     Disable {
-        #[arg(long, default_value = ".")]
+        #[arg(long, alias = "source-dir", default_value = ".")]
         path: std::path::PathBuf,
     },
 }

@@ -74,7 +74,7 @@ impl Preview<'_> {
             }
             _ => (None, None),
         };
-        let plan = serde_json::json!({"agent":launcher.kind.as_str(),"launcher":launcher.name,"program":program,"argv":([standing,*args].concat()),"env_overrides":env,"use_prefix":policy.use_prefix,"agy_carrier":(launcher.kind==HarnessKind::Agy).then_some(policy.carrier.as_str()),"worktree_target":worktree_target.label(),"parent_worktree":parent,"transfer_dirty":transfer_dirty,"target_dir":target,"source_kind":source_kind,"delivery_mode":mode,"store_access_roots":store.roots,"store_access_enabled":store.value.is_some(),"note":note});
+        let plan = serde_json::json!({"agent":launcher.kind.as_str(),"launcher":launcher.name,"program":program,"argv":([standing,*args].concat()),"env_overrides":env,"use_prefix":policy.use_prefix,"agy_carrier":(launcher.kind==HarnessKind::Agy).then_some(policy.carrier.as_str()),"worktree_target":worktree_target.label(),"parent_worktree":parent,"transfer_dirty":transfer_dirty,"target_dir":target,"source_root":source,"source_kind":source_kind,"delivery_mode":mode,"store_access_roots":store.roots,"store_access_enabled":store.value.is_some(),"note":note});
         if ctx.is_json() {
             ctx.emit_json(&plan)?;
         } else if json {

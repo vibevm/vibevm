@@ -1,5 +1,6 @@
 //! Explicit local override bindings; ordinary project initialization and SafeFS own writes.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS");
+pub(crate) mod external;
 mod render;
 
 use crate::{cli::UserOverrideCommand, output};
@@ -10,7 +11,8 @@ use vibe_core::cancellation::CancellationToken;
 use vibe_safefs::{ExternalStore, Project};
 use vibe_workspace::user_project::{
     bindings::{
-        Binding, FILE, Identity, OverrideBindings, UserControl, override_root, read, validate_alias,
+        Binding, FILE, Identity, OverrideBindings, UserControl, override_root, read,
+        resolve_override_root, validate_alias,
     },
     stealth,
 };
@@ -89,7 +91,7 @@ fn portable(path: &Path) -> Result<String> {
         .map(str::to_owned)
         .context("override binding requires a lossless UTF-8 local locator")
 }
-fn settings() -> Result<PathBuf> {
+pub(crate) fn settings() -> Result<PathBuf> {
     let personal = vibe_core::user_project::admit_root(vibe_core::settings::settings_dir())
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     Ok(personal
@@ -136,7 +138,9 @@ pub(crate) fn observed_root(path: &Path) -> Result<Option<(PathBuf, bool)>> {
     else {
         return Ok(None);
     };
-    Ok(Some((override_root(&settings, binding), binding.enabled)))
+    let root = resolve_override_root(&settings, binding)
+        .unwrap_or_else(|_| override_root(&settings, binding));
+    Ok(Some((root, binding.enabled)))
 }
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS")]
 pub(crate) fn run(
@@ -149,6 +153,10 @@ pub(crate) fn run(
         return local(ctx, path, *remove, cancellation);
     }
     let stealth_init = matches!(&command, Init { stealth: true, .. });
+    let vibe_dir = match &command {
+        Init { vibe_dir, .. } => vibe_dir.clone(),
+        _ => None,
+    };
     let (path, action, alias) = match &command {
         Init { path, alias, .. } => (path, "init", alias.as_deref()),
         MaterializeLocal { .. } => unreachable!(),
@@ -161,14 +169,29 @@ pub(crate) fn run(
         validate_alias(alias)?;
     }
     let settings = settings()?;
+    let mut git_common: Option<PathBuf> = None;
     let selected = if stealth_init {
         let repo = stealth::Repository::discover(path)?;
         repo.verify_settings(&settings)?;
+        git_common = Some(repo.common.clone());
         select_git(&repo)?
     } else if matches!(action, "status" | "enable" | "disable") {
         select_control(path)?
     } else {
         select(path)?
+    };
+    let resolved_vibe_dir = match vibe_dir.as_deref() {
+        Some(raw) => {
+            let abs = external::absolutize_dir(raw)?;
+            external::verify_external_disjoint(
+                &abs,
+                &settings,
+                &selected.project,
+                git_common.as_deref(),
+            )?;
+            Some(abs)
+        }
+        None => None,
     };
     let default_alias;
     let alias = if stealth_init && alias.is_none() {
@@ -231,7 +254,16 @@ pub(crate) fn run(
                     !stealth_init || mapping.bindings[index].stealth == Some(true),
                     "existing override is not a stealth binding"
                 );
-                initialized(&override_root(&settings, &mapping.bindings[index]))?;
+                let resolved = resolve_override_root(&settings, &mapping.bindings[index])?;
+                if let Some(requested) = &resolved_vibe_dir {
+                    anyhow::ensure!(
+                        &resolved == requested,
+                        "existing override points to {}, not {}",
+                        resolved.display(),
+                        requested.display()
+                    );
+                }
+                initialized(&resolved)?;
                 Some(index)
             } else {
                 if let Some(owner) = owner {
@@ -263,38 +295,51 @@ pub(crate) fn run(
                 let (id, directory) = allocation.as_file();
                 let root = settings.join("project-overrides").join(id);
                 let allocated_identity = directory.identity()?;
-                let outer = cancellation.clone();
-                let root_token =
-                    CancellationToken::new().with_poll(std::sync::Arc::new(move || {
-                        if outer.is_cancelled() {
-                            let _ = outer.checkpoint();
-                            true
-                        } else {
-                            false
+                if let Some(external_root) = &resolved_vibe_dir {
+                    external::prepare_and_link_external(
+                        &root,
+                        external_root,
+                        stealth_init,
+                        cancellation,
+                    )?;
+                } else {
+                    let outer = cancellation.clone();
+                    let root_token =
+                        CancellationToken::new().with_poll(std::sync::Arc::new(move || {
+                            if outer.is_cancelled() {
+                                let _ = outer.checkpoint();
+                                true
+                            } else {
+                                false
+                            }
+                        }));
+                    match vibe_workspace::user_project::init(&root, &root_token).with_context(
+                        || {
+                            format!(
+                                "override initialization incomplete at {}; mapping not published",
+                                root.display()
+                            )
+                        },
+                    )? {
+                        vibe_workspace::user_project::Initialized::Created(_) => {}
+                        vibe_workspace::user_project::Initialized::AlreadyInitialized(_) => {
+                            bail!(
+                                "reserved override directory was replaced; no project was adopted"
+                            )
                         }
-                    }));
-                match vibe_workspace::user_project::init(&root, &root_token).with_context(|| {
-                    format!(
-                        "override initialization incomplete at {}; mapping not published",
-                        root.display()
-                    )
-                })? {
-                    vibe_workspace::user_project::Initialized::Created(_) => {}
-                    vibe_workspace::user_project::Initialized::AlreadyInitialized(_) => {
-                        bail!("reserved override directory was replaced; no project was adopted")
                     }
-                }
-                if Project::open(&root)?.root_identity()? != allocated_identity {
-                    bail!(
-                        "reserved override directory changed; mapping not published; inspect {}",
-                        root.display()
-                    );
-                }
-                if stealth_init {
-                    directory
-                        .open_child("vibevm")?
-                        .open_child("vibespecs")?
-                        .ensure_child("boot")?;
+                    if Project::open(&root)?.root_identity()? != allocated_identity {
+                        bail!(
+                            "reserved override directory changed; mapping not published; inspect {}",
+                            root.display()
+                        );
+                    }
+                    if stealth_init {
+                        directory
+                            .open_child("vibevm")?
+                            .open_child("vibespecs")?
+                            .ensure_child("boot")?;
+                    }
                 }
                 mapping.bindings.push(Binding {
                     stealth: stealth_init.then_some(true),
@@ -320,7 +365,7 @@ pub(crate) fn run(
                     "override_already_bound: this project is already bound to override {other} (violates spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS; fix: `vibe user override status`)"
                 );
             }
-            initialized(&override_root(&settings, &mapping.bindings[index]))?;
+            initialized(&resolve_override_root(&settings, &mapping.bindings[index])?)?;
             if owner.is_none() {
                 mapping.bindings[index].identities.push(selected.identity);
                 changed = true;
@@ -332,7 +377,7 @@ pub(crate) fn run(
             let index =
                 owner.with_context(|| "override_unbound: this project has no override binding (violates spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS; fix: `vibe user override init --alias <alias>` or `vibe user override bind --alias <alias>`)")?;
             if action == "enable" {
-                initialized(&override_root(&settings, &mapping.bindings[index]))?;
+                initialized(&resolve_override_root(&settings, &mapping.bindings[index])?)?;
             }
             let enabled = action == "enable";
             acted = mapping.bindings[index].enabled != enabled;
@@ -359,11 +404,15 @@ pub(crate) fn run(
         cancellation.committed();
     }
     let binding = index.map(|index| &mapping.bindings[index]);
-    let root = binding.map(|binding| override_root(&settings, binding));
-    let state = match &root {
-        None => "absent",
-        Some(root) if initialized(root).is_ok() => "initialized",
-        Some(_) => "unavailable",
+    let resolved = binding.map(|binding| resolve_override_root(&settings, binding));
+    let (root, state) = match resolved {
+        None => (None, "absent"),
+        Some(Ok(path)) if initialized(&path).is_ok() => (Some(path), "initialized"),
+        Some(Ok(path)) => (Some(path), "unavailable"),
+        Some(Err(_)) => (
+            binding.map(|binding| override_root(&settings, binding)),
+            "unavailable",
+        ),
     };
     let report = vibe_wire::generated::user_override_report::UserOverrideReport {
         command: format!("user:override:{action}"),
@@ -481,14 +530,18 @@ fn local(
         .iter()
         .find(|row| row.stealth == Some(true) && row.identities.contains(&identity))
         .context("no stealth override; run override init --stealth first")?;
-    let root = override_root(&settings, binding);
-    if !remove {
+    let root = if remove {
+        resolve_override_root(&settings, binding)
+            .unwrap_or_else(|_| override_root(&settings, binding))
+    } else {
+        let resolved = resolve_override_root(&settings, binding)?;
         anyhow::ensure!(
             binding.enabled,
             "stealth override disabled; enable it first"
         );
-        initialized(&root)?;
-    }
+        initialized(&resolved)?;
+        resolved
+    };
     cancellation.checkpoint()?;
     cancellation.publishing();
     let report = stealth::materialize(&repo, &root, remove)?;

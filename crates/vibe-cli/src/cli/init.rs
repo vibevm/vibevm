@@ -161,6 +161,28 @@ pub struct InitArgs {
     #[arg(long, value_enum)]
     pub link: Option<InitLink>,
 
+    /// Initialize as an out-of-tree stealth `[project]` bound to the target Git
+    /// repository via `~/.vibe/override-bindings.toml` (writes zero VibeVM files
+    /// into the source repository).
+    #[arg(long)]
+    pub stealth: bool,
+
+    /// Store or bind the stealth VibeVM project in this external directory
+    /// instead of `~/.vibe/project-overrides/<id>/` (writes a `location.toml`
+    /// pointer; implies `--stealth`).
+    #[arg(long = "vibe-dir", value_name = "PATH")]
+    pub vibe_dir: Option<PathBuf>,
+
+    /// Explicit target source Git repository directory when initializing a
+    /// stealth / out-of-tree project (defaults to the positional/path directory).
+    #[arg(long = "source-dir", value_name = "PATH")]
+    pub source_dir: Option<PathBuf>,
+
+    /// Optional alias recorded in `~/.vibe/override-bindings.toml` for a stealth
+    /// project (defaults to a hash of the Git common directory).
+    #[arg(long = "stealth-alias", value_name = "ALIAS")]
+    pub stealth_alias: Option<String>,
+
     /// Application authoring choices (only for app packages).
     #[command(flatten)]
     pub app: InitAppArgs,

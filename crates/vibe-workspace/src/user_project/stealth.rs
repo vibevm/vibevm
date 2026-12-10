@@ -113,7 +113,10 @@ pub fn resolve_stealth_override_for_path(
     else {
         return Ok(None);
     };
-    let root = bindings::override_root(settings_root, row);
+    let root = bindings::resolve_override_root(settings_root, row)?;
+    // An external stealth root must remain disjoint from both the target checkout and its Git DB.
+    ExternalStore::open_existing_disjoint(&root, &Project::open(&repo.common)?)?;
+    ExternalStore::open_existing_disjoint(&root, &Project::open(repo.selected_dir())?)?;
     ensure!(
         matches!(status(&root), Observation::Initialized { .. }),
         "bound stealth override is unavailable; restore {}",

@@ -23,6 +23,7 @@ mod prompts;
 mod proposal;
 mod root_role;
 mod stack_choice;
+mod stealth;
 
 use specmark::spec;
 use std::path::{Path, PathBuf};
@@ -70,6 +71,11 @@ pub fn run(
             || args.init_type == Some(crate::cli::InitType::Package))
     {
         bail!("--dialect requires a project root, not a package or group");
+    }
+    if !matches!(mode, InitMode::Project) && stealth::has_stealth_flags(&args) {
+        bail!(
+            "--stealth / --vibe-dir / --source-dir apply to a project root, not `init package` or `init group`"
+        );
     }
     if !matches!(mode, InitMode::Project) && (args.init_type.is_some() || args.group.is_some()) {
         bail!(
@@ -213,8 +219,7 @@ pub fn run(
             created.report(ctx)?;
         }
         InitMode::Project => {
-            create_project(ctx, &args, &project_path, &mut user_config, interactive)?
-                .report(ctx)?;
+            stealth::dispatch_project(ctx, &args, &project_path, &mut user_config, interactive)?;
         }
         InitMode::Package => {
             let pkgref =

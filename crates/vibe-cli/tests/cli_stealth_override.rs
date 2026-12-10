@@ -180,3 +180,171 @@ fn bare_database_and_two_worktrees_share_identity_not_pointers() {
     clean(&b);
     assert_eq!(fs::read(ignore).unwrap(), original);
 }
+
+#[test]
+fn external_vibe_dir_uses_location_pointer_and_resolves_redirects() {
+    let t = tempdir().unwrap();
+    let base = t.path().canonicalize().unwrap();
+    let repo = base.join("app-src");
+    let external = base.join("private-specs/app-vibe");
+    let settings = base.join("settings");
+    seed(&repo);
+
+    let out = run(
+        &settings,
+        &base,
+        &[
+            "init",
+            "--stealth",
+            "--alias",
+            "ext-app",
+            "--source-dir",
+            repo.to_str().unwrap(),
+            "--vibe-dir",
+            external.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        out["root"].as_str().unwrap(),
+        vibe_core::machine_json_path(&external)
+    );
+    assert!(external.join("vibe.toml").is_file());
+    assert!(external.join("vibevm/vibespecs/boot").is_dir());
+    clean(&repo);
+    assert!(!repo.join("vibe.toml").exists());
+
+    // Slot inside settings/project-overrides/<id> holds location.toml, NOT vibe.toml.
+    let slot = fs::read_dir(settings.join("project-overrides"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert!(!slot.join("vibe.toml").exists());
+    let ptr = fs::read_to_string(slot.join("location.toml")).unwrap();
+    assert!(ptr.contains(&external.display().to_string()));
+
+    // Lookup and materialize-local resolve straight to the external vibe project.
+    assert_eq!(lookup(&settings, &repo).unwrap(), Some(external.clone()));
+    run(
+        &settings,
+        &base,
+        &["materialize-local", "--source-dir", repo.to_str().unwrap()],
+    );
+    let redirect = fs::read_to_string(repo.join("CLAUDE.local.md")).unwrap();
+    assert!(
+        redirect.contains(
+            &external
+                .join("vibevm/vibespecs/boot/SYSTEM.md")
+                .display()
+                .to_string()
+        )
+    );
+    clean(&repo);
+}
+
+#[test]
+fn vibe_init_stealth_and_agent_cli_overrides_work_end_to_end() {
+    let t = tempdir().unwrap();
+    let base = t.path().canonicalize().unwrap();
+    let repo = base.join("service-src");
+    let external = base.join("my-vibe-projects/service-vibe");
+    let override_vibe = base.join("other-vibe");
+    let settings = base.join("settings");
+    seed(&repo);
+
+    // 1. Initialize stealth project via `vibe init --stealth --source-dir ... --vibe-dir ...`
+    ok(Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .env("VIBE_SETTINGS", &settings)
+        .current_dir(&base)
+        .args([
+            "init",
+            "--stealth",
+            "--source-dir",
+            repo.to_str().unwrap(),
+            "--vibe-dir",
+            external.to_str().unwrap(),
+            "--stealth-alias",
+            "svc",
+            "--group",
+            "org.demo",
+            "--name",
+            "service-vibe",
+            "--license",
+            "GPLv3",
+        ])
+        .output()
+        .unwrap());
+
+    clean(&repo);
+    assert!(!repo.join("vibe.toml").exists());
+    let manifest = fs::read_to_string(external.join("vibe.toml")).unwrap();
+    assert!(manifest.contains("group = \"org.demo\""));
+    assert!(manifest.contains("name = \"service-vibe\""));
+    assert!(manifest.contains("license = \"GPLv3\""));
+    assert_eq!(lookup(&settings, &repo).unwrap(), Some(external.clone()));
+
+    // 2. Register a dummy agent launcher and verify both stealth auto-resolve and explicit --vibe-dir.
+    fs::write(
+        settings.join("agents.toml"),
+        "[launchers.demo]\nkind = \"claude\"\ncommand = [\"echo\"]\n",
+    )
+    .unwrap();
+    let auto_plan: Value = serde_json::from_slice(&ok(Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .env("VIBE_SETTINGS", &settings)
+        .current_dir(&base)
+        .args([
+            "agent",
+            "demo",
+            "--source-dir",
+            repo.to_str().unwrap(),
+            "--dry-run",
+            "--json",
+        ])
+        .output()
+        .unwrap()))
+    .unwrap();
+    assert_eq!(auto_plan["source_kind"], "stealth-override");
+    assert_eq!(
+        PathBuf::from(auto_plan["target_dir"].as_str().unwrap()),
+        repo
+    );
+    assert_eq!(
+        PathBuf::from(auto_plan["source_root"].as_str().unwrap()),
+        external
+    );
+
+    // 3. Explicit --vibe-dir overrides the bound stealth location on the fly.
+    fs::create_dir_all(&override_vibe).unwrap();
+    fs::write(
+        override_vibe.join("vibe.toml"),
+        "[project]\nname = \"override\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let explicit_plan: Value =
+        serde_json::from_slice(&ok(Command::new(env!("CARGO_BIN_EXE_vibe"))
+            .env("VIBE_SETTINGS", &settings)
+            .current_dir(&base)
+            .args([
+                "agent",
+                "demo",
+                "--source-dir",
+                repo.to_str().unwrap(),
+                "--vibe-dir",
+                override_vibe.to_str().unwrap(),
+                "--dry-run",
+                "--json",
+            ])
+            .output()
+            .unwrap()))
+        .unwrap();
+    assert_eq!(explicit_plan["source_kind"], "explicit-vibe-dir");
+    assert_eq!(
+        PathBuf::from(explicit_plan["target_dir"].as_str().unwrap()),
+        repo
+    );
+    assert_eq!(
+        PathBuf::from(explicit_plan["source_root"].as_str().unwrap()),
+        override_vibe
+    );
+}

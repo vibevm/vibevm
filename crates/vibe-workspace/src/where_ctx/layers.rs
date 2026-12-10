@@ -146,7 +146,8 @@ fn bound_layers(
         .bindings
         .iter()
         .find(|b| b.identities.contains(id) && b.enabled)
-        .map(|b| bindings::override_root(settings, b));
+        .map(|b| bindings::resolve_override_root(settings, b))
+        .transpose()?;
     Ok((user, over))
 }
 

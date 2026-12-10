@@ -25070,10 +25070,10 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/agent/launch.rs",
       "item_kind": "fn",
-      "line": 47,
+      "line": 96,
       "symbol": "vibe_cli::commands::agent::launch::run",
-      "end_line": 65,
-      "fingerprint": "tok1:be04c2c95b182a44a1952a6e989d14bcf5972cfee192a7f790867bb9be613465"
+      "end_line": 120,
+      "fingerprint": "tok1:62386b9f26b8708bf578337b761847497d80ff8e41d01deceb6b3e98b84c44fe"
     },
     {
       "crate_name": "vibe-cli",
@@ -25133,9 +25133,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/agent/launch.rs",
       "item_kind": "fn",
-      "line": 441,
+      "line": 496,
       "symbol": "vibe_cli::commands::agent::launch::write_profile",
-      "end_line": 468,
+      "end_line": 523,
       "fingerprint": "tok1:5749ab5f3499199b6f9d25aa78df112206b51f63a9a7df2d79de886dca8bb49e"
     },
     {
@@ -28319,10 +28319,10 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/init/mod.rs",
       "item_kind": "fn",
-      "line": 48,
+      "line": 49,
       "symbol": "vibe_cli::commands::init::run",
-      "end_line": 267,
-      "fingerprint": "tok1:d442a74ebc4c1b56f0342eb069198e06e5d83f1c6ca64568102137e83e349972"
+      "end_line": 272,
+      "fingerprint": "tok1:42bbe27dcee943d868cbf7cbd047cbc5aa345738d072b771855235db15bb8661"
     },
     {
       "crate_name": "vibe-cli",
@@ -28332,6 +28332,15 @@
       "symbol": "vibe_cli::commands::init::stack_choice",
       "end_line": 2,
       "fingerprint": "tok1:410818c841a02063b31a4a861767e7e24c624ef071eca13ffb9c9de7e7a1a456"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/init/stealth.rs",
+      "item_kind": "mod",
+      "line": 3,
+      "symbol": "vibe_cli::commands::init::stealth",
+      "end_line": 3,
+      "fingerprint": "tok1:85171d9f4d6d1efc29d80d75b0050d6b81c89accc7afb2797ba8522165b8e0d3"
     },
     {
       "crate_name": "vibe-cli",
@@ -34356,6 +34365,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/user_override/external.rs",
+      "item_kind": "mod",
+      "line": 3,
+      "symbol": "vibe_cli::commands::user_override::external",
+      "end_line": 3,
+      "fingerprint": "tok1:85171d9f4d6d1efc29d80d75b0050d6b81c89accc7afb2797ba8522165b8e0d3"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/user_override/render.rs",
       "item_kind": "mod",
       "line": 2,
@@ -34394,18 +34412,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/user_override.rs",
       "item_kind": "fn",
-      "line": 141,
+      "line": 145,
       "symbol": "vibe_cli::commands::user_override::run",
-      "end_line": 392,
-      "fingerprint": "tok1:620357d57064a8bf245084430e392cf8ad6731bdf54623852edf24d31e365523"
+      "end_line": 441,
+      "fingerprint": "tok1:06c9eba234fb0a972b0168ca4661c775df44c48084c06ba41e75514b19ba62b7"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/user_override.rs",
       "item_kind": "fn",
-      "line": 408,
+      "line": 457,
       "symbol": "vibe_cli::commands::user_override::set_user_enabled",
-      "end_line": 457,
+      "end_line": 506,
       "fingerprint": "tok1:f13c8c0b435ed0efa09da67e1d856efe5f45036d809c21e7d0df1285b8999830"
     },
     {
@@ -105683,18 +105701,27 @@
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/user_project.rs",
       "item_kind": "fn",
-      "line": 161,
+      "line": 162,
       "symbol": "vibe_workspace::user_project::init",
-      "end_line": 328,
+      "end_line": 329,
       "fingerprint": "tok1:c9fcee9f8634c9a0047fd422519fc67f6dd02b7061bd68ede06afa44d009d0cc"
+    },
+    {
+      "crate_name": "vibe-workspace",
+      "file": "crates/vibe-workspace/src/user_project/location.rs",
+      "item_kind": "mod",
+      "line": 8,
+      "symbol": "vibe_workspace::user_project::location",
+      "end_line": 8,
+      "fingerprint": "tok1:85171d9f4d6d1efc29d80d75b0050d6b81c89accc7afb2797ba8522165b8e0d3"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/user_project.rs",
       "item_kind": "fn",
-      "line": 111,
+      "line": 112,
       "symbol": "vibe_workspace::user_project::status",
-      "end_line": 128,
+      "end_line": 129,
       "fingerprint": "tok1:09e2a1cc08ff04c1d216d58064f77a620744cf1522070cbe83dd05fdabaeff26"
     },
     {
@@ -123264,7 +123291,7 @@
     {
       "file": "crates/vibe-cli/src/commands/agent/launch.rs",
       "from_symbol": "vibe_cli::commands::agent::launch::run",
-      "line": 47,
+      "line": 96,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-SOFT-LAUNCH",
       "verb": "implements"
@@ -123320,7 +123347,7 @@
     {
       "file": "crates/vibe-cli/src/commands/agent/launch.rs",
       "from_symbol": "vibe_cli::commands::agent::launch::write_profile",
-      "line": 447,
+      "line": 502,
       "provenance": "authored",
       "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
       "verb": "deviates",
@@ -126222,7 +126249,7 @@
     {
       "file": "crates/vibe-cli/src/commands/init/mod.rs",
       "from_symbol": "vibe_cli::commands::init::run",
-      "line": 48,
+      "line": 49,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initialization",
       "verb": "implements"
@@ -126233,6 +126260,14 @@
       "line": 2,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initialization",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/init/stealth.rs",
+      "from_symbol": "vibe_cli::commands::init::stealth",
+      "line": 3,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-OVERRIDE-BINDING",
       "verb": "implements"
     },
     {
@@ -131616,6 +131651,14 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/user_override/external.rs",
+      "from_symbol": "vibe_cli::commands::user_override::external",
+      "line": 3,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-OVERRIDE-BINDING",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/user_override/render.rs",
       "from_symbol": "vibe_cli::commands::user_override::render",
       "line": 2,
@@ -131650,7 +131693,7 @@
     {
       "file": "crates/vibe-cli/src/commands/user_override.rs",
       "from_symbol": "vibe_cli::commands::user_override::run",
-      "line": 141,
+      "line": 145,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS",
       "verb": "implements"
@@ -131658,7 +131701,7 @@
     {
       "file": "crates/vibe-cli/src/commands/user_override.rs",
       "from_symbol": "vibe_cli::commands::user_override::set_user_enabled",
-      "line": 408,
+      "line": 457,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#OVERRIDE-CONTROLS",
       "verb": "implements"
@@ -197199,15 +197242,23 @@
     {
       "file": "crates/vibe-workspace/src/user_project.rs",
       "from_symbol": "vibe_workspace::user_project::init",
-      "line": 161,
+      "line": 162,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#USER-PROJECT-INIT-SAFETY",
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-workspace/src/user_project/location.rs",
+      "from_symbol": "vibe_workspace::user_project::location",
+      "line": 8,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-OVERRIDE-BINDING",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-workspace/src/user_project.rs",
       "from_symbol": "vibe_workspace::user_project::status",
-      "line": 113,
+      "line": 114,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#USER-PROJECT-STATUS",
       "verb": "implements"
@@ -209573,7 +209624,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:92f6c7e32b0ad82d231deae3807258f7ff83c68718572ddcb559bcbb81e69dba",
+      "content_hash": "sha256:d3519d5af7876ad24854b0361d7a0ac20bd494df9febe14ba0c6cc9977022c39",
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "PROP-024 — Code-bearing packages (a package is a project)",
@@ -210368,7 +210419,7 @@
     },
     {
       "anchor": "surface",
-      "content_hash": "sha256:8040d8228655abf48ef797d54e2c251f5aba39a4a8cb44aaf6655ec031e99486",
+      "content_hash": "sha256:4420319feecf73c7d38fc4ac293f4723b92e011f3e93cbb53c232b8d9311fb44",
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "3. Manifest / schema surface",
@@ -210377,10 +210428,10 @@
     },
     {
       "anchor": "MANIFEST-ROLES-ARE-EQUIPOTENT",
-      "content_hash": "sha256:a4c5f6cc54c23fae1f8a5fa9a63f9f96083f7d6068d99829a80f2cb7e8414fca",
+      "content_hash": "sha256:c36d74997bd8801836ce9804d23126d8a7254a98e07aeeac365094929cae521b",
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
-      "heading": "**`[project]` and `[package]` are\n  equipotent consumer nodes (owner law, 2026-08-23, near-verbatim: «и\n  project, и package могут быть потребительской единицей — в репозитории,\n  где разрабатывается пакет, корневой vibe.toml имеет тип package, и всё\n  там обязано работать точно так же; сам маркер — косметическое свойство\n  для человека или UI; разошлись по возможностям — дефект, один и тот же\n  код обслуживает обе роли»).** One grammar, one file, the role declared\n  by its XOR section — and every consumer operation (install, lockfile,\n  boot-lane generation, `installed:` resolution, `vibe facts`,\n  `spec_format`, tree/show) reads the role-blind\n  `Manifest::consumer_node()` view and never matches on the role.\n  `[package]` gains `spec_format` so a package-rooted dev checkout pins\n  its materialisation like a project. Role-SPECIFIC surfaces stay lawful\n  where the role is the subject (publish ships packages; a package's\n  `[requires]` is a consumer contract, a project's is its own install\n  set). Landed with twin tests (spec_format resolution and the facts\n  host coordinate answered identically from either role) after the\n  divergence audit: bootgen's self coordinate, the facts host reader,\n  spec_format resolution, the tree model and the workspace-origin name\n  all went through the one view. @status:impl/done",
+      "heading": "**`[project]` and `[package]` are\n  equipotent consumer nodes (owner law, 2026-08-23, near-verbatim: «и\n  project, и package могут быть потребительской единицей — в репозитории,\n  где разрабатывается пакет, корневой vibe.toml имеет тип package, и всё\n  там обязано работать точно так же; сам маркер — косметическое свойство\n  для человека или UI; разошлись по возможностям — дефект, один и тот же\n  код обслуживает обе роли»).** One grammar, one file, the role declared\n  by its XOR section — and every consumer operation (install, lockfile,\n  boot-lane generation, `installed:` resolution, `vibe facts`,\n  `spec_format`, tree/show) reads the role-blind\n  `Manifest::consumer_node()` view and never matches on the role.\n  `[package]` gains `spec_format` so a package-rooted dev checkout pins\n  its materialisation like a project. Role-SPECIFIC surfaces stay lawful\n  where the role is the subject (publish ships packages; a package's\n  `[requires]` is a consumer contract, a project's is its own install\n  set). Landed with twin tests (spec_format resolution and the facts\n  host coordinate answered identically from either role) after the\n  divergence audit: bootgen's self coordinate, the facts host reader,\n  spec_format resolution, the tree model and the workspace-origin name\n  all went through the one view. 2026-12-10 parity pass (973210820):\n  `[package]` also admits `process` and `[project]` admits `kind`,\n  `epoch`, `format`, `materialization`, `license`, `description`,\n  `title`, `homepage`, and `keywords` through role-blind `Manifest`\n  helpers so both roles carry identical metadata, process, and format\n  surfaces. @status:impl/done",
       "line": 300,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#MANIFEST-ROLES-ARE-EQUIPOTENT"
     },
@@ -210390,7 +210441,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**No new required manifest field.** `[boot_snippet].source` becomes\n  `spec/`-relative (a value change, not a schema change). `[package].materialization`\n  stays `snapshot` for a vendored code-bearing package. @status:spec/done",
-      "line": 320,
+      "line": 325,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#SURF-NO-NEW-FIELD"
     },
     {
@@ -210399,7 +210450,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**Optional `.vibeignore`** at the package root — newline-delimited globs added\n  to the §2.2 build-output denylist. <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"author\"/>",
-      "line": 323,
+      "line": 328,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#SURF-VIBEIGNORE"
     },
     {
@@ -210408,7 +210459,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**An explicit `[[extension]]` contribution at `slot:post-install`** (PROP-054 `#POINT-GRAMMAR`,\n  `#H-SCRIPT`) is the build lever; **`VIBE_PROJECT_ROOT`** is in the script environment (§2.3).\n  The `[hooks]` table that once spelled this is retired (PROP-020 `#LEGACY-HOOKS-REMOVED`). @status:spec/done",
-      "line": 325,
+      "line": 330,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#SURF-HOOKS"
     },
     {
@@ -210417,7 +210468,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**Original code-bearing-package law:** package identity remains `content_hash`\n  over the shippable tree (§2.2). Reference-backed bridges extend the lock with\n  separately nested embedded-source pins; those pins authenticate projected\n  upstream bytes but do not become part of package identity. @status:impl/done",
-      "line": 328,
+      "line": 333,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#SURF-LOCK-UNAFFECTED"
     },
     {
@@ -210426,7 +210477,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "4. Rejected / deferred alternatives",
-      "line": 334,
+      "line": 339,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#rejected"
     },
     {
@@ -210435,7 +210486,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**Hash and copy build output too** — rejected: non-deterministic and\n  potentially gigabytes; it is the file-count/byte-count failure PROP-022 §1.1\n  exists to avoid. Identity is source (§2.2). @status:spec/done",
-      "line": 336,
+      "line": 341,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#REJ-HASH-BUILD-OUTPUT"
     },
     {
@@ -210444,7 +210495,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**Consumer adds the slot crates as its own workspace members** (no package\n  workspace, no cross-workspace path-dep) — *considered*; rejected as the\n  primary model because it denies the package standalone-buildability (a package\n  would not be a project) and couples the consumer's workspace membership to\n  generated `vibedeps/` state. **Retained as the §2.4 fallback** if\n  cross-workspace path-deps prove unworkable on a host — a decision made on spike\n  evidence, not by default. @status:spec/done",
-      "line": 339,
+      "line": 344,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#REJ-CONSUMER-MEMBERS"
     },
     {
@@ -210453,7 +210504,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**`materialization = \"in-place\"` for tool packages** — rejected: `in-place`\n  slots are `.gitignore`d and unversioned (PROP-022 §2.4/§2.7); the discipline\n  toolchain must be **vendored and versioned** so a clone is buildable offline\n  (§2.5). Snapshot-minus-build-output is the right mode. @status:spec/done",
-      "line": 346,
+      "line": 351,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#REJ-IN-PLACE"
     },
     {
@@ -210462,7 +210513,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**Publish the tool crates to crates.io and depend on the published versions** —\n  deferred: the installed package *is* the distribution, so the consumer depends\n  on the slot, not a registry crate. crates.io publication is an optional later\n  convenience for non-vibe Rust consumers, not a requirement of this model. @status:spec/done",
-      "line": 350,
+      "line": 355,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#REJ-CRATES-IO"
     },
     {
@@ -210471,7 +210522,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**A per-file `[ship]`/`[files]` allow-list in the manifest** — rejected: it\n  resurrects the per-file write list PROP-009 §2.6 retired. A denylist of build\n  output (§2.2) keeps \"what ships\" == \"the source\", preserving the verbatim\n  guarantee. @status:spec/done",
-      "line": 354,
+      "line": 359,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#REJ-ALLOW-LIST"
     },
     {
@@ -210480,7 +210531,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "5. Out of scope",
-      "line": 360,
+      "line": 365,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#out-of-scope"
     },
     {
@@ -210489,7 +210540,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**Auto-detecting the build system / language** of a code-bearing package —\n  the package declares a hook or explicit artifact/mechanism target; vibevm\n  does not infer `cargo` vs `npm`. The commissioned builtin is selected only by\n  the declared `build:cargo` target. @status:spec/done",
-      "line": 362,
+      "line": 367,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#OOS-AUTODETECT"
     },
     {
@@ -210498,7 +210549,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**Sandboxing the build hook** — inherits PROP-020 §4's posture (hooks run with\n  the user's privileges; package installation is the consent and execution is\n  made observable through exact provider/target evidence). @status:spec/done",
-      "line": 366,
+      "line": 371,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#OOS-SANDBOX"
     },
     {
@@ -210507,7 +210558,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**Out of scope when written; since delivered.** TypeScript shipped no\n  implemented tool to relocate, so its cards kept `specified` checker statuses until a\n  TS pilot existed (§2.6 deferral). The `typescript-ai-native` family shipped with its\n  floor, conform and specmap engines — the deferral is closed. @status:impl/done",
-      "line": 369,
+      "line": 374,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#OOS-TS-CHECKER"
     },
     {
@@ -210516,7 +210567,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "6. Acceptance",
-      "line": 375,
+      "line": 380,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#acceptance"
     },
     {
@@ -210525,7 +210576,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "A package may carry code at its root and prompt content under `spec/`;\n  `vibe check` passes on it as a project (`vibevm/vibespecs/boot/` markdown-only). @status:spec/done",
-      "line": 377,
+      "line": 382,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#ACC-SHAPE"
     },
     {
@@ -210534,7 +210585,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "`content_hash`, the snapshot copy, and the materialised slot exclude `.git/`,\n  `.vibe/`, `target/`, `node_modules/`, and `.vibeignore` globs; identical\n  source produces an identical hash regardless of build state. @status:spec/done",
-      "line": 379,
+      "line": 384,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#ACC-HASH-EXCLUDES"
     },
     {
@@ -210543,7 +210594,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "`[boot_snippet].source` resolves `spec/`-relative; the generated `INDEX.md`\n  names `vibedeps/<slot>/spec/boot/<file>`. @status:spec/done",
-      "line": 382,
+      "line": 387,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#ACC-BOOT-RESOLVES"
     },
     {
@@ -210552,7 +210603,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "vibevm builds from a clean checkout, consuming its discipline toolchain (incl.\n  the `specmark` proc-macro the product crates compile against) from the\n  committed `vibedeps/` slot, with no prior `vibe install`. @status:spec/done",
-      "line": 384,
+      "line": 389,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#ACC-CLEAN-CLONE"
     },
     {
@@ -210561,7 +210612,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "An external Rust project can install `stack:org.vibevm.ai-native/rust-ai-native-lang` and run\n  `conform` / `specmap` against its own code. @status:spec/done",
-      "line": 387,
+      "line": 392,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#ACC-EXTERNAL-CONSUMER"
     },
     {
@@ -210570,7 +210621,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "Full `self-check.sh` green; conform 0/0/0; specmap clean. @status:spec/done",
-      "line": 389,
+      "line": 394,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#ACC-FLOOR-GREEN"
     },
     {
@@ -210579,7 +210630,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "7. Version history",
-      "line": 392,
+      "line": 397,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#history"
     },
     {
@@ -210588,7 +210639,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**2026-06-27 — draft 1.** Owner-directed: make the discipline self-sufficient\n  by letting packages ship runnable code (`spec/` for prompts, the root for\n  code), then relocate the Rust toolchain (conform + specmap/specmark) out of the\n  vibevm workspace and into `stack:org.vibevm.ai-native/rust-ai-native-lang`. The frozen\n  `VIBEVM-SPEC.md` sanction was granted the same session (§0). Decisions taken in\n  the owner session: the prompt directory is `spec/` (singular, project-identical,\n  not `specs/`); the full traceability stack moves alongside conform; conform is\n  productised to run on an arbitrary external project (config-driven, not\n  vibevm-hardcoded); `conform-core` ships in the Rust stack now with the L1\n  engine-extraction deferred (§2.6). @status:spec/done",
-      "line": 394,
+      "line": 399,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#HIST-DRAFT-1"
     },
     {
@@ -210597,7 +210648,7 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**2026-11-02.** `#INIT-ROOT-ROLE`: nothing is written before the scaffold's manifest validates, in both forms; `vibe init --kind mcp` and `--kind remap` write the placeholder rows their validators require. @status:spec/done",
-      "line": 404,
+      "line": 409,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#HIST-INIT-KINDS"
     },
     {
@@ -210606,25 +210657,25 @@
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "**2026-11-03.** `#INIT-ROOT-ROLE`: the closing hint names `vibe install <group>/<name>` and the trailer names a package a package (B-202); the nested form honours `--link`, and the forms without a boot snippet refuse it (B-211); `--translates` is parsed as a coordinate and refused before any write when it is not one, and the title is escaped in the README and the XML page (B-229). @status:spec/done",
-      "line": 405,
+      "line": 410,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#HIST-INIT-HINT-LINK"
     },
     {
       "anchor": "initialization",
-      "content_hash": "sha256:b25d3e0a8149a8172a1417b760e3beb0f481a42ffe271b4b9b1fe9e2a5fa3674",
+      "content_hash": "sha256:1427a21c298ba258851a07577623536f8a16821097077e089c00b3bec24cea16",
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
       "heading": "Root declaration selection",
-      "line": 408,
+      "line": 413,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#initialization"
     },
     {
       "anchor": "INIT-ROOT-ROLE",
-      "content_hash": "sha256:fc4433637ba25999255aa9cb10f0b9680657aec806b6e797678f5ec632f2e358",
+      "content_hash": "sha256:91ccc7521ef32a79c3c320cf04e7075d0295ccb465aa4a842552f89ff43424ed",
       "doc_path": "common/PROP-024",
       "file": "vibevm/vibespecs/common/PROP-024-code-bearing-packages.xml",
-      "heading": "Owner request, 2026-10-02: ordinary interactive vibe init offers project or package as mutually exclusive root declarations in the same project-shaped target. Before any interactive field entry, init explains the coordinate org.acme/package-name and the meaning of group and name. New interactive roots collect a valid reverse-DNS group first, the name second, and only then select project/package and gather remaining metadata. Supplied flags skip their matching questions without changing this order. Noninteractive project initialization may omit its group; package initialization requires one. Internal single hyphens are valid in package names (for example package-name); core package-name edge/double-hyphen restrictions remain unchanged. The explicit --type project|package and --group flags provide the same role and namespace choice without a terminal. No explicit role in noninteractive mode preserves the project default. Existing init package and init group forms retain their nested-package/group behavior. All field dialogs suspend progress indefinitely. The selected package kind and supplied metadata must reach the created manifest. Invalid identities and conflicting role requests are rejected before scaffold or user-settings writes; reinitialization preserves existing authored files and does not silently convert roles. Nothing is written before validation: in the root form and the nested form alike, the manifest the scaffold will write is parsed and validated as `vibe check` would before the first directory or file is created, the nested form's project container included, so a refusal of any kind leaves the target as it was, absent or untouched. A kind whose validator demands a row gets a placeholder row that passes it, the same in both forms. `--kind mcp` writes one `[[binary]]` and one `[[mcp_server]]`, both named after the package, the server naming the binary (a local stdio server, so no `transport` and no `url`), and the binary's placeholder crate at `crates/<name>/` (`Cargo.toml` with its own empty `[workspace]` and a `src/main.rs` that exits). `--kind remap` writes one `[[remap]]` row with the `prefix` key, which needs no digest: the `https://` host of the package's own group (`org.example` is `example.org`) rewritten to `https://mirror.<host>/`, with a `reason` saying it is an example; the nested form writes no `[boot_snippet]` and no boot lane for it, because a `remap` package may carry neither (PROP-066 `#package`). `--link static|dynamic` sets the nested package's `[boot_snippet].link`, `dynamic` when absent, in a new project container and an existing one alike; a root declaration and a `doc` or `remap` package write no boot snippet, so each refuses the flag before any write. `--translates` is parsed by the package-reference parser `vibe install` uses and must be a bare `<group>/<name>`, without a kind or a version; any other value is refused before any write, and the title derived from it is escaped for Markdown in the README and for XML in the example page. Every form closes with the install hint in the coordinate syntax the resolver takes, `vibe install <group>/<name>` with the example `org.vibevm.world/wal`, and its trailer names the result a project or a package. @status:impl/done",
-      "line": 409,
+      "heading": "Owner request, 2026-10-02: ordinary interactive vibe init offers project or package as mutually exclusive root declarations in the same project-shaped target. Before any interactive field entry, init explains the coordinate org.acme/package-name and the meaning of group and name. New interactive roots collect a valid reverse-DNS group first, the name second, and only then select project/package and gather remaining metadata. Supplied flags skip their matching questions without changing this order. Noninteractive project initialization may omit its group; package initialization requires one. Internal single hyphens are valid in package names (for example package-name); core package-name edge/double-hyphen restrictions remain unchanged. The explicit --type project|package and --group flags provide the same role and namespace choice without a terminal. No explicit role in noninteractive mode preserves the project default. Existing init package and init group forms retain their nested-package/group behavior. All field dialogs suspend progress indefinitely. The selected package kind and supplied metadata must reach the created manifest. Invalid identities and conflicting role requests are rejected before scaffold or user-settings writes; reinitialization preserves existing authored files and does not silently convert roles. Nothing is written before validation: in the root form and the nested form alike, the manifest the scaffold will write is parsed and validated as `vibe check` would before the first directory or file is created, the nested form's project container included, so a refusal of any kind leaves the target as it was, absent or untouched. A kind whose validator demands a row gets a placeholder row that passes it, the same in both forms. `--kind mcp` writes one `[[binary]]` and one `[[mcp_server]]`, both named after the package, the server naming the binary (a local stdio server, so no `transport` and no `url`), and the binary's placeholder crate at `crates/<name>/` (`Cargo.toml` with its own empty `[workspace]` and a `src/main.rs` that exits). `--kind remap` writes one `[[remap]]` row with the `prefix` key, which needs no digest: the `https://` host of the package's own group (`org.example` is `example.org`) rewritten to `https://mirror.<host>/`, with a `reason` saying it is an example; the nested form writes no `[boot_snippet]` and no boot lane for it, because a `remap` package may carry neither (PROP-066 `#package`). `--link static|dynamic` sets the nested package's `[boot_snippet].link`, `dynamic` when absent, in a new project container and an existing one alike; a root declaration and a `doc` or `remap` package write no boot snippet, so each refuses the flag before any write. `--translates` is parsed by the package-reference parser `vibe install` uses and must be a bare `<group>/<name>`, without a kind or a version; any other value is refused before any write, and the title derived from it is escaped for Markdown in the README and for XML in the example page. Every form closes with the install hint in the coordinate syntax the resolver takes, `vibe install <group>/<name>` with the example `org.vibevm.world/wal`, and its trailer names the result a project or a package. 2026-12-10 wizard extension: `vibe init` exposes all three format axes (`--format normal|simple`, `--spec-format mixed|markdown|xml`, `--materialization copy|hardlink|in-place`) and writes `epoch = 1` + metadata on both roles; interactive `vibe init` offers Normal (in-repo) vs Stealth (out-of-tree, PROP-074 `#STEALTH-OVERRIDE-BINDING`), collects bilingual `[F1]`-documented choices including custom-or-preset license (`Your own`, `Proprietary`, `UPL-1.0`, `Apache-2.0`, `MIT`, `GPLv3`), and asks whether materialized `vibedeps/` should be committed in Git or excluded via `.gitignore` and `[install] gitignore_deps = true`. @status:impl/done",
+      "line": 414,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#INIT-ROOT-ROLE"
     },
     {
@@ -227239,7 +227290,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:b8573347d2fc4bff339f07376020b9eb8be0b07c52daf8a1cce59ee66e567d7b",
+      "content_hash": "sha256:60bbb1aafd9335cb42e5617cfe26917d414f7ea18d0ced29739abef565557b50",
       "doc_path": "common/PROP-067",
       "file": "vibevm/vibespecs/common/PROP-067-terminal-display-language.xml",
       "heading": "PROP-067 — The terminal display language: blocks, a gutter, a fold, one palette",
@@ -227356,10 +227407,10 @@
     },
     {
       "anchor": "question",
-      "content_hash": "sha256:acc90bbbd47b2f0b68394a83d2a73cd6275c8fd5cf6c28a94ccaf8032acf6f0c",
+      "content_hash": "sha256:e4c21b0202115f76219f8ca3e115f7992638e9be95a73310a0f138a5e81b64da",
       "doc_path": "common/PROP-067",
       "file": "vibevm/vibespecs/common/PROP-067-terminal-display-language.xml",
-      "heading": "A question is a block: `? <prompt>` in the gutter, its choices as a list under it at column 2 with the selected row highlighted, the key legend as one dim hint line under the list, a blank line before and after. When answered, the block collapses to `✓ <prompt>  <value>` with the value in the `ok` role and bold — exactly the shape of a finished step, because a question answered is work done. The wizard's answers therefore accumulate as a list at the top of the screen, above the rule that opens the plan. The shared prompt theme of PROP-065 `#display` is the implementation of this paragraph; its column rules (name, id, description, detected) are the `#list` rules applied to choices. `dialoguer` draws no footer under a list, so the key legend is printed once per process, dim, above the first list question rather than under it. A yes-or-no question whose body is the thing being decided — a remap offer, the download of the documentation shell — prints that body under its `?` gutter line before the prompt, and only the prompt collapses: the body stays above the `✓` line as the record of what was answered, and the collapsed line may say what was decided (`✓ remap offer  accepted org.corp/intranet`) rather than `yes`. A yes-or-no question is a list of two rows, `yes` and `no`, with the marker on the default; it takes no letter answers, so the keyboard layout never matters, and escape interrupts the command rather than answering `no`. A question asked while a progress panel is on screen releases the panel's key reader first. @status:spec/done",
+      "heading": "A question is a block: `? <prompt>` in the gutter, its choices as a list under it at column 2 with the selected row highlighted, the key legend as one dim hint line under the list, a blank line before and after. When answered, the block collapses to `✓ <prompt>  <value>` with the value in the `ok` role and bold — exactly the shape of a finished step, because a question answered is work done. The wizard's answers therefore accumulate as a list at the top of the screen, above the rule that opens the plan. The shared prompt theme of PROP-065 `#display` is the implementation of this paragraph; its column rules (name, id, description, detected) are the `#list` rules applied to choices. `dialoguer` draws no footer under a list, so the key legend is printed once per process, dim, above the first list question rather than under it. A yes-or-no question whose body is the thing being decided — a remap offer, the download of the documentation shell — prints that body under its `?` gutter line before the prompt, and only the prompt collapses: the body stays above the `✓` line as the record of what was answered, and the collapsed line may say what was decided (`✓ remap offer  accepted org.corp/intranet`) rather than `yes`. A yes-or-no question is a list of two rows, `yes` and `no`, with the marker on the default; it takes no letter answers, so the keyboard layout never matters, and escape interrupts the command rather than answering `no`. A question asked while a progress panel is on screen releases the panel's key reader first. 2026-12-10 contextual help and inline custom choice extension: interactive wizard questions may attach a bilingual (`vibe.ui.language`) contextual help mini-article toggled inline under the active prompt via `[F1]` or `Alt+?` / `Alt+H` (and bare `?` on pure list choices only, so `?` remains ordinary text in free-text inputs and inline custom rows); hybrid choice prompts (such as License) may present an inline editable first row (`Your own: <input>`) above preset rows, collapsing on confirmation to the same `✓ <prompt>  <value>` line. @status:spec/done",
       "line": 18,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-067#question"
     },
@@ -230064,7 +230115,7 @@
     },
     {
       "anchor": "STEALTH-OVERRIDE-BINDING",
-      "content_hash": "sha256:6273ca67ada9f586ccc6b361a0d27166bc13f99266835f8aada163ffff9e645d",
+      "content_hash": "sha256:4c5d41ef4ae07a9badbcb6a5ef5bea1f4bfbb820aa224a943552cb7e3d0fb829",
       "doc_path": "common/PROP-074",
       "file": "vibevm/vibespecs/common/PROP-074-user-project.xml",
       "heading": "Stealth Out-of-Repo Override Binding",

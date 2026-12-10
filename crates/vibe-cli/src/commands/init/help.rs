@@ -5,6 +5,14 @@ use crate::commands::tg_i18n::{UiLang, current_lang};
 /// Interactive wizard field identifier for contextual `[F1]` help.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum InitField {
+    Location,
+    StealthCwdRole,
+    SourceDir,
+    VibeDirChoice,
+    VibeDir,
+    StealthAlias,
+    StealthMaterialize,
+    CommitDeps,
     Group,
     Name,
     Role,
@@ -34,6 +42,30 @@ pub(super) fn intro_banner(lang: UiLang) -> &'static str {
 /// Short localized prompt label for each wizard field.
 pub(super) fn label(field: InitField, package: bool, lang: UiLang) -> &'static str {
     match field {
+        InitField::Location => lang.tr("Project mode", "Режим проекта (обычный / stealth)"),
+        InitField::StealthCwdRole => {
+            lang.tr("Role of current directory", "Что находится в текущей папке")
+        }
+        InitField::SourceDir => lang.tr(
+            "Source repository directory",
+            "Папка с исходниками (Git-репозиторий)",
+        ),
+        InitField::VibeDirChoice => {
+            lang.tr("Where to store the Vibe project", "Где хранить Vibe-проект")
+        }
+        InitField::VibeDir => lang.tr("External Vibe project directory", "Папка для Vibe-проекта"),
+        InitField::StealthAlias => lang.tr(
+            "Stealth binding alias (optional)",
+            "Псевдоним stealth-связки (необязательно)",
+        ),
+        InitField::StealthMaterialize => lang.tr(
+            "Install local git-excluded redirects?",
+            "Создать локальные git-excluded редиректы?",
+        ),
+        InitField::CommitDeps => lang.tr(
+            "Commit materialized vibedeps/ in Git?",
+            "Хранить материализованные vibedeps/ в Git?",
+        ),
         InitField::Group => lang.tr("Group (reverse-DNS)", "Группа (reverse-DNS)"),
         InitField::Name if package => lang.tr("Package name", "Имя пакета"),
         InitField::Name => lang.tr("Name within the group", "Имя внутри группы"),
@@ -57,6 +89,98 @@ pub(super) fn label(field: InitField, package: bool, lang: UiLang) -> &'static s
 /// Contextual mini-article displayed when the user presses `[F1]` on a prompt.
 pub(super) fn article(field: InitField, lang: UiLang) -> &'static str {
     match field {
+        InitField::Location => lang.tr(
+            "Chooses whether VibeVM files live inside your repository or out-of-tree (stealth).\n\n\
+             - Normal (in-repo): writes `vibe.toml` and `vibevm/` right inside the project.\n\
+               Pros: shared with the whole team via Git; zero local setup for teammates; works with any agent out of the box.\n\
+               Cons: adds `vibe.toml` and `vibevm/` files to the repository.\n\n\
+             - Stealth (out-of-tree): keeps the source Git repository 100% free of tracked VibeVM files and binds an external Vibe project via `~/.vibe/override-bindings.toml`.\n\
+               Pros: zero noise in upstream/client repos; all linked worktrees of the repo automatically share the same binding.\n\
+               Cons: local to your machine (unless you keep the Vibe project in a separate private Git repo).",
+            "Определяет, будут ли файлы VibeVM храниться прямо в репозитории или вынесены наружу (stealth).\n\n\
+             - Обычный (in-repo): создаёт `vibe.toml` и `vibevm/` прямо внутри проекта.\n\
+               Плюсы: спеки и правила общие для всей команды через Git; коллегам ничего не нужно настраивать; работает с любыми агентами сразу после клонирования.\n\
+               Минусы: добавляет `vibe.toml` и `vibevm/` в репозиторий.\n\n\
+             - Stealth (out-of-tree): оставляет репозиторий с кодом полностью чистым (0 отслеживаемых файлов VibeVM), а Vibe-проект хранит отдельно и привязывает через `~/.vibe/override-bindings.toml`.\n\
+               Плюсы: никакого шума в чужом/корпоративном репозитории; все worktree этого репозитория автоматически разделяют одну привязку.\n\
+               Минусы: связка локальна для вашей машины (но сам Vibe-проект можно хранить в отдельном приватном Git-репозитории).",
+        ),
+        InitField::StealthCwdRole => lang.tr(
+            "Tells the wizard what the directory you ran `vibe init` from represents.\n\n\
+             You can run `vibe init` from anywhere and still override both paths in the next prompts — this only chooses smart defaults:\n\
+             - Source repository: most common case (you ran `vibe init` inside your code repo).\n\
+             - Vibe project directory: you ran `vibe init` inside a dedicated specs folder and will point it at a code repo elsewhere.\n\
+             - Neither: enter both paths manually.",
+            "Подсказывает мастеру, в какой именно папке вы сейчас запустили `vibe init`.\n\n\
+             Запускать `vibe init` можно из любой папки на диске, а оба пути всё равно можно переопределить на следующих шагах — этот выбор лишь задаёт удобные значения по умолчанию:\n\
+             - Папка с исходниками: самый частый случай (вы запустили `vibe init` внутри репозитория с кодом).\n\
+             - Папка Vibe-проекта: вы находитесь в отдельной папке со спеками и сейчас укажете путь к репозиторию с кодом.\n\
+             - Ни то, ни другое: ввести оба пути вручную.",
+        ),
+        InitField::SourceDir => lang.tr(
+            "Path to the target Git repository containing your real source code (supports `~/`).\n\n\
+             Why it matters: VibeVM binds stealth projects by the repository's canonical `--git-common-dir`, so switching branches never breaks the link and every linked worktree inherits the same stealth project automatically.\n\n\
+             Example: `~/git/client-billing-api`.",
+            "Путь к целевому Git-репозиторию с настоящими исходниками (поддерживается `~/`).\n\n\
+             Почему это важно: VibeVM привязывает stealth-проект к каноническому `--git-common-dir`, поэтому переключение веток не ломает связку, а все linked worktrees этого репозитория автоматически подхватывают тот же stealth-проект.\n\n\
+             Пример: `~/git/client-billing-api`.",
+        ),
+        InitField::VibeDirChoice => lang.tr(
+            "Chooses where the stealth Vibe project (`vibe.toml` + `vibevm/`) physically lives:\n\n\
+             - Managed slot (`~/.vibe/project-overrides/<id>/`): zero folder management — Vibe creates and owns the directory automatically.\n\
+               Pros: fastest setup, nothing to organize.\n\
+               Cons: opaque hex folder name; harder to version in Git or sync across machines.\n\n\
+             - Custom directory (via `location.toml` pointer): store or adopt a Vibe project anywhere on disk (e.g. `~/git/my-specs/client-a`).\n\
+               Pros: human-readable path; easy to commit in your own private specs repo and sync across machines.\n\
+               Cons: you manage that folder yourself.",
+            "Выбирает, где физически хранится stealth Vibe-проект (`vibe.toml` + `vibevm/`):\n\n\
+             - Стандартный слот (`~/.vibe/project-overrides/<id>/`): Vibe сам создаёт и обслуживает папку.\n\
+               Плюсы: моментальная настройка, не нужно придумывать путь.\n\
+               Минусы: техническое имя папки из 32 hex-символов; неудобно версионировать в Git и переносить между машинами.\n\n\
+             - Своя папка на диске (через указатель `location.toml`): хранить или привязать уже существующий Vibe-проект в любом месте (например, `~/git/my-specs/client-a`).\n\
+               Плюсы: понятный путь; можно коммитить спеки в свой отдельный приватный Git-репозиторий.\n\
+               Минусы: за существованием этой папки следите вы сами.",
+        ),
+        InitField::VibeDir => lang.tr(
+            "Directory where the out-of-tree Vibe project (`vibe.toml` and `vibevm/`) will live (supports `~/`).\n\n\
+             Why it matters: can be a new folder (Vibe will initialize it) or an existing Vibe `[project]` directory (Vibe will bind it without overwriting `vibe.toml`). Must stay outside the target source repository.\n\n\
+             Examples: `~/git/my-stealth-specs/billing-api`, `/data/specs/client-a`.",
+            "Папка на диске, где будет храниться внешний Vibe-проект (`vibe.toml` и `vibevm/`, поддерживается `~/`).\n\n\
+             Почему это важно: можно указать новую папку (Vibe создаст проект там) или уже существующий Vibe `[project]` (Vibe привяжет его без перезаписи `vibe.toml`). Папка должна лежать вне целевого репозитория с исходниками.\n\n\
+             Примеры: `~/git/my-stealth-specs/billing-api`, `/data/specs/client-a`.",
+        ),
+        InitField::StealthAlias => lang.tr(
+            "Short human-readable name for this stealth binding in `~/.vibe/override-bindings.toml` (1-80 ASCII letters, digits, `-`, `_`; optional).\n\n\
+             Why it matters: shown in `vibe user override status` and lets you attach another clone of the same repo via `vibe user override bind --alias <alias>`. Leave empty to auto-generate a hash-based alias.\n\n\
+             Examples: `client-billing`, `work-api`.",
+            "Короткое понятное имя для этой stealth-связки в `~/.vibe/override-bindings.toml` (латиница, цифры, `-`, `_`; необязательно).\n\n\
+             Почему это важно: отображается в `vibe user override status` и позволяет легко привязать другой клон репозитория командой `vibe user override bind --alias <alias>`. Если оставить пустым — сгенерируется автоматически.\n\n\
+             Примеры: `client-billing`, `work-api`.",
+        ),
+        InitField::StealthMaterialize => lang.tr(
+            "Controls whether to write untracked local redirect files (`CLAUDE.local.md`, `AGENTS.md`, `GEMINI.md`, etc.) into the source worktree and exclude them via `.git/info/exclude`.\n\n\
+             - No (default): keeps the source working tree 100% untouched. Use `vibe agent <launcher>` or `vibe wt agent <launcher>` to inject your stealth instructions automatically.\n\
+             - Yes (`materialize-local`): helpful if you launch Claude/Codex/Gemini directly from the terminal without `vibe agent`. Tracked files and your own untracked files are never overwritten, and you can undo anytime with `vibe user override materialize-local --remove`.",
+            "Определяет, нужно ли сразу создать локальные файлы-редиректы (`CLAUDE.local.md`, `AGENTS.md`, `GEMINI.md` и др.) в корне исходников и скрыть их через `.git/info/exclude`.\n\n\
+             - Нет (по умолчанию): рабочее дерево исходников остаётся на 100% нетронутым; инструкции подгружаются автоматически при запуске через `vibe agent` или `vibe wt agent`.\n\
+             - Да (`materialize-local`): полезно, если вы запускаете Claude/Codex/Gemini напрямую в терминале в обход `vibe agent`. Отслеживаемые Git и ваши личные файлы не перезаписываются, а убрать редиректы всегда можно через `vibe user override materialize-local --remove`.",
+        ),
+        InitField::CommitDeps => lang.tr(
+            "Controls whether materialized dependency files in `vibevm/vibedeps/` are committed to Git or excluded via `.gitignore` (sets `[install] gitignore_deps = true` in `vibe.toml`).\n\n\
+             - Yes — commit `vibedeps/` in Git (recommended):\n\
+               Pros: anyone (and any AI agent) can clone the repo and immediately read every rule, spec, and boot lane EVEN WITHOUT VibeVM installed on their machine; 100% reproducible offline reviews.\n\
+               Cons: dependency updates appear in Git diffs and add files to the repository.\n\n\
+             - No — ignore `/vibevm/vibedeps/` in `.gitignore`:\n\
+               Pros: smaller repo and cleaner PR diffs (only `vibe.toml` and `vibe.lock` are committed).\n\
+               Cons: every teammate and CI runner must have VibeVM installed and run `vibe install` before agents can see dependency rules.",
+            "Определяет, будут ли материализованные файлы зависимостей в `vibevm/vibedeps/` коммититься в Git или игнорироваться через `.gitignore` (записывает `[install] gitignore_deps = true` в `vibe.toml`).\n\n\
+             - Да — хранить `vibedeps/` в Git (рекомендуется):\n\
+               Плюсы: любой человек с любым AI-агентом может зайти в репозиторий и сразу полноценно работать по всем правилам и спекам, ДАЖЕ ЕСЛИ у него вообще не установлен VibeVM на компьютере; полная воспроизводимость офлайн.\n\
+               Минусы: обновления зависимостей попадают в git diff и увеличивают число файлов в репозитории.\n\n\
+             - Нет — добавить `/vibevm/vibedeps/` в `.gitignore`:\n\
+               Плюсы: чистые PR-диффы и меньший размер репозитория (в Git лежат только `vibe.toml` и `vibe.lock`).\n\
+               Минусы: каждому разработчику и в CI потребуется установленный VibeVM и запуск `vibe install`, иначе агенты не увидят зависимости.",
+        ),
         InitField::Group => lang.tr(
             "Namespace of your organization or author in reverse-DNS form.\n\n\
              Why it matters: together with the name it forms the permanent coordinate `<group>/<name>`. Other projects will depend on it and cite its specs via `spec://<group>/<name>/...` (for example `spec://org.acme/billing-api/common/PROP-001`).\n\n\
@@ -178,7 +302,15 @@ pub(super) fn article(field: InitField, lang: UiLang) -> &'static str {
 mod tests {
     use super::*;
 
-    const ALL_FIELDS: [InitField; 11] = [
+    const ALL_FIELDS: [InitField; 19] = [
+        InitField::Location,
+        InitField::StealthCwdRole,
+        InitField::SourceDir,
+        InitField::VibeDirChoice,
+        InitField::VibeDir,
+        InitField::StealthAlias,
+        InitField::StealthMaterialize,
+        InitField::CommitDeps,
         InitField::Group,
         InitField::Name,
         InitField::Role,

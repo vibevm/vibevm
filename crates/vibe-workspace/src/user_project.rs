@@ -5,6 +5,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#USER-PROJECT-INIT-SAFETY");
 
 pub mod bindings;
+pub mod location;
 pub mod stealth;
 
 use specmark::spec;
@@ -64,7 +65,7 @@ impl Initialized {
 }
 
 /// Retain the filesystem anchor separately from every selected component.
-fn anchor(root: &Path) -> FsResult<(Project, Vec<String>)> {
+pub(super) fn anchor(root: &Path) -> FsResult<(Project, Vec<String>)> {
     if !root.is_absolute() {
         return Err(fs_error("the personal project root must be absolute"));
     }
@@ -97,7 +98,7 @@ fn anchor(root: &Path) -> FsResult<(Project, Vec<String>)> {
     Ok((Project::open(&base)?, names))
 }
 
-fn walk(project: &Project, names: &[String]) -> FsResult<Option<Pinned>> {
+pub(super) fn walk(project: &Project, names: &[String]) -> FsResult<Option<Pinned>> {
     let mut directory = project.root_dir()?;
     for name in names {
         let Some(child) = directory.open_child_checked(name)? else {

@@ -44,6 +44,55 @@ pub(crate) mod worktree_exit;
 pub(crate) mod worktree_mods;
 use store_access::StoreAccess;
 
+pub(crate) fn resolve_explicit_dir(base: &Path, raw: &Path, flag: &str) -> Result<PathBuf> {
+    let candidate = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else {
+        base.join(raw)
+    };
+    let canonical = candidate
+        .canonicalize()
+        .with_context(|| format!("{flag} directory does not exist: {}", candidate.display()))?;
+    anyhow::ensure!(
+        canonical.is_dir(),
+        "{flag} must be a directory: {}",
+        canonical.display()
+    );
+    Ok(canonical)
+}
+
+/// Resolve which VibeVM project supplies specs/boot/deps for a launch in `target`.
+/// Priority: explicit `--vibe-dir` > in-repo `vibe.toml` > bound stealth override > fallback.
+pub(crate) fn resolve_source_project(
+    cwd: &Path,
+    target: &Path,
+    explicit_vibe_dir: Option<&Path>,
+    fallback_kind: &'static str,
+) -> Result<(PathBuf, &'static str)> {
+    if let Some(raw) = explicit_vibe_dir {
+        let dir = resolve_explicit_dir(cwd, raw, "--vibe-dir")?;
+        anyhow::ensure!(
+            dir.join("vibe.toml").is_file(),
+            "--vibe-dir does not contain a `vibe.toml` manifest: {}",
+            dir.display()
+        );
+        return Ok((dir, "explicit-vibe-dir"));
+    }
+    if target.join("vibe.toml").try_exists()? {
+        return Ok((target.to_path_buf(), "in-repo"));
+    }
+    if vibe_workspace::user_project::stealth::Repository::discover(target).is_ok()
+        && let Some(settings) = vibe_core::settings::settings_dir()
+        && let Some(stealth_root) =
+            vibe_workspace::user_project::stealth::resolve_stealth_override_for_path(
+                &settings, target,
+            )?
+    {
+        return Ok((stealth_root, "stealth-override"));
+    }
+    Ok((target.to_path_buf(), fallback_kind))
+}
+
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-SOFT-LAUNCH")]
 pub(crate) fn run(ctx: &output::Context, argv: Vec<String>, offline: bool) -> Result<i32> {
     let request = Request::parse(argv, false)?;
@@ -53,11 +102,17 @@ pub(crate) fn run(ctx: &output::Context, argv: Vec<String>, offline: bool) -> Re
         env.offline |= offline;
         return crate::commands::wt::agent::launch_request(ctx, &cwd, &env, false, request);
     }
+    let target = match request.source_dir.as_deref() {
+        Some(raw) => resolve_explicit_dir(&cwd, raw, "--source-dir")?,
+        None => cwd.clone(),
+    };
+    let (source_root, source_kind) =
+        resolve_source_project(&cwd, &target, request.vibe_dir.as_deref(), "in-repo")?;
     Ok(launch_at(
         ctx,
-        &cwd,
-        &cwd,
-        "in-repo",
+        &target,
+        &source_root,
+        source_kind,
         request,
         LaunchDisposition::Replace,
     )?
@@ -89,7 +144,7 @@ pub(crate) fn launch_at(
     let config = AgentsConfig::load(&settings).map_err(AppError::from)?;
     let launcher = launchers::resolve(&settings, &config, &name)?;
     options.validate(launcher.kind)?;
-    let store = StoreAccess::resolve(target_dir, launcher.kind, no_store)?;
+    let store = StoreAccess::resolve(source_root, launcher.kind, no_store)?;
     let child_env = process::ChildEnv {
         cwd: target_dir,
         store: store.value.as_deref(),

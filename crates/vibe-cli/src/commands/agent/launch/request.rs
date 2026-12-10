@@ -6,6 +6,7 @@ use super::{
     worktree_mods::{WorktreeMods, WorktreeTarget},
 };
 use anyhow::{Context, Result, ensure};
+use std::path::PathBuf;
 
 pub(crate) struct Request {
     pub name: Option<String>,
@@ -14,6 +15,8 @@ pub(crate) struct Request {
     pub dry_run: bool,
     pub json: bool,
     pub no_store: bool,
+    pub source_dir: Option<PathBuf>,
+    pub vibe_dir: Option<PathBuf>,
     pub prefix: PrefixFlags,
     pub worker: bool,
     pub native: Vec<String>,
@@ -32,6 +35,7 @@ impl Request {
         let name = (!pick).then_some(first);
         let mut mods = WorktreeMods::new(hosted);
         let (mut dry_run, mut json, mut no_store) = (false, false, false);
+        let (mut source_dir, mut vibe_dir) = (None, None);
         let mut header = Vec::new();
         while let Some(word) = words.peek().cloned() {
             if word == "--" {
@@ -49,6 +53,8 @@ impl Request {
                             | "--force-merge"
                             | "--force-remove"
                             | "--no-store-access"
+                            | "--source-dir"
+                            | "--vibe-dir"
                             | "--dry-run"
                             | "--json"
                             | "--worker-prefix"
@@ -62,6 +68,14 @@ impl Request {
             }
             words.next();
             if mods.take(&word, &mut words)? {
+                continue;
+            }
+            if let Some(val) = take_path_flag("--source-dir", &word, &mut words)? {
+                source_dir = Some(val);
+                continue;
+            }
+            if let Some(val) = take_path_flag("--vibe-dir", &word, &mut words)? {
+                vibe_dir = Some(val);
                 continue;
             }
             match word.as_str() {
@@ -88,7 +102,10 @@ impl Request {
         let prefix = PrefixFlags::take(&mut header)?;
         let worker = worker_prefix::take(&mut header)?;
         let mut native = header;
-        let mut consume_boundary = hosted || mods.target != WorktreeTarget::Plain;
+        let mut consume_boundary = hosted
+            || mods.target != WorktreeTarget::Plain
+            || source_dir.is_some()
+            || vibe_dir.is_some();
         for word in words {
             if consume_boundary && word == "--" {
                 consume_boundary = false;
@@ -103,9 +120,33 @@ impl Request {
             dry_run,
             json,
             no_store,
+            source_dir,
+            vibe_dir,
             prefix,
             worker,
             native,
         })
     }
+}
+
+fn take_path_flag(
+    flag: &str,
+    word: &str,
+    words: &mut std::iter::Peekable<std::vec::IntoIter<String>>,
+) -> Result<Option<PathBuf>> {
+    if word == flag {
+        let value = words
+            .next()
+            .with_context(|| format!("{flag} requires a directory path"))?;
+        ensure!(!value.trim().is_empty(), "{flag} path cannot be empty");
+        return Ok(Some(PathBuf::from(value)));
+    }
+    if let Some(rest) = word
+        .strip_prefix(flag)
+        .and_then(|tail| tail.strip_prefix('='))
+    {
+        ensure!(!rest.trim().is_empty(), "{flag} path cannot be empty");
+        return Ok(Some(PathBuf::from(rest)));
+    }
+    Ok(None)
 }
