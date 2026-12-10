@@ -88,7 +88,7 @@ pub(super) fn target_sort_key(target: &str) -> usize {
 }
 
 /// The canonical order of components inside a bundle manifest: the
-/// wire strings themselves, ascending. Current manifests contain `vibe`, `vibe-app-proxy`,
+/// wire strings themselves, ascending. Current manifests contain `jsonslug`, `vibe`, `vibe-app-proxy`,
 /// `vibe-index`, `vwt`; historical manifests retain their smaller sets.
 /// The generated component name derives no `Ord` — ordering is a property of
 /// the wire vocabulary, not of the Rust enum's declaration order — so the
@@ -105,17 +105,15 @@ pub(super) fn validate_components(
         .iter()
         .map(|component| component.name.as_str())
         .collect::<BTreeSet<_>>();
-    let historical = [
-        DistributionComponentName::Vibe.as_str(),
-        DistributionComponentName::VibeIndex.as_str(),
-    ]
-    .into_iter()
-    .collect::<BTreeSet<_>>();
-    let mut previous = historical.clone();
-    previous.insert(DistributionComponentName::VibeAppProxy.as_str());
-    let mut current = previous.clone();
-    current.insert(DistributionComponentName::Vwt.as_str());
-    if names.len() != components.len() || ![historical, previous, current].contains(&names) {
+    // Each release added one executable. Only complete prefixes are valid.
+    use DistributionComponentName::{Jsonslug, Vibe, VibeAppProxy, VibeIndex, Vwt};
+    let inventory = [Vibe, VibeIndex, VibeAppProxy, Vwt, Jsonslug];
+    if !(2..=inventory.len()).contains(&components.len())
+        || names.len() != components.len()
+        || !inventory[..components.len()]
+            .iter()
+            .all(|name| names.contains(name.as_str()))
+    {
         return Err(ReleaseManifestError::Components {
             target: target.to_string(),
         });
@@ -253,4 +251,32 @@ fn is_bundle_relative_file(value: &str) -> bool {
         }
     }
     saw_normal
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jsonslug_cannot_replace_a_historical_member() {
+        use DistributionComponentName::{Jsonslug, Vibe, VibeAppProxy, VibeIndex, Vwt};
+        for names in [
+            vec![Vibe, VibeIndex, VibeAppProxy, Jsonslug],
+            vec![Vibe, VibeIndex, Vwt, Jsonslug, Jsonslug],
+        ] {
+            let components = names
+                .into_iter()
+                .map(|name| DistributionComponent {
+                    path: name.as_str().into(),
+                    name,
+                    size: 1,
+                    digest: format!("sha256:{}", "a".repeat(64)),
+                })
+                .collect::<Vec<_>>();
+            assert!(matches!(
+                validate_components("x86_64-unknown-linux-gnu", &components),
+                Err(ReleaseManifestError::Components { .. })
+            ));
+        }
+    }
 }

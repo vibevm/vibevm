@@ -205,14 +205,6 @@ fn release(draft: bool) -> GithubRelease {
 pub(super) fn platform(target: &str) -> (PlatformDistributionFragment, Vec<u8>, Vec<u8>, Vec<u8>) {
     let version = Version::parse("1.0.0").unwrap();
     let vibe = format!("vibe:{target}").into_bytes();
-    let index = format!("vibe-index:{target}").into_bytes();
-    let vwt = format!("vwt:{target}").into_bytes();
-    let vwt_path = if target.contains("windows") {
-        "vwt.exe"
-    } else {
-        "vwt"
-    };
-    let proxy = format!("vibe-app-proxy:{target}").into_bytes();
     let source_zip = write_zip(&[
         ArchiveEntry {
             name: "Cargo.toml".to_string(),
@@ -226,48 +218,39 @@ pub(super) fn platform(target: &str) -> (PlatformDistributionFragment, Vec<u8>, 
         },
     ])
     .unwrap();
-    let windows = target == "x86_64-pc-windows-msvc";
-    let vibe_path = if windows { "vibe.exe" } else { "vibe" };
-    let index_path = if windows {
-        "vibe-index.exe"
+    let suffix = if target.contains("windows") {
+        ".exe"
     } else {
-        "vibe-index"
+        ""
     };
-    let proxy_path = if windows {
-        "vibe-app-proxy.exe"
-    } else {
-        "vibe-app-proxy"
-    };
+    let mut entries = Vec::new();
+    let mut components = Vec::new();
+    for name in [
+        DistributionComponentName::Vibe,
+        DistributionComponentName::VibeIndex,
+        DistributionComponentName::VibeAppProxy,
+        DistributionComponentName::Vwt,
+        DistributionComponentName::Jsonslug,
+    ] {
+        let path = format!("{}{suffix}", name.as_str());
+        let bytes = format!("{}:{target}", name.as_str()).into_bytes();
+        components.push(DistributionComponent {
+            name,
+            path: path.clone(),
+            size: bytes.len() as u64,
+            digest: sha256_digest(&bytes),
+        });
+        entries.push(ArchiveEntry {
+            name: path,
+            bytes,
+            mode: 0o755,
+        });
+    }
     let manifest = BundleDistributionManifest::new(
         version.clone(),
         COMMIT,
         target,
-        vec![
-            DistributionComponent {
-                name: DistributionComponentName::Vibe,
-                path: vibe_path.to_string(),
-                size: vibe.len() as u64,
-                digest: sha256_digest(&vibe),
-            },
-            DistributionComponent {
-                name: DistributionComponentName::VibeIndex,
-                path: index_path.to_string(),
-                size: index.len() as u64,
-                digest: sha256_digest(&index),
-            },
-            DistributionComponent {
-                name: DistributionComponentName::VibeAppProxy,
-                path: proxy_path.to_string(),
-                size: proxy.len() as u64,
-                digest: sha256_digest(&proxy),
-            },
-            DistributionComponent {
-                name: DistributionComponentName::Vwt,
-                path: vwt_path.into(),
-                size: vwt.len() as u64,
-                digest: sha256_digest(&vwt),
-            },
-        ],
+        components,
         DistributionSourceArchive {
             path: DISTRIBUTION_SOURCE_ARCHIVE_FILENAME.to_string(),
             size: source_zip.len() as u64,
@@ -277,27 +260,7 @@ pub(super) fn platform(target: &str) -> (PlatformDistributionFragment, Vec<u8>, 
     )
     .unwrap();
     let manifest_bytes = manifest.to_json_bytes().unwrap();
-    let bundle = write_zip(&[
-        ArchiveEntry {
-            name: vibe_path.to_string(),
-            bytes: vibe.clone(),
-            mode: 0o755,
-        },
-        ArchiveEntry {
-            name: index_path.to_string(),
-            bytes: index,
-            mode: 0o755,
-        },
-        ArchiveEntry {
-            name: proxy_path.to_string(),
-            bytes: proxy,
-            mode: 0o755,
-        },
-        ArchiveEntry {
-            name: vwt_path.into(),
-            bytes: vwt,
-            mode: 0o755,
-        },
+    entries.extend([
         ArchiveEntry {
             name: DISTRIBUTION_SOURCE_ARCHIVE_FILENAME.to_string(),
             bytes: source_zip,
@@ -318,8 +281,8 @@ pub(super) fn platform(target: &str) -> (PlatformDistributionFragment, Vec<u8>, 
             bytes: b"readme".to_vec(),
             mode: 0o644,
         },
-    ])
-    .unwrap();
+    ]);
+    let bundle = write_zip(&entries).unwrap();
     let fragment = PlatformDistributionFragment::new(
         DistributionAsset {
             name: bundle_asset_name(&version, target),
@@ -537,7 +500,7 @@ mod workflow;
 
 #[test]
 fn a_manifest_reads_back_equal_whatever_order_its_components_were_pushed_in() {
-    // The bundle writer pushes `vibe`, `vibe-index`, `vibe-app-proxy`, `vwt`; the
+    // Component selection order need not match publication order; the
     // wire form sorts by name. Both sides must agree, or the writer refuses
     // its own ZIP (the 1.0.8 release run).
     let (fragment, _, _, _) = platform("x86_64-unknown-linux-gnu");
@@ -561,5 +524,8 @@ fn a_manifest_reads_back_equal_whatever_order_its_components_were_pushed_in() {
         .iter()
         .map(|component| component.name.as_str())
         .collect();
-    assert_eq!(names, ["vibe", "vibe-app-proxy", "vibe-index", "vwt"]);
+    assert_eq!(
+        names,
+        ["jsonslug", "vibe", "vibe-app-proxy", "vibe-index", "vwt"]
+    );
 }

@@ -90,6 +90,9 @@ pub struct DistributionComponent {
 /// unfamiliar name has no safe behaviour.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DistributionComponentName {
+    #[serde(rename = "jsonslug")]
+    Jsonslug,
+
     #[serde(rename = "vibe")]
     Vibe,
 

@@ -27,6 +27,7 @@ fn bundle(count: usize) -> Vec<u8> {
         ("vibe-index", DistributionComponentName::VibeIndex),
         ("vibe-app-proxy", DistributionComponentName::VibeAppProxy),
         ("vwt", DistributionComponentName::Vwt),
+        ("jsonslug", DistributionComponentName::Jsonslug),
     ]
     .into_iter()
     .take(count)
@@ -68,14 +69,18 @@ fn bundle(count: usize) -> Vec<u8> {
 fn verified_bundle_refuses_outer_hash_and_wrong_target() {
     let t = tempfile::tempdir().unwrap();
     let p = t.path().join("bundle.zip");
-    let b = bundle(4);
+    let b = bundle(5);
     std::fs::write(&p, &b).unwrap();
     let h = format!("{:x}", Sha256::digest(&b));
     assert!(verify_bundle(&p, &"0".repeat(64), "x86_64-unknown-linux-gnu").is_err());
     assert!(verify_bundle(&p, &h, "x86_64-pc-windows-msvc").is_err());
     let ok = verify_bundle(&p, &h, "x86_64-unknown-linux-gnu").unwrap();
     assert_eq!(std::fs::read(ok.directory.join("vwt")).unwrap(), b"code");
-    for count in [2, 3] {
+    assert_eq!(
+        std::fs::read(ok.directory.join("jsonslug")).unwrap(),
+        b"code"
+    );
+    for count in [2, 3, 4] {
         let b = bundle(count);
         std::fs::write(&p, &b).unwrap();
         let historical = verify_bundle(
@@ -87,9 +92,10 @@ fn verified_bundle_refuses_outer_hash_and_wrong_target() {
         assert!(historical.directory.join("vibe-index").is_file());
         assert_eq!(
             historical.directory.join("vibe-app-proxy").is_file(),
-            count == 3
+            count >= 3
         );
-        assert!(!historical.directory.join("vwt").exists());
+        assert_eq!(historical.directory.join("vwt").is_file(), count == 4);
+        assert!(!historical.directory.join("jsonslug").exists());
     }
 }
 #[test]

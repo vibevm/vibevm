@@ -62,7 +62,7 @@ pub enum ReleaseManifestError {
     )]
     UnsupportedTarget { target: String },
     #[error(
-        "bundle for `{target}` must contain `vibe` and `vibe-index`, optionally `vibe-app-proxy` or both `vibe-app-proxy` and `vwt`, once each \
+        "bundle for `{target}` must contain `vibe` and `vibe-index`, once each; additional components must be a complete prefix of `vibe-app-proxy`, `vwt`, `jsonslug`, once each \
          (violates spec://org.vibevm.core/vibevm/common/PROP-019#instances; \
          fix: rebuild the bundle with valid executable components)"
     )]

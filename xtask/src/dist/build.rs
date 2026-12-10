@@ -7,7 +7,6 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use semver::Version;
-use serde::Deserialize;
 use vibe_publish::{
     BundleDistributionManifest, DISTRIBUTION_MANIFEST_FILENAME, DISTRIBUTION_MANIFEST_MAX_BYTES,
     DISTRIBUTION_SOURCE_ARCHIVE_FILENAME, DistributionAsset, DistributionComponent,
@@ -27,10 +26,8 @@ mod bash;
 mod output;
 use output::{run_visible, write_output};
 
-const COMPONENT_VIBE: &str = "vibe";
-const COMPONENT_INDEX: &str = "vibe-index";
-const COMPONENT_VWT: &str = "vwt";
-const COMPONENT_PROXY: &str = "vibe-app-proxy";
+mod components;
+use components::{COMPONENTS, select_binaries};
 
 #[derive(Debug, Clone)]
 pub(crate) struct BuildOptions {
@@ -304,6 +301,8 @@ fn build_binaries(
         "vibe-bootstrap",
         "-p",
         "vibe-wt",
+        "-p",
+        "jsonslug",
         "--bins",
     ]);
     let output = command
@@ -344,81 +343,6 @@ fn cargo_command(snapshot: &SourceSnapshot, target_dir: &Path) -> Command {
     command
 }
 
-#[derive(Deserialize)]
-struct CargoMessage {
-    reason: String,
-    #[serde(default)]
-    target: Option<CargoTarget>,
-    #[serde(default)]
-    executable: Option<PathBuf>,
-}
-
-#[derive(Deserialize)]
-struct CargoTarget {
-    name: String,
-    kind: Vec<String>,
-}
-
-fn select_binaries(stdout: &[u8]) -> Result<BTreeMap<String, PathBuf>> {
-    let mut selected = BTreeMap::new();
-    for line in stdout
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-    {
-        let Ok(message) = serde_json::from_slice::<CargoMessage>(line) else {
-            continue;
-        };
-        if message.reason != "compiler-artifact" {
-            continue;
-        }
-        let Some(target) = message.target else {
-            continue;
-        };
-        let Some(executable) = message.executable else {
-            continue;
-        };
-        if !target.kind.iter().any(|kind| kind == "bin")
-            || !matches!(
-                target.name.as_str(),
-                COMPONENT_VIBE
-                    | COMPONENT_INDEX
-                    | COMPONENT_PROXY
-                    | COMPONENT_VWT
-                    | "vibe-installer"
-            )
-        {
-            continue;
-        }
-        if let Some(previous) = selected.insert(target.name.clone(), executable.clone())
-            && previous != executable
-        {
-            bail!(
-                "Cargo reported two executable paths for `{}`: `{}` and `{}`",
-                target.name,
-                previous.display(),
-                executable.display()
-            );
-        }
-    }
-    for required in [
-        COMPONENT_VIBE,
-        COMPONENT_INDEX,
-        COMPONENT_PROXY,
-        COMPONENT_VWT,
-    ] {
-        let path = selected
-            .get(required)
-            .with_context(|| format!("Cargo emitted no compiler-artifact for `{required}`"))?;
-        if !path.is_file() {
-            bail!(
-                "Cargo reported `{required}` at `{}`, but no file exists there",
-                path.display()
-            );
-        }
-    }
-    Ok(selected)
-}
-
 fn assemble_bundle(
     snapshot: &SourceSnapshot,
     version: &Version,
@@ -430,12 +354,7 @@ fn assemble_bundle(
     let mut entries = Vec::new();
     let mut components = Vec::new();
     let mut bootstrap_bytes = None;
-    for name in [
-        DistributionComponentName::Vibe,
-        DistributionComponentName::VibeIndex,
-        DistributionComponentName::VibeAppProxy,
-        DistributionComponentName::Vwt,
-    ] {
+    for name in COMPONENTS {
         let component = name.as_str();
         let bundle_name = format!("{component}{suffix}");
         let source = binaries
@@ -450,7 +369,7 @@ fn assemble_bundle(
             size: bytes.len() as u64,
             digest: sha256_digest(&bytes),
         });
-        if component == COMPONENT_VIBE {
+        if component == DistributionComponentName::Vibe.as_str() {
             bootstrap_bytes = Some(bytes.clone());
         }
         entries.push(ArchiveEntry {

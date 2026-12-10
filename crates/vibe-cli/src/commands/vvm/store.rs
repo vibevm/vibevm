@@ -29,6 +29,7 @@ pub use error::StoreError;
 
 #[path = "store_names.rs"]
 mod names;
+pub(super) use names::component_basename;
 pub use names::{APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME};
 
 /// Owns the on-disk layout under `$VIBEVM_INSTALL_ROOT/opt` (PROP-019 §2.4).
@@ -125,13 +126,11 @@ impl VersionStore {
         instance: u64,
         component: &vibe_publish::release_manifest::DistributionComponentName,
     ) -> PathBuf {
-        use vibe_publish::release_manifest::DistributionComponentName::*;
-        match component {
-            Vibe => self.binary_path(id, instance),
-            VibeIndex => self.index_binary_path(id, instance),
-            VibeAppProxy => self.app_proxy_binary_path(id, instance),
-            Vwt => self.vwt_binary_path(id, instance),
+        if *component == vibe_publish::release_manifest::DistributionComponentName::Vibe {
+            return self.binary_path(id, instance);
         }
+        self.instance_bin_dir(id, instance)
+            .join(component_basename(component))
     }
 
     pub fn app_proxy_binary_path(&self, id: &VersionId, instance: u64) -> PathBuf {

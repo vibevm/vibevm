@@ -38,7 +38,7 @@
       }
     },
     "distribution_component_name": {
-      "enum": ["vibe", "vibe-index", "vibe-app-proxy", "vwt"],
+      "enum": ["vibe", "vibe-index", "vibe-app-proxy", "vwt", "jsonslug"],
       "metadata": {
         "description": "Which runtime executable a bundle component is. Closed vocabulary: the installer resolves each component to a fixed destination path, so an unfamiliar name has no safe behaviour.",
         "x-vocabulary": "closed"

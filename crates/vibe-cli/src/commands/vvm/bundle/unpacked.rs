@@ -234,12 +234,7 @@ fn stage_members(
     for component in &manifest.components {
         let task = progress.task(format!("Copying {}", component.name.as_str()));
         task.set_progress(0, Some(component.size), "bytes");
-        let destination = match component.name {
-            DistributionComponentName::Vibe => bin_dir.join(BINARY_NAME),
-            DistributionComponentName::VibeIndex => bin_dir.join(INDEX_BINARY_NAME),
-            DistributionComponentName::Vwt => bin_dir.join(VWT_BINARY_NAME),
-            DistributionComponentName::VibeAppProxy => bin_dir.join(APP_PROXY_BINARY_NAME),
-        };
+        let destination = bin_dir.join(component_basename(&component.name));
         if let Err(error) = copy_member(
             &dir.join(&component.path),
             component.size,

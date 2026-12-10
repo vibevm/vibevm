@@ -95,6 +95,7 @@ impl DistributionComponentName {
         match self {
             Self::Vibe => "vibe",
             Self::VibeIndex => "vibe-index",
+            Self::Jsonslug => "jsonslug",
             Self::Vwt => "vwt",
             Self::VibeAppProxy => "vibe-app-proxy",
         }

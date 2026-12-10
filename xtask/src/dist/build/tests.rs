@@ -37,58 +37,44 @@ fn artifact_names_are_version_and_target_exact() {
 }
 
 #[test]
-fn cargo_messages_select_the_four_products_and_native_installer() {
+fn cargo_messages_select_the_five_products_and_native_installer() {
     let temp = tempfile::tempdir().unwrap();
-    let vibe = temp.path().join("vibe");
-    let index = temp.path().join("vibe-index");
-    let proxy = temp.path().join("vibe-app-proxy");
-    let vwt = temp.path().join("vwt");
-    std::fs::write(&vwt, b"vwt").unwrap();
-    let installer = temp.path().join("vibe-installer");
-    std::fs::write(&vibe, b"vibe").unwrap();
-    std::fs::write(&index, b"index").unwrap();
-    std::fs::write(&proxy, b"proxy").unwrap();
-    std::fs::write(&installer, b"installer").unwrap();
-    let lines = [
-        serde_json::json!({"reason":"compiler-artifact","target":{"name":"vwt","kind":["bin"]},"executable":vwt}),
-        serde_json::json!({
-            "reason": "compiler-artifact",
-            "target": {"name": "vibe-installer", "kind": ["bin"]},
-            "executable": installer
-        }),
-        serde_json::json!({
-            "reason": "build-script-executed",
-            "target": {"name": "ignored", "kind": ["bin"]},
-            "executable": temp.path().join("ignored")
-        }),
-        serde_json::json!({
-            "reason": "compiler-artifact",
-            "target": {"name": "vibe", "kind": ["bin"]},
-            "executable": vibe
-        }),
-        serde_json::json!({
-            "reason": "compiler-artifact",
-            "target": {"name": "vibe-index", "kind": ["bin"]},
-            "executable": index
-        }),
-        serde_json::json!({
-            "reason": "compiler-artifact",
-            "target": {"name": "vibe-app-proxy", "kind": ["bin"]},
-            "executable": proxy
-        }),
-    ];
-    let input = lines
-        .into_iter()
-        .map(|line| serde_json::to_string(&line).unwrap())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let selected = select_binaries(input.as_bytes()).unwrap();
-    assert_eq!(selected.len(), 5);
-    assert!(selected["vibe-installer"].is_file());
-    assert!(selected[COMPONENT_VIBE].is_file());
-    assert!(selected[COMPONENT_INDEX].is_file());
-    assert!(selected[COMPONENT_VWT].is_file());
-    assert!(selected[COMPONENT_PROXY].is_file());
+    let artifact = |name: &str, kind: &str| {
+        let path = temp.path().join(name);
+        fs::write(&path, name).unwrap();
+        serde_json::json!({"reason":"compiler-artifact", "target":{"name":name,"kind":[kind]}, "executable":path}).to_string()
+    };
+    let mut lines: Vec<_> = [
+        "vibe",
+        "vibe-index",
+        "vibe-app-proxy",
+        "vwt",
+        "vibe-installer",
+        "jsonslug-extra",
+    ]
+    .iter()
+    .map(|name| artifact(name, "bin"))
+    .collect();
+    lines.push(artifact("jsonslug", "example"));
+    assert!(
+        select_binaries(lines.join("\n").as_bytes())
+            .unwrap_err()
+            .to_string()
+            .contains("no compiler-artifact for `jsonslug`")
+    );
+    lines.push(artifact("jsonslug", "bin"));
+    let selected = select_binaries(lines.join("\n").as_bytes()).unwrap();
+    assert_eq!(selected.len(), 6);
+    for name in [
+        "vibe",
+        "vibe-index",
+        "vibe-app-proxy",
+        "vwt",
+        "vibe-installer",
+        "jsonslug",
+    ] {
+        assert_eq!(selected[name], temp.path().join(name));
+    }
 }
 
 #[test]
