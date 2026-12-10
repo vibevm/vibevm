@@ -34,7 +34,7 @@ fn next_id(rows: &[QuestionRow]) -> Result<String> {
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-QUESTIONS")]
 pub(super) fn run(ctx: &Context, args: ChangeAskArgs) -> Result<()> {
-    let home = change_home(&args.path)?;
+    let home = change_home(&args.path, &args.target_pair)?;
     let saved = read_saved_change(
         &home.selected_root,
         home.context.selected_node(),

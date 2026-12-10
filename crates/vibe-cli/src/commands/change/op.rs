@@ -36,8 +36,9 @@ pub(super) fn run(ctx: &Context, args: ChangeOpArgs) -> anyhow::Result<Option<u8
             op_id,
             change,
             path,
+            target_pair,
         } => {
-            let report = match super::selected(&path) {
+            let report = match super::selected(&path, &target_pair) {
                 Ok(sel) => vibe_requirements::change::op::drop_pending(&sel, &change, &op_id),
                 Err(e) => ChangeOpReport::unavailable(&change, e),
             };
@@ -101,7 +102,7 @@ pub(super) fn run(ctx: &Context, args: ChangeOpArgs) -> anyhow::Result<Option<u8
         base: BasePin::Unpinned,
         payload: None,
     };
-    let report = match super::selected(&common.path) {
+    let report = match super::selected(&common.path, &common.target_pair) {
         Ok(selected) => append(
             &selected,
             &common.change,

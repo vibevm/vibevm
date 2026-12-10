@@ -95,6 +95,7 @@ pub mod show;
 pub mod skill;
 pub(crate) mod spec;
 pub mod specmap;
+pub(crate) mod stealth_select;
 pub mod storage;
 pub mod term;
 pub mod tg;

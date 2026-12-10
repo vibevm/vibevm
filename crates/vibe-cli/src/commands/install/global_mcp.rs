@@ -103,6 +103,7 @@ pub(crate) fn update(
     let project_root = existing_user_project_root()?;
     ensure_locked(&project_root, &package)?;
     let install_args = InstallArgs {
+        target_pair: Default::default(),
         link_mode: None,
         message_pin: None,
         access_file: None,

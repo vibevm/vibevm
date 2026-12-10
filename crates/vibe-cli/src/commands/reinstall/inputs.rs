@@ -67,6 +67,7 @@ pub(super) fn exact_pkgref(
 /// / `[[mirror]]` / `[[override]]` / git-source declarations.
 pub(super) fn resolver_args() -> InstallArgs {
     InstallArgs {
+        target_pair: Default::default(),
         link_mode: None,
         message_pin: None,
         access_file: None,

@@ -19,6 +19,7 @@ mod help;
 mod helpers;
 mod kinds;
 mod package;
+mod process_plan;
 mod prompts;
 mod proposal;
 mod root_role;
@@ -66,11 +67,12 @@ pub fn run(
         InitMode::Project
     };
 
-    if args.dialect.is_some()
+    process_plan::validate_flags(&args)?;
+    if (args.dialect.is_some() || args.process_mode.is_some() || args.stealth_specs.is_some())
         && (!matches!(mode, InitMode::Project)
             || args.init_type == Some(crate::cli::InitType::Package))
     {
-        bail!("--dialect requires a project root, not a package or group");
+        bail!("--dialect requires a project root, as do --process-mode and --stealth-specs");
     }
     if !matches!(mode, InitMode::Project) && stealth::has_stealth_flags(&args) {
         bail!(
@@ -173,24 +175,6 @@ pub fn run(
         && io::stdout().is_terminal()
         && !ctx.is_json()
         && !ctx.is_unattended();
-
-    if let Some(dialect) = args.dialect {
-        let root = std::path::absolute(&project_path)?;
-        let preset = dialect::Preset::new(dialect);
-        let plan = preset.plan(ctx, &args, &root, &user_config, interactive)?;
-        if args.plan_only {
-            return preset.preview(ctx, &project_path);
-        }
-        return write_project(
-            ctx,
-            &project_path,
-            &mut user_config,
-            plan,
-            Boot::WithDialect(&preset),
-            args.no_commit_deps,
-        )?
-        .report(ctx);
-    }
 
     match mode {
         InitMode::Project if args.detect_stack => {
@@ -491,6 +475,7 @@ fn write_project(
 
     if let Boot::WithDialect(preset) = boot {
         outcomes.push(preset.scaffold(ctx, &path)?);
+        preset.sync_overlay(&path, &plan.manifest)?;
     }
     if !matches!(boot, Boot::Deferred) {
         outcomes.extend(generate_boot_artifacts(ctx, &path)?);

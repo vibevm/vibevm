@@ -32,7 +32,9 @@ use common::UserScratch;
 fn init_creates_expected_layout() {
     let user = UserScratch::new();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path();
+    let project = dir.path().join("demo-project");
+    fs::create_dir(&project).unwrap();
+    let path = project.as_path();
 
     user.vibe()
         .arg("init")

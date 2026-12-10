@@ -12,8 +12,11 @@ pub(super) struct ChangeHome {
     pub context: ChangeContext,
 }
 
-pub(super) fn change_home(path: &Path) -> anyhow::Result<ChangeHome> {
-    let selected = vibe_workspace::Workspace::discover_selected(path)?;
+pub(super) fn change_home(
+    path: &Path,
+    pair: &crate::cli::TargetPairArgs,
+) -> anyhow::Result<ChangeHome> {
+    let selected = super::selected(path, pair)?;
     let text = std::fs::read_to_string(selected.selected_root.join("vibe.toml"))?;
     let manifest = Manifest::parse_str(&text)?;
     let node = manifest.consumer_node().ok_or_else(|| anyhow::anyhow!("violates REQ spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SCAFFOLD: the selected vibe.toml declares no project or package; fix surface: vibe.toml"))?;

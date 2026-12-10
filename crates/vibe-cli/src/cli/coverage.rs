@@ -6,6 +6,8 @@ use vibe_requirements::coverage::{CoverageQuery, validate_query};
 #[derive(Debug, clap::Args)]
 #[command(group(clap::ArgGroup::new("selector").required(true).multiple(false).args(["change", "prefix"])))]
 pub struct CoverageArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// Report requirements affected or added by this change.
     #[arg(long, value_name = "ID", value_parser = change)]
     pub change: Option<String>,

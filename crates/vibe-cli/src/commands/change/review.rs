@@ -18,7 +18,7 @@ pub(super) fn run(ctx: &Context, args: ChangeReviewArgs) -> anyhow::Result<Optio
         (true, _) => ReviewFormat::Json,
         (false, format) => format.unwrap_or(ReviewFormat::Text),
     };
-    let selected = super::selected(&args.path)?;
+    let selected = super::selected(&args.path, &args.target_pair)?;
     let today = chrono::Utc::now().date_naive().to_string();
     let report = review_change(
         &selected,

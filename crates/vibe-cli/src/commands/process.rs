@@ -14,8 +14,9 @@ use crate::output::Context;
 pub fn run(ctx: &Context, args: ProcessArgs) -> Result<()> {
     match args.command {
         ProcessSubcommand::Status(status) => {
-            let report = vibe_requirements::process::process_status(
-                &status.path,
+            let selected = super::stealth_select::selected(&status.path, &status.target_pair)?;
+            let report = vibe_requirements::process::process_status_selected(
+                &selected,
                 &status.change,
                 status.with_gates,
             )?;

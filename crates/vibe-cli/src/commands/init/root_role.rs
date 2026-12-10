@@ -265,7 +265,7 @@ fn new_manifest(
                 version: fields.version.clone(),
                 epoch: Some(1),
                 process: None,
-                process_mode: None,
+                process_mode: Some(super::process_plan::mode(args).into()),
                 spec_format: parse_spec_format(fields.spec_format.as_deref())?,
                 sources: None,
                 authors: fields.authors.clone(),
@@ -350,6 +350,12 @@ fn existing(args: &InitArgs, manifest: Manifest) -> Result<RootPlan> {
             .to_string(),
         )
     } else if let Some(project) = &manifest.project {
+        if let (Some(stored), Some(requested)) = (project.process_mode, args.process_mode) {
+            anyhow::ensure!(
+                stored == requested.into(),
+                "requested process conflicts with existing project process_mode"
+            );
+        }
         (
             InitType::Project,
             project.name.clone(),

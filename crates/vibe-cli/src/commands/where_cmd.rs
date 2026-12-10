@@ -10,10 +10,12 @@ use std::{
     path::PathBuf,
 };
 use vibe_trace::providers::HostCodePositions;
-use vibe_workspace::where_ctx::{DEFAULT_LIMIT, inspect};
+use vibe_workspace::where_ctx::{DEFAULT_LIMIT, WhereReport};
 
 #[derive(Debug, Args)]
 pub struct WhereArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// Phrase to search for, or a one-based file:line position.
     query: String,
     /// Maximum number of hits to display (1 through 256).
@@ -27,7 +29,14 @@ pub struct WhereArgs {
 /// Print the shared report as one JSON document or as one line per hit after its count.
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-COMMAND")]
 pub fn run(ctx: &output::Context, args: WhereArgs) -> Result<()> {
-    let report = inspect(&args.path, &args.query, args.limit, &HostCodePositions)?;
+    let selected = super::stealth_select::selected(&args.path, &args.target_pair)?;
+    let report = WhereReport::inspect_anchored(
+        &selected.selected_root,
+        selected.bound_target.as_deref(),
+        &args.query,
+        args.limit,
+        &HostCodePositions,
+    )?;
     let mut out = io::stdout().lock();
     if ctx.is_json() {
         serde_json::to_writer(&mut out, &report)?;

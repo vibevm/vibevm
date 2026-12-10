@@ -105,6 +105,8 @@ pub(crate) fn link_choice(mode: LinkModeArg) -> vibe_core::user_config::LinkingM
 
 #[derive(Debug, Clone, clap::Args)]
 pub struct InstallArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// Placement of fresh immutable project dependency slots. Auto tries reflink, then
     /// read-only hardlink on the same CAS volume; otherwise it copies.
     #[arg(long, value_enum, conflicts_with = "global")]
@@ -145,7 +147,7 @@ pub struct InstallArgs {
     /// Install an application, MCP service, or personal specification dependency.
     /// Automatic personal routing currently requires an empty source context;
     /// for an existing personal project use `install -g --user-project`.
-    #[arg(short = 'g', long = "global")]
+    #[arg(short = 'g', long = "global", conflicts_with_all = ["vibe_dir", "source_dir"])]
     pub global: bool,
 
     /// Operate on the personal specification project rather than an application or MCP store.

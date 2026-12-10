@@ -11,7 +11,7 @@ pub fn run(ctx: &Context, args: CoverageArgs) -> Result<()> {
         change: args.change,
         prefix: args.prefix,
     };
-    let selected = vibe_workspace::Workspace::discover_selected(&args.path)
+    let selected = super::stealth_select::selected(&args.path, &args.target_pair)
         .with_context(|| format!("resolving the selected node at `{}`", args.path.display()))?;
     let format = super::reinstall::effective_rederive_format(&selected.workspace.root_manifest)?;
     let evidence = match args.evidence {

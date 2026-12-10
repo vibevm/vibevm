@@ -8,7 +8,7 @@ use vibe_requirements::change::{
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#CLOSURE-RECORD")]
 pub(super) fn run(ctx: &Context, args: ChangeCloseArgs) -> anyhow::Result<Option<u8>> {
-    let selected = super::selected(&args.path)?;
+    let selected = super::selected(&args.path, &args.target_pair)?;
     let read = read_dialect_changes(&selected)?;
     let (report, mount) = match resolve(&read, &args.id)? {
         Named::Native(id) => (close_change(&selected, id)?, None),

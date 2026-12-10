@@ -1,6 +1,9 @@
 //! Project-only dialect presets. Preview and creation validate the same inputs.
 
-use std::{fs, io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::json;
@@ -17,6 +20,7 @@ use crate::{
 };
 
 pub(super) struct Preset {
+    target: Option<PathBuf>,
     name: &'static str,
     edition: &'static str,
     directory: &'static str,
@@ -26,9 +30,10 @@ pub(super) struct Preset {
 }
 
 impl Preset {
-    pub(super) fn new(dialect: InitDialect) -> Self {
+    pub(super) fn new(dialect: InitDialect, target: Option<&Path>) -> Self {
         match dialect {
             InitDialect::Openspec => Self {
+                target: target.map(Path::to_owned),
                 name: "openspec",
                 edition: "2.2",
                 directory: "openspec",
@@ -37,6 +42,7 @@ impl Preset {
                 content: "schema: spec-driven\n",
             },
             InitDialect::Speckit => Self {
+                target: target.map(Path::to_owned),
                 name: "speckit",
                 edition: "1.4",
                 directory: ".",
@@ -47,11 +53,32 @@ impl Preset {
         }
     }
 
+    fn mount(&self) -> Result<String> {
+        Ok(match &self.target {
+            Some(root) => vibe_core::manifest::target_mirror_directory(
+                &vibe_workspace::user_project::stealth::checkout_key(root)?,
+                self.name,
+            ),
+            None => mount_directory(self.name),
+        })
+    }
+
+    pub(super) fn sync_overlay(&self, root: &Path, manifest: &Manifest) -> Result<()> {
+        if self.target.is_some() {
+            vibe_workspace::install::sync_node_dialect_mirrors_anchored(
+                root,
+                manifest,
+                self.target.as_deref(),
+            )?;
+        }
+        Ok(())
+    }
+
     fn row(&self) -> Result<SourceDescriptor> {
         Ok(serde_json::from_value(json!({
             "directory": self.directory, "media": "text/markdown", "interpretation": "dialect",
             "role": "spec", "loading": "scan", "dialect": self.name, "edition": self.edition,
-            "mount": self.name,
+            "mount": self.name, "anchor": if self.target.is_some() { "target" } else { "project" },
         }))?)
     }
 
@@ -90,18 +117,23 @@ impl Preset {
             project.sources = Some(vec![row]);
         }
         plan.manifest.validate()?;
+        let source_root = self.target.as_deref().unwrap_or(root);
         for dir in self.dirs {
-            inspect(root, &root.join(dir), true)?;
+            inspect(source_root, &source_root.join(dir), true)?;
         }
-        let seed = root.join(self.file);
-        if inspect(root, &seed, false)? {
+        let seed = source_root.join(self.file);
+        if inspect(source_root, &seed, false)? && self.target.is_none() {
             ensure!(
-                fs::read(&seed)? == self.content.as_bytes(),
+                vibe_safefs::Project::open(source_root)?
+                    .read_file_bounded(self.file, self.content.len())
+                    .with_context(|| format!("conflicting seed at `{}`", seed.display()))?
+                    .as_deref()
+                    == Some(self.content.as_bytes()),
                 "conflicting seed at `{}`",
                 seed.display()
             );
         }
-        let mount = root.join(mount_directory(self.name));
+        let mount = root.join(self.mount()?);
         if inspect(root, &mount, true)? {
             ensure!(
                 inspect(root, &mount.join(LOWERED_MANIFEST_FILE), false)?,
@@ -113,7 +145,7 @@ impl Preset {
     }
 
     pub(super) fn preview(&self, ctx: &output::Context, root: &Path) -> Result<()> {
-        let mount = mount_directory(self.name);
+        let mount = self.mount()?;
         if ctx.is_json() {
             return ctx.emit_json(
                 &json!({"plan_only": true, "path": root, "source": self.row()?,
@@ -126,28 +158,45 @@ impl Preset {
     }
 
     pub(super) fn scaffold(&self, ctx: &output::Context, root: &Path) -> Result<helpers::Outcome> {
+        let root = self.target.as_deref().unwrap_or(root);
+        let project = vibe_safefs::Project::open(root)?;
         for dir in self.dirs {
-            helpers::ensure_dir(&root.join(dir))?;
+            project.dir(&dir.split('/').collect::<Vec<_>>(), true)?;
         }
-        let seed = root.join(self.file);
-        helpers::ensure_dir(seed.parent().context("missing seed parent")?)?;
-        let action = match fs::File::create_new(&seed) {
-            Ok(mut file) => {
-                use io::Write;
-                file.write_all(self.content.as_bytes())?;
+        let (prefix, name) = self.file.rsplit_once('/').context("missing seed parent")?;
+        let parent = project.dir(&prefix.split('/').collect::<Vec<_>>(), true)?;
+        let action = match parent.child_kind(name)? {
+            None => {
+                project
+                    .publish_new_in(&parent, name, self.content.as_bytes())
+                    .map_err(vibe_safefs::PublishError::into_report)?;
                 ctx.created(self.file);
                 helpers::Action::Created
             }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            Some(vibe_safefs::ChildKind::Regular) => {
                 ensure!(
-                    inspect(root, &seed, false)? && fs::read(&seed)? == self.content.as_bytes(),
+                    self.target.is_some()
+                        || project
+                            .read_file_bounded_in(&parent, name, self.content.len())?
+                            .as_deref()
+                            == Some(self.content.as_bytes()),
                     "conflicting seed at `{}`",
-                    seed.display()
+                    root.join(self.file).display()
                 );
-                ctx.skipped(self.file, "matching dialect seed");
+                ctx.skipped(
+                    self.file,
+                    if self.target.is_some() {
+                        "existing team dialect seed"
+                    } else {
+                        "matching dialect seed"
+                    },
+                );
                 helpers::Action::Kept
             }
-            Err(e) => return Err(e).with_context(|| format!("creating `{}`", seed.display())),
+            Some(_) => anyhow::bail!(
+                "`{}` must be a regular file",
+                root.join(self.file).display()
+            ),
         };
         Ok(helpers::Outcome {
             path: self.file.into(),

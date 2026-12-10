@@ -4,13 +4,13 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter");
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use vibe_check::{CheckId, CheckOptions, CheckReport, Finding, Severity};
 use vibe_core::machine_json_path;
-use vibe_core::manifest::{Lockfile, Manifest};
+use vibe_core::manifest::Lockfile;
 use vibe_workspace::Workspace;
 use vibe_workspace::install::verify_boot_graph_with_spec_format;
 
@@ -24,11 +24,30 @@ use crate::output::language::{
 pub fn run(ctx: &output::Context, args: CheckArgs) -> Result<()> {
     let locate = ctx.progress().task("Locating project checks");
     let selected = if args.global {
-        super::user::initialized_root()
+        super::user::initialized_root().map(|root| (root, None))
     } else {
-        resolve_project_root(&args.path)
+        super::stealth_select::selected(&args.path, &args.target_pair)
+            .map(|s| (s.selected_root, s.bound_target))
+            .or_else(|error| {
+                // A malformed local manifest is itself a lint finding. Never try another
+                // binding, or substitute a broken workspace member for the requested node.
+                let requested = args
+                    .target_pair
+                    .vibe_dir
+                    .as_deref()
+                    .or(args.target_pair.source_dir.as_deref())
+                    .unwrap_or(&args.path);
+                if let Some(vibe_workspace::WorkspaceError::Manifest { path, .. }) =
+                    error.downcast_ref()
+                    && let Ok(root) = requested.canonicalize()
+                    && super::init::strip_unc_public(root.clone()).join("vibe.toml") == *path
+                {
+                    return Ok((root, None));
+                }
+                Err(error)
+            })
     };
-    let project_root = match selected {
+    let (project_root, bound_target) = match selected {
         Ok(root) => {
             locate.finish();
             root
@@ -44,7 +63,8 @@ pub fn run(ctx: &output::Context, args: CheckArgs) -> Result<()> {
         now_unix_utc: None,
     };
     let scan = ctx.progress().task("Scanning project consistency");
-    let mut report = vibe_check::check_project(&project_root, &opts);
+    let mut report =
+        vibe_check::check_project_with_target(&project_root, bound_target.as_deref(), &opts);
     vibe_check::append_edge_warnings(
         &project_root,
         &vibe_trace::providers::HostEdgeWarnings,
@@ -275,20 +295,6 @@ fn finding_block(f: &Finding) -> Block {
         body.push(Line::Label("at".into(), vec![LabelValue::Text(at)]));
     }
     Block::new(glyph, headline).with_body(body)
-}
-
-fn resolve_project_root(path: &Path) -> Result<PathBuf> {
-    let canonical = path
-        .canonicalize()
-        .with_context(|| format!("canonicalizing `{}`", path.display()))?;
-    let stripped = super::init::strip_unc_public(canonical);
-    if !stripped.join(Manifest::FILENAME).exists() {
-        bail!(
-            "no `vibe.toml` in `{}`; run `vibe init` first or pass `--path <dir>` pointing at a project root",
-            stripped.display()
-        );
-    }
-    Ok(stripped)
 }
 
 /// Report stale units and applicable verification failures without mutating state.

@@ -485,7 +485,10 @@ fn execute_after_open(
         &selected_roots,
         args.link_mode.map(crate::cli::link_choice),
         user_config.linking.mode,
-    );
+    )
+    .and_then(|run| {
+        super::stealth_mirror::reconcile(run, &failed_root, args.target_pair.source_dir.as_deref())
+    });
     match outcome {
         Ok(run) => {
             let mut exit = classify_success(run);

@@ -13,15 +13,15 @@ mod questions;
 mod rebase;
 mod review;
 
+use super::stealth_select::selected;
 use crate::cli::{ChangeArgs, ChangeCheckArgs, ChangeListArgs, ChangeShowArgs, ChangeSubcommand};
 use crate::output::Context;
 use anyhow::{Context as _, Result};
-use std::{fmt::Write as _, path::Path};
+use std::fmt::Write as _;
 use vibe_requirements::change::{
     CaptureStatus, ChangeCheck, ChangeList, ChangeReport, ShownChange, check_changes, list_changes,
     show_change,
 };
-use vibe_workspace::{SelectedWorkspace, Workspace};
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-COMMANDS")]
 pub(crate) fn run(ctx: &Context, args: ChangeArgs) -> Result<Option<u8>> {
@@ -42,19 +42,18 @@ pub(crate) fn run(ctx: &Context, args: ChangeArgs) -> Result<Option<u8>> {
     }
 }
 
-fn selected(path: &Path) -> Result<SelectedWorkspace> {
-    Workspace::discover_selected(path)
-        .with_context(|| format!("resolving the selected node at `{}`", path.display()))
-}
-
 fn list(ctx: &Context, args: ChangeListArgs) -> Result<()> {
-    emit(ctx, &list_changes(&selected(&args.path)?)?, list_text)
+    emit(
+        ctx,
+        &list_changes(&selected(&args.path, &args.target_pair)?)?,
+        list_text,
+    )
 }
 
 fn show(ctx: &Context, args: ChangeShowArgs) -> Result<()> {
     emit(
         ctx,
-        &show_change(&selected(&args.path)?, &args.id)?,
+        &show_change(&selected(&args.path, &args.target_pair)?, &args.id)?,
         |shown| match shown {
             ShownChange::Native(report) => show_text(report),
             ShownChange::Dialect(report) => Ok(dialect::show_text(report)),
@@ -64,7 +63,7 @@ fn show(ctx: &Context, args: ChangeShowArgs) -> Result<()> {
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REPLAY-CHECK")]
 fn check(ctx: &Context, args: ChangeCheckArgs) -> Result<Option<u8>> {
-    let selected = selected(&args.path)?;
+    let selected = selected(&args.path, &args.target_pair)?;
     let doc = if let Some(reference) = args.against {
         let id = args.id.context("--against requires one native change id")?;
         let today = chrono::Utc::now().date_naive().to_string();
@@ -104,7 +103,10 @@ fn list_text(list: &ChangeList) -> Result<String> {
         if let Some(mount) = row.mount.as_deref() {
             let id = dialect::shown_id(&row.id, Some(mount));
             let suffix = if row.valid { "" } else { " (invalid)" };
-            writeln!(text, "[{}] {id}{suffix}", row.lifecycle)?;
+            if row.lifecycle != "unknown" {
+                write!(text, "[{}] ", row.lifecycle)?;
+            }
+            writeln!(text, "{id}{suffix}")?;
             continue;
         }
         writeln!(

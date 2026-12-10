@@ -6,6 +6,8 @@ use crate::commands::tg_i18n::{UiLang, current_lang};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum InitField {
     Location,
+    ProcessMode,
+    StealthSpecs,
     StealthCwdRole,
     SourceDir,
     VibeDirChoice,
@@ -42,7 +44,14 @@ pub(super) fn intro_banner(lang: UiLang) -> &'static str {
 /// Short localized prompt label for each wizard field.
 pub(super) fn label(field: InitField, package: bool, lang: UiLang) -> &'static str {
     match field {
-        InitField::Location => lang.tr("Project mode", "Режим проекта (обычный / stealth)"),
+        InitField::ProcessMode => lang.tr("Project process", "Процесс проекта"),
+        InitField::StealthSpecs => {
+            lang.tr("Dialect file placement", "Расположение файлов диалекта")
+        }
+        InitField::Location => lang.tr(
+            "Storage mode (normal / stealth)",
+            "Режим хранения (обычный / stealth)",
+        ),
         InitField::StealthCwdRole => {
             lang.tr("Role of current directory", "Что находится в текущей папке")
         }
@@ -89,6 +98,14 @@ pub(super) fn label(field: InitField, package: bool, lang: UiLang) -> &'static s
 /// Contextual mini-article displayed when the user presses `[F1]` on a prompt.
 pub(super) fn article(field: InitField, lang: UiLang) -> &'static str {
     match field {
+        InitField::ProcessMode => lang.tr(
+            "Choose VibeSDD to author native specifications and track changes against them. Choose VibeVM Classic for boot and package management without adopting SDD. If your team uses OpenSpec proposals and deltas, or SpecKit feature specs and a constitution, select its dialect: keep authoring those files and use VibeVM Extensions to check them.",
+            "VibeSDD — для собственных спецификаций VibeVM и учёта изменений. VibeVM Classic — для загрузки инструкций и пакетов без перехода на SDD. Если команда ведёт предложения и дельты в OpenSpec или описывает функции и конституцию в SpecKit, выберите этот диалект: формат файлов сохранится, а расширения VibeVM помогут их проверять.",
+        ),
+        InitField::StealthSpecs => lang.tr(
+            "Isolated Stealth keeps authored specs with the private Vibe project. No dialect files appear in the source checkout, but linked worktrees share those private specs. Overlay Stealth adopts the team's files in the active checkout: edits follow its Git branch and can be committed. Each worktree has a separate generated mirror in the private Vibe directory. Never edit the mirror.",
+            "Полный стелс хранит спецификации в отдельной папке Vibe. В исходниках нет файлов диалекта, но все рабочие деревья используют одни приватные спецификации. Стелс-надстройка сохраняет файлы команды в текущем рабочем дереве: изменения следуют за веткой и могут войти в коммит. Для каждого дерева Vibe строит отдельное зеркало в приватной папке. Не редактируйте зеркало вручную.",
+        ),
         InitField::Location => lang.tr(
             "Chooses whether VibeVM files live inside your repository or out-of-tree (stealth).\n\n\
              - Normal (in-repo): writes `vibe.toml` and `vibevm/` right inside the project.\n\
@@ -302,8 +319,10 @@ pub(super) fn article(field: InitField, lang: UiLang) -> &'static str {
 mod tests {
     use super::*;
 
-    const ALL_FIELDS: [InitField; 19] = [
+    const ALL_FIELDS: [InitField; 21] = [
         InitField::Location,
+        InitField::ProcessMode,
+        InitField::StealthSpecs,
         InitField::StealthCwdRole,
         InitField::SourceDir,
         InitField::VibeDirChoice,

@@ -6,6 +6,8 @@ use std::path::PathBuf;
 /// Arguments of `vibe change close`.
 #[derive(Debug, clap::Args)]
 pub struct ChangeCloseArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// The change id.
     pub id: String,
     /// Project root; defaults to the current directory.
@@ -16,6 +18,8 @@ pub struct ChangeCloseArgs {
 /// Arguments of `vibe change apply`.
 #[derive(Debug, clap::Args)]
 pub struct ChangeApplyArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// The change id.
     pub id: String,
     /// Check every operation and print the plan; write nothing.
@@ -32,6 +36,8 @@ pub struct ChangeApplyArgs {
 /// Arguments of `vibe change pin`.
 #[derive(Debug, clap::Args)]
 pub struct ChangePinArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// The change id.
     pub id: String,
     /// Rewrite every pin, not only the missing ones.
@@ -44,6 +50,8 @@ pub struct ChangePinArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeNewArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// One installed spec:// fact address per flag. Omit for a local change (requires vibe >= 1.0.14).
     #[arg(long)]
     pub from: Vec<String>,
@@ -63,6 +71,8 @@ pub struct ChangeNewArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeAskArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// The change id.
     pub id: String,
     /// The question text.
@@ -77,6 +87,8 @@ pub struct ChangeAskArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeAnswerArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// The change id.
     pub id: String,
     /// The question id, for example q-1.
@@ -90,6 +102,8 @@ pub struct ChangeAnswerArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeQuestionsArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// The change id.
     pub id: String,
     /// Project root; defaults to the current directory.
@@ -99,6 +113,8 @@ pub struct ChangeQuestionsArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeRebaseArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// The change id.
     pub id: String,
     /// Rewrite the origin captures to the installed packages.

@@ -10,6 +10,8 @@ pub struct ChangeOpArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeOpCommon {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     #[arg(long)]
     pub change: String,
     #[arg(long)]
@@ -54,6 +56,8 @@ pub enum ChangeOpVerb {
     },
     /// Discard a pending operation, not a baseline document or unit.
     Drop {
+        #[command(flatten)]
+        target_pair: crate::cli::TargetPairArgs,
         op_id: String,
         #[arg(long)]
         change: String,

@@ -124,7 +124,7 @@ input = true
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SCAFFOLD")]
 pub(super) fn run(ctx: &Context, args: ChangeNewArgs) -> Result<()> {
-    let home = super::home::change_home(&args.path)?;
+    let home = super::home::change_home(&args.path, &args.target_pair)?;
     let origins = capture_origins(&home, args.from)?;
     let id = match args.id {
         Some(id) => id,

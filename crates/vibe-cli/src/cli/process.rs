@@ -24,6 +24,8 @@ pub enum ProcessSubcommand {
 /// Arguments of `vibe process status`.
 #[derive(Debug, clap::Args)]
 pub struct ProcessStatusArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// The change: its id, `native:<id>` or `<mount>:<name>`.
     #[arg(long, value_name = "ID")]
     pub change: String,

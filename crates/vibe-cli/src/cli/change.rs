@@ -46,12 +46,16 @@ pub enum ChangeSubcommand {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeListArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
 }
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeShowArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     pub id: String,
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
@@ -60,6 +64,8 @@ pub struct ChangeShowArgs {
 #[derive(Debug, clap::Args)]
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#REVIEW-COMMAND")]
 pub struct ChangeReviewArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     pub id: String,
     /// Evaluate the change against this local Git revision.
     #[arg(long, value_name = "GIT-REF")]
@@ -83,6 +89,8 @@ pub enum ReviewFormat {
 
 #[derive(Debug, clap::Args)]
 pub struct ChangeCheckArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     pub id: Option<String>,
     /// Additional changes to check against the working tree.
     pub ids: Vec<String>,

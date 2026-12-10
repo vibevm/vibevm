@@ -168,8 +168,10 @@ pub struct TreeArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct CheckArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// Check the personal specification project without initializing it.
-    #[arg(short = 'g', long = "global", conflicts_with = "path")]
+    #[arg(short = 'g', long = "global", conflicts_with_all = ["path", "source_dir", "vibe_dir"])]
     pub global: bool,
 
     /// Project root with `vibe.toml`. Defaults to current directory.

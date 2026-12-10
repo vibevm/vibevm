@@ -9,8 +9,14 @@ use crate::output::Context;
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-086#SPEC-NEW-COMMAND")]
 pub(crate) fn run(ctx: &Context, args: SpecArgs) -> anyhow::Result<Option<u8>> {
     match args.command {
-        SpecSubcommand::New(args) => new::run(ctx, &args),
-        SpecSubcommand::Fmt(args) => fmt::run(ctx, args),
+        SpecSubcommand::New(mut args) => {
+            args.path = super::stealth_select::spec_root(&args.path, &args.target_pair)?;
+            new::run(ctx, &args)
+        }
+        SpecSubcommand::Fmt(mut args) => {
+            args.path = super::stealth_select::spec_root(&args.path, &args.target_pair)?;
+            fmt::run(ctx, args)
+        }
         SpecSubcommand::Compose(args) => compose::run(ctx, args),
     }
 }

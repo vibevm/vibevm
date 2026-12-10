@@ -10,7 +10,7 @@ pub(super) fn run(
 ) -> anyhow::Result<Option<u8>> {
     use vibe_requirements::change::{Named, plan_dialect_pins, read_dialect_changes, resolve};
 
-    let selected = super::selected(&args.path)?;
+    let selected = super::selected(&args.path, &args.target_pair)?;
     let read = read_dialect_changes(&selected)?;
     let id = match resolve(&read, &args.id)? {
         Named::Native(id) => id,
@@ -23,7 +23,7 @@ pub(super) fn run(
             let pins = plan_dialect_pins(&read, change, args.refresh).ok_or_else(|| anyhow::anyhow!("violates REQ spec://org.vibevm.core/vibevm/common/PROP-082#PIN-COMMAND-FOR-OPENSPEC: no recipe reads the change `{}` ; fix: report this as a defect", change.id))?;
             let mut written = 0;
             if let Some(text) = &pins.text {
-                vibe_safefs::Project::open(&selected.selected_root)?
+                vibe_safefs::Project::open(&pins.source_root)?
                     .write_atomic(&pins.path, text.as_bytes())
                     .map_err(vibe_safefs::PublishError::into_report)?;
                 written = pins

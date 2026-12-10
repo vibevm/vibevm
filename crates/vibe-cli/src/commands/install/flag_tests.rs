@@ -30,6 +30,7 @@ use super::*;
 /// one field at a time.
 fn base_args() -> InstallArgs {
     InstallArgs {
+        target_pair: Default::default(),
         link_mode: None,
         message_pin: None,
         access_file: None,

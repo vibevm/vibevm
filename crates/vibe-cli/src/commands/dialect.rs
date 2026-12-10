@@ -51,6 +51,8 @@ pub enum DialectCommand {
 /// Selection shared by the check and sync subcommands.
 #[derive(Debug, clap::Args)]
 pub struct DialectNodeArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// Project root, the selected node. Defaults to the current directory.
     #[arg(long, default_value = ".")]
     pub path: std::path::PathBuf,
@@ -63,7 +65,7 @@ pub fn run(ctx: &Context, args: DialectArgs) -> Result<Option<u8>> {
     match args.command {
         DialectCommand::Check(check_args) => Ok(check(ctx, &check_args)),
         DialectCommand::Sync(args) => {
-            sync(ctx, &args.path)?;
+            sync(ctx, &args)?;
             Ok(None)
         }
         DialectCommand::List => {
@@ -75,7 +77,7 @@ pub fn run(ctx: &Context, args: DialectArgs) -> Result<Option<u8>> {
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-CHECK-REPORT")]
 fn check(ctx: &Context, args: &DialectNodeArgs) -> Option<u8> {
-    match check_report(&args.path).and_then(|report| report.print(ctx)) {
+    match check_report(args).and_then(|report| report.print(ctx)) {
         Ok(status) => status,
         Err(error) => {
             eprintln!("{error:#}");
@@ -84,21 +86,13 @@ fn check(ctx: &Context, args: &DialectNodeArgs) -> Option<u8> {
     }
 }
 
-fn check_report(path: &std::path::Path) -> Result<CheckReport> {
-    let selected = vibe_workspace::Workspace::discover_selected(path)?;
+fn check_report(args: &DialectNodeArgs) -> Result<CheckReport> {
+    let selected = super::stealth_select::selected(&args.path, &args.target_pair)?;
     let (_, manifest) = selected
         .workspace
         .iter_nodes()
         .find(|(rel, _)| *rel == selected.selected.as_str())
         .ok_or_else(|| anyhow::anyhow!("the selected path is not a node of its workspace"))?;
-    let node_rows = match &manifest.package {
-        Some(package) => package.sources.as_deref(),
-        None => manifest
-            .project
-            .as_ref()
-            .and_then(|project| project.sources.as_deref()),
-    }
-    .unwrap_or(&[]);
     let mut report = CheckReport {
         protocol: PROTOCOL,
         sources: Vec::new(),
@@ -116,15 +110,12 @@ fn check_report(path: &std::path::Path) -> Result<CheckReport> {
             documents: 0,
             changes: 0,
         };
-        if let (Some(recipe), Some(area)) = (
-            vibe_dialect::recipe(&source.dialect, &source.edition),
-            vibe_dialect::area(&source.dialect, &source.edition),
-        ) {
-            let tree = vibe_facts::capture_dialect_tree(
+        if let Some(recipe) = vibe_dialect::recipe(&source.dialect, &source.edition) {
+            let tree = vibe_facts::capture_dialect_tree_anchored(
                 &selected.selected_root,
-                directory,
-                area,
-                node_rows,
+                selected.bound_target.as_deref(),
+                row,
+                Default::default(),
             )?;
             let mut lowered = recipe.lower(&tree);
             summary.recipe = Some(recipe.id().to_string());
@@ -194,8 +185,14 @@ impl CheckReport {
     }
 }
 
-fn sync(ctx: &Context, path: &std::path::Path) -> Result<()> {
-    let mounts = vibe_workspace::install::sync_node_dialect_mirrors(path)?;
+fn sync(ctx: &Context, args: &DialectNodeArgs) -> Result<()> {
+    let selected = super::stealth_select::selected(&args.path, &args.target_pair)?;
+    let manifest = vibe_core::manifest::Manifest::read(&selected.selected_root.join("vibe.toml"))?;
+    let mounts = vibe_workspace::install::sync_node_dialect_mirrors_anchored(
+        &selected.selected_root,
+        &manifest,
+        selected.bound_target.as_deref(),
+    )?;
     let written: usize = mounts.iter().map(|m| m.written).sum();
     let removed: usize = mounts.iter().map(|m| m.removed).sum();
     if ctx.is_json() {

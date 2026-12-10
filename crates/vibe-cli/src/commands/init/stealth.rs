@@ -75,10 +75,21 @@ pub(super) fn dispatch_project(
     };
 
     if !want_stealth {
-        let mut normal_args = args.clone();
-        normal_args.no_commit_deps = resolve_no_commit_deps(ctx, args, project_path, interactive)?;
-        return super::create_project(ctx, &normal_args, project_path, user_config, interactive)?
-            .report(ctx);
+        let normal_args = super::process_plan::choose(
+            ctx,
+            args,
+            None,
+            interactive && !project_path.join(Manifest::FILENAME).exists(),
+        )?;
+        return super::process_plan::create(
+            ctx,
+            &normal_args,
+            project_path,
+            None,
+            false,
+            user_config,
+            interactive,
+        );
     }
 
     run_stealth(ctx, args, project_path, user_config, interactive)
@@ -294,6 +305,37 @@ fn run_stealth(
         bail!("stealth override roots must be `[project]`, not `--type package`");
     }
     let params = collect_stealth_params(ctx, args, project_path, interactive)?;
+    let repo = ws_stealth::Repository::discover(&params.source_dir)?;
+    let source = repo.selected_dir();
+    let existing = params
+        .vibe_dir
+        .as_ref()
+        .is_some_and(|p| p.join(Manifest::FILENAME).exists());
+    let mut stealth_args =
+        super::process_plan::choose(ctx, args, Some(source), interactive && !existing)?;
+    stealth_args.init_type = Some(InitType::Project);
+    if !existing && stealth_args.name.is_none() {
+        stealth_args.name = source
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| vibe_core::PackageName::parse(n).is_ok())
+            .map(str::to_owned);
+    }
+    if args.plan_only {
+        let preview_root = match params.vibe_dir.as_deref() {
+            Some(path) => std::path::absolute(path)?,
+            None => crate::commands::user_override::settings()?.join("project-overrides/new-slot"),
+        };
+        return super::process_plan::create(
+            ctx,
+            &stealth_args,
+            &preview_root,
+            Some(source),
+            params.vibe_dir.is_some(),
+            user_config,
+            interactive,
+        );
+    }
     let reserved = external::reserve_stealth_for_init(
         &params.source_dir,
         params.vibe_dir.as_deref(),
@@ -309,31 +351,18 @@ fn run_stealth(
                 reserved.project_root.display()
             ),
         }
-    } else {
-        let mut stealth_args = args.clone();
-        stealth_args.init_type = Some(InitType::Project);
-        if stealth_args.name.is_none() {
-            let fallback = reserved
-                .repo
-                .selected_dir()
-                .file_name()
-                .and_then(|n| n.to_str())
-                .filter(|n| vibe_core::PackageName::parse(n).is_ok())
-                .map(str::to_owned);
-            stealth_args.name = fallback;
-        }
-        if reserved.external {
-            stealth_args.no_commit_deps =
-                resolve_no_commit_deps(ctx, args, &reserved.project_root, interactive)?;
-        }
-        let created = super::create_project(
+    }
+    let scaffold = !adopted || args.process_mode.is_some() || args.dialect.is_some();
+    if scaffold {
+        super::process_plan::create(
             ctx,
             &stealth_args,
             &reserved.project_root,
+            Some(source),
+            reserved.external,
             user_config,
             interactive,
         )?;
-        created.report(ctx)?;
     }
 
     external::publish_stealth_binding(&reserved)?;
@@ -347,7 +376,7 @@ fn run_stealth(
         ws_stealth::materialize(&reserved.repo, &reserved.project_root, false)?;
     }
 
-    if ctx.is_json() && adopted {
+    if ctx.is_json() && !scaffold {
         ctx.emit_json(&serde_json::json!({
             "ok": true,
             "command": "init:stealth",

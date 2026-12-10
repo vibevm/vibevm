@@ -9,7 +9,7 @@ use vibe_requirements::change::{
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND")]
 pub(super) fn run(ctx: &Context, args: ChangeApplyArgs) -> anyhow::Result<Option<u8>> {
-    let selected = super::selected(&args.path)?;
+    let selected = super::selected(&args.path, &args.target_pair)?;
     let read = vibe_requirements::change::read_dialect_changes(&selected)?;
     match vibe_requirements::change::resolve(&read, &args.id)? {
         Named::Native(id) => native(ctx, &args, &selected, id),

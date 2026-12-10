@@ -79,6 +79,7 @@ pub(crate) fn local_resolver(dir: &Path) -> Result<InstallResolver> {
 /// anything into a manifest here.
 fn inert_args() -> InstallArgs {
     InstallArgs {
+        target_pair: Default::default(),
         link_mode: None,
         message_pin: None,
         access_file: None,

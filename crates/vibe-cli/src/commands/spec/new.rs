@@ -269,6 +269,7 @@ mod tests {
     use super::super::tests::root as fixture;
     fn args(root: &Path, path: &str) -> SpecNewArgs {
         SpecNewArgs {
+            target_pair: Default::default(),
             path: root.into(),
             relative_path: path.into(),
             title: "Title".into(),

@@ -31,6 +31,8 @@ mod flow;
 mod grouped_help;
 mod help_i18n;
 mod init;
+mod target_pair;
+pub use target_pair::TargetPairArgs;
 mod inspect;
 mod kit;
 pub use kit::*;
@@ -89,7 +91,10 @@ pub use doc::*;
 pub use explain::*;
 pub use extensions::*;
 pub use flow::*;
-pub use init::{InitAppArchive, InitAppArgs, InitAppWay, InitArgs, InitDialect, InitType};
+pub use init::{
+    InitAppArchive, InitAppArgs, InitAppWay, InitArgs, InitDialect, InitProcessMode,
+    InitStealthSpecs, InitType,
+};
 pub use inspect::*;
 pub use lifecycle::*;
 pub use mcp::*;

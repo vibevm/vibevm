@@ -20,6 +20,23 @@ pub enum InitDialect {
     Speckit,
 }
 
+/// Process used for a new project (independent of where its files live).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum InitProcessMode {
+    #[default]
+    Vibesdd,
+    Classic,
+    Openspec,
+    Speckit,
+}
+
+/// Where a stealth project keeps its authored dialect files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum InitStealthSpecs {
+    Isolated,
+    Overlay,
+}
+
 /// How a nested package's boot snippet is linked (PROP-009 `link`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
 pub enum InitLink {
@@ -87,9 +104,15 @@ pub struct InitArgs {
     /// Seed a project with the selected dialect's source declaration and starter files.
     #[arg(long, group = "init_preview", conflicts_with_all = ["detect_stack", "from_flow"])]
     pub dialect: Option<InitDialect>,
+    /// Choose a process; --dialect remains a compatible spelling for dialect modes.
+    #[arg(long, conflicts_with_all = ["detect_stack", "from_flow"])]
+    pub process_mode: Option<InitProcessMode>,
+    /// Place dialect files in the private project or in the active source checkout.
+    #[arg(long, conflicts_with_all = ["detect_stack", "from_flow"])]
+    pub stealth_specs: Option<InitStealthSpecs>,
 
     /// Preview stack detection or a dialect scaffold without writing anything.
-    #[arg(long = "plan-only", requires = "init_preview")]
+    #[arg(long = "plan-only")]
     pub plan_only: bool,
 
     /// Root project/package name; defaults to the basename of the target directory.

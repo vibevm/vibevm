@@ -60,6 +60,8 @@ pub struct SpecComposeArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct SpecFmtArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// Report differences without rewriting files.
     #[arg(long)]
     pub check: bool,
@@ -75,6 +77,8 @@ pub struct SpecFmtArgs {
 
 #[derive(Debug, Default, clap::Args)]
 pub struct SpecNewArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     /// Document path relative to the project's specs root.
     pub relative_path: String,
     #[arg(long)]
