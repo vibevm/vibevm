@@ -1,0 +1,13 @@
+# JSL-05 — Version Manager Packaging, Shims & Provenance (`vvm/**`, `cli/vvm.rs`, `tests/vvm.rs`)
+
+Outcome:
+1. Extract `vvm/provenance/which.rs` (keeping `provenance.rs < 600` lines!; `main.rs` and `vvm/bundle.rs` remain byte-identical to `3cf76c1b2`).
+2. Wire `jsonslug` cleanly through `vvm/{builder,install,import,placer,placer_integrity,env_shim,error,provenance}` and `cli/vvm.rs` (`which` help & remediation).
+3. Preserve historical 2/3/4-component bundles and bare-import partial sibling compatibility; switching active version to an older instance without `jsonslug` gives a clean missing-member diagnostic instead of executing a newer leftover; preserve foreign shims.
+4. Update `vvm` unit tests (`store_tests`, `install/freshness/tests`, `import_tests`, `placer_tests`, `env_tests`, `remove_tests`, `bundle/{tests,integrity_tests}`) and `crates/vibe-cli/tests/vvm.rs` to verify 5-component build/install/bundle/tamper/removal AND execute the active `jsonslug` shim (`--version`).
+5. Every added/modified `.rs` file strictly `< 600` physical lines.
+
+Write: `crates/vibe-cli/src/cli/vvm.rs`, `crates/vibe-cli/src/commands/vvm/store_tests.rs`, `crates/vibe-cli/src/commands/vvm/builder.rs`, `crates/vibe-cli/src/commands/vvm/install.rs`, `crates/vibe-cli/src/commands/vvm/install/freshness/tests.rs`, `crates/vibe-cli/src/commands/vvm/import.rs`, `crates/vibe-cli/src/commands/vvm/import_tests.rs`, `crates/vibe-cli/src/commands/vvm/placer.rs`, `crates/vibe-cli/src/commands/vvm/placer_integrity.rs`, `crates/vibe-cli/src/commands/vvm/placer_tests.rs`, `crates/vibe-cli/src/commands/vvm/env_shim.rs`, `crates/vibe-cli/src/commands/vvm/env_tests.rs`, `crates/vibe-cli/src/commands/vvm/error.rs`, `crates/vibe-cli/src/commands/vvm/provenance.rs`, `crates/vibe-cli/src/commands/vvm/provenance/which.rs`, `crates/vibe-cli/src/commands/vvm/remove_tests.rs`, `crates/vibe-cli/src/commands/vvm/bundle/tests.rs`, `crates/vibe-cli/src/commands/vvm/bundle/integrity_tests.rs`, `crates/vibe-cli/tests/vvm.rs`
+Check: `set -euo pipefail; TMPDIR=/tmp cargo test -p vibe-cli --bin vibe vvm; TMPDIR=/tmp cargo test -p vibe-cli --test vvm; cargo check -p vibe-cli --all-targets; git diff --exit-code 3cf76c1b2 -- crates/vibe-cli/src/main.rs crates/vibe-cli/src/commands/vvm/bundle.rs; FG=$(cargo xtask fs-guard check); printf '%s\n' "$FG"; printf '%s\n' "$FG" | grep -E '; 0 stale\)'; cargo xtask conform check`
+State: accepted 8b5251552 (vvm unit 242, integration 6 incl. active jsonslug --version shim, all-targets check, protected diff, fs-guard 0 stale, conform 0 new, max 584 lines)
+Note: Depends on: JSL-04. Every added/modified `.rs` file verified `< 600` physical lines.

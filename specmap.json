@@ -6489,6 +6489,816 @@
       "end_line": 238
     },
     {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/lib.rs",
+      "item_kind": "mod",
+      "line": 3,
+      "symbol": "jsonslug",
+      "end_line": 3,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/main.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 63,
+      "symbol": "jsonslug daemon",
+      "end_line": 66,
+      "fingerprint": "tok1:f26a94486f73bc7e97419d80ee52cc749c23328be32a26e0eb3fd6bbe9772685"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 37,
+      "symbol": "jsonslug del",
+      "end_line": 39,
+      "fingerprint": "tok1:5ee16e71661efca3d5c96505e11310d4e0991b34b46ef7136583ad05445e3118"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 43,
+      "symbol": "jsonslug eval",
+      "end_line": 47,
+      "fingerprint": "tok1:a993a85c8bbc8b3c4836f8b7a25a76f5c485019daf51d7ab60322fd81360a6d5"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 54,
+      "symbol": "jsonslug flush",
+      "end_line": 54,
+      "fingerprint": "tok1:6c818b2d94a617d13b01fc925eb30a137e4d7d6e53c9e46a74463afcd65c46a6"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 25,
+      "symbol": "jsonslug get",
+      "end_line": 28,
+      "fingerprint": "tok1:c69357789eb031b6ac467a7edc57ece2cbd96a458b1c6b326c701279fbde6941"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 55,
+      "symbol": "jsonslug import",
+      "end_line": 61,
+      "fingerprint": "tok1:6b5308de9874949e80b376878f728bf06fe58d1d30283b3e7b86b093f7f6bad2"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 33,
+      "symbol": "jsonslug patch",
+      "end_line": 36,
+      "fingerprint": "tok1:7fd6a2a67c772e1e70f9492795186c65ef989264a487aef60d822c7255b99e53"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 40,
+      "symbol": "jsonslug query",
+      "end_line": 42,
+      "fingerprint": "tok1:5b4e678e678606388706547e99013dffa1c00a6549263ba4a81700b945f0ac67"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 48,
+      "symbol": "jsonslug search",
+      "end_line": 53,
+      "fingerprint": "tok1:4922a656311bf1d2c45c07a6bc9bb35730db1fa146a627c07377abe438cd315b"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 29,
+      "symbol": "jsonslug set",
+      "end_line": 32,
+      "fingerprint": "tok1:a384e0ab86211420ff15f28d2832bcbd9272fe4ee0a3174b21d0c7a4c1022c9a"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "command",
+      "line": 62,
+      "symbol": "jsonslug status",
+      "end_line": 62,
+      "fingerprint": "tok1:3dd0d4267edb12652bd2fa4dbb4d8f0e850d92c97c3f38597fee733c56062cb6"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/mod.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::cli",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::cli::args",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/commands.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::cli::commands",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/cli/render.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::cli::render",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/mod.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/auth.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::auth",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/client.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::client",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/direct.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::direct",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/discovery.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::discovery",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/dispatch.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::dispatch",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/election.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::election",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/frame.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::frame",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/locks.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::locks",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/options.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::options",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/pool.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::pool",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/projection_queue.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::projection_queue",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/protocol.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::protocol",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/runtime.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::runtime",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/server.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::server",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/spawn.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::spawn",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/spawn.rs",
+      "item_kind": "fn",
+      "line": 9,
+      "symbol": "jsonslug::daemon::spawn::detach",
+      "end_line": 26,
+      "fingerprint": "tok1:5e9994a514eeec1a171fd2e15860bdac4700944f5ef5b3f33738ea895b35f920"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/daemon/state.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::daemon::state",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/error.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::error",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/error.rs",
+      "item_kind": "enum",
+      "line": 3,
+      "symbol": "jsonslug::error::JsonslugError",
+      "end_line": 67,
+      "fingerprint": "tok1:c7bcb0e3d107e9ea93e84c05a896b96c59be0342968b256ed155f09e717db7cf"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/eval/mod.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::eval",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/eval/compile.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::eval::compile",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/eval/quotas.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::eval::quotas",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/eval/run.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::eval::run",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/eval/worker.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::eval::worker",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/eval/worker.rs",
+      "item_kind": "fn",
+      "line": 47,
+      "symbol": "jsonslug::eval::worker::bind_job",
+      "end_line": 78,
+      "fingerprint": "tok1:69b6bbc00964a72fd93f4d45b454008c7ca7238f68e095a3a6d3c9cedfec3b61"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/eval/worker.rs",
+      "item_kind": "fn",
+      "line": 28,
+      "symbol": "jsonslug::eval::worker::bound_memory",
+      "end_line": 46,
+      "fingerprint": "tok1:239f2a2f2be994c19a0c4aecc90feeee37dfcd3e99fa52f5aa7f97e4a9bda3c7"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/model/mod.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::model",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/model/collection.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::model::collection",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/model/limits.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::model::limits",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/model/path.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::model::path",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/model/revision.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::model::revision",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/mod.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::platform",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/replace.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::platform::replace",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/unix.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::platform::unix",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/unix.rs",
+      "item_kind": "fn",
+      "line": 18,
+      "symbol": "jsonslug::platform::unix::gid",
+      "end_line": 25,
+      "fingerprint": "tok1:2ad50fd26d5c12d3c3b13a18910a1ddc62d89022e7417ee11690fc551bd6657d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/unix.rs",
+      "item_kind": "fn",
+      "line": 10,
+      "symbol": "jsonslug::platform::unix::uid",
+      "end_line": 17,
+      "fingerprint": "tok1:b47fb66a2176badfdfa22d31b9a69faf300840c83758a5d40af7a6fd6d5e76e1"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::platform::windows",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "item_kind": "fn",
+      "line": 36,
+      "symbol": "jsonslug::platform::windows::Allocation::drop",
+      "end_line": 46,
+      "fingerprint": "tok1:4e67a0fa10d373acc074ab793f2e09fbb6ffdcf53fe78d812d6c56243103fae0"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "item_kind": "fn",
+      "line": 52,
+      "symbol": "jsonslug::platform::windows::User::current",
+      "end_line": 83,
+      "fingerprint": "tok1:87ce461a2ce920dd84b10be0cb60f55fe4e7907a68df383db129bfec8567626b"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "item_kind": "fn",
+      "line": 93,
+      "symbol": "jsonslug::platform::windows::User::descriptor",
+      "end_line": 126,
+      "fingerprint": "tok1:a1728f04a1939ecbd189f500150842fda53563f2c0c2f38a1877583f85da0820"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "item_kind": "fn",
+      "line": 84,
+      "symbol": "jsonslug::platform::windows::User::sid",
+      "end_line": 92,
+      "fingerprint": "tok1:96d49fd6576b64254a6c9eb9cdcd7beea8b5718dc227dcc15eb7a252b9b74d10"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "item_kind": "fn",
+      "line": 127,
+      "symbol": "jsonslug::platform::windows::User::verify",
+      "end_line": 186,
+      "fingerprint": "tok1:3c406aecd60cda8229cf582243b80089cf4b70bf9f3c2877994c5f86ca7ba019"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "item_kind": "fn",
+      "line": 225,
+      "symbol": "jsonslug::platform::windows::mkdir",
+      "end_line": 238,
+      "fingerprint": "tok1:973689f56c019a11d8fef6678211eaeb283f345cc089a0a6ff44d1f37a4265ce"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "item_kind": "fn",
+      "line": 188,
+      "symbol": "jsonslug::platform::windows::open",
+      "end_line": 215,
+      "fingerprint": "tok1:35bbe7f2bcbb79bd06bfb7f684fc844f8ae5e41aea5475d2262fdbe334a973e1"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/projection/mod.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::projection",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/projection/assemble.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::projection::assemble",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/projection/publish.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::projection::publish",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/projection/status.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::projection::status",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/query/mod.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::query",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/query/grammar.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::query::grammar",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/query/lexer.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::query::lexer",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/query/mutate.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::query::mutate",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/query/plan.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::query::plan",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/query/read.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::query::read",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/query/search.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::query::search",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/query/select.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::query::select",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/store/mod.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::store",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/store/fts.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::store::fts",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/store/import.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::store::import",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/store/index.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::store::index",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/store/items.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::store::items",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/store/journal.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::store::journal",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/store/journal.rs",
+      "item_kind": "fn",
+      "line": 39,
+      "symbol": "jsonslug::store::journal::unsupported",
+      "end_line": 64,
+      "fingerprint": "tok1:41ecc39759441838d3d65bde1bc6c1ef96a8eda4726efa0375f812d9e022bce8"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/store/meta.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::store::meta",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/store/open.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::store::open",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/src/store/transaction.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::store::transaction",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/tests/jsl1_storage.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::tests::jsl1_storage",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/tests/jsl2_projection.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::tests::jsl2_projection",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/tests/jsl2_query_and_jaq.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::tests::jsl2_query_and_jaq",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/tests/jsl2_query_and_jaq.rs",
+      "item_kind": "fn",
+      "line": 48,
+      "symbol": "jsonslug::tests::jsl2_query_and_jaq::jsl2_worker_entry",
+      "end_line": 64,
+      "fingerprint": "tok1:fa6007ef47939023a47589b47a73c0d97c0a676e37e4b46e83af221f50a3cd82"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/tests/jsl3_cli_and_direct.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "jsonslug::tests::jsl3_cli_and_direct",
+      "end_line": 2,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
+      "crate_name": "jsonslug",
+      "file": "crates/jsonslug/tests/jsl3_daemon_leader.rs",
+      "item_kind": "mod",
+      "line": 3,
+      "symbol": "jsonslug::tests::jsl3_daemon_leader",
+      "end_line": 3,
+      "fingerprint": "tok1:d4d581b1b7982b346711ee62a96f2d373fba8c60c9d94f423ca604995bf99c8d"
+    },
+    {
       "crate_name": "<schema>",
       "file": "schemas/application/e3/legacy_import_work.jtd.json",
       "item_kind": "schema",
@@ -33665,18 +34475,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/builder.rs",
       "item_kind": "impl",
-      "line": 79,
+      "line": 85,
       "symbol": "vibe_cli::commands::vvm::builder::<impl Builder for CargoBuilder>",
-      "end_line": 101,
-      "fingerprint": "tok1:c21c13a08804f6cfe7a2d0572245b105473cd34d5deba204cb5d805903c48880"
+      "end_line": 110,
+      "fingerprint": "tok1:edfac39b11c812961acf1a24f60e6fd70e26b07d4ce4209880734c6ba6cb073a"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/builder.rs",
       "item_kind": "struct",
-      "line": 59,
+      "line": 65,
       "symbol": "vibe_cli::commands::vvm::builder::CargoBuilder",
-      "end_line": 71,
+      "end_line": 77,
       "fingerprint": "tok1:9340ed4b79769c166e636c6507c9c8e98d4341653dbb57dd4774407acb87b964"
     },
     {
@@ -34610,9 +35420,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/env_shim.rs",
       "item_kind": "fn",
-      "line": 94,
+      "line": 106,
       "symbol": "vibe_cli::commands::vvm::env_shim::write_shims",
-      "end_line": 119,
+      "end_line": 131,
       "fingerprint": "tok1:7d30f3d42773d16d20925952500f48464600771c58ee39b810d2748cd001282c"
     },
     {
@@ -34637,64 +35447,64 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "item_kind": "fn",
-      "line": 334,
+      "line": 365,
       "symbol": "vibe_cli::commands::vvm::env_tests::path_core_compares_full_lexical_paths_and_keeps_expandable_text_raw",
-      "end_line": 349,
+      "end_line": 380,
       "fingerprint": "tok1:c3f75c73bd643fa561628e8d57ce927b7b85d289803f7656af18d59fcb0cfb17"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "item_kind": "fn",
-      "line": 308,
+      "line": 339,
       "symbol": "vibe_cli::commands::vvm::env_tests::path_core_expands_deduplicates_and_preserves_unrelated_raw_entries",
-      "end_line": 332,
+      "end_line": 363,
       "fingerprint": "tok1:f01997307c99ebcd5c3984330c0c1020385d4f47640b4124a722a2745d88b1b7"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "item_kind": "fn",
-      "line": 290,
+      "line": 321,
       "symbol": "vibe_cli::commands::vvm::env_tests::path_with_prefix_moves_shim_dir_to_front",
-      "end_line": 306,
+      "end_line": 337,
       "fingerprint": "tok1:93c9771ff730a1e5b2cfa359ca406bf758cb6410855e8f986f324a5b5922a484"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "item_kind": "fn",
-      "line": 175,
+      "line": 206,
       "symbol": "vibe_cli::commands::vvm::env_tests::rc_persister_is_idempotent_and_repoints",
-      "end_line": 204,
+      "end_line": 235,
       "fingerprint": "tok1:fa2c3ec1a99e977e30ab5fde1ef0aa6deaa85fa94965ecd64e133bfa08ac5884"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "item_kind": "fn",
-      "line": 370,
+      "line": 401,
       "symbol": "vibe_cli::commands::vvm::env_tests::self_env_lines_are_exactly_these_bytes_for_every_shell",
-      "end_line": 417,
+      "end_line": 448,
       "fingerprint": "tok1:623b0e0fc2e636364271fd50d7a6cc6bf251c3202b8a6d02801b9ca3ff530623"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "item_kind": "fn",
-      "line": 37,
+      "line": 66,
       "symbol": "vibe_cli::commands::vvm::env_tests::shell_detect_and_export_line",
-      "end_line": 59,
+      "end_line": 88,
       "fingerprint": "tok1:f159eabaca096ebf33d92195e727a9faecf25bde58266c9fd387b7ed2da0a29e"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "item_kind": "fn",
-      "line": 78,
+      "line": 107,
       "symbol": "vibe_cli::commands::vvm::env_tests::shims_read_the_current_pointer",
-      "end_line": 132,
-      "fingerprint": "tok1:5e9ee528019acade4dc34279a5614c9e819c112de03dc2651b8398bd956a7902"
+      "end_line": 163,
+      "fingerprint": "tok1:57a681036e79faa637ebae242ac5a081ebde50ff973de41b00d13817d123fb84"
     },
     {
       "crate_name": "vibe-cli",
@@ -34712,7 +35522,7 @@
       "line": 12,
       "symbol": "vibe_cli::commands::vvm::error::VvmError",
       "end_line": 123,
-      "fingerprint": "tok1:89d9cc190bb9613c1fdee01b7e7183f567edc72a3e98ea0718e0be70c42c3f03"
+      "fingerprint": "tok1:f464ea85be0e9c6884236ac66ee57729532a3d6f82ad3f2c510c12e5a2bbb625"
     },
     {
       "crate_name": "vibe-cli",
@@ -34781,9 +35591,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/install.rs",
       "item_kind": "fn",
-      "line": 60,
+      "line": 61,
       "symbol": "vibe_cli::commands::vvm::install::InstallLock::acquire",
-      "end_line": 88,
+      "end_line": 89,
       "fingerprint": "tok1:265df942e8a8659e0219120ae74c1a242d0657757995ad571b43c10805c89fbb"
     },
     {
@@ -34799,19 +35609,19 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/install.rs",
       "item_kind": "fn",
-      "line": 109,
+      "line": 110,
       "symbol": "vibe_cli::commands::vvm::install::perform_install",
-      "end_line": 246,
-      "fingerprint": "tok1:f8e776b278fd181b5bebe721fdfbed6c4e966e3be0091b877106017c8c33192b"
+      "end_line": 251,
+      "fingerprint": "tok1:69e71c9be3b4771bb28d160863a5495038eced0f7562fd9f8af0be830f7bb2ce"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/install.rs",
       "item_kind": "fn",
-      "line": 380,
+      "line": 394,
       "symbol": "vibe_cli::commands::vvm::install::tests::install_makes_instance_skips_unchanged_and_forces_rebuild",
-      "end_line": 488,
-      "fingerprint": "tok1:7be29a9c40682299f8079f41aacc5919da3d5109d7493d8c708aad2603b6b119"
+      "end_line": 503,
+      "fingerprint": "tok1:5509b409c6d189fad243fcf45554a13d248327e4be0b93b420726d0e9c8cf7ec"
     },
     {
       "crate_name": "vibe-cli",
@@ -34979,27 +35789,27 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/placer.rs",
       "item_kind": "fn",
-      "line": 283,
+      "line": 284,
       "symbol": "vibe_cli::commands::vvm::placer::place",
-      "end_line": 402,
+      "end_line": 403,
       "fingerprint": "tok1:1ae76bb2e5b90bc4b8d531103284cf200ce99887d9ecfa3b3bc2eddb1e310573"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/placer.rs",
       "item_kind": "fn",
-      "line": 404,
+      "line": 405,
       "symbol": "vibe_cli::commands::vvm::placer::publish_staged_instance",
-      "end_line": 438,
+      "end_line": 439,
       "fingerprint": "tok1:590252a1387386049761958edeeecd9997a1857741bb0624446aea38850560de"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/placer_tests.rs",
       "item_kind": "fn",
-      "line": 93,
+      "line": 97,
       "symbol": "vibe_cli::commands::vvm::placer_tests::is_transient_lock_classifies_access_denied",
-      "end_line": 108,
+      "end_line": 112,
       "fingerprint": "tok1:5fc9daebe4ea4669c204fc49c5a81d460de036642894fc8ac1a3c84b3b615f36"
     },
     {
@@ -35008,26 +35818,44 @@
       "item_kind": "fn",
       "line": 19,
       "symbol": "vibe_cli::commands::vvm::placer_tests::manifest_round_trips_and_detects_change",
-      "end_line": 48,
-      "fingerprint": "tok1:b0061d59011f1560328a5094b90fe6c052bb4fe52a08e7872126bac8f179db28"
+      "end_line": 52,
+      "fingerprint": "tok1:bdd1d0595f97dfcb10383456a1815977cf32d5bf6232a086df3cb281dbd394a9"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/placer_tests.rs",
       "item_kind": "fn",
-      "line": 50,
+      "line": 54,
       "symbol": "vibe_cli::commands::vvm::placer_tests::place_creates_an_instance_with_a_manifest",
-      "end_line": 91,
+      "end_line": 95,
       "fingerprint": "tok1:f02a646190f5c4adac324d9a6cbed7a850f8e8b5e997f1f3500ed94e21e39f2f"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/placer_tests.rs",
       "item_kind": "fn",
-      "line": 110,
+      "line": 114,
       "symbol": "vibe_cli::commands::vvm::placer_tests::rename_and_remove_succeed_when_unlocked",
-      "end_line": 126,
+      "end_line": 130,
       "fingerprint": "tok1:e551213c160c34bdca8090a16f0fbecac99f1e29386cde98767e0d59621ebdad"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/vvm/provenance.rs",
+      "item_kind": "mod",
+      "line": 3,
+      "symbol": "vibe_cli::commands::vvm::provenance",
+      "end_line": 3,
+      "fingerprint": "tok1:210f939c4eb8e1d53b73a065001b976f6d24ddd82b5f31500895d794ec81b290"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/vvm/provenance/which.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::vvm::provenance::which",
+      "end_line": 2,
+      "fingerprint": "tok1:210f939c4eb8e1d53b73a065001b976f6d24ddd82b5f31500895d794ec81b290"
     },
     {
       "crate_name": "vibe-cli",
@@ -35492,18 +36320,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/store.rs",
       "item_kind": "struct",
-      "line": 34,
+      "line": 37,
       "symbol": "vibe_cli::commands::vvm::store::VersionStore",
-      "end_line": 39,
+      "end_line": 42,
       "fingerprint": "tok1:6fb05eb5cb9cf4a3d32f405ce90caf118f05cac38cb536e3e05e7959339c0c61"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/store.rs",
       "item_kind": "fn",
-      "line": 201,
+      "line": 203,
       "symbol": "vibe_cli::commands::vvm::store::VersionStore::save_state",
-      "end_line": 218,
+      "end_line": 220,
       "fingerprint": "tok1:4b5df759c4b188515fffa9acb67e9e67b1bcdcc3fbc853162cc04dd939c9ade5"
     },
     {
@@ -35528,18 +36356,18 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/store_tests.rs",
       "item_kind": "fn",
-      "line": 67,
+      "line": 75,
       "symbol": "vibe_cli::commands::vvm::store_tests::active_follows_the_current_pointer",
-      "end_line": 81,
+      "end_line": 89,
       "fingerprint": "tok1:5c9f51959469556c3a9e7585d1cd834ea4ddb2cdfb1519f78bae3ec7d8490851"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/vvm/store_tests.rs",
       "item_kind": "fn",
-      "line": 57,
+      "line": 65,
       "symbol": "vibe_cli::commands::vvm::store_tests::alloc_instance_is_monotonic_from_one",
-      "end_line": 65,
+      "end_line": 73,
       "fingerprint": "tok1:e38f580e33d190184143895f729b40bc9dfc2bb236430b226059f5653ae7f577"
     },
     {
@@ -35548,8 +36376,8 @@
       "item_kind": "fn",
       "line": 21,
       "symbol": "vibe_cli::commands::vvm::store_tests::modern_bundle_paths_nest_under_kind_id_instance_and_legacy_vibe_still_resolves",
-      "end_line": 55,
-      "fingerprint": "tok1:6fa82c8bb5daee77621f3c46b3b1af35287619bf5e930e8b51aa6f61ea9123c7"
+      "end_line": 63,
+      "fingerprint": "tok1:c1d004903b636727d8de59233ae05a1731842fc60d2f5434249c71c1cafa14ed"
     },
     {
       "crate_name": "vibe-cli",
@@ -97214,72 +98042,72 @@
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 310,
+      "line": 311,
       "symbol": "vibe_wire::behaviour::release_manifest::AggregateDistributionManifest::from_platforms",
-      "end_line": 334,
+      "end_line": 335,
       "fingerprint": "tok1:cfd0d56a7b4717b4a279b6ac8c731e84e1ce290d91a09bf09a5769324bc3f6ae"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 506,
+      "line": 507,
       "symbol": "vibe_wire::behaviour::release_manifest::AggregateDistributionManifest::to_json_bytes",
-      "end_line": 524,
+      "end_line": 525,
       "fingerprint": "tok1:571fa14bc7bb0e0f40160fbc2390ee33b168fade47a055cda9eb96dfcd09a77f"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 410,
+      "line": 411,
       "symbol": "vibe_wire::behaviour::release_manifest::AggregateDistributionManifest::validate",
-      "end_line": 434,
+      "end_line": 435,
       "fingerprint": "tok1:711ba123a8228ab5f3bd9185615a4c7a2a0bb3db63d82e06ae12c97d22c7fcc3"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 436,
+      "line": 437,
       "symbol": "vibe_wire::behaviour::release_manifest::AggregateDistributionManifest::validate_for_target",
-      "end_line": 504,
+      "end_line": 505,
       "fingerprint": "tok1:de0328ddf75cc8eea5a65d972a74fb997076f9596c3367ec49865bc111253557"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 174,
+      "line": 175,
       "symbol": "vibe_wire::behaviour::release_manifest::BundleDistributionManifest::from_json_slice",
-      "end_line": 184,
+      "end_line": 185,
       "fingerprint": "tok1:0cf46396b8b6a444216529e99032e8bd63cd8b56437b4a9760046c3a2de4caa6"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 105,
+      "line": 106,
       "symbol": "vibe_wire::behaviour::release_manifest::BundleDistributionManifest::new",
-      "end_line": 133,
+      "end_line": 134,
       "fingerprint": "tok1:9451515f384959c6528fdc9a95b2f7c461eb06f11ae8618399ef3402f5717f32"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 160,
+      "line": 161,
       "symbol": "vibe_wire::behaviour::release_manifest::BundleDistributionManifest::to_json_bytes",
-      "end_line": 172,
+      "end_line": 173,
       "fingerprint": "tok1:8d34c1bff75392ab5e33165e0e744c2cb3e47ecaf749d0b6d3cbf581bfa3ec05"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 135,
+      "line": 136,
       "symbol": "vibe_wire::behaviour::release_manifest::BundleDistributionManifest::validate",
-      "end_line": 158,
+      "end_line": 159,
       "fingerprint": "tok1:077c4cf9a90dcde41cf6215e9f08654ffb0d9885ddaefb181d7f91c6ce3d63fc"
     },
     {
@@ -97288,43 +98116,43 @@
       "item_kind": "fn",
       "line": 90,
       "symbol": "vibe_wire::behaviour::release_manifest::DistributionComponentName::as_str",
-      "end_line": 101,
-      "fingerprint": "tok1:f3c4a6e930bd70c273319f6e842e19cbc556d4259cd20b307ab88ebfdd49d1cb"
+      "end_line": 102,
+      "fingerprint": "tok1:1a20f7de4eacb29124cbd65db820fa5f6d971a925d4575e60995677afb84af02"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 296,
+      "line": 297,
       "symbol": "vibe_wire::behaviour::release_manifest::PlatformDistributionFragment::from_json_slice",
-      "end_line": 306,
+      "end_line": 307,
       "fingerprint": "tok1:82f9e7dae2f16fe07e2e7bdaf3482063f235931d928eb9867f4b846138c35c38"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 188,
+      "line": 189,
       "symbol": "vibe_wire::behaviour::release_manifest::PlatformDistributionFragment::new",
-      "end_line": 208,
+      "end_line": 209,
       "fingerprint": "tok1:eda9686873ae55514fab63991ee6c7bfc09691ed5d3705ef29079a8e0da5102f"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 281,
+      "line": 282,
       "symbol": "vibe_wire::behaviour::release_manifest::PlatformDistributionFragment::to_json_bytes",
-      "end_line": 294,
+      "end_line": 295,
       "fingerprint": "tok1:2d60ebb612f216bf5e3261ac6e324ce504ec9ee1a011d07b3bc516dbe8721e8a"
     },
     {
       "crate_name": "vibe-wire",
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "item_kind": "fn",
-      "line": 210,
+      "line": 211,
       "symbol": "vibe_wire::behaviour::release_manifest::PlatformDistributionFragment::validate",
-      "end_line": 279,
+      "end_line": 280,
       "fingerprint": "tok1:d41d9f0f3cecda06bbb73c1340ffcba2566b553a6e826f7a56ee320cf8f4f9af"
     },
     {
@@ -97334,7 +98162,7 @@
       "line": 7,
       "symbol": "vibe_wire::behaviour::release_manifest::error::ReleaseManifestError",
       "end_line": 164,
-      "fingerprint": "tok1:51491a59f128d9da9b1e027deb7aab19cbb2a361d43e63508601dbecef444892"
+      "fingerprint": "tok1:784510e20aecee28cc5662a89b005a72a3c7edeab898622ab79042fd533c9c56"
     },
     {
       "crate_name": "vibe-wire",
@@ -109837,6 +110665,652 @@
       "line": 62,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#WHOLE-IR-WIRE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/lib.rs",
+      "from_symbol": "jsonslug",
+      "line": 3,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/main.rs",
+      "from_symbol": "jsonslug",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/cli/mod.rs",
+      "from_symbol": "jsonslug::cli",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/cli/args.rs",
+      "from_symbol": "jsonslug::cli::args",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/cli/commands.rs",
+      "from_symbol": "jsonslug::cli::commands",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/cli/render.rs",
+      "from_symbol": "jsonslug::cli::render",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/mod.rs",
+      "from_symbol": "jsonslug::daemon",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/auth.rs",
+      "from_symbol": "jsonslug::daemon::auth",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/client.rs",
+      "from_symbol": "jsonslug::daemon::client",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/direct.rs",
+      "from_symbol": "jsonslug::daemon::direct",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/discovery.rs",
+      "from_symbol": "jsonslug::daemon::discovery",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/dispatch.rs",
+      "from_symbol": "jsonslug::daemon::dispatch",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/election.rs",
+      "from_symbol": "jsonslug::daemon::election",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/frame.rs",
+      "from_symbol": "jsonslug::daemon::frame",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/locks.rs",
+      "from_symbol": "jsonslug::daemon::locks",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/options.rs",
+      "from_symbol": "jsonslug::daemon::options",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/pool.rs",
+      "from_symbol": "jsonslug::daemon::pool",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/projection_queue.rs",
+      "from_symbol": "jsonslug::daemon::projection_queue",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/protocol.rs",
+      "from_symbol": "jsonslug::daemon::protocol",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/runtime.rs",
+      "from_symbol": "jsonslug::daemon::runtime",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/server.rs",
+      "from_symbol": "jsonslug::daemon::server",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/spawn.rs",
+      "from_symbol": "jsonslug::daemon::spawn",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/spawn.rs",
+      "from_symbol": "jsonslug::daemon::spawn::detach",
+      "line": 10,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: pre_exec invokes only async-signal-safe setsid with no pointers before exec"
+    },
+    {
+      "file": "crates/jsonslug/src/daemon/state.rs",
+      "from_symbol": "jsonslug::daemon::state",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/error.rs",
+      "from_symbol": "jsonslug::error",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/error.rs",
+      "from_symbol": "jsonslug::error::JsonslugError",
+      "line": 8,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/eval/mod.rs",
+      "from_symbol": "jsonslug::eval",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/eval/compile.rs",
+      "from_symbol": "jsonslug::eval::compile",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/eval/quotas.rs",
+      "from_symbol": "jsonslug::eval::quotas",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/eval/run.rs",
+      "from_symbol": "jsonslug::eval::run",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/eval/worker.rs",
+      "from_symbol": "jsonslug::eval::worker",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/eval/worker.rs",
+      "from_symbol": "jsonslug::eval::worker::bind_job",
+      "line": 48,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: owned job handle released by RAII; initialized limits and live child handle used before sending any input"
+    },
+    {
+      "file": "crates/jsonslug/src/eval/worker.rs",
+      "from_symbol": "jsonslug::eval::worker::bound_memory",
+      "line": 29,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: setrlimit reads a fully initialized rlimit; only the dedicated worker lowers its resource ceilings"
+    },
+    {
+      "file": "crates/jsonslug/src/model/mod.rs",
+      "from_symbol": "jsonslug::model",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/model/collection.rs",
+      "from_symbol": "jsonslug::model::collection",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/model/limits.rs",
+      "from_symbol": "jsonslug::model::limits",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/model/path.rs",
+      "from_symbol": "jsonslug::model::path",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/model/revision.rs",
+      "from_symbol": "jsonslug::model::revision",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/mod.rs",
+      "from_symbol": "jsonslug::platform",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/replace.rs",
+      "from_symbol": "jsonslug::platform::replace",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/unix.rs",
+      "from_symbol": "jsonslug::platform::unix",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/unix.rs",
+      "from_symbol": "jsonslug::platform::unix::gid",
+      "line": 18,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: getegid has no arguments, memory or lifetime preconditions"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/unix.rs",
+      "from_symbol": "jsonslug::platform::unix::uid",
+      "line": 10,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: geteuid has no arguments, memory or lifetime preconditions"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "from_symbol": "jsonslug::platform::windows",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "from_symbol": "jsonslug::platform::windows::Allocation::drop",
+      "line": 36,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: release one Windows local allocation returned by a security API (PROP-074#JSONSLUG-ENGINE)"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "from_symbol": "jsonslug::platform::windows::User::current",
+      "line": 52,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: retain aligned length-checked token storage for the SID (PROP-074#JSONSLUG-ENGINE)"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "from_symbol": "jsonslug::platform::windows::User::descriptor",
+      "line": 93,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: convert owned Windows SID and security descriptor allocations (PROP-074#JSONSLUG-ENGINE)"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "from_symbol": "jsonslug::platform::windows::User::sid",
+      "line": 84,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: borrow the SID from the live TokenUser buffer (PROP-074#JSONSLUG-ENGINE)"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "from_symbol": "jsonslug::platform::windows::User::verify",
+      "line": 127,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: validate the owner and sole ACE from a held descriptor on the open file handle (PROP-074#JSONSLUG-ENGINE)"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "from_symbol": "jsonslug::platform::windows::mkdir",
+      "line": 225,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: descriptor and NUL-terminated name remain live through CreateDirectoryW"
+    },
+    {
+      "file": "crates/jsonslug/src/platform/windows.rs",
+      "from_symbol": "jsonslug::platform::windows::open",
+      "line": 188,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: transfer ownership of a successful CreateFileW handle to File (PROP-074#JSONSLUG-ENGINE)"
+    },
+    {
+      "file": "crates/jsonslug/src/projection/mod.rs",
+      "from_symbol": "jsonslug::projection",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/projection/assemble.rs",
+      "from_symbol": "jsonslug::projection::assemble",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/projection/publish.rs",
+      "from_symbol": "jsonslug::projection::publish",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/projection/status.rs",
+      "from_symbol": "jsonslug::projection::status",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/query/mod.rs",
+      "from_symbol": "jsonslug::query",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/query/grammar.rs",
+      "from_symbol": "jsonslug::query::grammar",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/query/lexer.rs",
+      "from_symbol": "jsonslug::query::lexer",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/query/mutate.rs",
+      "from_symbol": "jsonslug::query::mutate",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/query/plan.rs",
+      "from_symbol": "jsonslug::query::plan",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/query/read.rs",
+      "from_symbol": "jsonslug::query::read",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/query/search.rs",
+      "from_symbol": "jsonslug::query::search",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/query/select.rs",
+      "from_symbol": "jsonslug::query::select",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/store/mod.rs",
+      "from_symbol": "jsonslug::store",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/store/fts.rs",
+      "from_symbol": "jsonslug::store::fts",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/store/import.rs",
+      "from_symbol": "jsonslug::store::import",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/store/index.rs",
+      "from_symbol": "jsonslug::store::index",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/store/items.rs",
+      "from_symbol": "jsonslug::store::items",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/store/journal.rs",
+      "from_symbol": "jsonslug::store::journal",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/store/journal.rs",
+      "from_symbol": "jsonslug::store::journal::unsupported",
+      "line": 39,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: read the VFS errno from a live, exclusively borrowed SQLite connection"
+    },
+    {
+      "file": "crates/jsonslug/src/store/meta.rs",
+      "from_symbol": "jsonslug::store::meta",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/store/open.rs",
+      "from_symbol": "jsonslug::store::open",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/src/store/transaction.rs",
+      "from_symbol": "jsonslug::store::transaction",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/tests/jsl1_storage.rs",
+      "from_symbol": "jsonslug::tests::jsl1_storage",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/tests/jsl2_projection.rs",
+      "from_symbol": "jsonslug::tests::jsl2_projection",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/tests/jsl2_query_and_jaq.rs",
+      "from_symbol": "jsonslug::tests::jsl2_query_and_jaq",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/tests/jsl2_query_and_jaq.rs",
+      "from_symbol": "jsonslug::tests::jsl2_query_and_jaq::jsl2_worker_entry",
+      "line": 50,
+      "provenance": "authored",
+      "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
+      "verb": "deviates",
+      "reason": "unsafe-gate: dup2 maps the test adapter's inherited protocol descriptor onto stdout in the dedicated test process; no memory pointers are involved"
+    },
+    {
+      "file": "crates/jsonslug/tests/jsl3_cli_and_direct.rs",
+      "from_symbol": "jsonslug::tests::jsl3_cli_and_direct",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/jsonslug/tests/jsl3_daemon_leader.rs",
+      "from_symbol": "jsonslug::tests::jsl3_daemon_leader",
+      "line": 3,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE",
       "verb": "implements"
     },
     {
@@ -130063,7 +131537,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/builder.rs",
       "from_symbol": "vibe_cli::commands::vvm::builder::<impl Builder for CargoBuilder>",
-      "line": 79,
+      "line": 85,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-060#SELF-STAGES",
       "verb": "implements"
@@ -130071,7 +131545,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/builder.rs",
       "from_symbol": "vibe_cli::commands::vvm::builder::CargoBuilder",
-      "line": 62,
+      "line": 68,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#build",
       "verb": "implements"
@@ -130952,7 +132426,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/env_shim.rs",
       "from_symbol": "vibe_cli::commands::vvm::env_shim::write_shims",
-      "line": 102,
+      "line": 114,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#SHIM-FOREIGN-REFUSED",
       "verb": "implements"
@@ -130976,7 +132450,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::env_tests::path_core_compares_full_lexical_paths_and_keeps_expandable_text_raw",
-      "line": 336,
+      "line": 367,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#path",
       "verb": "verifies",
@@ -130985,7 +132459,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::env_tests::path_core_expands_deduplicates_and_preserves_unrelated_raw_entries",
-      "line": 310,
+      "line": 341,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#path",
       "verb": "verifies",
@@ -130994,7 +132468,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::env_tests::path_with_prefix_moves_shim_dir_to_front",
-      "line": 291,
+      "line": 322,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#path",
       "verb": "verifies",
@@ -131003,7 +132477,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::env_tests::rc_persister_is_idempotent_and_repoints",
-      "line": 176,
+      "line": 207,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#path",
       "verb": "verifies",
@@ -131012,7 +132486,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::env_tests::self_env_lines_are_exactly_these_bytes_for_every_shell",
-      "line": 371,
+      "line": 402,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#activation",
       "verb": "verifies",
@@ -131021,7 +132495,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::env_tests::shell_detect_and_export_line",
-      "line": 38,
+      "line": 67,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#activation",
       "verb": "verifies",
@@ -131030,7 +132504,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/env_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::env_tests::shims_read_the_current_pointer",
-      "line": 79,
+      "line": 108,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#activation",
       "verb": "verifies",
@@ -131111,7 +132585,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/install.rs",
       "from_symbol": "vibe_cli::commands::vvm::install::InstallLock::acquire",
-      "line": 60,
+      "line": 61,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#build",
       "verb": "implements"
@@ -131127,7 +132601,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/install.rs",
       "from_symbol": "vibe_cli::commands::vvm::install::perform_install",
-      "line": 113,
+      "line": 114,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#build",
       "verb": "implements"
@@ -131135,7 +132609,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/install.rs",
       "from_symbol": "vibe_cli::commands::vvm::install::tests::install_makes_instance_skips_unchanged_and_forces_rebuild",
-      "line": 381,
+      "line": 395,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#instances",
       "verb": "verifies",
@@ -131292,7 +132766,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/placer.rs",
       "from_symbol": "vibe_cli::commands::vvm::placer::place",
-      "line": 286,
+      "line": 287,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#STEP-PLACE",
       "verb": "implements"
@@ -131300,7 +132774,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/placer.rs",
       "from_symbol": "vibe_cli::commands::vvm::placer::publish_staged_instance",
-      "line": 408,
+      "line": 409,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#STAGE-ATOMIC",
       "verb": "implements"
@@ -131308,7 +132782,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/placer_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::placer_tests::is_transient_lock_classifies_access_denied",
-      "line": 97,
+      "line": 101,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#instances",
       "verb": "verifies",
@@ -131326,7 +132800,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/placer_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::placer_tests::place_creates_an_instance_with_a_manifest",
-      "line": 51,
+      "line": 55,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#instances",
       "verb": "verifies",
@@ -131335,11 +132809,27 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/placer_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::placer_tests::rename_and_remove_succeed_when_unlocked",
-      "line": 114,
+      "line": 118,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#instances",
       "verb": "verifies",
       "pinned_r": 2
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/vvm/provenance.rs",
+      "from_symbol": "vibe_cli::commands::vvm::provenance",
+      "line": 3,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#provenance",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/vvm/provenance/which.rs",
+      "from_symbol": "vibe_cli::commands::vvm::provenance::which",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#provenance",
+      "verb": "implements"
     },
     {
       "file": "crates/vibe-cli/src/commands/vvm/relocate/mod.rs",
@@ -131767,7 +133257,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/store.rs",
       "from_symbol": "vibe_cli::commands::vvm::store::VersionStore",
-      "line": 36,
+      "line": 39,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#layout",
       "verb": "implements"
@@ -131775,7 +133265,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/store.rs",
       "from_symbol": "vibe_cli::commands::vvm::store::VersionStore::save_state",
-      "line": 202,
+      "line": 204,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#layout",
       "verb": "implements"
@@ -131799,7 +133289,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/store_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::store_tests::active_follows_the_current_pointer",
-      "line": 68,
+      "line": 76,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#activation",
       "verb": "verifies",
@@ -131808,7 +133298,7 @@
     {
       "file": "crates/vibe-cli/src/commands/vvm/store_tests.rs",
       "from_symbol": "vibe_cli::commands::vvm::store_tests::alloc_instance_is_monotonic_from_one",
-      "line": 58,
+      "line": 66,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#layout",
       "verb": "verifies",
@@ -188542,7 +190032,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::AggregateDistributionManifest::from_platforms",
-      "line": 310,
+      "line": 311,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#RELEASE-TARGETS",
       "verb": "implements"
@@ -188550,7 +190040,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::AggregateDistributionManifest::to_json_bytes",
-      "line": 506,
+      "line": 507,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#SEAM-BUNDLE",
       "verb": "implements"
@@ -188558,7 +190048,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::AggregateDistributionManifest::validate",
-      "line": 415,
+      "line": 416,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#RELEASE-TARGETS",
       "verb": "implements"
@@ -188566,7 +190056,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::AggregateDistributionManifest::validate_for_target",
-      "line": 467,
+      "line": 468,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#RELEASE-SOURCE-PARTIAL-AGGREGATE",
       "verb": "implements"
@@ -188574,7 +190064,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::BundleDistributionManifest::from_json_slice",
-      "line": 174,
+      "line": 175,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#SEAM-BUNDLE",
       "verb": "implements"
@@ -188582,7 +190072,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::BundleDistributionManifest::new",
-      "line": 105,
+      "line": 106,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#SEAM-BUNDLE",
       "verb": "implements"
@@ -188590,7 +190080,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::BundleDistributionManifest::to_json_bytes",
-      "line": 160,
+      "line": 161,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#SEAM-BUNDLE",
       "verb": "implements"
@@ -188598,7 +190088,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::BundleDistributionManifest::validate",
-      "line": 135,
+      "line": 136,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#SEAM-BUNDLE",
       "verb": "implements"
@@ -188614,7 +190104,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::PlatformDistributionFragment::from_json_slice",
-      "line": 296,
+      "line": 297,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#SEAM-BUNDLE",
       "verb": "implements"
@@ -188622,7 +190112,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::PlatformDistributionFragment::new",
-      "line": 188,
+      "line": 189,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#SEAM-BUNDLE",
       "verb": "implements"
@@ -188630,7 +190120,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::PlatformDistributionFragment::to_json_bytes",
-      "line": 281,
+      "line": 282,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#SEAM-BUNDLE",
       "verb": "implements"
@@ -188638,7 +190128,7 @@
     {
       "file": "crates/vibe-wire/src/behaviour/release_manifest.rs",
       "from_symbol": "vibe_wire::behaviour::release_manifest::PlatformDistributionFragment::validate",
-      "line": 210,
+      "line": 211,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-019#SEAM-BUNDLE",
       "verb": "implements"
@@ -228304,6 +229794,24 @@
       "heading": "Tab [2] Worktrees upgrades the Cycle B bridge into a dual-pane workspace backed by coherent typed ProbeOwner inventory snapshots (single bounded lock-free FamilyStore::read shared with Phase A, explicit detached/unborn HEAD handling, and durable [vibe.worktrees] preferences for right_pane_visible, split_percent, auto_threshold, and treemap_metric synced bidirectionally with [7] Prefs -> Worktrees): the left pane renders worktrees in three live-switchable views — hierarchical List/Tree (with worktree-only ASCII/rich connectors and branch collapse/expand), Flat Brick Grid (2D arrow-navigable tile wall with full list-action parity), and Squarified Treemap Mosaic (Bruls-Huizing-van Wijk integer-cell layout weighted by 1 + descendant count or optional disk size with whole-cluster fallback, 2D nearest-center navigation, reachable overflow bucket, Enter drill-down with parent-colored breadcrumbs, Backspace climb-up, and strictly view-local zoom-level color heuristic re-evaluation so clusters with K <= 8 children receive distinct base hues without mutating DirMetaCache or FamilyStore). The right pane embeds the encapsulated FileManagerWidget(SinglePane) on ProbeOwner::EmbeddedLeft synced to the highlighted worktree, collapsible via z, with F resolving the verified family parent or primary worktree into DualPane [3] Files and F4/F8 preserving full editor precedence and live Git-inventory worktree delete guards. Unified WorktreeCommand lifecycle actions (n create/child with dirty transfer/--no-stash and protected host child hydration, m parent-default merge with expected_target_oid, d leaf and non-leaf reparent/recursive DangerModal preserving all six vibe-wt safety gates) bind to immutable checkout identities across all three views and enforce bidirectional active-root, process-cwd, hidden-Files, and busy-operation interlocks. Cross-tab navigation adds F1 Search Everywhere WT (worktree-accented branches/paths/family IDs, Enter focus, Alt+Enter project switch) and DIR (DirMetaCache projects/directories) providers plus Worktrees quick actions; a clickable rainbow active-worktree badge in chrome.rs/[1] Tree (Alt+W jump in Full and Zen) and Option<TreeOrigin> <- [2] Worktrees return breadcrumb; worktree markers and Files/Worktrees jumps from [4] Repos (side-indexed real version_dirs paths) and [6] Contribute; and upgrades +wtui to launch WorkspaceApp(Worktrees, Zen) in an inspection-only selection mode with a centralized dispatch allowlist returning Result<Option<PathBuf>> after clean terminal/Kitty teardown while preserving +simple and default_mode=simple routing to the lightweight vibe-wt picker. Implemented across WTW-01 (4106f12d4), WTW-02 (098d475d9), WTW-03 (6783e373b), WTW-04 (e7dc00cd6), and WTW-05 (0303e9c03) and verified in campaigns/vibe-tree-worktrees-2026-12/VERIFICATION-REPORT.md. @status:impl/done",
       "line": 96,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES-SPEC"
+    },
+    {
+      "anchor": "JSONSLUG-ENGINE",
+      "content_hash": "sha256:227354e307ceac04337dd41261f319e2db319d685f3a804370adf86526bbf4c4",
+      "doc_path": "common/PROP-074",
+      "file": "vibevm/vibespecs/common/PROP-074-user-project.xml",
+      "heading": "jsonslug: Standalone SQLite WAL + JSONB + FTS5 + jaq Store, Cross-OS Detached Leader Daemon, Shadow JSON Projection, and CLI Distribution",
+      "line": 98,
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE"
+    },
+    {
+      "anchor": "JSONSLUG-ENGINE-SPEC",
+      "content_hash": "sha256:312e2b7cc55d0d67e4746a6b898b7638e4cbcdf4e1540eeff3c8b5251c7e50ac",
+      "doc_path": "common/PROP-074",
+      "file": "vibevm/vibespecs/common/PROP-074-user-project.xml",
+      "heading": "crates/jsonslug provides a standalone-ready library (zero dependencies on any vibe-* crate) and companion CLI binary jsonslug shipped alongside vibe and vwt across five-component native bundles, VVM installation/import/provenance, and POSIX/Windows shims while preserving historical two-, three-, and four-component bundles. Each database stores authoritative state in SQLite 3.53.2 (WAL with confirmed shm-unsupported DELETE fallback, JSONB _root and _items collection storage, type-tagged dynamic secondary index table _idx with out-of-domain kind=5 sentinel deferring to jaq, FTS5 full-text search, canonical decimal u64 revision CAS with 8-byte big-endian per-item rev) behind a two-layer jq interface: an O(log N) parsed-AST SQL hot path for collection paths, indexed select predicates, atomic single-row set/patch/del mutations, and literal quoted FTS5 search with result/byte caps, paired with full Turing-complete jq evaluation via jaq (jaq-core 3.1/jaq-std 3.0/jaq-json 2.0) running strictly inside a killable isolated helper subprocess (__eval-worker, returning BoundedEvalUnavailable when isolation is unavailable) and transactional eval --write CAS commits. Best-effort atomic shadow JSON projections bind strictly to caller-authorized sibling paths, serialize publishers across processes under revision monotonicity checks held across same-directory atomic replacement, protect unowned or externally edited files via projection_sha256 unless explicitly forced, and never roll back committed SQLite writes on projection failure. Multi-agent library and CLI callers share at most one detached per-user multiplexing daemon per private runtime directory across Linux, macOS (setsid), and Windows (CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS | CREATE_NO_WINDOW) via double-checked non-inheritable spawn.lock and persistent non-unlinked daemon.lock leader election, 0600/user-private loopback bidirectional HMAC-SHA256 bearer IPC, transactional idempotency receipts and explicit OutcomeUnknown on lost write replies, LRU idle DB eviction and fenced evict_db with bounded wal_checkpoint(TRUNCATE), crash re-election, and DirectMode SQLite WAL fallback in restricted sandboxes. Implemented across JSL-01 (cb4474495), JSL-02 (9bd49a381), JSL-03 (14094cabb), JSL-04 (37c3c99e2), and JSL-05 (8b5251552) and verified in campaigns/jsonslug-2026-12/VERIFICATION-REPORT.md. @status:impl/done",
+      "line": 99,
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE-SPEC"
     },
     {
       "anchor": "purpose",
