@@ -155,6 +155,9 @@ pub(crate) struct SearchState {
     pub is_open: bool,
     pub(super) checkouts: super::search_worktrees::CheckoutIndex,
     pub query: String,
+    pub(super) palette_session: u64,
+    pub(super) query_seq: u64,
+    pub(super) supplemental: Vec<Target>,
     pub context: Screen,
     /// None denotes All; Tree is omitted when no project is open.
     pub tabs: Vec<Option<Category>>,
@@ -171,6 +174,9 @@ impl Default for SearchState {
             is_open: false,
             checkouts: Default::default(),
             query: String::new(),
+            palette_session: 0,
+            query_seq: 0,
+            supplemental: Vec::new(),
             context: Screen::Tree,
             tabs: vec![None],
             tab_idx: 0,
@@ -184,6 +190,8 @@ impl Default for SearchState {
 
 impl SearchState {
     pub(crate) fn open(&mut self, context: Screen, has_tree: bool, items: Vec<Item>) {
+        self.palette_session = self.palette_session.wrapping_add(1);
+        self.supplemental.clear();
         self.context = context;
         self.items = items;
         self.query.clear();
@@ -236,7 +244,7 @@ impl SearchState {
         }
         match key.code {
             KeyCode::Esc => {
-                self.is_open = false;
+                self.close();
                 return SearchOutcome::Closed;
             }
             KeyCode::Enter => {
@@ -274,11 +282,15 @@ impl SearchState {
                 self.selected = (self.selected + 10).min(self.matches.len().saturating_sub(1));
             }
             KeyCode::Backspace => {
+                self.query_seq = self.query_seq.wrapping_add(1);
+                self.supplemental.clear();
                 self.query.pop();
                 self.selected = 0;
                 self.refresh();
             }
             KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.query_seq = self.query_seq.wrapping_add(1);
+                self.supplemental.clear();
                 self.query.clear();
                 self.selected = 0;
                 self.refresh();
@@ -288,6 +300,8 @@ impl SearchState {
                     .modifiers
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
+                self.query_seq = self.query_seq.wrapping_add(1);
+                self.supplemental.clear();
                 self.query.push(ch);
                 self.selected = 0;
                 self.refresh();
@@ -301,7 +315,11 @@ impl SearchState {
         self.recents.retain(|old| *old != target);
         self.recents.insert(0, target);
         self.recents.truncate(8);
+        self.close();
+    }
+    fn close(&mut self) {
         self.is_open = false;
+        self.palette_session = self.palette_session.wrapping_add(1);
     }
     pub(super) fn mouse_tab(&mut self, index: usize) {
         if index < self.tabs.len() {
@@ -319,7 +337,11 @@ impl SearchState {
             .iter()
             .filter(|item| scope.is_none_or(|cat| cat == item.category))
             .filter_map(|item| {
-                let (score, highlights) = match_item(item, &tokens)?;
+                let (score, highlights) = match_item(item, &tokens).or_else(|| {
+                    self.supplemental
+                        .contains(&item.target)
+                        .then(|| (i64::MIN, Vec::new()))
+                })?;
                 Some(Match {
                     item: item.clone(),
                     score,

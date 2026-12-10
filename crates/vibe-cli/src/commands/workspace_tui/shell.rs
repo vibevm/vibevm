@@ -141,6 +141,14 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
 }
 
 pub(super) fn handle(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
+    let action = handle_input(event, app)?;
+    if app.sync_fts() && app.omni.search.is_open() {
+        app.refresh_search_items();
+    }
+    Ok(action)
+}
+
+fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEvent>> {
     if app.is_selector()
         && matches!(event, Event::Paste(_))
         && !matches!(app.active, Screen::Worktrees | Screen::Files)

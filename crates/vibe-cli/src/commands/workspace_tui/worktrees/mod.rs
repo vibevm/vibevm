@@ -81,8 +81,9 @@ impl Worktrees {
     pub(super) fn checkouts(&self) -> impl Iterator<Item = search_worktrees::Checkout> + '_ {
         self.model.nodes.iter().filter_map(|n| {
             Some(search_worktrees::Checkout {
-                common: self.model.common.clone()?,
-                path: n.key.path.clone(),
+                common: search_worktrees::normalize(self.model.common.as_ref()?),
+                path: search_worktrees::normalize(&n.key.path),
+                family_id: n.key.family_id.clone(),
                 branch: repos::safe_text(n.branch.as_deref().unwrap_or("detached")),
                 slot: Some(n.slot),
             })

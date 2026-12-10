@@ -19,6 +19,9 @@ pub(crate) mod repos;
 mod result_view;
 mod runtime_project;
 mod search_everywhere;
+mod search_fts;
+#[cfg(test)]
+mod search_fts_tests;
 mod search_providers;
 mod search_render;
 mod search_worktrees;
@@ -86,6 +89,8 @@ pub(crate) struct WorkspaceApp {
     layout: Option<tui_store::TuiStoreLayout>,
     tree_origin: Option<TreeOrigin>,
     checkouts: search_worktrees::CheckoutIndex,
+    inventory_gen: u64,
+    search_fts: search_fts::Provider,
     cache: cache_bridge::CachePanel,
     project_picker: Option<project_picker::ProjectPicker>,
     last_screen: Option<Screen>,
@@ -161,6 +166,8 @@ impl WorkspaceApp {
             layout: None,
             tree_origin: None,
             checkouts: Default::default(),
+            inventory_gen: 0,
+            search_fts: Default::default(),
             cache: Default::default(),
             project_picker: None,
             tg,
@@ -281,6 +288,11 @@ type Global = SalsaAppContext<AppEvent, anyhow::Error>;
 fn launch(mut app: WorkspaceApp) -> Result<Option<PathBuf>> {
     let store = tui_store::TuiStoreLayout::discover();
     app.layout = store.clone();
+    app.search_fts.worker = search_fts::Worker::start(
+        store
+            .as_ref()
+            .map(|layout| tui_store::workspace_db::workspace_db_path(&layout.root())),
+    );
     if let Some(layout) = &store {
         if !app.is_selector() {
             app.restore_ui(layout);

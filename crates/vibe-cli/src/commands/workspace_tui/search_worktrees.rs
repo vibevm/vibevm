@@ -15,6 +15,7 @@ pub(super) struct Checkout {
     pub path: PathBuf,
     pub branch: String,
     pub slot: Option<u64>,
+    pub family_id: Option<String>,
 }
 impl Checkout {
     pub fn intent(&self) -> NavIntent {
@@ -54,31 +55,13 @@ impl Default for CheckoutIndex {
 impl CheckoutIndex {
     pub fn collect(app: &WorkspaceApp) -> Self {
         let mut roots = BTreeMap::new();
-        let common = app.worktrees.common_dir();
-        for (path, meta) in app.dir_cache.iter() {
-            let Some(dir) = &meta.git_common_dir else {
-                continue;
-            };
-            if Some(dir) == common
-                || !usable(path)
-                || !usable(dir)
-                || !(meta.is_primary_worktree
-                    || meta.worktree_branch.is_some()
-                    || meta.wt_slot.is_some()
-                    || meta.family_id.is_some()
-                    || meta.rainbow_slot.is_some())
+        let common = app.worktrees.common_dir().map(|p| normalize(p));
+        for (_, meta) in app.dir_cache.iter() {
+            if let Some(row) = Checkout::cached(meta)
+                && Some(&row.common) != common.as_ref()
             {
-                continue;
+                roots.insert(row.path.clone(), row);
             }
-            roots.insert(
-                path.clone(),
-                Checkout {
-                    common: dir.clone(),
-                    path: path.clone(),
-                    branch: repos::safe_text(meta.worktree_branch.as_deref().unwrap_or("")),
-                    slot: meta.rainbow_slot.or(meta.wt_slot),
-                },
-            );
         }
         roots.extend(app.worktrees.checkouts().map(|row| (row.path.clone(), row)));
         Self {
@@ -112,43 +95,73 @@ impl CheckoutIndex {
             self.accent(row, theme),
         ))
     }
-    pub fn search_items(&self, app: &WorkspaceApp, items: &mut Vec<Item>) {
-        items.extend(self.roots.values().map(|row| Item {
+}
+use super::tui_store::dir_meta_cache::DirMeta;
+
+pub(super) fn normalize(path: &Path) -> PathBuf {
+    vibe_wt::strip_verbatim_prefix(path).components().collect()
+}
+impl Checkout {
+    pub(super) fn cached(meta: &DirMeta) -> Option<Self> {
+        let common = meta.git_common_dir.as_ref()?;
+        if !usable(&meta.path)
+            || !usable(common)
+            || !(meta.is_primary_worktree
+                || meta.worktree_branch.is_some()
+                || meta.wt_slot.is_some()
+                || meta.family_id.is_some()
+                || meta.rainbow_slot.is_some())
+        {
+            return None;
+        }
+        Some(Self {
+            common: normalize(common),
+            path: normalize(&meta.path),
+            branch: repos::safe_text(meta.worktree_branch.as_deref().unwrap_or("")),
+            slot: meta.rainbow_slot.or(meta.wt_slot),
+            family_id: meta.family_id.clone(),
+        })
+    }
+    pub(super) fn item(&self) -> Item {
+        Item {
             category: Category::Worktree,
-            title: row.label(),
-            subtitle: display(&row.path),
-            aliases: vec![display(&row.common), "worktree рабочее дерево".into()],
+            title: self.label(),
+            subtitle: display(&self.path),
+            aliases: vec![
+                display(&self.common),
+                "worktree рабочее дерево".into(),
+                repos::safe_text(self.family_id.as_deref().unwrap_or("")),
+            ],
             target: Target::Worktree {
-                common_dir: row.common.clone(),
-                path: row.path.clone(),
+                common_dir: self.common.clone(),
+                path: self.path.clone(),
             },
-        }));
-        items.extend(
-            app.dir_cache
-                .iter()
-                .filter(|(path, _)| usable(path))
-                .map(|(path, meta)| Item {
-                    category: Category::Dir,
-                    title: display(path.file_name().map(Path::new).unwrap_or(path)),
-                    subtitle: display(path),
-                    aliases: vec![
-                        repos::safe_text(meta.vibe_coord.as_deref().unwrap_or("")),
-                        "directory каталог".into(),
-                    ],
-                    target: Target::Dir { path: path.clone() },
-                }),
-        );
+        }
+    }
+}
+pub(super) fn dir_item(meta: &DirMeta) -> Item {
+    let path = normalize(&meta.path);
+    Item {
+        category: Category::Dir,
+        title: display(path.file_name().map(Path::new).unwrap_or(&path)),
+        subtitle: display(&path),
+        aliases: vec![
+            repos::safe_text(meta.vibe_coord.as_deref().unwrap_or("")),
+            "directory каталог".into(),
+        ],
+        target: Target::Dir { path },
     }
 }
 impl WorkspaceApp {
     pub(super) fn update_checkout_index(&mut self) {
+        self.inventory_gen = self.inventory_gen.wrapping_add(1);
         self.checkouts = CheckoutIndex::collect(self);
         self.repos.checkouts = self.checkouts.clone();
         self.contrib.checkouts = self.checkouts.clone();
         self.omni.search.checkouts = self.checkouts.clone();
     }
 }
-fn usable(path: &Path) -> bool {
+pub(super) fn usable(path: &Path) -> bool {
     path.is_absolute()
         && !path
             .components()

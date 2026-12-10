@@ -27,12 +27,17 @@ impl WorkspaceApp {
             .map(|c| self.repos.published_matches(c))
             .unwrap_or_default();
     }
-    fn search_items(&self) -> Vec<Item> {
+    fn search_items(&self) -> (Vec<Item>, Vec<Target>) {
         let mut items = self.repos.search_rows();
         items.extend(search_providers::collect(self));
-        self.checkouts.search_items(self, &mut items);
+        let supplemental = self.checkout_search_items(&mut items);
         items.extend(quick_actions::items(self));
-        items
+        (items, supplemental)
+    }
+    pub(super) fn refresh_search_items(&mut self) {
+        let (items, supplemental) = self.search_items();
+        self.omni.search.supplemental = supplemental;
+        self.omni.search.replace_items(items);
     }
     pub(super) fn poll_navigation(&mut self, changed: bool) -> bool {
         let index = self.repos.poll_index();
@@ -44,11 +49,11 @@ impl WorkspaceApp {
         if changed || index {
             self.update_links();
         }
-        if self.omni.search.is_open() && (changed || index || provider) {
-            let items = self.search_items();
-            self.omni.search.replace_items(items);
+        let fts = self.sync_fts();
+        if self.omni.search.is_open() && (changed || index || provider || fts) {
+            self.refresh_search_items();
         }
-        index || provider
+        index || provider || fts
     }
     pub(super) fn draw_published_pill(
         &self,
@@ -200,8 +205,7 @@ impl WorkspaceApp {
                     )),
                     Target::Dir { path }
                         if !self
-                            .dir_cache
-                            .peek(path)
+                            .search_dir_meta(path)
                             .is_some_and(|m| m.vibe_coord.is_some()) =>
                     {
                         self.worktree_notice(self.lang.tr(
@@ -281,7 +285,7 @@ impl WorkspaceApp {
             } else {
                 self.update_checkout_index();
                 self.flash = None;
-                let items = self.search_items();
+                let (items, _) = self.search_items();
                 self.omni
                     .search
                     .open(self.active, self.tree.is_some(), items);
