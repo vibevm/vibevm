@@ -144,3 +144,50 @@ fn an_authored_mount_directory_and_an_unread_edition_are_errors() {
         "the source row for `other` names the dialect edition `openspec/9.9`, which this vibe does not read; `vibe dialect list` shows the editions it reads"
     );
 }
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-DIALECTS-AND-WORKTREES"
+)]
+fn lowered_mirror_checks_per_worktree_target_mirror() {
+    let host = project(&format!("{ROW}anchor = 'target'\n"));
+    let root = host.path();
+    let manifest = vibe_core::manifest::Manifest::read(root.join("vibe.toml")).unwrap();
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    for (target, content) in [
+        (a.path(), SPEC.to_owned()),
+        (b.path(), SPEC.replace("15 minutes", "7 minutes")),
+    ] {
+        write(target, "openspec/specs/session/spec.md", content.as_bytes());
+        vibe_workspace::install::sync_node_dialect_mirrors_anchored(root, &manifest, Some(target))
+            .unwrap();
+    }
+    let check = |target| {
+        crate::check_project_with_target(root, target, &opts())
+            .findings
+            .into_iter()
+            .filter(|f| f.check == CheckId::LoweredMirror)
+            .collect::<Vec<_>>()
+    };
+    assert!(check(Some(a.path())).is_empty());
+    assert!(check(Some(b.path())).is_empty());
+    let missing = check(None);
+    assert_eq!(missing.len(), 1);
+    assert_eq!(missing[0].severity, Severity::Error);
+    assert!(missing[0].message.contains("--source-dir"));
+    write(
+        a.path(),
+        "openspec/specs/session/spec.md",
+        SPEC.replace("15 minutes", "3 minutes").as_bytes(),
+    );
+    let stale = check(Some(a.path()));
+    let key = vibe_workspace::user_project::stealth::checkout_key(a.path()).unwrap();
+    assert_eq!(stale.len(), 1);
+    assert_eq!(stale[0].severity, Severity::Warning);
+    assert_eq!(
+        stale[0].path,
+        Some(PathBuf::from(format!(".vibe/mirrors/{key}/openspec")))
+    );
+    assert!(check(Some(b.path())).is_empty());
+}

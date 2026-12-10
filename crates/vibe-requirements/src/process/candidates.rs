@@ -4,6 +4,7 @@ pub(super) fn candidates<'a>(
     root: &Project,
     manifest: &'a Manifest,
     node: &str,
+    bound_target: Option<&Path>,
     qualifier: Option<&str>,
     name: &str,
 ) -> Result<(Vec<Candidate<'a>>, bool), ProcessError> {
@@ -28,6 +29,7 @@ pub(super) fn candidates<'a>(
         {
             match crate::change::lifecycle::state(root, &dir, name) {
                 "open" => found.push(Candidate {
+                    target: None,
                     path,
                     dir,
                     source: Source::Native(context),
@@ -66,8 +68,27 @@ pub(super) fn candidates<'a>(
             Path::new(source_dir).join(area)
         }
         .join(name);
-        if let Some(dir) = directory(root, &path)? {
+        let target = if row.anchor() == vibe_core::manifest::SourceAnchor::Target {
+            let target = bound_target.ok_or_else(|| {
+                project_error(
+                    r#"anchor = "target" requires --source-dir or a bound stealth checkout"#,
+                )
+            })?;
+            let target = Project::open(target).map_err(project_error)?;
+            if target.root_path().starts_with(root.root_path())
+                || root.root_path().starts_with(target.root_path())
+            {
+                return Err(project_error(
+                    "target checkout must be disjoint from the Vibe project",
+                ));
+            }
+            Some(target)
+        } else {
+            None
+        };
+        if let Some(dir) = directory(target.as_ref().unwrap_or(root), &path)? {
             found.push(Candidate {
+                target,
                 path,
                 dir,
                 source: Source::Edition {

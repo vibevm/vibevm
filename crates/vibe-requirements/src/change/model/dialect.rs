@@ -7,7 +7,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#CHANGE-MODEL-STO
 
 use specmark::spec;
 use vibe_core::manifest::change::{BasePin, Operation, OperationClass};
-use vibe_core::manifest::{DialectSource, SourceDescriptor};
+use vibe_core::manifest::{DialectSource, SourceAnchor, SourceDescriptor};
 use vibe_dialect::{AreaPath, Diagnostic, LoweredChange, SourceTree, Space};
 use vibe_facts::SourceFileWitness;
 
@@ -63,6 +63,9 @@ pub struct DialectChanges {
 /// source tree and its lowering.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DialectSourceRead {
+    pub anchor: SourceAnchor,
+    /// Root of the authored files, not the lowered mirror.
+    pub source_root: std::path::PathBuf,
     pub directory: String,
     pub dialect: String,
     pub edition: String,
@@ -217,7 +220,7 @@ fn node_path(directory: &str, file: &str) -> String {
 
 /// One row as first captured: what the recheck captures again and compares.
 struct Captured<'a> {
-    directory: &'a str,
+    row: &'a SourceDescriptor,
     area: &'static [AreaPath],
     witnesses: Vec<SourceFileWitness>,
 }
@@ -297,11 +300,17 @@ pub(in crate::change) fn capture_dialect_changes(
                 edition: source.edition.clone(),
             });
         };
-        let tree =
-            vibe_facts::capture_dialect_tree(&selected.selected_root, directory, area, node_rows)
-                .map_err(|_| ModelError::Unavailable(directory.to_string()))?;
+        let source_root = match row.anchor() {
+            SourceAnchor::Project => &selected.selected_root,
+            SourceAnchor::Target => selected.bound_target.as_ref().ok_or_else(|| {
+                ModelError::Unavailable(
+                    r#"anchor = "target" requires --source-dir or a bound stealth checkout"#.into(),
+                )
+            })?,
+        };
+        let tree = capture_source(&selected.selected_root, source_root, row, area, node_rows)?;
         captured.push(Captured {
-            directory,
+            row,
             area,
             witnesses: witnesses(directory, &tree),
         });
@@ -341,6 +350,8 @@ pub(in crate::change) fn capture_dialect_changes(
             ));
         }
         read.sources.push(DialectSourceRead {
+            anchor: row.anchor(),
+            source_root: source_root.clone(),
             directory: directory.to_string(),
             dialect: source.dialect.clone(),
             edition: source.edition.clone(),
@@ -353,21 +364,39 @@ pub(in crate::change) fn capture_dialect_changes(
     // PROP-081 ##DIALECT-SOURCE-TREE: before answering, capture every row
     // again through the same walker and compare digests only; these bytes
     // are never lowered.
-    for row in &captured {
-        let again = vibe_facts::capture_dialect_tree(
+    for (row, source) in captured.iter().zip(&read.sources) {
+        let again = capture_source(
             &selected.selected_root,
-            row.directory,
+            &source.source_root,
+            row.row,
             row.area,
             node_rows,
-        )
-        .map_err(|_| ModelError::Unavailable(row.directory.to_string()))?;
-        if witnesses(row.directory, &again) != row.witnesses {
+        )?;
+        if witnesses(&source.directory, &again) != row.witnesses {
             return Err(ModelError::SourceChanged {
-                directory: row.directory.to_string(),
+                directory: source.directory.clone(),
             });
         }
     }
     Ok(read)
+}
+
+fn capture_source(
+    project: &std::path::Path,
+    root: &std::path::Path,
+    row: &SourceDescriptor,
+    area: &[AreaPath],
+    rows: &[SourceDescriptor],
+) -> Result<SourceTree, ModelError> {
+    match row.anchor() {
+        SourceAnchor::Project => {
+            vibe_facts::capture_dialect_tree(root, row.selector().path(), area, rows)
+        }
+        SourceAnchor::Target => {
+            vibe_facts::capture_dialect_tree_anchored(project, Some(root), row, Default::default())
+        }
+    }
+    .map_err(|error| ModelError::Unavailable(format!("{}: {error}", row.selector().path())))
 }
 
 fn dialect_change(

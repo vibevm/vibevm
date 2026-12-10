@@ -156,6 +156,7 @@ enum Source<'a> {
     },
 }
 struct Candidate<'a> {
+    target: Option<Project>,
     path: PathBuf,
     dir: Pinned,
     source: Source<'a>,
@@ -234,6 +235,15 @@ pub fn process_status(
     with_gates: bool,
 ) -> Result<ProcessStatus, ProcessError> {
     let selected = vibe_workspace::Workspace::discover_selected(project).map_err(project_error)?;
+    process_status_selected(&selected, change, with_gates)
+}
+
+/// Observe process evidence with the checkout authority supplied by discovery.
+pub fn process_status_selected(
+    selected: &vibe_workspace::SelectedWorkspace,
+    change: &str,
+    with_gates: bool,
+) -> Result<ProcessStatus, ProcessError> {
     let root = &selected.selected_root;
     let project = Project::open(root).map_err(project_error)?;
     let root_dir = project.root_dir().map_err(project_error)?;
@@ -246,6 +256,7 @@ pub fn process_status(
         &project,
         &manifest,
         selected.selected.as_str(),
+        selected.bound_target.as_deref(),
         qualifier,
         name,
     )?;
@@ -265,10 +276,11 @@ pub fn process_status(
     let candidate = found
         .pop()
         .ok_or_else(|| ProcessError::NoChange { id: change.into() })?;
+    let project = candidate.target.as_ref().unwrap_or(&project);
     let change_dir = candidate.dir;
     let (dialect, edition, mount, process, skip_specs, native_change) = match candidate.source {
         Source::Native(context) => {
-            let text = required_text(&project, &change_dir, CHANGE_MANIFEST)?;
+            let text = required_text(project, &change_dir, CHANGE_MANIFEST)?;
             let change = ChangeManifest::parse_str(&text, &context, &candidate.path)?;
             (
                 "native",
@@ -287,7 +299,7 @@ pub fn process_status(
             process,
         } => {
             let skip =
-                dialect == "openspec" && openspec_skip(name, &project, &change_dir, source_dir)?;
+                dialect == "openspec" && openspec_skip(name, project, &change_dir, source_dir)?;
             (
                 dialect,
                 Some(edition.to_owned()),
@@ -308,12 +320,12 @@ pub fn process_status(
         root,
         &selected.workspace.root,
     )?;
-    let artifacts = artifacts(&project, &change_dir, &process, builtin && skip_specs)?;
+    let artifacts = artifacts(project, &change_dir, &process, builtin && skip_specs)?;
     let gates = (with_gates || !process.gates.is_empty())
         .then(|| {
             report::observations(
-                &selected,
-                &project,
+                selected,
+                project,
                 &change_dir,
                 native_change.as_ref(),
                 &process,

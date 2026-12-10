@@ -8,7 +8,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use specmark::cell;
-use vibe_core::manifest::{Manifest, SourceDescriptor, dialect_rows, mount_directory};
+use vibe_core::manifest::{
+    Manifest, SourceAnchor, SourceDescriptor, dialect_rows, mount_directory,
+    target_mirror_directory,
+};
 use vibe_dialect::{LOWERED_MANIFEST_FILE, render_tree};
 
 use crate::{Check, CheckId, CheckOptions, CheckReport, Finding, Severity};
@@ -81,6 +84,16 @@ impl Check for LoweredMirrorCheck {
     }
 
     fn run(&self, project_root: &Path, _opts: &CheckOptions, report: &mut CheckReport) {
+        Self::run_with_target(project_root, None, report);
+    }
+}
+
+impl LoweredMirrorCheck {
+    pub(crate) fn run_with_target(
+        project_root: &Path,
+        bound_target: Option<&Path>,
+        report: &mut CheckReport,
+    ) {
         let Ok(manifest) = Manifest::read(project_root.join(Manifest::FILENAME)) else {
             return;
         };
@@ -102,7 +115,24 @@ impl Check for LoweredMirrorCheck {
                 ));
                 continue;
             };
-            let mount = mount_directory(&source.mount);
+            let mount = match row.anchor() {
+                SourceAnchor::Project => mount_directory(&source.mount),
+                SourceAnchor::Target => {
+                    let key = bound_target.ok_or_else(|| anyhow::anyhow!(r#"anchor = "target" requires --source-dir or a bound stealth checkout"#)).and_then(vibe_workspace::user_project::stealth::checkout_key);
+                    match key {
+                        Ok(key) => target_mirror_directory(&key, &source.mount),
+                        Err(error) => {
+                            report.push(finding(
+                                Severity::Error,
+                                directory,
+                                error.to_string(),
+                                None,
+                            ));
+                            continue;
+                        }
+                    }
+                }
+            };
             let target = project_root.join(&mount);
             let on_disk = match fs::symlink_metadata(&target) {
                 Err(_) => None,
@@ -125,7 +155,18 @@ impl Check for LoweredMirrorCheck {
                     continue;
                 }
             };
-            let tree = match vibe_facts::capture_dialect_tree(project_root, directory, area, rows) {
+            let captured = match row.anchor() {
+                SourceAnchor::Project => {
+                    vibe_facts::capture_dialect_tree(project_root, directory, area, rows)
+                }
+                SourceAnchor::Target => vibe_facts::capture_dialect_tree_anchored(
+                    project_root,
+                    bound_target,
+                    row,
+                    Default::default(),
+                ),
+            };
+            let tree = match captured {
                 Ok(tree) => tree,
                 Err(error) => {
                     report.push(finding(

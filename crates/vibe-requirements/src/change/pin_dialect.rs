@@ -15,7 +15,9 @@ pub struct DialectPins {
     /// The `vibe-change-pin/1` report: the diagnostics of the change directory
     /// first, then the warnings of the pins.
     pub report: PinReport,
-    /// The node path of the change's `vibe-change.toml`.
+    /// The authorized checkout or project containing the pin file.
+    pub source_root: std::path::PathBuf,
+    /// The source-relative path of the change's `vibe-change.toml`.
     pub path: String,
     /// The canonical text to write; `None` when the bytes would not change
     /// or when the plan is refused.
@@ -84,6 +86,7 @@ pub fn plan_dialect_pins(
     let rendered = ChangePins { recipe, pins }.render();
     let text = (!refused && existing != Some(rendered.as_bytes())).then_some(rendered);
     Some(DialectPins {
+        source_root: source.source_root.clone(),
         report,
         path: format!("{}/{PINS_FILE}", change.directory),
         text,

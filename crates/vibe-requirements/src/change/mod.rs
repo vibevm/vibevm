@@ -64,6 +64,8 @@ pub use model::{
 mod dialect_change_cases;
 #[cfg(test)]
 mod documents_cases;
+#[cfg(test)]
+mod overlay_target_cases;
 pub use vibe_core::manifest::change::{BasePin, Operation, OperationClass};
 #[cfg(test)]
 mod model_cases;

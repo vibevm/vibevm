@@ -175,6 +175,8 @@ fn project(
         EvaluationSource::Dialect { change, .. } => &change.operations,
     };
     let by_id: BTreeMap<_, _> = declared.iter().map(|op| (op.id.as_str(), op)).collect();
+    let target_anchored = matches!(&input.source, EvaluationSource::Dialect { source, .. }
+        if source.anchor == vibe_core::manifest::SourceAnchor::Target);
     let mut bases = None;
     let fold = &input.evaluation;
     let operations = fold
@@ -184,7 +186,7 @@ fn project(
         .map(|row| {
             let op = by_id[row.id.as_str()];
             let base = match &op.base {
-                BasePin::Digest(pin) => historical(
+                BasePin::Digest(pin) if !target_anchored => historical(
                     bases.get_or_insert_with(|| {
                         GitBases::capture(&input.repository_root, input.target_oid.as_deref())
                     }),
@@ -205,7 +207,11 @@ fn project(
                         .map(vibe_specdoc::to_xml)
                 })
                 .flatten();
-            operation(row, op, &view, base.as_deref(), document_text)
+            let mut result = operation(row, op, &view, base.as_deref(), document_text);
+            if target_anchored && result.pinned_base_status.is_some() {
+                result.pinned_base_status = Some("unavailable-target-anchored".into());
+            }
+            result
         })
         .collect();
     let (coverage, coverage_snapshot) = if with_coverage {

@@ -104,7 +104,8 @@ impl GitBases {
         id: &str,
         pin: &str,
     ) -> Option<String> {
-        if !is_digest(pin) {
+        // The external host manifest is not evidence about a target Git revision.
+        if source.anchor == manifest::SourceAnchor::Target || !is_digest(pin) {
             return None;
         }
         let path = document.strip_prefix(&source.mount)?.strip_prefix('/')?;
@@ -123,6 +124,7 @@ impl GitBases {
             }?;
             let mut matching = rows
                 .iter()
+                .filter(|row| row.anchor() == source.anchor)
                 .filter_map(|row| Some((row.selector().path(), row.dialect()?)))
                 .filter(|(_, s)| s.mount == source.mount);
             let (dir, row) = matching.next()?;

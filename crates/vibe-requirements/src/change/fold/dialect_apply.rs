@@ -11,7 +11,7 @@ use vibe_core::manifest::change::{
 };
 use vibe_dialect::diagnostic::TARGET_EXISTS;
 use vibe_dialect::{Diagnostic, Severity};
-use vibe_safefs::Project;
+use vibe_safefs::{Pinned, Project, RenameError};
 
 use super::apply::{FoldOutcome, FoldResult};
 use super::dialect::{DialectFold, node_path};
@@ -43,7 +43,17 @@ pub fn apply_dialect_fold(
     let unavailable = || ModelError::Unavailable(format!("the dialect change {}", change.id));
     let source = read.source_of(change).ok_or_else(unavailable)?;
     let edited = fold.edited.as_ref().ok_or_else(unavailable)?;
-    let root = &selected.selected_root;
+    let root = &source.source_root;
+    let selected_source = match source.anchor {
+        vibe_core::manifest::SourceAnchor::Project => Some(&selected.selected_root),
+        vibe_core::manifest::SourceAnchor::Target => selected.bound_target.as_ref(),
+    };
+    if selected_source != Some(root) {
+        return Err(ModelError::Unavailable(
+            "dialect source no longer matches the selected checkout".into(),
+        ));
+    }
+    vibe_safefs::ensure_safe_component(&fold.archive).map_err(|_| unavailable())?;
     let archive = node_path(
         &source.directory,
         &format!("changes/archive/{}", fold.archive),
@@ -115,21 +125,40 @@ pub fn apply_dialect_fold(
         result.outcome = FoldOutcome::Restored;
         return Ok(result);
     }
-    let from = root.join(&change.directory);
-    let to = root.join(&archive);
-    // std::fs follows links: a `changes/archive` that is a link is never entered.
-    let parent = root.join(node_path(&source.directory, "changes/archive"));
-    let linked = std::fs::symlink_metadata(&parent).is_ok_and(|meta| meta.file_type().is_symlink());
-    let moved = if linked {
-        Err(std::io::Error::other("changes/archive is a symbolic link"))
-    } else {
-        std::fs::create_dir_all(&parent).and_then(|()| std::fs::rename(&from, &to))
+    let parent = node_path(&source.directory, "changes");
+    let move_forward = || -> Result<_, RenameError> {
+        let changes = project
+            .dir(&parent.split('/').collect::<Vec<_>>(), false)
+            .map_err(RenameError::Failed)?;
+        let open = changes.join(&change.id);
+        vibe_safefs::ensure_no_follow_walk(root, &open, false).map_err(RenameError::Failed)?;
+        vibe_safefs::ensure_no_follow_walk(root, &changes.join("archive"), true)
+            .map_err(RenameError::Failed)?;
+        let archived = changes
+            .ensure_child("archive")
+            .map_err(RenameError::Failed)?;
+        let state = changes
+            .inspect_child_state(&change.id)
+            .map_err(RenameError::Failed)?
+            .filter(|s| s.kind == vibe_safefs::EntryStateKind::Directory)
+            .ok_or_else(|| RenameError::SourceChanged {
+                path: open,
+                detail: "expected an open change directory".into(),
+            })?;
+        move_change(root, &changes, &change.id, &archived, &fold.archive, &state)?;
+        Ok((changes, archived, state))
     };
-    if moved.is_err() {
-        restore(&project, &files)?;
-        result.outcome = FoldOutcome::Restored;
-        return Ok(result);
-    }
+    let (changes, archived, state) = match move_forward() {
+        Ok(held) => held,
+        Err(error @ RenameError::PossiblyMoved { .. }) => {
+            return Err(ModelError::Unavailable(error.to_string()));
+        }
+        Err(_) => {
+            restore(&project, &files)?;
+            result.outcome = FoldOutcome::Restored;
+            return Ok(result);
+        }
+    };
     let after = read_dialect_changes(selected).ok();
     let failed = match &after {
         None => Some(None),
@@ -139,7 +168,7 @@ pub fn apply_dialect_fold(
         .map(Some),
     };
     if let Some(unit) = failed {
-        if std::fs::rename(&to, &from).is_err() {
+        if move_change(root, &archived, &fold.archive, &changes, &change.id, &state).is_err() {
             // The closure is still in the archive; do not recreate the open change.
             files.pop();
             restore(&project, &files)?;
@@ -159,6 +188,49 @@ pub fn apply_dialect_fold(
     written.push(format!("{archive}/{CLOSURE_FILE}"));
     finish_applied(&mut result, plan, written);
     Ok(result)
+}
+
+/// Check both paths (including all ancestors) for the forward and rollback moves.
+fn move_change(
+    root: &std::path::Path,
+    from: &Pinned,
+    name: &str,
+    to: &Pinned,
+    dest: &str,
+    state: &vibe_safefs::EntryState,
+) -> Result<(), RenameError> {
+    vibe_safefs::ensure_no_follow_walk(root, &from.join(name), false)
+        .map_err(RenameError::Failed)?;
+    vibe_safefs::ensure_no_follow_walk(root, &to.join(dest), true).map_err(RenameError::Failed)?;
+    #[cfg(target_os = "linux")]
+    {
+        from.retire_directory_noreplace_to(to, name, dest, state)
+    }
+    #[cfg(windows)]
+    {
+        from.rename_child_noreplace_to(to, name, dest, state)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        if from
+            .inspect_child_state(name)
+            .map_err(RenameError::Failed)?
+            .as_ref()
+            != Some(state)
+        {
+            return Err(RenameError::SourceChanged {
+                path: from.join(name),
+                detail: "change directory was replaced".into(),
+            });
+        }
+        if to.child_kind(dest).map_err(RenameError::Failed)?.is_some() {
+            return Err(RenameError::Occupied {
+                path: to.join(dest),
+            });
+        }
+        std::fs::rename(from.join(name), to.join(dest))
+            .map_err(|error| RenameError::Failed(error.into()))
+    }
 }
 
 /// The closure of the change (PROP-080 CLOSURE-RECORD, PROP-082

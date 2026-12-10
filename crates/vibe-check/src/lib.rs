@@ -525,6 +525,23 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
 /// ```
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#linter")]
 pub fn check_project(project_root: &Path, opts: &CheckOptions) -> CheckReport {
+    check_project_with_target(project_root, None, opts)
+}
+
+/// Run the registered checks with optional checkout authority for overlay mirrors.
+///
+/// ```no_run
+/// use std::path::Path;
+/// use vibe_check::{CheckOptions, check_project_with_target};
+/// let report = check_project_with_target(
+///     Path::new("/projects/vibe"), Some(Path::new("/checkouts/team")), &CheckOptions::default(),
+/// );
+/// ```
+pub fn check_project_with_target(
+    project_root: &Path,
+    bound_target: Option<&Path>,
+    opts: &CheckOptions,
+) -> CheckReport {
     let mut report = CheckReport::default();
     // Resolve "now" once so every time-based cell shares a single
     // clock reading (the pre-seam behavior: one wall-clock read per
@@ -536,7 +553,11 @@ pub fn check_project(project_root: &Path, opts: &CheckOptions) -> CheckReport {
     };
 
     for check in all_checks() {
-        check.run(project_root, &opts, &mut report);
+        if check.id() == CheckId::LoweredMirror && bound_target.is_some() {
+            LoweredMirrorCheck::run_with_target(project_root, bound_target, &mut report);
+        } else {
+            check.run(project_root, &opts, &mut report);
+        }
     }
 
     report
