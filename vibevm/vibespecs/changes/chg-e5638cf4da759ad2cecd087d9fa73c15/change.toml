@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-e5638cf4da759ad2cecd087d9fa73c15"
+selected_node = "."
+slug = "vibevm-jsonslug-integration"
+title = "Cycle D2: VibeVM integration of jsonslug"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
