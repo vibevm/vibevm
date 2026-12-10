@@ -16,7 +16,7 @@ mod runtime;
 mod server;
 mod spawn;
 mod state;
-pub use client::execute;
+pub use client::{evict_if_running, execute};
 pub use options::{Mode, Options};
 pub use protocol::{Operation, Request};
 pub use server::serve;

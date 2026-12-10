@@ -52,6 +52,20 @@ pub fn parse_path(text: &str) -> Result<Vec<String>> {
     }
 }
 impl Store {
+    /// Search a collection with literal FTS phrases on this connection.
+    pub fn search(
+        &self,
+        collection: &str,
+        text: &str,
+        limit: usize,
+    ) -> Result<Vec<serde_json::Value>> {
+        search::search(
+            &self.conn,
+            collection,
+            text,
+            i64::try_from(limit).map_err(|_| Error::Invalid("invalid search limit"))?,
+        )
+    }
     /// Execute one expression. SQL mutations check the supplied revision, if any.
     /// ```no_run
     /// # fn example(mut db:jsonslug::Store)->Result<(),jsonslug::JsonslugError>{

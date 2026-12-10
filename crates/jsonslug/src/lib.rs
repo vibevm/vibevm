@@ -16,5 +16,5 @@ pub use error::JsonslugError;
 use error::JsonslugError as Error;
 pub use model::{CollectionSpec, WriteResult};
 pub use platform::replace::replace_private;
-pub use store::{JournalCapability, Store};
+pub use store::{Durability, InitOutcome, JournalCapability, Store};
 type Result<T> = std::result::Result<T, Error>;

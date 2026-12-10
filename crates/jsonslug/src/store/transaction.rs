@@ -20,10 +20,25 @@ fn document(c: &Connection, specs: &BTreeMap<String, CollectionSpec>) -> Result<
 impl Store {
     /// Reassemble a consistent document from a single read snapshot.
     pub fn document(&self) -> Result<Value> {
+        Ok(self.snapshot()?.1)
+    }
+    /// Read the revision and the document from the same committed transaction.
+    pub fn snapshot(&self) -> Result<(u64, Value)> {
         let tx = self.conn.unchecked_transaction()?;
+        let revision = meta::revision(&tx)?;
         let doc = document(&tx, &items::specs(&tx)?)?;
         tx.commit()?;
-        Ok(doc)
+        Ok((revision, doc))
+    }
+    /// Whether a successful bootstrap recorded this marker.
+    pub fn has_init_marker(&self, marker_key: &str) -> Result<bool> {
+        Ok(meta::get(&self.conn, &super::marker(marker_key)?)?.is_some())
+    }
+    /// Revision of the last successfully published projection, if any.
+    pub fn projection_revision(&self) -> Result<Option<u64>> {
+        meta::get(&self.conn, "projection_rev")?
+            .map(|s| s.parse().map_err(|_| Error::Schema))
+            .transpose()
     }
     /// Replace the logical document, checking a supplied expected revision even on a no-op.
     pub fn write_json(

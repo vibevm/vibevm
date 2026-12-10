@@ -29,12 +29,19 @@ fn validate(path: &Path) -> io::Result<()> {
         match part {
             Component::RootDir => (),
             #[cfg(windows)]
-            Component::Prefix(prefix) if matches!(prefix.kind(), std::path::Prefix::Disk(_)) => (),
+            Component::Prefix(prefix)
+                if matches!(
+                    prefix.kind(),
+                    std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+                ) =>
+            {
+                ()
+            }
             Component::Normal(name) => {
                 let s = name.to_str().ok_or_else(invalid)?;
                 let stem = s.split('.').next().unwrap_or_default().to_ascii_uppercase();
                 if s == ":memory:"
-                    || s.contains([':', '\0', '\\', '?', '*', '<', '>', '|', '"'])
+                    || s.contains(['/', ':', '\0', '\\', '?', '*', '<', '>', '|', '"'])
                     || s.ends_with(['.', ' '])
                     || s.chars().any(char::is_control)
                     || matches!(
@@ -68,7 +75,27 @@ fn validate(path: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+/// Keep SQLite and the component walker on the same local disk spelling.
+pub(crate) fn normalized(path: &Path) -> io::Result<&Path> {
+    validate(path)?;
+    #[cfg(windows)]
+    if let Some(Component::Prefix(prefix)) = path.components().next()
+        && let std::path::Prefix::VerbatimDisk(_) = prefix.kind()
+    {
+        let local = path
+            .to_str()
+            .and_then(|p| p.strip_prefix(r"\\?\"))
+            .ok_or_else(invalid)?;
+        let local = Path::new(local);
+        validate(local)?;
+        return Ok(local);
+    }
+    Ok(path)
+}
 fn parents(path: &Path, private: bool) -> io::Result<()> {
+    walk_parents(path, private, private)
+}
+fn walk_parents(path: &Path, private: bool, create: bool) -> io::Result<()> {
     validate(path)?;
     let parent = path.parent().ok_or_else(invalid)?;
     for dir in parent.ancestors().collect::<Vec<_>>().into_iter().rev() {
@@ -76,7 +103,7 @@ fn parents(path: &Path, private: bool) -> io::Result<()> {
             continue;
         }
         match os::directory(dir, private && dir == parent) {
-            Err(e) if private && e.kind() == io::ErrorKind::NotFound => {
+            Err(e) if create && e.kind() == io::ErrorKind::NotFound => {
                 match os::mkdir(dir) {
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
                     other => other?,
@@ -112,11 +139,7 @@ pub(crate) fn private_file(path: &Path, new: bool) -> io::Result<File> {
 }
 pub(crate) fn database(path: &Path) -> Result<()> {
     parents(path, true)?;
-    for suffix in ["-wal", "-shm", "-journal"] {
-        let mut side = path.as_os_str().to_owned();
-        side.push(suffix);
-        existing(Path::new(&side), true)?;
-    }
+    sidecars(path)?;
     if existing(path, true)?.is_none() {
         match os::file(path, true, true) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -129,43 +152,41 @@ pub(crate) fn database(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-/// A read-only SQLite connection may still create a WAL index. When either WAL
-/// companion is absent, inspect a disposable copy instead. The live connection
-/// independently repeats the identity check before any persistent pragma.
-pub(crate) fn inspect<T>(path: &Path, check: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
-    let mut header = [0; 20];
-    let mut db = os::file(path, true, false)?;
-    db.read_exact(&mut header)?;
-    if header[18..20] != [2, 2] {
-        return check(path);
+pub(crate) fn existing_private_file(path: &Path) -> io::Result<Option<File>> {
+    match walk_parents(path, true, false) {
+        Ok(()) => existing(path, true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     }
-    let side = |suffix: &str| {
-        let mut p = path.as_os_str().to_owned();
-        p.push(suffix);
-        std::path::PathBuf::from(p)
-    };
-    let wal = existing(&side("-wal"), true)?;
-    if wal.is_some() && existing(&side("-shm"), true)?.is_some() {
-        return check(path);
-    }
-    let nonce = getrandom::u64().map_err(|_| io::Error::other("scratch name unavailable"))?;
-    let dir = path
-        .parent()
-        .ok_or_else(invalid)?
-        .join(format!(".jsonslug-inspect-{nonce:016x}"));
-    os::mkdir(&dir)?;
-    let copy = dir.join("db");
-    let result = (|| {
-        use std::io::Seek;
-        db.rewind()?;
-        io::copy(&mut db, &mut os::file(&copy, true, true)?)?;
-        if let Some(mut wal) = wal {
-            io::copy(&mut wal, &mut os::file(&dir.join("db-wal"), true, true)?)?;
+}
+/// Validate every companion, including a rollback journal. Return whether a WAL companion exists.
+pub(crate) fn sidecars(path: &Path) -> io::Result<bool> {
+    let mut live = false;
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut side = path.as_os_str().to_owned();
+        side.push(suffix);
+        if existing(Path::new(&side), true)?.is_some() && suffix != "-journal" {
+            live = true;
         }
-        check(&copy)
-    })();
-    std::fs::remove_dir_all(&dir)?;
-    result
+    }
+    Ok(live)
+}
+pub(crate) fn existing_database(path: &Path) -> Result<bool> {
+    match walk_parents(path, true, false) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        other => other?,
+    }
+    sidecars(path)?;
+    Ok(existing(path, true)?.is_some())
+}
+/// Read the validated SQLite header without asking SQLite to open a WAL index.
+pub(crate) fn wal_header(path: &Path) -> io::Result<bool> {
+    let mut bytes = [0; 20];
+    match os::file(path, true, false)?.read_exact(&mut bytes) {
+        Ok(()) => Ok(&bytes[..16] == b"SQLite format 3\0" && bytes[18..20] == [2, 2]),
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 pub(crate) fn bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
     parents(path, false)?;

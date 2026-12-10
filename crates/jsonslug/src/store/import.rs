@@ -61,6 +61,30 @@ pub(super) fn parse(b: &[u8]) -> Result<Value> {
     Ok(serde_json::from_slice::<Strict>(b)?.0)
 }
 impl super::Store {
+    /// Install a strictly parsed document and all its collection specs exactly once per marker.
+    pub fn initialize_once(
+        &mut self,
+        bytes: &[u8],
+        specs: &[CollectionSpec],
+        marker_key: &str,
+    ) -> Result<super::InitOutcome> {
+        let marker = super::marker(marker_key)?;
+        let value = parse(bytes)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if super::meta::get(&tx, &marker)?.is_some() {
+            return Ok(super::InitOutcome::AlreadyInitialized {
+                revision: super::meta::revision(&tx)?,
+            });
+        }
+        let res = super::transaction::apply(&tx, &value, specs, Some(0))?;
+        super::meta::set(&tx, &marker, "1")?;
+        tx.commit()?;
+        Ok(super::InitOutcome::Initialized {
+            revision: res.revision,
+        })
+    }
     /// Import once. A completed marker takes precedence over even a missing source file.
     pub fn import_json(&mut self, source: &Path, specs: &[CollectionSpec]) -> Result<WriteResult> {
         let tx = self

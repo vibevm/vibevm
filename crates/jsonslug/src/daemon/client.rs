@@ -36,10 +36,27 @@ pub fn execute(o: &Options, r: &Request) -> Result<serde_json::Value> {
         }
         Err(e) => return Err(e),
     };
+    dispatch(&mut sock, r)
+}
+/// Evict from a live leader without starting one or creating runtime state.
+pub fn evict_if_running(o: &Options, db: &std::path::Path) -> Result<bool> {
+    let Some(state) = super::state::read_existing(&o.runtime_dir)? else {
+        return Ok(false);
+    };
+    let Some(mut sock) = connect(&state)? else {
+        return Ok(false);
+    };
+    dispatch(
+        &mut sock,
+        &Request::new(db.to_path_buf(), super::Operation::Evict),
+    )?;
+    Ok(true)
+}
+fn dispatch(sock: &mut TcpStream, r: &Request) -> Result<serde_json::Value> {
     let b = frame::encode(r, frame::APP)?;
     let end = Instant::now() + Duration::from_secs(20);
-    let reply: Reply = frame::send(&mut sock, &b, end)
-        .and_then(|_| frame::read(&mut sock, frame::APP, end))
+    let reply: Reply = frame::send(sock, &b, end)
+        .and_then(|_| frame::read(sock, frame::APP, end))
         .map_err(|e| {
             if r.mutation() {
                 Error::OutcomeUnknown

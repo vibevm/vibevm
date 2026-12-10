@@ -6,10 +6,7 @@ use super::{
 };
 use crate::{Error, Result, platform};
 use serde::{Deserialize, Serialize};
-use std::{
-    io::{ErrorKind, Read},
-    path::Path,
-};
+use std::{io::Read, path::Path};
 #[derive(Serialize, Deserialize)]
 pub(super) struct State {
     pub port: u16,
@@ -32,23 +29,24 @@ impl State {
         crate::replace_private(&dir.join("daemon.json"), &serde_json::to_vec(self)?)
     }
     pub fn load(dir: &Path) -> Result<Option<Self>> {
-        let f = match platform::private_file(&dir.join("daemon.json"), false) {
-            Ok(f) => f,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
-        };
-        let mut b = vec![];
-        f.take(4097).read_to_end(&mut b)?;
-        if b.len() > 4096 {
-            return Err(Error::Authentication);
-        }
-        let s: Self = serde_json::from_slice(&b).map_err(|_| Error::Authentication)?;
-        if s.protocol_version != VERSION || s.schema_version != SCHEMA {
-            return Err(Error::Protocol);
-        }
-        if s.port == 0 || !auth::valid(&s.token) || !auth::valid(&s.instance_id) {
-            return Err(Error::Authentication);
-        }
-        Ok(Some(s))
+        read_existing(dir)
     }
+}
+pub(super) fn read_existing(dir: &Path) -> Result<Option<State>> {
+    let Some(f) = platform::existing_private_file(&dir.join("daemon.json"))? else {
+        return Ok(None);
+    };
+    let mut b = vec![];
+    f.take(4097).read_to_end(&mut b)?;
+    if b.len() > 4096 {
+        return Err(Error::Authentication);
+    }
+    let s: State = serde_json::from_slice(&b).map_err(|_| Error::Authentication)?;
+    if s.protocol_version != VERSION || s.schema_version != SCHEMA {
+        return Err(Error::Protocol);
+    }
+    if s.port == 0 || !auth::valid(&s.token) || !auth::valid(&s.instance_id) {
+        return Err(Error::Authentication);
+    }
+    Ok(Some(s))
 }
