@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-27ca394277bdda80496f9fd46b9d0fe2"
+selected_node = "."
+slug = "stealth-projects-x-4-processes-vibesdd-classic-openspec-speckit-isolated-overlay-stealth-and-full-worktree-synergy"
+title = "Stealth Projects x 4 Processes (VibeSDD, Classic, OpenSpec, SpecKit), Isolated/Overlay Stealth, and Full Worktree Synergy"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
