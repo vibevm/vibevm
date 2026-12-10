@@ -20,6 +20,10 @@ pub(super) mod repositories;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tree;
+pub(super) mod workspace_db;
+#[cfg(test)]
+mod workspace_db_tests;
+pub(super) mod workspace_worker;
 
 pub(crate) use filters::{safe_alias, safe_path};
 

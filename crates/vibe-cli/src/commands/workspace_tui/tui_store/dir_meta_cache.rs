@@ -6,7 +6,7 @@ use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
 };
-const LIMIT: usize = 1024;
+pub(super) const LIMIT: usize = 1024;
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct DirMeta {
     #[serde(skip)]
@@ -81,6 +81,17 @@ impl DirMetaCache {
         self.entries.push_back(row);
         self.sizes.push_back(size);
         self.entries.back()
+    }
+    pub(crate) fn apply_remote(&mut self, rows: Vec<DirMeta>) {
+        for row in rows {
+            // A stale snapshot must not invalidate an in-flight local status probe.
+            if self.peek(&row.path).is_some_and(|local| {
+                local.snapshot != 0 && local.probed_at_unix_ms >= row.probed_at_unix_ms
+            }) {
+                continue;
+            }
+            self.insert(row);
+        }
     }
     pub fn insert(&mut self, row: DirMeta) {
         let Ok(data) = serde_json::to_vec(&row) else {

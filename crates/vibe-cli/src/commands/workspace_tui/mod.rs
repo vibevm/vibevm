@@ -108,6 +108,7 @@ pub(crate) struct WorkspaceApp {
     worktrees: worktrees::Worktrees,
     prober: dir_prober::AsyncDirProber,
     dir_cache: tui_store::dir_meta_cache::DirMetaCache,
+    workspace_worker: Option<tui_store::workspace_worker::WorkspaceWorker>,
     worktree_prefs: WorktreePrefs,
     color_policy: super::tree::tui::theme::worktree_color::WorktreeColorPolicy,
     jobs: jobs::Jobs,
@@ -182,6 +183,7 @@ impl WorkspaceApp {
             worktrees: Default::default(),
             prober: Default::default(),
             dir_cache: Default::default(),
+            workspace_worker: None,
             worktree_prefs,
             color_policy: worktree_prefs.into(),
             jobs: jobs::Jobs::default(),
@@ -283,14 +285,24 @@ fn launch(mut app: WorkspaceApp) -> Result<Option<PathBuf>> {
         if !app.is_selector() {
             app.restore_ui(layout);
         }
-        app.dir_cache = tui_store::dir_meta_cache::DirMetaCache::load(layout);
+        app.workspace_worker = tui_store::workspace_worker::WorkspaceWorker::start(layout.root());
         app.update_checkout_index();
     }
+    let result = run_terminal(&mut app, store.as_ref());
+    if let Some(worker) = app.workspace_worker.take() {
+        worker.shutdown_bounded(Duration::from_millis(250));
+    }
+    result
+}
+fn run_terminal(
+    app: &mut WorkspaceApp,
+    store: Option<&tui_store::TuiStoreLayout>,
+) -> Result<Option<PathBuf>> {
     if app.active != Screen::Worktrees {
         app.refresh_worktrees(None);
     }
     app.repos.start_index();
-    search_providers::prepare(&mut app)?;
+    search_providers::prepare(app)?;
     loop {
         // Each run owns a new timer context and restores the terminal before returning.
         let mut global = Global::default();
@@ -300,7 +312,7 @@ fn launch(mut app: WorkspaceApp) -> Result<Option<PathBuf>> {
             event,
             error,
             &mut global,
-            &mut app,
+            app,
             RunConfig::default()?
                 .poll(PollTimers::new())
                 .poll(PollCrossterm),
@@ -315,7 +327,7 @@ fn launch(mut app: WorkspaceApp) -> Result<Option<PathBuf>> {
             break;
         };
         let login = matches!(&request, ForegroundRequest::Login(_));
-        if let Err(e) = request.run(&app) {
+        if let Err(e) = request.run(app) {
             eprintln!("{e:#}");
         }
         app.invalidate_foreground_probes();
@@ -329,9 +341,8 @@ fn launch(mut app: WorkspaceApp) -> Result<Option<PathBuf>> {
         }
         app.quit = false;
     }
-    if let Some(layout) = &store {
+    if let Some(layout) = store {
         app.save_ui(layout);
-        let _ = app.dir_cache.save(layout);
     }
     Ok(None)
 }
@@ -383,8 +394,12 @@ fn event(event: &AppEvent, app: &mut WorkspaceApp, _: &mut Global) -> Result<Con
             if expired {
                 app.flash = None;
             }
-            let changed =
-                app.probe_tick() | app.poll_cache() | app.poll_composer() | expired | changed;
+            let changed = app.probe_tick()
+                | shell::sync_workspace_cache(app)
+                | app.poll_cache()
+                | app.poll_composer()
+                | expired
+                | changed;
             let navigation = app.poll_navigation(changed);
             Ok(if app.poll_jobs() || changed || navigation {
                 app.mouse.hits.clear();

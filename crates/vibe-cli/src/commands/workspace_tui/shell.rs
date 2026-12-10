@@ -11,6 +11,21 @@ use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEventKind, KeyModif
 use super::{AppEvent, Screen, WorkspaceApp};
 use crate::commands::tree::tui;
 
+pub(super) fn sync_workspace_cache(app: &mut WorkspaceApp) -> bool {
+    let Some(worker) = &mut app.workspace_worker else {
+        return false;
+    };
+    for row in app.prober.accepted.drain(..) {
+        worker.enqueue_upsert(row);
+    }
+    if let Some(rows) = worker.try_drain_remote() {
+        app.dir_cache.apply_remote(rows);
+        app.update_checkout_index();
+        return true;
+    }
+    false
+}
+
 pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
     if app.active == Screen::Repos {
         app.repos.set_return_hint(

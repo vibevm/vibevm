@@ -61,6 +61,7 @@ pub(crate) struct AsyncDirProber {
     rx: Receiver<Reply>,
     tokens: HashMap<ProbeOwner, (u64, u64, Arc<AtomicBool>)>,
     next: u64,
+    pub(super) accepted: Vec<DirMeta>,
 }
 impl Drop for AsyncDirProber {
     fn drop(&mut self) {
@@ -92,6 +93,7 @@ impl Default for AsyncDirProber {
             rx: replies,
             tokens: Default::default(),
             next: 0,
+            accepted: Vec::new(),
         }
     }
 }
@@ -123,6 +125,7 @@ impl AsyncDirProber {
         cache: &mut DirMetaCache,
         mut on: impl FnMut(ProbeOwner, Update),
     ) -> bool {
+        self.accepted.clear();
         let mut changed = false;
         for reply in self.rx.try_iter().take(16) {
             if !self
@@ -141,6 +144,7 @@ impl AsyncDirProber {
                         continue;
                     }
                     meta.snapshot = reply.sequence;
+                    self.accepted.push((*meta).clone());
                     cache.insert(*meta);
                 }
                 Update::Status(path, (dirty, ab)) => {
@@ -153,6 +157,7 @@ impl AsyncDirProber {
                     };
                     row.dirty_summary = Some(dirty);
                     row.ahead_behind = ab;
+                    self.accepted.push(row.clone());
                     cache.insert(row);
                 }
                 other => on(reply.pane, other),
