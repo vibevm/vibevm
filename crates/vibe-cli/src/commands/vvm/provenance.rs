@@ -1,5 +1,7 @@
 //! Runtime identity and source provenance for `self current`/`which`/`source`.
 
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-019#provenance");
+
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -7,10 +9,12 @@ use vibe_core::progress::ProgressTask;
 
 use super::error::VvmError;
 use super::model::{InstallRecord, Origin};
-use super::store::{INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore};
+use super::store::VersionStore;
+mod which;
 use super::{VvmEnv, git, listing, selfloc, source};
 use crate::cli::VvmWhichArgs;
 use crate::output;
+use which::which_resolution;
 
 fn read_stage<T>(
     ctx: &output::Context,
@@ -326,63 +330,6 @@ pub(super) fn run_source_cmd(ctx: &output::Context, env: &VvmEnv) -> Result<()> 
     Ok(())
 }
 
-fn which_resolution(
-    store: &VersionStore,
-    running: Option<&RunningIdentity>,
-    active: Option<&InstallRecord>,
-    component: &str,
-    cwd: Option<&Path>,
-) -> Result<(PathBuf, Option<String>)> {
-    if let Some(RunningIdentity::Source(source)) = running {
-        let path = match component {
-            "vibe" => source.executable.clone(),
-            "vwt" => source.executable.with_file_name(VWT_BINARY_NAME),
-            "vibe-index" => source.executable.with_file_name(INDEX_BINARY_NAME),
-            "source" => source.source.clone(),
-            other => return Err(VvmError::UnknownWhich(other.to_string()).into()),
-        };
-        return Ok((require_member(component, path)?, None));
-    }
-    let record = match running {
-        Some(RunningIdentity::Installed(record)) => Some(record),
-        _ => active,
-    };
-    let selector = record.map(|record| record.selector().to_string());
-    let path = match component {
-        "vibe" => {
-            let record = record.ok_or(VvmError::NoActiveVersion)?;
-            store.binary_path(&record.version_id(), record.instance)
-        }
-        "vwt" => {
-            let record = record.ok_or(VvmError::NoActiveVersion)?;
-            store.vwt_binary_path(&record.version_id(), record.instance)
-        }
-        "vibe-index" => {
-            let record = record.ok_or(VvmError::NoActiveVersion)?;
-            store.index_binary_path(&record.version_id(), record.instance)
-        }
-        "source" => resolve_source_path(store, record, None, cwd).ok_or(VvmError::NoSource)?,
-        other => return Err(VvmError::UnknownWhich(other.to_string()).into()),
-    };
-    Ok((require_member(component, path)?, selector))
-}
-
-fn require_member(component: &str, path: PathBuf) -> Result<PathBuf> {
-    let present = if component == "source" {
-        path.is_dir()
-    } else {
-        path.is_file()
-    };
-    if !present {
-        return Err(VvmError::MissingWhich {
-            component: component.to_string(),
-            path: path.display().to_string(),
-        }
-        .into());
-    }
-    Ok(path)
-}
-
 pub(super) fn run_which_cmd(ctx: &output::Context, env: &VvmEnv, args: VvmWhichArgs) -> Result<()> {
     let (path, selector) = read_stage(ctx, "Resolving installed component", |task| {
         task.detail(format!("component: {}", args.component));
@@ -421,6 +368,7 @@ pub(super) fn run_which_cmd(ctx: &output::Context, env: &VvmEnv, args: VvmWhichA
 mod tests {
     use super::super::model::{Kind, Profile, VersionId};
     use super::*;
+    use crate::commands::vvm::store::{INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME};
 
     fn source_root(root: &Path) {
         std::fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
@@ -543,6 +491,19 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("is not built"));
+        let slug = executable.with_file_name(JSONSLUG_BINARY_NAME);
+        assert!(which_resolution(&store, Some(&running), Some(&active), "jsonslug", None).is_err());
+        std::fs::write(&slug, b"source").unwrap();
+        assert_eq!(
+            which_resolution(&store, Some(&running), Some(&active), "jsonslug", None).unwrap(),
+            (slug, None)
+        );
+        let stored = active_home.join("bin").join(JSONSLUG_BINARY_NAME);
+        std::fs::write(&stored, b"installed").unwrap();
+        assert_eq!(
+            which_resolution(&store, None, Some(&active), "jsonslug", None).unwrap(),
+            (stored, Some(active.selector().to_string()))
+        );
         let sibling = executable.with_file_name(INDEX_BINARY_NAME);
         std::fs::write(&sibling, b"index").unwrap();
         let (which_index, _) =

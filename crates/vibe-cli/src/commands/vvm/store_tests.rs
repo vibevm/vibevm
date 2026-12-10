@@ -48,6 +48,14 @@ fn modern_bundle_paths_nest_under_kind_id_instance_and_legacy_vibe_still_resolve
         store.vwt_binary_path(&id, 4),
         expect.join("bin").join(VWT_BINARY_NAME)
     );
+    assert_eq!(
+        store.component_binary_path(
+            &id,
+            4,
+            &vibe_publish::release_manifest::DistributionComponentName::Jsonslug
+        ),
+        expect.join("bin").join(JSONSLUG_BINARY_NAME)
+    );
     assert_eq!(store.instance_source_dir(&id, 4), expect.join("source"));
     fs::create_dir_all(&expect).unwrap();
     fs::write(expect.join(BINARY_NAME), b"legacy").unwrap();

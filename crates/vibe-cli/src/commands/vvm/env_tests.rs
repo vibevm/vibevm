@@ -1,11 +1,13 @@
 use super::*;
-use crate::commands::vvm::store::{BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME};
+use crate::commands::vvm::store::{
+    BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VWT_BINARY_NAME,
+};
 use specmark::verifies;
 use std::io::{self, Write};
 
 #[cfg(unix)]
 #[test]
-fn vwt_shim_follows_the_pointer_even_when_the_older_instance_lacks_vwt() {
+fn companion_shims_follow_the_pointer_when_the_older_instance_lacks_them() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
     let store = VersionStore::new(tmp.path());
@@ -14,24 +16,51 @@ fn vwt_shim_follows_the_pointer_even_when_the_older_instance_lacks_vwt() {
     fs::create_dir_all(modern.join("bin")).unwrap();
     fs::create_dir(&historical).unwrap();
     fs::create_dir_all(store.data_dir()).unwrap();
-    let exe = modern.join("bin").join(VWT_BINARY_NAME);
-    fs::write(&exe, b"#!/bin/sh\nprintf '%s' \"$1\"\n").unwrap();
-    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
     write_shims(&store).unwrap();
-    let invoke = || {
-        std::process::Command::new(store.shim_dir().join("vwt"))
-            .env_remove("VIBEVM_SHELL_HOME")
-            .env_remove("VIBEVM_HOME")
-            .arg("two words")
-            .output()
-            .unwrap()
+    for (command, binary) in [("vwt", VWT_BINARY_NAME), ("jsonslug", JSONSLUG_BINARY_NAME)] {
+        let exe = modern.join("bin").join(binary);
+        fs::write(&exe, b"#!/bin/sh\nprintf '%s' \"$1\"\n").unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        let invoke = || {
+            std::process::Command::new(store.shim_dir().join(command))
+                .env_remove("VIBEVM_SHELL_HOME")
+                .env("VIBEVM_HOME", &modern)
+                .arg("two words")
+                .output()
+                .unwrap()
+        };
+        fs::write(store.current_path(), format!("{}\n", modern.display())).unwrap();
+        let active = invoke();
+        assert!(active.status.success());
+        assert_eq!(active.stdout, b"two words");
+        fs::write(store.current_path(), format!("{}\n", historical.display())).unwrap();
+        let obsolete = invoke();
+        assert!(!obsolete.status.success());
+        assert!(obsolete.stdout.is_empty());
+        if command == "jsonslug" {
+            assert!(
+                String::from_utf8_lossy(&obsolete.stderr)
+                    .contains("active instance does not provide jsonslug")
+            );
+        }
+    }
+}
+
+#[test]
+fn foreign_jsonslug_refuses_publication_without_writing_other_shims() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = VersionStore::new(temp.path());
+    let bin = store.shim_dir();
+    fs::create_dir_all(&bin).unwrap();
+    let name = if cfg!(windows) {
+        "jsonslug.cmd"
+    } else {
+        "jsonslug"
     };
-    fs::write(store.current_path(), format!("{}\n", modern.display())).unwrap();
-    let active = invoke();
-    assert!(active.status.success());
-    assert_eq!(active.stdout, b"two words");
-    fs::write(store.current_path(), format!("{}\n", historical.display())).unwrap();
-    assert!(!invoke().status.success());
+    fs::write(bin.join(name), b"not owned").unwrap();
+    assert!(write_shims(&store).is_err());
+    assert_eq!(fs::read(bin.join(name)).unwrap(), b"not owned");
+    assert!(!bin.join("vibe").exists());
 }
 
 #[test]
@@ -86,6 +115,7 @@ fn shims_read_the_current_pointer() {
         ("vibe", BINARY_NAME),
         ("vibe-index", INDEX_BINARY_NAME),
         ("vwt", VWT_BINARY_NAME),
+        ("jsonslug", JSONSLUG_BINARY_NAME),
     ] {
         let posix = fs::read_to_string(bin_dir.join(command)).unwrap();
         assert!(posix.contains("vibevm/current"), "reads the live pointer");
@@ -107,6 +137,7 @@ fn shims_read_the_current_pointer() {
             ("vibe", BINARY_NAME),
             ("vibe-index", INDEX_BINARY_NAME),
             ("vwt", VWT_BINARY_NAME),
+            ("jsonslug", JSONSLUG_BINARY_NAME),
         ] {
             let cmd = fs::read_to_string(bin_dir.join(format!("{command}.cmd"))).unwrap();
             assert!(cmd.contains("current"));

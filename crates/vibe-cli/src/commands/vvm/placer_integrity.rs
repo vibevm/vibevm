@@ -76,7 +76,12 @@ pub(super) fn manifest_shape_valid(
             vec![BINARY_NAME.to_string()]
         } else {
             let mut expected = vec![format!("bin/{BINARY_NAME}")];
-            for companion in [INDEX_BINARY_NAME, APP_PROXY_BINARY_NAME, VWT_BINARY_NAME] {
+            for companion in [
+                INDEX_BINARY_NAME,
+                APP_PROXY_BINARY_NAME,
+                VWT_BINARY_NAME,
+                JSONSLUG_BINARY_NAME,
+            ] {
                 let rel = format!("bin/{companion}");
                 if manifest.files.iter().any(|entry| entry.rel == rel) {
                     expected.push(rel);
@@ -94,6 +99,10 @@ pub(super) fn manifest_shape_valid(
         let vwt = format!("bin/{VWT_BINARY_NAME}");
         if manifest.files.iter().any(|entry| entry.rel == vwt) {
             files.push(vwt);
+            let jsonslug = format!("bin/{JSONSLUG_BINARY_NAME}");
+            if manifest.get(&jsonslug).is_some() {
+                files.push(jsonslug);
+            }
         }
         files
     };

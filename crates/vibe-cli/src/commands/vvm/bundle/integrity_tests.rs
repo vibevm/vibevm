@@ -4,10 +4,10 @@
 use super::*;
 
 #[test]
-fn historical_archives_still_install_and_do_not_own_vwt() {
+fn historical_archives_still_install_and_own_only_declared_tools() {
     let temp = tempfile::tempdir().unwrap();
     let store = VersionStore::new(temp.path().join("opt"));
-    for count in [2, 3] {
+    for count in [2, 3, 4] {
         let fixture = write_component_bundle(
             temp.path(),
             semver::Version::new(1, 0, count as u64),
@@ -26,13 +26,15 @@ fn historical_archives_still_install_and_do_not_own_vwt() {
         )
         .unwrap();
         let vwt = store.vwt_binary_path(&result.record.version_id(), result.record.instance);
-        assert!(!vwt.exists());
+        assert_eq!(vwt.exists(), count == 4);
+        let slug = result.home.join("bin").join(JSONSLUG_BINARY_NAME);
+        assert!(!slug.exists());
         assert!(super::super::archive::installed_bundle_intact(
             &store,
             &result.record
         ));
         assert!(crate::commands::vvm::remove::payload::guard(&store, &result.record).is_ok());
-        std::fs::write(&vwt, b"unrecorded").unwrap();
+        std::fs::write(&slug, b"unrecorded").unwrap();
         assert!(crate::commands::vvm::remove::payload::guard(&store, &result.record).is_err());
     }
 }
@@ -75,6 +77,10 @@ fn verified_bundle_installs_all_tools_source_shims_and_force_refresh() {
     assert_eq!(
         std::fs::read(store.vwt_binary_path(&first.record.version_id(), 1)).unwrap(),
         b"vwt"
+    );
+    assert_eq!(
+        std::fs::read(first.home.join("bin").join(JSONSLUG_BINARY_NAME)).unwrap(),
+        b"jsonslug"
     );
     assert_eq!(first.record.commit, COMMIT);
     assert_eq!(
@@ -125,6 +131,7 @@ fn verified_bundle_installs_all_tools_source_shims_and_force_refresh() {
     assert!(store.shim_dir().join("vibe").is_file());
     assert!(store.shim_dir().join("vibe-index").is_file());
     assert!(store.shim_dir().join("vwt").is_file());
+    assert!(store.shim_dir().join("jsonslug").is_file());
     assert_eq!(store.active().unwrap().unwrap().instance, 1);
 
     let reused = install_bundle(
@@ -166,7 +173,7 @@ fn verified_bundle_installs_all_tools_source_shims_and_force_refresh() {
 
 #[test]
 fn tampered_immutable_instance_is_never_reused_or_repaired() {
-    for mutation in 0..7 {
+    for mutation in 0..8 {
         let temp = tempfile::tempdir().unwrap();
         let source = source_zip(None);
         let fixture = write_bundle(temp.path(), b"vibe-binary", b"vibe-binary", &source, false);
@@ -183,6 +190,7 @@ fn tampered_immutable_instance_is_never_reused_or_repaired() {
         let tampered = match mutation {
             0 => store.binary_path(&first.record.version_id(), 1),
             1 => store.index_binary_path(&first.record.version_id(), 1),
+            7 => home.join("bin").join(JSONSLUG_BINARY_NAME),
             6 => store.vwt_binary_path(&first.record.version_id(), 1),
             2 => store.app_proxy_binary_path(&first.record.version_id(), 1),
             3 => home.join(DISTRIBUTION_MANIFEST_FILENAME),

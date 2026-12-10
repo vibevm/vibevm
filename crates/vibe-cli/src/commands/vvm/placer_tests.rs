@@ -44,6 +44,10 @@ fn manifest_round_trips_and_detects_change() {
         &format!("bin/{APP_PROXY_BINARY_NAME}"),
         SMALL_FILE_MAX + 1
     ));
+    assert!(should_hash(
+        &format!("bin/{JSONSLUG_BINARY_NAME}"),
+        SMALL_FILE_MAX + 1
+    ));
     assert!(!should_hash("assets/large.bin", SMALL_FILE_MAX + 1));
 }
 
@@ -151,7 +155,26 @@ fn installed_manifest_shape_rejects_traversal_duplicates_and_extras() {
         super::super::model::Origin::External,
         &source
     ));
+    source
+        .files
+        .push(entry(&format!("bin/{JSONSLUG_BINARY_NAME}")));
+    assert!(!manifest_shape_valid(
+        super::super::model::Origin::External,
+        &source
+    ));
+    assert!(manifest_shape_valid(
+        super::super::model::Origin::Binary,
+        &source
+    ));
+    source.files.pop();
     source.files.push(entry(&format!("bin/{VWT_BINARY_NAME}")));
+    assert!(manifest_shape_valid(
+        super::super::model::Origin::External,
+        &source
+    ));
+    source
+        .files
+        .push(entry(&format!("bin/{JSONSLUG_BINARY_NAME}")));
     assert!(manifest_shape_valid(
         super::super::model::Origin::External,
         &source

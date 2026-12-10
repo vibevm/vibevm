@@ -30,7 +30,9 @@ pub use error::StoreError;
 #[path = "store_names.rs"]
 mod names;
 pub(super) use names::component_basename;
-pub use names::{APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME};
+pub use names::{
+    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VWT_BINARY_NAME,
+};
 
 /// Owns the on-disk layout under `$VIBEVM_INSTALL_ROOT/opt` (PROP-019 §2.4).
 #[derive(Debug, Clone)]
@@ -133,6 +135,7 @@ impl VersionStore {
             .join(component_basename(component))
     }
 
+    #[cfg(test)]
     pub fn app_proxy_binary_path(&self, id: &VersionId, instance: u64) -> PathBuf {
         self.instance_bin_dir(id, instance)
             .join(APP_PROXY_BINARY_NAME)

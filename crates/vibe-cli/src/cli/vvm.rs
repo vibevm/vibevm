@@ -48,7 +48,7 @@ pub enum VvmSubcommand {
     /// Print the running/active payload's exact selector and provenance.
     Current,
 
-    /// Print the active instance's `vibe`, `vibe-index`, `vwt`, or source path.
+    /// Print the active instance's `vibe`, `vibe-index`, `vwt`, `jsonslug`, or source path.
     Which(VvmWhichArgs),
 
     /// Print exactly the source tree used by the running/active instance;
@@ -326,7 +326,7 @@ pub struct VvmWhichArgs {
     /// Locate the active installed instance, not the running source executable.
     #[arg(long)]
     pub active: bool,
-    /// Instance member to locate: vibe | vibe-index | vwt | source.
+    /// Instance member to locate: vibe | vibe-index | vwt | jsonslug | source.
     #[arg(default_value = "vibe")]
     pub component: String,
 }

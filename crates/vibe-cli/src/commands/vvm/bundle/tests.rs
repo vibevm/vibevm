@@ -24,7 +24,8 @@ use crate::commands::vvm::VvmEnv;
 use crate::commands::vvm::env::{EnvPersister, Persisted};
 use crate::commands::vvm::model::{InstallRecord, Kind, Origin, VersionId};
 use crate::commands::vvm::store::{
-    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore,
+    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VWT_BINARY_NAME,
+    VersionStore,
 };
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -115,7 +116,7 @@ fn write_versioned_bundle(
         declared_vibe,
         source,
         extra_outer,
-        4,
+        5,
     )
 }
 
@@ -152,6 +153,12 @@ fn write_component_bundle(
             VWT_BINARY_NAME,
             b"vwt",
             b"vwt",
+        ),
+        (
+            DistributionComponentName::Jsonslug,
+            JSONSLUG_BINARY_NAME,
+            b"jsonslug",
+            b"jsonslug",
         ),
     ];
     let members = &members[..component_count];

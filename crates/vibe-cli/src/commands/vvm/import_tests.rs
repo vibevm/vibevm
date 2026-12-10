@@ -347,7 +347,12 @@ fn a_bare_payload_brings_the_companions_beside_it() {
     let missing: Vec<_> = missing.iter().map(|companion| companion.name).collect();
     assert_eq!(
         missing,
-        [APP_PROXY_BINARY_NAME, VWT_BINARY_NAME, INDEX_BINARY_NAME]
+        [
+            JSONSLUG_BINARY_NAME,
+            APP_PROXY_BINARY_NAME,
+            VWT_BINARY_NAME,
+            INDEX_BINARY_NAME
+        ]
     );
     let alone = perform_import(&quiet(), &store, &request(&payload, false)).unwrap();
     let id = alone.record.version_id();
@@ -359,6 +364,7 @@ fn a_bare_payload_brings_the_companions_beside_it() {
 
     write_payload(&dir.join(APP_PROXY_BINARY_NAME), PROXY);
     write_payload(&dir.join(VWT_BINARY_NAME), b"worktree");
+    write_payload(&dir.join(JSONSLUG_BINARY_NAME), b"jsonslug");
     let (_, missing) = loose_distribution(&payload);
     assert_eq!(missing.len(), 1);
     assert_eq!(missing[0].name, INDEX_BINARY_NAME);
@@ -376,13 +382,22 @@ fn a_bare_payload_brings_the_companions_beside_it() {
         fs::read(store.vwt_binary_path(&id, instance)).unwrap(),
         b"worktree"
     );
+    assert_eq!(
+        fs::read(with_proxy.home.join("bin").join(JSONSLUG_BINARY_NAME)).unwrap(),
+        b"jsonslug"
+    );
     assert_eq!(fs::read(store.binary_path(&id, instance)).unwrap(), b"bare");
     assert_eq!(
         instance_files(&with_proxy.home.join("bin")),
-        [BINARY_NAME, APP_PROXY_BINARY_NAME, VWT_BINARY_NAME]
-            .into_iter()
-            .map(str::to_owned)
-            .collect()
+        [
+            BINARY_NAME,
+            APP_PROXY_BINARY_NAME,
+            VWT_BINARY_NAME,
+            JSONSLUG_BINARY_NAME
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
     );
     assert!(placer::installed_files_match(&store, &with_proxy.record));
     assert!(crate::commands::vvm::ensure_activatable(&store, &with_proxy.record).is_ok());

@@ -17,8 +17,8 @@ use thiserror::Error;
 
 use super::model::VersionId;
 use super::store::{
-    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore,
-    open_regular_no_follow,
+    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VWT_BINARY_NAME,
+    VersionStore, open_regular_no_follow,
 };
 
 #[path = "placer_integrity.rs"]
@@ -147,6 +147,7 @@ fn is_essential_binary(rel: &str) -> bool {
             INDEX_BINARY_NAME,
             APP_PROXY_BINARY_NAME,
             VWT_BINARY_NAME,
+            JSONSLUG_BINARY_NAME,
         ]
         .iter()
         .any(|binary| name == *binary)

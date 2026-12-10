@@ -7,13 +7,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::{Context, Result};
 
 use super::super::store::{
-    BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore, open_regular_no_follow,
+    BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VWT_BINARY_NAME, VersionStore,
+    open_regular_no_follow,
 };
 
 #[path = "env_shim_ownership.rs"]
 mod ownership;
 
-const SHIMS: [(&str, &str); 3] = [
+const SHIMS: [(&str, &str); 4] = [
+    ("jsonslug", JSONSLUG_BINARY_NAME),
     ("vibe", BINARY_NAME),
     ("vibe-index", INDEX_BINARY_NAME),
     ("vwt", VWT_BINARY_NAME),
@@ -22,6 +24,11 @@ const SHIMS: [(&str, &str); 3] = [
 static TEMP_NONCE: AtomicU64 = AtomicU64::new(1);
 
 fn posix_shim(command: &str, binary_name: &str) -> String {
+    let missing = if command == "jsonslug" {
+        "if [ ! -f \"$program\" ]; then echo 'jsonslug: active instance does not provide jsonslug' >&2; exit 1; fi".to_owned()
+    } else {
+        format!("[ ! -f \"$program\" ] && program=\"$home/{binary_name}\"")
+    };
     format!(
         "#!/bin/sh\n\
          # vibevm (VVM) shim — execs the active instance from ../vibevm/current.\n\
@@ -34,12 +41,17 @@ fn posix_shim(command: &str, binary_name: &str) -> String {
          \x20 exit 1\n\
          fi\n\
          program=\"$home/bin/{binary_name}\"\n\
-         [ ! -f \"$program\" ] && program=\"$home/{binary_name}\"\n\
+         {missing}\n\
          exec \"$program\" \"$@\"\n"
     )
 }
 
 fn cmd_shim(command: &str, binary_name: &str) -> String {
+    let missing = if command == "jsonslug" {
+        "if not exist \"%VVM_EXE%\" (\r\necho jsonslug: active instance does not provide jsonslug 1>&2\r\nexit /b 1\r\n)".to_owned()
+    } else {
+        format!("if not exist \"%VVM_EXE%\" set \"VVM_EXE=%VVM_HOME%\\{binary_name}\"")
+    };
     format!(
         "@echo off\r\n\
          set \"VVM_CUR=%~dp0..\\vibevm\\current\"\r\n\
@@ -51,7 +63,7 @@ fn cmd_shim(command: &str, binary_name: &str) -> String {
          exit /b 1\r\n\
          )\r\n\
          set \"VVM_EXE=%VVM_HOME%\\bin\\{binary_name}\"\r\n\
-         if not exist \"%VVM_EXE%\" set \"VVM_EXE=%VVM_HOME%\\{binary_name}\"\r\n\
+         {missing}\r\n\
          \"%VVM_EXE%\" %*\r\n"
     )
 }

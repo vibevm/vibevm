@@ -51,14 +51,14 @@ pub(crate) enum VvmError {
     #[error(
         "unknown instance member `{0}` \
          (violates spec://org.vibevm.core/vibevm/common/PROP-019#surface; \
-          fix: use `vibe`, `vibe-index`, `vwt`, or `source`)"
+          fix: use `vibe`, `vibe-index`, `vwt`, `jsonslug`, or `source`)"
     )]
     UnknownWhich(String),
 
     #[error(
         "instance member `{component}` is not built at `{path}` \
          (violates spec://org.vibevm.core/vibevm/common/PROP-019#surface; \
-          fix: rebuild/reinstall this instance so both essential binaries and source are present)"
+          fix: select or install a version that provides `{component}`)"
     )]
     MissingWhich { component: String, path: String },
 

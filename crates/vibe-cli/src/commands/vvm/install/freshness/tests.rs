@@ -5,7 +5,8 @@ use super::super::super::builder::{BuildOutput, Builder, ResolvedVersion};
 use super::super::super::model::{Kind, Origin, Profile, VersionId};
 use super::super::super::placer;
 use super::super::super::store::{
-    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, VWT_BINARY_NAME, VersionStore,
+    APP_PROXY_BINARY_NAME, BINARY_NAME, INDEX_BINARY_NAME, JSONSLUG_BINARY_NAME, VWT_BINARY_NAME,
+    VersionStore,
 };
 use super::super::{InstallRequest, perform_install};
 use crate::output;
@@ -81,9 +82,16 @@ impl Builder for CountingBuilder {
         fs::create_dir_all(&target)?;
         let binary = target.join(BINARY_NAME);
         let index_binary = target.join(INDEX_BINARY_NAME);
+        let jsonslug_binary = target.join(JSONSLUG_BINARY_NAME);
         let vwt_binary = target.join(VWT_BINARY_NAME);
         let app_proxy_binary = target.join(APP_PROXY_BINARY_NAME);
-        for path in [&binary, &index_binary, &app_proxy_binary, &vwt_binary] {
+        for path in [
+            &binary,
+            &index_binary,
+            &app_proxy_binary,
+            &vwt_binary,
+            &jsonslug_binary,
+        ] {
             fs::write(path, b"fixed test artifact")?;
             #[cfg(unix)]
             {
@@ -96,6 +104,7 @@ impl Builder for CountingBuilder {
             index_binary,
             app_proxy_binary,
             vwt_binary,
+            jsonslug_binary: Some(jsonslug_binary),
             toolchain: self.toolchain.borrow().clone(),
         })
     }
@@ -413,6 +422,35 @@ fn force_corruption_profile_toolchain_and_source_provenance_cannot_reuse() {
     assert!(!install(&store, source.path(), &req, &builder).reused);
     assert_eq!(builder.calls.get(), 7);
     assert_eq!(store.instances_of(&resolved.id).unwrap().len(), 7);
+}
+
+#[test]
+fn sealed_four_file_receipt_does_not_skip_the_first_jsonslug_build() {
+    let source = tempfile::tempdir().unwrap();
+    let resolved = ResolvedVersion {
+        id: VersionId::new(Kind::Branch, "main"),
+        commit: git_fixture(source.path()),
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let store = VersionStore::new(temp.path());
+    let builder = CountingBuilder::new();
+    let req = request(&resolved);
+    let old = install(&store, source.path(), &req, &builder);
+    let rel = format!("bin/{JSONSLUG_BINARY_NAME}");
+    let mut receipt = placer::read_manifest(&old.home).unwrap();
+    receipt.files.retain(|entry| entry.rel != rel);
+    fs::remove_file(old.home.join(&rel)).unwrap();
+    fs::write(
+        old.home.join(".vvm-manifest.toml"),
+        toml::to_string(&receipt).unwrap(),
+    )
+    .unwrap();
+    let current = install(&store, source.path(), &req, &builder);
+    assert!(!current.reused);
+    assert!(current.home.join(&rel).is_file());
+    assert!(!old.home.join(rel).exists());
+    assert!(install(&store, source.path(), &req, &builder).reused);
+    assert_eq!(builder.calls.get(), 2);
 }
 
 #[test]
