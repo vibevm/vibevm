@@ -52,6 +52,11 @@ impl Preview<'_> {
                 .is_file()
         }) {
             ("deferred", "Prefix composition, harness probes and carrier publication are deferred until launch; argv lists only known arguments.".into())
+        } else if target.is_some_and(|t| t != *source) && selected.is_some() {
+            (
+                "stealth-boot",
+                "Out-of-tree Vibe project without SYSTEM.md template: launch injects STEALTH-BOOT.md into the harness slot and grants read access to source_root.".into(),
+            )
         } else {
             (
                 "no-prefix",

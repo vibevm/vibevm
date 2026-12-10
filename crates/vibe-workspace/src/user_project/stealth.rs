@@ -252,6 +252,32 @@ fn exclude(repo: &Repository, top: &Path, names: &[&str]) -> Result<()> {
     }
     Ok(())
 }
+/// Render the self-contained Vibe-managed stealth boot redirect for `<root>`.
+///
+/// Works for both classic `STATIC`/`INDEX.md` stealth projects (default after
+/// `vibe init --stealth`) and prompt-template (`SYSTEM.md` / `AGENT-LANE.md`)
+/// projects, explicitly anchoring every relative path to `<root>/`.
+pub fn render_stealth_redirect(root: &Path) -> String {
+    let boot = root.join("vibevm/vibespecs/boot");
+    format!(
+        "{HEADER}# Stealth VibeVM Session Boot\n\n\
+         This repository is bound to an out-of-tree VibeVM project at:\n\
+         `{root}`\n\n\
+         Before starting work, read its boot lane in order (pure file-reading — nothing to execute):\n\
+         1. If `{static_xml}` or `{static_md}` exists, read it in full.\n\
+         2. Read `{index}` and then every file it lists, resolving relative paths against `{root}/` (skip any row whose `when` condition does not hold).\n\
+         3. If `{system}` or `{agent_lane}` also exists, read those as well.\n\
+         4. Edit source files in this repository; treat `{vibedeps}` as generated materializations (never hand-edit them).\n",
+        root = root.display(),
+        static_xml = boot.join("STATIC.xml").display(),
+        static_md = boot.join("STATIC.md").display(),
+        index = boot.join("INDEX.md").display(),
+        system = boot.join("SYSTEM.md").display(),
+        agent_lane = boot.join("AGENT-LANE.md").display(),
+        vibedeps = root.join("vibevm/vibedeps").display(),
+    )
+}
+
 /// Materialize or remove Vibe-owned files in this worktree only. Caller serializes binding operations.
 pub fn materialize(repo: &Repository, root: &Path, remove: bool) -> Result<LocalReport> {
     let top = repo
@@ -263,6 +289,8 @@ pub fn materialize(repo: &Repository, root: &Path, remove: bool) -> Result<Local
     let mut report = LocalReport::default();
     let mut names = Vec::new();
     let mut missing = Vec::new();
+    let mut stale = Vec::new();
+    let desired = render_stealth_redirect(root);
     for name in NAMES {
         if tracked(top, name)? {
             report.skipped_tracked.push(name.into());
@@ -270,18 +298,20 @@ pub fn materialize(repo: &Repository, root: &Path, remove: bool) -> Result<Local
         }
         let proof = project.inspect_file_in(&dir, name)?;
         if let Some((proof, size)) = proof {
-            if size > CAP as u64
-                || !project
-                    .read_file_snapshot_bounded_in(&dir, name, CAP)?
-                    .is_some_and(|s| s.bytes.starts_with(HEADER.as_bytes()))
-            {
+            let snapshot = (size <= CAP as u64)
+                .then(|| project.read_file_snapshot_bounded_in(&dir, name, CAP))
+                .transpose()?
+                .flatten();
+            let Some(snapshot) = snapshot.filter(|s| s.bytes.starts_with(HEADER.as_bytes())) else {
                 report.skipped_unmanaged.push(name.into());
                 continue;
-            }
+            };
             if remove {
                 ensure!(!tracked(top, name)?, "{name} became tracked");
                 project.remove_file_proved_in(&dir, name, &proof)?;
                 report.removed.push(name.into());
+            } else if snapshot.bytes != desired.as_bytes() {
+                stale.push(name);
             }
         } else {
             missing.push(name);
@@ -298,13 +328,18 @@ pub fn materialize(repo: &Repository, root: &Path, remove: bool) -> Result<Local
                         .success(),
                 "{name} is tracked or not ignored; inspect repository ignore rules"
             );
-            let boot = root.join("vibevm/vibespecs/boot");
-            let text = format!(
-                "{HEADER}Read the local override instructions in `{}` and `{}`.\n",
-                boot.join("SYSTEM.md").display(),
-                boot.join("AGENT-LANE.md").display()
+            project.publish_new_in(&dir, name, desired.as_bytes())?;
+            report.created.push(name.into());
+        }
+        for name in stale {
+            ensure!(
+                !tracked(top, name)?
+                    && git(top, &["check-ignore", "-q", "--", name])?
+                        .status
+                        .success(),
+                "{name} is tracked or not ignored; inspect repository ignore rules"
             );
-            project.publish_new_in(&dir, name, text.as_bytes())?;
+            project.write_atomic_in(&dir, name, desired.as_bytes())?;
             report.created.push(name.into());
         }
     }

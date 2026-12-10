@@ -34,6 +34,8 @@ mod preview;
 pub(crate) mod process;
 #[path = "launch/request.rs"]
 mod request;
+#[path = "launch/stealth_boot.rs"]
+mod stealth_boot;
 #[path = "launch/store_access.rs"]
 mod store_access;
 pub(crate) use process::{ChildOutcome, LaunchDisposition};
@@ -157,8 +159,14 @@ pub(crate) fn launch_at(
     if worker_prefix {
         worker_prefix::admit(launcher.kind, &native_arguments)?;
     }
-    // Store grants precede all user arguments, including a literal native `--`.
+    // Store grants and out-of-tree Vibe project read access precede user arguments.
     let mut rest = store.flags.clone();
+    rest.extend(stealth_boot::access_flags(
+        source_root,
+        target_dir,
+        launcher.kind,
+        no_store,
+    )?);
     rest.append(&mut native);
     if dry_run {
         return preview::Preview {
@@ -332,6 +340,71 @@ pub(crate) fn launch_at(
         }
     };
     if !opted_in {
+        if source_root != target_dir {
+            let (lane_path, lane_bytes) = stealth_boot::write_lane(source_root)?;
+            if let Some(selection) = native_selection {
+                return selection.launch(Some(&lane_path));
+            }
+            if matches!(launcher.kind, HarnessKind::Pi | HarnessKind::Hermes) {
+                let (program, standing) = launcher
+                    .command
+                    .split_first()
+                    .context("empty native Pi launcher")?;
+                let program = super::program::locate(program)?;
+                let mut arguments = standing.to_vec();
+                arguments.extend(rest);
+                let prepared = if launcher.kind == HarnessKind::Hermes {
+                    super::native::prepare_hermes(
+                        settings.path(),
+                        &program,
+                        &lane_path,
+                        target_dir,
+                        &arguments,
+                    )?
+                } else {
+                    super::native::prepare_pi(
+                        settings.path(),
+                        &program,
+                        &lane_path,
+                        target_dir,
+                        &arguments,
+                    )?
+                };
+                return exec(launcher.kind, &prepared.command, &[], &[]);
+            }
+            let node_id = selected
+                .manifest
+                .consumer_node()
+                .map(|n| n.name.to_owned())
+                .unwrap_or_else(|| selected.node_rel.clone());
+            let (composed, agy) = stealth_boot::compose_flags(
+                launcher.kind,
+                &node_id,
+                &lane_path,
+                &lane_bytes,
+                policy.carrier,
+                settings.path(),
+            )?;
+            if let Some(profile) = &composed.profile {
+                write_profile(profile)?;
+            }
+            let mut command: Vec<String> = launcher.command.clone();
+            command.extend(composed.flags.iter().cloned());
+            command.extend(rest.iter().cloned());
+            if let Some((plan, bytes)) = agy {
+                vibe_workspace::system_prompt::agy::materialize_agy_carrier(
+                    &plan,
+                    &super::paths::agent_path(settings.path().into()),
+                    &bytes,
+                )?;
+            }
+            let scrub = if composed.env.is_empty() {
+                scrub(launcher.kind)
+            } else {
+                Vec::new()
+            };
+            return exec(launcher.kind, &command, &composed.env, &scrub);
+        }
         if let Some(selection) = native_selection {
             return selection.launch(None);
         }

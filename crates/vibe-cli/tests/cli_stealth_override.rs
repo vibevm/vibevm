@@ -305,6 +305,14 @@ fn vibe_init_stealth_and_agent_cli_overrides_work_end_to_end() {
         .unwrap()))
     .unwrap();
     assert_eq!(auto_plan["source_kind"], "stealth-override");
+    assert_eq!(auto_plan["delivery_mode"], "stealth-boot");
+    assert!(
+        auto_plan["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_str() == Some("--add-dir"))
+    );
     assert_eq!(
         PathBuf::from(auto_plan["target_dir"].as_str().unwrap()),
         repo
@@ -313,6 +321,25 @@ fn vibe_init_stealth_and_agent_cli_overrides_work_end_to_end() {
         PathBuf::from(auto_plan["source_root"].as_str().unwrap()),
         external
     );
+
+    // 2b. Actual launch without SYSTEM-TEMPLATE.md writes boot/local/STEALTH-BOOT.md and injects it.
+    let launched = String::from_utf8(ok(Command::new(env!("CARGO_BIN_EXE_vibe"))
+        .env("VIBE_SETTINGS", &settings)
+        .current_dir(&base)
+        .args(["agent", "demo", "--source-dir", repo.to_str().unwrap()])
+        .output()
+        .unwrap()))
+    .unwrap();
+    assert!(launched.contains("--append-system-prompt-file"));
+    assert!(launched.contains("STEALTH-BOOT.md"));
+    assert!(launched.contains("--add-dir"));
+    assert!(launched.contains(&external.display().to_string()));
+    assert!(
+        external
+            .join("vibevm/vibespecs/boot/local/STEALTH-BOOT.md")
+            .is_file()
+    );
+    clean(&repo);
 
     // 3. Explicit --vibe-dir overrides the bound stealth location on the fly.
     fs::create_dir_all(&override_vibe).unwrap();

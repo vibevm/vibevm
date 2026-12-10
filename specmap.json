@@ -25070,9 +25070,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/agent/launch.rs",
       "item_kind": "fn",
-      "line": 96,
+      "line": 98,
       "symbol": "vibe_cli::commands::agent::launch::run",
-      "end_line": 120,
+      "end_line": 122,
       "fingerprint": "tok1:62386b9f26b8708bf578337b761847497d80ff8e41d01deceb6b3e98b84c44fe"
     },
     {
@@ -25092,6 +25092,15 @@
       "symbol": "vibe_cli::commands::agent::launch::soft::soft_warning",
       "end_line": 32,
       "fingerprint": "tok1:fe5ff6c4572b25382bd019dbbd274e57adc0f1023dbfb905a2c96d6ec63b65c7"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/agent/launch/stealth_boot.rs",
+      "item_kind": "mod",
+      "line": 4,
+      "symbol": "vibe_cli::commands::agent::launch::stealth_boot",
+      "end_line": 4,
+      "fingerprint": "tok1:85171d9f4d6d1efc29d80d75b0050d6b81c89accc7afb2797ba8522165b8e0d3"
     },
     {
       "crate_name": "vibe-cli",
@@ -25133,9 +25142,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/agent/launch.rs",
       "item_kind": "fn",
-      "line": 496,
+      "line": 569,
       "symbol": "vibe_cli::commands::agent::launch::write_profile",
-      "end_line": 523,
+      "end_line": 596,
       "fingerprint": "tok1:5749ab5f3499199b6f9d25aa78df112206b51f63a9a7df2d79de886dca8bb49e"
     },
     {
@@ -101174,27 +101183,27 @@
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/boot_artifacts/redirect/router.rs",
       "item_kind": "fn",
-      "line": 345,
+      "line": 346,
       "symbol": "vibe_workspace::boot_artifacts::redirect::router::CodexBudget::against",
-      "end_line": 367,
+      "end_line": 368,
       "fingerprint": "tok1:49d62d338a6d5f99f8418ba490eff770e405993a4943a63dcf8d629c1819d926"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/boot_artifacts/redirect/router.rs",
       "item_kind": "fn",
-      "line": 369,
+      "line": 370,
       "symbol": "vibe_workspace::boot_artifacts::redirect::router::CodexBudget::message",
-      "end_line": 397,
+      "end_line": 398,
       "fingerprint": "tok1:99e1628db5fd9a70ca926fe8efe490fd98f875c2b8b645f0ddf3dac6b8a784c1"
     },
     {
       "crate_name": "vibe-workspace",
       "file": "crates/vibe-workspace/src/boot_artifacts/redirect/router.rs",
       "item_kind": "fn",
-      "line": 399,
+      "line": 400,
       "symbol": "vibe_workspace::boot_artifacts::redirect::router::CodexBudget::whole_file",
-      "end_line": 418,
+      "end_line": 419,
       "fingerprint": "tok1:8945221415b0117d22d0619321d7f4f84c406e0ea19282c8cc9a00fe06016564"
     },
     {
@@ -101221,8 +101230,8 @@
       "item_kind": "fn",
       "line": 144,
       "symbol": "vibe_workspace::boot_artifacts::redirect::router::render_router",
-      "end_line": 246,
-      "fingerprint": "tok1:4386ebb509e3bb8425a74f949aa30251201a97f44037a13de1649fa8df1ff8d6"
+      "end_line": 247,
+      "fingerprint": "tok1:39448dff7fb49810a97de613444e0c337248147ef6789c1f9f9c5d1d303f88e5"
     },
     {
       "crate_name": "vibe-workspace",
@@ -123291,7 +123300,7 @@
     {
       "file": "crates/vibe-cli/src/commands/agent/launch.rs",
       "from_symbol": "vibe_cli::commands::agent::launch::run",
-      "line": 96,
+      "line": 98,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-SOFT-LAUNCH",
       "verb": "implements"
@@ -123310,6 +123319,14 @@
       "line": 9,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-SOFT-LAUNCH",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/agent/launch/stealth_boot.rs",
+      "from_symbol": "vibe_cli::commands::agent::launch::stealth_boot",
+      "line": 4,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-OVERRIDE-BINDING",
       "verb": "implements"
     },
     {
@@ -123347,7 +123364,7 @@
     {
       "file": "crates/vibe-cli/src/commands/agent/launch.rs",
       "from_symbol": "vibe_cli::commands::agent::launch::write_profile",
-      "line": 502,
+      "line": 575,
       "provenance": "authored",
       "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
       "verb": "deviates",
@@ -193072,7 +193089,7 @@
     {
       "file": "crates/vibe-workspace/src/boot_artifacts/redirect/router.rs",
       "from_symbol": "vibe_workspace::boot_artifacts::redirect::router::CodexBudget::against",
-      "line": 358,
+      "line": 359,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-CODEX-DECLARED-BUDGET",
       "verb": "implements"
@@ -193080,7 +193097,7 @@
     {
       "file": "crates/vibe-workspace/src/boot_artifacts/redirect/router.rs",
       "from_symbol": "vibe_workspace::boot_artifacts::redirect::router::CodexBudget::message",
-      "line": 375,
+      "line": 376,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-CODEX-DECLARED-BUDGET",
       "verb": "implements"
@@ -193088,7 +193105,7 @@
     {
       "file": "crates/vibe-workspace/src/boot_artifacts/redirect/router.rs",
       "from_symbol": "vibe_workspace::boot_artifacts::redirect::router::CodexBudget::whole_file",
-      "line": 407,
+      "line": 408,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-076#SYS-CODEX-DECLARED-BUDGET",
       "verb": "implements"
@@ -230115,7 +230132,7 @@
     },
     {
       "anchor": "STEALTH-OVERRIDE-BINDING",
-      "content_hash": "sha256:4c5d41ef4ae07a9badbcb6a5ef5bea1f4bfbb820aa224a943552cb7e3d0fb829",
+      "content_hash": "sha256:241d5e20c2e7d15a23fee075b0af4bcd9e5c31dcec52f4ca7bd69f03e5b42e34",
       "doc_path": "common/PROP-074",
       "file": "vibevm/vibespecs/common/PROP-074-user-project.xml",
       "heading": "Stealth Out-of-Repo Override Binding",
