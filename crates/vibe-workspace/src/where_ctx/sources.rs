@@ -33,7 +33,7 @@ pub struct Origin {
 /// ```
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-EDITABLE-SOURCE")]
 pub fn origin(root: &Path, layer: &str, coordinate: Option<&str>, source: &Path) -> Origin {
-    origin_with_policy(root, layer, coordinate, source, true)
+    origin_with_policy(root, layer, coordinate, source, true, None)
 }
 
 /// Inspector queries do not enroll a new root merely by observing a lock URL.
@@ -42,8 +42,9 @@ pub(super) fn contained(
     layer: &str,
     coordinate: Option<&str>,
     source: &Path,
+    bound_target: Option<&Path>,
 ) -> Origin {
-    origin_with_policy(root, layer, coordinate, source, false)
+    origin_with_policy(root, layer, coordinate, source, false, bound_target)
 }
 
 fn origin_with_policy(
@@ -52,6 +53,7 @@ fn origin_with_policy(
     coordinate: Option<&str>,
     source: &Path,
     external: bool,
+    bound_target: Option<&Path>,
 ) -> Origin {
     let mut hit = Origin::default();
     hit.layer = match layer {
@@ -84,7 +86,7 @@ fn origin_with_policy(
                 .as_ref()
                 .map(|p| p.version.to_string())
                 .or_else(|| m.project.as_ref().map(|p| p.version.clone()));
-            author(&root, &root, rel, &m)
+            author(&root, &root, rel, &m, bound_target)
         })
     };
     hit.editable_source_path = path.and_then(|p| p.to_str().map(|_| machine_json_path(&p)));
@@ -157,13 +159,31 @@ fn generated_tree(root: &Path, rel: &Path) -> bool {
     })
 }
 
-fn author(root: &Path, view: &Path, rel: &Path, m: &Manifest) -> Option<PathBuf> {
-    if generated(rel) {
-        return None;
-    }
+fn author(
+    root: &Path,
+    view: &Path,
+    rel: &Path,
+    m: &Manifest,
+    bound_target: Option<&Path>,
+) -> Option<PathBuf> {
     let dialects = dialect_rows(m);
     for (row, source) in &dialects {
-        let mount = PathBuf::from(mount_directory(&source.mount));
+        let target = if row.anchor() == vibe_core::manifest::SourceAnchor::Target {
+            bound_target
+        } else {
+            Some(root)
+        };
+        let Some(target) = target else {
+            continue;
+        };
+        let mount = PathBuf::from(
+            if row.anchor() == vibe_core::manifest::SourceAnchor::Target {
+                let key = crate::user_project::stealth::checkout_key(target).ok()?;
+                vibe_core::manifest::target_mirror_directory(&key, &source.mount)
+            } else {
+                mount_directory(&source.mount)
+            },
+        );
         let Ok(inner) = rel.strip_prefix(&mount) else {
             continue;
         };
@@ -195,7 +215,7 @@ fn author(root: &Path, view: &Path, rel: &Path, m: &Manifest) -> Option<PathBuf>
         {
             return None;
         }
-        let src = plain_author(root, &path)?;
+        let src = plain_author(target, &path)?;
         return (doc.source_sha256 == format!("sha256:{}", vibedeps::sha256_file(&src).ok()?)
             && doc.output_sha256 == format!("sha256:{}", vibedeps::sha256_file(&output).ok()?))
         .then_some(src);
@@ -272,7 +292,7 @@ fn dependency(
         .iter()
         .any(|(_, d)| inner.starts_with(mount_directory(&d.mount)));
     if is_mount {
-        return author(&pkg, &slot, inner, &m);
+        return author(&pkg, &slot, inner, &m, None);
     }
     let path = match fs::symlink_metadata(slot.join(layout::SLOT_RECORD_FILENAME)) {
         Ok(_) => {
@@ -307,7 +327,7 @@ fn dependency(
         }
         Err(_) => return None,
     };
-    author(&pkg, &pkg, &path, &m)
+    author(&pkg, &pkg, &path, &m, None)
 }
 
 fn locked_local(root: &Path, p: &LockedPackage) -> Option<PathBuf> {
@@ -322,5 +342,99 @@ fn locked_local(root: &Path, p: &LockedPackage) -> Option<PathBuf> {
     match ByteLocation::parse(url).ok()? {
         ByteLocation::Local(path) if path.is_absolute() => Some(path),
         _ => None,
+    }
+}
+
+/// Physical checkout caches keep the same logical document addresses as project mirrors.
+pub(super) fn logical_path(root: &Path, source: &Path, bound_target: Option<&Path>) -> PathBuf {
+    let Some(target) = bound_target else {
+        return source.to_owned();
+    };
+    let Some(manifest) = manifest(root) else {
+        return source.to_owned();
+    };
+    let Ok(key) = crate::user_project::stealth::checkout_key(target) else {
+        return source.to_owned();
+    };
+    for (row, dialect) in dialect_rows(&manifest) {
+        if row.anchor() == vibe_core::manifest::SourceAnchor::Target {
+            let mount = vibe_core::manifest::target_mirror_directory(&key, &dialect.mount);
+            if let Ok(inner) = source.strip_prefix(&mount) {
+                return Path::new(&mount_directory(&dialect.mount)).join(inner);
+            }
+        }
+    }
+    source.to_owned()
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    struct NoCode;
+    impl crate::where_ctx::CodePositionProvider for NoCode {
+        fn hits(
+            &self,
+            _: &Path,
+            _: &Path,
+            _: u64,
+        ) -> anyhow::Result<Vec<crate::where_ctx::WhereHit>> {
+            Ok(vec![])
+        }
+    }
+    #[test]
+    fn bound_target_origin_resolves_only_active_checkout() {
+        let root = tempfile::tempdir().unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let sibling = tempfile::tempdir().unwrap();
+        let text = "[project]\nname='demo'\ngroup='org.acme'\nversion='1.0.0'\n[[project.sources]]\ndirectory='openspec'\nmedia='text/markdown'\ninterpretation='dialect'\nrole='spec'\nloading='scan'\ndialect='openspec'\nedition='2.2'\nmount='openspec'\nanchor='target'\n";
+        fs::write(root.path().join("vibe.toml"), text).unwrap();
+        let authored = target.path().join("openspec/specs/session/spec.md");
+        fs::create_dir_all(authored.parent().unwrap()).unwrap();
+        fs::write(&authored, "# Session\n\n## Purpose\n\nSession management.\n\n## Requirements\n\n### Requirement: Timeout\n\nThe system SHALL end idle sessions.\n\n#### Scenario: Idle\n\n- **WHEN** a session is idle\n- **THEN** the session ends\n").unwrap();
+        let m = Manifest::parse_str(text).unwrap();
+        crate::install::sync_node_dialect_mirrors_anchored(root.path(), &m, Some(target.path()))
+            .unwrap();
+        let key = crate::user_project::stealth::checkout_key(target.path()).unwrap();
+        let mount = vibe_core::manifest::target_mirror_directory(&key, "openspec");
+        let record = LoweredManifest::parse(
+            &fs::read_to_string(root.path().join(&mount).join(LOWERED_MANIFEST_FILE)).unwrap(),
+        )
+        .unwrap();
+        let rel = PathBuf::from(format!("{mount}/{}.xml", record.documents[0].path));
+        let owner = contained(root.path(), "project", None, &rel, Some(target.path()));
+        assert_eq!(
+            owner.editable_source_path,
+            Some(machine_json_path(&authored.canonicalize().unwrap()))
+        );
+        assert!(
+            contained(root.path(), "project", None, &rel, Some(sibling.path()))
+                .editable_source_path
+                .is_none()
+        );
+        assert!(
+            contained(root.path(), "project", None, &rel, None)
+                .editable_source_path
+                .is_none()
+        );
+        let logical = logical_path(root.path(), &rel, Some(target.path()));
+        assert!(logical.starts_with(mount_directory("openspec")));
+        assert!(!logical.starts_with(".vibe"));
+        let report = crate::where_ctx::WhereReport::inspect_anchored(
+            root.path(),
+            Some(target.path()),
+            "idle",
+            50,
+            &NoCode,
+        )
+        .unwrap();
+        assert!(!report.hits.is_empty());
+        assert!(report.hits.iter().all(|h| h.editable_source_path.as_deref() == owner.editable_source_path.as_deref()));
+        assert!(report.hits.iter().all(|h| {
+            !h.spec_uri
+                .as_deref()
+                .unwrap_or_default()
+                .contains(".vibe/mirrors")
+        }));
     }
 }

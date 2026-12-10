@@ -36,6 +36,8 @@ impl Manifest {
         implements = "spec://org.vibevm.core/vibevm/modules/vibe-workspace/PROP-007#unified-manifest"
     )]
     pub fn validate(&self) -> Result<()> {
+        crate::manifest::source_descriptor::anchor::validate(self)?;
+        crate::manifest::process_mode::validate(self)?;
         if let Some(layers) = &self.layers {
             layers
                 .validate()

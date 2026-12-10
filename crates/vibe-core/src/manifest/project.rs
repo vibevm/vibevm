@@ -66,6 +66,8 @@ pub struct ProjectSection {
     /// Default process for changes that do not name their own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub process: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_mode: Option<super::ProcessMode>,
     /// Reproducible representation of spec documents materialised into
     /// `vibedeps/`. Absent means the operator default may supply the value;
     /// the install composition root finally falls back to [`SpecFormat::Mixed`].

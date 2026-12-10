@@ -18,6 +18,7 @@ fn empty_manifest() -> Manifest {
             version: "0.0.1".to_string(),
             epoch: None,
             process: None,
+            process_mode: None,
             spec_format: None,
             sources: None,
             authors: vec![],

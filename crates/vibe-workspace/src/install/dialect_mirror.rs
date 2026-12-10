@@ -7,7 +7,10 @@ use std::path::Path;
 use std::rc::Rc;
 
 use specmark::spec;
-use vibe_core::manifest::{Manifest, SourceDescriptor, dialect_rows, mount_directory};
+use vibe_core::manifest::{
+    Manifest, SourceAnchor, SourceDescriptor, dialect_rows, mount_directory,
+    target_mirror_directory,
+};
 use vibe_dialect::{LOWERED_MANIFEST_FILE, RenderedFile, Severity, render_tree};
 use vibe_safefs::{ChildKind, Pinned, Project};
 
@@ -43,6 +46,8 @@ struct Mirror {
     existing: Option<Pinned>,
     files: Vec<RenderedFile>,
     errors: usize,
+    physical_mount: String,
+    _lock: Option<Rc<vibe_safefs::LockGuard>>,
 }
 
 fn io(path: &Path, error: impl std::fmt::Display) -> WorkspaceError {
@@ -75,7 +80,7 @@ pub fn sync_node_dialect_mirrors(node_dir: &Path) -> Result<Vec<MirrorSyncReport
             selected: selected.selected_root.clone(),
             workspace_root: selected.workspace.root.clone(),
         })?;
-    prepare_node(&selected.selected_root, manifest)?
+    prepare_node(&selected.selected_root, manifest, None, true)?
         .into_iter()
         .map(write_mirror)
         .collect()
@@ -85,7 +90,12 @@ pub fn sync_node_dialect_mirrors(node_dir: &Path) -> Result<Vec<MirrorSyncReport
 pub(crate) fn write_host_mirrors(workspace: &Workspace) -> Result<(), WorkspaceError> {
     let mut mirrors = Vec::new();
     for (relative, manifest) in workspace.iter_nodes() {
-        mirrors.extend(prepare_node(&workspace.node_abs_path(relative), manifest)?);
+        mirrors.extend(prepare_node(
+            &workspace.node_abs_path(relative),
+            manifest,
+            None,
+            false,
+        )?);
     }
     for mirror in mirrors {
         write_mirror(mirror)?;
@@ -93,14 +103,77 @@ pub(crate) fn write_host_mirrors(workspace: &Workspace) -> Result<(), WorkspaceE
     Ok(())
 }
 
-fn prepare_node(root: &Path, manifest: &Manifest) -> Result<Vec<Mirror>, WorkspaceError> {
+/// Reconcile a node with explicit target authority; target rows refuse an absent checkout.
+pub fn sync_node_dialect_mirrors_anchored(
+    root: &Path,
+    manifest: &Manifest,
+    bound_target: Option<&Path>,
+) -> Result<Vec<MirrorSyncReport>, WorkspaceError> {
+    prepare_node(root, manifest, bound_target, true)?
+        .into_iter()
+        .map(write_mirror)
+        .collect()
+}
+/// Reconcile host mirrors using the supplied checkout for target-anchored rows.
+pub fn write_host_mirrors_for_target(
+    workspace: &Workspace,
+    bound_target: Option<&Path>,
+) -> Result<(), WorkspaceError> {
+    for (relative, manifest) in workspace.iter_nodes() {
+        sync_node_dialect_mirrors_anchored(
+            &workspace.node_abs_path(relative),
+            manifest,
+            bound_target,
+        )?;
+    }
+    Ok(())
+}
+fn prepare_node(
+    root: &Path,
+    manifest: &Manifest,
+    bound_target: Option<&Path>,
+    strict: bool,
+) -> Result<Vec<Mirror>, WorkspaceError> {
     let rows = dialect_rows(manifest);
     if rows.is_empty() {
         return Ok(Vec::new());
     }
     let project = Rc::new(Project::open(root).map_err(|e| io(root, e))?);
     let mut mirrors = Vec::new();
+    let mut target_lock = None;
     for (row, source) in rows {
+        if row.anchor() == SourceAnchor::Target && bound_target.is_none() && !strict {
+            continue;
+        }
+        let (mount, lock) = if row.anchor() == SourceAnchor::Target {
+            let target = bound_target.ok_or_else(|| {
+                io(
+                    root,
+                    "anchor = \"target\" requires --source-dir or a bound stealth checkout",
+                )
+            })?;
+            let key =
+                crate::user_project::stealth::checkout_key(target).map_err(|e| io(target, e))?;
+            let physical = target.canonicalize().map_err(|e| io(target, e))?;
+            if physical.starts_with(root) || root.starts_with(&physical) {
+                return Err(io(target, "target checkout must be disjoint"));
+            }
+            if target_lock.is_none() {
+                let parent = project
+                    .dir(&[".vibe", "mirrors", &key], true)
+                    .map_err(|e| io(root, e))?;
+                target_lock = Some(Rc::new(
+                    parent.lock(".mirror.lock").map_err(|e| io(root, e))?,
+                ));
+            }
+            (
+                target_mirror_directory(&key, &source.mount),
+                target_lock.clone(),
+            )
+        } else {
+            (mount_directory(&source.mount), None)
+        };
+
         let directory = row.selector().path();
         let (Some(recipe), Some(area)) = (
             vibe_dialect::recipe(&source.dialect, &source.edition),
@@ -114,7 +187,6 @@ fn prepare_node(root: &Path, manifest: &Manifest) -> Result<Vec<Mirror>, Workspa
                 ),
             });
         };
-        let mount = mount_directory(&source.mount);
         let target = root.join(&mount);
         let existing = project
             .dir_if_present(&mount.split('/').collect::<Vec<_>>())
@@ -132,8 +204,12 @@ fn prepare_node(root: &Path, manifest: &Manifest) -> Result<Vec<Mirror>, Workspa
                 ),
             });
         }
-        let tree = vibe_facts::capture_dialect_tree(root, directory, area, node_rows(manifest))
-            .map_err(|e| io(&root.join(directory), e))?;
+        let tree = if row.anchor() == SourceAnchor::Target {
+            vibe_facts::capture_dialect_tree_anchored(root, bound_target, row, Default::default())
+        } else {
+            vibe_facts::capture_dialect_tree(root, directory, area, node_rows(manifest))
+        }
+        .map_err(|e| io(&root.join(directory), e))?;
         let lowered = recipe.lower(&tree);
         let errors = lowered
             .diagnostics
@@ -153,6 +229,8 @@ fn prepare_node(root: &Path, manifest: &Manifest) -> Result<Vec<Mirror>, Workspa
             existing,
             files,
             errors,
+            physical_mount: mount,
+            _lock: lock,
         });
     }
     Ok(mirrors)
@@ -160,7 +238,7 @@ fn prepare_node(root: &Path, manifest: &Manifest) -> Result<Vec<Mirror>, Workspa
 
 fn write_mirror(mirror: Mirror) -> Result<MirrorSyncReport, WorkspaceError> {
     let project = &mirror.project;
-    let mount = mount_directory(&mirror.mount);
+    let mount = mirror.physical_mount;
     let target = project.root_path().join(&mount);
     let dir = match mirror.existing {
         Some(dir) => dir,

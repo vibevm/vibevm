@@ -16,6 +16,7 @@ impl Manifest {
                 version: version.into(),
                 epoch: None,
                 process: None,
+                process_mode: None,
                 spec_format: None,
                 sources: None,
                 authors: Vec::new(),

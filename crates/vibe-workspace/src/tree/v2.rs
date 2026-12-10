@@ -30,6 +30,14 @@ use vibe_spec::{
 /// ```
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#TREE-RENAMED-ANCHORS")]
 pub fn enrich_boot(root: &Path, tree: &mut PackageTree) -> Result<()> {
+    enrich_boot_anchored(root, tree, None)
+}
+/// Populate inventory using the active checkout’s private lowered mirrors.
+pub fn enrich_boot_anchored(
+    root: &Path,
+    tree: &mut PackageTree,
+    bound_target: Option<&Path>,
+) -> Result<()> {
     let project = Arc::new(Project::open(root)?);
     let root = project.root_path();
     let host = observe_package_policy(root)?;
@@ -48,6 +56,7 @@ pub fn enrich_boot(root: &Path, tree: &mut PackageTree) -> Result<()> {
     let mut rows = Vec::new();
     let mut scan = Scan {
         coordinate: &coord,
+        bound_target,
         root,
         manifest,
         sources: host.source_rows().unwrap_or_default(),
@@ -172,6 +181,7 @@ fn installed(
         let coord = format!("{}/{}", p.group, p.name);
         let mut scan = Scan {
             coordinate: &coord,
+            bound_target: None,
             root: slot.path(),
             manifest,
             sources: policy.source_rows().unwrap_or_default(),
@@ -252,6 +262,7 @@ enum DocumentPolicy {
 }
 
 struct Scan<'a> {
+    bound_target: Option<&'a Path>,
     coordinate: &'a str,
     root: &'a Path,
     manifest: &'a Manifest,
@@ -381,7 +392,15 @@ impl Scan<'_> {
 
     fn lowered(&mut self, read: impl Fn(&str) -> Result<Vec<u8>>) -> Result<()> {
         for (row, source) in dialect_rows(self.manifest) {
-            let mount = mount_directory(&source.mount);
+            let mount = if row.anchor() == vibe_core::manifest::SourceAnchor::Target {
+                let target = self
+                    .bound_target
+                    .context("anchor = target requires a bound checkout")?;
+                let key = crate::user_project::stealth::checkout_key(target)?;
+                vibe_core::manifest::target_mirror_directory(&key, &source.mount)
+            } else {
+                mount_directory(&source.mount)
+            };
             let path = format!("{mount}/{LOWERED_MANIFEST_FILE}");
             let bytes = read(&path).with_context(|| format!("reading {path}"))?;
             let tree = LoweredManifest::parse(std::str::from_utf8(&bytes)?)
@@ -410,7 +429,8 @@ impl Scan<'_> {
                     doc.output_sha256 == format!("sha256:{}", vibedeps::sha256_bytes(&bytes)),
                     "lowered output differs from manifest: {xml}"
                 );
-                self.document(&xml, "application/xml", &bytes, DocumentPolicy::Strict)?;
+                let logical = format!("{}/{}.xml", mount_directory(&source.mount), doc.path);
+                self.document(&logical, "application/xml", &bytes, DocumentPolicy::Strict)?;
             }
         }
         Ok(())

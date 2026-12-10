@@ -18,6 +18,99 @@ const UNREAD: &str = "\n[[project.sources]]\ndirectory = 'other'\nmedia = 'text/
 
 const MIRROR: &str = "vibevm/vibespecs/openspec";
 
+#[test]
+fn overlay_worktree_mirrors_are_isolated() {
+    let root = project(&format!("{ROW}anchor = 'target'\n"));
+    let a = project(ROW);
+    let b = project(ROW);
+    write(
+        b.path(),
+        "openspec/specs/session/spec.md",
+        SPEC.replace("15 minutes", "30 minutes").as_bytes(),
+    );
+    let ws = Workspace::discover(root.path()).unwrap();
+    // Generic host installs have no authority over either checkout.
+    write_host_mirrors(&ws).unwrap();
+    assert!(!root.path().join(MIRROR).exists());
+    let sync = |target: &Path| {
+        super::sync_node_dialect_mirrors_anchored(root.path(), &ws.root_manifest, Some(target))
+            .unwrap()
+    };
+    assert!(sync(a.path())[0].written > 0);
+    assert!(sync(b.path())[0].written > 0);
+    let key_a = crate::user_project::stealth::checkout_key(a.path()).unwrap();
+    let key_b = crate::user_project::stealth::checkout_key(b.path()).unwrap();
+    let base = root.path().join(".vibe/mirrors");
+    let before = files_below(&base.join(&key_b));
+    write(
+        root.path(),
+        &format!(".vibe/mirrors/{key_a}/openspec/stale.xml"),
+        b"stale",
+    );
+    assert!(sync(a.path())[0].removed > 0);
+    assert_eq!(before, files_below(&base.join(&key_b)));
+    assert!(base.join(&key_a).join(".mirror.lock").is_file());
+    assert_ne!(files_below(&base.join(&key_a)), before);
+}
+
+#[test]
+fn target_anchor_requires_bound_checkout() {
+    let root = project(&format!("{ROW}anchor = 'target'\n"));
+    let ws = Workspace::discover(root.path()).unwrap();
+    let error = super::sync_node_dialect_mirrors_anchored(root.path(), &ws.root_manifest, None)
+        .unwrap_err();
+    assert!(error.to_string().contains("--source-dir"));
+    assert!(
+        super::sync_node_dialect_mirrors_anchored(
+            root.path(),
+            &ws.root_manifest,
+            Some(root.path())
+        )
+        .is_err()
+    );
+    assert!(!root.path().join(".vibe/mirrors").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn target_mirror_lock_refuses_symlink_ancestry() {
+    let root = project(&format!("{ROW}anchor = 'target'\n"));
+    let target = project(ROW);
+    let escaped = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(escaped.path(), root.path().join(".vibe")).unwrap();
+    let ws = Workspace::discover(root.path()).unwrap();
+    assert!(
+        super::sync_node_dialect_mirrors_anchored(
+            root.path(),
+            &ws.root_manifest,
+            Some(target.path())
+        )
+        .is_err()
+    );
+    assert!(fs::read_dir(escaped.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn concurrent_target_mirror_writers_share_the_lock() {
+    let root = project(&format!("{ROW}anchor = 'target'\n"));
+    let target = project(ROW);
+    let manifest = Workspace::discover(root.path()).unwrap().root_manifest;
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            super::sync_node_dialect_mirrors_anchored(root.path(), &manifest, Some(target.path()))
+        });
+        let second = scope.spawn(|| {
+            super::sync_node_dialect_mirrors_anchored(root.path(), &manifest, Some(target.path()))
+        });
+        let a = first.join().unwrap().unwrap();
+        let b = second.join().unwrap().unwrap();
+        assert_eq!(
+            usize::from(a[0].written > 0) + usize::from(b[0].written > 0),
+            1
+        );
+    });
+}
+
 fn write(root: &Path, rel: &str, body: &[u8]) {
     let path = root.join(rel);
     fs::create_dir_all(path.parent().unwrap()).unwrap();

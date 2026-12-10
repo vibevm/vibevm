@@ -21,6 +21,7 @@ use vibe_spec::{DocTree, FileResolver, SelfCoordinate, SpecAddress};
 
 pub(super) struct Selection {
     pub root: PathBuf,
+    pub bound_target: Option<PathBuf>,
     pub units: Vec<Unit>,
 }
 pub(super) struct Unit {
@@ -41,7 +42,18 @@ impl Unit {
 }
 impl Selection {
     pub fn discover(root: &Path, settings: Option<PathBuf>) -> Result<Self> {
-        let selected = Workspace::discover_selected(root)?;
+        Self::discover_anchored(root, settings, None)
+    }
+    pub fn discover_anchored(
+        root: &Path,
+        settings: Option<PathBuf>,
+        bound_target: Option<&Path>,
+    ) -> Result<Self> {
+        let selected = Workspace::discover_selected_with_stealth(
+            root,
+            bound_target.map(|_| root),
+            bound_target,
+        )?;
         let node = selected.selected.as_str();
         let root = selected.workspace.node_abs_path(node).canonicalize()?;
         let units = optional(
@@ -51,7 +63,11 @@ impl Selection {
             settings,
         )
         .unwrap_or_default();
-        Ok(Self { root, units })
+        Ok(Self {
+            root,
+            units,
+            bound_target: selected.bound_target,
+        })
     }
 }
 fn optional(root: &Path, node: &str, git: bool, settings: Option<PathBuf>) -> Result<Vec<Unit>> {
@@ -215,7 +231,7 @@ fn fresh(root: &Path, store: &ExternalStore) -> bool {
     current().unwrap_or(false)
 }
 pub(super) fn resolve_file(root: &Path, layer: &str, uri: &str) -> Option<PathBuf> {
-    let host = origin(root, layer, None, Path::new("vibe.toml")).package?;
+    let host = origin(root, layer, None, Path::new("vibe.toml"), None).package?;
     let (group, name) = host.split_once('/').unzip();
     FileResolver::new(
         root,
@@ -254,7 +270,7 @@ fn unit(root: &Path, row: Relation) -> Option<Unit> {
         let offset = |n| raw.split_inclusive('\n').take(n).map(str::len).sum();
         offset(lines.start)..offset(lines.end)
     };
-    let mut owner = origin(root, layer, None, &path);
+    let mut owner = origin(root, layer, None, &path, None);
     owner.layer = Some(layer.into());
     Some(Unit {
         row,

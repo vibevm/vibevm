@@ -73,6 +73,14 @@ fn read(project: &Project, rel: &Path) -> Result<Option<String>> {
 /// ```
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-PHRASE-MODE")]
 pub fn phrase_hits(root: &Path, layer: &str, query: &str) -> Result<Vec<WhereHit>> {
+    phrase_hits_anchored(root, layer, query, None)
+}
+pub(super) fn phrase_hits_anchored(
+    root: &Path,
+    layer: &str,
+    query: &str,
+    bound_target: Option<&Path>,
+) -> Result<Vec<WhereHit>> {
     let mut hits = Vec::new();
     if query.is_empty() {
         return Ok(hits);
@@ -83,7 +91,7 @@ pub fn phrase_hits(root: &Path, layer: &str, query: &str) -> Result<Vec<WhereHit
     if let Some(path) = boot_artifacts::resolve_static_path(root)?
         && let Some(lane) = read(&project, path.strip_prefix(root)?)?
     {
-        static_hits(root, layer, &q, &lane, &mut hits)?;
+        static_hits(root, layer, &q, &lane, &mut hits, bound_target)?;
     }
     let mut seen = BTreeSet::new();
     if let Some(index) = read(&project, &layout::current_boot_index())? {
@@ -95,7 +103,7 @@ pub fn phrase_hits(root: &Path, layer: &str, query: &str) -> Result<Vec<WhereHit
             }
             let text = read(&project, &rel)?
                 .with_context(|| format!("missing INDEX source {}", rel.display()))?;
-            let owner = origin(root, layer, None, &rel);
+            let owner = origin(root, layer, None, &rel, bound_target);
             for line in text.lines() {
                 hits.extend(
                     occurrences(line, &q)
@@ -107,6 +115,10 @@ pub fn phrase_hits(root: &Path, layer: &str, query: &str) -> Result<Vec<WhereHit
     }
     let specs = layout::current_specs_root();
     let mut dirs = vec![specs];
+    if let Some(target) = bound_target {
+        let key = crate::user_project::stealth::checkout_key(target)?;
+        dirs.push(PathBuf::from(format!(".vibe/mirrors/{key}")));
+    }
     while let Some(dir) = dirs.pop() {
         let path = root.join(&dir);
         vibe_safefs::ensure_no_follow_walk(root, &path, true)?;
@@ -130,7 +142,7 @@ pub fn phrase_hits(root: &Path, layer: &str, query: &str) -> Result<Vec<WhereHit
                 && !seen.contains(&rel)
                 && let Some(text) = read(&project, &rel)?
             {
-                document_hits(root, layer, &rel, &text, &q, &mut hits)?;
+                document_hits(root, layer, &rel, &text, &q, &mut hits, bound_target)?;
             }
         }
     }
@@ -143,9 +155,10 @@ fn static_hits(
     q: &str,
     lane: &str,
     hits: &mut Vec<WhereHit>,
+    bound_target: Option<&Path>,
 ) -> Result<()> {
     let line_starts: Vec<_> = lines(lane).map(|(at, _)| at).collect();
-    let host = origin(root, layer, None, Path::new("vibe.toml"));
+    let host = origin(root, layer, None, Path::new("vibe.toml"), bound_target);
     let (group, name) = host
         .package
         .as_deref()
@@ -159,7 +172,7 @@ fn static_hits(
         let path = Path::new(&part.source_path);
         let coordinate =
             (path.starts_with(layout::current_vibedeps_root())).then_some(part.origin.as_str());
-        let owner = origin(root, layer, coordinate, path);
+        let owner = origin(root, layer, coordinate, path, bound_target);
         let first = line_starts.partition_point(|&s| s < part.body_start) as u64 + 1;
         for (i, (at, line)) in lines(&lane[part.body_start..part.body_end]).enumerate() {
             let matches = occurrences(line, q);
@@ -202,7 +215,7 @@ fn static_hits(
                                 },
                                 editable_source_path: None,
                             },
-                            |p| origin(root, layer, Some(&coordinate), &p),
+                            |p| origin(root, layer, Some(&coordinate), &p, bound_target),
                         );
                     }
                     (&embedded, Some(e.address.as_str()))
@@ -226,9 +239,11 @@ fn document_hits(
     text: &str,
     q: &str,
     hits: &mut Vec<WhereHit>,
+    bound_target: Option<&Path>,
 ) -> Result<()> {
-    let owner = origin(root, layer, None, rel);
-    let doc = canonical_doc_path(&machine_json_path(rel));
+    let owner = origin(root, layer, None, rel, bound_target);
+    let logical = super::sources::logical_path(root, rel, bound_target);
+    let doc = canonical_doc_path(&machine_json_path(&logical));
     let mut emit = |id: &str, line: &str| {
         let uri = owner
             .package

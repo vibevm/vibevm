@@ -5,6 +5,36 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-081#DIALECT-ROW-FIEL
 use super::*;
 use serde_json::{Value, json};
 
+#[test]
+fn source_anchor_default_roundtrip() {
+    let default: SourceDescriptor = serde_json::from_value(row(json!({}))).unwrap();
+    assert_eq!(default.anchor(), SourceAnchor::Project);
+    assert!(!serde_json::to_string(&default).unwrap().contains("anchor"));
+    let target: SourceDescriptor = serde_json::from_value(row(json!({"anchor":"target"}))).unwrap();
+    assert_eq!(target.anchor(), SourceAnchor::Target);
+    assert_eq!(
+        serde_json::from_str::<SourceDescriptor>(&serde_json::to_string(&target).unwrap()).unwrap(),
+        target
+    );
+    assert!(
+        serde_json::from_value::<SourceDescriptor>(row(json!({"anchor":"elsewhere"}))).is_err()
+    );
+    let mut manifest = Manifest::new_project("demo", "1.0.0");
+    manifest.project.as_mut().unwrap().sources = Some(vec![target.clone()]);
+    manifest.validate().unwrap();
+    let mut package = Manifest::parse_str(&format!("[package]\n{PACKAGE}")).unwrap();
+    package.package.as_mut().unwrap().sources = Some(vec![target]);
+    assert!(
+        package
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("anchor")
+    );
+    let native = json!({"directory":"docs", "media":"text/markdown", "interpretation":"vibe-spec", "role":"spec", "loading":"scan", "anchor":"target"});
+    assert!(serde_json::from_value::<SourceDescriptor>(native).is_err());
+}
+
 /// The valid dialect row with `changes` applied: a `null` change removes the key.
 fn row(changes: Value) -> Value {
     let mut value = json!({

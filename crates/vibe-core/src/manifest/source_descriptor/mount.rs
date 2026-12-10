@@ -72,3 +72,16 @@ pub(super) fn is_lower_word(text: &str) -> bool {
     bytes.next().is_some_and(|first| first.is_ascii_lowercase())
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
+
+/// Private mirror directory for a validated canonical checkout key.
+pub fn target_mirror_directory(checkout_key: &str, mount: &str) -> String {
+    assert!(
+        checkout_key.len() == 16
+            && checkout_key
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "invalid checkout key"
+    );
+    assert!(check_mount_name(mount).is_ok(), "invalid mount");
+    format!(".vibe/mirrors/{checkout_key}/{mount}")
+}

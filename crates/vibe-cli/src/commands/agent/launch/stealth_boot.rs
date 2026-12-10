@@ -57,7 +57,7 @@ pub(super) fn write_lane(source_root: &Path) -> Result<(PathBuf, String)> {
         std::fs::write(&ignore, LOCAL_GITIGNORE)?;
     }
     let lane_path = local_dir.join(STEALTH_LANE_FILE);
-    let body = render_stealth_redirect(source_root);
+    let body = render_stealth_redirect(source_root, None);
     if std::fs::read(&lane_path).ok().as_deref() != Some(body.as_bytes()) {
         std::fs::write(&lane_path, body.as_bytes())?;
     }

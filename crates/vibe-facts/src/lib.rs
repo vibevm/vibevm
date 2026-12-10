@@ -33,8 +33,9 @@ pub use scan::declared::{
     observe_declared_document, observe_declared_source, resolve_declared_export,
 };
 pub use scan::{
-    AdoptionObservation, AdoptionRow, AuthoredSourceObservation, SourceFileWitness, SourceIssue,
-    SourceKind, address_prefix, capture_dialect_tree, join_adoption, observe_authored_source,
+    AdoptionObservation, AdoptionRow, AuthoredSourceObservation, DialectCaptureLimits,
+    SourceFileWitness, SourceIssue, SourceKind, address_prefix, capture_dialect_tree,
+    capture_dialect_tree_anchored, join_adoption, observe_authored_source,
     observe_installed_source, scan_authored_facts,
 };
 pub use store::{Registry, RegistrySnapshot};
@@ -353,6 +354,14 @@ fn invalid_address(address: &str, reason: &str) -> RegistryError {
 #[derive(Debug, Error)]
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-046#model")]
 pub enum RegistryError {
+    #[error(
+        "dialect capture {limit} limit ({maximum}) exceeded at {path}; violates REQ spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-DIALECTS-AND-WORKTREES; fix: reduce the source tree or explicitly raise the capture budget"
+    )]
+    DialectCaptureLimit {
+        path: PathBuf,
+        limit: &'static str,
+        maximum: usize,
+    },
     #[error(transparent)]
     SourcePolicy(Box<vibe_spec::source_policy::SourcePolicyError>),
     #[error(

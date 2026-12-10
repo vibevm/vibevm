@@ -567,4 +567,4 @@ pub use installed::observe_installed_source;
 
 mod dialect;
 mod host;
-pub use dialect::capture_dialect_tree;
+pub use dialect::{DialectCaptureLimits, capture_dialect_tree, capture_dialect_tree_anchored};

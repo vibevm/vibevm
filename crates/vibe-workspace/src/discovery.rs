@@ -43,6 +43,7 @@ pub struct SelectedWorkspace {
     pub selected_root: PathBuf,
     /// The workspace-authored portable identity of `selected_root`.
     pub selected: RelPath,
+    pub bound_target: Option<PathBuf>,
 }
 
 /// One node's manifest, supplied by the caller instead of read from disk.
@@ -141,7 +142,54 @@ impl Workspace {
             workspace,
             selected_root,
             selected,
+            bound_target: None,
         })
+    }
+
+    /// Discover a selected Vibe node with explicit or persisted checkout authority.
+    pub fn discover_selected_with_stealth(
+        start: impl AsRef<Path>,
+        explicit_vibe_dir: Option<&Path>,
+        explicit_source_dir: Option<&Path>,
+    ) -> Result<SelectedWorkspace> {
+        use crate::user_project::stealth::{Repository, resolve_stealth_override_for_path};
+        let start = explicit_source_dir.unwrap_or(start.as_ref());
+        if let Some(root) = explicit_vibe_dir {
+            let mut selected = Self::discover_selected(root)?;
+            let target = canonical(start)?;
+            selected.bound_target = (target != selected.selected_root).then_some(target);
+            return Ok(selected);
+        }
+        let original = match Self::discover_selected(start) {
+            Ok(selected) => return Ok(selected),
+            Err(e @ WorkspaceError::NoManifest { .. }) => e,
+            Err(e) => return Err(e),
+        };
+        let repo = Repository::discover(start).ok();
+        let physical = canonical(start)?;
+        for ancestor in physical.ancestors() {
+            let project =
+                vibe_safefs::Project::open(ancestor).map_err(|e| stealth_error(ancestor, e))?;
+            let dir = project.root_dir().map_err(|e| stealth_error(ancestor, e))?;
+            match dir.child_kind(Manifest::FILENAME) {
+                Ok(None) => {}
+                _ => return Err(original),
+            }
+            if repo.as_ref().is_some_and(|r| r.selected_dir() == ancestor) {
+                break;
+            }
+        }
+        let (Some(repo), Some(settings)) = (repo, vibe_core::settings::settings_dir()) else {
+            return Err(original);
+        };
+        let Some(root) = resolve_stealth_override_for_path(&settings, start)
+            .map_err(|e| stealth_error(start, e))?
+        else {
+            return Err(original);
+        };
+        let mut selected = Self::discover_selected(root)?;
+        selected.bound_target = Some(canonical(repo.selected_dir())?);
+        Ok(selected)
     }
 
     /// Discover from an exact selected node whose manifest the caller ALREADY
@@ -296,3 +344,14 @@ fn nearest_manifest_dir(start: &Path, over: Option<&ManifestOverride<'_>>) -> Op
     }
     None
 }
+
+fn stealth_error(path: &Path, error: impl std::fmt::Display) -> WorkspaceError {
+    WorkspaceError::Io {
+        path: path.to_owned(),
+        reason: error.to_string(),
+    }
+}
+
+#[cfg(test)]
+#[path = "discovery_tests.rs"]
+mod discovery_tests;

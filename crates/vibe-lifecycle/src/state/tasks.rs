@@ -138,6 +138,7 @@ impl From<LifecycleStateError> for LifecycleTasksError {
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-054#AGENT-HANDSHAKE")]
 pub fn pending_hosted_tasks(selected_root: &Path) -> Result<LifecycleTasks, LifecycleTasksError> {
     let SelectedWorkspace {
+        bound_target: _,
         workspace,
         selected_root,
         selected,

@@ -326,6 +326,66 @@ pub fn capture_dialect_tree(
     capture_in(&hold(node_root)?, directory, area, node_rows)
 }
 
+/// Finite budgets for authored dialect captures; overflow refuses the capture.
+#[derive(Debug, Clone, Copy)]
+pub struct DialectCaptureLimits {
+    pub max_files: usize,
+    pub max_file_bytes: usize,
+    pub max_total_bytes: usize,
+    pub max_depth: usize,
+}
+impl Default for DialectCaptureLimits {
+    fn default() -> Self {
+        Self {
+            max_files: 4096,
+            max_file_bytes: 2 * 1024 * 1024,
+            max_total_bytes: 32 * 1024 * 1024,
+            max_depth: 32,
+        }
+    }
+}
+/// Capture a declared dialect with explicit checkout authority and finite budgets.
+pub fn capture_dialect_tree_anchored(
+    project_root: &Path,
+    target_root: Option<&Path>,
+    row: &SourceDescriptor,
+    limits: DialectCaptureLimits,
+) -> Result<SourceTree, RegistryError> {
+    let project = if row.anchor() == vibe_core::manifest::SourceAnchor::Target {
+        let target = target_root.ok_or_else(|| {
+            held(
+                project_root,
+                "anchor = \"target\" requires --source-dir or a bound stealth checkout",
+            )
+        })?;
+        let host = hold(project_root)?;
+        let target_project = Project::open(target).map_err(|e| held(target, e))?;
+        let target = target_project.root_path();
+        if target.starts_with(host.root_path()) || host.root_path().starts_with(target) {
+            return Err(held(
+                target,
+                "target checkout must be disjoint from the Vibe project",
+            ));
+        }
+        target_project
+    } else {
+        hold(project_root)?
+    };
+    let root = project.root_path();
+    let source = row
+        .dialect()
+        .ok_or_else(|| held(root, "expected dialect source"))?;
+    let area = vibe_dialect::area(&source.dialect, &source.edition)
+        .ok_or_else(|| held(root, "unsupported dialect edition"))?;
+    capture_limited(
+        &project,
+        row.selector().path(),
+        area,
+        std::slice::from_ref(row),
+        limits,
+    )
+}
+
 /// [`capture_dialect_tree`] through a root the caller already holds, so that a
 /// query captures and rechecks through one held read.
 fn capture_in(
@@ -333,6 +393,22 @@ fn capture_in(
     directory: &str,
     area: &[AreaPath],
     node_rows: &[SourceDescriptor],
+) -> Result<SourceTree, RegistryError> {
+    capture_limited(
+        project,
+        directory,
+        area,
+        node_rows,
+        DialectCaptureLimits::default(),
+    )
+}
+
+fn capture_limited(
+    project: &Project,
+    directory: &str,
+    area: &[AreaPath],
+    node_rows: &[SourceDescriptor],
+    limits: DialectCaptureLimits,
 ) -> Result<SourceTree, RegistryError> {
     let components: Vec<&str> = if directory == "." {
         Vec::new()
@@ -349,6 +425,7 @@ fn capture_in(
             directory,
             area,
             node_rows,
+            limits,
         };
         walk.visit(&base, "", &mut files)?;
     }
@@ -360,6 +437,7 @@ struct Walk<'a> {
     directory: &'a str,
     area: &'a [AreaPath],
     node_rows: &'a [SourceDescriptor],
+    limits: DialectCaptureLimits,
 }
 
 impl Walk<'_> {
@@ -390,21 +468,45 @@ impl Walk<'_> {
             }
             let path = holder.join(&name);
             // The kind of the entry itself, never of what a link names; no byte is read here.
-            let kind = fs::symlink_metadata(&path)
-                .map_err(|source| RegistryError::Io {
-                    path: path.clone(),
-                    source,
-                })?
-                .file_type();
+            let metadata = fs::symlink_metadata(&path).map_err(|source| RegistryError::Io {
+                path: path.clone(),
+                source,
+            })?;
+            let kind = metadata.file_type();
             if kind.is_dir() && enter {
                 let next = holder
                     .open_child(&name)
                     .map_err(|error| held(&path, error))?;
+                if child.split('/').count() > self.limits.max_depth {
+                    return Err(limit_error(&path, "max_depth", self.limits.max_depth));
+                }
                 self.visit(&next, &child, files)?;
             } else if kind.is_file() && read {
+                if files.len() >= self.limits.max_files {
+                    return Err(limit_error(&path, "max_files", self.limits.max_files));
+                }
+                let total: usize = files.iter().map(|f| f.bytes.len()).sum();
+                if metadata.len() > self.limits.max_file_bytes as u64 {
+                    return Err(limit_error(
+                        &path,
+                        "max_file_bytes",
+                        self.limits.max_file_bytes,
+                    ));
+                }
+                if metadata.len() > self.limits.max_total_bytes.saturating_sub(total) as u64 {
+                    return Err(limit_error(
+                        &path,
+                        "max_total_bytes",
+                        self.limits.max_total_bytes,
+                    ));
+                }
+                let cap = self
+                    .limits
+                    .max_file_bytes
+                    .min(self.limits.max_total_bytes.saturating_sub(total));
                 let bytes = self
                     .project
-                    .read_source_bytes_in(holder, &name)
+                    .read_source_bytes_bounded(&node_path(self.directory, &child), cap)
                     .map_err(|error| held(&path, error))?;
                 if let Some(bytes) = bytes {
                     files.push(SourceFile {
@@ -415,5 +517,17 @@ impl Walk<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "dialect_tests.rs"]
+mod dialect_tests;
+
+fn limit_error(path: &Path, limit: &'static str, maximum: usize) -> RegistryError {
+    RegistryError::DialectCaptureLimit {
+        path: path.to_owned(),
+        limit,
+        maximum,
     }
 }

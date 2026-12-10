@@ -1,7 +1,10 @@
 //! Git-only override identity and explicitly requested local boot pointers.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#STEALTH-OVERRIDE-BINDING");
 use super::{Observation, bindings, status};
+#[path = "stealth_cleanup.rs"]
+mod cleanup;
 use anyhow::{Context, Result, bail, ensure};
+pub use cleanup::{cleanup_worktree_stealth_artifacts, has_managed_redirects};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -220,7 +223,18 @@ fn rewrite_exclude(old: &[u8], key: &str, names: &[&str], absent: bool) -> Resul
     bytes.extend(result);
     Ok(bytes)
 }
+#[cfg(test)]
 fn exclude(repo: &Repository, top: &Path, names: &[&str]) -> Result<()> {
+    let db = Project::open(&repo.common)?;
+    let info = match db.dir_if_present(&["info"])? {
+        Some(info) => info,
+        None if names.is_empty() => return Ok(()),
+        None => db.dir(&["info"], true)?,
+    };
+    let _lock = info.lock(".vibe-stealth-exclude.lock")?;
+    exclude_locked(repo, top, names)
+}
+fn exclude_locked(repo: &Repository, top: &Path, names: &[&str]) -> Result<()> {
     let db = Project::open(&repo.common)?;
     let parent = db.root_dir()?;
     let info = match parent.open_child_checked("info")? {
@@ -231,7 +245,7 @@ fn exclude(repo: &Repository, top: &Path, names: &[&str]) -> Result<()> {
     let proof = db.inspect_file_in(&info, "exclude")?;
     let old = db.read_file_snapshot_bounded_in(&info, "exclude", CAP)?;
     let bytes = old.as_ref().map_or(&[][..], |v| v.bytes.as_slice());
-    let key = format!("{:x}", Sha256::digest(top.as_os_str().as_encoded_bytes()));
+    let key = exclude_owner_key_from_canonical(top);
     let new = rewrite_exclude(bytes, &key, names, old.is_none())?;
     if new == bytes {
         return Ok(());
@@ -257,17 +271,18 @@ fn exclude(repo: &Repository, top: &Path, names: &[&str]) -> Result<()> {
 /// Works for both classic `STATIC`/`INDEX.md` stealth projects (default after
 /// `vibe init --stealth`) and prompt-template (`SYSTEM.md` / `AGENT-LANE.md`)
 /// projects, explicitly anchoring every relative path to `<root>/`.
-pub fn render_stealth_redirect(root: &Path) -> String {
+pub fn render_stealth_redirect(root: &Path, target_root: Option<&Path>) -> String {
     let boot = root.join("vibevm/vibespecs/boot");
+    let details = redirect_details(root, target_root);
     format!(
-        "{HEADER}# Stealth VibeVM Session Boot\n\n\
+        "{HEADER}# Stealth VibeVM Session Boot\n\n{details}\n\
          This repository is bound to an out-of-tree VibeVM project at:\n\
          `{root}`\n\n\
          Before starting work, read its boot lane in order (pure file-reading — nothing to execute):\n\
          1. If `{static_xml}` or `{static_md}` exists, read it in full.\n\
          2. Read `{index}` and then every file it lists, resolving relative paths against `{root}/` (skip any row whose `when` condition does not hold).\n\
          3. If `{system}` or `{agent_lane}` also exists, read those as well.\n\
-         4. Edit source files in this repository; treat `{vibedeps}` as generated materializations (never hand-edit them).\n",
+         4. Edit source files in this repository; treat `{vibedeps}` as generated materializations (never hand-edit them or lowered mirrors).\n",
         root = root.display(),
         static_xml = boot.join("STATIC.xml").display(),
         static_md = boot.join("STATIC.md").display(),
@@ -280,18 +295,34 @@ pub fn render_stealth_redirect(root: &Path) -> String {
 
 /// Materialize or remove Vibe-owned files in this worktree only. Caller serializes binding operations.
 pub fn materialize(repo: &Repository, root: &Path, remove: bool) -> Result<LocalReport> {
+    materialize_protected(repo, root, remove, &[])
+}
+/// Preserve explicitly protected transferred files even when their header is managed.
+pub fn materialize_protected(
+    repo: &Repository,
+    root: &Path,
+    remove: bool,
+    protected_names: &[&str],
+) -> Result<LocalReport> {
     let top = repo
         .top
         .as_deref()
         .context("bare repository has no working tree; pass --path <linked-worktree>")?;
+    let db = Project::open(&repo.common)?;
+    let info = db.dir(&["info"], true)?;
+    let _exclude_lock = info.lock(".vibe-stealth-exclude.lock")?;
     let project = Project::open(top)?;
     let dir = project.root_dir()?;
     let mut report = LocalReport::default();
     let mut names = Vec::new();
     let mut missing = Vec::new();
     let mut stale = Vec::new();
-    let desired = render_stealth_redirect(root);
+    let desired = render_stealth_redirect(root, Some(top));
     for name in NAMES {
+        if protected_names.contains(&name) {
+            report.skipped_unmanaged.push(name.into());
+            continue;
+        }
         if tracked(top, name)? {
             report.skipped_tracked.push(name.into());
             continue;
@@ -318,7 +349,7 @@ pub fn materialize(repo: &Repository, root: &Path, remove: bool) -> Result<Local
         }
         names.push(name);
     }
-    exclude(repo, top, if remove { &[] } else { &names })?;
+    exclude_locked(repo, top, if remove { &[] } else { &names })?;
     if !remove {
         for name in missing {
             ensure!(
@@ -345,3 +376,100 @@ pub fn materialize(repo: &Repository, root: &Path, remove: bool) -> Result<Local
     }
     Ok(report)
 }
+
+/// Stable owner identity, including after the checkout has been deleted.
+pub fn exclude_owner_key_from_canonical(canonical_target: &Path) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(canonical_target.as_os_str().as_encoded_bytes())
+    )
+}
+/// Stable private mirror key, without touching the checkout.
+pub fn checkout_key_from_canonical(canonical_target: &Path) -> String {
+    exclude_owner_key_from_canonical(canonical_target)[..16].to_owned()
+}
+/// Resolve an existing checkout before deriving its private mirror key.
+pub fn checkout_key(existing_target: &Path) -> Result<String> {
+    Ok(checkout_key_from_canonical(
+        &existing_target.canonicalize()?,
+    ))
+}
+fn redirect_details(root: &Path, target: Option<&Path>) -> String {
+    use vibe_core::manifest::{Manifest, ProcessMode, SourceAnchor, dialect_rows};
+    let manifest = Project::open(root)
+        .ok()
+        .and_then(|p| p.read_source_bytes_bounded("vibe.toml", CAP).ok().flatten())
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|text| Manifest::parse_str(&text).ok());
+    let mode = manifest
+        .as_ref()
+        .and_then(|m| m.project.as_ref())
+        .and_then(|p| p.process_mode)
+        .or_else(|| {
+            manifest.as_ref().and_then(|m| {
+                dialect_rows(m)
+                    .first()
+                    .and_then(|(_, d)| match d.dialect.as_str() {
+                        "openspec" => Some(ProcessMode::OpenSpec),
+                        "speckit" => Some(ProcessMode::SpecKit),
+                        _ => None,
+                    })
+            })
+        });
+    let label = match mode {
+        Some(ProcessMode::VibeSdd) => "VibeSDD",
+        Some(ProcessMode::OpenSpec) => "OpenSpec + VibeVM Extensions",
+        Some(ProcessMode::SpecKit) => "SpecKit + VibeVM Extensions",
+        _ => "VibeVM Classic",
+    };
+    let mut text = format!(
+        "Process Mode: {label}\nVibe project root: `{}`\n",
+        root.display()
+    );
+    if let Some(target) = target {
+        text.push_str(&format!("Active source checkout: `{}`\n", target.display()));
+    }
+    if let Some(manifest) = manifest {
+        for (row, source) in dialect_rows(&manifest) {
+            let overlay = row.anchor() == SourceAnchor::Target;
+            let place = if overlay { target } else { Some(root) };
+            let kind = if overlay {
+                "Overlay Stealth"
+            } else {
+                "Isolated Stealth"
+            };
+            text.push_str(&format!(
+                "\nDialect {}/{} ({kind}): ",
+                source.dialect, source.edition
+            ));
+            if let Some(place) = place {
+                let dirs = if source.dialect == "speckit" {
+                    format!(
+                        "`{}/specs/` and `{}/.specify/`",
+                        place.display(),
+                        place.display()
+                    )
+                } else {
+                    format!("`{}/openspec/`", place.display())
+                };
+                text.push_str(&format!(
+                    "all dialect specs and changes live under {dirs}. "
+                ));
+            } else {
+                text.push_str(
+                    "a bound active source checkout is required; do not guess another worktree. ",
+                );
+            }
+            if overlay {
+                text.push_str(&format!("Edit dialect files in THIS active source checkout; NEVER create openspec/ or specs/ inside `{}`, and never touch another worktree’s specs. Lowered mirrors are cached privately under `{}/.vibe/mirrors/`.\n", root.display(), root.display()));
+            } else {
+                text.push_str(&format!("Create, edit, and read all dialect files there — NEVER create openspec/ or specs/ inside the source repository. Run vibe change / vibe check with --path `{}` (or directly from the source repo).\n", root.display()));
+            }
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+#[path = "stealth_tests.rs"]
+mod tests;

@@ -13,8 +13,13 @@ use serde::{Deserialize, Serialize};
 use super::{Manifest, PackageMeta, declarant_path};
 use crate::layout;
 
+pub(crate) mod anchor;
+pub use anchor::SourceAnchor;
 mod mount;
-pub use mount::{MountNameError, RESERVED_MOUNT_NAMES, check_mount_name, mount_directory};
+pub use mount::{
+    MountNameError, RESERVED_MOUNT_NAMES, check_mount_name, mount_directory,
+    target_mirror_directory,
+};
 
 /// The exact file or directory default named by one authored row.
 /// ```
@@ -121,9 +126,14 @@ pub struct SourceDescriptor {
     role: SourceRole,
     loading: SourceLoading,
     dialect: Option<DialectSource>,
+    anchor: SourceAnchor,
 }
 
 impl SourceDescriptor {
+    pub fn anchor(&self) -> SourceAnchor {
+        self.anchor
+    }
+
     pub fn selector(&self) -> &SourceSelector {
         &self.selector
     }
@@ -176,6 +186,8 @@ struct SourceDescriptorWire {
     edition: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mount: Option<String>,
+    #[serde(default, skip_serializing_if = "SourceAnchor::is_project")]
+    anchor: SourceAnchor,
 }
 
 fn selector_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
@@ -198,6 +210,11 @@ impl TryFrom<SourceDescriptorWire> for SourceDescriptor {
         }
         if !valid_media(&value.media) {
             return Err("source `media` must be a normalized media type".into());
+        }
+        if value.anchor == SourceAnchor::Target
+            && value.interpretation != SourceInterpretation::Dialect
+        {
+            return Err("anchor = target requires a dialect source".into());
         }
         let dialect = dialect_source(&value, &selector)?;
         let valid_pair = match (value.interpretation, value.role) {
@@ -230,6 +247,7 @@ impl TryFrom<SourceDescriptorWire> for SourceDescriptor {
             interpretation: value.interpretation,
             role: value.role,
             loading: value.loading,
+            anchor: value.anchor,
             dialect,
         })
     }
@@ -259,6 +277,7 @@ impl From<SourceDescriptor> for SourceDescriptorWire {
             interpretation: value.interpretation,
             role: value.role,
             loading: value.loading,
+            anchor: value.anchor,
         }
     }
 }

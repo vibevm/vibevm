@@ -35,13 +35,17 @@ pub use linking::{
 };
 mod mechanism;
 mod migration;
+mod process_mode;
 mod source_descriptor;
 mod source_policy;
+pub use process_mode::ProcessMode;
+#[cfg(test)]
+mod process_mode_tests;
 pub use source_descriptor::{
-    DialectSource, MountNameError, RESERVED_MOUNT_NAMES, SelectedSource, SourceDescriptor,
-    SourceInterpretation, SourceLoading, SourceRole, SourceSelectionError, SourceSelector,
-    check_mount_name, dialect_rows, in_mount_directory, mount_directory, select_source_rows,
-    sources_opt_in,
+    DialectSource, MountNameError, RESERVED_MOUNT_NAMES, SelectedSource, SourceAnchor,
+    SourceDescriptor, SourceInterpretation, SourceLoading, SourceRole, SourceSelectionError,
+    SourceSelector, check_mount_name, dialect_rows, in_mount_directory, mount_directory,
+    select_source_rows, sources_opt_in, target_mirror_directory,
 };
 pub use source_policy::{
     CanonicalSourceBinding, EffectiveSourcePolicy, HostingSelector, RegistryPin, SourcePolicyDecl,

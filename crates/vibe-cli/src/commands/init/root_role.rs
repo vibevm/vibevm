@@ -265,6 +265,7 @@ fn new_manifest(
                 version: fields.version.clone(),
                 epoch: Some(1),
                 process: None,
+                process_mode: None,
                 spec_format: parse_spec_format(fields.spec_format.as_deref())?,
                 sources: None,
                 authors: fields.authors.clone(),

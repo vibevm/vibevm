@@ -26,13 +26,33 @@ pub fn inspect(
     limit: u16,
     code: &dyn CodePositionProvider,
 ) -> Result<WhereReport> {
-    ensure!(
-        (1..=256).contains(&limit),
-        "limit must be between 1 and 256"
-    );
-    let selected = Selection::discover(root, vibe_core::settings::settings_dir())?;
-    finish(selected.hits(query, code)?, limit)
+    WhereReport::inspect_anchored(root, None, query, limit, code)
 }
+impl WhereReport {
+    /// Inspect an explicit Vibe/source pair without installing a persistent binding.
+    pub fn inspect_anchored(
+        root: &Path,
+        bound_target: Option<&Path>,
+        query: &str,
+        limit: u16,
+        code: &dyn CodePositionProvider,
+    ) -> Result<Self> {
+        ensure!(
+            (1..=256).contains(&limit),
+            "limit must be between 1 and 256"
+        );
+        let selected = match bound_target {
+            Some(target) => Selection::discover_anchored(
+                root,
+                vibe_core::settings::settings_dir(),
+                Some(target),
+            )?,
+            None => Selection::discover(root, vibe_core::settings::settings_dir())?,
+        };
+        finish(selected.hits(query, code)?, limit)
+    }
+}
+
 impl Selection {
     pub(super) fn hits(
         &self,
@@ -48,13 +68,27 @@ impl Selection {
             if n == 0 {
                 return Ok(Vec::new());
             }
+            if let Some(target) = self.bound_target.as_deref() {
+                let source = target.join(path);
+                if vibe_safefs::ensure_no_follow_walk(target, &source, false).is_ok()
+                    && source.is_file()
+                {
+                    return code.hits(target, &source, n);
+                }
+            }
             let path = self.root.join(path);
             let mut hits = Vec::new();
             if vibe_safefs::ensure_no_follow_walk(&self.root, &path, false).is_ok()
                 && path.is_file()
             {
                 hits = code.hits(&self.root, &path, n)?;
-                hits.extend(lane(&self.root, &path, n, None)?);
+                hits.extend(lane(
+                    &self.root,
+                    &path,
+                    n,
+                    None,
+                    self.bound_target.as_deref(),
+                )?);
             } else {
                 for unit in self.effective() {
                     if path == unit.path
@@ -64,13 +98,20 @@ impl Selection {
                     {
                         hits.push(unit.hit(line));
                     } else if path.starts_with(&unit.root) {
-                        hits.extend(lane(&unit.root, &path, n, Some(unit)).unwrap_or_default());
+                        hits.extend(
+                            lane(&unit.root, &path, n, Some(unit), None).unwrap_or_default(),
+                        );
                     }
                 }
             }
             return Ok(hits);
         }
-        let mut hits = phrase_hits(&self.root, "project", query)?;
+        let mut hits = phrase::phrase_hits_anchored(
+            &self.root,
+            "project",
+            query,
+            self.bound_target.as_deref(),
+        )?;
         let folded: String = query.chars().flat_map(char::to_lowercase).collect();
         hits.retain(|h| {
             h.lane_offset.is_some()
@@ -113,7 +154,13 @@ fn line_at(text: &str, n: u64) -> Option<(usize, &str)> {
         .sum();
     Some((offset, lines.next()?.lines().next()?))
 }
-fn lane(root: &Path, path: &Path, n: u64, unit: Option<&Unit>) -> Result<Option<WhereHit>> {
+fn lane(
+    root: &Path,
+    path: &Path,
+    n: u64,
+    unit: Option<&Unit>,
+    bound_target: Option<&Path>,
+) -> Result<Option<WhereHit>> {
     if crate::boot_artifacts::resolve_static_path(root)?.as_deref() != Some(path) {
         return Ok(None);
     }
@@ -166,12 +213,14 @@ fn lane(root: &Path, path: &Path, n: u64, unit: Option<&Unit>) -> Result<Option<
         unit.hit(line)
     } else if let Some(uri) = uri {
         let source = layers::resolve_file(root, "project", uri)
-            .map(|p| origin(root, "project", None, &p))
+            .map(|p| origin(root, "project", None, &p, bound_target))
             .unwrap_or_default();
         let mut h = WhereHit::code_edge(uri.into(), &source, line);
         if h.layer.is_none() {
             h.layer = Some(
-                if h.package == origin(root, "project", None, Path::new("vibe.toml")).package {
+                if h.package
+                    == origin(root, "project", None, Path::new("vibe.toml"), bound_target).package
+                {
                     "project"
                 } else {
                     "dependency"
@@ -187,6 +236,7 @@ fn lane(root: &Path, path: &Path, n: u64, unit: Option<&Unit>) -> Result<Option<
             src.starts_with(vibe_core::layout::current_vibedeps_root())
                 .then_some(part.origin.as_str()),
             src,
+            bound_target,
         );
         WhereHit {
             spec_uri: None,

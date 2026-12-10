@@ -341,7 +341,20 @@ impl Project {
     /// race is whoever locks the file the path currently names.
     fn acquire(&self, name: &str, blocking: bool) -> Result<Option<LockGuard>> {
         ensure_safe_component(name)?;
-        let vibe = self.dir(&[".vibe"], true)?;
+        self.dir(&[".vibe"], true)?.acquire(name, blocking)
+    }
+}
+
+impl Pinned {
+    /// Acquire a persistent portable OS lock directly in this held directory.
+    pub fn lock(&self, name: &str) -> Result<LockGuard> {
+        self.acquire(name, true)?
+            .ok_or_else(|| anyhow::anyhow!("blocking lock unavailable"))
+    }
+
+    fn acquire(&self, name: &str, blocking: bool) -> Result<Option<LockGuard>> {
+        ensure_safe_component(name)?;
+        let vibe = self;
         let display = vibe.join(name);
         for _ in 0..LOCK_ATTEMPTS {
             let mut options = crate::file::cap_options();
@@ -351,7 +364,7 @@ impl Project {
                 .with_context(|| format!("opening lock `{}`", display.display()))?
                 .into_std();
             crate::file::verify_regular_single_link(&file, &display)?;
-            crate::race_hook::before_lock(&vibe, name);
+            crate::race_hook::before_lock(vibe, name);
             let held = if blocking {
                 file.lock()
                     .map(|()| true)
@@ -372,7 +385,7 @@ impl Project {
             // Every successfully locked handle has the same release law,
             // including a rejected identity check or its I/O failure.
             let guard = LockGuard { _file: file };
-            if still_named(&vibe, name, &guard._file, &display)? {
+            if still_named(vibe, name, &guard._file, &display)? {
                 return Ok(Some(guard));
             }
             // Release explicitly before closing the stale handle: a concurrent
@@ -391,6 +404,10 @@ impl Project {
 /// locked. A name that is rebound this many times in a row is not a lock file
 /// anyone is cooperating over.
 const LOCK_ATTEMPTS: u32 = 8;
+
+#[cfg(test)]
+#[path = "pinned_lock_tests.rs"]
+mod pinned_lock_tests;
 
 /// Whether `name` still resolves to the very object `locked` holds.
 fn still_named(vibe: &Pinned, name: &str, locked: &std::fs::File, display: &Path) -> Result<bool> {
