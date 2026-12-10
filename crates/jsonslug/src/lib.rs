@@ -8,7 +8,7 @@ mod projection;
 mod query;
 pub use eval::{EvalLimits, EvalRunner, run_eval_worker_stdio};
 pub use projection::ProjectionStatus;
-pub use query::{ExecutionPlan, QueryResult};
+pub use query::{ExecutionPlan, QueryResult, parse_path};
 mod model;
 mod platform;
 mod store;

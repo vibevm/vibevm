@@ -99,6 +99,10 @@ fn existing(path: &Path, private: bool) -> io::Result<Option<File>> {
 pub(crate) fn user_id() -> u32 {
     unix::uid()
 }
+#[cfg(unix)]
+pub(crate) fn safe_unix_mode(m: &std::fs::Metadata) -> bool {
+    unix::safe_non_private_mode(m)
+}
 pub(crate) fn private_parent(path: &Path) -> io::Result<()> {
     parents(path, true)
 }

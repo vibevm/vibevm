@@ -10,12 +10,16 @@ use jsonslug::{
     daemon::{self, Operation as Op, Options, Request},
 };
 use std::path::PathBuf;
-fn path(s: &str) -> Vec<String> {
-    s.trim_start_matches('.')
-        .split('.')
-        .filter(|k| !k.is_empty())
-        .map(str::to_owned)
-        .collect()
+fn path(s: &str) -> Result<Vec<String>, Error> {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    if trimmed.starts_with('.') {
+        jsonslug::parse_path(trimmed)
+    } else {
+        jsonslug::parse_path(&format!(".{trimmed}"))
+    }
 }
 pub(crate) fn run(args: Args, options: Options, db: PathBuf) -> Result<(), Error> {
     let op = match args.command {
@@ -26,16 +30,16 @@ pub(crate) fn run(args: Args, options: Options, db: PathBuf) -> Result<(), Error
             Action::Status => Op::Leader,
             Action::Evict => Op::Evict,
         },
-        Cmd::Get { path: s } => Op::Get { path: path(&s) },
+        Cmd::Get { path: s } => Op::Get { path: path(&s)? },
         Cmd::Set { path: s, value } => Op::Set {
-            path: path(&s),
+            path: path(&s)?,
             value: serde_json::from_str(&value)?,
         },
         Cmd::Patch { path: s, value } => Op::Patch {
-            path: path(&s),
+            path: path(&s)?,
             value: serde_json::from_str(&value)?,
         },
-        Cmd::Del { path: s } => Op::Del { path: path(&s) },
+        Cmd::Del { path: s } => Op::Del { path: path(&s)? },
         Cmd::Search {
             collection,
             text,

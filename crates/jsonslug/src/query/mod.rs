@@ -41,6 +41,16 @@ fn jsl2_explain_real_queries() {
     }
 }
 pub use plan::{ExecutionPlan, QueryResult};
+/// Parse a dotted or bracketed JSON path expression such as `.nodes["wt2"].branch`.
+/// ```
+/// assert_eq!(jsonslug::parse_path(".nodes[\"wt2\"].branch").unwrap(), vec!["nodes", "wt2", "branch"]);
+/// ```
+pub fn parse_path(text: &str) -> Result<Vec<String>> {
+    match grammar::parse(text) {
+        Some(Ast::Path(segments)) => Ok(segments),
+        _ => Err(Error::Invalid("invalid path expression")),
+    }
+}
 impl Store {
     /// Execute one expression. SQL mutations check the supplied revision, if any.
     /// ```no_run

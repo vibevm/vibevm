@@ -12,14 +12,22 @@ use std::{
 fn trusted(p: &Path, _explicit: bool) -> bool {
     use std::os::unix::fs::MetadataExt;
     let uid = crate::platform::user_id();
-    p.ancestors().all(|a| {
-        fs::symlink_metadata(a).is_ok_and(|m| {
-            !m.is_symlink()
-                && [0, uid].contains(&m.uid())
-                && (m.mode() & 0o022 == 0 || m.is_dir() && m.uid() == 0 && m.mode() & 0o1000 != 0)
-                && (a != p || m.is_file() && m.mode() & 0o111 != 0)
+    let safe_chain = |path: &Path, allow_owned_dir_link: bool| {
+        path.ancestors().all(|a| {
+            fs::symlink_metadata(a).is_ok_and(|m| {
+                if m.is_symlink() {
+                    allow_owned_dir_link && a != path && [0, uid].contains(&m.uid())
+                } else {
+                    crate::platform::safe_unix_mode(&m)
+                        && (a != path || m.is_file() && m.mode() & 0o111 != 0)
+                }
+            })
         })
-    })
+    };
+    if !safe_chain(p, true) {
+        return false;
+    }
+    fs::canonicalize(p).is_ok_and(|real| safe_chain(&real, false))
 }
 #[cfg(windows)]
 fn trusted(p: &Path, explicit: bool) -> bool {
