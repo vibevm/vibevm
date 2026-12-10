@@ -32,6 +32,8 @@ struct PackageMetaWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     epoch: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    process: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     spec_format: Option<SpecFormat>,
     #[serde(
         default,
@@ -118,6 +120,7 @@ impl From<PackageMeta> for PackageMetaWire {
             kind: value.kind,
             version: value.version,
             epoch: value.epoch,
+            process: value.process,
             spec_format: value.spec_format,
             sources: value.sources,
             source_exports: value.source_exports,
@@ -150,6 +153,7 @@ impl From<PackageMetaWire> for PackageMeta {
             kind: value.kind,
             version: value.version,
             epoch: value.epoch,
+            process: value.process,
             spec_format: value.spec_format,
             sources: value.sources,
             source_exports: value.source_exports,

@@ -39,7 +39,6 @@ pub(super) fn plan(
     user_config: &UserConfig,
     interactive: bool,
 ) -> Result<RootPlan> {
-    require_project(args, args.init_type.unwrap_or(InitType::Project))?;
     if args.translates.is_some() {
         bail!("`--translates` requires the nested `vibe init package <group>/<name>` form");
     }
@@ -117,24 +116,7 @@ pub(super) fn plan(
     })
 }
 
-pub(super) fn validate_metadata(args: &InitArgs, role: InitType) -> Result<()> {
-    if role == InitType::Project {
-        let flags = match (args.license.is_some(), args.description.is_some()) {
-            (true, true) => "--license and --description",
-            (true, false) => "--license",
-            (false, true) => "--description",
-            (false, false) => return Ok(()),
-        };
-        bail!("{flags}: package metadata cannot be set on a project; use --type package");
-    }
-    Ok(())
-}
-
-fn require_project(args: &InitArgs, role: InitType) -> Result<()> {
-    anyhow::ensure!(
-        args.from_flow.is_none() || role == InitType::Project,
-        "--from-flow requires a project"
-    );
+pub(super) fn validate_metadata(_args: &InitArgs, _role: InitType) -> Result<()> {
     Ok(())
 }
 
@@ -198,12 +180,38 @@ fn collect_identity(
         Some(role) => role,
         None => dialogue.role()?,
     };
-    require_project(args, role)?;
     validate_metadata(args, role)?;
     if role == InitType::Package && args.version.is_none() {
         fields.version = "0.1.0".to_string();
     }
     Ok((role, fields, group))
+}
+
+pub(super) fn parse_spec_format(
+    raw: Option<&str>,
+) -> Result<Option<vibe_core::manifest::SpecFormat>> {
+    match raw {
+        None => Ok(None),
+        Some("mixed") => Ok(Some(vibe_core::manifest::SpecFormat::Mixed)),
+        Some("markdown") => Ok(Some(vibe_core::manifest::SpecFormat::Markdown)),
+        Some("xml") => Ok(Some(vibe_core::manifest::SpecFormat::Xml)),
+        Some(other) => {
+            bail!("invalid initialization spec_format `{other}`; expected mixed, markdown or xml")
+        }
+    }
+}
+
+pub(super) fn parse_materialization(
+    raw: Option<&str>,
+) -> Result<vibe_core::manifest::Materialization> {
+    match raw {
+        None | Some("copy") => Ok(vibe_core::manifest::Materialization::Copy),
+        Some("hardlink") => Ok(vibe_core::manifest::Materialization::Hardlink),
+        Some("in-place") => Ok(vibe_core::manifest::Materialization::InPlace),
+        Some(other) => bail!(
+            "invalid initialization materialization `{other}`; expected copy, hardlink or in-place"
+        ),
+    }
 }
 
 pub(super) fn validate_fields(fields: &ProjectFields, qualified_name: bool) -> Result<()> {
@@ -219,6 +227,8 @@ pub(super) fn validate_fields(fields: &ProjectFields, qualified_name: bool) -> R
             fields.format
         );
     }
+    parse_spec_format(fields.spec_format.as_deref())?;
+    parse_materialization(fields.materialization.as_deref())?;
     Ok(())
 }
 
@@ -242,14 +252,27 @@ fn new_manifest(
     };
     match role {
         InitType::Project => {
+            let format = match fields.format.as_str() {
+                "simple" => Some(vibe_core::manifest::PackageFormat::Simple),
+                _ => Some(vibe_core::manifest::PackageFormat::Normal),
+            };
             manifest.project = Some(ProjectSection {
                 name: fields.name.clone(),
                 group: group.map(vibe_core::Group::parse).transpose()?,
+                kind: args.kind.is_some().then_some(kind),
                 version: fields.version.clone(),
+                epoch: Some(1),
                 process: None,
-                spec_format: None,
+                spec_format: parse_spec_format(fields.spec_format.as_deref())?,
                 sources: None,
                 authors: fields.authors.clone(),
+                license: (!fields.license.is_empty()).then(|| fields.license.clone()),
+                description: (!fields.description.is_empty()).then(|| fields.description.clone()),
+                title: None,
+                homepage: None,
+                keywords: Vec::new(),
+                format,
+                materialization: parse_materialization(fields.materialization.as_deref())?,
             })
         }
         InitType::Package => {
@@ -273,6 +296,15 @@ fn new_manifest(
                     table.insert(key.to_string(), toml::Value::String(value.to_string()));
                 }
                 table.insert("epoch".into(), toml::Value::Integer(1));
+                if let Some(sf) = fields.spec_format.as_deref() {
+                    table.insert("spec_format".into(), toml::Value::String(sf.to_string()));
+                }
+                if let Some(mat) = fields.materialization.as_deref().filter(|m| *m != "copy") {
+                    table.insert(
+                        "materialization".into(),
+                        toml::Value::String(mat.to_string()),
+                    );
+                }
                 table.insert(
                     "authors".into(),
                     toml::Value::Array(
@@ -321,9 +353,13 @@ fn existing(args: &InitArgs, manifest: Manifest) -> Result<RootPlan> {
             project.group.as_ref().map(vibe_core::Group::as_str),
             project.version.clone(),
             project.authors.clone(),
-            String::new(),
-            String::new(),
-            "normal".to_string(),
+            project.license.clone().unwrap_or_default(),
+            project.description.clone().unwrap_or_default(),
+            match project.format {
+                Some(vibe_core::manifest::PackageFormat::Simple) => "simple",
+                _ => "normal",
+            }
+            .to_string(),
         )
     } else {
         bail!(
@@ -368,6 +404,15 @@ fn existing(args: &InitArgs, manifest: Manifest) -> Result<RootPlan> {
             license,
             description,
             format,
+            spec_format: manifest
+                .consumer_node()
+                .and_then(|n| n.spec_format)
+                .map(|sf| sf.as_str().to_string()),
+            materialization: manifest.materialization().and_then(|m| match m {
+                vibe_core::manifest::Materialization::Copy => None,
+                vibe_core::manifest::Materialization::Hardlink => Some("hardlink".to_string()),
+                vibe_core::manifest::Materialization::InPlace => Some("in-place".to_string()),
+            }),
         },
         manifest,
         app,

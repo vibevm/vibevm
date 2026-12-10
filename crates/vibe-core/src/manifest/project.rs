@@ -58,7 +58,11 @@ pub struct ProjectSection {
     /// there must instead name a real package under `vibedeps/`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<crate::Group>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<crate::PackageKind>,
     pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<u32>,
     /// Default process for changes that do not name their own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub process: Option<String>,
@@ -76,6 +80,20 @@ pub struct ProjectSection {
     pub sources: Option<Vec<super::SourceDescriptor>>,
     #[serde(default)]
     pub authors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homepage: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<super::PackageFormat>,
+    #[serde(default, skip_serializing_if = "super::Materialization::is_default")]
+    pub materialization: super::Materialization,
 }
 
 /// The representation of spec documents in materialised dependency slots.

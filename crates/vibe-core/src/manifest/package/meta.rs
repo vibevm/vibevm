@@ -47,6 +47,9 @@ pub struct PackageMeta {
     /// are until a codemod wave rewrites them, and `vibe check` reports the
     /// absence as info so the pre-epoch population stays countable.
     pub epoch: Option<u32>,
+    /// Default process for changes that do not name their own (PROP-024
+    /// `##MANIFEST-ROLES-ARE-EQUIPOTENT` parity with `[project].process`).
+    pub process: Option<String>,
     /// `[package].spec_format` — the PROP-045 materialisation setting for a
     /// package-rooted consumer node: a dev checkout whose ROOT manifest is
     /// this package pins its dependency materialisation exactly as a

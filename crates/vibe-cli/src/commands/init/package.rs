@@ -430,11 +430,22 @@ fn tool_manifest_text(
             category = boot_category(package_kind),
         )
     };
+    let spec_format_line = fields
+        .spec_format
+        .as_deref()
+        .map(|s| format!("spec_format = \"{s}\"\n"))
+        .unwrap_or_default();
+    let materialization_line = fields
+        .materialization
+        .as_deref()
+        .filter(|m| *m != "copy")
+        .map(|m| format!("materialization = \"{m}\"\n"))
+        .unwrap_or_default();
     Ok(format!(
         "[package]\ngroup = \"{group}\"\nname = \"{name}\"\nkind = \"{kind}\"\n\
          version = \"{version}\"\nepoch = 1\n{authors_line}\
          license = {license}\ndescription = {description}\nformat = \"{format}\"\n\
-         {boot_snippet}{tail}",
+         {spec_format_line}{materialization_line}{boot_snippet}{tail}",
         version = fields.version,
         license = super::kinds::toml_literal(&fields.license),
         description = super::kinds::toml_literal(&fields.description),

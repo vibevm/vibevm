@@ -19,6 +19,8 @@ fn fields() -> ProjectFields {
         license: "Proprietary".into(),
         description: "Text with \"quotes\"\nand a newline".into(),
         format: "normal".into(),
+        spec_format: None,
+        materialization: None,
     }
 }
 
@@ -163,15 +165,30 @@ fn fixture_manifest(role: InitType, kind: PackageKind) -> Manifest {
 
 #[test]
 #[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-088#INIT-FROM-FLOW")]
-fn from_flow_refuses_interactive_package() {
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-024#MANIFEST-ROLES-ARE-EQUIPOTENT")]
+fn from_flow_allows_interactive_package_with_process_parity() {
     let root = tempfile::tempdir().unwrap();
     let mut args = args();
     args.path = Some(root.path().into());
     args.from_flow = Some("org.demo/starter".into());
-    let error = collect_identity(&args, fields(), "local.sample", &mut dialogue())
-        .err()
-        .unwrap();
-    assert_eq!(error.to_string(), "--from-flow requires a project");
+    let (role, selected, group) =
+        collect_identity(&args, fields(), "local.sample", &mut dialogue()).unwrap();
+    assert_eq!(role, InitType::Package);
+    let mut manifest = new_manifest(
+        &args,
+        role,
+        Some(&group),
+        PackageKind::Tool,
+        &selected,
+        None,
+    )
+    .unwrap();
+    assert!(manifest.set_default_process(Some("desk".into())));
+    assert_eq!(manifest.default_process(), Some("desk"));
+    assert_eq!(
+        manifest.require_package().unwrap().process.as_deref(),
+        Some("desk")
+    );
     assert_eq!(root.path().read_dir().unwrap().count(), 0);
 }
 
@@ -225,4 +242,55 @@ fn project_group_and_version_are_preserved_by_typed_factory() {
     let project = roundtrip.project.unwrap();
     assert_eq!(project.group.unwrap().as_str(), "org.example");
     assert_eq!(project.version, "1.2.3");
+    assert_eq!(project.epoch, Some(1));
+    assert_eq!(project.license.as_deref(), Some("Proprietary"));
+    assert_eq!(
+        project.description.as_deref(),
+        Some(fields().description.as_str())
+    );
+    assert_eq!(
+        project.format,
+        Some(vibe_core::manifest::PackageFormat::Normal)
+    );
+}
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-024#MANIFEST-ROLES-ARE-EQUIPOTENT")]
+fn init_accepts_all_three_formats_for_both_project_and_package() {
+    let mut custom = fields();
+    custom.format = "simple".into();
+    custom.spec_format = Some("markdown".into());
+    custom.materialization = Some("hardlink".into());
+    validate_fields(&custom, true).unwrap();
+    for role in [InitType::Project, InitType::Package] {
+        let manifest = new_manifest(
+            &args(),
+            role,
+            Some("org.example"),
+            PackageKind::Feat,
+            &custom,
+            None,
+        )
+        .unwrap();
+        let roundtrip = Manifest::parse_str(&toml::to_string_pretty(&manifest).unwrap()).unwrap();
+        roundtrip.validate().unwrap();
+        assert_eq!(
+            roundtrip.format(),
+            Some(vibe_core::manifest::PackageFormat::Simple)
+        );
+        assert_eq!(
+            roundtrip.consumer_node().unwrap().spec_format,
+            Some(vibe_core::manifest::SpecFormat::Markdown)
+        );
+        assert_eq!(
+            roundtrip.materialization(),
+            Some(vibe_core::manifest::Materialization::Hardlink)
+        );
+    }
+    let mut bad_sf = custom.clone();
+    bad_sf.spec_format = Some("yaml".into());
+    assert!(validate_fields(&bad_sf, true).is_err());
+    let mut bad_mat = custom;
+    bad_mat.materialization = Some("symlink".into());
+    assert!(validate_fields(&bad_mat, true).is_err());
 }

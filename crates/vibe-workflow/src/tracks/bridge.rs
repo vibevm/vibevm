@@ -64,8 +64,8 @@ fn walk(
 pub(crate) fn inventory(p: &Project, base: &str) -> Result<Option<Value>> {
     let raw = bytes(p, "vibe.toml")?;
     let manifest = Manifest::parse_str(utf8(&raw)?).map_err(|_| PrerequisiteMissing)?;
-    let process = manifest.project.as_ref().and_then(|n| n.process.as_deref());
-    if manifest.project.is_none() || process.is_some() {
+    let process = manifest.default_process();
+    if manifest.consumer_node().is_none() || process.is_some() {
         return Ok(None);
     }
     let mut units = BTreeMap::new();

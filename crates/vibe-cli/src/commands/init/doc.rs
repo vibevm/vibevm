@@ -59,6 +59,8 @@ pub(super) fn root_manifest(group: &str, name: &str, fields: &ProjectFields) -> 
         license: "UPL-1.0".to_string(),
         description: String::new(),
         format: fields.format.clone(),
+        spec_format: fields.spec_format.clone(),
+        materialization: fields.materialization.clone(),
     };
     let mut manifest = Manifest::parse_str(&manifest_text(group, name, &safe, None))?;
     let package = manifest
@@ -68,6 +70,9 @@ pub(super) fn root_manifest(group: &str, name: &str, fields: &ProjectFields) -> 
     package.authors = fields.authors.clone();
     package.license = Some(fields.license.clone());
     package.description = Some(fields.description.clone());
+    package.spec_format = super::root_role::parse_spec_format(fields.spec_format.as_deref())?;
+    package.materialization =
+        super::root_role::parse_materialization(fields.materialization.as_deref())?;
     manifest.validate()?;
     Ok(manifest)
 }

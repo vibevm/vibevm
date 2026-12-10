@@ -77,12 +77,10 @@ pub(super) fn prepare(
         "flow manifest identity differs from {request}"
     );
     let default = default_process(&selected.manifest).map(str::to_owned);
-    manifest
-        .project
-        .as_mut()
-        .context("--from-flow requires a project")?
-        .process
-        .clone_from(&default);
+    anyhow::ensure!(
+        manifest.set_default_process(default.clone()),
+        "--from-flow requires a project or package root"
+    );
     manifest.requires.packages.push(package.as_package_ref()?);
     Ok(Prepared {
         args: *install_args,

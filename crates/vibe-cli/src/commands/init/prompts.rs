@@ -9,6 +9,7 @@ pub(super) fn identity_introduction(ctx: &crate::output::Context) {
     ctx.hint("Your project or package will be named like org.acme/package-name: org.acme is the group, package-name is the name within the group.");
 }
 
+#[derive(Clone)]
 pub(super) struct ProjectFields {
     pub name: String,
     pub version: String,
@@ -16,6 +17,8 @@ pub(super) struct ProjectFields {
     pub license: String,
     pub description: String,
     pub format: String,
+    pub spec_format: Option<String>,
+    pub materialization: Option<String>,
 }
 
 pub(super) fn project_fields_from_args(
@@ -50,6 +53,8 @@ pub(super) fn project_fields_from_args(
             .unwrap_or_else(|| "UPL-1.0".to_string()),
         description: args.description.clone().unwrap_or_default(),
         format: args.format.clone().unwrap_or_else(|| "normal".to_string()),
+        spec_format: args.spec_format.clone(),
+        materialization: args.materialization.clone(),
     }
 }
 
@@ -95,7 +100,27 @@ pub(super) fn prompt_fields(
         fields.description = text("Description", "", true)?;
     }
     if args.format.is_none() {
-        fields.format = choice("Format", &["normal", "simple"], &fields.format)?;
+        fields.format = choice(
+            "Node compilation format",
+            &["normal", "simple"],
+            &fields.format,
+        )?;
+    }
+    if args.spec_format.is_none() {
+        let picked = choice(
+            "Spec format (vibedeps)",
+            &["mixed", "markdown", "xml"],
+            fields.spec_format.as_deref().unwrap_or("mixed"),
+        )?;
+        fields.spec_format = (picked != "mixed").then_some(picked);
+    }
+    if args.materialization.is_none() {
+        let picked = choice(
+            "Materialization",
+            &["copy", "hardlink", "in-place"],
+            fields.materialization.as_deref().unwrap_or("copy"),
+        )?;
+        fields.materialization = (picked != "copy").then_some(picked);
     }
     Ok(fields)
 }

@@ -21,6 +21,8 @@ fn fields() -> ProjectFields {
         license: "UPL-1.0".to_string(),
         description: "The Acme manual".to_string(),
         format: "normal".to_string(),
+        spec_format: None,
+        materialization: None,
     }
 }
 

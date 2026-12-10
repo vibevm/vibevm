@@ -485,3 +485,53 @@ fn project_shadow_keeps_auth_omission_and_restriction_distinct() {
             .all(|row| row.auth.is_none())
     );
 }
+
+#[test]
+#[specmark::verifies("spec://org.vibevm.core/vibevm/common/PROP-024#MANIFEST-ROLES-ARE-EQUIPOTENT")]
+fn project_and_package_share_metadata_epoch_format_and_process_parity() {
+    let common = r#"
+name = "parity-demo"
+group = "org.demo"
+version = "1.2.3"
+epoch = 1
+process = "vibesdd"
+spec_format = "markdown"
+format = "normal"
+materialization = "hardlink"
+authors = ["Alice"]
+license = "UPL-1.0"
+description = "One-line summary"
+title = "Parity Demo"
+homepage = "https://example.invalid/parity"
+keywords = ["specs", "parity"]
+"#;
+    let project_toml = format!("[project]\nkind = \"feat\"\n{common}");
+    let package_toml = format!("[package]\nkind = \"feat\"\n{common}");
+    for raw in [&project_toml, &package_toml] {
+        let parsed = super::super::Manifest::parse_str(raw).unwrap();
+        parsed.validate().unwrap();
+        let encoded = toml::to_string_pretty(&parsed).unwrap();
+        let m = super::super::Manifest::parse_str(&encoded).unwrap();
+        assert_eq!(m.kind(), Some(crate::PackageKind::Feat));
+        assert_eq!(m.epoch(), Some(1));
+        assert_eq!(m.default_process(), Some("vibesdd"));
+        assert_eq!(
+            m.consumer_node().unwrap().spec_format,
+            Some(SpecFormat::Markdown)
+        );
+        assert_eq!(m.format(), Some(super::super::PackageFormat::Normal));
+        assert_eq!(
+            m.materialization(),
+            Some(super::super::Materialization::Hardlink)
+        );
+        assert_eq!(m.authors(), ["Alice"]);
+        assert_eq!(m.license(), Some("UPL-1.0"));
+        assert_eq!(m.description(), Some("One-line summary"));
+        assert_eq!(m.title(), Some("Parity Demo"));
+        assert_eq!(m.homepage(), Some("https://example.invalid/parity"));
+        assert_eq!(m.keywords(), ["specs", "parity"]);
+        let mut edited = m;
+        assert!(edited.set_default_process(Some("desk".into())));
+        assert_eq!(edited.default_process(), Some("desk"));
+    }
+}

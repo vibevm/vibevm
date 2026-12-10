@@ -367,10 +367,10 @@ fn read_root_manifest(project: &Project) -> Result<RootManifest> {
         .and_then(|s| vibe_core::manifest::Manifest::parse_str(s).ok());
     let spec_format = parsed
         .as_ref()
-        .and_then(|m| m.project.as_ref())
-        .and_then(|p| p.spec_format);
+        .and_then(|m| m.consumer_node())
+        .and_then(|n| n.spec_format);
     let enrolled = parsed.is_some_and(|m| {
-        m.project.as_ref().and_then(|p| p.process.as_deref()) == Some("vibesdd")
+        m.default_process() == Some("vibesdd")
             && m.requires.packages.iter().any(|r| {
                 r.name == "vibesdd"
                     && r.group

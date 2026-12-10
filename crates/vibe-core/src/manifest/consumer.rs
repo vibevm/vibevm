@@ -95,4 +95,118 @@ impl Manifest {
             role: NodeRole::Package,
         })
     }
+
+    /// Default process selector from whichever root role (`[project]` or `[package]`) is declared.
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-024#MANIFEST-ROLES-ARE-EQUIPOTENT"
+    )]
+    pub fn default_process(&self) -> Option<&str> {
+        self.project
+            .as_ref()
+            .and_then(|p| p.process.as_deref())
+            .or_else(|| self.package.as_ref().and_then(|p| p.process.as_deref()))
+    }
+
+    /// Set the default process selector on whichever root role (`[project]` or `[package]`) is declared.
+    /// Returns `false` only when neither role is present (virtual `[workspace]` root).
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-024#MANIFEST-ROLES-ARE-EQUIPOTENT"
+    )]
+    pub fn set_default_process(&mut self, process: Option<String>) -> bool {
+        if let Some(project) = self.project.as_mut() {
+            project.process = process;
+            return true;
+        }
+        if let Some(package) = self.package.as_mut() {
+            package.process = process;
+            return true;
+        }
+        false
+    }
+
+    /// Manifest format epoch from whichever root role is declared.
+    pub fn epoch(&self) -> Option<u32> {
+        self.project
+            .as_ref()
+            .and_then(|p| p.epoch)
+            .or_else(|| self.package.as_ref().and_then(|p| p.epoch))
+    }
+
+    /// Human-readable one-line description from whichever root role is declared.
+    pub fn description(&self) -> Option<&str> {
+        self.project
+            .as_ref()
+            .and_then(|p| p.description.as_deref())
+            .or_else(|| self.package.as_ref().and_then(|p| p.description.as_deref()))
+    }
+
+    /// License identifier from whichever root role is declared.
+    pub fn license(&self) -> Option<&str> {
+        self.project
+            .as_ref()
+            .and_then(|p| p.license.as_deref())
+            .or_else(|| self.package.as_ref().and_then(|p| p.license.as_deref()))
+    }
+
+    /// Display title from whichever root role is declared.
+    pub fn title(&self) -> Option<&str> {
+        self.project
+            .as_ref()
+            .and_then(|p| p.title.as_deref())
+            .or_else(|| self.package.as_ref().and_then(|p| p.title.as_deref()))
+    }
+
+    /// Homepage URL from whichever root role is declared.
+    pub fn homepage(&self) -> Option<&str> {
+        self.project
+            .as_ref()
+            .and_then(|p| p.homepage.as_deref())
+            .or_else(|| self.package.as_ref().and_then(|p| p.homepage.as_deref()))
+    }
+
+    /// Keywords from whichever root role is declared.
+    pub fn keywords(&self) -> &[String] {
+        if let Some(project) = &self.project {
+            &project.keywords
+        } else if let Some(package) = &self.package {
+            &package.keywords
+        } else {
+            &[]
+        }
+    }
+
+    /// Authors from whichever root role is declared.
+    pub fn authors(&self) -> &[String] {
+        if let Some(project) = &self.project {
+            &project.authors
+        } else if let Some(package) = &self.package {
+            &package.authors
+        } else {
+            &[]
+        }
+    }
+
+    /// Spec-compiler format (`normal` / `simple`) from whichever root role is declared.
+    pub fn format(&self) -> Option<super::PackageFormat> {
+        self.project
+            .as_ref()
+            .and_then(|p| p.format)
+            .or_else(|| self.package.as_ref().map(|p| p.format))
+    }
+
+    /// Optional package/project kind from whichever root role is declared.
+    pub fn kind(&self) -> Option<crate::PackageKind> {
+        self.project
+            .as_ref()
+            .and_then(|p| p.kind)
+            .or_else(|| self.package.as_ref().map(|p| p.kind))
+    }
+
+    /// Disk materialization mode (`copy` / `hardlink` / `in-place`) from whichever root role is declared.
+    pub fn materialization(&self) -> Option<super::Materialization> {
+        self.project
+            .as_ref()
+            .map(|p| p.materialization)
+            .or_else(|| self.package.as_ref().map(|p| p.materialization))
+    }
 }

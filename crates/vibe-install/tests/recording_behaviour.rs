@@ -14,11 +14,20 @@ fn empty_manifest() -> Manifest {
         project: Some(ProjectSection {
             name: "demo".to_string(),
             group: None,
+            kind: None,
             version: "0.0.1".to_string(),
+            epoch: None,
             process: None,
             spec_format: None,
             sources: None,
             authors: vec![],
+            license: None,
+            description: None,
+            title: None,
+            homepage: None,
+            keywords: vec![],
+            format: None,
+            materialization: Default::default(),
         }),
         ..Default::default()
     }

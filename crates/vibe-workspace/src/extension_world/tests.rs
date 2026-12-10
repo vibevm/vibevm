@@ -430,11 +430,20 @@ fn an_untypable_package_name_component_is_a_typed_refusal_naming_it() {
         project: Some(ProjectSection {
             name: "Not A Package Name".to_owned(),
             group: Some(group("org.demo")),
+            kind: None,
             version: "0.1.0".to_owned(),
+            epoch: None,
             process: None,
             spec_format: None,
             sources: None,
             authors: Vec::new(),
+            license: None,
+            description: None,
+            title: None,
+            homepage: None,
+            keywords: Vec::new(),
+            format: None,
+            materialization: Default::default(),
         }),
         ..Manifest::default()
     };

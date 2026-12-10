@@ -298,7 +298,7 @@ pub fn process_status(
             )
         }
     };
-    let project_process = manifest.project.as_ref().and_then(|p| p.process.as_deref());
+    let project_process = manifest.default_process();
     let selection = select(native_change.as_ref(), project_process, &process.name)?;
     let (process, builtin) = resolve(
         selection,

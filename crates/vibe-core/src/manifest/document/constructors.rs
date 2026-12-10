@@ -12,11 +12,20 @@ impl Manifest {
             project: Some(ProjectSection {
                 name: name.into(),
                 group: None,
+                kind: None,
                 version: version.into(),
+                epoch: None,
                 process: None,
                 spec_format: None,
                 sources: None,
                 authors: Vec::new(),
+                license: None,
+                description: None,
+                title: None,
+                homepage: None,
+                keywords: Vec::new(),
+                format: None,
+                materialization: crate::manifest::Materialization::default(),
             }),
             ..Manifest::default()
         }

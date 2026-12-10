@@ -268,11 +268,11 @@ fn health(
 }
 
 pub(super) fn native(d: &Domain<'_>, manifest: &Manifest, row: &mut DomainRow) {
-    let Some(node) = manifest.project.as_ref() else {
+    if manifest.consumer_node().is_none() {
         row.missing.push("consumer project".into());
         return;
-    };
-    row.project_process = node.process.clone();
+    }
+    row.project_process = manifest.default_process().map(str::to_owned);
     let parts: Vec<_> = d.root.split_terminator('/').collect();
     let Ok(project) = d.project.subproject(&parts) else {
         return;

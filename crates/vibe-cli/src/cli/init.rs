@@ -142,9 +142,17 @@ pub struct InitArgs {
     #[arg(long)]
     pub description: Option<String>,
 
-    /// Package format: simple or normal. Default: normal.
+    /// Node spec compilation format: simple or normal. Default: normal.
     #[arg(long)]
     pub format: Option<String>,
+
+    /// Materialized spec document format in vibedeps/: mixed, markdown or xml. Default: mixed.
+    #[arg(long = "spec-format")]
+    pub spec_format: Option<String>,
+
+    /// Disk materialization mode in vibedeps/: copy, hardlink or in-place. Default: copy.
+    #[arg(long)]
+    pub materialization: Option<String>,
 
     /// Link type of the nested package's boot snippet: static or dynamic.
     /// Default: dynamic. Only `vibe init package <group>/<name>` writes a
