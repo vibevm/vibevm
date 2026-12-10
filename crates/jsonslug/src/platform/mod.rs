@@ -95,6 +95,17 @@ fn existing(path: &Path, private: bool) -> io::Result<Option<File>> {
         Err(e) => Err(e),
     }
 }
+#[cfg(unix)]
+pub(crate) fn user_id() -> u32 {
+    unix::uid()
+}
+pub(crate) fn private_parent(path: &Path) -> io::Result<()> {
+    parents(path, true)
+}
+pub(crate) fn private_file(path: &Path, new: bool) -> io::Result<File> {
+    parents(path, true)?;
+    os::file(path, true, new)
+}
 pub(crate) fn database(path: &Path) -> Result<()> {
     parents(path, true)?;
     for suffix in ["-wal", "-shm", "-journal"] {

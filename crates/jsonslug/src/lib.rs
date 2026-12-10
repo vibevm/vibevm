@@ -1,6 +1,7 @@
 //! A local JSON store. SQLite owns durability; the revision belongs to the whole document.
 #![deny(unsafe_code)]
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE");
+pub mod daemon;
 mod error;
 mod eval;
 mod projection;

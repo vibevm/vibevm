@@ -1,0 +1,22 @@
+//! Local authenticated transport for the shared JSON document engine.
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE");
+mod auth;
+mod client;
+mod direct;
+mod discovery;
+mod dispatch;
+mod election;
+mod frame;
+mod locks;
+mod options;
+mod pool;
+mod projection_queue;
+mod protocol;
+mod runtime;
+mod server;
+mod spawn;
+mod state;
+pub use client::execute;
+pub use options::{Mode, Options};
+pub use protocol::{Operation, Request};
+pub use server::serve;

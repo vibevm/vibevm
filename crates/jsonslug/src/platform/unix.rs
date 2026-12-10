@@ -12,7 +12,7 @@ use std::{
     reason = "unsafe-gate: geteuid has no arguments, memory or lifetime preconditions"
 )]
 #[allow(unsafe_code)]
-fn uid() -> u32 {
+pub(super) fn uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 pub(super) fn mkdir(path: &Path) -> io::Result<()> {

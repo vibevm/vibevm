@@ -9,6 +9,26 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE"
 #[derive(Debug, thiserror::Error)]
 pub enum JsonslugError {
     #[error(
+        "mutation outcome unknown; inspect the revision or retry with the same idempotency key (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    OutcomeUnknown,
+    #[error(
+        "daemon authentication failed; check the private runtime state (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Authentication,
+    #[error(
+        "incompatible daemon protocol or schema; use a compatible binary (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Protocol,
+    #[error(
+        "no usable daemon executable or local transport; check daemon configuration (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Unavailable,
+    #[error(
+        "daemon request failed: {0} (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
+    )]
+    Remote(String),
+    #[error(
         "isolated evaluator unavailable; configure a trusted worker executable (spec://org.vibevm.core/vibevm/common/PROP-074#JSONSLUG-ENGINE)"
     )]
     BoundedEvalUnavailable,

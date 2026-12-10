@@ -125,6 +125,7 @@ gated_pub_doctest = [
 # whose job is to read or display env. A gated crate reading env in any OTHER
 # file fails the gate; extending this list is a deliberate, reviewed decision.
 env_roots = [
+    "crates/jsonslug/src/main.rs",
     # Native installer composition root resolves current executable and user homes.
     "crates/vibe-bootstrap/src/kit.rs",
     "crates/vibe-cli/src/main.rs",
