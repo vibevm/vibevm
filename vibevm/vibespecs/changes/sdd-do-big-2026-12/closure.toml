@@ -1,0 +1,9 @@
+schema = 1
+change = "sdd-do-big-2026-12"
+delta_identity = "sha256:f24ba0f2d10c98ad26d270fa9cb8060c9fd57d03a7ffba383f359774fe1ce854"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-094#sdd-1016-do-and-short-skills"
+base = "sha256:f82bd1dae997a2d38b29b63e27faa1b2f38e5fbed8fcf9feebeaa3632c9879f0"
+result = "sha256:b392e2adda6175efcb82d4e3805143ee9f262997ea2e9d11109ad1d33e65f3eb"

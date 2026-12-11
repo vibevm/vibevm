@@ -19,7 +19,7 @@ Resolve `<repo-parent>/<repo-name>` from the primary checkout: normalize `git re
 and use the parent of the shared `.git`, so linked `vibe wt` checkouts agree. For non-Git projects use the project directory.
 Unless the owner supplies `workspace=<path>`, use `<repo-parent>/.vibe/campaigns/<repo-name>/<slug>/`:
 `/data/git/test` maps to `/data/git/.vibe/campaigns/test/<slug>/`. Resolve all campaign paths below against that root.
-Verify it is writable, on the same physical disk and wholly outside the repo. If not, ask for `workspace=<path>`; never use OS temp.
+Verify it is writable, on the same physical disk and wholly outside the repo. If not, ask for `workspace=<path>`; never volatile OS temp ($TMPDIR, %TEMP%) or a different mountpoint.
 Keep probes clear of enclosing `.git` and `Cargo.toml` discovery; set `GOWORK=off` for a shared parent `go.work`.
 
 ## Choose the entry point
@@ -38,6 +38,8 @@ Keep probes clear of enclosing `.git` and `Cargo.toml` discovery; set `GOWORK=of
 Use [Mode 1: Audit](neon-audit.md). Factor the audit into two O(N) passes. Cap concurrent heavy helpers at 3–5; batch as needed.
 Frame `audit/SCOPE.md`, `audit/GLOSSARY.md` and `audit/DOMAIN-MAP.md` with `D0..Dk`, docs, repo paths and candidate seams.
 Record commit SHA, observed global gate exit codes and non-zero denominators in `audit/BASELINE.md`; an empty run proves nothing.
+Keep build/test probes out of the tree: set `CARGO_TARGET_DIR` to `<campaign-workspace>/audit/target-probe/` and pass `--locked`.
+For untracked lockfiles or gates that write in-tree, use a disposable out-of-repo copy. Prune `target-probe/` after recording results.
 
 1. **Vertical Reality.** Run 2–4 parallel read-only Domain Scouts. In `audit/scout-<domain>.json` distinguish `missing` from
    `internal-unwired`, trace strict readers and goldens, and list claims static inspection cannot settle under `unknowns`.
@@ -129,7 +131,9 @@ Without a binding use portable `waves/<WAVE-ID>/entries/` directly; neither seek
 
 ## Wave execution and Owner Fold/Closure Gate
 
-Run ready packets via [The list](lead-bounded.md#the-list) and [worker.md](worker.md). Independently verify the
+Run ready packets via [The list](lead-bounded.md#the-list) and [worker.md](worker.md).
+If the wave edits `specmap.toml`, rerun `vibe install` first to refresh `.vibe/specmap-authority.json`.
+Independently verify the
 [Behavioral witness](lead-bounded.md#behavioral-witness), the Wave 0 end-to-end steel thread and, wherever `specmap.toml` exists,
 `vibe specmap --check --with-change <ID>`. Present a read-only closure preview; wait for human approval before closure.
 

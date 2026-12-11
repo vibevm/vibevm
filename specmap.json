@@ -44834,19 +44834,19 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/tests/trinity_1016_do_and_ux.rs",
       "item_kind": "fn",
-      "line": 170,
+      "line": 184,
       "symbol": "vibe_cli::tests::trinity_1016_do_and_ux::sdd_1016_five_packages_coexist_project_cleanly_and_pass_publish_compat",
-      "end_line": 253,
-      "fingerprint": "tok1:30ee147ea984d8a907e6f3171124496a03c069c54d0a6d38e6660ed5cb14a1bb"
+      "end_line": 268,
+      "fingerprint": "tok1:a6598489161f7f5255ed364476b447ec4bb6607e20d5b9a9b824c19562f8d12b"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/tests/trinity_1016_do_and_ux.rs",
       "item_kind": "fn",
-      "line": 255,
+      "line": 311,
       "symbol": "vibe_cli::tests::trinity_1016_do_and_ux::sdd_1016_zero_config_init_install_specmap_overlay_fold_and_l7_e2e",
-      "end_line": 388,
-      "fingerprint": "tok1:3a264594c904a1c5c3b994f1dec057b264cf6d93f6ff7c872201fb01573a294d"
+      "end_line": 444,
+      "fingerprint": "tok1:a9595a30c554f02b5cc92ffd3aec5c1c4a0669d1591da19eee7f2c13d0ed9b0e"
     },
     {
       "crate_name": "vibe-cli",
@@ -142552,7 +142552,7 @@
     {
       "file": "crates/vibe-cli/tests/trinity_1016_do_and_ux.rs",
       "from_symbol": "vibe_cli::tests::trinity_1016_do_and_ux::sdd_1016_five_packages_coexist_project_cleanly_and_pass_publish_compat",
-      "line": 171,
+      "line": 185,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#SDD-1016-DO-AND-SHORT-SKILLS",
       "verb": "verifies"
@@ -142560,7 +142560,7 @@
     {
       "file": "crates/vibe-cli/tests/trinity_1016_do_and_ux.rs",
       "from_symbol": "vibe_cli::tests::trinity_1016_do_and_ux::sdd_1016_zero_config_init_install_specmap_overlay_fold_and_l7_e2e",
-      "line": 256,
+      "line": 312,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND-AND-SPECMAP-OVERLAY",
       "verb": "verifies"
@@ -142568,7 +142568,7 @@
     {
       "file": "crates/vibe-cli/tests/trinity_1016_do_and_ux.rs",
       "from_symbol": "vibe_cli::tests::trinity_1016_do_and_ux::sdd_1016_zero_config_init_install_specmap_overlay_fold_and_l7_e2e",
-      "line": 259,
+      "line": 315,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#SDD-1016-DO-AND-SHORT-SKILLS",
       "verb": "verifies"
@@ -204560,6 +204560,24 @@
       "uri": "spec://org.vibevm.core/vibevm/changes/chg-c6d08c52429eb41e0fcc13369e567b31/payload/op-003#WORKTREE-PREFIX-HYDRATION-AND-VWT"
     },
     {
+      "anchor": "sdd-1016-do-and-short-skills",
+      "content_hash": "sha256:9a631c9fde99cd4dff780c07bc9beb5e9b14c81167fd92fda6907a3f5ffbb9aa",
+      "doc_path": "changes/sdd-do-big-2026-12/payload/op-001",
+      "file": "vibevm/vibespecs/changes/sdd-do-big-2026-12/payload/op-001.xml",
+      "heading": "6. The 1.0.16 short skills, do / do-big / do-group, and branch-bound campaigns",
+      "line": 3,
+      "uri": "spec://org.vibevm.core/vibevm/changes/sdd-do-big-2026-12/payload/op-001#sdd-1016-do-and-short-skills"
+    },
+    {
+      "anchor": "SDD-1016-DO-AND-SHORT-SKILLS",
+      "content_hash": "sha256:42c18452a13d92e668a8429e0962d6a1b540532040fac53b2554e2f6471ae7a5",
+      "doc_path": "changes/sdd-do-big-2026-12/payload/op-001",
+      "file": "vibevm/vibespecs/changes/sdd-do-big-2026-12/payload/op-001.xml",
+      "heading": "In `org.vibevm.sdd` 1.0.16, `vibe` routes to `vibe-change`, `vibe-build`, `vibe-fold`, `vibe-inspect`, `vibe-adopt`, `vibe-do`, `vibe-do-big` or `vibe-do-group`. OpenSpec provides `vos-do`, `vos-do-big` and `vos-do-group`; SpecKit provides `vsk-do`, `vsk-do-big` and `vsk-do-group`. The three do-big skills share bounded's on-demand `do-big.md` and `do-big.templates.md`. Process Carbon uses technical spikes to resolve uncertainty, a shared Spine and Seam Matrix to coordinate domains, and a zero-throwaway Vertical Slice embedded in the Master Plan. Plans live in a same-disk sibling `.vibe/campaigns` workspace; each wave gets its own SDD change. The do-group skills share bounded's on-demand `do-group.md` and pluggable `group-routing-driver/1` contract. Quickplan ships `skills/steward-campaign/SKILL.md` at package root and uses `vibe wt switch --create` to bind a campaign to its own branch. Zero-config `vibe init` seeds the selected SDD flow and bounded; `vibe install` bootstraps and projects skills only for supported project `process_mode` values, leaving unselected hosts alone. L7 diagnosis checks the installed manifest's skills dynamically, starting with `!m.skills.is_empty()`, rather than requiring a fixed list of names. @requires:implementation,verification @status:impl/done",
+      "line": 4,
+      "uri": "spec://org.vibevm.core/vibevm/changes/sdd-do-big-2026-12/payload/op-001#SDD-1016-DO-AND-SHORT-SKILLS"
+    },
+    {
       "anchor": "reference-workday",
       "content_hash": "sha256:a1578a3e8ee8b75234735ecf6eaa5b0a78f192a3cd215c93968b315fc1a3dd48",
       "doc_path": "changes/sdd-vibe-do-2026-12/payload/op-002",
@@ -240917,7 +240935,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:c6b91621074716bb3f1083d6851121c26cf462b4c8d98a1fcb7c6b1bd6a2aed5",
+      "content_hash": "sha256:954d021bd9487fedcef47b023970a61615eb1a440cc3ad5331b56d6fda6a8fc5",
       "doc_path": "common/PROP-094",
       "file": "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml",
       "heading": "PROP-094 — Host adoption, Process Neon and optional stack accelerators",
@@ -241007,19 +241025,19 @@
     },
     {
       "anchor": "sdd-1016-do-and-short-skills",
-      "content_hash": "sha256:b38be5ed25af5d13f54a194a49f7b8b8a240d83e2c5463c27ca20db0042ea3e5",
+      "content_hash": "sha256:9a631c9fde99cd4dff780c07bc9beb5e9b14c81167fd92fda6907a3f5ffbb9aa",
       "doc_path": "common/PROP-094",
       "file": "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml",
-      "heading": "6. The 1.0.16 short skills, do / do-group, and branch-bound campaigns",
+      "heading": "6. The 1.0.16 short skills, do / do-big / do-group, and branch-bound campaigns",
       "line": 27,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#sdd-1016-do-and-short-skills"
     },
     {
       "anchor": "SDD-1016-DO-AND-SHORT-SKILLS",
-      "content_hash": "sha256:27dce5d2344074f8ce88509d8ce97ab746ea543615bfee10d9c69c16d059037c",
+      "content_hash": "sha256:42c18452a13d92e668a8429e0962d6a1b540532040fac53b2554e2f6471ae7a5",
       "doc_path": "common/PROP-094",
       "file": "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml",
-      "heading": "In `org.vibevm.sdd` 1.0.16, `vibe` routes to `vibe-change`, `vibe-build`, `vibe-fold`, `vibe-inspect`, `vibe-adopt`, `vibe-do` or `vibe-do-group`. OpenSpec provides `vos-do` and `vos-do-group`; SpecKit provides `vsk-do` and `vsk-do-group`. These flows share bounded's on-demand `do-group.md` and pluggable `group-routing-driver/1` contract. Quickplan ships `skills/steward-campaign/SKILL.md` at package root and uses `vibe wt switch --create` to bind a campaign to its own branch. Zero-config `vibe init` seeds the selected SDD flow and bounded; `vibe install` bootstraps and projects skills only for supported project `process_mode` values, leaving unselected hosts alone. L7 diagnosis checks the installed manifest's skills dynamically, starting with `!m.skills.is_empty()`, rather than requiring a fixed list of names. @requires:implementation,verification @status:impl/done",
+      "heading": "In `org.vibevm.sdd` 1.0.16, `vibe` routes to `vibe-change`, `vibe-build`, `vibe-fold`, `vibe-inspect`, `vibe-adopt`, `vibe-do`, `vibe-do-big` or `vibe-do-group`. OpenSpec provides `vos-do`, `vos-do-big` and `vos-do-group`; SpecKit provides `vsk-do`, `vsk-do-big` and `vsk-do-group`. The three do-big skills share bounded's on-demand `do-big.md` and `do-big.templates.md`. Process Carbon uses technical spikes to resolve uncertainty, a shared Spine and Seam Matrix to coordinate domains, and a zero-throwaway Vertical Slice embedded in the Master Plan. Plans live in a same-disk sibling `.vibe/campaigns` workspace; each wave gets its own SDD change. The do-group skills share bounded's on-demand `do-group.md` and pluggable `group-routing-driver/1` contract. Quickplan ships `skills/steward-campaign/SKILL.md` at package root and uses `vibe wt switch --create` to bind a campaign to its own branch. Zero-config `vibe init` seeds the selected SDD flow and bounded; `vibe install` bootstraps and projects skills only for supported project `process_mode` values, leaving unselected hosts alone. L7 diagnosis checks the installed manifest's skills dynamically, starting with `!m.skills.is_empty()`, rather than requiring a fixed list of names. @requires:implementation,verification @status:impl/done",
       "line": 28,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#SDD-1016-DO-AND-SHORT-SKILLS"
     },

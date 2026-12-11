@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:0e838c1d682c0d653f5b6ab070e2d6ea91a1197ad548566650b64504fda1d2be"
+source_hash = "sha256:8e9412db939befc271524458d50d974c46227f8fa145f56f00eac97807915691"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:1c1713f5d070ee31a354939fc51831ef7d62becd485ca7877b156d3043dc1a29"
+derived_hash = "sha256:f088d0c9619a9036f8796fe56702f8cb5e13b6eabcfe12dd347264a4028c31b4"
 
 [[file]]
 path = "README.xml"
@@ -120,7 +120,7 @@ source = "skills/vibe-do-big/SKILL.md"
 
 [[file]]
 path = "skills/vibe-do-big/references/big-modes.md"
-sha256 = "d31caad831c26a47d0a7a753ef8ac674aac69954965115bbf9f2f21cfc215748"
+sha256 = "86f44cd06f42fe35d2a8ab4931a072d690594f11389fe3251dd725356404a81b"
 disposition = "copied"
 source = "skills/vibe-do-big/references/big-modes.md"
 
