@@ -1,3 +1,5 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-065#display");
+
 /// The mark of `vibe app mark` (PROP-065 `#uninstall-tree`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum MarkArg {

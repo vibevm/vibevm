@@ -1,3 +1,5 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-097#VIBEPKG-PORTABLE-ARCHIVE");
+
 use clap::{Args, Subcommand};
 use std::path::PathBuf;
 #[derive(Debug, Args)]

@@ -1,3 +1,5 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-088#root");
+
 use super::*;
 #[derive(Debug, Args)]
 pub struct TgCacheArgs {
