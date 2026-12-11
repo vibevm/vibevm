@@ -37,4 +37,4 @@ For package-wide references and templates, look up `flow:org.vibevm.sdd/vibespec
 
 ## Delivery routes
 
-For ordinary Spec Kit 1.4 work use `vsk-specify` → `vsk-plan` → `vsk-tasks` → `vsk-implement`. Choose `vsk-do` for a bounded feature or `vsk-do-group` for a contract shared by repositories. Verify the feature in place with `vsk-analyze`; it retains its upstream layout. For a campaign with several slices, the recommended quickplan package supplies `steward-campaign`.
+For ordinary Spec Kit 1.4 work use `vsk-specify` → `vsk-plan` → `vsk-tasks` → `vsk-implement`. Choose `vsk-do` for a bounded feature, `vsk-do-big` for a high-uncertainty multi-domain program with one feature per wave, or `vsk-do-group` for a contract shared by repositories. Verify the feature in place with `vsk-analyze`; it retains its upstream layout. For a campaign with several slices, the recommended quickplan package supplies `steward-campaign`.

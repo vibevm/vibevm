@@ -113,6 +113,12 @@ description = "Coordinate bounded delivery for one OpenSpec change."
 include = ["SKILL.md", "references/openspec-artifacts.md"]
 
 [[skill]]
+name = "vos-do-big"
+path = "skills/vos-do-big"
+description = "Deliver a high-uncertainty or multi-domain OpenSpec program via spikes, dual-plan and wave changes."
+include = ["SKILL.md"]
+
+[[skill]]
 name = "vos-do-group"
 path = "skills/vos-do-group"
 description = "Coordinate a cross-repository wave for the local OpenSpec change."

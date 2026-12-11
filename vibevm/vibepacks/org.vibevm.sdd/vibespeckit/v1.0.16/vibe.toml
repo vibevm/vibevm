@@ -72,6 +72,12 @@ description = "Coordinate bounded delivery for one Spec Kit feature."
 include = ["SKILL.md", "references/speckit-artifacts.md"]
 
 [[skill]]
+name = "vsk-do-big"
+path = "skills/vsk-do-big"
+description = "Deliver a high-uncertainty or multi-domain Spec Kit program via spikes, dual-plan and wave features."
+include = ["SKILL.md"]
+
+[[skill]]
 name = "vsk-do-group"
 path = "skills/vsk-do-group"
 description = "Coordinate a cross-repository wave for the local Spec Kit feature."
