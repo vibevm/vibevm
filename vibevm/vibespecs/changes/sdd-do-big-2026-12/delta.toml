@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-094#sdd-1016-do-and-short-skills"
+base = "sha256:f82bd1dae997a2d38b29b63e27faa1b2f38e5fbed8fcf9feebeaa3632c9879f0"
+payload = "payload/op-001.xml"

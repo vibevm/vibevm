@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:cd77726e8bcd5ee41d8c3122ddb1ceb1585acb96f608c1a3bfee5ef79b283710"
+source_hash = "sha256:e3a45d515cc93d7625e3326a3b7bb8f6320a15c2ef90f809cf436cd99fe499f5"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:00895b060faaf3b2a6963615afc7701c07da0d43212c0b8568f9350dbc8fc417"
+derived_hash = "sha256:0232a7d450bc2ceaf154a7c7cad1e30e7d75861e2bed2d907ba936892841ed5e"
 
 [[file]]
 path = "LICENSE.md"
@@ -18,9 +18,21 @@ source = "README.md"
 
 [[file]]
 path = "rules/decomposing.md"
-sha256 = "61ed63ed07cf2a8e3ade3eed35b080049f61fdd22f9058753de1eb13dab83797"
+sha256 = "b671313f4e7e184867b3505ba7c1feebe70e37263aec3f2f6a4ca44fb20a19cd"
 disposition = "copied"
 source = "rules/decomposing.md"
+
+[[file]]
+path = "rules/do-big.md"
+sha256 = "1cbf94e4d3b943a6ffabaa3f75c2d95c157ea43e5d7c37058e5836199602d99e"
+disposition = "copied"
+source = "rules/do-big.md"
+
+[[file]]
+path = "rules/do-big.templates.md"
+sha256 = "289a63d6999849b09fa28b79ecc2649a93050bb92ed97cab4310f4c61d35999c"
+disposition = "copied"
+source = "rules/do-big.templates.md"
 
 [[file]]
 path = "rules/do-group.md"

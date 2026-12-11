@@ -24,11 +24,14 @@ const SKILLS: &[&str] = &[
     "vibe-fold",
     "vibe-inspect",
     "vibe-do",
+    "vibe-do-big",
     "vibe-do-group",
     "vibe-workflow-driver",
     "vos-do",
+    "vos-do-big",
     "vos-do-group",
     "vsk-do",
+    "vsk-do-big",
     "vsk-do-group",
     "steward-campaign",
 ];
@@ -129,6 +132,17 @@ fn assert_bounded_rules(slot: &Path) {
             ][..],
         ),
         (
+            "do-big.md",
+            &[
+                "Zero-Throwaway Embedding",
+                "Surface-to-Engine Forcing Table",
+            ],
+        ),
+        (
+            "do-big.templates.md",
+            &["Score (U x B)", "Candidate Load-Bearing Vertical Slice"],
+        ),
+        (
             "do-group.md",
             &["Hold its edges", "never infer consent from silence"],
         ),
@@ -196,7 +210,7 @@ fn sdd_1016_five_packages_coexist_project_cleanly_and_pass_publish_compat() {
     }
     for name in ["STATIC.xml", "INDEX.md"] {
         let boot = text(root.join("vibevm/vibespecs/boot").join(name));
-        for card in ["do-group", "rules/routing"] {
+        for card in ["do-group", "do-big", "rules/routing"] {
             assert!(!boot.contains(card), "{name}: {card}");
         }
     }
@@ -250,6 +264,48 @@ fn sdd_1016_five_packages_coexist_project_cleanly_and_pass_publish_compat() {
             );
         }
     }
+    assert_do_big(root);
+}
+
+fn assert_do_big(root: &Path) {
+    let rules = slot(root, "bounded").join("rules");
+    assert!(
+        text(rules.join("decomposing.md"))
+            .lines()
+            .any(|line| { line.contains("*-do-big") && line.contains("(do-big.md)") }),
+        "missing *-do-big route"
+    );
+    let card = text(rules.join("do-big.md"));
+    for cue in [
+        "UNCERTAINTY-LEDGER.md",
+        "DECISION-SHEET.md",
+        "RECEIPT.md",
+        "SPINE.md",
+        "SEAM-MATRIX.md",
+        "MASTER-PLAN.md",
+        "SLICE-PLAN.md",
+        "F0-Carbon",
+        "Entry Point A",
+        "Entry Point B",
+        "<repo-parent>/.vibe/campaigns/<repo-name>/<slug>/",
+    ] {
+        assert!(card.contains(cue), "do-big.md: missing {cue}");
+    }
+    for name in ["vibe-do-big", "vos-do-big", "vsk-do-big"] {
+        let dir = root.join(".agents/skills").join(name);
+        let skill = text(dir.join("SKILL.md"));
+        let modes = "references/big-modes.md";
+        assert!(
+            skill.contains("do-big.md")
+                || (skill.contains(modes) && text(dir.join(modes)).contains("do-big.md")),
+            "{name}: missing do-big.md route"
+        );
+        if name == "vsk-do-big" {
+            for command in ["vibe change fold", "vibe change close"] {
+                assert!(!skill.contains(command), "{name}: unexpected {command}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -270,7 +326,7 @@ fn sdd_1016_zero_config_init_install_specmap_overlay_fold_and_l7_e2e() {
     let root = temp.path().join("demo");
     install(&user, &root);
     assert!(root.join("vibevm/vibespecs/principles.xml").is_file());
-    for name in &SKILLS[..9] {
+    for name in &SKILLS[..10] {
         for dir in [".agents", ".claude"] {
             assert!(
                 root.join(dir)

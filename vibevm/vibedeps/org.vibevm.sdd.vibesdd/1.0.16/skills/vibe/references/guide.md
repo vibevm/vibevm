@@ -6,10 +6,11 @@
 | Implement the next ready piece of a pinned change | `/vibe-build` |
 | Inspect the verified diff and decide whether to fold and close | `/vibe-fold` |
 | Deliver a single-repo change with bounded workers | `/vibe-do` |
+| Deliver a high-uncertainty or multi-domain program (spikes + dual-plan + waves) | `/vibe-do-big` |
 | Coordinate a contract between two or more repositories | `/vibe-do-group` |
 | Open, switch, add to or close a campaign | `steward-campaign` (requires installed quickplan) |
 | Run an engine track: bridge, upgrade, deslop, import or adopt | `vibe-workflow-driver` |
 
-**Three gears:** work step by step (change → build → fold), delegate within one repository, or coordinate several repositories. All three implement against staged pins; preview and obtain approval before the single final fold. Campaigns group changes on their own branches; closing a change does not merge or release a campaign.
+**Four gears:** work step by step (change → build → fold), delegate one bounded change (`/vibe-do`), run spikes and wave delivery on a high-uncertainty multi-domain program (`/vibe-do-big`), or coordinate several repositories (`/vibe-do-group`). Implement against staged pins; preview and obtain approval before folding each change once. Campaigns group changes on their own branches; closing a change does not merge or release a campaign.
 
 For status, report what you found on this branch, then recommend the first applicable unfinished action, not the whole menu. If several changes fit, name them by title/slug rather than guessing by age. If campaign support is absent, say so; do not invent a private plan.

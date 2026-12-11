@@ -12,7 +12,7 @@ rules/lead-bounded.md
 rules/worker.md
 ```
 
-If a card is missing or the slot is incompatible, do not delegate. Offer step-by-step `/vibe-change` → `/vibe-build` → `/vibe-fold`. If a contract crosses repository boundaries, recommend `/vibe-do-group` instead. For a single repo, downshift to the direct lane only if at most two files change, no public API, wire format or schema changes, and no open product forks remain. Unknown size or scope does not qualify. Keep every `--pin` and the fold confirmation even in the fast lane.
+If a card is missing or the slot is incompatible, do not delegate. Offer step-by-step `/vibe-change` → `/vibe-build` → `/vibe-fold`. If a contract crosses repository boundaries, recommend `/vibe-do-group` instead. For 3+ coupled domains or high-blast technical unknowns that static inspection cannot resolve, recommend `/vibe-do-big`. For a single repo, downshift to the direct lane only if at most two files change, no public API, wire format or schema changes, and no open product forks remain. Unknown size or scope does not qualify. Keep every `--pin` and the fold confirmation even in the fast lane.
 
 ## Entry Point A: new task
 
@@ -27,6 +27,6 @@ Read the named or sole open change's intent, acceptance, retained work and delta
 
 ## Delivery and closure (both entries)
 
-**Mode 3.** Release ready packets only. Each worker receives only its revision-pinned packet and `worker.md`: no boot discovery, no private `.vibe/steward` discovery and no authority to fold. Run the named tests and, when `specmap.toml` is present, `vibe specmap --check --with-change ID`. Keep actual revisions, results and any unrun checks. The lead reviews diffs and verifies the assembled change rather than accepting worker reports.
+**Mode 3.** Release ready packets only. Each worker receives only its revision-pinned packet and `worker.md`: no boot discovery, no private steward discovery and no authority to fold. Run the named tests and, when `specmap.toml` is present, `vibe specmap --check --with-change ID`. Keep actual revisions, results and any unrun checks. The lead reviews diffs and verifies the assembled change rather than accepting worker reports.
 
 **Owner Gate 2.** Run the `/vibe-fold` preview. Show the delta, tests, coverage and unresolved objections; stop for explicit approval of that exact result before fold and close. A changed target or intent requires a fresh preview.

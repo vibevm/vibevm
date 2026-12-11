@@ -76,6 +76,12 @@ description = "Deliver a pinned change with bounded workers in one repository."
 include = ["SKILL.md", "references/**"]
 
 [[skill]]
+name = "vibe-do-big"
+path = "skills/vibe-do-big"
+description = "Deliver a high-uncertainty or multi-domain program via spikes, dual-plan and wave changes."
+include = ["SKILL.md", "references/**"]
+
+[[skill]]
 name = "vibe-do-group"
 path = "skills/vibe-do-group"
 description = "Coordinate a contract and its evidence across repositories."

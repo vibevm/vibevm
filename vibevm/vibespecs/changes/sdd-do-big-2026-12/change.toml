@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "sdd-do-big-2026-12"
+selected_node = "."
+slug = "add-process-carbon-do-big-skills-across-bounded-and-sdd-dialects"
+title = "Add Process Carbon do-big skills across bounded and SDD dialects"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
