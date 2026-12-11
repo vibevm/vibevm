@@ -17,6 +17,7 @@ correct binding; do not substitute another plan. Small edits need no mode card.
 | Audit open product choices | [Mode 1: Audit](neon-audit.md) | Stop before drafting entries. |
 | Decompose a confirmed contract | [Mode 2: Decompose](neon-decompose.md) | Stop if a selection or contract confirmation is missing. |
 | Single-repo `*-do`, Entry Point B: execute an authored, pinned change | [Mode 2: Decompose](neon-decompose.md) | Run Gate F cold entry review, then use [The list](lead-bounded.md#the-list); do not repeat Mode 1 audit. |
+| High-uncertainty or multi-domain `*-do-big`: `3+` coupled domains or unproven technical physics | [Multi-domain high-uncertainty delivery](do-big.md) | Stop at Owner Gate 1 before spikes/dual-plan, and at Owner Gate 3 before wave decomposition or coding. |
 | Multi-party `*-do-group`: `N >= 2` repositories or autonomous leads | [Multi-party group delivery](do-group.md) | Stop before coding until the human Owner Gate and unanimous `T0-FROZEN` are recorded. |
 | Use the unbound list | [The list](lead-bounded.md#the-list) | Use the named completion list; do not look for a private plan. |
 | Use an exact project and goal binding | [The list is the plan](with-quickplan.md#the-list-is-the-plan) | Stay within the matching plan and goal; stop on mismatch. |
