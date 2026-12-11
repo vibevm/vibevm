@@ -55,7 +55,9 @@ fn fresh_delivery_slots_select_exact_x64_platform_and_refuse_cross_target_option
         (
             "claude-code",
             "org.vibevm.claude",
-            include_str!("../../../vibevm/vibepacks/org.vibevm.claude/claude-code/v2.1.332/vibe.toml"),
+            include_str!(
+                "../../../vibevm/vibepacks/org.vibevm.claude/claude-code/v2.1.332/vibe.toml"
+            ),
             "2.1.332",
             "claude",
             vec![
@@ -105,7 +107,10 @@ fn fresh_delivery_slots_select_exact_x64_platform_and_refuse_cross_target_option
             assert_eq!(selected.launchers.len(), 1);
             assert_eq!(selected.public_commands.len(), 1);
             assert_eq!(selected.public_commands[0].name, command);
-            assert_eq!(selected.public_commands[0].launcher, selected.launchers[0].id);
+            assert_eq!(
+                selected.public_commands[0].launcher,
+                selected.launchers[0].id
+            );
             assert_eq!(
                 select_option(
                     &manifest.installer_options,
@@ -119,7 +124,11 @@ fn fresh_delivery_slots_select_exact_x64_platform_and_refuse_cross_target_option
                 .id,
                 id
             );
-            let other = if platform == "linux" { "windows" } else { "linux" };
+            let other = if platform == "linux" {
+                "windows"
+            } else {
+                "linux"
+            };
             assert!(
                 select_option(
                     &manifest.installer_options,

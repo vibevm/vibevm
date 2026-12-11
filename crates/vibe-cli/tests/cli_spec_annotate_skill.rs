@@ -7,7 +7,7 @@ use std::{
 };
 use vibe_test_support::UserScratch;
 
-const PACKAGE: &str = "org.vibevm.world/spec-annotate/v1.0.15";
+const PACKAGE: &str = "org.vibevm.world/spec-annotate/v1.0.16";
 const SKILL: &str = "vibe-annotate-specs";
 const GUIDES: [&str; 4] = [
     "references/native-markdown.md",
@@ -153,7 +153,7 @@ group = "org.example"
 name = "consumer"
 version = "1.0.0"
 [requires.packages]
-"flow:org.vibevm.world/spec-annotate" = "=1.0.15"
+"flow:org.vibevm.world/spec-annotate" = "=1.0.16"
 "#,
     )
     .unwrap();

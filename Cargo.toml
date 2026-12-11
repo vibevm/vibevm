@@ -106,7 +106,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "1.0.15"
+version = "1.0.16"
 edition = "2024"
 rust-version = "1.93"
 authors = ["Oleg Chirukhin"]
@@ -119,78 +119,78 @@ keywords = ["spec-driven", "ai", "cli", "package-manager"]
 categories = ["command-line-utilities", "development-tools"]
 
 [workspace.dependencies]
-jsonslug = { path = "crates/jsonslug", version = "1.0.15" }
+jsonslug = { path = "crates/jsonslug", version = "1.0.16" }
 rusqlite = { version = "=0.40.2", features = ["bundled", "modern_sqlite", "serde_json"] }
 jaq-core = "=3.1.2"
 jaq-std = "=3.0.4"
 jaq-json = "=2.0.3"
 librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
 # Local crates
-vibe-bootstrap = { path = "crates/vibe-bootstrap", version = "1.0.15" }
-progress-core = { path = "crates/progress-core", version = "1.0.15" }
-vibe-actions = { path = "crates/vibe-actions", version = "1.0.15" }
+vibe-bootstrap = { path = "crates/vibe-bootstrap", version = "1.0.16" }
+progress-core = { path = "crates/progress-core", version = "1.0.16" }
+vibe-actions = { path = "crates/vibe-actions", version = "1.0.16" }
 # The R7.4 §5 cycle-breaking extraction: agent-facing package-skill
 # projection + agent profiles below the MCP surface.
-vibe-agent-projection = { path = "crates/vibe-agent-projection", version = "1.0.15" }
-vibe-app = { path = "crates/vibe-app", version = "1.0.15" }
-vibe-settings = { path = "crates/vibe-settings", version = "1.0.15" }
-vibe-secrets = { path = "crates/vibe-secrets", version = "1.0.15" }
-vibe-connections = { path = "crates/vibe-connections", version = "1.0.15" }
-vibe-core = { path = "crates/vibe-core", version = "1.0.15" }
-vibe-dialect = { path = "crates/vibe-dialect", version = "1.0.15" }
+vibe-agent-projection = { path = "crates/vibe-agent-projection", version = "1.0.16" }
+vibe-app = { path = "crates/vibe-app", version = "1.0.16" }
+vibe-settings = { path = "crates/vibe-settings", version = "1.0.16" }
+vibe-secrets = { path = "crates/vibe-secrets", version = "1.0.16" }
+vibe-connections = { path = "crates/vibe-connections", version = "1.0.16" }
+vibe-core = { path = "crates/vibe-core", version = "1.0.16" }
+vibe-dialect = { path = "crates/vibe-dialect", version = "1.0.16" }
 # The PROP-057 documentation pipeline: the example runner and the
 # `derived` generators every documentation surface projects.
-vibe-doc = { path = "crates/vibe-doc", version = "1.0.15" }
-vibe-doc-server = { path = "crates/vibe-doc-server", version = "1.0.15" }
+vibe-doc = { path = "crates/vibe-doc", version = "1.0.16" }
+vibe-doc-server = { path = "crates/vibe-doc-server", version = "1.0.16" }
 # The reader's shell: one type over the shell built into this binary, the
 # shell downloaded into the machine store, and the bare fallback.
-vibe-doc-shell = { path = "crates/vibe-doc-shell", version = "1.0.15" }
-vibe-exe-runner-kit = { path = "crates/vibe-exe-runner-kit", version = "1.0.15" }
+vibe-doc-shell = { path = "crates/vibe-doc-shell", version = "1.0.16" }
+vibe-exe-runner-kit = { path = "crates/vibe-exe-runner-kit", version = "1.0.16" }
 # The R4.0 pure registry kernel: the one extension declaration/activation/
 # ordering/selector/view collector below lifecycle, workspace and spec.
-vibe-extension-registry = { path = "crates/vibe-extension-registry", version = "1.0.15" }
-vibe-ext = { path = "crates/vibe-ext", version = "1.0.15" }
-vibe-facts = { path = "crates/vibe-facts", version = "1.0.15" }
-vibe-graph = { path = "crates/vibe-graph", version = "1.0.15" }
-vibe-index = { path = "crates/vibe-index", version = "1.0.15" }
-vibe-install = { path = "crates/vibe-install", version = "1.0.15" }
-vibe-lifecycle = { path = "crates/vibe-lifecycle", version = "1.0.15" }
-vibe-native-loader = { path = "crates/vibe-native-loader", version = "1.0.15" }
-vibe-reflink = { path = "crates/vibe-reflink", version = "1.0.15" }
-vibe-registry = { path = "crates/vibe-registry", version = "1.0.15" }
-vibe-requirements = { path = "crates/vibe-requirements", version = "1.0.15" }
-vibe-workflow = { path = "crates/vibe-workflow", version = "1.0.15" }
-vibe-resolver = { path = "crates/vibe-resolver", version = "1.0.15" }
-vibe-llm = { path = "crates/vibe-llm", version = "1.0.15" }
-vibe-safefs = { path = "crates/vibe-safefs", version = "1.0.15" }
-vibe-scrape = { path = "crates/vibe-scrape", version = "1.0.15" }
-vibe-mcp = { path = "crates/vibe-mcp", version = "1.0.15" }
+vibe-extension-registry = { path = "crates/vibe-extension-registry", version = "1.0.16" }
+vibe-ext = { path = "crates/vibe-ext", version = "1.0.16" }
+vibe-facts = { path = "crates/vibe-facts", version = "1.0.16" }
+vibe-graph = { path = "crates/vibe-graph", version = "1.0.16" }
+vibe-index = { path = "crates/vibe-index", version = "1.0.16" }
+vibe-install = { path = "crates/vibe-install", version = "1.0.16" }
+vibe-lifecycle = { path = "crates/vibe-lifecycle", version = "1.0.16" }
+vibe-native-loader = { path = "crates/vibe-native-loader", version = "1.0.16" }
+vibe-reflink = { path = "crates/vibe-reflink", version = "1.0.16" }
+vibe-registry = { path = "crates/vibe-registry", version = "1.0.16" }
+vibe-requirements = { path = "crates/vibe-requirements", version = "1.0.16" }
+vibe-workflow = { path = "crates/vibe-workflow", version = "1.0.16" }
+vibe-resolver = { path = "crates/vibe-resolver", version = "1.0.16" }
+vibe-llm = { path = "crates/vibe-llm", version = "1.0.16" }
+vibe-safefs = { path = "crates/vibe-safefs", version = "1.0.16" }
+vibe-scrape = { path = "crates/vibe-scrape", version = "1.0.16" }
+vibe-mcp = { path = "crates/vibe-mcp", version = "1.0.16" }
 # PROP-068#proxy: the one owner of the network route every client and child
 # `git` follows — proxy, trust set (OS roots + `[proxy] ca_file`), managed px.
-vibe-net = { path = "crates/vibe-net", version = "1.0.15" }
+vibe-net = { path = "crates/vibe-net", version = "1.0.16" }
 # The R7.4 surface-neutral application layer shared by CLI and MCP.
-vibe-orchestrator = { path = "crates/vibe-orchestrator", version = "1.0.15" }
+vibe-orchestrator = { path = "crates/vibe-orchestrator", version = "1.0.16" }
 # The R7.4 A15a shared package-source composition: the one production
 # InstallResolver + its R-001 cells, built identically by every surface.
-vibe-package-source = { path = "crates/vibe-package-source", version = "1.0.15" }
-vibe-check = { path = "crates/vibe-check", version = "1.0.15" }
-vibe-publish = { path = "crates/vibe-publish", version = "1.0.15" }
-vibe-spec = { path = "crates/vibe-spec", version = "1.0.15" }
+vibe-package-source = { path = "crates/vibe-package-source", version = "1.0.16" }
+vibe-check = { path = "crates/vibe-check", version = "1.0.16" }
+vibe-publish = { path = "crates/vibe-publish", version = "1.0.16" }
+vibe-spec = { path = "crates/vibe-spec", version = "1.0.16" }
 # The PROP-075 pure template renderer: TOML text in, TOML text out, with no
 # filesystem, no transport and no registry anywhere in its dependency list.
-vibe-template = { path = "crates/vibe-template", version = "1.0.15" }
+vibe-template = { path = "crates/vibe-template", version = "1.0.16" }
 # The PROP-045 pivot crate: document IR + MD/XML frontends and backends.
-vibe-specdoc = { path = "crates/vibe-specdoc", version = "1.0.15" }
+vibe-specdoc = { path = "crates/vibe-specdoc", version = "1.0.16" }
 # Test-only: linking it isolates the test process's per-user settings home
 # before the first `#[test]` runs (DRIFT-020). Consume as a dev-dependency.
-vibe-test-support = { path = "crates/vibe-test-support", version = "1.0.15" }
+vibe-test-support = { path = "crates/vibe-test-support", version = "1.0.16" }
 # The host's traceability-explain capability (PROP-014 §2.6): build the
 # specmap fresh and render a target's subgraph. Shared one-to-one by the
 # `vibe explain` CLI surface and the `explain` MCP tool.
-vibe-trace = { path = "crates/vibe-trace", version = "1.0.15" }
-vibe-wire = { path = "crates/vibe-wire", version = "1.0.15" }
-vibe-workspace = { path = "crates/vibe-workspace", version = "1.0.15" }
-vibe-wt = { path = "crates/vibe-wt", version = "1.0.15" }
+vibe-trace = { path = "crates/vibe-trace", version = "1.0.16" }
+vibe-wire = { path = "crates/vibe-wire", version = "1.0.16" }
+vibe-workspace = { path = "crates/vibe-workspace", version = "1.0.16" }
+vibe-wt = { path = "crates/vibe-wt", version = "1.0.16" }
 
 # Code-bearing package crates (PROP-024): the ENGINE-CONFORM + specmap
 # traceability toolchains live in the discipline packages, consumed by

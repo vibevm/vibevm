@@ -8,6 +8,24 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/), grouped 
 
 ## [Unreleased]
 
+## [1.0.16] — 2026-12-11
+
+### What's New
+
+- **Portable packages and external package providers (PROP-097).** Create a `.vibepkg` archive with `vibe pkg pack`, export one from Spot with `vibe registry spot export-package`, or install one directly with `vibe install ./file.vibepkg` (add `-g` for a global install). Repository packages (`kind = "repo"`) can enroll a Spot registry without bundling credentials; `registry.toml` records its `provided_by` provenance for garbage collection. CLI and script providers implementing `vibe-pkg-provider/1` expose external applications by `<provider>:<name>` or bare name. The same resolution works across global install, search, listing, `app run`, `app versions -g`, outdated checks, updates, and `uninstall -g --cascade`.
+- **Vibe annotations inside OpenSpec 2.2 and SpecKit 1.4 (PROP-081–083).** Add inline `@fact:ID`, `@status:*`, and `@relates:*` annotations or mark a heading with `{#id kind=...}`. `vibe where`, `vibe facts`, `vibe coverage`, `vibe check`, `specmark`, and `specmap` now agree on the physical lines an annotation covers. The `vibe-annotate-specs` skill in `org.vibevm.world/spec-annotate@1.0.16` guides annotation of existing specs; vanilla OpenSpec and SpecKit files need no edits.
+- **Out-of-tree Stealth projects.** Isolated mode (Variant A) and overlay mode (Variant B) support VibeSDD, VibeVM Classic, OpenSpec + VibeVM, and SpecKit + VibeVM. `--source-dir` and `--vibe-dir` separate the checkout from its Vibe files; `~/.vibe/project-overrides/<id>/location.toml` records the association. Each worktree gets its own lowered mirror and `STEALTH-BOOT-<key>.md`; local exclusions are managed in `.git/info/exclude`.
+- **Manifest roles and interactive initialization.** `[project]` and `[package]` now support the same `description`, `license`, `keywords`, `format`, `materialization`, `epoch`, `kind`, and `process` fields. Interactive `vibe init` offers bilingual F1 help, accepts a custom license, and walks through Stealth layout and gitignore choices.
+- **`jsonslug` store and daemon (cycles D1 and D2).** The fifth distribution binary exposes an embedded JSONB store backed by SQLite WAL, with FTS5 search and `jaq` queries. The worktree family uses a transactional `family.db` with a `family.json` shadow. `vibe wt syncdb` synchronizes family data, and Search Everywhere combines full-text worktree and directory results.
+- **Worktree families and the terminal workspace.** The `vwt` binary and `vibe wt` manage a hierarchy of concurrent worktrees, transfer dirty changes, and recognize forge remotes including GitVerse. Cross-OS reflink support and content-addressed `vibedeps` storage reduce duplicate copies. Launch agents with the unified `+wt` engine and open the workspace with `vibe tree`, `vibe files`, or `+wtui`. The dual-pane Worktrees tab offers squarified treemap, bricks, and list views, alongside `+full`, `+zen`, and `+simple` layouts and the PROP-037 Rainbow theme.
+- **Antigravity CLI (`agy`).** Both the `hook` and `agent` carriers deliver a cache-stable prefix. Antigravity receives MCP and skill projections. Set the user-only `use_prefix` preference in `~/.vibe/config.toml` or override it for one invocation with `--use-prefix` or `--no-prefix`.
+
+### Breaking Changes & Upgrade Notes
+
+- Replace `wt exec` invocations with `vibe wt agent` or `+wt`.
+- Use Antigravity (`agy`) instead of the retired `@google/gemini-cli` (`gemini`) harness. Keep `GEMINI.md`: it remains a supported instruction entrypoint.
+- The host and `spec-annotate` advance to `1.0.16`. Keep existing `org.vibevm.sdd` and `org.vibevm.ai-native` package pins; those packages are not reissued by this release.
+
 ## [1.0.15] — 2026-12-07
 
 ### What's New

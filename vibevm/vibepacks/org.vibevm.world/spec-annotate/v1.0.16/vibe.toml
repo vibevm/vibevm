@@ -2,7 +2,7 @@
 name = "spec-annotate"
 group = "org.vibevm.world"
 kind = "flow"
-version = "1.0.15"
+version = "1.0.16"
 epoch = 1
 format = "normal"
 authors = ["Oleg Chirukhin"]

@@ -76,7 +76,7 @@ for side in "BC":
     g["arm"](arm,identity,c,g["digest"](raw),[])
     events = {e["action"]:e for e in g["parse"](files["capture.json"])["events"]}
     stream = lambda key,f:files[events[key][f]["path"]]
-    assert stream("step-9","stdout").strip() == b"vibe 1.0.15"
+    assert stream("step-9","stdout").strip() == b"vibe 1.0.16"
     for stage in ("pre-init","post-init"): assert len(events[stage]["read"]) == (13 if side=="C" else 0)
     assert events["step-3"]["exit"] == 1 and (stream("step-3","stderr") or stream("step-3","stdout"))
     assert events["step-6"]["exit"] == 1 and not events["step-6"]["read"]

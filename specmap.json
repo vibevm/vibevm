@@ -204270,24 +204270,6 @@
       "uri": "spec://org.vibevm.core/vibevm/changes/chg-09400000000000000000000000000001/payload/op-host-bridge#HOST-BRIDGE-MIXED"
     },
     {
-      "anchor": "SYS-AGY",
-      "content_hash": "sha256:a5ba00f23916df2282f5a5fe124b24af6349edd1e11faf7fcd60c2d7cd23e48f",
-      "doc_path": "changes/chg-8d40db27b527ece0cab5bc9735265092/payload/op-001",
-      "file": "vibevm/vibespecs/changes/chg-8d40db27b527ece0cab5bc9735265092/payload/op-001.xml",
-      "heading": "Antigravity CLI (agy) dual-carrier prefix delivery and full projection",
-      "line": 3,
-      "uri": "spec://org.vibevm.core/vibevm/changes/chg-8d40db27b527ece0cab5bc9735265092/payload/op-001#SYS-AGY"
-    },
-    {
-      "anchor": "SYS-USER-USE-PREFIX",
-      "content_hash": "sha256:ea4892535a9e14461306cf9db02617a4d650f5a3155411f02685dcb74d972c02",
-      "doc_path": "changes/chg-8d40db27b527ece0cab5bc9735265092/payload/op-002",
-      "file": "vibevm/vibespecs/changes/chg-8d40db27b527ece0cab5bc9735265092/payload/op-002.xml",
-      "heading": "Universal user-only use_prefix toggle across all harnesses",
-      "line": 3,
-      "uri": "spec://org.vibevm.core/vibevm/changes/chg-8d40db27b527ece0cab5bc9735265092/payload/op-002#SYS-USER-USE-PREFIX"
-    },
-    {
       "anchor": "STEALTH-OVERRIDE-BINDING",
       "content_hash": "sha256:6273ca67ada9f586ccc6b361a0d27166bc13f99266835f8aada163ffff9e645d",
       "doc_path": "changes/chg-c6d08c52429eb41e0fcc13369e567b31/payload/op-001",

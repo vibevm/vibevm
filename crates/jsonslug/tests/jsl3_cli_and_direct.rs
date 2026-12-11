@@ -81,7 +81,10 @@ fn value(out: Output) -> Value {
 fn jsl3_cli_roundtrip() {
     let f = Fixture::new();
     let out = f.cmd().arg("--version").output().unwrap();
-    assert_eq!(out.stdout, b"jsonslug 1.0.15\n");
+    assert_eq!(
+        out.stdout,
+        concat!("jsonslug ", env!("CARGO_PKG_VERSION"), "\n").as_bytes()
+    );
     assert!(!f.run.exists());
     let source = f._dir.path().join("seed.json");
     fs::write(&source, br#"{"tasks":{"a":{"title":"hello"}}}"#).unwrap();
