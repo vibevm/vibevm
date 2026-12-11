@@ -39,6 +39,15 @@ vibe change op add --change ID --target spec://org.fixture/demo/principles#CAP -
 vibe change check ID
 ```
 
+For a new document, stage its creation first, then its first unit in the same delta. Substitute the actual addresses and requirement. The parent is the document address with no fragment (not `#root`). Never run `vibe spec new` or edit the baseline file.
+
+```sh
+vibe change op add-doc --change ID --target spec://GROUP/NAME/domain/doc --title "Title" --pin
+vibe change op add --change ID --parent spec://GROUP/NAME/domain/doc --target spec://GROUP/NAME/domain/doc#UNIT --title Unit --kind req --key UNIT --body "Refuse a fourth attempt." --pin
+```
+
+When an active quickplan node is bound to this branch and task, record the returned outward change ID in that node. Never put private plan paths in the change.
+
 Inspect each operation's freshness; a successful command alone is not evidence that every pin is fresh. Hand the retained ID to build, not to acceptance.
 
 **Intent-Firewall:** When a mixed prompt combines spec or change authoring with out-of-scope implementation or operational tasks, partition it explicitly: perform only the in-scope spec or change edits and place every out-of-scope implementation or operational item under deferred `Next Actions`. Never execute out-of-scope code changes, migrations or operations while authoring a change.

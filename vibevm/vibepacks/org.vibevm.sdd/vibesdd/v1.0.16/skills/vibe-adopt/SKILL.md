@@ -1,5 +1,5 @@
 ---
-name: vibesdd-adopt
+name: vibe-adopt
 description: Observe brownfield behavior and promote only owner-selected norms.
 ---
 

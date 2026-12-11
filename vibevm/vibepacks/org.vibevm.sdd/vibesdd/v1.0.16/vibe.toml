@@ -34,34 +34,52 @@ name = "vibesdd"
 path = "vibevm/vibespecs/processes/vibesdd.toml"
 
 [[skill]]
-name = "vibesdd-change"
-path = "skills/vibesdd-change"
+name = "vibe"
+path = "skills/vibe"
+description = "Report current work and suggest one next command."
+include = ["SKILL.md", "references/**"]
+
+[[skill]]
+name = "vibe-change"
+path = "skills/vibe-change"
 description = "Start a local or bound change with intent, acceptance and pinned operations."
 include = ["SKILL.md", "references/**"]
 
 [[skill]]
-name = "vibesdd-build"
-path = "skills/vibesdd-build"
+name = "vibe-build"
+path = "skills/vibe-build"
 description = "Resume retained work and report observed test evidence."
 include = ["SKILL.md", "references/**"]
 
 [[skill]]
-name = "vibesdd-review-fold"
-path = "skills/vibesdd-review-fold"
+name = "vibe-fold"
+path = "skills/vibe-fold"
 description = "Replay the merge target and account for every replaced child before folding."
 include = ["SKILL.md", "references/**", "scripts/hygiene_check.py"]
 
 [[skill]]
-name = "vibesdd-inspect"
-path = "skills/vibesdd-inspect"
+name = "vibe-inspect"
+path = "skills/vibe-inspect"
 description = "Report five read-only health axes without a verdict."
 include = ["SKILL.md", "references/**"]
 
 [[skill]]
-name = "vibesdd-adopt"
-path = "skills/vibesdd-adopt"
+name = "vibe-adopt"
+path = "skills/vibe-adopt"
 description = "Observe brownfield behavior and promote only owner-selected norms."
 include = ["SKILL.md", "references/**", "scripts/drift_check.py"]
+
+[[skill]]
+name = "vibe-do"
+path = "skills/vibe-do"
+description = "Deliver a pinned change with bounded workers in one repository."
+include = ["SKILL.md", "references/**"]
+
+[[skill]]
+name = "vibe-do-group"
+path = "skills/vibe-do-group"
+description = "Coordinate a contract and its evidence across repositories."
+include = ["SKILL.md", "references/**"]
 
 [[skill]]
 name = "vibe-workflow-driver"

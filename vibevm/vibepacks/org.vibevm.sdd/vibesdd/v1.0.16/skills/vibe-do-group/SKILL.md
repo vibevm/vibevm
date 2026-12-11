@@ -1,0 +1,10 @@
+---
+name: vibe-do-group
+description: Coordinate one contract and closure decision across two or more repositories.
+---
+
+Accept a new cross-repo task (Entry Point A) or resume the named `GROUP-STATE.toml` in one turn (Entry Point B). Identify the hub, members, branches and contract boundaries. N >= 2; three or more parties are native participants, not independent pairwise waves.
+
+Before contacting members, follow the [group binding and routing rules](references/group-binding.md). Verify the locked bounded protocol, templates and routing driver. If no `routing=<driver-id>` is supplied, propose an available route and wait for owner confirmation.
+
+Collect product decisions at one owner gate. Bind each native change to the frozen contract in Mode 2. Bring the joint witness and every member's preview to the Unified Owner Closure Gate; never fold or close on a worker receipt alone.

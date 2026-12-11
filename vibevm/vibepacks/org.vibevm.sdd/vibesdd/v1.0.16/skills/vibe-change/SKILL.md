@@ -1,7 +1,9 @@
 ---
-name: vibesdd-change
+name: vibe-change
 description: Explain current behavior, start an agreed change, or amend a retained contract.
 ---
+
+Take a description or title/slug; resolve IDs and flags yourself. Never use `vibe spec new` or directly edit `vibespecs/` during open-change authoring.
 
 ## Explore
 

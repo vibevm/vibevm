@@ -1,5 +1,5 @@
 ---
-name: vibesdd-inspect
+name: vibe-inspect
 description: Report five read-only health axes without a verdict.
 ---
 
