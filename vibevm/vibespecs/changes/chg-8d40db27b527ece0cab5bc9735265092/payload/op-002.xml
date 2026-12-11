@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<spec xmlns="https://vibevm.org/spec/1">
-  <SYS-USER-USE-PREFIX title="Universal user-only use_prefix toggle across all harnesses" kind="req" key="SYS-USER-USE-PREFIX">
-    <p>User configuration (~/.vibe/config.toml, read exclusively via UserConfig::load_own() and never accepted in project vibe.toml or corporate site_profile.rs) provides [system_prompt] use_prefix (default true) and per-harness [system_prompt.harness.&lt;kind&gt;] use_prefix overrides for all seven HarnessKind values. Precedence is one-shot CLI --use-prefix / --no-prefix (before --, mutually exclusive) &gt; user per-harness use_prefix &gt; user global use_prefix &gt; true. Whenever effective use_prefix is false, vibe prompt flags, vibe agent, and vibe worktree exec (including dry-run JSON and Ctrl-E picker) suppress prefix injection, emit zero prefix flags or environment overrides, create zero carriers, and fall back to classic read boot. Explicit overrides surface in vibe show config while preserving default rendering when unset.</p>
-  </SYS-USER-USE-PREFIX>
-</spec>
