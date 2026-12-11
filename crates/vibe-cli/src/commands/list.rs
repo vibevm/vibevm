@@ -19,11 +19,10 @@ use crate::output;
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary")]
 pub fn run(ctx: &output::Context, args: ListArgs) -> Result<()> {
-    let project_root = if args.global {
-        super::user::initialized_root()?
-    } else {
-        resolve_project_root(&args.path)?
-    };
+    if args.global {
+        return global::run(ctx, &args);
+    }
+    let project_root = resolve_project_root(&args.path)?;
     let lockfile = load_lockfile(&project_root)?;
 
     let kind_filter = match &args.kind {
@@ -348,3 +347,5 @@ fn load_lockfile(root: &Path) -> Result<Lockfile> {
     }
     Ok(Lockfile::read(&path)?)
 }
+
+mod global;

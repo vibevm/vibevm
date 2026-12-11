@@ -66,8 +66,11 @@ pub(super) fn stamp_issued(rows: &mut [HitRow], issued: &BTreeMap<String, BTreeS
     }
 }
 
-pub(super) fn insert_hit_keep_highest(by_pkg: &mut HashMap<(String, String), HitRow>, row: HitRow) {
-    let key = (row.kind.clone(), row.name.clone());
+pub(super) fn insert_hit_keep_highest(
+    by_pkg: &mut HashMap<(Option<String>, String, String), HitRow>,
+    row: HitRow,
+) {
+    let key = (row.group.clone(), row.kind.clone(), row.name.clone());
     match by_pkg.get_mut(&key) {
         Some(existing) => {
             if row.score > existing.score {
@@ -188,4 +191,29 @@ mod tests {
             })
         );
     }
+}
+
+pub(super) fn render_result(ctx: &output::Context, report: &SearchReport) -> Result<()> {
+    let hits = &report.hits;
+    let searched = &report.registries_searched;
+    if ctx.is_quiet() {
+        if crate::commands::tg_i18n::current_lang() == crate::commands::tg_i18n::UiLang::Ru {
+            ctx.summary(&format!(
+                "Результаты поиска: {} · проверено реестров: {}",
+                hits.len(),
+                searched.len()
+            ));
+            return Ok(());
+        }
+        ctx.summary(&format!(
+            "vibe search: {} hit{} across {} registr{}",
+            hits.len(),
+            if hits.len() == 1 { "" } else { "s" },
+            searched.len(),
+            if searched.len() == 1 { "y" } else { "ies" },
+        ));
+        return Ok(());
+    }
+
+    human::render(ctx, report)
 }

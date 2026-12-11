@@ -286,6 +286,34 @@ pub(crate) fn automatic_install(
                 }
             })?;
         ctx.progress().checkpoint()?;
+        if candidate.manifest().require_package()?.kind == vibe_core::PackageKind::Repo {
+            if args.packages.len() != 1 || args.plan_only || args.stop_requested {
+                bail!("enroll a single repository package outside preview mode")
+            }
+            if super::repo_packages::enroll_selected_spot(ctx, &args, offline, &candidate)? {
+                return Ok(());
+            }
+            let stage = tempfile::tempdir()?;
+            let acquired = source.acquire_candidate_for_install(
+                &candidate,
+                stage.path(),
+                None,
+                &stage.path().join("slot"),
+                &ctx.progress(),
+            )?;
+            let vibe_registry::PackageAcquisition::Cached(cached) = acquired else {
+                bail!("repo package requires a verified tree")
+            };
+            return super::repo_packages::enroll(
+                ctx,
+                &args,
+                offline,
+                &cached.cache_dir,
+                &cached.manifest,
+                &cached.content_hash,
+                &cached.source_uri,
+            );
+        }
         if candidate.manifest().application.is_some() {
             let authored = if vibe_core::PackageRef::parse(spelling)?.group.is_some() {
                 spelling.clone()

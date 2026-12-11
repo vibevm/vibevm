@@ -18,7 +18,7 @@ use crate::cli::{InstallArgs, UpdateArgs};
 /// Build the `InstallArgs` that `vibe update`'s whole-graph path delegates
 /// with, and that `build_install_resolver` reads. `vibe update` carries no
 /// `--registry` / `--git` / feature flags, so those default off.
-pub(super) fn install_args_from(args: &UpdateArgs) -> InstallArgs {
+pub(crate) fn install_args_from(args: &UpdateArgs) -> InstallArgs {
     InstallArgs {
         target_pair: Default::default(),
         link_mode: None,

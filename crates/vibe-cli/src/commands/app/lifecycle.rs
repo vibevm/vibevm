@@ -193,9 +193,22 @@ pub(crate) fn update_all(
     let mut rows = Vec::new();
     let mut warned = false;
     let mut candidates = Vec::new();
+    let mut provider_items = std::collections::BTreeMap::new();
+    let origins = vibe_app::provider::load_provider_installations(&settings)?;
+    let mut wanted = std::collections::BTreeSet::new();
+    for raw in &args.packages {
+        let qualified = super::short_name::installed(ctx, "vibe update -g", &settings, raw)?;
+        let (_, installed) = vibe_app::installed(&settings, &index, &qualified)?;
+        wanted.insert((
+            installed.package.group.clone(),
+            installed.package.name.clone(),
+        ));
+    }
+    let selector = args.registry.clone();
     for record in index.installations.values() {
         let package = &record.package;
-        if record.lifecycle.superseded_by.is_some()
+        if (!wanted.is_empty() && !wanted.contains(&(package.group.clone(), package.name.clone())))
+            || record.lifecycle.superseded_by.is_some()
             || !seen.insert((package.group.clone(), package.name.clone()))
         {
             continue;
@@ -209,6 +222,28 @@ pub(crate) fn update_all(
             skipped.push(spelling);
             continue;
         }
+        args.registry = selector.clone();
+        if wanted.is_empty()
+            && let Some(alias) = selector
+                .as_deref()
+                .filter(|p| !p.is_dir())
+                .and_then(|p| p.to_str())
+            && let Some(row) = crate::commands::provider_packages::trusted(&settings)?.get(alias)
+            && row.provider.is_some()
+            && origins
+                .get(&package.key())
+                .is_none_or(|r| r.provider_id != alias)
+        {
+            continue;
+        }
+        let named = crate::commands::provider_packages::select_update(
+            ctx,
+            &settings,
+            &mut args,
+            &spelling,
+            origins.get(&package.key()),
+            offline,
+        )?;
         let packages = Packages::for_request(
             &settings,
             args.registry.as_deref(),
@@ -216,23 +251,48 @@ pub(crate) fn update_all(
             offline,
             &source_operation,
         );
-        let (resolved, drift) = match packages.drift(ctx, &spelling, args.refresh)? {
-            global::refresh::Drift::Warned => {
-                warned = true;
+        let (resolved, drift) = if let Some(named) = named {
+            (named, false)
+        } else if let Some(r) = origins.get(&package.key()) {
+            let client = crate::commands::provider_packages::bound(&settings, &r.provider_id)?;
+            let platform = args.platform.as_deref().unwrap_or(std::env::consts::OS);
+            let arch = args.arch.as_deref().unwrap_or(std::env::consts::ARCH);
+            let item = client.resolve(&r.external_id, None, platform, arch, offline)?;
+            if item.name != r.name || item.namespace_group != r.namespace_group {
+                anyhow::bail!("provider returned a different package during update")
+            }
+            if item.version <= r.version {
                 continue;
             }
-            global::refresh::Drift::Replace(r) => (*r, true),
-            global::refresh::Drift::None => (
-                global::resolve_installed_update(
-                    &settings,
-                    args.registry.as_deref(),
-                    embedded_root.as_deref(),
-                    &spelling,
-                    offline,
-                    &source_operation,
-                )?,
-                false,
-            ),
+            let resolved = client.stage_resolved_package(&item, platform, arch, offline, None)?;
+            provider_items.insert(resolved.package.key(), item);
+            (resolved, false)
+        } else if record
+            .source_evidence
+            .as_ref()
+            .and_then(|e| e.source_url.as_deref())
+            .is_some_and(|url| url.starts_with("vibepkg:"))
+        {
+            continue;
+        } else {
+            match packages.drift(ctx, &spelling, args.refresh)? {
+                global::refresh::Drift::Warned => {
+                    warned = true;
+                    continue;
+                }
+                global::refresh::Drift::Replace(r) => (*r, true),
+                global::refresh::Drift::None => (
+                    global::resolve_installed_update(
+                        &settings,
+                        args.registry.as_deref(),
+                        embedded_root.as_deref(),
+                        &spelling,
+                        offline,
+                        &source_operation,
+                    )?,
+                    false,
+                ),
+            }
         };
         let installed_newest = index
             .installations
@@ -332,6 +392,9 @@ pub(crate) fn update_all(
             &resolved,
             &source_operation,
         )?;
+        if let Some(item) = provider_items.remove(&outcome.key) {
+            crate::commands::provider_packages::record(&settings, item)?;
+        }
         global::auto_export_system(&settings, &outcome.key, &args.steps.launchers)?;
         render(ctx, &outcome)?;
         // A bulk update gives slots new versions too, so the user's own

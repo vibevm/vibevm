@@ -22,7 +22,7 @@ kind = "cli"
 launcher = "mini-steam-provider"
 
 [[installer_options]]
-id = "linux-x86_64"
+id = "linux-x86-64"
 name = "Linux x86_64"
 platform = "linux"
 platform_name = "Linux"
@@ -64,7 +64,7 @@ args = ["$app_root/mini_steam_provider.py"]
 default = true
 
 [[installer_options]]
-id = "macos-x86_64"
+id = "macos-x86-64"
 name = "macOS x86_64"
 platform = "macos"
 platform_name = "macOS"
@@ -106,7 +106,7 @@ args = ["$app_root/mini_steam_provider.py"]
 default = true
 
 [[installer_options]]
-id = "windows-x86_64"
+id = "windows-x86-64"
 name = "Windows x86_64"
 platform = "windows"
 platform_name = "Windows"

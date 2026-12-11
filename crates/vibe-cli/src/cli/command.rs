@@ -27,6 +27,8 @@ pub enum Command {
     /// List the packages recorded in the project's lockfile.
     #[command(display_order = grouped_help::PACKAGES)]
     List(ListArgs),
+    /// Portable package archives.
+    Pkg(PkgArgs),
 
     /// List every extension declaration in the selected installed world.
     #[command(display_order = grouped_help::PACKAGES)]

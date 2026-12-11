@@ -30,7 +30,7 @@ fn app_run_preserves_literal_extra_arguments() {
         panic!("expected app run");
     };
     assert_eq!(package, "app:org.example/tool");
-    assert_eq!(launcher_id, "console");
+    assert_eq!(launcher_id.as_deref(), Some("console"));
     assert_eq!(args, ["two words", "$HOME", "--flag", "x;y"]);
 }
 

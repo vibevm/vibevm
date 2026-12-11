@@ -56,7 +56,7 @@ launcher = "mini-steam-provider"
             python = 'python' if platform == 'windows' else 'python3'
             text += f'''
 [[installer_options]]
-id = "{platform}-{arch}"
+id = "{platform}-{arch.replace('_', '-')}"
 name = "{label} {arch}"
 platform = "{platform}"
 platform_name = "{label}"

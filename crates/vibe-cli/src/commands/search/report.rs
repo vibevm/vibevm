@@ -52,7 +52,7 @@ impl PolicySkippedRegistry {
 pub(super) struct HitRow {
     pub(super) kind: String,
     /// The package's group, when the registry that answered named it.
-    #[serde(skip_serializing)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) group: Option<String>,
     pub(super) name: String,
     pub(super) latest_stable: Option<String>,

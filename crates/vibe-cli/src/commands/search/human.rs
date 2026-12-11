@@ -63,7 +63,9 @@ fn view_in(report: &SearchReport, width: usize, rule: usize, l: UiLang) -> Strin
                 Meta::note(&hit.registry),
                 Meta::note(format!("{} {}", l.tr("score", "совпадений:"), hit.score)),
             ];
-            if hit.source != "index" {
+            if hit.source == "provider" {
+                meta.push(Meta::State("provider".into()));
+            } else if hit.source != "index" {
                 meta.push(Meta::State(
                     l.tr(
                         "full-scan",

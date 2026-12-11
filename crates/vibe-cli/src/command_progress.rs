@@ -88,6 +88,7 @@ pub(crate) fn policy(command: &Command, terminal_attached: bool) -> CommandPolic
     match command {
         Command::Kit(_) => FiniteFallback("Command kit"),
         Command::Init(_) => FiniteFallback("Command init"),
+        Command::Pkg(_) => FiniteFallback("Packing package"),
         Command::List(_) => FiniteFallback("Command list"),
         Command::Extensions(args) => match &args.command {
             None => FastMetadata,

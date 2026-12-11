@@ -269,6 +269,7 @@ fn run() -> ExitCode {
                     .and_then(|_| discover_embedded_root());
                 commands::init::run(&ctx, args, embedded, cli.offline)
             }
+            Command::Pkg(args) => commands::pkg_pack::run(&ctx, args),
             Command::List(args) => commands::list::run(&ctx, args),
             Command::Extensions(args) => match args.command {
                 // Bare `vibe extensions` keeps its exhaustive-registry report;
@@ -339,6 +340,9 @@ fn run() -> ExitCode {
                     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }),
                 ),
             ),
+            Command::Outdated(args) if args.global => {
+                commands::app::global_outdated(&ctx, cli.offline)
+            }
             Command::Outdated(args) => commands::outdated::run(&ctx, args),
             Command::Search(args) => {
                 // The composition root reads the search command's environment overrides; the
@@ -389,7 +393,16 @@ fn run() -> ExitCode {
             }
             Command::Check(args) => commands::check::run(&ctx, args),
             Command::Prompt(args) => commands::prompt::run(&ctx, args),
-            Command::Doc(args) => dispatch_doc::run(&ctx, args, doc_env(&ctx, self_loc.as_ref())),
+            Command::Doc(args) => dispatch_doc::run(
+                &ctx,
+                args,
+                doc_env(
+                    &ctx,
+                    std::env::var_os("VIBE_SETTINGS"),
+                    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }),
+                    self_loc.as_ref(),
+                ),
+            ),
             Command::Facts(args) => commands::facts::run(&ctx, args),
             Command::Requirements(args) => commands::requirements::run(&ctx, args),
             Command::Units(args) => commands::units::run(&ctx, args),
@@ -558,34 +571,8 @@ fn run() -> ExitCode {
     composition::finish(&ctx, &cancellation, result, preview_only)
 }
 
-fn doc_env(
-    ctx: &output::Context,
-    self_loc: Option<&commands::vvm::SelfLocation>,
-) -> commands::doc::DocEnv {
-    // The documentation library reads no ambient environment of
-    // its own: the settings dir, the operator's home, the temp
-    // root, the tree and the running binary are resolved HERE and
-    // travel down as data (PROP-057 ##PIPE-EXAMPLE-RUNNER).
-    commands::doc::DocEnv {
-        progress: ctx.progress(),
-        settings: std::env::var_os("VIBE_SETTINGS"),
-        home: std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }),
-        temp: std::env::temp_dir(),
-        cwd: std::env::current_dir().ok(),
-        current_exe: std::env::current_exe().ok(),
-        pid: std::process::id(),
-        // The reader's shell is kept in the VVM store, so the
-        // root is the one `vibe self` resolves — the running
-        // version's own when managed, else the install base.
-        install_root: commands::vvm::resolve_root(
-            self_loc.map(|l| l.root.clone()),
-            read_env_opt(commands::vvm::VIBEVM_INSTALL_ROOT_ENV).map(PathBuf::from),
-            dirs::home_dir(),
-        ),
-        unattended: ctx.is_unattended(),
-        json: ctx.is_json(),
-    }
-}
+mod main_doc_env;
+use main_doc_env::doc_env;
 
 /// Read a nonempty environment override at the composition root, as required
 /// by the Phase-5 `ambient-env` rule.

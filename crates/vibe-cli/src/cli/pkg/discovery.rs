@@ -8,6 +8,9 @@ use std::path::PathBuf;
 
 #[derive(Debug, clap::Args)]
 pub struct OutdatedArgs {
+    /// Check globally installed apps.
+    #[arg(short, long)]
+    pub global: bool,
     /// Project root with `vibe.toml`. Defaults to current directory.
     #[arg(long, default_value = ".")]
     pub path: PathBuf,

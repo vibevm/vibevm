@@ -40,6 +40,7 @@ use crate::output;
 
 mod human;
 mod layout;
+mod provider;
 mod purl;
 mod report;
 mod spot_local;
@@ -208,7 +209,7 @@ pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()
     let mut policy_skipped = Vec::new();
     let mut full_scanned: Vec<String> = Vec::new();
     let mut full_scan_unsupported: Vec<UnreachableRegistry> = Vec::new();
-    let mut by_pkg: HashMap<(String, String), HitRow> = HashMap::new();
+    let mut by_pkg: HashMap<(Option<String>, String, String), HitRow> = HashMap::new();
     // Package name → the short names a consulted registry has ISSUED
     // for it (PROP-008 §2.6). Accumulated across the whole walk and
     // stamped onto the rows at the end, so the de-duplication that
@@ -221,6 +222,16 @@ pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()
     let mut search_failed = false;
     for (registry_index, reg) in target_registries.iter().enumerate() {
         if reg.effective_type() == vibe_core::manifest::RegistryType::Provider {
+            if provider::search(
+                reg,
+                &query,
+                kind_filter,
+                args.limit,
+                env.offline,
+                &mut by_pkg,
+            )? {
+                searched.push(reg.name.clone());
+            }
             continue;
         }
         let mut component_failed = false;
@@ -543,26 +554,7 @@ pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()
         return Ok(());
     }
 
-    if ctx.is_quiet() {
-        if super::tg_i18n::current_lang() == super::tg_i18n::UiLang::Ru {
-            ctx.summary(&format!(
-                "Результаты поиска: {} · проверено реестров: {}",
-                hits.len(),
-                searched.len()
-            ));
-            return Ok(());
-        }
-        ctx.summary(&format!(
-            "vibe search: {} hit{} across {} registr{}",
-            hits.len(),
-            if hits.len() == 1 { "" } else { "s" },
-            searched.len(),
-            if searched.len() == 1 { "y" } else { "ies" },
-        ));
-        return Ok(());
-    }
-
-    human::render(ctx, &report)
+    render_result(ctx, &report)
 }
 
 mod support;

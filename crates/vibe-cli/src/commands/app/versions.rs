@@ -195,6 +195,35 @@ impl Domains for RegistryDomains {
         mut query: vibe_registry::templates::DomainQuery,
     ) -> Result<DomainObservation, String> {
         query.force_cache_only |= self.cache_only || self.offline;
+        if let Some(r) = crate::commands::provider_packages::for_target(
+            &self.settings,
+            &format!("{group}/{name}"),
+        )
+        .map_err(|e| e.to_string())?
+        {
+            let vv = if query.force_cache_only {
+                vec![r.version]
+            } else {
+                crate::commands::provider_packages::bound(&self.settings, &r.provider_id)
+                    .map_err(|e| e.to_string())?
+                    .versions(&r.external_id, false)
+                    .map_err(|e| e.to_string())?
+            };
+            return Ok(DomainObservation {
+                domain: Domain {
+                    versions: vv
+                        .into_iter()
+                        .map(|version| DomainVersion {
+                            version,
+                            origin: Origin::Published,
+                            platform_available: None,
+                        })
+                        .collect(),
+                    ..Default::default()
+                },
+                presence: PackagePresence::Present,
+            });
+        }
         let parsed = Group::parse(group).map_err(|error| error.to_string())?;
         let Some(layer) = vibe_registry::templates::active() else {
             // No layer means no template cache and no template

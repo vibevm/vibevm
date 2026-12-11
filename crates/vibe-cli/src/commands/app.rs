@@ -44,7 +44,7 @@ pub(crate) mod versions;
 mod views;
 mod wizard;
 
-use launch::{launcher_listing, run_launcher};
+use launch::launcher_listing;
 use specmark::spec;
 use views::{print_installers, print_list, print_listing};
 
@@ -485,19 +485,14 @@ pub fn run(
             package,
             launcher_id,
             args,
-        } => {
-            let package = from_home(ctx, "vibe app run", &app_home, &package)?;
-            let code = ctx.suspend_progress(|| {
-                run_launcher(
-                    &app_home,
-                    &package,
-                    &launcher_id,
-                    &args,
-                    project_root.as_deref(),
-                )
-            })?;
-            Ok(Some(code))
-        }
+        } => launch::run_command(
+            ctx,
+            &app_home,
+            &package,
+            launcher_id,
+            &args,
+            project_root.as_deref(),
+        ),
         AppCommand::Running => {
             runtime::running(ctx, &app_home)?;
             Ok(None)
@@ -539,50 +534,24 @@ pub fn run(
             package,
             launcher,
             args,
-        } => {
-            let (package, launcher) = catalog::start_target(&package, launcher)?;
-            // After the `#<launcher id>` split, what is left is the package
-            // the short name may stand for.
-            let package = from_home(ctx, "vibe app start", &app_home, &package)?;
-            let Some(id) = catalog::start_launcher_id(
-                ctx,
-                &app_home,
-                &package,
-                launcher,
-                project_root.as_deref(),
-            )?
-            else {
-                return Ok(None);
-            };
-            // `--json` answers a process id and a log instead of a status:
-            // a client drawing a start menu is not blocked by the program
-            // it launched (PROP-059 `#launcher-catalog`).
-            if ctx.is_json() {
-                catalog::start_detached(
-                    ctx,
-                    &app_home,
-                    &package,
-                    &id,
-                    &args,
-                    project_root.as_deref(),
-                )?;
-                return Ok(None);
-            }
-            let code = ctx.suspend_progress(|| {
-                run_launcher(&app_home, &package, &id, &args, project_root.as_deref())
-            })?;
-            // The program's lines are not blocks of ours, but the trailer
-            // still stands off them by the usual blank line.
-            output::language::mark(output::language::Stream::Err, output::language::Kind::Block);
-            ctx.trailer_on(
-                output::language::Stream::Err,
-                code == 0,
-                &format!(
-                    "exited {} · exit {code}",
-                    vibe_app::launcher_key(&package, &id)
-                ),
-            );
-            Ok(Some(code))
-        }
+        } => launch::start(
+            ctx,
+            &app_home,
+            package,
+            launcher,
+            args,
+            project_root.as_deref(),
+        ),
     }
+}
+
+pub(crate) fn global_outdated(ctx: &output::Context, offline: bool) -> Result<()> {
+    lifecycle::outdated(
+        ctx,
+        &global::settings_root()?,
+        None,
+        None,
+        offline,
+        &global::source_operation(Default::default())?,
+    )
 }

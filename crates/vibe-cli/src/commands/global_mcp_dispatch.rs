@@ -44,6 +44,21 @@ pub(crate) fn run_install(
     network: &mut vibe_net::NetworkGuard,
 ) -> Result<()> {
     install::prepare_ordinary_answers(ctx, &mut args)?;
+    if let Some(path) = super::repo_packages::archive(&args) {
+        if args.plan_only || args.stop_requested {
+            bail!("local archives cannot be staged in preview or stoppable mode; no files written")
+        }
+        if args.git.is_some()
+            || args.registry.is_some()
+            || args.user_project
+            || args.access_file.is_some()
+            || args.tg_account.is_some()
+        {
+            bail!("archive operand conflicts with the selected source or destination")
+        }
+        let stage = vibe_registry::vibepkg::extract_verified_archive(path)?;
+        return super::repo_packages::install_from_stage(ctx, args, embedded_root, offline, stage);
+    }
     if let Some(link) = super::tg_share_install::select(&args)? {
         if !args.global {
             refuse_configuration_input(&args.steps.choice, "workspace package acquisition")?;
@@ -103,6 +118,9 @@ pub(crate) fn run_install(
         // a probe that cannot answer falls through, so the application
         // path keeps producing its own errors exactly as before.
         ctx.progress().checkpoint()?;
+        if super::provider_packages::install(ctx, &mut args, embedded_root.as_deref(), offline)? {
+            return Ok(());
+        }
         if let Some(selection) =
             remap::claims_install_with_progress(&args, offline, &ctx.progress())
         {
@@ -252,6 +270,9 @@ pub(crate) fn run_uninstall(
             return remap::run_uninstall(ctx, &args);
         }
         return application::uninstall(ctx, args, offline);
+    }
+    if super::repo_packages::uninstall(ctx, &args)? {
+        return Ok(());
     }
     if !args.package.starts_with("mcp:") {
         if args.agent.is_some() {

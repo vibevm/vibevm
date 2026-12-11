@@ -100,6 +100,9 @@ pub struct UninstallArgs {
     /// without a terminal; mutually exclusive with `--drop-remap`.
     #[arg(long, conflicts_with = "drop_remap")]
     pub keep_remap: bool,
+    /// Retain the enrolled repositories when removing their package.
+    #[arg(long)]
+    pub keep_repo: bool,
 
     /// PROP-066 `#uninstall`: drop the orphaned remap rows with the
     /// package. Answers the question without a terminal.

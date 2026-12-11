@@ -40,13 +40,17 @@ pub fn uninstall(ctx: &output::Context, args: UninstallArgs, root_offline: bool)
     let proxy_image = proxy_image()?;
     let flat = StepDisplay::flat();
     let observe = Observation::new(ctx, true, &flat)?;
-    let removal = flat.around(ctx, || {
-        let operation = OperationContext {
-            chooser: None,
-            feature_chooser: None,
-            ..operation(ctx, &settings, root_offline, &proxy_image, None, &observe)
-        };
-        vibe_app::uninstall(&operation, &package, &remove_request(&args))
-    })?;
+    let operation = OperationContext {
+        chooser: None,
+        feature_chooser: None,
+        ..operation(ctx, &settings, root_offline, &proxy_image, None, &observe)
+    };
+    let removal = crate::commands::provider_packages::removal::remove(
+        ctx,
+        &settings,
+        &operation,
+        &package,
+        &remove_request(&args),
+    )?;
     render_removal(ctx, &removal)
 }

@@ -390,6 +390,7 @@ pub(crate) fn install_with_selected(
         }
     });
     let outcome = display.report(ctx, outcome)?;
+    crate::commands::provider_packages::sync(&settings, &outcome.key, &resolved)?;
     auto_export_system(&settings, &outcome.key, &args.steps.launchers)?;
     // `--write-version-file` writes the version this install resolved to,
     // and is reported in the same document (PROP-075
@@ -422,11 +423,11 @@ pub(crate) fn install_with_selected(
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-059#commands")]
 pub fn update(
     ctx: &output::Context,
-    args: UpdateArgs,
+    mut args: UpdateArgs,
     embedded_root: Option<PathBuf>,
     root_offline: bool,
 ) -> Result<()> {
-    if args.packages.is_empty() {
+    if args.packages.is_empty() || (args.global && args.packages.len() > 1 && !args.all) {
         return super::lifecycle::update_all(ctx, args, embedded_root, root_offline);
     }
     if args.packages.len() != 1 || args.all {
@@ -441,6 +442,15 @@ pub fn update(
     // answers the short name (PROP-008 `#INSTALLED-STATE-RESOLVES-LOCALLY`).
     let spelling =
         super::short_name::installed(ctx, "vibe update -g", &settings, &args.packages[0])?;
+    let provider_record = crate::commands::provider_packages::for_target(&settings, &spelling)?;
+    let selected = crate::commands::provider_packages::select_update(
+        ctx,
+        &settings,
+        &mut args,
+        &spelling,
+        provider_record.as_ref(),
+        root_offline,
+    )?;
     let packages = Packages::for_request(
         &settings,
         args.registry.as_deref(),
@@ -448,17 +458,32 @@ pub fn update(
         root_offline,
         &source_operation,
     );
-    let resolved = match packages.drift(ctx, &spelling, args.refresh)? {
-        refresh::Drift::Warned => return Ok(()),
-        refresh::Drift::Replace(r) => *r,
-        refresh::Drift::None => resolve_installed_update(
+    let mut item = None;
+    let resolved = if let Some(selected) = selected {
+        selected
+    } else if let Some(r) = &provider_record {
+        let (p, i) = crate::commands::provider_packages::staged_update(
             &settings,
-            args.registry.as_deref(),
-            embedded_root.as_deref(),
-            &spelling,
+            r,
             root_offline,
-            &source_operation,
-        )?,
+            args.platform.as_deref().unwrap_or(std::env::consts::OS),
+            args.arch.as_deref().unwrap_or(std::env::consts::ARCH),
+        )?;
+        item = Some(i);
+        p
+    } else {
+        match packages.drift(ctx, &spelling, args.refresh)? {
+            refresh::Drift::Warned => return Ok(()),
+            refresh::Drift::Replace(r) => *r,
+            refresh::Drift::None => resolve_installed_update(
+                &settings,
+                args.registry.as_deref(),
+                embedded_root.as_deref(),
+                &spelling,
+                root_offline,
+                &source_operation,
+            )?,
+        }
     };
     let before = installed_keys(&settings);
     let outcome = update_one(
@@ -470,6 +495,9 @@ pub fn update(
         &source_operation,
     )?;
     auto_export_system(&settings, &outcome.key, &args.steps.launchers)?;
+    if let Some(i) = item {
+        crate::commands::provider_packages::record(&settings, i)?;
+    }
     render(ctx, &outcome)?;
     apply_extras(
         ctx,
@@ -539,5 +567,7 @@ pub(crate) fn update_one(
         };
         report_parked(ctx, vibe_app::update(&operation, resolved, &request))
     });
-    display.report(ctx, outcome).map_err(Into::into)
+    let outcome = display.report(ctx, outcome)?;
+    crate::commands::provider_packages::sync(&settings, &outcome.key, resolved)?;
+    Ok(outcome)
 }

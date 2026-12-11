@@ -134,3 +134,7 @@ mod tg_share_install;
 
 pub(crate) mod tg_auth;
 mod tg_qr;
+
+pub(crate) mod pkg_pack;
+pub(crate) mod provider_packages;
+pub(crate) mod repo_packages;

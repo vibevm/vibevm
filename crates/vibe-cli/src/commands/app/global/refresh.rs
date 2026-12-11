@@ -53,6 +53,20 @@ impl Packages {
         }
     }
     pub(crate) fn inspect(&self, spelling: &str, record: &Installation) -> Result<LatestVersion> {
+        if let Some(r) =
+            crate::commands::provider_packages::for_target(&self.settings, &record.package.key())?
+        {
+            let client = crate::commands::provider_packages::bound(&self.settings, &r.provider_id)?;
+            let v = client
+                .versions(&r.external_id, self.offline)?
+                .into_iter()
+                .max()
+                .ok_or_else(|| anyhow::anyhow!("provider has no published versions"))?;
+            return Ok(LatestVersion {
+                version: v.to_string(),
+                content_hash: None,
+            });
+        }
         let held = spot(record);
         if let Some(link) = record
             .source_evidence

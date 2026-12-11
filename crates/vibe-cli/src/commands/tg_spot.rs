@@ -37,11 +37,11 @@ fn map_peer_kind(kind: SpotPeerKindArg) -> PeerKind {
     }
 }
 
-struct CliJoinConsent {
+pub(super) struct CliJoinConsent {
     auto_yes: bool,
     attended: bool,
 }
-fn join_consent(ctx: &output::Context, yes: bool) -> CliJoinConsent {
+pub(super) fn join_consent(ctx: &output::Context, yes: bool) -> CliJoinConsent {
     CliJoinConsent {
         auto_yes: yes,
         attended: !ctx.is_json()
@@ -108,6 +108,7 @@ pub(crate) fn run_spot_repo_cmd(
 ) -> Result<()> {
     let reg_path = settings.join("registry.toml");
     match cmd {
+        TgSpotSubcommand::ExportPackage(args) => super::pkg_pack::export(ctx, settings, args),
         TgSpotSubcommand::Copy(args) => copy::run(ctx, settings, args, offline),
         TgSpotSubcommand::Cache { command } => cache_cli::run(ctx, settings, command, offline),
         TgSpotSubcommand::RestoreFromCache(args) => {

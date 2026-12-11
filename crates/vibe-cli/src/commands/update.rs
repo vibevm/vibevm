@@ -35,6 +35,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary");
 mod all;
 mod draft;
 mod inputs;
+pub(crate) use inputs::install_args_from as acquisition_args;
 pub(crate) mod lifecycle;
 mod prepare;
 pub(crate) mod review;

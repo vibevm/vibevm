@@ -563,3 +563,19 @@ pub(crate) use preview::preview_project_requirements;
 #[cfg(test)]
 #[path = "packages/selection_tests.rs"]
 mod selection_tests;
+
+pub(crate) fn install_cached(
+    ctx: &output::Context,
+    cached: &vibe_registry::CachedPackage,
+    spelling: &str,
+) -> Result<()> {
+    let mut home = RemapHome::open()?;
+    let installed = {
+        let _lock = home.lock()?;
+        let offer = checked_offer(cached, &PackageRef::parse(spelling)?)?;
+        let row = adopt_cached(&mut home, cached, offer, None)?;
+        home.save()?;
+        row
+    };
+    report(ctx, &home, &[installed])
+}

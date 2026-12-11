@@ -1,5 +1,5 @@
 //! Install a verified single-message package using the normal placement transaction.
-use super::{app::global, install, tg::open_spot_transport};
+use super::tg::open_spot_transport;
 use crate::{cli::InstallArgs, output};
 use anyhow::{Result, bail};
 use std::path::PathBuf;
@@ -44,7 +44,7 @@ pub(super) fn select(args: &InstallArgs) -> Result<Option<TelegramMessageLink>> 
 }
 pub(super) fn run(
     ctx: &output::Context,
-    mut args: InstallArgs,
+    args: InstallArgs,
     embedded: Option<PathBuf>,
     offline: bool,
     link: &TelegramMessageLink,
@@ -60,17 +60,6 @@ pub(super) fn run(
         offline || args.offline,
         transport.as_ref(),
     )?;
-    let cached = fetched.into_store(&vibe_registry::store::store_root()?)?;
-    let r = &cached.resolved;
-    let spelling = format!("{}/{}@={}", r.group, r.name, r.version);
-    args.packages = vec![spelling.clone()];
-    if args.global {
-        let app = vibe_app::ResolvedPackage::from_cached(cached, &spelling)?;
-        return global::install_with_selected(ctx, args, embedded, offline, Some(app));
-    }
-    let row = serde_json::from_value(
-        serde_json::json!({"group":r.group,"name":r.name,"version":r.version,"kind":cached.manifest.require_package()?.kind,"content_hash":cached.content_hash,"source_url":cached.source_uri,"source_kind":"registry"}),
-    )?;
-    args.message_pin = Some(Box::new(row));
-    install::run_direct(ctx, args, embedded, offline)
+    let stage = vibe_registry::vibepkg::stage_from_fetched_message(fetched)?;
+    super::repo_packages::install_from_stage(ctx, args, embedded, offline, stage)
 }

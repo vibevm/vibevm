@@ -503,3 +503,11 @@ fn trust_policy(settings: &SettingsRoot) -> Result<TrustPolicy> {
 #[cfg(test)]
 #[path = "short_name/tests.rs"]
 mod tests;
+
+pub(crate) fn native_candidates(sources: &Sources, name: &str) -> Result<Vec<String>> {
+    Ok(lookup(sources, name)?
+        .eligible()
+        .into_iter()
+        .map(|c| format!("{}/{}", c.group, c.package_name(name)))
+        .collect())
+}

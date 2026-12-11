@@ -40,6 +40,8 @@ mod lifecycle;
 mod mcp;
 mod operations;
 mod pkg;
+mod pkg_pack;
+pub use pkg_pack::*;
 mod prefs;
 mod progress;
 mod prompt;

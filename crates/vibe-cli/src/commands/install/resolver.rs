@@ -135,7 +135,7 @@ pub(crate) fn build_install_resolver_deferred(
     )
 }
 
-pub(super) fn build_with_login(
+pub(crate) fn build_with_login(
     request: vibe_package_source::InstallResolverRequest<'_>,
     global: vibe_core::GlobalRegistrySource,
 ) -> Result<InstallResolver> {
