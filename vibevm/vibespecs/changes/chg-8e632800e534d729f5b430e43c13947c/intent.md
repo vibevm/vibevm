@@ -1,0 +1,3 @@
+# Intent
+
+Replace the misleading `WtError::ConfigParse` (`failed to parse vwt/family.json ... fix the TOML syntax or remove the malformed file`) wrapper returned when refusing non-leaf worktree removal with a dedicated typed `WtError::LivingChildren` diagnostic on `spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY`. The diagnostic names the parent branch (or path), lists living child branch names (falling back to worktree paths when detached) instead of internal node IDs (`wt2`, `wt3`), and states both remedies (`--reparent` naming the surviving ancestor target, or `--recursive` to remove the whole subtree).

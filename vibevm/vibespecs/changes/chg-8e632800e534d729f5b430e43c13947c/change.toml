@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-8e632800e534d729f5b430e43c13947c"
+selected_node = "."
+slug = "wt-living-children-error"
+title = "Report child branch names when refusing parent worktree removal"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

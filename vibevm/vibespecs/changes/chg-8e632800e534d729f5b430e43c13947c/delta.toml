@@ -1,0 +1,7 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY"
+base = "sha256:6a8a57c788f1410ca120771d73eacc17714cfa6cc6892e5844fd196863f6a0ce"
+payload = "payload/op-001.xml"
