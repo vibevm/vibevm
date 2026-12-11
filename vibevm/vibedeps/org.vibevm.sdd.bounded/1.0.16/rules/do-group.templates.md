@@ -55,6 +55,8 @@ Append members and edges for larger groups. Record a repo-level dialect where it
 
 ## SYNC-CONTRACT.toml
 
+Immediately after Owner Gate 1, the hub writes `SYNC-CONTRACT.toml` once with `status = "owner-frozen"`; every `T0-FROZEN` vote attests to that final file digest, while `GROUP-STATE.toml` records `t0-draft` → `t0-frozen`.
+
 ```toml
 schema = 1
 contract_rev = 1

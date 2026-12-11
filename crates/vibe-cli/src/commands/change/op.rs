@@ -54,11 +54,16 @@ pub(super) fn run(ctx: &Context, args: ChangeOpArgs) -> anyhow::Result<Option<u8
             title,
             fields: f,
             relates,
+            payload_file,
         } => {
-            payload = Some(PayloadInput::Add {
-                title,
-                fields: fields(f),
-                relates,
+            payload = Some(match payload_file {
+                Some(path) => PayloadInput::AddFile(path),
+                None => PayloadInput::Add {
+                    title: title
+                        .ok_or_else(|| anyhow::anyhow!("add requires --title or --payload-file"))?,
+                    fields: fields(f),
+                    relates,
+                },
             });
             (common, Add, None, None, None, Some(parent))
         }

@@ -127,6 +127,7 @@ pub(super) fn after_install(
         for provider in providers {
             let filter = DeclaredSkillFilter::all()
                 .with_agents(&agents)
+                .with_adopt_matching()
                 .with_provider(&provider)
                 .with_offline(offline);
             prepare_declared_skill_projection(root, &filter, Scope::Project)?.install(false)?;

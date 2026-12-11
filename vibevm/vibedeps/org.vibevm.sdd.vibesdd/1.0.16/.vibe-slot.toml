@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:35cc1342975b6dc45f63f4b17e7e7e218c8e98ad8c76a01cc2f9f0b8448b873f"
+source_hash = "sha256:151c7521948f5c90147271b6d100b6fe728e37648886fa441c9f12ccf1be75e7"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:5174f7b68ec4b0edf0404fe0bc6d04985ca3f9b9f81f07bda550b5d20d330785"
+derived_hash = "sha256:7a7fc5b9b8ad875b53711b8b1b03fad421722c23d2fffc1e90dd3e32c52303cc"
 
 [[file]]
 path = "README.xml"
@@ -108,7 +108,7 @@ source = "skills/vibe-change/SKILL.md"
 
 [[file]]
 path = "skills/vibe-change/references/start.md"
-sha256 = "5cec6b3135563b246a4d497d52e31bde7b9fc387950753d528b871a06d66175b"
+sha256 = "c286ac533ad1aa1283a4752f2ec52726644434eef6e9fec57340edd49f319be0"
 disposition = "copied"
 source = "skills/vibe-change/references/start.md"
 

@@ -12,6 +12,7 @@ pub struct ChangeOpArgs {
 pub struct ChangeOpCommon {
     #[command(flatten)]
     pub target_pair: crate::cli::TargetPairArgs,
+    /// ID of the open change that will own this operation.
     #[arg(long)]
     pub change: String,
     #[arg(long)]
@@ -21,12 +22,14 @@ pub struct ChangeOpCommon {
     pub pin: bool,
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
+    /// Address: spec://<group>/<name>/common/<doc>[#<id>].
     #[arg(long)]
     pub target: String,
 }
 
 #[derive(Debug, clap::Args)]
 pub struct BodyArgs {
+    /// Plain paragraph text. For XML fact markup on add or replace, use --payload-file.
     #[arg(long, conflicts_with = "body_file")]
     pub body: Option<String>,
     #[arg(long)]
@@ -35,6 +38,7 @@ pub struct BodyArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct UnitArgs {
+    /// Unit kind, e.g. req, scenario, principle, prop, design or guide.
     #[arg(long)]
     pub kind: Option<String>,
     #[arg(long)]
@@ -47,7 +51,7 @@ pub struct UnitArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum ChangeOpVerb {
-    /// Stage creation of a native XML document; only apply writes the baseline.
+    /// Stage creation of a native XML document; only fold writes the baseline.
     AddDoc {
         #[command(flatten)]
         common: ChangeOpCommon,
@@ -68,10 +72,15 @@ pub enum ChangeOpVerb {
     Add {
         #[command(flatten)]
         common: ChangeOpCommon,
+        /// Parent document or unit address; omit #root for an add-doc document.
         #[arg(long)]
         parent: String,
-        #[arg(long)]
-        title: String,
+        /// New unit title (unless the XML payload supplies the unit).
+        #[arg(long, required_unless_present = "payload_file")]
+        title: Option<String>,
+        /// XML spec containing the complete new unit, including any fact markup.
+        #[arg(long, conflicts_with_all = ["title", "kind", "key", "label", "body", "body_file", "relates"])]
+        payload_file: Option<PathBuf>,
         #[command(flatten)]
         fields: UnitArgs,
         #[arg(long)]
@@ -117,6 +126,7 @@ pub enum ChangeOpVerb {
     Move {
         #[command(flatten)]
         common: ChangeOpCommon,
+        /// Parent document or unit address; omit #root for an add-doc document.
         #[arg(long)]
         parent: String,
     },

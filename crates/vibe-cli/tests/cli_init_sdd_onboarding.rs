@@ -139,6 +139,48 @@ fn vibe_init_with_registry_seeds_vibesdd_and_install_bootstraps_and_projects_ski
 }
 
 #[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-094#SDD-1016-DO-AND-SHORT-SKILLS"
+)]
+fn install_recovers_only_byte_identical_unreceipted_skills() -> Result<()> {
+    let c = Consumer::new()?;
+    c.run(&["init"], true)?;
+    c.run(&["install"], true)?;
+    let local = c.root.join(".vibe");
+    fs::remove_dir_all(&local)?;
+    c.run(&["install"], true)?;
+    for name in ["package-skills.toml", "specmap-authority.json"] {
+        assert!(local.join(name).is_file(), "{name}");
+    }
+    let skill = c.root.join(".agents/skills/vibe/SKILL.md");
+    let original = fs::read(&skill)?;
+    let mut altered = original.clone();
+    altered[0] ^= 1;
+    for extra in [false, true] {
+        fs::remove_dir_all(&local)?;
+        if extra {
+            fs::write(&skill, &original)?;
+            fs::write(skill.with_file_name("extra"), "keep")?;
+        } else {
+            fs::write(&skill, &altered)?;
+        }
+        let error = c.run(&["install"], true).unwrap_err().to_string();
+        assert!(
+            error.contains("refusing unowned project skill target"),
+            "{error}"
+        );
+        assert_eq!(
+            fs::read(&skill)?,
+            if extra { &original } else { &altered }.as_slice()
+        );
+        if extra {
+            assert_eq!(fs::read(skill.with_file_name("extra"))?, b"keep");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn vibe_init_openspec_and_speckit_with_registry_seed_and_project_skills() -> Result<()> {
     for (mode, flow) in [("openspec", "vibeopenspec"), ("speckit", "vibespeckit")] {
         let c = Consumer::new()?;
@@ -170,18 +212,22 @@ fn diagnose_reaches_l7_after_zero_config_init_and_install() -> Result<()> {
     let c = Consumer::new()?;
     c.run(&["init"], true)?;
     // L7 measures a committed consumer with a resolved host edge, not just an installed slot.
-    fs::create_dir_all(c.root.join("crates/x/src"))?;
+    fs::create_dir_all(c.root.join("src"))?;
+    fs::write(
+        c.root.join("Cargo.toml"),
+        "[package]\nname = \"consumer\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )?;
     fs::create_dir_all(c.root.join("spec"))?;
     fs::write(
         c.root.join("specmap.toml"),
-        "namespace='local.consumer/consumer'\nscan_roots=['crates/x']\nspec_roots=['spec']\n",
+        "namespace='local.consumer/consumer'\nscan_roots=['.']\nspec_roots=['spec']\n",
     )?;
     fs::write(
         c.root.join("spec/Consumer.xml"),
         r#"<spec xmlns="https://vibevm.org/spec/1"><section id="Ready" title="Ready" kind="req"><p>Ready to use.</p></section></spec>"#,
     )?;
     fs::write(
-        c.root.join("crates/x/src/lib.rs"),
+        c.root.join("src/lib.rs"),
         "#[spec(informs = \"spec://local.consumer/consumer/Consumer#Ready\")]\nfn ready() {}\n",
     )?;
     c.run(&["install"], true)?;

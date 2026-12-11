@@ -1,6 +1,6 @@
 [meta]
 generated_by = "vibe 1.0.13"
-generated_at = "2026-12-11T16:41:37Z"
+generated_at = "2026-12-11T18:04:47Z"
 schema_version = 7
 root_dependencies = [
     "stack:org.vibevm.ai-native/rust-ai-native@^1.0.16",
@@ -20,7 +20,7 @@ group = "org.vibevm.sdd"
 version = "1.0.16"
 authors = ["Oleg Chirukhin"]
 source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.sdd/bounded/v1.0.16"
-content_hash = "sha256:35759dc9dcd0192e48bc3856cf9adcdf7d126473baede02e25ff440cec8ec312"
+content_hash = "sha256:cd77726e8bcd5ee41d8c3122ddb1ceb1585acb96f608c1a3bfee5ef79b283710"
 files_written = []
 admitted_by = "root-edge"
 source_kind = "local"
@@ -32,7 +32,7 @@ group = "org.vibevm.sdd"
 version = "1.0.16"
 authors = ["Oleg Chirukhin"]
 source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.sdd/quickplan/v1.0.16"
-content_hash = "sha256:89d652c16cbf959081deb1cb553767010333855d1ad168b629ba808e32bd78ba"
+content_hash = "sha256:3bc9604dd55b02e655f7a82d0d57f9cf562763a252cf3bffd4ea09cffee95336"
 files_written = []
 admitted_by = "root-edge"
 source_kind = "local"
@@ -44,7 +44,7 @@ group = "org.vibevm.sdd"
 version = "1.0.16"
 authors = ["Oleg Chirukhin"]
 source_url = "file:///data/git/vibevm/vibevm/vibepacks/org.vibevm.sdd/vibesdd/v1.0.16"
-content_hash = "sha256:35cc1342975b6dc45f63f4b17e7e7e218c8e98ad8c76a01cc2f9f0b8448b873f"
+content_hash = "sha256:151c7521948f5c90147271b6d100b6fe728e37648886fa441c9f12ccf1be75e7"
 files_written = []
 dependencies = ["flow:org.vibevm.world/git-practices@=1.0.16"]
 admitted_by = "root-edge"

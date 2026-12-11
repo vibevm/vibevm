@@ -151,6 +151,13 @@ def read_optional_bytes(path: Path, code: str) -> bytes | None:
         raise GoalError(code, f"cannot read {path}: {exc}") from exc
 
 
+def read_config(path: Path, code: str) -> dict[str, Any]:
+    raw = read_optional_bytes(path, code)
+    if raw is None:
+        return {"schema": 1, "interaction_mode": "collab", "planning_profile": "standard"}
+    return parse_toml(raw, path)
+
+
 def parse_toml(raw: bytes, path: Path) -> dict[str, Any]:
     try:
         return tomllib.loads(raw.decode("utf-8"))
@@ -611,11 +618,10 @@ def read_snapshot(context: Path) -> dict[str, Any]:
     custody_raw = read_optional_bytes(context / "custody.toml", "GOAL_PLAN_INVALID")
     plan_raw = read_bytes(context / "plan.toml", "GOAL_PLAN_INVALID")
     config_path = context.parent.parent / "config.toml"
-    config_raw = read_bytes(config_path, "GOAL_PLAN_INVALID")
     settings = parse_toml(settings_raw, context / "settings.toml")
     custody = parse_toml(custody_raw, context / "custody.toml") if custody_raw is not None else {}
     plan = parse_toml(plan_raw, context / "plan.toml")
-    config = parse_toml(config_raw, config_path)
+    config = read_config(config_path, "GOAL_PLAN_INVALID")
     return {
         "settings_raw": settings_raw,
         "custody_raw": custody_raw,
@@ -645,7 +651,7 @@ def inputs_unchanged(context: Path, snapshot: dict[str, Any]) -> bool:
     current_settings = parse_toml(
         read_bytes(settings_path, "GOAL_INPUT_MOVED"), settings_path
     )
-    current_config = parse_toml(read_bytes(config_path, "GOAL_INPUT_MOVED"), config_path)
+    current_config = read_config(config_path, "GOAL_INPUT_MOVED")
     current_custody_raw = read_optional_bytes(context / "custody.toml", "GOAL_INPUT_MOVED")
     current_custody = (
         parse_toml(current_custody_raw, context / "custody.toml")

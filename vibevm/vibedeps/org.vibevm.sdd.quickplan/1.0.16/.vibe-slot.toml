@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:89d652c16cbf959081deb1cb553767010333855d1ad168b629ba808e32bd78ba"
+source_hash = "sha256:3bc9604dd55b02e655f7a82d0d57f9cf562763a252cf3bffd4ea09cffee95336"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:89d652c16cbf959081deb1cb553767010333855d1ad168b629ba808e32bd78ba"
+derived_hash = "sha256:3bc9604dd55b02e655f7a82d0d57f9cf562763a252cf3bffd4ea09cffee95336"
 
 [[file]]
 path = "LICENSE.md"
@@ -18,13 +18,19 @@ source = "README.md"
 
 [[file]]
 path = "skills/steward-campaign/SKILL.md"
-sha256 = "be25b07a2d4b111f76be0cffb15608852e26774c0e2e4cc9b0626e4cc7583cd3"
+sha256 = "54752160eb2c02c4543afc96c0a5d41fa61a06e0e5d063783e1fd995eb46dcb8"
 disposition = "copied"
 source = "skills/steward-campaign/SKILL.md"
 
 [[file]]
+path = "skills/steward-campaign/references/plan-schema.md"
+sha256 = "35eb47f87e2ebf8ea8b2190339ae0884fec96a34557bebf0dfc43f54b27b2796"
+disposition = "copied"
+source = "skills/steward-campaign/references/plan-schema.md"
+
+[[file]]
 path = "vibe.toml"
-sha256 = "bae5db698e92cd7f891b3d30a08a52082538234df7c245d63560afb68c39b540"
+sha256 = "b6cdbe9785e23a4da9046d0c0a1f71771bab56ed4d7731069f71ae734abcbad4"
 disposition = "copied"
 source = "vibe.toml"
 
@@ -204,13 +210,13 @@ source = "vibevm/vibespecs/skills/steward-goal/scripts/.gitignore"
 
 [[file]]
 path = "vibevm/vibespecs/skills/steward-goal/scripts/render_goal.py"
-sha256 = "e409c6d07ede16d825352f6701498cdd50540444fc5bffa0d5d61fb75ab78ee2"
+sha256 = "8167747fdab42c2bee60635f58309680a8eb1d31023c0d2b95407ef47def7588"
 disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-goal/scripts/render_goal.py"
 
 [[file]]
 path = "vibevm/vibespecs/skills/steward-goal/scripts/test_render_goal.py"
-sha256 = "e846177f4abcaadca0069372695e7d5499d9bf93b121b97f5ce080a2c2ec6d72"
+sha256 = "fb4fe0f1e3a3c283ec4fe4c205d86e1d42e0c24b23db654c9f9ea3f8ceff8ef4"
 disposition = "copied"
 source = "vibevm/vibespecs/skills/steward-goal/scripts/test_render_goal.py"
 

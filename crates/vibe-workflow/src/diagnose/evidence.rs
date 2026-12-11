@@ -45,14 +45,7 @@ fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
     out.status.success().then_some(out.stdout)
 }
 fn revision(root: &Path) -> Option<String> {
-    let status = [
-        "status",
-        "--porcelain=v1",
-        "-z",
-        "--untracked-files=all",
-        "--",
-        ".",
-    ];
+    let status = ["status", "--porcelain=v1", "-z", "-uall", "--", "."];
     if !git(root, &status)?.is_empty()
         || git(root, &["ls-files", "-v", "-z", "--", "."])?
             .split(|b| *b == 0)
@@ -115,12 +108,15 @@ fn health(
         "schema_roots",
         "schema_vocabulary",
     ];
+    let mut root_scan = false;
     for key in keys {
         if let Some(v) = cfg.get(key) {
             let paths = v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
             for p in paths {
                 let p = p.as_str()?.trim_end_matches("/*");
-                if !safe(p) || p.split('/').any(ignored) {
+                if key == "scan_roots" && p == "." {
+                    root_scan = true;
+                } else if !safe(p) || p.split('/').any(ignored) {
                     return None;
                 }
             }
@@ -159,9 +155,15 @@ fn health(
     {
         return None;
     }
+    let metadata = |p: &Path| root_scan && (p.starts_with(".git") || p.starts_with(".vibe"));
     let mut children = BTreeMap::<&Path, BTreeSet<&Path>>::new();
     for (p, seen) in &w.membership {
         let s = p.to_str()?;
+        if metadata(p)
+            || (root_scan && s.is_empty() && *seen == root.metadata().ok()?.file_type().into())
+        {
+            continue;
+        }
         if !safe(s)
             || d.tree.errors.iter().any(|e| {
                 let path = join(d.root, s);
@@ -174,7 +176,11 @@ fn health(
             Ok(m)
                 if (m.is_dir() || m.is_file())
                     && *seen == m.file_type().into()
-                    && (derived.get(s).is_some_and(|v| v.is_none() == m.is_dir())
+                    && ((root_scan
+                        && m.is_dir()
+                        && !entries.contains_key(s)
+                        && !derived.contains_key(s))
+                        || derived.get(s).is_some_and(|v| v.is_none() == m.is_dir())
                         || entries.get(s).is_some_and(|(mode, _, _)| {
                             matches!(mode, 0o040000) == m.is_dir()
                         })) =>
@@ -194,7 +200,7 @@ fn health(
         .keys()
         .map(Path::new)
         .chain(derived.keys().map(Path::new));
-    for p in all {
+    for p in all.filter(|p| !metadata(p)) {
         if let Some(parent) = p.parent() {
             by_parent.entry(parent).or_default().insert(p);
         }
@@ -202,20 +208,29 @@ fn health(
     let empty = BTreeSet::<&Path>::new();
     let mut dirs = BTreeSet::new();
     for dir in &w.directories {
-        if !dirs.insert(dir) {
+        if metadata(dir) {
+            continue;
+        }
+        if !dirs.insert(dir) && !root_scan {
             return None;
         }
-        let segs: Vec<_> = dir.to_str()?.split('/').collect();
+        let segs: Vec<_> = dir
+            .components()
+            .map(|c| c.as_os_str().to_str())
+            .collect::<Option<_>>()?;
         let held = project.dir(&segs, false).ok()?;
         let got: BTreeSet<_> = project
             .child_names(&held)
             .ok()?
             .into_iter()
             .map(|n| dir.join(n))
+            .filter(|p| !metadata(p))
             .collect();
         let recorded = children.get(dir.as_path()).unwrap_or(&empty);
+        let tracked = by_parent.get(dir.as_path()).unwrap_or(&empty);
         if got.iter().map(|p| p.as_path()).collect::<BTreeSet<_>>() != *recorded
-            || by_parent.get(dir.as_path()).unwrap_or(&empty) != recorded
+            || !tracked.is_subset(recorded)
+            || (!root_scan && tracked != recorded)
         {
             return None;
         }

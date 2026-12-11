@@ -108,6 +108,16 @@ class RendererTests(unittest.TestCase):
             )
         (bundle / f"{kind}.toml").write_text(body, encoding="utf-8", newline="\n")
 
+    def test_absent_global_config_uses_defaults_without_creating_it(self) -> None:
+        temporary, context = self.context()
+        self.addCleanup(temporary.cleanup)
+        config = context.parent.parent / "config.toml"
+        config.unlink()
+        self.assertEqual(render_goal.read_config(config, "GOAL_PLAN_INVALID"),
+                         {"schema": 1, "interaction_mode": "collab", "planning_profile": "standard"})
+        self.assertTrue(render_goal.run(self.args(context))["current"])
+        self.assertFalse(config.exists())
+
     def test_golden_and_second_render_are_byte_identical(self) -> None:
         temporary, context = self.context()
         self.addCleanup(temporary.cleanup)

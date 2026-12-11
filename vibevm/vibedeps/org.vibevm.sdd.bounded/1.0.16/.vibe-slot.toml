@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:35759dc9dcd0192e48bc3856cf9adcdf7d126473baede02e25ff440cec8ec312"
+source_hash = "sha256:cd77726e8bcd5ee41d8c3122ddb1ceb1585acb96f608c1a3bfee5ef79b283710"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:f1f0f93e41600e654ef433f784998afcd8c483885d2ad771d60f44fd361129ea"
+derived_hash = "sha256:00895b060faaf3b2a6963615afc7701c07da0d43212c0b8568f9350dbc8fc417"
 
 [[file]]
 path = "LICENSE.md"
@@ -30,7 +30,7 @@ source = "rules/do-group.md"
 
 [[file]]
 path = "rules/do-group.templates.md"
-sha256 = "36fce6eb408cc115ac6f357dec359096090e14f5b6c9d70dd2d89f33a3df442b"
+sha256 = "265569a551ccb24a2d310b5c2038f6d8ddd4a1ad324054be48bd237520c17568"
 disposition = "copied"
 source = "rules/do-group.templates.md"
 

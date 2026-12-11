@@ -172,9 +172,16 @@ pub(crate) fn project_subset(
     root: &Path,
     binding: &ProjectSkillBinding,
     agents: &[Agent],
+    adopt_matching: bool,
     dry_run: bool,
 ) -> Result<Vec<PackageSkillReport>> {
-    mutate_subset(root, binding, agents, Change::Refresh, dry_run)
+    mutate_subset(
+        root,
+        binding,
+        agents,
+        Change::Refresh { adopt_matching },
+        dry_run,
+    )
 }
 
 pub(crate) fn project_remove(
@@ -188,7 +195,7 @@ pub(crate) fn project_remove(
 
 #[derive(Clone, Copy)]
 enum Change<'a> {
-    Refresh,
+    Refresh { adopt_matching: bool },
     Set(&'a ActivationIntent),
     Remove,
 }
@@ -382,7 +389,15 @@ fn mutate_subset(
                 .iter()
                 .find(|t| t.agents.iter().any(|alias| alias == agent.as_str()))
         });
-        if current.as_ref().is_some_and(|files| !files.is_empty()) && owned.is_none() {
+        if current.as_ref().is_some_and(|files| !files.is_empty())
+            && owned.is_none()
+            && !(matches!(
+                change,
+                Change::Refresh {
+                    adopt_matching: true
+                }
+            ) && current.as_ref() == Some(files))
+        {
             bail!("refusing unowned project skill target");
         }
         if let (Some(current), Some(owned)) = (&current, owned) {

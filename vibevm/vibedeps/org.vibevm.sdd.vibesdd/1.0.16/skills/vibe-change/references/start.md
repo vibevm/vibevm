@@ -1,5 +1,13 @@
 # Choosing the change route
 
+For a new document and an addressable fact, use a spec-wrapped XML unit rather than plain `--body` text:
+```sh
+doc=spec://org.example/consumer/common/receipts
+vibe change op add-doc --change receipts --target "$doc" --title Receipts --pin
+printf '%s\n' '<spec xmlns="https://vibevm.org/spec/1"><issue title="Issue"><p><FACT-ID fact="true" status="impl/done" requires="implementation,verification">Issue one receipt per order.</FACT-ID></p></issue></spec>' > issue.xml
+vibe change op add --change receipts --target "$doc#issue" --parent "$doc" --payload-file issue.xml --pin
+```
+
 ## Explore
 
 “Can I still cancel after dispatch?” is a question about today. Stay in the checkout. Do not allocate a change, question, plan or workflow session, or consult anyone's private planning context. Trace the actual caller, the unit in force and the named witness **before** asking the owner. For example, read the queue caller `src/queue.rs::cancel`, then the addressed unit and its witness `tests/cancel.rs::cancel_before_dispatch`:

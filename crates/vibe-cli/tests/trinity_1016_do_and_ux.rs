@@ -325,6 +325,7 @@ fn sdd_1016_zero_config_init_install_specmap_overlay_fold_and_l7_e2e() {
     ok(vibe(&[
         "change", "op", "add-doc", "--change", id, "--target", &doc, "--title", "Receipt", "--pin",
     ]));
+    fs::write(root.join("issue.xml"),r#"<spec xmlns="https://vibevm.org/spec/1"><issue title="Issue"><p><ISSUED fact="true" status="impl/done">Issue one receipt per order.</ISSUED></p></issue></spec>"#).unwrap();
     ok(vibe(&[
         "change",
         "op",
@@ -335,11 +336,10 @@ fn sdd_1016_zero_config_init_install_specmap_overlay_fold_and_l7_e2e() {
         &format!("{doc}#issue"),
         "--parent",
         &doc,
-        "--title",
-        "Issue",
+        "--payload-file",
+        "issue.xml",
         "--pin",
     ]));
-    fs::write(root.join("vibevm/vibespecs/changes/receipt/payload/op-002.xml"),r#"<spec xmlns="https://vibevm.org/spec/1"><issue title="Issue"><p><ISSUED fact="true" status="impl/done">Issue one receipt per order.</ISSUED></p></issue></spec>"#).unwrap();
     let baseline = vibe(&["specmap", "--check"]);
     assert!(!baseline.status.success());
     assert!(

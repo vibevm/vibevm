@@ -27,7 +27,7 @@ concepts = ["campaign stewardship", "ritual-free continuation", "user-local plan
 name = "steward-campaign"
 path = "skills/steward-campaign"
 description = "Start, switch, extend or close a branch-bound campaign and record accepted slice commits."
-include = ["SKILL.md"]
+include = ["SKILL.md", "references/**"]
 
 [[skill]]
 name = "steward-status"

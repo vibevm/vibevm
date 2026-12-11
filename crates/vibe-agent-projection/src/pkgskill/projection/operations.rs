@@ -70,6 +70,7 @@ impl DeclaredSkillProjection {
                     &self.project_root,
                     &binding,
                     &aliases,
+                    self.adopt_matching,
                     dry_run,
                 )?);
                 continue;

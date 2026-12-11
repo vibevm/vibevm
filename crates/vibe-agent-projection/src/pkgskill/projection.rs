@@ -161,6 +161,7 @@ struct ProjectionTask {
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-018#vibe-skill")]
 pub struct DeclaredSkillFilter<'a> {
     names: &'a [String],
+    adopt_matching: bool,
     agents: AgentSelection<'a>,
     offline: bool,
     provider: Option<&'a str>,
@@ -177,6 +178,7 @@ impl<'a> DeclaredSkillFilter<'a> {
     pub fn new(names: &'a [String], agent: Option<&'a str>) -> Self {
         Self {
             names,
+            adopt_matching: false,
             agents: AgentSelection::Cli(agent),
             offline: false,
             provider: None,
@@ -204,6 +206,13 @@ impl<'a> DeclaredSkillFilter<'a> {
         })
     }
 
+    /// Adopt an unreceipted target only if its complete payload already matches.
+    #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION")]
+    pub fn with_adopt_matching(mut self) -> Self {
+        self.adopt_matching = true;
+        self
+    }
+
     pub fn with_offline(mut self, offline: bool) -> Self {
         self.offline = offline;
         self
@@ -215,6 +224,7 @@ impl<'a> DeclaredSkillFilter<'a> {
     pub fn all() -> DeclaredSkillFilter<'static> {
         DeclaredSkillFilter {
             names: &[],
+            adopt_matching: false,
             agents: AgentSelection::Cli(None),
             offline: false,
             provider: None,
@@ -275,6 +285,7 @@ pub fn collect_declared_skills(project_root: &Path) -> Result<Vec<DeclaredSkill>
 #[derive(Debug, Clone)]
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-018#vibe-skill")]
 pub struct DeclaredSkillProjection {
+    adopt_matching: bool,
     project_root: PathBuf,
     tasks: Vec<ProjectionTask>,
 }
@@ -349,6 +360,7 @@ fn prepare_declared_skill_plan(
         }
     }
     Ok(DeclaredSkillProjection {
+        adopt_matching: filter.adopt_matching,
         project_root: project_root.to_path_buf(),
         tasks,
     })

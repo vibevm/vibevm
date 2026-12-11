@@ -32,6 +32,7 @@ pub enum PayloadInput {
         fields: UnitFields,
         from_current: bool,
     },
+    AddFile(PathBuf),
     ReplaceFile(PathBuf),
 }
 
@@ -177,7 +178,8 @@ impl PayloadInput {
                 }
                 fields.overlay(&mut unit)?;
             }
-            (OperationClass::Replace, Self::ReplaceFile(path)) => {
+            (OperationClass::Add, Self::AddFile(path))
+            | (OperationClass::Replace, Self::ReplaceFile(path)) => {
                 unit = validate_payload(op, &fs::read(path).map_err(unsupported)?)
                     .map_err(unsupported)?;
             }
