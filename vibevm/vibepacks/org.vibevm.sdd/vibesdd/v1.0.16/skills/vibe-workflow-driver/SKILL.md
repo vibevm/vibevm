@@ -18,6 +18,7 @@ Work in the consumer root. Match the request to one row, then follow that destin
 | Compare open changes | `vibe-fold` | `vibe change list` |
 | Onboard with one agreed change | `vibe-change` | `vibe change show ID` |
 | Deliver one bounded change | `vibe-do` | `vibe change list` |
+| Deliver a high-uncertainty or multi-domain program | `vibe-do-big` | `vibe change list` |
 | Coordinate cross-repository delivery | `vibe-do-group` | Identify participating repositories |
 | Preview an import | [Import](references/import.md) | `vibe workflow diagnose` |
 | Preview adoption | [Adopt](references/adopt.md) | `vibe workflow diagnose` |
