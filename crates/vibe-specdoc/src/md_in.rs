@@ -81,6 +81,16 @@ fn parse(text: &str, capture: bool) -> Result<(SpecDoc, map::SourceMap)> {
     Ok((document, adapter.capture.unwrap_or_default().finish()))
 }
 
+/// Reuse native text-unit conversion without interpreting headings or owner metadata.
+pub(crate) fn carrier_blocks(text: &str, doc: &ParsedDoc) -> Result<Vec<Block>> {
+    let adapter = Adapter::new(text, doc, false, Default::default());
+    let mut out = Vec::new();
+    for block in doc.blocks.iter().filter(|b| b.kind == BlockKind::Text) {
+        out.extend(adapter.text_blocks(block)?);
+    }
+    Ok(out)
+}
+
 struct Adapter<'a> {
     lines: Vec<&'a str>,
     doc: &'a ParsedDoc,
@@ -220,7 +230,8 @@ impl<'a> Adapter<'a> {
         let lines: Vec<&str> = b.source_text.lines().collect();
         let first = lines.first().copied().unwrap_or("");
         let trimmed = first.trim_start();
-        let (ch, open_len) = fence_run(trimmed).expect("a Code block opens with a fence run");
+        let (ch, open_len) =
+            fence_run(trimmed).ok_or_else(|| Error::at(b.line_start, "missing fence opener"))?;
         let lang = trimmed[open_len..].trim();
         let text = if lines.len() >= 2
             && closes_fence(lines[lines.len() - 1].trim_start(), ch, open_len)
@@ -314,7 +325,7 @@ impl<'a> Adapter<'a> {
                 facts.retain(|i| !placed.contains(i));
                 continue;
             }
-            let &fi = facts.first().expect("a fact is pending");
+            let Some(&fi) = facts.first() else { break };
             let f = &b.facts[fi];
             match f.kind {
                 FactKind::Item => {
@@ -468,7 +479,12 @@ impl<'a> Adapter<'a> {
             if let Some(mlen) = list_marker_len(line) {
                 let after = &line[mlen..];
                 let blen = task_box_len(after);
-                if blen > 0 && !unit.text.is_empty() {
+                if blen > 0 {
+                    let blen = if unit.text.is_empty() {
+                        after[..blen].trim_end().len()
+                    } else {
+                        blen
+                    };
                     unit.text = format!("{}{}", &after[..blen], unit.text);
                     if let Some(capture) = &self.capture
                         && let Some(origin) = capture.texts.borrow_mut().last_mut()
@@ -544,7 +560,7 @@ fn nest(flat: Vec<(usize, Section)>) -> Vec<Section> {
     let mut stack: Vec<(usize, Section)> = Vec::new();
     for (level, section) in flat {
         while stack.last().is_some_and(|(l, _)| *l >= level) {
-            let (_, done) = stack.pop().expect("checked by the while condition");
+            let Some((_, done)) = stack.pop() else { break };
             attach(&mut stack, &mut roots, done);
         }
         stack.push((level, section));

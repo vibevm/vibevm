@@ -50,6 +50,7 @@ pub fn lower_plain(
         ..SpecDoc::default()
     };
     let document = LoweredDocument {
+        fact_origins: Vec::new(),
         path: path.to_string(),
         space: Space::Change,
         change: Some(feature.to_string()),

@@ -85,6 +85,7 @@ pub fn lower(input: &SourceTree) -> Lowered {
     lowered
         .documents
         .extend(baseline.into_iter().map(|b| LoweredDocument {
+            fact_origins: Vec::new(),
             path: b.capability,
             space: Space::Baseline,
             change: None,

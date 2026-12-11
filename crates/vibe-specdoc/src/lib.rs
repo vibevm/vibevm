@@ -79,6 +79,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-045#root");
 
 pub mod commonmark;
 pub mod compose;
+pub mod dialect_fragment;
 pub mod doc;
 pub mod load;
 pub mod names;
@@ -120,6 +121,8 @@ mod xml_support;
 mod compose_tests;
 #[cfg(test)]
 mod convert_tests;
+#[cfg(test)]
+mod dialect_fragment_tests;
 #[cfg(test)]
 mod md_in_tests;
 #[cfg(test)]

@@ -23,7 +23,6 @@ struct TopBlock<'a> {
 enum Opaque {
     Html,
     Heading,
-    FactToken,
     Other,
 }
 
@@ -32,9 +31,6 @@ impl Opaque {
         match self {
             Opaque::Html => "an HTML block is kept verbatim as text",
             Opaque::Heading => "a heading inside the body of a unit is kept verbatim as text",
-            Opaque::FactToken => {
-                "a block that begins like a Vibe fact is kept verbatim as text, so that no reader mints a fact from it"
-            }
             Opaque::Other => "a block that the lowered model cannot hold is kept verbatim as text",
         }
     }
@@ -58,10 +54,118 @@ pub fn lower_blocks(
     file: &str,
     first_line: u32,
 ) -> (Vec<BlockNode>, Vec<Diagnostic>) {
+    let result = lower_blocks_with_origins(markdown, file, first_line);
+    (result.blocks, result.diagnostics)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoweredBlocks {
+    pub blocks: Vec<BlockNode>,
+    pub fact_origins: Vec<crate::DialectFactOrigin>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+pub fn lower_blocks_with_origins(markdown: &str, file: &str, first_line: u32) -> LoweredBlocks {
+    use crate::diagnostic::{DUPLICATE_KEY, INVALID_KEY, UNSUPPORTED_CONSTRUCT};
+    use vibe_specdoc::dialect_fragment::{
+        FragmentIssueKind, has_vibe_carrier_directive, lower_vibe_carrier,
+    };
     let mut blocks = Vec::new();
     let mut diagnostics = Vec::new();
-    for top in top_blocks(markdown) {
-        match map_block(markdown, &top) {
+    let mut fact_origins = Vec::new();
+    let mut tops = top_blocks(markdown).into_iter().peekable();
+    while let Some(top) = tops.next() {
+        let source = &markdown[top.range.clone()];
+        let mapped = map_block(markdown, &top);
+        let carrier = matches!(
+            top.events.first(),
+            Some((
+                Event::Start(Tag::Paragraph | Tag::Table(_) | Tag::List(_) | Tag::BlockQuote(_)),
+                _
+            ))
+        ) || matches!(top.events.first(), Some((Event::Start(Tag::HtmlBlock), _)) if source.trim_start().starts_with("<status "));
+        if carrier && has_vibe_carrier_directive(source) {
+            let start = line_index(markdown, top.range.start);
+            let physical = |local: u32| {
+                first_line
+                    .saturating_add(start)
+                    .saturating_add(local.saturating_sub(1))
+            };
+            let next = tops.peek().and_then(|next| {
+                let (Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))), _) =
+                    next.events.first()?
+                else {
+                    return None;
+                };
+                let Block::Fence { lang, text, .. } = fence(info, &next.events) else {
+                    return None;
+                };
+                let (_, range) = verbatim(markdown, &next.range);
+                Some((lang, text, (range.start - start + 1, range.end - start + 1)))
+            });
+            let result = if mapped == Err(Opaque::Other) {
+                Err(vec![vibe_specdoc::dialect_fragment::FragmentIssue {
+                    kind: FragmentIssueKind::UnsupportedConstruct,
+                    local_start_line: 1,
+                    local_end_line: u32::try_from(source.lines().count()).unwrap_or(u32::MAX),
+                    message: Opaque::Other.message().into(),
+                }])
+            } else {
+                lower_vibe_carrier(
+                    source,
+                    next.as_ref()
+                        .map(|(lang, text, range)| (lang.as_deref(), text.as_str(), *range)),
+                )
+            };
+            match result {
+                Ok((rich, consumed, origins)) => {
+                    blocks.extend(rich.into_iter().map(BlockNode::plain));
+                    if consumed {
+                        tops.next();
+                    }
+                    fact_origins.extend(origins.into_iter().map(|o| crate::DialectFactOrigin {
+                        id: o.id,
+                        start_line: physical(o.local_start_line),
+                        end_line: physical(o.local_end_line),
+                    }));
+                }
+                Err(issues) => {
+                    blocks.push(BlockNode::plain(Block::Fence {
+                        lang: Some("text".into()),
+                        fact: None,
+                        text: verbatim(markdown, &top.range).0,
+                    }));
+                    for issue in issues {
+                        let (code, message) = match issue.kind {
+                            FragmentIssueKind::InvalidId => (INVALID_KEY, issue.message),
+                            FragmentIssueKind::DuplicateId { first_local_line } => (
+                                DUPLICATE_KEY,
+                                format!(
+                                    "{}; first definition at line {}",
+                                    issue.message,
+                                    physical(first_local_line)
+                                ),
+                            ),
+                            FragmentIssueKind::UnsupportedConstruct => {
+                                (UNSUPPORTED_CONSTRUCT, issue.message)
+                            }
+                        };
+                        diagnostics.push(Diagnostic {
+                            severity: Severity::Error,
+                            code,
+                            message,
+                            file: Some(file.into()),
+                            start_line: Some(physical(issue.local_start_line)),
+                            end_line: Some(physical(issue.local_end_line)),
+                            address: None,
+                            fix: None,
+                        });
+                    }
+                }
+            }
+            continue;
+        }
+        match mapped {
             Ok(block) => blocks.push(BlockNode::plain(block)),
             Err(reason) => {
                 let (text, lines) = verbatim(markdown, &top.range);
@@ -83,7 +187,11 @@ pub fn lower_blocks(
             }
         }
     }
-    (blocks, diagnostics)
+    LoweredBlocks {
+        blocks,
+        fact_origins,
+        diagnostics,
+    }
 }
 
 /// Split the body into its top-level blocks.
@@ -191,7 +299,6 @@ fn list(markdown: &str, top: &TopBlock<'_>, start: Option<u64>) -> Result<Block,
         return Err(Opaque::Other);
     }
     let mut items = Vec::new();
-    let mut tokens = false;
     for item in children(&top.events) {
         let parts = children(item);
         let paragraphs = parts
@@ -206,14 +313,11 @@ fn list(markdown: &str, top: &TopBlock<'_>, start: Option<u64>) -> Result<Block,
             return Err(Opaque::Other);
         };
         let lines = text_lines(&markdown[range]);
-        tokens |= lines.iter().any(|line| mints_fact(line));
+
         items.push(Unit {
             fact: None,
             text: lines.join("\n").trim().to_string(),
         });
-    }
-    if tokens {
-        return Err(Opaque::FactToken);
     }
     Ok(Block::List {
         ordered: start.is_some(),
@@ -223,7 +327,6 @@ fn list(markdown: &str, top: &TopBlock<'_>, start: Option<u64>) -> Result<Block,
 
 fn table(markdown: &str, top: &TopBlock<'_>) -> Result<Block, Opaque> {
     let mut rows: Vec<Vec<Unit>> = Vec::new();
-    let mut tokens = false;
     for (event, range) in &top.events {
         match event {
             Event::Start(Tag::TableHead | Tag::TableRow) => rows.push(Vec::new()),
@@ -232,7 +335,7 @@ fn table(markdown: &str, top: &TopBlock<'_>) -> Result<Block, Opaque> {
                 if text.contains('|') || text.contains('\n') {
                     return Err(Opaque::Other);
                 }
-                tokens |= mints_fact(text);
+
                 let Some(row) = rows.last_mut() else {
                     return Err(Opaque::Other);
                 };
@@ -243,9 +346,6 @@ fn table(markdown: &str, top: &TopBlock<'_>) -> Result<Block, Opaque> {
             }
             _ => {}
         }
-    }
-    if tokens {
-        return Err(Opaque::FactToken);
     }
     Ok(Block::Table { rows })
 }
@@ -265,9 +365,6 @@ fn quote(markdown: &str, top: &TopBlock<'_>) -> Result<Block, Opaque> {
         .into_iter()
         .map(|line| line.strip_prefix('>').unwrap_or(line).trim_start())
         .collect();
-    if lines.iter().any(|line| mints_fact(line)) {
-        return Err(Opaque::FactToken);
-    }
     Ok(Block::Quote(Unit {
         fact: None,
         text: lines.join("\n").trim().to_string(),
@@ -282,22 +379,8 @@ fn text_lines(slice: &str) -> Vec<&str> {
         .collect()
 }
 
-/// FACT-TOKENS-NEVER-MINTED: a text that begins like Vibe fact syntax.
-fn mints_fact(text: &str) -> bool {
-    let text = text.trim_start();
-    ["@fact:", "@fact/", "@status:", "@requires:"]
-        .iter()
-        .any(|token| text.starts_with(token))
-        || text
-            .strip_prefix("##")
-            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()))
-}
-
 fn paragraph(markdown: &str, range: &Range<usize>) -> Result<Block, Opaque> {
     let lines = text_lines(&markdown[range.clone()]);
-    if lines.iter().any(|line| mints_fact(line)) {
-        return Err(Opaque::FactToken);
-    }
     Ok(Block::Paragraph(Unit {
         fact: None,
         text: lines.join("\n").trim().to_string(),

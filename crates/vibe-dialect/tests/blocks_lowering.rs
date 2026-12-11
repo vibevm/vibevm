@@ -96,26 +96,12 @@ fn other_blocks_are_carried_verbatim_with_a_diagnostic() {
 }
 
 #[test]
-fn a_paragraph_that_begins_like_a_fact_is_opaque() {
-    let fact = "a block that begins like a Vibe fact is kept verbatim as text, so that no reader mints a fact from it";
-    let (nodes, diagnostics) = lower_blocks(
-        "@fact:X claims something.\n\nPlain.\n\nText\n##Anchor line\n\n  @status:spec/done here\n",
-        FILE,
-        1,
+fn fact_paragraph_replaces_opaque_fallback() {
+    let (nodes, diagnostics) = lower_blocks("@fact:X claims something.", FILE, 1);
+    assert!(
+        matches!(&nodes[0].block, Block::Paragraph(u) if u.text == "claims something." && u.fact.as_ref().and_then(|f| f.id.as_deref()) == Some("X"))
     );
-    assert_eq!(
-        blocks_of(&nodes),
-        vec![
-            fence("text", "@fact:X claims something."),
-            paragraph("Plain."),
-            fence("text", "Text\n##Anchor line"),
-            fence("text", "  @status:spec/done here"),
-        ]
-    );
-    assert_eq!(
-        diagnostics,
-        vec![opaque(fact, 1, 1), opaque(fact, 5, 6), opaque(fact, 8, 8)]
-    );
+    assert!(diagnostics.is_empty());
 }
 
 #[test]

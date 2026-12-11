@@ -72,6 +72,7 @@ pub fn lower_spec(feature: &str, source: &str, path: &str, text: &str) -> SpecLo
     };
     SpecLowering {
         document: LoweredDocument {
+            fact_origins: Vec::new(),
             path: path.to_string(),
             space: Space::Change,
             change: Some(feature.to_string()),

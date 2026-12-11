@@ -78,6 +78,7 @@ fn shorthand_spellings(m: &Marker) -> Vec<String> {
     vec![
         format!("@status:{}/{}", m.stage, m.state),
         format!("@{}/{}", m.stage, m.state),
+        format!("@status:{}", m.stage),
         format!("@{}", m.stage),
     ]
 }

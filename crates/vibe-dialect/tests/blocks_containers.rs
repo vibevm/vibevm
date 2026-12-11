@@ -8,7 +8,6 @@ use vibe_specdoc::doc::{Block, BlockNode, Section, SpecDoc, Unit};
 
 const FILE: &str = "specs/session/spec.md";
 const OTHER: &str = "a block that the lowered model cannot hold is kept verbatim as text";
-const FACT: &str = "a block that begins like a Vibe fact is kept verbatim as text, so that no reader mints a fact from it";
 
 fn unit(text: &str) -> Unit {
     Unit {
@@ -101,24 +100,15 @@ fn containers_the_model_cannot_hold_are_opaque() {
 }
 
 #[test]
-fn containers_with_fact_tokens_are_opaque() {
-    let (nodes, diagnostics) = lower_blocks(
-        "- plain item\n- @status:impl/done claimed\n\n| Cell |\n| ---- |\n| ##Anchor |\n\n> quoted\n> @requires: x\n",
-        FILE,
-        1,
-    );
+fn malformed_container_reports_error_instead_of_opaque_info() {
+    let (nodes, diagnostics) = lower_blocks("- plain item\n- @status:impl/done claimed", FILE, 1);
     assert_eq!(
         blocks_of(&nodes),
-        vec![
-            fence("- plain item\n- @status:impl/done claimed"),
-            fence("| Cell |\n| ---- |\n| ##Anchor |"),
-            fence("> quoted\n> @requires: x"),
-        ]
+        [fence("- plain item\n- @status:impl/done claimed")]
     );
-    assert_eq!(
-        diagnostics,
-        vec![opaque(FACT, 1, 2), opaque(FACT, 4, 6), opaque(FACT, 8, 9)]
-    );
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].code, "invalid-key");
+    assert_eq!(diagnostics[0].start_line, Some(2));
 }
 
 #[test]

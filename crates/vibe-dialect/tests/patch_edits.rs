@@ -64,6 +64,7 @@ impl LoweringRecipe for XmlEdition {
                 continue;
             };
             lowered.documents.push(LoweredDocument {
+                fact_origins: Vec::new(),
                 path: path.to_string(),
                 space: Space::Baseline,
                 change: None,

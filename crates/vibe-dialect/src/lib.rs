@@ -18,6 +18,7 @@ pub mod recipe;
 pub mod registry;
 pub mod speckit;
 pub mod tree;
+pub mod vibe_ledger;
 
 pub use diagnostic::{ALL_CODES, Diagnostic, Severity, sort_diagnostics};
 pub use manifest::{LoweredManifest, ManifestDocument, ManifestError};
@@ -27,9 +28,10 @@ pub use patch::{
 };
 pub use process::{Artifact, FilePattern, Process, edition_process, native_process};
 pub use recipe::{
-    AreaPath, Lowered, LoweredChange, LoweredDocument, LoweredOperation, LoweredQuestion,
-    LoweredWorkItem, LoweringRecipe, QuestionState, RecipeId, RoleFile, SKIPPED_DIRECTORY_NAMES,
-    SourceFile, SourceTree, Space, UnitOrigin, UnitRef, in_area, may_enter, source_tree,
+    AreaPath, DialectFactOrigin, Lowered, LoweredChange, LoweredDocument, LoweredOperation,
+    LoweredQuestion, LoweredWorkItem, LoweringRecipe, QuestionState, RecipeId, RoleFile,
+    SKIPPED_DIRECTORY_NAMES, SourceFile, SourceTree, Space, UnitOrigin, UnitRef, in_area,
+    may_enter, source_tree,
 };
 pub use registry::{area, patch_backend, recipe, recipes};
 pub use tree::{LOWERED_MANIFEST_FILE, RenderedFile, render_tree};

@@ -62,6 +62,7 @@ pub fn delta_document(
         }
     }
     LoweredDocument {
+        fact_origins: Vec::new(),
         path: format!("{prefix}/{}", spec.capability),
         space,
         change: Some(change.into()),

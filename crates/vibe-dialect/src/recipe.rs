@@ -71,6 +71,14 @@ pub struct UnitOrigin {
     pub attrs: BTreeMap<String, String>, // dialect values, LOWERED-MANIFEST-UNIT-ATTRS
 }
 
+/// Authored range of a fact, separate from the section-only manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DialectFactOrigin {
+    pub id: String,
+    pub start_line: u32,
+    pub end_line: u32,
+}
+
 /// A document below the mount with its source and unit origins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#LOWERED-DOCUMENT")]
@@ -80,6 +88,7 @@ pub struct LoweredDocument {
     pub change: Option<String>, // change name when space is Change or Closed
     pub source: String,         // source file path
     pub doc: vibe_specdoc::doc::SpecDoc,
+    pub fact_origins: Vec<DialectFactOrigin>,
     pub units: Vec<UnitOrigin>, // id, start_line, end_line (1-based, inclusive) in the source file
 }
 

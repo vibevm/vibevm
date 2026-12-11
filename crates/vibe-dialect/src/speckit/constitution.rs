@@ -60,6 +60,7 @@ pub fn lower_constitution(source: &str, text: &str) -> (LoweredDocument, Vec<Dia
         ..SpecDoc::default()
     };
     let document = LoweredDocument {
+        fact_origins: Vec::new(),
         path: "constitution".to_string(),
         space: Space::Baseline,
         change: None,

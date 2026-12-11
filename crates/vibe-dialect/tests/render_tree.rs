@@ -30,6 +30,7 @@ fn doc(id: &str) -> SpecDoc {
 
 fn document(path: &str, source: &str, unit: &str, attrs: &[(&str, &str)]) -> LoweredDocument {
     LoweredDocument {
+        fact_origins: Vec::new(),
         path: path.to_string(),
         space: Space::Baseline,
         change: None,
