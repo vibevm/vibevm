@@ -1,16 +1,16 @@
 //! Plan and the other documents of a feature (PROP-083 section 7): every
 //! Markdown file of a feature but `spec.md`, `tasks.md` included, becomes a
-//! plain lowered document without units.
+//! plain lowered document; only explicit heading anchors introduce units.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-083#PLAN-AND-OTHER-DOCUMENTS");
 
 use specmark::spec;
-use vibe_specdoc::doc::{SpecDoc, Title};
+use vibe_specdoc::doc::Title;
 
-use super::body::{Assembled, BodyPlan, UnitHead, assemble};
+use super::body::{BodyPlan, UnitHead, assemble};
 use super::lex::{Outline, lex};
 use crate::diagnostic::Diagnostic;
-use crate::recipe::{LoweredDocument, Space};
+use crate::recipe::LoweredDocument;
 
 /// Lower a plain document of the feature `feature` (#PLAIN-DOCUMENT-FORM):
 /// `source` is its path in the source tree and `path` its document path.
@@ -25,13 +25,7 @@ pub fn lower_plain(
     let mut diagnostics = lexed.diagnostics.clone();
     let heads: Vec<Option<UnitHead>> = vec![None; lexed.headings.len()];
     let plans = vec![BodyPlan::default(); lexed.headings.len() + 1];
-    let Assembled {
-        preamble,
-        sections,
-        units,
-        diagnostics: found,
-    } = assemble(source, &lexed, &heads, &plans);
-    diagnostics.extend(found);
+    let assembled = assemble(source, &lexed, &heads, &plans);
     let title = lexed
         .title
         .and_then(|index| lexed.lines.get(index))
@@ -40,23 +34,16 @@ pub fn lower_plain(
             || path.rsplit('/').next().unwrap_or(path).to_string(),
             |text| text.trim().to_string(),
         );
-    let doc = SpecDoc {
-        title: Some(Title {
+    let document = assembled.finish(
+        Title {
             text: title,
             id: None,
-        }),
-        preamble,
-        sections,
-        ..SpecDoc::default()
-    };
-    let document = LoweredDocument {
-        fact_origins: Vec::new(),
-        path: path.to_string(),
-        space: Space::Change,
-        change: Some(feature.to_string()),
-        source: source.to_string(),
-        doc,
-        units,
-    };
+        },
+        path,
+        source,
+        Some(feature),
+        &lexed,
+        &mut diagnostics,
+    );
     (document, diagnostics)
 }

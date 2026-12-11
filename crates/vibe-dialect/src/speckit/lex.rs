@@ -33,6 +33,8 @@ pub struct Line {
     pub text: String,
     /// The line lies in a fence, an HTML comment or the front matter.
     pub masked: bool,
+    /// Inclusive end on a fence opener only (comments never own fences).
+    pub(crate) fence_end: Option<usize>,
     /// The line is a separator line (#SEPARATOR-LINE).
     pub separator: bool,
 }
@@ -57,6 +59,31 @@ pub struct Heading {
     pub end: usize,
     /// Index in `Lexed::headings` of the nearest enclosing heading.
     pub parent: Option<usize>,
+    /// SpecDoc suffix, parsed once independently of edition recognition.
+    pub brace: vibe_specdoc::dialect_fragment::HeadingBraceOutcome,
+}
+
+impl Heading {
+    pub(super) fn edition_title(&self) -> &str {
+        use vibe_specdoc::dialect_fragment::HeadingBraceOutcome::*;
+        match &self.brace {
+            Plain => &self.text,
+            Parsed { clean_title, .. } => clean_title,
+            Invalid(_) => self
+                .text
+                .rsplit_once('{')
+                .map_or(&*self.text, |(title, _)| title.trim_end()),
+        }
+    }
+
+    /// Original heading prefix and edition title, without the SpecDoc suffix.
+    pub(super) fn edition_line<'a>(&self, lexed: &'a Lexed) -> &'a str {
+        lexed
+            .lines
+            .get(self.line)
+            .and_then(|line| line.text.get(..self.level + 1 + self.edition_title().len()))
+            .unwrap_or_default()
+    }
 }
 
 /// The front matter of a file (#FRONT-MATTER).
@@ -131,6 +158,7 @@ pub fn lex(file: &str, text: &str, outline: Outline) -> Lexed {
                 text: text.to_string(),
                 end: lines.len(),
                 parent: None,
+                brace: vibe_specdoc::dialect_fragment::parse_heading_brace_attrs(text),
             });
         }
     }
@@ -160,6 +188,7 @@ fn normalise(text: &str) -> Vec<Line> {
             number: u32::try_from(index + 1).unwrap_or(u32::MAX),
             text: raw.trim_end_matches([' ', '\t']).to_string(),
             masked: false,
+            fence_end: None,
             separator: false,
         })
         .collect()
@@ -258,6 +287,9 @@ fn mask_regions(file: &str, lines: &mut [Line], start: usize, diagnostics: &mut 
                 Opening::Fence { .. } => rules::unclosed_fence(file, opened, end),
                 Opening::Comment => rules::unclosed_comment(file, opened, end),
             });
+        }
+        if matches!(open, Opening::Fence { .. }) {
+            lines[index].fence_end = Some(last);
         }
         for masked in lines.iter_mut().take(last + 1).skip(index) {
             masked.masked = true;

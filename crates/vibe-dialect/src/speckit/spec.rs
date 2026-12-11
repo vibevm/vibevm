@@ -12,15 +12,15 @@ use std::sync::LazyLock;
 use regex::Regex;
 use specmark::spec;
 use vibe_specdoc::UnitKind;
-use vibe_specdoc::doc::{SpecDoc, Title};
+use vibe_specdoc::doc::Title;
 use vibe_specdoc::names::encode_title;
 
-use super::body::{Assembled, UnitHead, assemble};
-use super::lex::{Heading, Lexed, Line, Outline, captures, group, is_match, lex, pattern};
+use super::body::{UnitHead, assemble};
+use super::lex::{Heading, Lexed, Outline, captures, group, is_match, lex, pattern};
 use super::questions;
 use super::rules::{self, Keys};
 use crate::diagnostic::Diagnostic;
-use crate::recipe::{LoweredDocument, LoweredQuestion, Space};
+use crate::recipe::{LoweredDocument, LoweredQuestion};
 
 static EDGE_CASES: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"^### Edge Cases( \*\([^)]*\)\*)?$"));
@@ -53,33 +53,21 @@ pub fn lower_spec(feature: &str, source: &str, path: &str, text: &str) -> SpecLo
     let mut keys = Keys::default();
     let heads = heads(source, &lexed, &mut keys, &mut diagnostics);
     let plans = scan::plans(source, &lexed, &heads, &mut keys, &mut diagnostics);
-    let Assembled {
-        preamble,
-        sections,
-        units,
-        diagnostics: found,
-    } = assemble(source, &lexed, &heads, &plans);
-    diagnostics.extend(found);
-    let asked = questions::questions(path, source, &lexed, &units, &mut diagnostics);
-    let doc = SpecDoc {
-        title: Some(Title {
+    let assembled = assemble(source, &lexed, &heads, &plans);
+    let document = assembled.finish(
+        Title {
             text: title(&lexed, feature),
             id: None,
-        }),
-        preamble,
-        sections,
-        ..SpecDoc::default()
-    };
-    SpecLowering {
-        document: LoweredDocument {
-            fact_origins: Vec::new(),
-            path: path.to_string(),
-            space: Space::Change,
-            change: Some(feature.to_string()),
-            source: source.to_string(),
-            doc,
-            units,
         },
+        path,
+        source,
+        Some(feature),
+        &lexed,
+        &mut diagnostics,
+    );
+    let asked = questions::questions(path, source, &lexed, &document.units, &mut diagnostics);
+    SpecLowering {
+        document,
         diagnostics,
         questions: asked,
     }
@@ -116,8 +104,16 @@ fn heads(
             heads.push(None);
             continue;
         };
-        let head = story(source, line, heading, &mut stories, diagnostics)
-            .or_else(|| plain_unit(source, line, heading, keys, diagnostics));
+        let edition = heading.edition_line(lexed);
+        let head = story(
+            source,
+            edition,
+            line.number,
+            heading,
+            &mut stories,
+            diagnostics,
+        )
+        .or_else(|| plain_unit(source, edition, line.number, heading, keys, diagnostics));
         heads.push(head);
     }
     heads
@@ -127,23 +123,24 @@ fn heads(
 /// the `title` policy and a label, but no kind.
 fn plain_unit(
     source: &str,
-    line: &Line,
+    edition: &str,
+    at: u32,
     heading: &Heading,
     keys: &mut Keys,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<UnitHead> {
-    let (key, label) = if is_match(&EDGE_CASES, &line.text) {
+    let (key, label) = if is_match(&EDGE_CASES, edition) {
         ("Edge Cases", "speckit:edge-cases")
-    } else if is_match(&KEY_ENTITIES, &line.text) {
+    } else if is_match(&KEY_ENTITIES, edition) {
         ("Key Entities", "speckit:key-entities")
-    } else if is_match(&ASSUMPTIONS, &line.text) {
+    } else if is_match(&ASSUMPTIONS, edition) {
         ("Assumptions", "speckit:assumptions")
     } else {
         return None;
     };
     let id = encode_title(key).ok()?;
-    if let Err(first) = keys.claim(key, line.number) {
-        diagnostics.push(rules::duplicate_key(source, key, line.number, first));
+    if let Err(first) = keys.claim(key, at) {
+        diagnostics.push(rules::duplicate_key(source, key, at, first));
         return None;
     }
     Some(UnitHead {
@@ -151,7 +148,7 @@ fn plain_unit(
         key: key.to_string(),
         kind: None,
         label: Some(label.to_string()),
-        title: heading.text.clone(),
+        title: heading.edition_title().into(),
         attrs: BTreeMap::new(),
     })
 }
@@ -162,14 +159,15 @@ fn plain_unit(
 /// (#RULE-STORY-HEADER-NEAR-MISS).
 fn story(
     source: &str,
-    line: &Line,
+    edition: &str,
+    at: u32,
     heading: &Heading,
     stories: &mut BTreeMap<String, u32>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<UnitHead> {
-    let Some(found) = captures(&STORY_HEADER, &line.text) else {
+    let Some(found) = captures(&STORY_HEADER, edition) else {
         if heading.level == 3 && heading.text.starts_with("User Story ") {
-            diagnostics.push(rules::story_header_near_miss(source, line.number));
+            diagnostics.push(rules::story_header_near_miss(source, at));
         }
         return None;
     };
@@ -178,17 +176,17 @@ fn story(
         diagnostics.push(rules::invalid_key(
             source,
             number,
-            line.number,
+            at,
             "user story number",
             "write it without a leading zero",
         ));
         return None;
     }
     if let Some(first) = stories.get(number) {
-        diagnostics.push(rules::ambiguous_story(source, number, line.number, *first));
+        diagnostics.push(rules::ambiguous_story(source, number, at, *first));
         return None;
     }
-    stories.insert(number.to_string(), line.number);
+    stories.insert(number.to_string(), at);
     let key = format!("US{number}");
     let mut attrs = BTreeMap::new();
     attrs.insert("priority".to_string(), group(&found, 3).to_string());

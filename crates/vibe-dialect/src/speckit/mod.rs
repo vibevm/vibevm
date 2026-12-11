@@ -12,6 +12,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-083#EDITION-IDENTITY
 
 pub mod body;
 pub mod constitution;
+mod enrichment;
 pub mod lex;
 pub mod other;
 pub mod questions;

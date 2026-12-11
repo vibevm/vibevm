@@ -115,10 +115,7 @@ fn clarification_session(lexed: &Lexed, index: usize) -> Option<Option<String>> 
 
 /// The text of the heading line of `heading`.
 fn heading_text<'l>(lexed: &'l Lexed, heading: &Heading) -> &'l str {
-    lexed
-        .lines
-        .get(heading.line)
-        .map_or("", |line| line.text.as_str())
+    heading.edition_line(lexed)
 }
 
 /// The id of the innermost unit whose line range holds `line`.

@@ -14,6 +14,7 @@ use vibe_specdoc::{Relation, RelationVerb, UnitKind};
 use super::STORY_LABEL;
 use crate::diagnostic::Diagnostic;
 use crate::speckit::body::{BodyPlan, ItemUnit, UnitHead};
+use crate::speckit::enrichment::Owner;
 use crate::speckit::lex::{Lexed, Line, captures, group, is_match, pattern};
 use crate::speckit::rules::{self, Keys};
 
@@ -103,21 +104,16 @@ fn role<'a>(lexed: &Lexed, heads: &'a [Option<UnitHead>], index: usize) -> Role<
     let inside_criteria = heading
         .parent
         .and_then(|parent| lexed.headings.get(parent))
-        .is_some_and(|parent| is_match(&SC_SECTION, line_text(lexed, parent.line)));
+        .is_some_and(|parent| is_match(&SC_SECTION, parent.edition_line(lexed)));
     Role {
         story: head
             .filter(|head| head.label.as_deref() == Some(STORY_LABEL))
             .map(|head| head.key.as_str()),
-        requirements: is_match(&FR_SECTION, line_text(lexed, heading.line)),
-        criteria: is_match(&SC_SECTION, line_text(lexed, heading.line))
+        requirements: is_match(&FR_SECTION, heading.edition_line(lexed)),
+        criteria: is_match(&SC_SECTION, heading.edition_line(lexed))
             || (heading.level == 3 && head.is_none() && inside_criteria),
         story_like: heading.level == 3 && head.is_none() && heading.text.starts_with("User Story "),
     }
-}
-
-/// The text of line `index`.
-fn line_text(lexed: &Lexed, index: usize) -> &str {
-    lexed.lines.get(index).map_or("", |line| line.text.as_str())
 }
 
 /// Read the body of `heading` (`None`: the preamble).
@@ -210,11 +206,18 @@ impl Scan<'_, '_> {
     /// (#FUNCTIONAL-REQUIREMENT-ITEM, #SUCCESS-CRITERION-ITEM); gives the
     /// index to go on from.
     fn item(&mut self, index: usize, line: &Line, found: Found<'_>) -> usize {
-        let draft = item_lines(self.lexed, index, self.end, found.text);
+        let draft = item_lines(self.lexed, index, self.end, found.text, true);
         let last = draft.last;
         match self.keys.claim(found.key, line.number) {
             Ok(()) => {
-                let unit = requirement(found.key, found.label, draft);
+                let unit = requirement(
+                    found.key,
+                    found.label,
+                    draft,
+                    self.source,
+                    line.number,
+                    self.diagnostics,
+                );
                 self.check_item(&unit);
                 self.plan.items.push(unit);
             }
@@ -349,12 +352,30 @@ fn item_form<'t>(role: Role<'_>, text: &'t str) -> Option<Found<'t>> {
 
 /// The unit of a requirement or criterion item, its relation trailers taken
 /// off the end of its last line (#RELATION-TRAILERS).
-fn requirement(key: &str, label: &str, mut draft: Draft) -> ItemUnit {
-    let relations = draft
+fn requirement(
+    key: &str,
+    label: &str,
+    mut draft: Draft,
+    file: &str,
+    first_line: u32,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> ItemUnit {
+    let trailers = draft
         .lines
         .last_mut()
         .map(take_trailers)
         .unwrap_or_default();
+    let (skip, mut owner) = Owner::read(
+        draft.lines.iter().map(String::as_str),
+        file,
+        first_line,
+        true,
+        diagnostics,
+    );
+    for line in &mut draft.lines[..skip] {
+        line.clear();
+    }
+    owner.relations.extend(trailers);
     ItemUnit {
         head: UnitHead {
             id: key.to_string(),
@@ -367,7 +388,8 @@ fn requirement(key: &str, label: &str, mut draft: Draft) -> ItemUnit {
         first: draft.first,
         last: draft.last,
         text: draft.lines.join("\n"),
-        relations,
+        relations: owner.relations,
+        status: owner.status,
     }
 }
 
@@ -404,7 +426,7 @@ struct Draft {
 }
 
 /// The item whose line is `first` and whose own text is `text`.
-fn item_lines(lexed: &Lexed, first: usize, end: usize, text: &str) -> Draft {
+fn item_lines(lexed: &Lexed, first: usize, end: usize, text: &str, fences: bool) -> Draft {
     let mut draft = Draft {
         first,
         last: first,
@@ -416,6 +438,22 @@ fn item_lines(lexed: &Lexed, first: usize, end: usize, text: &str) -> Draft {
             break;
         };
         if line.masked {
+            if fences
+                && let Some(last) = line.fence_end.filter(|last| *last < end)
+                && lexed.lines[cursor..=last]
+                    .iter()
+                    .all(|l| l.is_blank() || is_continuation(&l.text))
+            {
+                draft.lines.resize(cursor - first, String::new());
+                draft.lines.extend(
+                    lexed.lines[cursor..=last]
+                        .iter()
+                        .map(|l| strip_indent(&l.text).to_owned()),
+                );
+                draft.last = last;
+                cursor = last + 1;
+                continue;
+            }
             break;
         }
         if line.is_blank() {
@@ -466,7 +504,7 @@ fn scenario_block(lexed: &Lexed, start: usize, end: usize) -> Vec<Draft> {
         let Some(found) = captures(&SCENARIO_ITEM, &line.text) else {
             break;
         };
-        let draft = item_lines(lexed, cursor, end, group(&found, 2));
+        let draft = item_lines(lexed, cursor, end, group(&found, 2), false);
         cursor = draft.last + 1;
         drafts.push(draft);
     }
@@ -490,5 +528,6 @@ fn scenario(story: &str, position: usize, draft: Draft) -> ItemUnit {
         last: draft.last,
         text: draft.lines.join("\n"),
         relations: Vec::new(),
+        status: None,
     }
 }

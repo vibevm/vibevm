@@ -10,14 +10,14 @@ use std::sync::LazyLock;
 use regex::Regex;
 use specmark::spec;
 use vibe_specdoc::UnitKind;
-use vibe_specdoc::doc::{SpecDoc, Title};
+use vibe_specdoc::doc::Title;
 use vibe_specdoc::names::encode_title;
 
-use super::body::{Assembled, BodyPlan, UnitHead, assemble};
+use super::body::{BodyPlan, UnitHead, assemble};
 use super::lex::{Lexed, Outline, captures, group, lex, pattern};
 use super::rules::{self, Keys};
 use crate::diagnostic::Diagnostic;
-use crate::recipe::{LoweredDocument, Space};
+use crate::recipe::LoweredDocument;
 
 static NUMERAL: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"^[IVXLCDM]+\. (.+)$"));
 
@@ -35,13 +35,7 @@ pub fn lower_constitution(source: &str, text: &str) -> (LoweredDocument, Vec<Dia
         .map(|index| principle(source, &lexed, index, &mut keys, &mut diagnostics))
         .collect();
     let plans = vec![BodyPlan::default(); lexed.headings.len() + 1];
-    let Assembled {
-        preamble,
-        sections,
-        units,
-        diagnostics: found,
-    } = assemble(source, &lexed, &heads, &plans);
-    diagnostics.extend(found);
+    let assembled = assemble(source, &lexed, &heads, &plans);
     let title = lexed
         .title
         .and_then(|index| lexed.lines.get(index))
@@ -50,24 +44,17 @@ pub fn lower_constitution(source: &str, text: &str) -> (LoweredDocument, Vec<Dia
             || "Constitution".to_string(),
             |text| text.trim().to_string(),
         );
-    let doc = SpecDoc {
-        title: Some(Title {
+    let document = assembled.finish(
+        Title {
             text: title,
             id: None,
-        }),
-        preamble,
-        sections,
-        ..SpecDoc::default()
-    };
-    let document = LoweredDocument {
-        fact_origins: Vec::new(),
-        path: "constitution".to_string(),
-        space: Space::Baseline,
-        change: None,
-        source: source.to_string(),
-        doc,
-        units,
-    };
+        },
+        "constitution",
+        source,
+        None,
+        &lexed,
+        &mut diagnostics,
+    );
     (document, diagnostics)
 }
 
@@ -85,17 +72,14 @@ fn principle(
     let parent = heading
         .parent
         .and_then(|parent| lexed.headings.get(parent))?;
-    let parent_text = lexed
-        .lines
-        .get(parent.line)
-        .map_or("", |line| line.text.as_str());
+    let parent_text = parent.edition_line(lexed);
     if heading.level != 3 || parent_text != CORE_PRINCIPLES {
         return None;
     }
     let number = lexed.lines.get(heading.line)?.number;
-    let key = match captures(&NUMERAL, &heading.text) {
+    let key = match captures(&NUMERAL, heading.edition_title()) {
         Some(found) => group(&found, 1).to_string(),
-        None => heading.text.clone(),
+        None => heading.edition_title().to_string(),
     };
     let id = match encode_title(&key) {
         Ok(id) => id,
@@ -119,7 +103,7 @@ fn principle(
         key,
         kind: Some(UnitKind::Principle),
         label: None,
-        title: heading.text.clone(),
+        title: heading.edition_title().to_string(),
         attrs: BTreeMap::new(),
     })
 }
