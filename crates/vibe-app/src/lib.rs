@@ -59,6 +59,7 @@ pub use npm_runtime::{verify_npm_runtime_archive, verify_npm_runtime_archive_int
 pub use operations::pending::command as resume_command;
 mod paths;
 mod portable;
+pub mod provider;
 mod proxies;
 mod resolve;
 pub mod runners;
