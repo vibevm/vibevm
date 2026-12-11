@@ -18,6 +18,13 @@ pub type WtResult<T> = Result<T, WtError>;
 ///     repo_key: "*".to_owned(),
 /// };
 /// assert!(err.to_string().contains("PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"));
+///
+/// let err = WtError::LivingChildren {
+///     target: "billing".into(),
+///     children: "`billing-api`, `billing-ui`".into(),
+///     reparent_to: "main".into(),
+/// };
+/// assert!(err.to_string().contains("living children (`billing-api`, `billing-ui`)"));
 /// ```
 #[derive(Debug, thiserror::Error)]
 #[specmark::spec(
@@ -90,6 +97,19 @@ pub enum WtError {
         name: String,
         /// Reason the branch name was rejected.
         reason: String,
+    },
+
+    /// Attempted to remove a parent worktree that still has living child worktrees.
+    #[error(
+        "cannot remove `{target}` because it has living children ({children}); pass `--reparent` to attach them to `{reparent_to}`, or `--recursive` to remove the whole subtree (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY)"
+    )]
+    LivingChildren {
+        /// Branch name (or path) of the parent worktree being removed.
+        target: String,
+        /// Comma-separated backticked living child branch names (or paths when detached).
+        children: String,
+        /// Surviving ancestor branch (or path) `--reparent` will attach children to.
+        reparent_to: String,
     },
 
     /// Failed to parse a TOML configuration, approval, slot state, or registry file.

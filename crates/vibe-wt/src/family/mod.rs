@@ -40,6 +40,36 @@ pub use reconcile::{overlay_live_inventory, reconcile, register_added_worktree};
 pub use shadow::ShadowFlushReport;
 pub use store::FamilyStore;
 
+fn node_label(n: &FamilyNode) -> &str {
+    n.branch.as_deref().unwrap_or(&n.path)
+}
+
+fn living_children_error(
+    doc: &FamilyDocument,
+    target: &FamilyNode,
+    children: &[&FamilyNode],
+    default: &str,
+) -> crate::WtError {
+    let reparent_to = render::lineage(doc, target)
+        .into_iter()
+        .rev()
+        .skip(1)
+        .next()
+        .map(node_label)
+        .unwrap_or(default)
+        .to_owned();
+    let list = children
+        .iter()
+        .map(|c| format!("`{}`", node_label(c)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    crate::WtError::LivingChildren {
+        target: node_label(target).to_owned(),
+        children: list,
+        reparent_to,
+    }
+}
+
 fn invalid(message: impl Into<String>) -> crate::WtError {
     crate::WtError::ConfigParse {
         path: "vwt/family.json".into(),

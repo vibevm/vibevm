@@ -351,13 +351,55 @@ fn wtf_recursive_preflight_execution_and_drift() {
     assert!(p.is_dir());
 }
 #[test]
+fn wtf_remove_parent_names_child_branches_and_remedies() {
+    let f = Fixture::new();
+    let _billing = f.add("feat/billing", "billing", "main");
+    let _api = f.add("feat/billing-api", "billing-api", "feat/billing");
+    let ui = f.add("feat/billing-ui", "billing-ui", "feat/billing");
+    f.edge("feat/billing-api", "feat/billing");
+    f.edge("feat/billing-ui", "feat/billing");
+    let msg = fail(f.cmd(&f.root, &["remove", "feat/billing"]));
+    assert!(
+        msg.contains("cannot remove `feat/billing` because it has living children (`feat/billing-api`, `feat/billing-ui`)")
+            && msg.contains("pass `--reparent` to attach them to `main`")
+            && msg.contains("or `--recursive` to remove the whole subtree")
+            && !msg.contains("failed to parse")
+            && !msg.contains("malformed file"),
+        "{msg}"
+    );
+    let err = vibe_wt::family::reserve_remove(
+        &vibe_wt::family::FamilyStore::new(&f.root.join(".git")),
+        &f.id("feat/billing"),
+        false,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, vibe_wt::WtError::LivingChildren { target, children, reparent_to }
+        if target == "feat/billing" && children == "`feat/billing-api`, `feat/billing-ui`" && reparent_to == "main")
+    );
+
+    git(&ui, &["checkout", "--detach", "-q"]);
+    let msg = fail(f.cmd(&f.root, &["remove", "feat/billing"]));
+    assert!(
+        msg.contains(&format!(
+            "living children (`feat/billing-api`, `{}`)",
+            ui.display()
+        )) && !msg.contains("feat/billing-ui"),
+        "{msg}"
+    );
+}
+#[test]
 fn wtf_reparent_remove_preserves_children() {
     let f = Fixture::new();
     let p = f.add("p", "parent", "main");
     let c = f.add("c", "child", "main");
     f.edge("c", "p");
     let id = f.id("c");
-    assert!(fail(f.cmd(&f.root, &["remove", "p"])).contains(&id));
+    let msg = fail(f.cmd(&f.root, &["remove", "p"]));
+    assert!(
+        msg.contains("living children (`c`)") && !msg.contains("failed to parse"),
+        "{msg}"
+    );
     fs::write(p.join("dirty"), "no").unwrap();
     fail(f.cmd(&f.root, &["remove", "p", "--reparent"]));
     assert_eq!(f.at(&c, &["family", "parent", "--branch"]), "p\n");

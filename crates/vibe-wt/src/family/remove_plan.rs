@@ -95,10 +95,7 @@ impl Plan {
             });
         }
         if !opts.recursive && !opts.reparent && !descendants.is_empty() {
-            return Err(invalid(format!(
-                "living children {:?}; use --reparent or --recursive",
-                descendants.iter().map(|n| &n.id).collect::<Vec<_>>()
-            )));
+            return Err(living_children_error(doc, root, &descendants, &default));
         }
         let mut order = vec![];
         let mut stack = vec![(root, false)];

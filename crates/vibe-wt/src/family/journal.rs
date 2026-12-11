@@ -189,16 +189,15 @@ pub(super) fn reserve_remove_at(
                 "primary or parent of pending operation cannot be removed",
             ));
         }
-        let children: Vec<_> = d
-            .nodes
-            .values()
-            .filter(|n| n.parent_id.as_deref() == Some(node))
-            .map(|n| &n.id)
-            .collect();
+        let children = render::children(d, Some(node));
         if !reparent && !children.is_empty() {
-            return Err(invalid(format!(
-                "living children {children:?}; use --reparent or --recursive"
-            )));
+            let default = d
+                .nodes
+                .values()
+                .find(|r| r.git_id == "primary")
+                .and_then(|r| r.branch.as_deref())
+                .unwrap_or("primary");
+            return Err(living_children_error(d, n, &children, default));
         }
         let inv = inventory::read(&s.common)?;
         let observed = inv
