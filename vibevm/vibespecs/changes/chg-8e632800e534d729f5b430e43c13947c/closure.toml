@@ -1,0 +1,9 @@
+schema = 1
+change = "chg-8e632800e534d729f5b430e43c13947c"
+delta_identity = "sha256:650c0e8ca0e3268fa11217c3dea323903981e834d00b68ae447326257d804d5e"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-FAMILY"
+base = "sha256:6a8a57c788f1410ca120771d73eacc17714cfa6cc6892e5844fd196863f6a0ce"
+result = "sha256:1e0e22d04a01d625f285a15f81dc8e6badee7d5619270d821a84644243252ad9"
