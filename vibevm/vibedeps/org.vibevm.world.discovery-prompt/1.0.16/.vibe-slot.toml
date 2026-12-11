@@ -1,0 +1,41 @@
+schema = 1
+source_hash = "sha256:b9e57e8dccd38b3ae9ba4e38b75067bdaf1469229cdd5470b53c9ab8b0800aab"
+spec_format = "xml"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:870770c21b264dc0a3ece14b9ea28d178a3744a944a7aa5a003ba9a73d46058b"
+
+[[file]]
+path = "LICENSE.md"
+sha256 = "c0e2a0382616f6ad368f3d15845916310a4a3113802df74a759d41b9d914e1be"
+disposition = "copied"
+source = "LICENSE.md"
+
+[[file]]
+path = "README.xml"
+sha256 = "3ca5e7ffa3c25fbb6588b0a7cb2db13cb4e47399a745044ce34fd3f99551a376"
+disposition = "converted"
+source = "README.md"
+
+[[file]]
+path = "vibe.toml"
+sha256 = "89a5944041b3bb2aa4dbbd661ceb4d7b5ea1a164e23cc6f276bd73752e0e8889"
+disposition = "copied"
+source = "vibe.toml"
+
+[[file]]
+path = "vibevm/vibespecs/boot/50-flow-discovery-prompt.xml"
+sha256 = "0e8704d08904ef5d6ae097cdda8205984f75a1797a94e6181dbf007112ee50c4"
+disposition = "copied"
+source = "vibevm/vibespecs/boot/50-flow-discovery-prompt.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/discovery-prompt/DISCOVERY-PROMPT.xml"
+sha256 = "47e44bb84e3c994ac56091b3e8ec3f15d188187ba26905061a4182956b1d8b77"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/discovery-prompt/DISCOVERY-PROMPT.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/discovery-prompt/usage.xml"
+sha256 = "2269b060d5e795d2f9ce5395cd80402fd9dd62d399f77ea1caf93ae1cc75bd57"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/discovery-prompt/usage.xml"

@@ -543,7 +543,6 @@ export const PackageKind = {
   Lang: "lang",
   Mcp: "mcp",
   Remap: "remap",
-  Repo: "repo",
   Stack: "stack",
   Tool: "tool",
 } as const;

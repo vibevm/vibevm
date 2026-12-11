@@ -9,19 +9,19 @@ spec_format = "xml"
 authors = ["Oleg Chirukhin"]
 
 [requires.packages]
-"flow:org.vibevm.world/omnichannel" = "^1.0.13"
-"flow:org.vibevm.sdd/bounded" = "=1.0.15"
-"flow:org.vibevm.sdd/vibesdd" = "=1.0.15"
-"org.vibevm.doc/web" = "^1.0.13"
-"stack:org.vibevm.ai-native/rust-ai-native" = "^1.0.15"
-"stack:org.vibevm.ai-native/typescript-ai-native" = "^1.0.15"
+"flow:org.vibevm.world/omnichannel" = "^1.0.16"
+"flow:org.vibevm.sdd/bounded" = "=1.0.16"
+"flow:org.vibevm.sdd/vibesdd" = "=1.0.16"
+"org.vibevm.doc/web" = "^1.0.16"
+"stack:org.vibevm.ai-native/rust-ai-native" = "^1.0.16"
+"stack:org.vibevm.ai-native/typescript-ai-native" = "^1.0.16"
 
 [requires.packages."flow:org.vibevm.sdd/quickplan"]
-version = "=1.0.15"
+version = "=1.0.16"
 link = "static-transitive"
 
 [requires.packages."org.vibevm.world/redbook"]
-version = "^1.0.13"
+version = "^1.0.16"
 link = "static-transitive"
 exclude = [
   "org.vibevm.world/wal",
@@ -63,7 +63,7 @@ ignore-concept-warnings = ["WAL"]
 [[command]]
 id = "vibevm-doc"
 description = "Incrementally build and serve the complete VibeVM site"
-handler = { kind = "script", base = "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/tooling/site-build/serve" }
+handler = { kind = "script", base = "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/tooling/site-build/serve" }
 
 # The repository owns the domain and every package whose documentation it
 # publishes, so its ordinary build lifecycle owns their composition too. This
@@ -72,7 +72,7 @@ handler = { kind = "script", base = "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13
 [[extension]]
 id = "build-documentation-site"
 point = "phase:build"
-handler = { kind = "script", base = "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/tooling/site-build/build" }
+handler = { kind = "script", base = "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/tooling/site-build/build" }
 inputs = [
   "vibe.toml",
   "VIBEVM-SPEC.md",
@@ -80,14 +80,14 @@ inputs = [
   "vibevm/vibepacks/**/vibe.toml",
   "vibevm/vibepacks/**/README.md",
   "vibevm/vibepacks/**/vibevm/vibespecs/**",
-  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/package.json",
-  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/pnpm-lock.yaml",
-  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/pnpm-workspace.yaml",
-  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/design/**",
-  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/site/package.json",
-  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/site/adapters/**",
-  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/site/src/**",
-  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/site/vite.config.ts",
-  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/tools/**",
-  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.13/tooling/site-build/**",
+  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/package.json",
+  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/pnpm-lock.yaml",
+  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/pnpm-workspace.yaml",
+  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/design/**",
+  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/site/package.json",
+  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/site/adapters/**",
+  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/site/src/**",
+  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/site/vite.config.ts",
+  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/tools/**",
+  "vibevm/vibepacks/org.vibevm.doc/web/v1.0.16/tooling/site-build/**",
 ]

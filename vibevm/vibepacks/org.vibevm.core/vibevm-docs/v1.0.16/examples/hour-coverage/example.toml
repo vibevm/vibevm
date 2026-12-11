@@ -1,0 +1,11 @@
+schema = 1
+
+[fixture]
+from = "hour-close"
+cwd = "work/myproj"
+
+[[fixture.step]]
+run = 'vibe change close chg-0123456789abcdef0123456789abcdef'
+
+[[fixture.step]]
+run = 'vibe --offline install --registry ../../registry'

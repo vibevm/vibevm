@@ -1,0 +1,47 @@
+schema = 1
+source_hash = "sha256:ab04d02a9a232904726a0b4da1288f950a8b2dcba0671c50bcfa6b5d120dc7aa"
+spec_format = "xml"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:ac7422af2f8299303d7559d1aa37395763e60eb583578566f453dc0e1f3b3f07"
+
+[[file]]
+path = "LICENSE.md"
+sha256 = "c0e2a0382616f6ad368f3d15845916310a4a3113802df74a759d41b9d914e1be"
+disposition = "copied"
+source = "LICENSE.md"
+
+[[file]]
+path = "README.xml"
+sha256 = "e4075f88c9f725fda66ad959690e123d0a062d4d1f6c552f76d1c4cb92faef9e"
+disposition = "converted"
+source = "README.md"
+
+[[file]]
+path = "vibe.toml"
+sha256 = "96991dc9b1705f257c450f199616fa0aea9763e5937522b0ef87a2bf9250f4b3"
+disposition = "copied"
+source = "vibe.toml"
+
+[[file]]
+path = "vibevm/vibespecs/boot/57-flow-secrets-hygiene.xml"
+sha256 = "121fae0fbbc2c55ca46301bcc7e858e9e516360a2246638a6085f62314dd3ad5"
+disposition = "copied"
+source = "vibevm/vibespecs/boot/57-flow-secrets-hygiene.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/secrets-hygiene/SECRETS-HYGIENE-PROTOCOL.xml"
+sha256 = "40eaae71b4a010e846e5fb4420c801b4cadf4e0db51865b100973df28af3b4bc"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/secrets-hygiene/SECRETS-HYGIENE-PROTOCOL.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/secrets-hygiene/scope-discipline.xml"
+sha256 = "f7460895b9454b34473618a38f1f2d4f65935f71e075806a508ea6575db67554"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/secrets-hygiene/scope-discipline.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/secrets-hygiene/third-party-code-consent.xml"
+sha256 = "f5949f903dbe3612fcd478838a258940c84236d757d74f3cf165cdb22d91d911"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/secrets-hygiene/third-party-code-consent.xml"

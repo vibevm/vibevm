@@ -1,0 +1,35 @@
+schema = 1
+source_hash = "sha256:85940311c34f14a6e810715d8ded22545621dc4421048d1fd3e05e419965904f"
+spec_format = "xml"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:74de400e2017ff7eb24134ac7ac9c02e15fae2620c84eba4a8413f8195d3d3bd"
+
+[[file]]
+path = "LICENSE"
+sha256 = "7b05e254512285b6a4c33fa97a9b8a4751ff8bf674da7189420f066ef7b9672b"
+disposition = "copied"
+source = "LICENSE"
+
+[[file]]
+path = "README.xml"
+sha256 = "4517cb38ac669a0fd77f3b0df2f51ac5fa61ef68f5e272310410a8db5cdffb3d"
+disposition = "converted"
+source = "README.md"
+
+[[file]]
+path = "vibe.toml"
+sha256 = "51f2e4bd9fd153ea97fbae6131057fa63b5b5e6eadd9fda01231510290513da4"
+disposition = "copied"
+source = "vibe.toml"
+
+[[file]]
+path = "vibevm/vibespecs/boot/32-flow-autonomy.xml"
+sha256 = "384b77e7b4c32df7cdd54ca12e294893ce7c6de3eaa23b8acdf34104b217a44a"
+disposition = "copied"
+source = "vibevm/vibespecs/boot/32-flow-autonomy.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/autonomy/AUTONOMY-PROTOCOL.xml"
+sha256 = "8ccd7cd0b773941dca53a43644c23c99bc6306fb47861b7a76d2dbafe5851ff3"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/autonomy/AUTONOMY-PROTOCOL.xml"

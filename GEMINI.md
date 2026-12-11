@@ -17,7 +17,7 @@ any position. A delivered file sits between two lines:
 1. A file with both lines in your context is read. Do not read it again. If
    the same pair appears twice the copies are identical; follow one.
 2. A file with a begin line and no end line was cut short. Read it from disk.
-3. The expected id of `vibevm/vibespecs/boot/STATIC.xml` is `fbb05e424b16`. If its lane lines
+3. The expected id of `vibevm/vibespecs/boot/STATIC.xml` is `6b8eceb01e25`. If its lane lines
    carry another id the delivered copy is out of date: read the whole
    lane from disk.
 4. A lane file with no lane lines in your context, and which you have
@@ -33,20 +33,21 @@ Edit sources, not materializations. Never hand-edit `vibedeps`; change its canon
 
 # Optional personal boot — read last
 
-After complete project INDEX/live, use exposed nonempty VIBE_SETTINGS else HOME/.vibe
-(Windows USERPROFILE/.vibe only without HOME). Unknown/relative/../symlink/alias
-root/ancestor: diagnose+skip; no guessing, commands or env dumps.
+After complete project INDEX/live, settings=exposed nonempty VIBE_SETTINGS else HOME/.vibe
+(Windows USERPROFILE/.vibe if no HOME). Unsafe/relative/../symlink/alias root: diagnose+skip;
+no guessing, commands or env dumps.
 
 Personal: settings/user-project, not mcp/user-project. Validate vibe.toml;
 read vibevm/vibespecs/boot/STATIC.xml or STATIC.md then INDEX.md with conditions.
-Two STATICs, unsafe/absent/broken/stale inputs: skip whole layer, keep project.
+Two STATICs or bad/absent/stale inputs: skip layer, keep project.
 No nested instruction entrypoints, prose-private expansion or boot mutations.
 
 Read settings/override-bindings.toml schema1/2 before personal. Match known
 Git common-dir+node or non-Git root, never names/remotes. schema2 user_controls
 user_enabled=false skips personal only; absent=true. Invalid mapping: skip optional.
-Enabled binding's 32-alphanumeric id selects project-overrides/id after personal;
-same STATIC/INDEX rules. Disabled skips override; no bind/repair.
+Enabled 32-alphanumeric id selects project-overrides/id (or location.toml schema=1
+root if no vibe.toml; 1 hop, no symlinks/both); STATIC/INDEX relative to that root.
+Disabled skips override; no bind/repair.
 
 Same-project complete vibe:lane-begin/end personal:/override: pairs count as read;
 partial/project pairs do not.

@@ -1,0 +1,47 @@
+schema = 1
+source_hash = "sha256:a2d3499fd525cd9f47a4c3849ed7927d02e0dd60563fd5688598a423709e323a"
+spec_format = "xml"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:22e553d5df0e5defd55d4415822463f5840d961555f4e2f71766c798c0d635fc"
+
+[[file]]
+path = "LICENSE.md"
+sha256 = "c0e2a0382616f6ad368f3d15845916310a4a3113802df74a759d41b9d914e1be"
+disposition = "copied"
+source = "LICENSE.md"
+
+[[file]]
+path = "README.xml"
+sha256 = "bf766a56b91648ad48d90a8d4e9da8d10d0b4f5680bcc98539585f77ccad663a"
+disposition = "converted"
+source = "README.md"
+
+[[file]]
+path = "vibe.toml"
+sha256 = "f810664eafd5ee9d115c7f1a1f7851dc22458a6c2074529a5650724a3234b519"
+disposition = "copied"
+source = "vibe.toml"
+
+[[file]]
+path = "vibevm/vibespecs/boot/44-flow-manual-tests.xml"
+sha256 = "776a80dc34b2374e54bce15285aa7b1f68d103affba60d56a6e719d194699fae"
+disposition = "copied"
+source = "vibevm/vibespecs/boot/44-flow-manual-tests.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/manual-tests/MANUAL-TESTS-PROTOCOL.xml"
+sha256 = "5c4454bb9a2851cb66ad75365e5acc1a7204cbe49c39ebe568f33df2c5e7d35a"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/manual-tests/MANUAL-TESTS-PROTOCOL.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/manual-tests/authoring-rules.xml"
+sha256 = "3a74edee726a5ca90dbe435fd36e300b33a67c58e0ee4453fc95fb1e28566c22"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/manual-tests/authoring-rules.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/manual-tests/test-template.xml"
+sha256 = "c9dbd5c35cdd417eb5d2ff8cc81c2b26ada2988626f0fdd0837c53e878138246"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/manual-tests/test-template.xml"

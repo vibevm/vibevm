@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <title id="root">First hour on VibeSDD</title>
+  <status stage="doc" state="work" audience="user"/>
+  <p>Give a project one requirement: each request returns one receipt. You will propose the wording, see exactly what would change, fold it into the domain specification, and find out whether there is evidence that the program meets it.</p>
+  <start title="Create the project offline">
+    <p>Use vibe 1.0.14. Start in an empty working directory with a local registry at `../registry` containing the seven releases listed below. Init creates `myproj` and installs the flow from that registry. There is no receipt requirement yet.</p>
+    <example id="init" fixture="hour-init">
+      <run>vibe --offline init myproj --from-flow org.vibevm.world/vibesdd --registry ../registry</run>
+      <expect>── initializing project myproj in myproj ───────────────────────────────────────
+
+✓ created  vibevm/vibespecs/boot/00-core.md
+✓ created  vibevm/vibespecs/boot/90-user.md
+✓ created  vibe.toml
+✓ created  vibe.lock
+✓ created  .vibe/.gitignore
+✓ created  .gitignore
+  re-resolving — `org.vibevm.world/vibesdd` is declared in `.` but absent from vibe.lock
+
+Resolving 1 root package…
+  1 root, 6 transitive — 7 packages total
+
+── plan for 7 packages ─────────────────────────────────────────────────────────
+
+  org.vibevm.world/vibesdd                   1.0.14  unknown source
+  org.vibevm.world/git-atomic-commits        1.0.13  unknown source
+  org.vibevm.world/git-attribution-policy    1.0.13  unknown source
+  org.vibevm.world/git-autonomy              1.0.13  unknown source
+  org.vibevm.world/git-conventional-commits  1.0.13  unknown source
+  org.vibevm.world/git-practices             1.0.13  unknown source
+  org.vibevm.world/multi-user-planning       1.0.13  unknown source
+
+── closure diff ────────────────────────────────────────────────────────────────
+
+  + org.vibevm.world/git-atomic-commits@1.0.13 (public-chain)
+  + org.vibevm.world/git-attribution-policy@1.0.13 (public-chain)
+  + org.vibevm.world/git-autonomy@1.0.13 (public-chain)
+  + org.vibevm.world/git-conventional-commits@1.0.13 (public-chain)
+  + org.vibevm.world/git-practices@1.0.13 (public-chain)
+  + org.vibevm.world/multi-user-planning@1.0.13 (weak-chain)
+  + org.vibevm.world/vibesdd@1.0.14 (root-edge)
+  lane vibevm/vibespecs/boot/INDEX.md: absent → 1028 B
+  lane vibevm/vibespecs/boot/STATIC.md: absent → 29770 B
+  Recommended and installed: `org.vibevm.world/multi-user-planning` (by `org.vibevm.world/vibesdd`)
+
+✻ installed 7 packages · 1 boot node · &lt;ELAPSED&gt;
+
+  edit these as your project takes shape
+  vibevm/vibespecs/boot/00-core.md
+  vibevm/vibespecs/common
+  install a package, for example
+  vibe install org.vibevm.world/wal
+
+✻ initialized project myproj · 6 files created · &lt;ELAPSED&gt; · &lt;TMP&gt;/work/myproj</expect>
+    </example>
+  </start>
+  <document title="Give the requirement a home">
+    <p>Enter `myproj` and run the remaining commands there. Create the Domain document. The printed address names the document; it does not yet contain a `RECEIPT` section.</p>
+    <example id="domain" fixture="hour-domain">
+      <run>vibe spec new domain.xml --title Domain</run>
+      <expect>spec://local.myproj/myproj/domain</expect>
+    </example>
+  </document>
+  <proposal title="Open a local change">
+    <p>Choose an ID so you can refer to the same change throughout the lesson. The new directory holds the proposal. Opening it does not edit Domain.</p>
+    <example id="local" fixture="hour-local">
+      <run>vibe change new --id chg-0123456789abcdef0123456789abcdef --title "Return a receipt"</run>
+      <expect>created change chg-0123456789abcdef0123456789abcdef at vibevm/vibespecs/changes/chg-0123456789abcdef0123456789abcdef</expect>
+    </example>
+  </proposal>
+  <operation title="Write the intent and pin the addition">
+    <p>In the change directory printed above, append `Return one receipt per request.` to `intent.md` and `A request returns exactly one receipt.` to `acceptance.md`, each on its own line. Then add the proposed requirement. The pin records that its target is absent: another change cannot add that same target and still satisfy this pin. The operation has not been applied.</p>
+    <example id="add" fixture="hour-add">
+      <run>vibe --json change op add --change chg-0123456789abcdef0123456789abcdef --op-id op-receipt --parent spec://local.myproj/myproj/domain --target spec://local.myproj/myproj/domain#RECEIPT --kind req --key Receipt --title Receipt --body "Return one receipt." --pin</run>
+      <expect>{
+  "protocol": "vibe-change-op/1",
+  "change": "chg-0123456789abcdef0123456789abcdef",
+  "operation": {
+    "id": "op-receipt",
+    "class": "add",
+    "target": "spec://local.myproj/myproj/domain#RECEIPT",
+    "parent": "spec://local.myproj/myproj/domain",
+    "base": "absent",
+    "payload": "payload/op-receipt.xml"
+  },
+  "diagnostics": []
+}</expect>
+    </example>
+  </operation>
+  <inspect title="Read the proposed wording">
+    <p>Review the diff against the working tree. `checked-ok` means the writable preview passed its check. Read the added sentence yourself: the check cannot decide whether it says what you meant.</p>
+    <example id="review" fixture="hour-review">
+      <run>vibe change review chg-0123456789abcdef0123456789abcdef --format markdown</run>
+      <expect># Change review — chg-0123456789abcdef0123456789abcdef
+
+Target: working-tree
+
+Freshness: fresh
+
+Writable preview: checked-ok
+
+## op-receipt add spec://local.myproj/myproj/domain#RECEIPT
+
+Outcome: apply
+
+```diff
+--- current
++++ planned
+@@ -0,0 +1,3 @@
++&lt;RECEIPT title="Receipt" kind="req" key="Receipt"&gt;
++  &lt;p&gt;Return one receipt.&lt;/p&gt;
++&lt;/RECEIPT&gt;
+/ No newline at end of file
+```</expect>
+    </example>
+  </inspect>
+  <plan title="Preview the fold">
+    <p>Ask what apply would do now. There is one fresh addition; `apply` on the operation line is the plan, not a record that the file was written.</p>
+    <example id="preview" fixture="hour-preview">
+      <run>vibe change apply chg-0123456789abcdef0123456789abcdef --plan-only</run>
+      <expect>change chg-0123456789abcdef0123456789abcdef: freshness fresh, 1 operation(s)
+  op-receipt add spec://local.myproj/myproj/domain#RECEIPT apply</expect>
+    </example>
+  </plan>
+  <fold title="Apply the requirement">
+    <p>Remove `--plan-only` to write the requirement to Domain. Look for the path on the `wrote` line. The specification now promises a receipt; nothing here implements one.</p>
+    <example id="apply" fixture="hour-apply">
+      <run>vibe change apply chg-0123456789abcdef0123456789abcdef</run>
+      <expect>change chg-0123456789abcdef0123456789abcdef: applied
+  op-receipt applied
+  wrote vibevm/vibespecs/domain.xml</expect>
+    </example>
+  </fold>
+  <record title="Close the change">
+    <p>Close the applied change. Its `closure.toml` records closure of the proposal. It is not a test result.</p>
+    <example id="close" fixture="hour-close">
+      <run>vibe change close chg-0123456789abcdef0123456789abcdef</run>
+      <expect>change chg-0123456789abcdef0123456789abcdef: closed
+  wrote vibevm/vibespecs/changes/chg-0123456789abcdef0123456789abcdef/closure.toml</expect>
+    </example>
+  </record>
+  <evidence title="Look for evidence about this receipt">
+    <p>Create an empty `crates/demo/src/lib.rs`. In the project root, give `specmap.toml` these three lines so coverage knows which source and specification directories to scan:</p>
+    <fence lang="toml">namespace = "local.myproj/myproj"
+scan_roots = ["crates/*"]
+spec_roots = ["vibevm/vibespecs"]</fence>
+    <p>From `myproj`, run `vibe --offline install --registry ../../registry` so the project records the new map input. Then query the receipt address. The map contains one requirement, but no test points to it. Closing the change did not prove that a request returns a receipt.</p>
+    <example id="coverage" fixture="hour-coverage">
+      <run>vibe coverage --prefix spec://local.myproj/myproj/domain#RECEIPT</run>
+      <expect>coverage: denominator=prefix rows=1
+evaluation_ref=working-tree evaluation_oid=- map_source=host_map map_tree=working-tree map_head=- map_state=unknown evidence_policy=suppressed-unknown
+spec://local.myproj/myproj/domain#RECEIPT state=present-no-verifies-edge</expect>
+    </example>
+  </evidence>
+</spec>

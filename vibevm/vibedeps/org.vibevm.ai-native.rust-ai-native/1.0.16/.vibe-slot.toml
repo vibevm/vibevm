@@ -1,0 +1,23 @@
+schema = 1
+source_hash = "sha256:6f76bc2b49c9ed9245cfce9a0db386e26253f7b4f17695af7a81d9c5f7c3b515"
+spec_format = "xml"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:4b4c2d5b4cd18b9e15f2baa0376ba18b4f3209461cf3ccd70c0eb968350c027c"
+
+[[file]]
+path = "LICENSE.md"
+sha256 = "c0e2a0382616f6ad368f3d15845916310a4a3113802df74a759d41b9d914e1be"
+disposition = "copied"
+source = "LICENSE.md"
+
+[[file]]
+path = "README.xml"
+sha256 = "64a6b3cd710b9b24c9b6264d4d09c847c5b3c85cfae00508b4303b587cb4f2f5"
+disposition = "converted"
+source = "README.md"
+
+[[file]]
+path = "vibe.toml"
+sha256 = "d56ba3a2cfa68bc20d80b8f2100c041ddb8db7998077309afff90b0a2ebddc82"
+disposition = "copied"
+source = "vibe.toml"

@@ -434,13 +434,14 @@ fn publish(from: &Path, to: &Path) -> WtResult<()> {
     // SAFETY: both paths are live C strings. No replace semantics on either OS.
     #[cfg(target_os = "linux")]
     let rc = unsafe {
-        libc::renameat2(
+        libc::syscall(
+            libc::SYS_renameat2,
             libc::AT_FDCWD,
             a.as_ptr(),
             libc::AT_FDCWD,
             b.as_ptr(),
             libc::RENAME_NOREPLACE,
-        )
+        ) as libc::c_int
     };
     #[cfg(target_os = "macos")]
     let rc = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_EXCL) };

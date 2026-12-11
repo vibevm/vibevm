@@ -26,7 +26,7 @@ Credential isolation in the portable protocol is mandatory before any external
 launch, including research.
 
 Roles and lead profiles are defined in the bounded working-rules protocol,
-`vibevm/vibedeps/org.vibevm.sdd.bounded/1.0.15/rules/protocol.md`, "Roles and
+`vibevm/vibedeps/org.vibevm.sdd.bounded/1.0.16/rules/protocol.md`, "Roles and
 profiles". The local binding records the role and profile of each session and
 lane. When the builder is an executor, the architect holds implementation
 leadership, integration and worker dispatch for as long as that binding stands;
@@ -102,7 +102,7 @@ floors; changes to owner-only decisions still require explicit approval.
 For each refinement, identify the observed problem, explain the change and check
 that it preserves existing authority and constraints. Changes to the protocol and
 the templates are made in the package source,
-`vibevm/vibepacks/org.vibevm.sdd/bounded/v1.0.15/`, and reach each checkout
+`vibevm/vibepacks/org.vibevm.sdd/bounded/v1.0.16/`, and reach each checkout
 by reinstalling dependencies; the installed copies under `vibevm/vibedeps/` are
 never edited by hand. Send the exact file changes and content hashes to the
 builder for review and synchronization; each session writes only in its own
@@ -153,7 +153,7 @@ are separate operations, not consequences of source synchronization.
 
 ## Managed execution resources
 
-`vibevm/vibedeps/org.vibevm.sdd.bounded/1.0.15/rules/runs.md` is the
+`vibevm/vibedeps/org.vibevm.sdd.bounded/1.0.16/rules/runs.md` is the
 authoritative provider-neutral operational contract for run ownership,
 retention, dialogue closure and cleanup. Read it before designing,
 reviewing or applying managed-run cleanup. The local binding carries machine-specific

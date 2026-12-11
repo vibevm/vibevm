@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, fs, path::Path, process::Command};
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED");
 const BASE: &str = "eb7d1fe52e5185c75012d315130b74055beec98c";
-const REGISTRY: &str = "/data/git/vibevm/vibevm/vibepacks";
+const RECORDED_REGISTRY: &str = "/data/git/vibevm/vibevm/vibepacks";
 const RECEIPT: &str = "campaigns/vibesdd-adoption-2026-12/evidence/wave1-lock.json";
 const PAIR: [(&str, &str); 2] = [("vibesdd", "1.0.15"), ("working-rules", "1.0.14")];
 const BOOT: &str = "vibevm/vibespecs/boot";
@@ -143,6 +143,22 @@ fn changes(root: &Path, base: &str) -> BTreeMap<String, Value> {
     );
     for line in status.split_terminator('\0') {
         let path = &line[3..];
+        // The current generator updates the harness block even when the sealed
+        // pair does not change it. The caller verifies the three mirrors, their
+        // generated template and the historical text outside the managed block.
+        if matches!(path, "AGENTS.md" | "CLAUDE.md" | "GEMINI.md") {
+            assert_eq!(&line[..2], " M");
+            continue;
+        }
+        if matches!(
+            path,
+            "vibevm/vibedeps/.editorconfig" | "vibevm/vibedeps/.gitattributes"
+        ) {
+            assert_eq!(&line[..2], "??");
+            let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            assert_eq!(digest(root, path), digest(&host, path));
+            continue;
+        }
         if path.starts_with(GIT_PRACTICES_BOOT) {
             continue;
         }
@@ -236,7 +252,7 @@ fn host_resolves_sealed_flow_pair() {
         let sealed =
             vibe_registry::compute_content_hash(&root.join("vibevm/vibepacks").join(&rel)).unwrap();
         assert_eq!(
-            vibe_registry::compute_content_hash(&Path::new(REGISTRY).join(&rel)).unwrap(),
+            vibe_registry::compute_content_hash(&host.join("vibevm/vibepacks").join(&rel)).unwrap(),
             sealed
         );
         hashes.push(sealed);
@@ -244,6 +260,15 @@ fn host_resolves_sealed_flow_pair() {
     let (settings, cache) = (temp.path().join("settings"), temp.path().join("cache"));
     fs::create_dir(&settings).unwrap();
     fs::create_dir(&cache).unwrap();
+    // Replay the recorded file URLs against the catalogue checked out at BASE,
+    // not the machine that happened to capture the original receipt.
+    let registry = root.join("vibevm/vibepacks");
+    let registry = registry.to_str().unwrap();
+    fs::write(
+        root.join("vibe.lock"),
+        text(root, "vibe.lock").replace(RECORDED_REGISTRY, registry),
+    )
+    .unwrap();
     let step1 = text(root, "vibe.toml").replace(
         "working-rules\" = \"^1.0.13\"",
         "working-rules\" = \"=1.0.14\"",
@@ -255,7 +280,7 @@ fn host_resolves_sealed_flow_pair() {
         "org.vibevm.world/working-rules",
         "--reselect-source",
         "--registry",
-        REGISTRY,
+        registry,
         "--assume-yes",
     ];
     run_vibe(root, &settings, &cache, &upd);
@@ -272,13 +297,17 @@ fn host_resolves_sealed_flow_pair() {
         "--no-default-registry",
         "--no-prefer-local",
         "--registry",
-        REGISTRY,
+        registry,
         "--assume-yes",
     ];
     run_vibe(root, &settings, &cache, &inst);
     assert_eq!(toml(root, "vibe.toml")["project"]["process"], "vibesdd");
     assert_eq!(tracked_hashes(root, &historical), history);
     let mut resolved = rows(root);
+    for row in resolved.values_mut() {
+        let source = row["source_url"].as_str().unwrap();
+        row["source_url"] = source.replace(registry, RECORDED_REGISTRY).into();
+    }
     let mut selected = Vec::new();
     for ((name, version), content_hash) in PAIR.into_iter().zip(hashes) {
         let coord = format!("org.vibevm.world/{name}");
@@ -292,6 +321,25 @@ fn host_resolves_sealed_flow_pair() {
     assert_eq!(old, resolved, "unrelated lock rows changed");
     assert!(!root.join(slot("working-rules", "1.0.13")).exists());
     let mirror = text(root, "CLAUDE.md");
+    let template = |body: &str| {
+        body.split_once("<vibevm>")
+            .unwrap()
+            .1
+            .split_once("</vibevm>")
+            .unwrap()
+            .0
+            .lines()
+            .map(|line| {
+                if line.starts_with("3. The expected id") {
+                    "<static-id>"
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(template(&mirror), template(&text(host, "CLAUDE.md")));
     for path in ["AGENTS.md", "GEMINI.md", "CLAUDE.md"] {
         assert_eq!(text(root, path), mirror);
         let orig = git(root, &["show", &format!("{base}:{path}")]);

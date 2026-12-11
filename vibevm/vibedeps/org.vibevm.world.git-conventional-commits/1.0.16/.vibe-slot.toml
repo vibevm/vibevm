@@ -1,0 +1,35 @@
+schema = 1
+source_hash = "sha256:79296eec6ad0e7331fe11d1759ed392019045ff3473927164bb91d23bed0e5af"
+spec_format = "xml"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:7f0ccd8bde598274cbc635b0ebc967477a90b37a4bc557e79a86fb8e28ed1128"
+
+[[file]]
+path = "LICENSE"
+sha256 = "7b05e254512285b6a4c33fa97a9b8a4751ff8bf674da7189420f066ef7b9672b"
+disposition = "copied"
+source = "LICENSE"
+
+[[file]]
+path = "README.xml"
+sha256 = "4e9e7f879c3def436b0ebe8e8bd70b8d073fb27b2a2e33df7c06f56fa81d8e3d"
+disposition = "converted"
+source = "README.md"
+
+[[file]]
+path = "vibe.toml"
+sha256 = "591c4f8e5c4faaf05c5035909155646a2a35d14e18cdc79ae4cc3d9b2c6650d3"
+disposition = "copied"
+source = "vibe.toml"
+
+[[file]]
+path = "vibevm/vibespecs/boot/31-flow-conventional-commits.xml"
+sha256 = "2e16de3b2ad9f268324faf2bb14c56a2b87b41d25020f6ea92d15548475a55c1"
+disposition = "copied"
+source = "vibevm/vibespecs/boot/31-flow-conventional-commits.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/conventional-commits/conventional-commits.xml"
+sha256 = "59b11500c8c12ad76bbb31ff96fe1f65dc8394bc3c7e88d1b3d2de541b7daee1"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/conventional-commits/conventional-commits.xml"

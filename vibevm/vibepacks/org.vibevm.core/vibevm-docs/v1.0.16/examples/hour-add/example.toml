@@ -1,0 +1,14 @@
+schema = 1
+
+[fixture]
+from = "hour-local"
+cwd = "work/myproj"
+
+[[fixture.step]]
+run = 'vibe change new --id chg-0123456789abcdef0123456789abcdef --title "Return a receipt"'
+
+[[fixture.step]]
+append = { path = "work/myproj/vibevm/vibespecs/changes/chg-0123456789abcdef0123456789abcdef/intent.md", text = "Return one receipt per request.\n" }
+
+[[fixture.step]]
+append = { path = "work/myproj/vibevm/vibespecs/changes/chg-0123456789abcdef0123456789abcdef/acceptance.md", text = "A request returns exactly one receipt.\n" }

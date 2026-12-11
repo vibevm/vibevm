@@ -1,0 +1,21 @@
+# The project with the in-tree package slot org.acme/notes and, first in
+# its manifest, a GitHub registry: the publish rehearsal shows the plan for
+# a real host with no publish token anywhere in the sandbox.
+schema = 1
+
+[fixture]
+from = "project"
+
+[[fixture.step]]
+run = "vibe init package org.acme/notes"
+
+[[fixture.step]]
+
+[fixture.step.append]
+path = "work/vibe.toml"
+text = """
+
+[[registry]]
+name = "acme"
+url = "https://github.com/acme"
+"""

@@ -24,7 +24,7 @@ Format roughly follows [Keep a Changelog](https://keepachangelog.com/), grouped 
 
 - Replace `wt exec` invocations with `vibe wt agent` or `+wt`.
 - Use Antigravity (`agy`) instead of the retired `@google/gemini-cli` (`gemini`) harness. Keep `GEMINI.md`: it remains a supported instruction entrypoint.
-- The host and `spec-annotate` advance to `1.0.16`. Keep existing `org.vibevm.sdd` and `org.vibevm.ai-native` package pins; those packages are not reissued by this release.
+- All VibeVM-owned 1.0.x packages (`org.vibevm.world/*`, `org.vibevm.sdd/*` flows, `org.vibevm.ai-native/*`, `org.vibevm.core/*`, `org.vibevm.doc/web`, `org.vibevm.fractality/delegation-first`, and `org.vibevm.zap/zap`) advance in lockstep to `1.0.16`.
 
 ## [1.0.15] — 2026-12-07
 

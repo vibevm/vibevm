@@ -1,0 +1,41 @@
+schema = 1
+source_hash = "sha256:7e0014bab2b7d1d6ccdd412d51ddc3ff14e8766154f677b1db09891c13d68d34"
+spec_format = "xml"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:40876e6653c252d823ae8b843454a38d28620e1488c7283ea7140da1276c7bc5"
+
+[[file]]
+path = "LICENSE"
+sha256 = "7b05e254512285b6a4c33fa97a9b8a4751ff8bf674da7189420f066ef7b9672b"
+disposition = "copied"
+source = "LICENSE"
+
+[[file]]
+path = "README.xml"
+sha256 = "dbda7e88bc7c7b5ab87a9a340e260cf355904184ed85881a17d07decdc8f4ed5"
+disposition = "converted"
+source = "README.md"
+
+[[file]]
+path = "vibe.toml"
+sha256 = "01c36cf7b10e77512551f636256242e7b52216aa0075daa77ce7adc2fd3a50c4"
+disposition = "copied"
+source = "vibe.toml"
+
+[[file]]
+path = "vibevm/vibespecs/boot/30-flow-atomic-commits.xml"
+sha256 = "d94d333e3215616aaaf6f6e6b4d4f6c584e98bef8fd69d944a8cfd4b0eb9a0d7"
+disposition = "copied"
+source = "vibevm/vibespecs/boot/30-flow-atomic-commits.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/atomic-commits/ATOMIC-COMMITS-PROTOCOL.xml"
+sha256 = "7da2944a6748c644d55b0824f9c9bb4677d0c7ce55be02f38529b067ca3add06"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/atomic-commits/ATOMIC-COMMITS-PROTOCOL.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/atomic-commits/splitting-large-changes.xml"
+sha256 = "a9acb751b50bb3de718acf012944fb8dcd507aa6bd9b6a5f58c3285fc440b11d"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/atomic-commits/splitting-large-changes.xml"

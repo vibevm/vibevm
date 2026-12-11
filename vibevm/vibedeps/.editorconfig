@@ -1,0 +1,4 @@
+# Managed by VibeVM — prevent editors/formatters from altering PROP-072 materialized bytes.
+[*]
+trim_trailing_whitespace = false
+insert_final_newline = false

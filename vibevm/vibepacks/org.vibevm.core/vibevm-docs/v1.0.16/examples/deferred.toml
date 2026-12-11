@@ -1,0 +1,88 @@
+# Examples whose golden is not captured from a debug build of the product,
+# with the event that will capture each one (X-026, PROP-057
+# ##PIPE-EXAMPLE-RUNNER).
+#
+# The list exists so that an uncaptured example is DECLARED rather than
+# left on a page as an empty `<expect></expect>` — which the dialect reads
+# as «this command prints nothing», an assertion nobody made. A declared
+# skip says what is missing and what will supply it; an empty golden says
+# something false.
+schema = 1
+
+[[deferred]]
+page = "start/install-vibe.xml"
+id = "windows-install"
+captured = "release"
+reason = "the installer's output comes from a published release distribution, never from a debug build; captured at publication"
+
+[[deferred]]
+page = "howto/read-documentation-locally.xml"
+id = "cache-add-docs"
+captured = "release"
+reason = "the example fixtures' local registry carries only the small packages the other examples install, never this manual; the output is captured on a machine whose registry serves the published `org.vibevm.core/vibevm-docs`"
+
+[[deferred]]
+page = "lifecycle/scrape.xml"
+id = "scrape-plan"
+captured = "blocked"
+reason = "`vibe scrape contract check` blocks the plan on this machine with `health-no-applicable-required-check` and `health-preparation-failed` (the `cargo` binary carries 14 hard-link names, so the health panel refuses to treat it as exclusively owned); a scrape plan cannot be shown until the health panel can run"
+
+[[deferred]]
+page = "lifecycle/scrape.xml"
+id = "scrape-output"
+captured = "blocked"
+reason = "the same two health blockers stop the scrape before it produces an output tree"
+
+[[deferred]]
+page = "agent/give-your-agent-the-skill.xml"
+id = "mcp-status"
+captured = "blocked"
+reason = "the output lists the agent clients installed on the machine that runs it (agent detection reads the real user home), which the example sandbox does not replace"
+
+[[deferred]]
+page = "agent/give-your-agent-the-skill.xml"
+id = "mcp-install"
+captured = "blocked"
+reason = "the output lists the agent clients installed on the machine that runs it (agent detection reads the real user home), which the example sandbox does not replace"
+
+[[deferred]]
+page = "architecture/traceability.xml"
+id = "explain"
+captured = "blocked"
+reason = "runs in the source checkout and needs `.vibe/specmap-authority.json`, which only `vibe install` writes and a fresh clone lacks; its output also cites live page line numbers"
+
+[[deferred]]
+page = "architecture/traceability.xml"
+id = "select"
+captured = "blocked"
+reason = "runs in the source checkout and needs `.vibe/specmap-authority.json`, which only `vibe install` writes and a fresh clone lacks; its output also cites live page line numbers"
+
+[[deferred]]
+page = "authoring/specs-agents-can-cite.xml"
+id = "explain"
+captured = "blocked"
+reason = "runs in the source checkout and needs `.vibe/specmap-authority.json`, which only `vibe install` writes and a fresh clone lacks; its output also cites live page line numbers"
+
+[[deferred]]
+page = "authoring/write-a-flow.xml"
+id = "init-package"
+captured = "blocked"
+reason = "the shortened sandbox path /tmp/vdocs/<pid>/r/…/work retains the checking process ID rather than normalising to <TMP>, so the output changes on each run"
+
+[[deferred]]
+page = "authoring/write-a-lang-package.xml"
+id = "init-lang"
+captured = "blocked"
+reason = "the shortened sandbox path /tmp/vdocs/<pid>/r/…/work retains the checking process ID rather than normalising to <TMP>, so the output changes on each run"
+
+[[deferred]]
+page = "start/first-project.xml"
+id = "check"
+captured = "blocked"
+reason = "the shortened sandbox path /tmp/vdocs/<pid>/r/…/hello-vibevm retains the checking process ID rather than normalising to <TMP>, so the output changes on each run"
+
+[[deferred]]
+page = "tutorials/markdown-and-xml.xml"
+id = "init-package"
+captured = "blocked"
+reason = "the shortened sandbox path /tmp/vdocs/<pid>/r/…/review-lab retains the checking process ID rather than normalising to <TMP>, so the output changes on each run"

@@ -45752,10 +45752,10 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/tests/wave1_host_enrollment.rs",
       "item_kind": "fn",
-      "line": 191,
+      "line": 207,
       "symbol": "vibe_cli::tests::wave1_host_enrollment::host_resolves_sealed_flow_pair",
-      "end_line": 368,
-      "fingerprint": "tok1:ca42d080bc1ba7d379779e5016516bc2c3417e9993318a12bbbe4910f1d40e60"
+      "end_line": 416,
+      "fingerprint": "tok1:b1f456e39e265435816611fad6e717918d36de01c50e8a2dfab0c2f73fe080d2"
     },
     {
       "crate_name": "vibe-cli",
@@ -77855,28 +77855,28 @@
       "crate_name": "vibe-publish",
       "file": "crates/vibe-publish/src/compat/inventory.rs",
       "item_kind": "fn",
-      "line": 141,
+      "line": 165,
       "symbol": "vibe_publish::compat::inventory::inventory",
-      "end_line": 186,
-      "fingerprint": "tok1:2bb76122c799fabf53d19e7a85961431056fb0c352708d339af0a8aafb92fc3a"
+      "end_line": 216,
+      "fingerprint": "tok1:93e10520584695561cb3edbd27ef69f282d3cc16c6f5a1caad72deb6d030bb5e"
     },
     {
       "crate_name": "vibe-publish",
       "file": "crates/vibe-publish/src/compat/inventory.rs",
       "item_kind": "fn",
-      "line": 188,
+      "line": 218,
       "symbol": "vibe_publish::compat::inventory::inventory_installed",
-      "end_line": 223,
-      "fingerprint": "tok1:49cbaa185fbac0ab67c54e0cdf9099d975dfe2b4ad77c2b298188f13cedf2db3"
+      "end_line": 259,
+      "fingerprint": "tok1:a68ad25bd071da378e59d8fc3dcfebb797a25d3cf59fd5845ce17459f0fe79fa"
     },
     {
       "crate_name": "vibe-publish",
       "file": "crates/vibe-publish/src/compat/inventory.rs",
       "item_kind": "fn",
-      "line": 225,
+      "line": 261,
       "symbol": "vibe_publish::compat::inventory::inventory_legacy_slot",
-      "end_line": 267,
-      "fingerprint": "tok1:c74a7f1df9ebad7d85ba94d5db9ed409cc9cd6daaaedfa69dbd4ecfff308f7dc"
+      "end_line": 303,
+      "fingerprint": "tok1:b710ac882b9ce4c77f10af30ff98cd9ccd012da91273f4dee63de5792d2f0334"
     },
     {
       "crate_name": "vibe-publish",
@@ -109636,25 +109636,25 @@
       "item_kind": "fn",
       "line": 419,
       "symbol": "vibe_wt::ops_relocate::publish",
-      "end_line": 452,
-      "fingerprint": "tok1:311bfdf9f8fa4ab6e71c3c9d24ec520db211824866da6476a93c78d388eff988"
+      "end_line": 453,
+      "fingerprint": "tok1:adcac528f070e5482dc495f97ff950927495dea98d810a4b3eee33b4c820a1d2"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_relocate/mod.rs",
       "item_kind": "fn",
-      "line": 453,
+      "line": 454,
       "symbol": "vibe_wt::ops_relocate::publish",
-      "end_line": 478,
+      "end_line": 479,
       "fingerprint": "tok1:341daed4621008a54178040618d4c7e9d655a4e8f526e066e5538655410a80a2"
     },
     {
       "crate_name": "vibe-wt",
       "file": "crates/vibe-wt/src/ops_relocate/mod.rs",
       "item_kind": "fn",
-      "line": 479,
+      "line": 480,
       "symbol": "vibe_wt::ops_relocate::publish",
-      "end_line": 486,
+      "end_line": 487,
       "fingerprint": "tok1:0006ab5d896fc1df3683e34705d5d7b3806c780065db7a1546d0a43c0dc2fe98"
     },
     {
@@ -143348,7 +143348,7 @@
     {
       "file": "crates/vibe-cli/tests/wave1_host_enrollment.rs",
       "from_symbol": "vibe_cli::tests::wave1_host_enrollment::host_resolves_sealed_flow_pair",
-      "line": 192,
+      "line": 208,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED",
       "verb": "verifies"
@@ -172549,7 +172549,7 @@
     {
       "file": "crates/vibe-publish/src/compat/inventory.rs",
       "from_symbol": "vibe_publish::compat::inventory::inventory",
-      "line": 142,
+      "line": 166,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-089#COMPAT-CLASSIFICATIONS",
       "verb": "implements"
@@ -172557,7 +172557,7 @@
     {
       "file": "crates/vibe-publish/src/compat/inventory.rs",
       "from_symbol": "vibe_publish::compat::inventory::inventory_installed",
-      "line": 189,
+      "line": 219,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-089#COMPAT-CLASSIFICATIONS",
       "verb": "implements"
@@ -172565,7 +172565,7 @@
     {
       "file": "crates/vibe-publish/src/compat/inventory.rs",
       "from_symbol": "vibe_publish::compat::inventory::inventory_legacy_slot",
-      "line": 226,
+      "line": 262,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-089#COMPAT-CLASSIFICATIONS",
       "verb": "implements"
@@ -201595,7 +201595,7 @@
     {
       "file": "crates/vibe-wt/src/ops_relocate/mod.rs",
       "from_symbol": "vibe_wt::ops_relocate::publish",
-      "line": 454,
+      "line": 455,
       "provenance": "authored",
       "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
       "verb": "deviates",
@@ -201604,7 +201604,7 @@
     {
       "file": "crates/vibe-wt/src/ops_relocate/mod.rs",
       "from_symbol": "vibe_wt::ops_relocate::publish",
-      "line": 480,
+      "line": 481,
       "provenance": "authored",
       "uri": "spec://core-ai-native/mechanisms/ENGINE-CONFORM-v0.1#rules",
       "verb": "deviates",

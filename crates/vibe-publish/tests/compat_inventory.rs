@@ -24,6 +24,34 @@ fn put(root: &Path, path: &str, body: &str) {
 }
 
 #[test]
+fn doc_vocabulary_and_skill_content_have_distinct_inventory_boundaries() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let skill = "[[skill]]\nname='guide'\npath='spec/skills/guide'\n";
+    put(root, "vibe.toml", &format!("{HEADER}{skill}"));
+    put(
+        root,
+        "spec/skills/guide/SKILL.md",
+        "---\nname: guide\n---\n",
+    );
+    put(root, "spec/skills/guidebook/R.xml", REQ);
+    assert_eq!(inventory(root)?.anchors.len(), 1);
+    let note = D.replace("<p>", "<note kind=\"tip\">Read this first.</note><p>");
+    put(root, "spec/D.xml", &note);
+    assert!(inventory(root).is_err());
+    let header = HEADER.replace("kind='flow'", "kind='doc'");
+    put(
+        root,
+        "vibe.toml",
+        &format!(
+            "{header}title='Guide'\nabstract='Using the package.'\n[[documents]]\npackage='org.acme/tool'\nversion='^1'\n{skill}"
+        ),
+    );
+    assert_eq!(inventory(root)?.anchors.len(), 3);
+    Ok(())
+}
+
+#[test]
 fn native_public_sections() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();

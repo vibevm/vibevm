@@ -1,0 +1,82 @@
+[package]
+name = "vibesdd"
+group = "org.vibevm.sdd"
+version = "1.0.16"
+kind = "flow"
+epoch = 1
+format = "normal"
+authors = ["Oleg Chirukhin"]
+license = "UPL-1.0"
+description = "Spec-driven changes, review and adoption"
+keywords = ["sdd", "change"]
+
+[compatibility]
+min_vibe_version = "1.0.15"
+requires_kinds = []
+
+[requires.packages]
+"flow:org.vibevm.world/git-practices" = "=1.0.16"
+
+[recommends]
+packages = ["org.vibevm.sdd/quickplan@1.0.16"]
+
+[boot_snippet]
+source = "vibevm/vibespecs/boot/00-flow-vibesdd.xml"
+category = "flow"
+concepts = ["spec-driven development"]
+
+[bootstrap]
+default_process = "vibesdd"
+files = [{ source = "bootstrap/principles.xml", target = "vibevm/vibespecs/principles.xml" }]
+
+[[process]]
+name = "vibesdd"
+path = "vibevm/vibespecs/processes/vibesdd.toml"
+
+[[skill]]
+name = "vibesdd-change"
+path = "skills/vibesdd-change"
+description = "Start a local or bound change with intent, acceptance and pinned operations."
+include = ["SKILL.md", "references/**"]
+
+[[skill]]
+name = "vibesdd-build"
+path = "skills/vibesdd-build"
+description = "Resume retained work and report observed test evidence."
+include = ["SKILL.md", "references/**"]
+
+[[skill]]
+name = "vibesdd-review-fold"
+path = "skills/vibesdd-review-fold"
+description = "Replay the merge target and account for every replaced child before folding."
+include = ["SKILL.md", "references/**", "scripts/hygiene_check.py"]
+
+[[skill]]
+name = "vibesdd-inspect"
+path = "skills/vibesdd-inspect"
+description = "Report five read-only health axes without a verdict."
+include = ["SKILL.md", "references/**"]
+
+[[skill]]
+name = "vibesdd-adopt"
+path = "skills/vibesdd-adopt"
+description = "Observe brownfield behavior and promote only owner-selected norms."
+include = ["SKILL.md", "references/**", "scripts/drift_check.py"]
+
+[[skill]]
+name = "vibe-workflow-driver"
+path = "skills/vibe-workflow-driver"
+description = "Request the next evidence-bound workflow prompt."
+include = ["SKILL.md", "references/*.md"]
+
+[[skill]]
+name = "openspec-to-vibesdd"
+path = "skills/openspec-to-vibesdd"
+description = "[Transition] Graduate a reviewed OpenSpec capability to its native writer."
+include = ["SKILL.md", "references/**"]
+
+[[skill]]
+name = "speckit-to-vibesdd"
+path = "skills/speckit-to-vibesdd"
+description = "[Transition] Review source-qualified Spec Kit norms and untyped material before a native import."
+include = ["SKILL.md"]

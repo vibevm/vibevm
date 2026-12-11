@@ -1,0 +1,9 @@
+schema = 1
+
+[fixture]
+from = "hour-init"
+cwd = "work/myproj"
+
+[[fixture.step]]
+run = 'vibe --offline init myproj --from-flow org.vibevm.world/vibesdd --registry ../registry'
+cwd = "work"

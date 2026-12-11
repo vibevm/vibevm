@@ -6,15 +6,15 @@ use anyhow::{Context, Result, bail, ensure};
 use specmark::spec;
 use std::collections::{BTreeSet, btree_map::Entry};
 use std::path::Path;
-use vibe_core::layout;
 use vibe_core::manifest::{
     LockedPackage, Manifest, PackageMeta, SelectedSource, SourceInterpretation, in_mount_directory,
 };
+use vibe_core::{PackageKind, layout};
 use vibe_spec::source_policy::{
     PackagePolicyObservation, PackageSourceMode, observe_package_policy,
 };
 use vibe_spec::{FileResolver, InstalledSourceExpectation};
-use vibe_specdoc::doc::SpecDoc;
+use vibe_specdoc::{Vocabulary, doc::SpecDoc};
 use vibe_workspace::vibedeps;
 
 fn release(package: &PackageMeta) -> Release {
@@ -41,10 +41,23 @@ pub(super) fn insert_document(release: &mut Release, path: &str, doc: &SpecDoc) 
     Ok(())
 }
 
-fn insert_bytes(release: &mut Release, path: &str, media: &str, bytes: &[u8]) -> Result<()> {
+fn insert_bytes(
+    release: &mut Release,
+    kind: PackageKind,
+    path: &str,
+    media: &str,
+    bytes: &[u8],
+) -> Result<()> {
     let text = std::str::from_utf8(bytes).with_context(|| format!("reading {path}"))?;
     let doc = match media {
-        "application/xml" => vibe_specdoc::from_xml(text),
+        "application/xml" => vibe_specdoc::from_xml_with(
+            text,
+            if kind == PackageKind::Doc {
+                Vocabulary::Doc
+            } else {
+                Vocabulary::Spec
+            },
+        ),
         "text/markdown" => vibe_specdoc::from_markdown(text),
         _ => bail!("unsupported native media {media} at {path}"),
     }
@@ -52,7 +65,14 @@ fn insert_bytes(release: &mut Release, path: &str, media: &str, bytes: &[u8]) ->
     insert_document(release, path, &doc)
 }
 
-fn baseline(path: &Path) -> bool {
+fn baseline(manifest: &Manifest, path: &Path) -> bool {
+    if manifest
+        .skills
+        .iter()
+        .any(|skill| skill.source.is_none() && path.starts_with(&skill.path))
+    {
+        return false;
+    }
     let below = path
         .strip_prefix(layout::vibespecs_root())
         .or_else(|_| path.strip_prefix(layout::LEGACY_SPECS_DIR));
@@ -75,7 +95,12 @@ fn baseline(path: &Path) -> bool {
             .any(|component| component == layout::VIBEDEPS_DIR || component == ".git")
 }
 
-fn legacy(root: &Path, policy: &PackagePolicyObservation, release: &mut Release) -> Result<()> {
+fn legacy(
+    root: &Path,
+    manifest: &Manifest,
+    policy: &PackagePolicyObservation,
+    release: &mut Release,
+) -> Result<()> {
     let mut specs = root.join(layout::vibespecs_root());
     if !specs.try_exists()? {
         specs = root.join(layout::LEGACY_SPECS_DIR);
@@ -88,17 +113,16 @@ fn legacy(root: &Path, policy: &PackagePolicyObservation, release: &mut Release)
         "invalid specs directory: {}",
         specs.display()
     );
-    let rows = policy
-        .package()
-        .and_then(|p| p.sources.as_deref())
-        .unwrap_or_default();
+    let package = manifest.require_package()?;
+    let rows = package.sources.as_deref().unwrap_or_default();
     let mut documents = BTreeSet::new();
     for entry in walkdir::WalkDir::new(&specs)
         .follow_root_links(false)
         .into_iter()
         .filter_entry(|e| {
             e.path().strip_prefix(root).is_ok_and(|rel| {
-                baseline(rel) && !in_mount_directory(rows, &vibe_core::machine_json_path(rel))
+                baseline(manifest, rel)
+                    && !in_mount_directory(rows, &vibe_core::machine_json_path(rel))
             })
         })
     {
@@ -124,7 +148,7 @@ fn legacy(root: &Path, policy: &PackagePolicyObservation, release: &mut Release)
         } else {
             "text/markdown"
         };
-        insert_bytes(release, &rel, media, &bytes)?;
+        insert_bytes(release, package.kind, &rel, media, &bytes)?;
     }
     Ok(())
 }
@@ -155,14 +179,14 @@ pub fn inventory(root: &Path) -> Result<Release> {
     let mut release = release(package);
     match policy.mode() {
         PackageSourceMode::MissingManifest => bail!("package manifest missing"),
-        PackageSourceMode::Legacy => legacy(root, &policy, &mut release)?,
+        PackageSourceMode::Legacy => legacy(root, &manifest, &policy, &mut release)?,
         PackageSourceMode::ExplicitEmpty => (),
         PackageSourceMode::Explicit => {
             let captured = policy
                 .capture_native_inventory(&release.coordinate, SourceInterpretation::VibeSpec)?;
             for row in captured.resources() {
                 let path = row.relative();
-                if !baseline(Path::new(path)) {
+                if !baseline(&manifest, Path::new(path)) {
                     continue;
                 }
                 let SelectedSource::Descriptor { descriptor, .. } = package
@@ -171,7 +195,13 @@ pub fn inventory(root: &Path) -> Result<Release> {
                 else {
                     bail!("missing native descriptor: {path}");
                 };
-                insert_bytes(&mut release, path, descriptor.media(), row.bytes())?;
+                insert_bytes(
+                    &mut release,
+                    package.kind,
+                    path,
+                    descriptor.media(),
+                    row.bytes(),
+                )?;
             }
             policy.recheck_host_inventory(&captured)?;
         }
@@ -204,7 +234,7 @@ pub fn inventory_installed(resolver: &FileResolver, locked: &LockedPackage) -> R
     let mut release = release(package);
     for row in binding.outputs() {
         if row.interpretation != Some(SourceInterpretation::VibeSpec)
-            || !baseline(Path::new(&row.source_path))
+            || !baseline(manifest, Path::new(&row.source_path))
             || in_mount_directory(
                 package.sources.as_deref().unwrap_or_default(),
                 &row.source_path,
@@ -213,7 +243,13 @@ pub fn inventory_installed(resolver: &FileResolver, locked: &LockedPackage) -> R
             continue;
         }
         let bytes = resolver.read_installed_source(group, name, &row.source_path, None)?;
-        insert_bytes(&mut release, &row.source_path, &row.media, &bytes)?;
+        insert_bytes(
+            &mut release,
+            package.kind,
+            &row.source_path,
+            &row.media,
+            &bytes,
+        )?;
     }
     super::lowered::insert_baselines(&mut release, manifest, |path| {
         Ok(resolver.read_installed_source(group, name, path, None)?)
@@ -261,7 +297,7 @@ pub fn inventory_legacy_slot(workspace: &Path, locked: &LockedPackage) -> Result
     };
     check()?;
     let mut release = release(package);
-    legacy(slot.path(), &policy, &mut release)?;
+    legacy(slot.path(), &manifest, &policy, &mut release)?;
     check()?;
     Ok(release)
 }

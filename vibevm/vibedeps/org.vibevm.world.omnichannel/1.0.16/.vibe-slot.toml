@@ -1,0 +1,35 @@
+schema = 1
+source_hash = "sha256:b9f21bd200075ee8e4a4e7d39c413905d431ebdfea4388db23b9ee2a509eeb61"
+spec_format = "xml"
+converter_recipe = "specdoc/5"
+derived_hash = "sha256:6457689a76dd1f83dabe8be6a9e99e7cfe9b66825333fb6baa429bcb47246f07"
+
+[[file]]
+path = "LICENSE"
+sha256 = "7b05e254512285b6a4c33fa97a9b8a4751ff8bf674da7189420f066ef7b9672b"
+disposition = "copied"
+source = "LICENSE"
+
+[[file]]
+path = "README.xml"
+sha256 = "46e546ad091c99df5394801aa41287518268ffbd6b5df26c72149365b261f52f"
+disposition = "converted"
+source = "README.md"
+
+[[file]]
+path = "vibe.toml"
+sha256 = "5d850c3e250610fbb4a2a968713edee48a8038ee5117cb5d2710d58e3c597128"
+disposition = "copied"
+source = "vibe.toml"
+
+[[file]]
+path = "vibevm/vibespecs/boot/68-flow-omnichannel.xml"
+sha256 = "49d8aae5756914630bd5f90c71a682bdbdbe39be6ad0234a52f5275ff8bbbff3"
+disposition = "copied"
+source = "vibevm/vibespecs/boot/68-flow-omnichannel.xml"
+
+[[file]]
+path = "vibevm/vibespecs/flows/omnichannel/OMNICHANNEL-PROTOCOL.xml"
+sha256 = "34382568e3f8533562f123c7e9f97fbc34b8d44a7161bbd0aa98648ade855a9c"
+disposition = "copied"
+source = "vibevm/vibespecs/flows/omnichannel/OMNICHANNEL-PROTOCOL.xml"

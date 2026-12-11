@@ -194,7 +194,7 @@ fn resolve(
     // resolve as packages without inheriting commands from a different release.
     if !matches!(
         lang.row.version.to_string().as_str(),
-        "1.0.12" | "1.0.13" | "1.0.15"
+        "1.0.12" | "1.0.13" | "1.0.15" | "1.0.16"
     ) {
         return Some(());
     }
