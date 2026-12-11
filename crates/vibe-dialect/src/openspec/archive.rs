@@ -86,6 +86,68 @@ pub fn add_tombstones(doc: &mut SpecDoc, fates: &BTreeMap<String, Fate>) {
     if fates.is_empty() {
         return;
     }
+    // Fold callers have a pivot, not a source map. Suppress the same
+    // collisions without inventing line numbers or emitting diagnostics.
+    let mut live = BTreeSet::new();
+    let mut sections: Vec<_> = doc.sections.iter().collect();
+    let mut collect = |blocks: &[vibe_specdoc::doc::BlockNode]| {
+        use vibe_specdoc::doc::{Block, Unit};
+        let mut visit = |u: &Unit| {
+            if let Some(id) = u.fact.as_ref().and_then(|f| f.id.as_ref()) {
+                live.insert(id.clone());
+            }
+        };
+        for node in blocks {
+            match &node.block {
+                Block::Paragraph(u) | Block::Quote(u) => visit(u),
+                Block::List { items, .. } => items.iter().for_each(&mut visit),
+                Block::Table { rows } => rows.iter().flatten().for_each(&mut visit),
+                _ => (),
+            }
+        }
+    };
+    collect(&doc.preamble);
+    while let Some(section) = sections.pop() {
+        collect(&section.blocks);
+        sections.extend(&section.sections);
+    }
+    insert_tombstones(doc, fates, |id| live.contains(id));
+}
+
+pub fn add_tombstones_checked(
+    doc: &mut SpecDoc,
+    fates: &BTreeMap<String, Fate>,
+    file: &str,
+    fact_origins: &[crate::DialectFactOrigin],
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if fates.is_empty() {
+        return;
+    }
+    let facts: BTreeMap<_, _> = fact_origins.iter().map(|f| (f.id.as_str(), f)).collect();
+    insert_tombstones(doc, fates, |id| {
+        if let Some(fact) = facts.get(id) {
+            diagnostics.push(diagnostic(
+                Severity::Error,
+                crate::diagnostic::DUPLICATE_KEY,
+                format!(
+                    "archived tombstone `{id}` collides with a live fact; the tombstone is omitted"
+                ),
+                file,
+                Some((fact.start_line, fact.end_line)),
+            ));
+            true
+        } else {
+            false
+        }
+    });
+}
+
+fn insert_tombstones(
+    doc: &mut SpecDoc,
+    fates: &BTreeMap<String, Fate>,
+    mut clashes_with_fact: impl FnMut(&str) -> bool,
+) {
     let mut ids = BTreeSet::new();
     let mut sections: Vec<_> = doc.sections.iter().collect();
     while let Some(section) = sections.pop() {
@@ -94,12 +156,13 @@ pub fn add_tombstones(doc: &mut SpecDoc, fates: &BTreeMap<String, Fate>) {
         }
         sections.extend(&section.sections);
     }
+    ids.extend(doc.title.iter().filter_map(|t| t.id.as_deref()));
     let mut tombstones = Vec::new();
     for (name, fate) in fates {
         let Ok(id) = encode_title(name) else {
             continue;
         };
-        if ids.contains(id.as_str()) {
+        if ids.contains(id.as_str()) || clashes_with_fact(&id) {
             continue;
         }
         let status = match fate {
@@ -175,15 +238,16 @@ pub fn lower_archived_change(
     let mut local = Vec::new();
     let mut documents = Vec::new();
     let mut operations = Vec::new();
-    for spec in delta_specs(change, &mut local) {
+    for mut spec in delta_specs(change, &mut local) {
         local.extend(conflict_rules(&spec.source, &spec.entries));
         let baseline = format!("specs/{}/spec.md", spec.capability);
         delta_text_rules(&spec, files.iter().any(|f| f.path == baseline), &mut local);
         documents.push(delta_document(
-            &spec,
+            &mut spec,
             &change.name,
             Space::Closed,
             &change.directory,
+            &mut local,
         ));
         operations.extend(spec.operations);
     }

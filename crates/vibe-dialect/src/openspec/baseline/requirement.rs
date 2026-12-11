@@ -1,12 +1,13 @@
 //! One requirement block of the edition openspec/2.2 read into a req unit with its scenario units (PROP-082 section 3); capability specs and ADDED or MODIFIED delta sections both use it.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#REQUIREMENT-BODY");
 
-use crate::UnitOrigin;
 use crate::diagnostic::{AMBIGUOUS_KEY, Diagnostic, INVALID_KEY, Severity, UNSUPPORTED_CONSTRUCT};
+use crate::openspec::enrichment::owner_body;
 use crate::openspec::{
     diagnostic,
     lex::{Lexed, LineRole, has_text, is_blank, line_number, lines_to_blocks, scenario_key},
 };
+use crate::{DialectFactOrigin, UnitOrigin};
 use std::{collections::BTreeSet, ops::Range};
 use vibe_specdoc::{
     doc::{Relation, RelationVerb, Section, UnitKind},
@@ -29,6 +30,7 @@ pub struct RequirementUnit {
     pub section: Section,
     pub origins: Vec<UnitOrigin>,
     pub facts: RequirementFacts,
+    pub fact_origins: Vec<DialectFactOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,7 +161,10 @@ pub fn read_requirement(
     let mut diagnostics = Vec::new();
     let mut roles = vec![LineRole::Markdown; end - start];
     let mut text = Vec::new();
-    for i in start..body_end {
+    let body = owner_body(lexed, file, start..body_end, &mut section, &mut diagnostics);
+    let mut fact_origins = Vec::new();
+    let mut child_facts = Vec::new();
+    for i in body.clone() {
         if lexed.masked.get(i) != Some(&false) {
             continue;
         }
@@ -176,7 +181,7 @@ pub fn read_requirement(
     if text.iter().any(|line| !is_metadata_line(line)) {
         text.retain(|line| !is_metadata_line(line));
     }
-    let (body, notes) = lines_to_blocks(lexed, file, start..body_end, |i| roles[i - start]);
+    let (body, notes) = lines_to_blocks(lexed, file, body, &mut fact_origins, |i| roles[i - start]);
     section.blocks = body;
     diagnostics.extend(notes);
 
@@ -219,18 +224,23 @@ pub fn read_requirement(
                         lines,
                     )),
                     Ok(child) => {
-                        let (blocks, notes) =
-                            lines_to_blocks(lexed, file, body, |_| LineRole::Markdown);
-                        diagnostics.extend(notes);
                         origins.push(origin(&child, lines));
-                        section.sections.push(Section {
+                        let mut child_section = Section {
                             id: Some(child),
                             kind: Some(UnitKind::Scenario),
                             title: scenario.clone(),
                             key: Some(scenario),
-                            blocks,
                             ..Default::default()
-                        });
+                        };
+                        let body =
+                            owner_body(lexed, file, body, &mut child_section, &mut diagnostics);
+                        let (blocks, notes) =
+                            lines_to_blocks(lexed, file, body, &mut child_facts, |_| {
+                                LineRole::Markdown
+                            });
+                        child_section.blocks = blocks;
+                        diagnostics.extend(notes);
+                        section.sections.push(child_section);
                         roles[i - start..stop - start].fill(LineRole::Omit);
                         None
                     }
@@ -253,9 +263,12 @@ pub fn read_requirement(
             i += 1;
         }
     }
-    let (extra, notes) = lines_to_blocks(lexed, file, body_end..end, |i| roles[i - start]);
+    let (extra, notes) = lines_to_blocks(lexed, file, body_end..end, &mut fact_origins, |i| {
+        roles[i - start]
+    });
     section.blocks.extend(extra);
     diagnostics.extend(notes);
+    fact_origins.extend(child_facts);
     let facts = RequirementFacts {
         key: key.into(),
         text: text.join("\n"),
@@ -267,6 +280,7 @@ pub fn read_requirement(
         RequirementUnit {
             section,
             origins,
+            fact_origins,
             facts,
         },
         diagnostics,

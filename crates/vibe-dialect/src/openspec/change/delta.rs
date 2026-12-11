@@ -67,7 +67,13 @@ pub struct DeltaSpec {
     pub layout: DeltaLayout,
     pub operations: Vec<LoweredOperation>,
     pub entries: Vec<DeltaEntry>,
-    pub origins: Vec<(String, Vec<crate::UnitOrigin>)>,
+    pub origins: std::collections::BTreeMap<String, PayloadOrigins>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PayloadOrigins {
+    pub units: Vec<crate::UnitOrigin>,
+    pub facts: Vec<crate::DialectFactOrigin>,
 }
 
 fn is_key_line(line: &str) -> bool {
@@ -408,7 +414,7 @@ pub fn read_delta_spec(
         layout,
         operations: Vec::new(),
         entries: Vec::new(),
-        origins: Vec::new(),
+        origins: Default::default(),
     };
     let mut added = BTreeSet::new();
     let mut modified = BTreeSet::new();
@@ -467,7 +473,13 @@ pub fn read_delta_spec(
                 diagnostics.extend(notes);
                 diagnostics.extend(requirement_rules(source, &unit.facts));
                 op.parent = (class == OperationClass::Add).then(|| "Requirements".into());
-                spec.origins.push((op.id.clone(), unit.origins));
+                spec.origins.insert(
+                    op.id.clone(),
+                    PayloadOrigins {
+                        units: unit.origins,
+                        facts: unit.fact_origins,
+                    },
+                );
                 op.payload = Some(unit.section);
             }
             spec.operations.push(op);

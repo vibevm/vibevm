@@ -10,16 +10,17 @@ use crate::openspec::{
 use crate::{
     Diagnostic, LoweredDocument, Severity, SourceFile, Space, diagnostic::UNSUPPORTED_CONSTRUCT,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use vibe_core::manifest::change::OperationClass;
 use vibe_specdoc::doc::{Section, SpecDoc, Title};
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-082#DELTA-DOCUMENT")]
 pub fn delta_document(
-    spec: &DeltaSpec,
+    spec: &mut DeltaSpec,
     change: &str,
     space: Space,
     prefix: &str,
+    diagnostics: &mut Vec<Diagnostic>,
 ) -> LoweredDocument {
     let mut doc = SpecDoc {
         title: Some(Title {
@@ -29,11 +30,8 @@ pub fn delta_document(
         ..Default::default()
     };
     let mut units = Vec::new();
-    let origins: BTreeMap<_, _> = spec
-        .origins
-        .iter()
-        .map(|(op, units)| (op.as_str(), units))
-        .collect();
+    let mut fact_origins = Vec::new();
+    let mut placed_ops = Vec::new();
     let mut placed = BTreeSet::new();
     for (class, title) in [
         (OperationClass::Add, "ADDED Requirements"),
@@ -43,7 +41,12 @@ pub fn delta_document(
             title: title.into(),
             ..Default::default()
         };
-        for op in spec.operations.iter().filter(|op| op.class == class) {
+        for (i, op) in spec
+            .operations
+            .iter()
+            .enumerate()
+            .filter(|(_, op)| op.class == class)
+        {
             let Some(payload) = &op.payload else {
                 continue;
             };
@@ -53,16 +56,33 @@ pub fn delta_document(
                 continue;
             }
             section.sections.push(payload.clone());
-            if let Some(group) = origins.get(op.id.as_str()) {
-                units.extend(group.iter().cloned());
+            placed_ops.push(i);
+            if let Some(group) = spec.origins.get(&op.id) {
+                units.extend(group.units.iter().cloned());
+                fact_origins.extend(group.facts.iter().cloned());
             }
         }
         if !section.sections.is_empty() {
             doc.sections.push(section);
         }
     }
+    crate::openspec::enrichment::validate_namespace(
+        &mut doc,
+        &spec.source,
+        spec.layout.title_line,
+        &mut units,
+        &mut fact_origins,
+        diagnostics,
+    );
+    // Operations and the document expose the same (possibly demoted) payload.
+    for (i, section) in placed_ops
+        .into_iter()
+        .zip(doc.sections.iter().flat_map(|group| &group.sections))
+    {
+        spec.operations[i].payload = Some(section.clone());
+    }
     LoweredDocument {
-        fact_origins: Vec::new(),
+        fact_origins,
         path: format!("{prefix}/{}", spec.capability),
         space,
         change: Some(change.into()),

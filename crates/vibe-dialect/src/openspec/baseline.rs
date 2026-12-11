@@ -8,6 +8,7 @@ use std::{collections::BTreeSet, ops::Range};
 
 use super::{
     diagnostic,
+    enrichment::{extra_heading, owner_body, validate_namespace},
     lex::{
         Lexed, LineRole, heading_title, is_boundary_line, line_number, lines_to_blocks,
         starts_with_ignore_ascii_case,
@@ -34,6 +35,7 @@ pub struct PurposeFacts {
 pub struct CapabilitySpec {
     pub doc: SpecDoc,
     pub units: Vec<UnitOrigin>,
+    pub fact_origins: Vec<crate::DialectFactOrigin>,
     pub purpose: Option<PurposeFacts>,
     pub requirements_lines: Option<(u32, u32)>,
     pub requirements: Vec<RequirementFacts>,
@@ -81,12 +83,13 @@ fn marked_blocks(
     lexed: &Lexed,
     file: &str,
     range: Range<usize>,
+    fact_origins: &mut Vec<crate::DialectFactOrigin>,
     diagnostics: &mut Vec<Diagnostic>,
     mut role: impl FnMut(usize, &mut Vec<Diagnostic>) -> LineRole,
 ) -> Vec<BlockNode> {
     let start = range.start;
     let roles: Vec<_> = range.clone().map(|i| role(i, diagnostics)).collect();
-    let (blocks, notes) = lines_to_blocks(lexed, file, range, |i| roles[i - start]);
+    let (blocks, notes) = lines_to_blocks(lexed, file, range, fact_origins, |i| roles[i - start]);
     diagnostics.extend(notes);
     blocks
 }
@@ -99,9 +102,10 @@ fn ordinary_blocks(
     file: &str,
     range: Range<usize>,
     title: Option<usize>,
+    fact_origins: &mut Vec<crate::DialectFactOrigin>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<BlockNode> {
-    marked_blocks(lexed, file, range, diagnostics, |i, notes| {
+    marked_blocks(lexed, file, range, fact_origins, diagnostics, |i, notes| {
         if Some(i) == title {
             return LineRole::Omit;
         }
@@ -154,15 +158,23 @@ fn read_requirements(
         .filter_map(|i| lexed.requirement_header(i).map(|key| (i, key)))
         .peekable();
     let first = headers.peek().map_or(body.end, |(i, _)| *i);
-    section.blocks = marked_blocks(lexed, file, body.start..first, diagnostics, |i, notes| {
-        if !is_stray_heading(lexed, i) {
-            return LineRole::Markdown;
-        }
-        let line = lexed.lines[i].trim_end();
-        let end = stray_heading_end(lexed, i, body.end);
-        notes.push(diagnostic(Severity::Warning,UNSUPPORTED_CONSTRUCT, format!("`{line}` is not a requirement header, so it adds no requirement; it and the lines after it are kept as text"),file,Some((line_number(i),line_number(end)))));
-        LineRole::Text
-    });
+    section.blocks = marked_blocks(
+        lexed,
+        file,
+        body.start..first,
+        &mut spec.fact_origins,
+        diagnostics,
+        |i, notes| {
+            if !is_stray_heading(lexed, i) {
+                return LineRole::Markdown;
+            }
+            let line = lexed.lines[i].trim_end();
+            let end = stray_heading_end(lexed, i, body.end);
+            notes.push(diagnostic(Severity::Warning,UNSUPPORTED_CONSTRUCT, format!("`{line}` is not a requirement header, so it adds no requirement; it and the lines after it are kept as text"),file,Some((line_number(i),line_number(end)))));
+            LineRole::Text
+        },
+    );
+    let mut child_facts = Vec::new();
     let mut seen = BTreeSet::new();
     while let Some((i, key)) = headers.next() {
         let block = i..headers.peek().map_or(body.end, |(next, _)| *next);
@@ -171,6 +183,7 @@ fn read_requirements(
                 let (unit, notes) = read_requirement(lexed, file, block, &key, &id);
                 section.sections.push(unit.section);
                 spec.units.extend(unit.origins);
+                child_facts.extend(unit.fact_origins);
                 spec.requirements.push(unit.facts);
                 diagnostics.extend(notes);
             }
@@ -182,18 +195,20 @@ fn read_requirements(
                     file,
                     Some(source_span(lexed, block.clone())),
                 ));
-                let (blocks, notes) = lines_to_blocks(lexed, file, block, |j| {
-                    if j == i {
-                        LineRole::Text
-                    } else {
-                        LineRole::Markdown
-                    }
-                });
+                let (blocks, notes) =
+                    lines_to_blocks(lexed, file, block, &mut spec.fact_origins, |j| {
+                        if j == i {
+                            LineRole::Text
+                        } else {
+                            LineRole::Markdown
+                        }
+                    });
                 section.blocks.extend(blocks);
                 diagnostics.extend(notes);
             }
         }
     }
+    spec.fact_origins.extend(child_facts);
 }
 
 /// Lower one capability file, retaining unrecognised content in its source section.
@@ -224,12 +239,21 @@ pub fn lower_capability_spec(
                 .to_owned()
         });
     let mut diagnostics = Vec::new();
+    let mut fact_origins = Vec::new();
     let mut spec = CapabilitySpec {
         doc: SpecDoc {
             title: Some(Title { text, id: None }),
-            preamble: ordinary_blocks(lexed, file, 0..first, title_line, &mut diagnostics),
+            preamble: ordinary_blocks(
+                lexed,
+                file,
+                0..first,
+                title_line,
+                &mut fact_origins,
+                &mut diagnostics,
+            ),
             ..Default::default()
         },
+        fact_origins,
         units: Vec::new(),
         purpose: None,
         requirements_lines: None,
@@ -266,12 +290,20 @@ pub fn lower_capability_spec(
                 read_requirements(lexed, file, body, &mut section, &mut spec, &mut diagnostics);
             } else {
                 section.label = vec!["openspec:purpose".into()];
+                let body = owner_body(lexed, file, body, &mut section, &mut diagnostics);
                 spec.purpose = Some(PurposeFacts {
                     start_line,
                     end_line,
                     text: lexed.lines[body.clone()].join("\n").trim().to_owned(),
                 });
-                section.blocks = ordinary_blocks(lexed, file, body, None, &mut diagnostics);
+                section.blocks = ordinary_blocks(
+                    lexed,
+                    file,
+                    body,
+                    None,
+                    &mut spec.fact_origins,
+                    &mut diagnostics,
+                );
             }
         } else {
             let reason = if purpose || requirements {
@@ -296,10 +328,37 @@ pub fn lower_capability_spec(
                     Some((line_number(b), line_number(b))),
                 ));
             }
-            section.blocks = ordinary_blocks(lexed, file, body, None, &mut diagnostics);
+            let body = if reason.is_none() {
+                extra_heading(
+                    &mut section,
+                    source_span(lexed, b..end),
+                    file,
+                    &mut spec.units,
+                    &mut diagnostics,
+                );
+                owner_body(lexed, file, body, &mut section, &mut diagnostics)
+            } else {
+                body
+            };
+            section.blocks = ordinary_blocks(
+                lexed,
+                file,
+                body,
+                None,
+                &mut spec.fact_origins,
+                &mut diagnostics,
+            );
         }
         spec.doc.sections.push(section);
     }
+    validate_namespace(
+        &mut spec.doc,
+        file,
+        title_line,
+        &mut spec.units,
+        &mut spec.fact_origins,
+        &mut diagnostics,
+    );
     (spec, diagnostics)
 }
 

@@ -174,7 +174,13 @@ fn lines_to_blocks_carries_text_and_omits_lines() {
         4 => LineRole::Omit,
         _ => LineRole::Markdown,
     };
-    let (blocks, diagnostics) = lines_to_blocks(&lexed, "specs/s/spec.md", 0..lexed.len(), role);
+    let (blocks, diagnostics) = lines_to_blocks(
+        &lexed,
+        "specs/s/spec.md",
+        0..lexed.len(),
+        &mut Vec::new(),
+        role,
+    );
     assert!(diagnostics.is_empty());
     assert_eq!(
         blocks,
@@ -190,7 +196,9 @@ fn lines_to_blocks_carries_text_and_omits_lines() {
 #[test]
 fn lines_to_blocks_numbers_diagnostics_from_the_run() {
     let lexed = lex(b"skip\nskip\ntext\n\n##### Deep\n").unwrap();
-    let (blocks, diagnostics) = lines_to_blocks(&lexed, "f.md", 2..5, |_| LineRole::Markdown);
+    let (blocks, diagnostics) = lines_to_blocks(&lexed, "f.md", 2..5, &mut Vec::new(), |_| {
+        LineRole::Markdown
+    });
     assert_eq!(blocks, [paragraph("text"), text_fence("##### Deep")]);
     assert_eq!(diagnostics.len(), 1);
     let diag = &diagnostics[0];

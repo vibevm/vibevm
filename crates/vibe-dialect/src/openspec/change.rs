@@ -253,7 +253,7 @@ pub fn lower_open_change(
         .unwrap_or_default();
     let mut documents = Vec::new();
     let mut operations = Vec::new();
-    for spec in delta_specs(change, diagnostics) {
+    for mut spec in delta_specs(change, diagnostics) {
         diagnostics.extend(super::rules::near_miss_rules(
             &spec.source,
             &spec.entries,
@@ -266,10 +266,11 @@ pub fn lower_open_change(
             diagnostics.push(diagnostic(Severity::Error, UNSUPPORTED_CONSTRUCT, "this delta spec holds no ADDED, MODIFIED, REMOVED or RENAMED entry, so nothing of it would be applied".into(), &spec.source, None));
         }
         documents.push(document::delta_document(
-            &spec,
+            &mut spec,
             &change.name,
             Space::Change,
             &change.directory,
+            diagnostics,
         ));
         operations.extend(spec.operations);
     }

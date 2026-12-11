@@ -1,8 +1,8 @@
 //! The lexer of the edition openspec/2.2 (PROP-082 section 2): normalised lines, masked fences, headings with line numbers.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#LEXING-NORMALISATION");
 
-use crate::blocks::lower_blocks;
 use crate::diagnostic::Diagnostic;
+use crate::{DialectFactOrigin, blocks::lower_blocks_with_origins};
 use std::ops::Range;
 use vibe_specdoc::doc::{Block, BlockNode};
 
@@ -191,6 +191,7 @@ pub fn lines_to_blocks(
     lexed: &Lexed,
     file: &str,
     range: Range<usize>,
+    fact_origins: &mut Vec<DialectFactOrigin>,
     role: impl Fn(usize) -> LineRole,
 ) -> (Vec<BlockNode>, Vec<Diagnostic>) {
     let end = range.end.min(lexed.len());
@@ -200,9 +201,11 @@ pub fn lines_to_blocks(
     let mut flush = |run: Range<usize>, blocks: &mut Vec<BlockNode>| {
         let lines = &lexed.lines[run.clone()];
         if lines.iter().any(|s| has_text(s)) {
-            let (nodes, notes) = lower_blocks(&lines.join("\n"), file, line_number(run.start));
-            blocks.extend(nodes);
-            diagnostics.extend(notes);
+            let lowered =
+                lower_blocks_with_origins(&lines.join("\n"), file, line_number(run.start));
+            blocks.extend(lowered.blocks);
+            diagnostics.extend(lowered.diagnostics);
+            fact_origins.extend(lowered.fact_origins);
         }
     };
     for (i, line) in lexed.lines.iter().enumerate().take(end).skip(start) {

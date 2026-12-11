@@ -8,6 +8,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-082#EDITION-IDENTITY
 pub mod archive;
 pub mod baseline;
 pub mod change;
+mod enrichment;
 pub mod lex;
 pub mod rules;
 
@@ -80,12 +81,18 @@ pub fn lower(input: &SourceTree) -> Lowered {
     }
     for document in &mut baseline {
         let fates = archive::fates(&document.capability, &lowered.changes);
-        archive::add_tombstones(&mut document.spec.doc, &fates);
+        archive::add_tombstones_checked(
+            &mut document.spec.doc,
+            &fates,
+            &document.source,
+            &document.spec.fact_origins,
+            &mut lowered.diagnostics,
+        );
     }
     lowered
         .documents
         .extend(baseline.into_iter().map(|b| LoweredDocument {
-            fact_origins: Vec::new(),
+            fact_origins: b.spec.fact_origins,
             path: b.capability,
             space: Space::Baseline,
             change: None,
