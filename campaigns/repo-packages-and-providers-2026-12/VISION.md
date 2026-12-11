@@ -1,0 +1,13 @@
+# Campaign Vision — `repo-packages-and-providers-2026-12`
+
+## Owner Decisions Locked at Phase 0 (2026-12-11)
+1. **Universal Chat Package Archive (`.vibepkg`) & `kind = "repo"` Repository Provider Packages:**
+   - Universal portable single-file package container (`.vibepkg`, plus compatibility with `t.me/...` Telegram share posts) installable directly via `vibe install [-g] ./<file>.vibepkg`.
+   - `kind = "repo"` declarative non-executable packages supporting **ordinary Git registries (GitHub / GitVerse monorepo & per-package + optional `index_url`)** and **Telegram Spot repositories (plain & encrypted `vibe-spot-access/1`)**, with schema extensibility reserved for future torrent and custom repository types.
+   - Installing a `repo` package enrolls its `[[registry]]` row(s) directly into the unified `registry.toml` with an explicit package-provenance marker (`provided_by = "<group>/<name>@<version>"`), storing any encryption/invite secrets exclusively in `vibe-secrets` keyring (`key_ref`). Uninstalling the `repo` package automatically removes its `provided_by` rows from `registry.toml` and cleans up orphaned package-owned keyring secrets.
+2. **External Package Ecosystem Providers (`vibe-pkg-provider/1`, "Steam inside VibeVM"):**
+   - An `app` package can declare `[[package_provider]]` (executable binary OR script such as Python/Bash/Node via `vibe-app` launchers; `transport = { kind = "cli", ... }` implemented now with clean transport enum/trait extensible to HTTP/gRPC daemons in future).
+   - Installing such a provider `app` globally registers a `[[registry]]` entry (`type = "provider"`, `provided_by = "<group>/<name>@<version>"`) in `registry.toml` so it participates in standard VibeVM registry workflows (`vibe install -g`, `vibe search`, `--registry <name>`, `enabled = true/false`).
+   - Supports optional targeted prefix `<provider>:<query>` (e.g. `vibe install -g steam:snake`) AND transparent bare-name resolution (`vibe install -g snake`) delegated to the external provider, plus `vibe search`, `vibe list -g`, `vibe app versions`, `vibe update -g`, `vibe uninstall -g`, and PATH shims/`vibe app run`.
+3. **Live Telegram + Python Demo Retained for Owner Inspection:**
+   - Using the logged-in `@olegchir` Telegram account, create a live encrypted Telegram Spot repository, publish Python `mini-steam` (`org.arcade/mini-steam`), generate the `repo` package & chat-distributable `.vibepkg` file, verify the full 4-step chain installing and running a Python `snake` game (`snake`), and **leave the repository, `.vibepkg` file, and installed demo artifacts in place** for hands-on verification by the owner.
