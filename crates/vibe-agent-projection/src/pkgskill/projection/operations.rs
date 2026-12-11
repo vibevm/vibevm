@@ -342,10 +342,7 @@ pub fn declared_skill_activation_status(
     filter: &DeclaredSkillFilter<'_>,
     scope: Scope,
 ) -> Result<Vec<crate::pkgskill::SkillActivationStatus>> {
-    let agents = match filter.agent {
-        Some(value) => Agent::parse_filter(value)?,
-        None => Agent::ALL.to_vec(),
-    };
+    let agents = filter.requested_agents()?;
     let mut rows = Vec::new();
     for skill in collect_declared_skills(project_root)? {
         if filter

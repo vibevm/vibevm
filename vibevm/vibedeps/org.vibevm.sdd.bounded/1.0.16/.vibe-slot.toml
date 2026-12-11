@@ -1,8 +1,8 @@
 schema = 1
-source_hash = "sha256:7675c2c11f79a8699029cf60421acd966f78d1caf411f28ab612f168ff3242c7"
+source_hash = "sha256:35759dc9dcd0192e48bc3856cf9adcdf7d126473baede02e25ff440cec8ec312"
 spec_format = "xml"
 converter_recipe = "specdoc/5"
-derived_hash = "sha256:eb297b45bb0adbbcc948f356f42052e3bd1ebf2e1bbb6916f9479981d3473c1e"
+derived_hash = "sha256:f1f0f93e41600e654ef433f784998afcd8c483885d2ad771d60f44fd361129ea"
 
 [[file]]
 path = "LICENSE.md"
@@ -18,9 +18,21 @@ source = "README.md"
 
 [[file]]
 path = "rules/decomposing.md"
-sha256 = "4c40ddcf3a97635b2c619e695a45c35fb7b6fa0613582b264595c754cd0661ca"
+sha256 = "61ed63ed07cf2a8e3ade3eed35b080049f61fdd22f9058753de1eb13dab83797"
 disposition = "copied"
 source = "rules/decomposing.md"
+
+[[file]]
+path = "rules/do-group.md"
+sha256 = "8a09913c336c86046ed1830164dfd973b86b1cfd01aef0e95c93dcc7ffc346df"
+disposition = "copied"
+source = "rules/do-group.md"
+
+[[file]]
+path = "rules/do-group.templates.md"
+sha256 = "36fce6eb408cc115ac6f357dec359096090e14f5b6c9d70dd2d89f33a3df442b"
+disposition = "copied"
+source = "rules/do-group.templates.md"
 
 [[file]]
 path = "rules/lead-bounded.md"
@@ -63,6 +75,24 @@ path = "rules/protocol.md"
 sha256 = "324dc0f597b6fa0cdad0cd859d42e912171f8e2e3741f87ffe0eeb768fd178b8"
 disposition = "copied"
 source = "rules/protocol.md"
+
+[[file]]
+path = "rules/routing/DRIVER-CONTRACT.md"
+sha256 = "0043e38414916e4fe4095f610a23fb67f74edd261bd70b1457fb402ac9552364"
+disposition = "copied"
+source = "rules/routing/DRIVER-CONTRACT.md"
+
+[[file]]
+path = "rules/routing/orca.md"
+sha256 = "f1daec4541f77827d0c6bbb4b58e3836287e681b69bc536435e119f63f41afba"
+disposition = "copied"
+source = "rules/routing/orca.md"
+
+[[file]]
+path = "rules/routing/subagents.md"
+sha256 = "008b19d909c0b7f6b46b96238c394c12c0e3edc912aa111f2382d6cd55655670"
+disposition = "copied"
+source = "rules/routing/subagents.md"
 
 [[file]]
 path = "rules/runs.md"

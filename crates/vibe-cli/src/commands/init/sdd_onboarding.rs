@@ -6,6 +6,9 @@ use crate::cli::{InitArgs, InitProcessMode as Mode, InitType};
 use anyhow::Result;
 use vibe_core::PackageRef;
 
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-094#SDD-1016-DO-AND-SHORT-SKILLS"
+)]
 pub(super) fn seed_manifest(args: &InitArgs, plan: &mut RootPlan, eligible: bool) -> Result<bool> {
     if !eligible
         || plan.role != InitType::Project

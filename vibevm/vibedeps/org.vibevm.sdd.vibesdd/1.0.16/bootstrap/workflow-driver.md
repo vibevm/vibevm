@@ -1,6 +1,6 @@
 # Run the driver without a skill loader
 
-Work from the consumer root (the directory with `vibe.toml`). For status, run `vibe workflow diagnose`; it reads project evidence without creating a session. For an existing change, follow the [vibesdd-inspect recipe](../skills/vibesdd-inspect/references/report.md). Neither inspection needs a track.
+Work from the consumer root (the directory with `vibe.toml`). For status, run `vibe workflow diagnose`; it reads project evidence without creating a session. For an existing change, follow the [vibe-inspect recipe](../skills/vibe-inspect/references/report.md). Neither inspection needs a track. With skills projected, `/vibe` reads branch status and suggests one next action. Use `/vibe-do` or `/vibe-do-group` for bounded delivery, not a workflow track.
 
 For import or adoption, run `vibe workflow diagnose` first. Once the owner selects a disposition, follow the matching `vibe-workflow-driver` card: [import](../skills/vibe-workflow-driver/references/import.md) or [adopt](../skills/vibe-workflow-driver/references/adopt.md). Do not use the two-argument shortcut for these requests.
 

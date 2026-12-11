@@ -47,31 +47,34 @@ pub(super) fn after_install(
         return Ok(run);
     }
     let selected = Workspace::discover_selected(root)?;
-    if !selected
-        .workspace
+    let ws = &selected.workspace;
+    let flow = match ws
         .root_manifest
         .project
         .as_ref()
         .and_then(|p| p.process_mode)
-        .is_some_and(|mode| {
-            matches!(
-                mode,
-                ProcessMode::VibeSdd | ProcessMode::OpenSpec | ProcessMode::SpecKit
-            )
-        })
+    {
+        Some(ProcessMode::VibeSdd) => "vibesdd",
+        Some(ProcessMode::OpenSpec) => "vibeopenspec",
+        Some(ProcessMode::SpecKit) => "vibespeckit",
+        _ => return Ok(run),
+    };
+    let lock = Lockfile::read(ws.lockfile_path())?;
+    let eligible = lock.packages.iter().filter(|pkg| {
+        pkg.group.as_str() == "org.vibevm.sdd"
+            && "1.0.16".parse().is_ok_and(|min| pkg.version >= min)
+    });
+    // A newer transitive provider must not enroll a consumer of an older flow.
+    if !eligible
+        .clone()
+        .any(|pkg| pkg.kind == PackageKind::Flow && pkg.name == flow)
     {
         return Ok(run);
     }
-    let ws = &selected.workspace;
-    let lock = Lockfile::read(ws.lockfile_path())?;
     let project = Project::open(root)?;
     let workspace = Project::open(&ws.root)?;
     let mut providers = Vec::new();
-    for pkg in lock
-        .packages
-        .iter()
-        .filter(|pkg| pkg.group.as_str() == "org.vibevm.sdd")
-    {
+    for pkg in eligible {
         let slot = vibe_workspace::vibedeps::slot_rel_path(&pkg.group, &pkg.name, &pkg.version);
         let manifest = Manifest::read(ws.root.join(&slot).join(Manifest::FILENAME))?;
         let coordinate = format!("{}/{}", pkg.group, pkg.name);
@@ -114,23 +117,19 @@ pub(super) fn after_install(
             })
             .collect();
         reconcile_vanished_project_skill_bindings(root, &desired)?;
-        let mut agents = vec![Agent::ClaudeCode, Agent::Codex];
-        for (dir, agent) in [
-            (".opencode", Agent::OpenCode),
-            (".qwen", Agent::QwenCode),
-            (".pi", Agent::Pi),
-        ] {
+        // Codex, Pi and Agy share the same project skills directory.
+        let mut agents = vec![Agent::ClaudeCode, Agent::Codex, Agent::Pi, Agent::Agy];
+        for (dir, agent) in [(".opencode", Agent::OpenCode), (".qwen", Agent::QwenCode)] {
             if root.join(dir).is_dir() {
                 agents.push(agent);
             }
         }
         for provider in providers {
-            for agent in &agents {
-                let filter = DeclaredSkillFilter::new(&[], Some(agent.as_str()))
-                    .with_provider(&provider)
-                    .with_offline(offline);
-                prepare_declared_skill_projection(root, &filter, Scope::Project)?.install(false)?;
-            }
+            let filter = DeclaredSkillFilter::all()
+                .with_agents(&agents)
+                .with_provider(&provider)
+                .with_offline(offline);
+            prepare_declared_skill_projection(root, &filter, Scope::Project)?.install(false)?;
         }
     }
     Ok(run)

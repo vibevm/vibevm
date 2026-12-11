@@ -128,10 +128,3 @@ pub struct ChangeRebaseArgs {
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
 }
-
-/// Compatibility name for fold arguments.
-/// ```no_run
-/// let _ = std::process::Command::new("vibe").args(["change", "apply", "--help"]);
-/// ```
-#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND")]
-pub type ChangeApplyArgs = ChangeFoldArgs;

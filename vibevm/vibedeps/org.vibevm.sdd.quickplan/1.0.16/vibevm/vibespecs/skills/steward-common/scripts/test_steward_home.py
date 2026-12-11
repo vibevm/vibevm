@@ -120,6 +120,14 @@ class RepositoryIdTests(Sandbox):
             steward["repository_id"](plain)
         self.assertEqual(caught.exception.code, "NOT_A_REPOSITORY")
 
+    def test_unborn_head_requires_an_initial_commit(self):
+        repo = self.root / "unborn"
+        repo.mkdir()
+        self.git(repo, "init", "-q", "-b", "main")
+        with self.assertRaises(steward["StewardError"]) as caught:
+            steward["repository_id"](repo)
+        self.assertEqual(caught.exception.code, "UNBORN_HEAD")
+
     def test_a_shallow_clone_is_refused_not_given_another_id(self):
         origin = self.make_repo("origin")
         (origin / "README").write_text("second\n", encoding="utf-8")
@@ -143,6 +151,35 @@ class ResolutionTests(Sandbox):
         super().setUp()
         self.repo = self.make_repo("project")
         self.rid = steward["repository_id"](self.repo)
+
+    def test_trunk_and_two_campaign_worktrees_resolve_their_own_contexts(self):
+        self.context(CTX_A, repository_id=self.rid, default=True, revisions=["main"])
+        for branch, context_id in (("campaign/a", CTX_B), ("campaign/b", CTX_C)):
+            self.context(context_id, repository_id=self.rid, default=False, revisions=[branch])
+            self.git(self.repo, "worktree", "add", "-q", "-b", branch, str(self.root / context_id))
+        for repo, expected in ((self.repo, CTX_A), (self.root / CTX_B, CTX_B), (self.root / CTX_C, CTX_C)):
+            with self.subTest(repo=repo):
+                result = self.resolve(repo)
+                self.assertEqual((result.context_id, result.rule), (expected, "revision"))
+
+    def test_detached_rebase_resolves_campaign_from_another_cwd(self):
+        self.context(CTX_A, repository_id=self.rid, default=True)
+        self.context(CTX_B, repository_id=self.rid, revisions=["campaign/a"])
+        worktree = self.root / "campaign-a"
+        self.git(self.repo, "worktree", "add", "-q", "-b", "campaign/a", str(worktree))
+        self.git(worktree, "checkout", "-q", "--detach")
+        self.assertNotEqual(worktree, Path.cwd())
+        self.assertEqual(self.resolve(worktree).context_id, CTX_A)
+        for backend in ("rebase-merge", "rebase-apply"):
+            with self.subTest(backend=backend):
+                name = Path(self.git(worktree, "rev-parse", "--path-format=absolute", "--git-path",
+                                     f"{backend}/head-name"))
+                name.parent.mkdir()
+                name.write_text("refs/heads/campaign/a\n", encoding="utf-8")
+                result = self.resolve(worktree)
+                self.assertEqual((result.context_id, result.rule), (CTX_B, "revision"))
+                name.unlink()
+                name.parent.rmdir()
 
     def test_single_repository_match_wins_whatever_the_branch(self):
         self.context(CTX_A, repository_id=self.rid, revisions=["elsewhere"])

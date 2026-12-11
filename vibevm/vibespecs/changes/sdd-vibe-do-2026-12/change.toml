@@ -1,0 +1,32 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "sdd-vibe-do-2026-12"
+selected_node = "."
+slug = "short-vibe-skills-vibe-do-vibe-do-group-and-reference-workday"
+title = "Short vibe-* skills, vibe-do / vibe-do-group, and reference workday"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
+
+[[metadata.questions]]
+id = "q-1"
+text = "Which CLI spellings exercise an isolated registry refresh and VibeSDD init on the 1.0.16 host?"
+asked_at = "2026-12-11T16:44:29Z"
+
+[[documents]]
+role = "refinement"
+path = "refinements/q-1.md"
+normative = true
+input = true

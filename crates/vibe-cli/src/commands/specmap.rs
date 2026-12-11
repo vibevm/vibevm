@@ -101,7 +101,7 @@ fn generate(dir: &Path) -> Result<Outcome> {
         });
     }
     if manifest.project.is_some() {
-        let map = vibe_trace::docscan::host_map(dir, &cfg);
+        let map = build(dir, &cfg);
         let path = specmap_core::index::index_path(dir);
         std::fs::write(&path, to_canonical_bytes(&map)?)
             .with_context(|| format!("writing {}", path.display()))?;

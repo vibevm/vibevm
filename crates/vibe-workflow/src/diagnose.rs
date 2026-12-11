@@ -507,15 +507,22 @@ fn installed(
         if vibedeps::sha256_bytes(&bytes) != f.sha256 {
             return Some(false);
         }
-        for part in [f.path.as_bytes(), &[0], &bytes, &[0]] {
-            digest.update(part);
-        }
         payload.insert(f.path.as_str(), bytes);
     }
     let expected = match record.spec_format {
         SpecFormat::Mixed => row.content_hash.as_str(),
         _ => record.derived_hash.as_deref()?,
     };
+    let mut files: Vec<_> = record.files.iter().map(|f| f.path.as_str()).collect();
+    // Legacy source hashes use path components; transformed slots use record order.
+    if matches!(record.spec_format, SpecFormat::Mixed) && expected.starts_with("sha256:") {
+        files.sort_by(|a, b| Path::new(a).cmp(Path::new(b)));
+    }
+    for path in files {
+        for part in [path.as_bytes(), &[0], payload.get(path)?.as_slice(), &[0]] {
+            digest.update(part);
+        }
+    }
     (format!("sha256:{:x}", digest.finalize()) == expected).then_some(())?;
     for f in &record.files {
         let file = format!("{base}/{}", f.path);

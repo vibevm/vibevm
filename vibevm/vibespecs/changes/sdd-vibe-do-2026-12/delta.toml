@@ -1,0 +1,28 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "add-doc"
+target = "spec://org.vibevm.core/vibevm/design/sdd-reference-workday"
+base = "absent"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/design/sdd-reference-workday#reference-workday"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/design/sdd-reference-workday"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-080#fold-command-and-specmap-overlay"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-080"
+payload = "payload/op-003.xml"
+[[operation]]
+id = "op-004"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/common/PROP-094#sdd-1016-do-and-short-skills"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/common/PROP-094"
+payload = "payload/op-004.xml"

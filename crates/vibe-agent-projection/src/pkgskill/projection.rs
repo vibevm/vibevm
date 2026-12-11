@@ -161,9 +161,15 @@ struct ProjectionTask {
 #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-018#vibe-skill")]
 pub struct DeclaredSkillFilter<'a> {
     names: &'a [String],
-    agent: Option<&'a str>,
+    agents: AgentSelection<'a>,
     offline: bool,
     provider: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum AgentSelection<'a> {
+    Cli(Option<&'a str>),
+    Selected(&'a [Agent]),
 }
 
 impl<'a> DeclaredSkillFilter<'a> {
@@ -171,7 +177,7 @@ impl<'a> DeclaredSkillFilter<'a> {
     pub fn new(names: &'a [String], agent: Option<&'a str>) -> Self {
         Self {
             names,
-            agent,
+            agents: AgentSelection::Cli(agent),
             offline: false,
             provider: None,
         }
@@ -181,6 +187,21 @@ impl<'a> DeclaredSkillFilter<'a> {
     pub fn with_provider(mut self, provider: &'a str) -> Self {
         self.provider = Some(provider);
         self
+    }
+
+    /// Plan only these agents together, including agents sharing a target.
+    #[spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION")]
+    pub fn with_agents(mut self, agents: &'a [Agent]) -> Self {
+        self.agents = AgentSelection::Selected(agents);
+        self
+    }
+
+    fn requested_agents(&self) -> Result<Vec<Agent>> {
+        Ok(match self.agents {
+            AgentSelection::Cli(Some(value)) => Agent::parse_filter(value)?,
+            AgentSelection::Cli(None) => Agent::ALL.to_vec(),
+            AgentSelection::Selected(agents) => agents.to_vec(),
+        })
     }
 
     pub fn with_offline(mut self, offline: bool) -> Self {
@@ -194,7 +215,7 @@ impl<'a> DeclaredSkillFilter<'a> {
     pub fn all() -> DeclaredSkillFilter<'static> {
         DeclaredSkillFilter {
             names: &[],
-            agent: None,
+            agents: AgentSelection::Cli(None),
             offline: false,
             provider: None,
         }
@@ -284,10 +305,7 @@ fn prepare_declared_skill_plan(
     // Keep standalone diagnostic precedence byte-compatible: CLI agent
     // syntax was validated before workspace discovery in the original
     // surface-owned orchestration.
-    let requested_agents = match filter.agent {
-        Some(value) => Agent::parse_filter(value)?,
-        None => Agent::ALL.to_vec(),
-    };
+    let requested_agents = filter.requested_agents()?;
     let all = collect_declared_skills(project_root)?;
     let selected: Vec<DeclaredSkill> = all
         .into_iter()

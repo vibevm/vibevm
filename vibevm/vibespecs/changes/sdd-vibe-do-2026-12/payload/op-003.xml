@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <fold-command-and-specmap-overlay title="11. Primary fold verb and change-overlay specmap check">
+    <p><FOLD-COMMAND-AND-SPECMAP-OVERLAY fact="true" status="impl/done" requires="implementation,verification">`vibe change fold` is the primary verb; `visible_alias = "apply"` retains the same `vibe-fold-plan/1` and `vibe-fold-result/1` protocols. In `[project]` and `[package]` roots, `vibe specmap [--check] [--with-change &lt;ID&gt;]` skips with exit 0 when `specmap.toml` is absent. Otherwise plain `specmap` writes the index, and `--check` validates citations without writing. `--with-change` requires `--check`: it resolves against the selected native VibeSDD, OpenSpec 2.2 or SpecKit 1.4 change, skipping saved-index byte comparison while the overlay is active.</FOLD-COMMAND-AND-SPECMAP-OVERLAY></p>
+  </fold-command-and-specmap-overlay>
+</spec>

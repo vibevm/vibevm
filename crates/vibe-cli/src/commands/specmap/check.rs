@@ -15,6 +15,9 @@ use vibe_requirements::change::{
 
 type Delta = (BTreeMap<String, String>, BTreeSet<String>);
 
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND-AND-SPECMAP-OVERLAY"
+)]
 fn overlay(dir: &Path, id: &str) -> Result<Delta> {
     let selected = vibe_workspace::Workspace::discover_selected(dir)?;
     let read = change::read_dialect_changes(&selected)?;
@@ -75,7 +78,7 @@ fn overlay(dir: &Path, id: &str) -> Result<Delta> {
 pub(super) fn run(dir: &Path, change: Option<&str>) -> Result<()> {
     let cfg = Config::load(dir)?.context("specmap.toml disappeared")?;
     let manifest = Manifest::read(dir.join(Manifest::FILENAME))?;
-    let map = vibe_trace::docscan::host_map(dir, &cfg);
+    let map = specmap_core::index::build(dir, &cfg);
     let orphans = specmap_core::ratchet::orphans(dir, &map, &cfg);
     if !orphans.is_empty() {
         bail!("specmap: orphaned symbols: {orphans:#?}");
