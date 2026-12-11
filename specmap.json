@@ -14128,44 +14128,62 @@
       "item_kind": "struct",
       "line": 159,
       "symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter",
-      "end_line": 167,
-      "fingerprint": "tok1:923d47d8fa74eb45235ab0233f29efdbf546c3616b68ff3cf92cb645b3e33265"
+      "end_line": 168,
+      "fingerprint": "tok1:f238d766c01812f3f5edd5e6d7423dc72ad26cad85c93f648ea35c597f32c713"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "item_kind": "fn",
-      "line": 191,
+      "line": 221,
       "symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter<'a>::all",
-      "end_line": 201,
-      "fingerprint": "tok1:c278411d6339ecc3ac690ff349cada14e7115967b0bc4b30e078432f3d747c4d"
+      "end_line": 232,
+      "fingerprint": "tok1:452513d3d1ad0f0889c8da47921fd900745f9a6200a9775ebf9ae3df0fb9abcb"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "item_kind": "fn",
-      "line": 170,
+      "line": 177,
       "symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter<'a>::new",
-      "end_line": 178,
-      "fingerprint": "tok1:431f97d1a9e5ee68fe6c88915bef6ffa1ca414c68097e8d6366a42c78f8853b6"
+      "end_line": 186,
+      "fingerprint": "tok1:54346bf6dc6320d7ce56e1b50af8ddd847b5806571a20ba10e46eee299af57e6"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "item_kind": "fn",
-      "line": 180,
+      "line": 209,
+      "symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter<'a>::with_adopt_matching",
+      "end_line": 214,
+      "fingerprint": "tok1:3a4f677ffe10c6e256d4fa746dc07a0d2f2c3bc6c8ad2ce7d65d306a2510ef87"
+    },
+    {
+      "crate_name": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
+      "item_kind": "fn",
+      "line": 194,
+      "symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter<'a>::with_agents",
+      "end_line": 199,
+      "fingerprint": "tok1:cb398ae277a5f7707e1f3b3ba682dee1eb3571596212ad2046dfdabe684a4b23"
+    },
+    {
+      "crate_name": "vibe-agent-projection",
+      "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
+      "item_kind": "fn",
+      "line": 188,
       "symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter<'a>::with_provider",
-      "end_line": 184,
+      "end_line": 192,
       "fingerprint": "tok1:3893d76581ec36989a21837aeaf4294921ebcd5fc587c4515724ae23389b1a58"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "item_kind": "struct",
-      "line": 251,
+      "line": 282,
       "symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillProjection",
-      "end_line": 259,
-      "fingerprint": "tok1:72d1af57a07076c3085113f8617e6561534b6ff16436680240d93bd896fad581"
+      "end_line": 291,
+      "fingerprint": "tok1:83ad94648e12ac2638a8d25d44ba553c00fec7d1f3444a198897147bd2234762"
     },
     {
       "crate_name": "vibe-agent-projection",
@@ -14288,9 +14306,9 @@
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "item_kind": "fn",
-      "line": 204,
+      "line": 235,
       "symbol": "vibe_agent_projection::pkgskill::projection::collect_declared_skills",
-      "end_line": 249,
+      "end_line": 280,
       "fingerprint": "tok1:99641253d58220619a8489db0689199b9ad7c54acc5c1ce73e3233f9310a07b2"
     },
     {
@@ -14315,18 +14333,18 @@
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "item_kind": "fn",
-      "line": 172,
+      "line": 173,
       "symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::activation",
-      "end_line": 245,
+      "end_line": 246,
       "fingerprint": "tok1:38f453269be2bb04d1730b68b2b040801e871bb58f261e6b32520b29cc2301e1"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "item_kind": "fn",
-      "line": 91,
+      "line": 92,
       "symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::activation_intent",
-      "end_line": 170,
+      "end_line": 171,
       "fingerprint": "tok1:342ad52836a3a567ca83c48339f9e2ba3d4b384cdf9e83d99e5fafcd6ac498ab"
     },
     {
@@ -14335,34 +14353,34 @@
       "item_kind": "fn",
       "line": 30,
       "symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::install",
-      "end_line": 89,
-      "fingerprint": "tok1:c6604f93c20304ee44dbec92ca604fc5a330dd8f56c0d621f8ff833646ff9742"
+      "end_line": 90,
+      "fingerprint": "tok1:22f8e4d0a8f8a7ff227ed1b004ec91c6ab8ee9bb5f26d85b3b27db3c31d2895e"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "item_kind": "fn",
-      "line": 247,
+      "line": 248,
       "symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::uninstall",
-      "end_line": 303,
+      "end_line": 304,
       "fingerprint": "tok1:bb622508463b3421dd27b5b6f9616b21bb9849dcbaa07b6f36bac247bb39753d"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "item_kind": "fn",
-      "line": 338,
+      "line": 339,
       "symbol": "vibe_agent_projection::pkgskill::projection::operations::declared_skill_activation_status",
-      "end_line": 389,
-      "fingerprint": "tok1:ac138a7d7bf9f69cc130ed666bdeb99d6c23d62f17fad3b857c337c9b2ab2ce2"
+      "end_line": 387,
+      "fingerprint": "tok1:4764762d937520fa2d00b27728fe4849131cc3a5bb77e87c7892998f0e81ad17"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "item_kind": "fn",
-      "line": 270,
+      "line": 302,
       "symbol": "vibe_agent_projection::pkgskill::projection::prepare_declared_skill_activation",
-      "end_line": 277,
+      "end_line": 309,
       "fingerprint": "tok1:8bb7878e18f4b547b84a1ab45af6a3d88a5f1fabaa6016880ec45755c2424f71"
     },
     {
@@ -14396,18 +14414,18 @@
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/receipt/activation.rs",
       "item_kind": "fn",
-      "line": 512,
+      "line": 527,
       "symbol": "vibe_agent_projection::pkgskill::receipt::activation::project_group_intent",
-      "end_line": 561,
+      "end_line": 576,
       "fingerprint": "tok1:41a7b160ddc05776b30578fcbffb5e5f7c1a8e14f8664d64fa4685b499d0f96b"
     },
     {
       "crate_name": "vibe-agent-projection",
       "file": "crates/vibe-agent-projection/src/pkgskill/receipt/activation.rs",
       "item_kind": "fn",
-      "line": 500,
+      "line": 515,
       "symbol": "vibe_agent_projection::pkgskill::receipt::activation::project_intent",
-      "end_line": 511,
+      "end_line": 526,
       "fingerprint": "tok1:4d75d3c5bb3f9f9c3eaed82a848df8b87866da88490bcc7b874d5972676859ed"
     },
     {
@@ -24512,9 +24530,9 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/cli/change.rs",
       "item_kind": "struct",
-      "line": 64,
+      "line": 65,
       "symbol": "vibe_cli::cli::change::ChangeReviewArgs",
-      "end_line": 81,
+      "end_line": 82,
       "fingerprint": "tok1:d1039698b7d33949ff1d9101318d2696a2b449ce99255e0495ea03292e70e7f3"
     },
     {
@@ -24534,6 +24552,15 @@
       "symbol": "vibe_cli::cli::change::write",
       "end_line": 2,
       "fingerprint": "tok1:dc2ffc7214dc526afdfc21b53d0b96ac3df8787f4e4306051924e7e8c074ea87"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/cli/change/write.rs",
+      "item_kind": "struct",
+      "line": 18,
+      "symbol": "vibe_cli::cli::change::write::ChangeFoldArgs",
+      "end_line": 38,
+      "fingerprint": "tok1:cf6b9d92eac8483a8306ea371ede63f6f3818873f89d601382efcc63dc743cb9"
     },
     {
       "crate_name": "vibe-cli",
@@ -27017,7 +27044,7 @@
       "line": 51,
       "symbol": "vibe_cli::commands::change::apply::dialect",
       "end_line": 82,
-      "fingerprint": "tok1:930732b819c9029a0342ce9c42244caf5acf06691ef2df2cec1ab7f3b737e497"
+      "fingerprint": "tok1:8f4a6366c67004a916e4864c9a469d95085d4cdba640764be4a2c14ff241251a"
     },
     {
       "crate_name": "vibe-cli",
@@ -27026,7 +27053,7 @@
       "line": 10,
       "symbol": "vibe_cli::commands::change::apply::run",
       "end_line": 18,
-      "fingerprint": "tok1:b8cc53ef63c60319283213c718ab2b4bbe3f58072c96bf76e76d54eac66dc832"
+      "fingerprint": "tok1:97fdef05e6b369e6e69cb8271e1d59d33091b4253965ae6f24b7b8bbe3cd9707"
     },
     {
       "crate_name": "vibe-cli",
@@ -27124,8 +27151,8 @@
       "item_kind": "fn",
       "line": 26,
       "symbol": "vibe_cli::commands::change::op::run",
-      "end_line": 117,
-      "fingerprint": "tok1:b3053d8e6d86eb37a99e7e510be26e2f276dde441e6477f123e04a16bcfc20b1"
+      "end_line": 122,
+      "fingerprint": "tok1:e9480b564712460553ab1818c91a21850b1a81c7c6e16e9a5952880eea1b2b0a"
     },
     {
       "crate_name": "vibe-cli",
@@ -27206,7 +27233,7 @@
       "line": 26,
       "symbol": "vibe_cli::commands::change::run",
       "end_line": 43,
-      "fingerprint": "tok1:9e60ef6ef765bd70cb4324f3f5c7803287769e30da34512c878ff44a711cc2e9"
+      "fingerprint": "tok1:e8f91ca4672190ce03daa4d0bcdd4dd968021723c8ab7b9ef753501a7e0d07fc"
     },
     {
       "crate_name": "vibe-cli",
@@ -28358,7 +28385,7 @@
       "line": 94,
       "symbol": "vibe_cli::commands::init::from_flow::Prepared::install_and_apply",
       "end_line": 116,
-      "fingerprint": "tok1:32218472109c0121eb995256845e540487280c5a5ba985adde39d6a342aad549"
+      "fingerprint": "tok1:b3684c48a062232101772b434eadd725bc973f635571903ac1812b222f309fd3"
     },
     {
       "crate_name": "vibe-cli",
@@ -28553,10 +28580,28 @@
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/init/mod.rs",
       "item_kind": "fn",
-      "line": 50,
+      "line": 51,
       "symbol": "vibe_cli::commands::init::run",
-      "end_line": 256,
-      "fingerprint": "tok1:78c94ccf4a99211c3271bab091825e28329a97aacb12724922f6b71fe89cfe0e"
+      "end_line": 257,
+      "fingerprint": "tok1:a1bac28057b543e718251ffc2ee4910cd12d5074e4815ec5663105a0f518d3ff"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/init/sdd_onboarding.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::init::sdd_onboarding",
+      "end_line": 2,
+      "fingerprint": "tok1:701d66006473375e7814414878377bfccc3626c811c338c8341f71d1d05ce72a"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/init/sdd_onboarding.rs",
+      "item_kind": "fn",
+      "line": 9,
+      "symbol": "vibe_cli::commands::init::sdd_onboarding::seed_manifest",
+      "end_line": 45,
+      "fingerprint": "tok1:e2b19e7ebe08570c0ad4a96c2faf99d2fb4c4cc63af10e0a2d1f8f2e54153803"
     },
     {
       "crate_name": "vibe-cli",
@@ -28708,35 +28753,35 @@
       "item_kind": "fn",
       "line": 129,
       "symbol": "vibe_cli::commands::install::direct::run",
-      "end_line": 144,
-      "fingerprint": "tok1:b35835b6ca7f6271c8c3e84d37c033946b40a5ba7ca8443e8f7f2865829cf42f"
+      "end_line": 145,
+      "fingerprint": "tok1:788ecca6a9498627dda6b73c41f213016df446f692883348b1a16968992c6608"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/install/direct.rs",
       "item_kind": "fn",
-      "line": 146,
+      "line": 147,
       "symbol": "vibe_cli::commands::install::direct::run_project_applications",
-      "end_line": 169,
-      "fingerprint": "tok1:293b26b8a308d22eef2f7ed2c3669e0489ff60913acc9cf68f017057e4ced8e9"
+      "end_line": 171,
+      "fingerprint": "tok1:b3d98e434bbe9c8e32d364fdd4004f60eef30a942d363dd7e87924b3fa47ebd1"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/install/direct.rs",
       "item_kind": "fn",
-      "line": 217,
+      "line": 220,
       "symbol": "vibe_cli::commands::install::direct::run_selected",
-      "end_line": 236,
-      "fingerprint": "tok1:f20e432867975a6fb64665f0eb48bf5a95ad1f32abfce67a4b2e10bcc4c3db70"
+      "end_line": 240,
+      "fingerprint": "tok1:1d848d3cff958c7361a09ac7433ba0a294b04f30b784ae4af7d7e7291c122208"
     },
     {
       "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/install/direct.rs",
       "item_kind": "fn",
-      "line": 171,
+      "line": 173,
       "symbol": "vibe_cli::commands::install::direct::run_user_project",
-      "end_line": 189,
-      "fingerprint": "tok1:c9947571225e7c183a1e0eb7d00c24d950f4e318be40a64c4111ff82c3c9d66f"
+      "end_line": 192,
+      "fingerprint": "tok1:317992d689a996e9d0f63dacb430fd540ea875d45d4dca20569a939bbf171422"
     },
     {
       "crate_name": "vibe-cli",
@@ -29088,6 +29133,15 @@
       "symbol": "vibe_cli::commands::install::resolver::port::CliPackageSourceFactory<'_>::build_source",
       "end_line": 225,
       "fingerprint": "tok1:96c8bf9be0411b53fc2da151219b196ad0ebd9feb70df20144af0ac78e188833"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/install/sdd_projection.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::install::sdd_projection",
+      "end_line": 2,
+      "fingerprint": "tok1:1179af0064b0f3f71a030cba67d1e341b85771317a68c0d7c202287255c9a159"
     },
     {
       "crate_name": "vibe-cli",
@@ -33186,12 +33240,39 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/specmap/check.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::specmap::check",
+      "end_line": 2,
+      "fingerprint": "tok1:fc7ed6bad9e4a5be47db6e567233f951574da4f37a4108394b27bbc107edb488"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/specmap/check.rs",
+      "item_kind": "fn",
+      "line": 18,
+      "symbol": "vibe_cli::commands::specmap::check::overlay",
+      "end_line": 71,
+      "fingerprint": "tok1:339fcfc0e16d95fb83ab9de0acce91483d4ab7181ae9838ba7800108a3d5990b"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/specmap/check.rs",
+      "item_kind": "fn",
+      "line": 73,
+      "symbol": "vibe_cli::commands::specmap::check::run",
+      "end_line": 150,
+      "fingerprint": "tok1:2fd53a923661babc07c5dbc9957f0ef07a5b4c54ae3c2a447fd3a48c1a11e123"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/specmap.rs",
       "item_kind": "fn",
-      "line": 197,
+      "line": 204,
       "symbol": "vibe_cli::commands::specmap::run",
-      "end_line": 271,
-      "fingerprint": "tok1:5d3be7080fb8dac6e0f73c8d422910cdb791d4788bc5a685446e0990f2726aef"
+      "end_line": 281,
+      "fingerprint": "tok1:74203ccc3b8386b39377c64cea63cab598c97b5c00d688807c543fb6f5bd0777"
     },
     {
       "crate_name": "vibe-cli",
@@ -41430,6 +41511,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/cli_fold_and_specmap_overlay.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::tests::cli_fold_and_specmap_overlay",
+      "end_line": 2,
+      "fingerprint": "tok1:5d007d3ec8517b0288f7ebd48c08697b801a354d64b8fcce0d59a46c36e8380a"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/tests/cli_generated_slot_lanes.rs",
       "item_kind": "fn",
       "line": 65,
@@ -41823,6 +41913,24 @@
       "symbol": "vibe_cli::tests::cli_init_kinds::the_nested_form_honours_link_in_a_new_and_an_existing_project",
       "end_line": 459,
       "fingerprint": "tok1:33e528f5a3a4c03f24cee1772053e228ff48d9b62e8e7ddb663538a7c7867a1f"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/cli_init_sdd_onboarding.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::tests::cli_init_sdd_onboarding",
+      "end_line": 2,
+      "fingerprint": "tok1:701d66006473375e7814414878377bfccc3626c811c338c8341f71d1d05ce72a"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/cli_init_sdd_onboarding.rs",
+      "item_kind": "fn",
+      "line": 141,
+      "symbol": "vibe_cli::tests::cli_init_sdd_onboarding::install_recovers_only_byte_identical_unreceipted_skills",
+      "end_line": 181,
+      "fingerprint": "tok1:c5eb6c0af5d371d3305d95fdb8b3aa016aa848990293e71af6d69d8de5f9f82b"
     },
     {
       "crate_name": "vibe-cli",
@@ -44721,6 +44829,24 @@
       "symbol": "vibe_cli::tests::trial_vibesdd::trial_06_authored_question_parity",
       "end_line": 48,
       "fingerprint": "tok1:19d1d1cb9f9096ef46083ed2fb1cdeab2aafef90ee70c4e7b9370f60dec55a00"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_1016_do_and_ux.rs",
+      "item_kind": "fn",
+      "line": 170,
+      "symbol": "vibe_cli::tests::trinity_1016_do_and_ux::sdd_1016_five_packages_coexist_project_cleanly_and_pass_publish_compat",
+      "end_line": 253,
+      "fingerprint": "tok1:30ee147ea984d8a907e6f3171124496a03c069c54d0a6d38e6660ed5cb14a1bb"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/tests/trinity_1016_do_and_ux.rs",
+      "item_kind": "fn",
+      "line": 255,
+      "symbol": "vibe_cli::tests::trinity_1016_do_and_ux::sdd_1016_zero_config_init_install_specmap_overlay_fold_and_l7_e2e",
+      "end_line": 388,
+      "fingerprint": "tok1:3a264594c904a1c5c3b994f1dec057b264cf6d93f6ff7c872201fb01573a294d"
     },
     {
       "crate_name": "vibe-cli",
@@ -86117,6 +86243,15 @@
       "crate_name": "vibe-requirements",
       "file": "crates/vibe-requirements/src/change/evaluation.rs",
       "item_kind": "fn",
+      "line": 452,
+      "symbol": "vibe_requirements::change::evaluation::live_anchor_ids",
+      "end_line": 465,
+      "fingerprint": "tok1:5df6e346f2f5e81e5c53d5b07085b81cac836ede190e8210545011a30ec579fe"
+    },
+    {
+      "crate_name": "vibe-requirements",
+      "file": "crates/vibe-requirements/src/change/evaluation.rs",
+      "item_kind": "fn",
       "line": 133,
       "symbol": "vibe_requirements::change::evaluation::native_present",
       "end_line": 165,
@@ -87593,10 +87728,10 @@
       "crate_name": "vibe-requirements",
       "file": "crates/vibe-requirements/src/change/op/payload.rs",
       "item_kind": "fn",
-      "line": 97,
+      "line": 98,
       "symbol": "vibe_requirements::change::op::payload::PayloadInput::render",
-      "end_line": 190,
-      "fingerprint": "tok1:a32f9251d4937576c7532bc202858c20f6559fd477864f4f9b0eee4a537631d8"
+      "end_line": 192,
+      "fingerprint": "tok1:d0039bb0eaef0bf263d015bec01591a268b583a89639247b9dd7b3da316d93c4"
     },
     {
       "crate_name": "vibe-requirements",
@@ -114177,7 +114312,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter<'a>::all",
-      "line": 193,
+      "line": 223,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-INSTALL",
       "verb": "implements"
@@ -114185,15 +114320,31 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter<'a>::new",
-      "line": 170,
+      "line": 177,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-INSTALL",
       "verb": "implements"
     },
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
+      "from_symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter<'a>::with_adopt_matching",
+      "line": 210,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
+      "verb": "documents"
+    },
+    {
+      "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
+      "from_symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter<'a>::with_agents",
+      "line": 195,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
+      "verb": "documents"
+    },
+    {
+      "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillFilter<'a>::with_provider",
-      "line": 180,
+      "line": 188,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
       "verb": "documents"
@@ -114201,7 +114352,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::DeclaredSkillProjection",
-      "line": 255,
+      "line": 286,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-018#vibe-skill",
       "verb": "documents"
@@ -114313,7 +114464,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::collect_declared_skills",
-      "line": 206,
+      "line": 237,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-LIST",
       "verb": "implements"
@@ -114337,7 +114488,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::activation",
-      "line": 172,
+      "line": 173,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
       "verb": "documents"
@@ -114345,7 +114496,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::activation_intent",
-      "line": 91,
+      "line": 92,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
       "verb": "documents"
@@ -114361,7 +114512,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::operations::DeclaredSkillProjection::uninstall",
-      "line": 247,
+      "line": 248,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-018#CMD-SKILL-UNINSTALL",
       "verb": "implements"
@@ -114369,7 +114520,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection/operations.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::operations::declared_skill_activation_status",
-      "line": 339,
+      "line": 340,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
       "verb": "documents"
@@ -114377,7 +114528,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/projection.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::projection::prepare_declared_skill_activation",
-      "line": 270,
+      "line": 302,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
       "verb": "documents"
@@ -114409,7 +114560,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/receipt/activation.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::receipt::activation::project_group_intent",
-      "line": 512,
+      "line": 527,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
       "verb": "implements"
@@ -114417,7 +114568,7 @@
     {
       "file": "crates/vibe-agent-projection/src/pkgskill/receipt/activation.rs",
       "from_symbol": "vibe_agent_projection::pkgskill::receipt::activation::project_intent",
-      "line": 500,
+      "line": 515,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-073#MANAGED-ACTIVATION",
       "verb": "implements"
@@ -123615,7 +123766,7 @@
     {
       "file": "crates/vibe-cli/src/cli/change.rs",
       "from_symbol": "vibe_cli::cli::change::ChangeReviewArgs",
-      "line": 65,
+      "line": 66,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-087#REVIEW-COMMAND",
       "verb": "implements"
@@ -123634,6 +123785,14 @@
       "line": 2,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-071#CHANGE-SCAFFOLD",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/cli/change/write.rs",
+      "from_symbol": "vibe_cli::cli::change::write::ChangeFoldArgs",
+      "line": 22,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND",
       "verb": "implements"
     },
     {
@@ -127277,9 +127436,25 @@
     {
       "file": "crates/vibe-cli/src/commands/init/mod.rs",
       "from_symbol": "vibe_cli::commands::init::run",
-      "line": 50,
+      "line": 51,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#project-initialization",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/init/sdd_onboarding.rs",
+      "from_symbol": "vibe_cli::commands::init::sdd_onboarding",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#INIT-MINUTE-ZERO",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/init/sdd_onboarding.rs",
+      "from_symbol": "vibe_cli::commands::init::sdd_onboarding::seed_manifest",
+      "line": 9,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#SDD-1016-DO-AND-SHORT-SKILLS",
       "verb": "implements"
     },
     {
@@ -127421,7 +127596,7 @@
     {
       "file": "crates/vibe-cli/src/commands/install/direct.rs",
       "from_symbol": "vibe_cli::commands::install::direct::run_project_applications",
-      "line": 147,
+      "line": 148,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#OBS-TRACE",
       "verb": "implements"
@@ -127429,7 +127604,7 @@
     {
       "file": "crates/vibe-cli/src/commands/install/direct.rs",
       "from_symbol": "vibe_cli::commands::install::direct::run_selected",
-      "line": 217,
+      "line": 220,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#OBS-TRACE",
       "verb": "implements"
@@ -127437,7 +127612,7 @@
     {
       "file": "crates/vibe-cli/src/commands/install/direct.rs",
       "from_symbol": "vibe_cli::commands::install::direct::run_user_project",
-      "line": 171,
+      "line": 173,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-054#OBS-TRACE",
       "verb": "implements"
@@ -127753,6 +127928,14 @@
       "line": 143,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#install-workflow-in-detail",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/install/sdd_projection.rs",
+      "from_symbol": "vibe_cli::commands::install::sdd_projection",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#VIBESDD-1015-SURFACE",
       "verb": "implements"
     },
     {
@@ -131417,9 +131600,33 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/specmap/check.rs",
+      "from_symbol": "vibe_cli::commands::specmap::check",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-DENOMINATOR",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/specmap/check.rs",
+      "from_symbol": "vibe_cli::commands::specmap::check::overlay",
+      "line": 18,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND-AND-SPECMAP-OVERLAY",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/specmap/check.rs",
+      "from_symbol": "vibe_cli::commands::specmap::check::run",
+      "line": 77,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-DENOMINATOR",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/specmap.rs",
       "from_symbol": "vibe_cli::commands::specmap::run",
-      "line": 198,
+      "line": 205,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary",
       "verb": "implements"
@@ -139009,6 +139216,14 @@
       "verb": "verifies"
     },
     {
+      "file": "crates/vibe-cli/tests/cli_fold_and_specmap_overlay.rs",
+      "from_symbol": "vibe_cli::tests::cli_fold_and_specmap_overlay",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/tests/cli_generated_slot_lanes.rs",
       "from_symbol": "vibe_cli::tests::cli_generated_slot_lanes::install_check_repeat_and_lock_reread_preserve_source_members_and_authored_fragments",
       "line": 66,
@@ -139383,6 +139598,22 @@
       "line": 426,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-024#INIT-ROOT-ROLE",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/cli_init_sdd_onboarding.rs",
+      "from_symbol": "vibe_cli::tests::cli_init_sdd_onboarding",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#INIT-MINUTE-ZERO",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/tests/cli_init_sdd_onboarding.rs",
+      "from_symbol": "vibe_cli::tests::cli_init_sdd_onboarding::install_recovers_only_byte_identical_unreceipted_skills",
+      "line": 142,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#SDD-1016-DO-AND-SHORT-SKILLS",
       "verb": "verifies"
     },
     {
@@ -142316,6 +142547,30 @@
       "line": 45,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-092#TRIALS-LIST",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_1016_do_and_ux.rs",
+      "from_symbol": "vibe_cli::tests::trinity_1016_do_and_ux::sdd_1016_five_packages_coexist_project_cleanly_and_pass_publish_compat",
+      "line": 171,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#SDD-1016-DO-AND-SHORT-SKILLS",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_1016_do_and_ux.rs",
+      "from_symbol": "vibe_cli::tests::trinity_1016_do_and_ux::sdd_1016_zero_config_init_install_specmap_overlay_fold_and_l7_e2e",
+      "line": 256,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND-AND-SPECMAP-OVERLAY",
+      "verb": "verifies"
+    },
+    {
+      "file": "crates/vibe-cli/tests/trinity_1016_do_and_ux.rs",
+      "from_symbol": "vibe_cli::tests::trinity_1016_do_and_ux::sdd_1016_zero_config_init_install_specmap_overlay_fold_and_l7_e2e",
+      "line": 259,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#SDD-1016-DO-AND-SHORT-SKILLS",
       "verb": "verifies"
     },
     {
@@ -179990,6 +180245,14 @@
     },
     {
       "file": "crates/vibe-requirements/src/change/evaluation.rs",
+      "from_symbol": "vibe_requirements::change::evaluation::live_anchor_ids",
+      "line": 457,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-DENOMINATOR",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-requirements/src/change/evaluation.rs",
       "from_symbol": "vibe_requirements::change::evaluation::native_present",
       "line": 133,
       "provenance": "authored",
@@ -181311,7 +181574,7 @@
     {
       "file": "crates/vibe-requirements/src/change/op/payload.rs",
       "from_symbol": "vibe_requirements::change::op::payload::PayloadInput::render",
-      "line": 97,
+      "line": 98,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-ADD",
       "verb": "implements"
@@ -181319,7 +181582,7 @@
     {
       "file": "crates/vibe-requirements/src/change/op/payload.rs",
       "from_symbol": "vibe_requirements::change::op::payload::PayloadInput::render",
-      "line": 99,
+      "line": 100,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-REPLACE",
       "verb": "implements"
@@ -181327,7 +181590,7 @@
     {
       "file": "crates/vibe-requirements/src/change/op/payload.rs",
       "from_symbol": "vibe_requirements::change::op::payload::PayloadInput::render",
-      "line": 98,
+      "line": 99,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-086#CHANGE-OP-RETEXT",
       "verb": "implements"
@@ -204295,6 +204558,60 @@
       "heading": "Worktree Cache-Stable Prefix Hydration and Standalone vwt Integration",
       "line": 3,
       "uri": "spec://org.vibevm.core/vibevm/changes/chg-c6d08c52429eb41e0fcc13369e567b31/payload/op-003#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    },
+    {
+      "anchor": "reference-workday",
+      "content_hash": "sha256:a1578a3e8ee8b75234735ecf6eaa5b0a78f192a3cd215c93968b315fc1a3dd48",
+      "doc_path": "changes/sdd-vibe-do-2026-12/payload/op-002",
+      "file": "vibevm/vibespecs/changes/sdd-vibe-do-2026-12/payload/op-002.xml",
+      "heading": "1. Эталонная история (payflow: две кампании и три передачи)",
+      "line": 3,
+      "uri": "spec://org.vibevm.core/vibevm/changes/sdd-vibe-do-2026-12/payload/op-002#reference-workday"
+    },
+    {
+      "anchor": "REFERENCE-WORKDAY-STORY",
+      "content_hash": "sha256:53beeb8f8952db19fa6af422b1eb8e544cec883b0cc9eb8a2684ae901edd0183",
+      "doc_path": "changes/sdd-vibe-do-2026-12/payload/op-002",
+      "file": "vibevm/vibespecs/changes/sdd-vibe-do-2026-12/payload/op-002.xml",
+      "heading": "Canonical developer workday narrative covering interleaved multi-campaign stewardship and the three SDD execution gears (`vibe-change`/`vibe-build`/`vibe-fold`, `vibe-do`, and `vibe-do-group`), preserved verbatim in the fenced Markdown block below and mirrored byte-for-byte in `org.vibevm.sdd/vibesdd@1.0.16` `references/reference-workday.md`. @requires:documentation @status:spec/done",
+      "line": 4,
+      "uri": "spec://org.vibevm.core/vibevm/changes/sdd-vibe-do-2026-12/payload/op-002#REFERENCE-WORKDAY-STORY"
+    },
+    {
+      "anchor": "fold-command-and-specmap-overlay",
+      "content_hash": "sha256:37f83d6b33c2bea9efe94ac28755e35f036d6301313a47ad8d086754c487d733",
+      "doc_path": "changes/sdd-vibe-do-2026-12/payload/op-003",
+      "file": "vibevm/vibespecs/changes/sdd-vibe-do-2026-12/payload/op-003.xml",
+      "heading": "11. Primary fold verb and change-overlay specmap check",
+      "line": 3,
+      "uri": "spec://org.vibevm.core/vibevm/changes/sdd-vibe-do-2026-12/payload/op-003#fold-command-and-specmap-overlay"
+    },
+    {
+      "anchor": "FOLD-COMMAND-AND-SPECMAP-OVERLAY",
+      "content_hash": "sha256:d8309e0f21c57c03a09098d9dd40d98c47147178404499b1fdc3d24788a46354",
+      "doc_path": "changes/sdd-vibe-do-2026-12/payload/op-003",
+      "file": "vibevm/vibespecs/changes/sdd-vibe-do-2026-12/payload/op-003.xml",
+      "heading": "`vibe change fold` is the primary verb; `visible_alias = \"apply\"` retains the same `vibe-fold-plan/1` and `vibe-fold-result/1` protocols. In `[project]` and `[package]` roots, `vibe specmap [--check] [--with-change <ID>]` skips with exit 0 when `specmap.toml` is absent. Otherwise plain `specmap` writes the index, and `--check` validates citations without writing. `--with-change` requires `--check`: it resolves against the selected native VibeSDD, OpenSpec 2.2 or SpecKit 1.4 change, skipping saved-index byte comparison while the overlay is active. @requires:implementation,verification @status:impl/done",
+      "line": 4,
+      "uri": "spec://org.vibevm.core/vibevm/changes/sdd-vibe-do-2026-12/payload/op-003#FOLD-COMMAND-AND-SPECMAP-OVERLAY"
+    },
+    {
+      "anchor": "sdd-1016-do-and-short-skills",
+      "content_hash": "sha256:b38be5ed25af5d13f54a194a49f7b8b8a240d83e2c5463c27ca20db0042ea3e5",
+      "doc_path": "changes/sdd-vibe-do-2026-12/payload/op-004",
+      "file": "vibevm/vibespecs/changes/sdd-vibe-do-2026-12/payload/op-004.xml",
+      "heading": "6. The 1.0.16 short skills, do / do-group, and branch-bound campaigns",
+      "line": 3,
+      "uri": "spec://org.vibevm.core/vibevm/changes/sdd-vibe-do-2026-12/payload/op-004#sdd-1016-do-and-short-skills"
+    },
+    {
+      "anchor": "SDD-1016-DO-AND-SHORT-SKILLS",
+      "content_hash": "sha256:27dce5d2344074f8ce88509d8ce97ab746ea543615bfee10d9c69c16d059037c",
+      "doc_path": "changes/sdd-vibe-do-2026-12/payload/op-004",
+      "file": "vibevm/vibespecs/changes/sdd-vibe-do-2026-12/payload/op-004.xml",
+      "heading": "In `org.vibevm.sdd` 1.0.16, `vibe` routes to `vibe-change`, `vibe-build`, `vibe-fold`, `vibe-inspect`, `vibe-adopt`, `vibe-do` or `vibe-do-group`. OpenSpec provides `vos-do` and `vos-do-group`; SpecKit provides `vsk-do` and `vsk-do-group`. These flows share bounded's on-demand `do-group.md` and pluggable `group-routing-driver/1` contract. Quickplan ships `skills/steward-campaign/SKILL.md` at package root and uses `vibe wt switch --create` to bind a campaign to its own branch. Zero-config `vibe init` seeds the selected SDD flow and bounded; `vibe install` bootstraps and projects skills only for supported project `process_mode` values, leaving unselected hosts alone. L7 diagnosis checks the installed manifest's skills dynamically, starting with `!m.skills.is_empty()`, rather than requiring a fixed list of names. @requires:implementation,verification @status:impl/done",
+      "line": 4,
+      "uri": "spec://org.vibevm.core/vibevm/changes/sdd-vibe-do-2026-12/payload/op-004#SDD-1016-DO-AND-SHORT-SKILLS"
     },
     {
       "anchor": "root",
@@ -234642,7 +234959,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:8aa0042521310f9b716d32958dbcf828ec9754e0dfa991ef75efe2a4b188d656",
+      "content_hash": "sha256:ac35d915f3baa03a0654e5438d00a46db772c47bc37713e30a408e64d6b7ec1a",
       "doc_path": "common/PROP-080",
       "file": "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml",
       "heading": "PROP-080 — Overlay operations: delta documents, base pins, fold and closure",
@@ -235287,6 +235604,24 @@
       "heading": "Open. Template layers of other tools compose instruction text by putting text before a base text, after it, around it, or in place of one of its sections. These are text operations on the blocks of a unit, and their result depends on the base text. They should become further operation classes with the same pin. Not specified yet: the classes, the placeholder of the wrapping form, and how composed text is delivered to an agent. @status:spec/work",
       "line": 264,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-080#OVERLAY-FOR-TEMPLATE-TEXT"
+    },
+    {
+      "anchor": "fold-command-and-specmap-overlay",
+      "content_hash": "sha256:37f83d6b33c2bea9efe94ac28755e35f036d6301313a47ad8d086754c487d733",
+      "doc_path": "common/PROP-080",
+      "file": "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml",
+      "heading": "11. Primary fold verb and change-overlay specmap check",
+      "line": 266,
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-080#fold-command-and-specmap-overlay"
+    },
+    {
+      "anchor": "FOLD-COMMAND-AND-SPECMAP-OVERLAY",
+      "content_hash": "sha256:d8309e0f21c57c03a09098d9dd40d98c47147178404499b1fdc3d24788a46354",
+      "doc_path": "common/PROP-080",
+      "file": "vibevm/vibespecs/common/PROP-080-overlay-operations-and-fold.xml",
+      "heading": "`vibe change fold` is the primary verb; `visible_alias = \"apply\"` retains the same `vibe-fold-plan/1` and `vibe-fold-result/1` protocols. In `[project]` and `[package]` roots, `vibe specmap [--check] [--with-change <ID>]` skips with exit 0 when `specmap.toml` is absent. Otherwise plain `specmap` writes the index, and `--check` validates citations without writing. `--with-change` requires `--check`: it resolves against the selected native VibeSDD, OpenSpec 2.2 or SpecKit 1.4 change, skipping saved-index byte comparison while the overlay is active. @requires:implementation,verification @status:impl/done",
+      "line": 267,
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND-AND-SPECMAP-OVERLAY"
     },
     {
       "anchor": "root",
@@ -240582,7 +240917,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:f666f18595594763c6a49d38cdd0da10bfa0285f8a3d27aef9d907df98f6432c",
+      "content_hash": "sha256:c6b91621074716bb3f1083d6851121c26cf462b4c8d98a1fcb7c6b1bd6a2aed5",
       "doc_path": "common/PROP-094",
       "file": "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml",
       "heading": "PROP-094 — Host adoption, Process Neon and optional stack accelerators",
@@ -240669,6 +241004,24 @@
       "heading": "Track V (`bridge`) is a general engine for a selected legacy VibeVM consumer: inventory its existing manifest, lock, process and baseline units, propose a bounded enrollment change, and verify selection and pinned fold without rewriting history. It takes the consumer root as input, never a hard-coded host path. The Wave 1 pilot is one application of that engine: enroll `org.vibevm.core/vibevm` at `/data/git/vibevm`. Treat enrollment in `ZERO-BYPASS` as an `architectural` gate under `spec://org.vibevm.core/vibevm/common/PROP-093#WF-DIGEST-APPROVAL`. In host `vibe.toml`, select `process = \"vibesdd\"` in `[project]` and require `org.vibevm.world/vibesdd@1.0.15` and `org.vibevm.world/working-rules@1.0.14`; registration by the installed flow alone does not select it. Resolve the mixed `vibe.lock` and regenerate materializations and boot from canonical inputs; verify the selected process, both resolved versions and byte-identical host entrypoint mirrors. Preserve unrelated package pins, boot conditions, XML format and `spec://org.vibevm.core/vibevm` addresses. Do not infer a manifest epoch from a release version, bump all 47 packages, hand-edit `vibedeps`, or rewrite untouched historical `PROP-*` documents.\n    After enrollment every edit to a host baseline unit, including a historical unit, goes through a pinned `vibe change` and fold under `spec://org.vibevm.world/vibesdd/flows/vibesdd/PROTOCOL#ZERO-BYPASS`. Classify the target before constructing the operation. Native fold targets an addressable section directly; an inline `<FACT fact=\"true\">` paragraph is not a section target. Edit an inline fact through its pinned enclosing addressable section, inventorying and verifying the fact ID, sibling fact IDs, PROP-043 attributes (`status`, canonical `requires`, `action`, `actionstage`, `audience`, `ref` per `TERMINAL-FOLD-LAW`) and unaffected content before and after the fold; when upgrading an `unclassified` legacy fact in scope, attach its explicit canonical `requires` set and validate through `progress-core`. Defer a retirement that cannot preserve its published address; do not treat a missing section as evidence that an inline fact was removed. Run canonical write preflight: `fold-would-reformat` stops the fold, never silently normalizes an untouched historical file.\n    Demonstrate the bridge with one new real host change under `vibevm/vibespecs/changes/` that edits an existing baseline unit containing an inline fact; adding only a new document is not a pilot. Record intent and acceptance before the pinned operation, run `vibe change check` and `vibe process status --change <id> --with-gates`, build the scoped change and run its named test. Review and replay against the actual merge target, inspect the plan-only diff, then apply the fresh fold and close. Record the change id, observed test, target revision and resulting unit diff; compare unaffected historical files and addresses with the pre-bridge baseline. Compare conform findings for the same gated scope at baseline and wave close: the threshold is zero new conform violations against the recorded 146 ambient / 0 new, not zero ambient findings. Do not trade a new finding for removal of an old one or require unrelated cleanup. Verify specmap resolution and orphan gates separately. A green install, a synthetic fixture or a repository-wide health check alone does not witness a real host fold. An unreviewed host baseline diff fails the bridge with WF-WRITE-AREA-VIOLATION. @requires:implementation,verification @status:impl/done",
       "line": 23,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#HOST-BRIDGE-MIXED"
+    },
+    {
+      "anchor": "sdd-1016-do-and-short-skills",
+      "content_hash": "sha256:b38be5ed25af5d13f54a194a49f7b8b8a240d83e2c5463c27ca20db0042ea3e5",
+      "doc_path": "common/PROP-094",
+      "file": "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml",
+      "heading": "6. The 1.0.16 short skills, do / do-group, and branch-bound campaigns",
+      "line": 27,
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#sdd-1016-do-and-short-skills"
+    },
+    {
+      "anchor": "SDD-1016-DO-AND-SHORT-SKILLS",
+      "content_hash": "sha256:27dce5d2344074f8ce88509d8ce97ab746ea543615bfee10d9c69c16d059037c",
+      "doc_path": "common/PROP-094",
+      "file": "vibevm/vibespecs/common/PROP-094-host-adoption-neon-and-accelerators.xml",
+      "heading": "In `org.vibevm.sdd` 1.0.16, `vibe` routes to `vibe-change`, `vibe-build`, `vibe-fold`, `vibe-inspect`, `vibe-adopt`, `vibe-do` or `vibe-do-group`. OpenSpec provides `vos-do` and `vos-do-group`; SpecKit provides `vsk-do` and `vsk-do-group`. These flows share bounded's on-demand `do-group.md` and pluggable `group-routing-driver/1` contract. Quickplan ships `skills/steward-campaign/SKILL.md` at package root and uses `vibe wt switch --create` to bind a campaign to its own branch. Zero-config `vibe init` seeds the selected SDD flow and bounded; `vibe install` bootstraps and projects skills only for supported project `process_mode` values, leaving unselected hosts alone. L7 diagnosis checks the installed manifest's skills dynamically, starting with `!m.skills.is_empty()`, rather than requiring a fixed list of names. @requires:implementation,verification @status:impl/done",
+      "line": 28,
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-094#SDD-1016-DO-AND-SHORT-SKILLS"
     },
     {
       "anchor": "root",
@@ -251658,6 +252011,24 @@
       "heading": "No nightly toolchain and no `dylint` library until the owner\nrules on the toolchain question (§3). @status:spec/done",
       "line": 198,
       "uri": "spec://org.vibevm.core/vibevm/design/new-rule-classes#non-goal-nightly"
+    },
+    {
+      "anchor": "reference-workday",
+      "content_hash": "sha256:a1578a3e8ee8b75234735ecf6eaa5b0a78f192a3cd215c93968b315fc1a3dd48",
+      "doc_path": "design/sdd-reference-workday",
+      "file": "vibevm/vibespecs/design/sdd-reference-workday.xml",
+      "heading": "1. Эталонная история (payflow: две кампании и три передачи)",
+      "line": 4,
+      "uri": "spec://org.vibevm.core/vibevm/design/sdd-reference-workday#reference-workday"
+    },
+    {
+      "anchor": "REFERENCE-WORKDAY-STORY",
+      "content_hash": "sha256:53beeb8f8952db19fa6af422b1eb8e544cec883b0cc9eb8a2684ae901edd0183",
+      "doc_path": "design/sdd-reference-workday",
+      "file": "vibevm/vibespecs/design/sdd-reference-workday.xml",
+      "heading": "Canonical developer workday narrative covering interleaved multi-campaign stewardship and the three SDD execution gears (`vibe-change`/`vibe-build`/`vibe-fold`, `vibe-do`, and `vibe-do-group`), preserved verbatim in the fenced Markdown block below and mirrored byte-for-byte in `org.vibevm.sdd/vibesdd@1.0.16` `references/reference-workday.md`. @requires:documentation @status:spec/done",
+      "line": 5,
+      "uri": "spec://org.vibevm.core/vibevm/design/sdd-reference-workday#REFERENCE-WORKDAY-STORY"
     },
     {
       "anchor": "root",
@@ -298961,7 +299332,7 @@
     {
       "code": "overloaded-item",
       "file": "crates/vibe-requirements/src/change/op/payload.rs",
-      "line": 97,
+      "line": 98,
       "message": "`vibe_requirements::change::op::payload::PayloadInput::render` realises 3 distinct spec points (threshold 3); it likely does too much, or the spec is sliced too fine"
     },
     {
@@ -299200,6 +299571,12 @@
     },
     {
       "code": "long-section",
+      "file": "vibevm/vibespecs/changes/sdd-vibe-do-2026-12/payload/op-002.xml",
+      "line": 3,
+      "message": "section `1. Эталонная история (payflow: две кампании и три передачи)` spans 134 lines (threshold 120) — long sections read poorly and churn often; split into smaller leaves"
+    },
+    {
+      "code": "long-section",
       "file": "vibevm/vibespecs/common/PROP-045-xml-spec-sources.xml",
       "line": 29,
       "message": "section `2. The shape — one pivot, two frontends, two backends` spans 203 lines (threshold 120) — long sections read poorly and churn often; split into smaller leaves"
@@ -299263,6 +299640,12 @@
       "file": "vibevm/vibespecs/design/documentation-vision.xml",
       "line": 2569,
       "message": "section `11. Журнал редакций` spans 129 lines (threshold 120) — long sections read poorly and churn often; split into smaller leaves"
+    },
+    {
+      "code": "long-section",
+      "file": "vibevm/vibespecs/design/sdd-reference-workday.xml",
+      "line": 4,
+      "message": "section `1. Эталонная история (payflow: две кампании и три передачи)` spans 134 lines (threshold 120) — long sections read poorly and churn often; split into smaller leaves"
     },
     {
       "code": "long-section",

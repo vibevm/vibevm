@@ -1,0 +1,26 @@
+schema = 1
+change = "sdd-vibe-do-2026-12"
+delta_identity = "sha256:0b8062d44477ecd8b60a50a1c2f9d90133ecf320145a5574a07d0609a6b12b83"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/design/sdd-reference-workday"
+base = "absent"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/design/sdd-reference-workday#reference-workday"
+base = "absent"
+result = "sha256:661369ab095204220b536d7137e22faf01307db90960c40132c1a0074f9c4398"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/common/PROP-080#fold-command-and-specmap-overlay"
+base = "absent"
+result = "sha256:f61f52cf48ac9df1f0c9b74b0f57a68cf21e90482853fd2da7dc004d8ca9bd2f"
+
+[[operation]]
+id = "op-004"
+target = "spec://org.vibevm.core/vibevm/common/PROP-094#sdd-1016-do-and-short-skills"
+base = "absent"
+result = "sha256:f82bd1dae997a2d38b29b63e27faa1b2f38e5fbed8fcf9feebeaa3632c9879f0"
