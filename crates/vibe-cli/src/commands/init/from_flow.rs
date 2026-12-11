@@ -99,7 +99,7 @@ impl Prepared {
         embedded: Option<PathBuf>,
         offline: bool,
     ) -> Result<()> {
-        install::run_direct(ctx, self.args, embedded, offline)?;
+        install::run_direct_from_flow(ctx, self.args, embedded, offline)?;
         let selected = Workspace::discover_selected(root)?;
         let workspace = vibe_safefs::Project::open(&selected.workspace.root)?;
         let flow = installed_flows(&workspace)?

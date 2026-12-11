@@ -453,14 +453,6 @@ pub fn diagnose_held_domain(
         domains,
     })
 }
-const SKILLS: [&str; 6] = [
-    "vibesdd-change",
-    "vibesdd-build",
-    "vibesdd-review-fold",
-    "vibesdd-inspect",
-    "vibesdd-adopt",
-    "vibe-workflow-driver",
-];
 
 fn catalog(d: &Domain<'_>, row: &mut DomainRow) {
     if !d.tree.dirs.contains(&join(d.root, "vibevm")) {
@@ -553,7 +545,7 @@ fn installed(
     let body = std::str::from_utf8(payload.get(process.path.as_str())?).ok()?;
     vibe_dialect::process::authored::parse("vibesdd", body, Some(&[])).ok()?;
     found.push(format!("{base}/{}", process.path));
-    let mut current = SKILLS.iter().all(|n| m.skills.iter().any(|s| s.name == *n));
+    let mut current = !m.skills.is_empty();
     for skill in m.skills {
         let prefix = format!("{}/", skill.path.to_str()?);
         let owned: Vec<_> = payload

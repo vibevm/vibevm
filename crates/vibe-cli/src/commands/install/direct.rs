@@ -140,6 +140,7 @@ pub(crate) fn run(
         embedded_root,
         root_offline,
         ConfirmationScope::Project,
+        true,
     )
 }
 
@@ -161,6 +162,7 @@ pub(crate) fn run_project_applications(
         Completion {
             selected: None,
             output: output.clone(),
+            project_sdd: true,
         },
     )?;
     Ok(output
@@ -185,6 +187,7 @@ pub(crate) fn run_user_project(
             notice: ctx,
             action,
         },
+        false,
     )
 }
 
@@ -231,16 +234,18 @@ pub(crate) fn run_selected(
         Completion {
             selected: Some(selected),
             output: None,
+            project_sdd: true,
         },
     )
 }
 
-fn run_with_scope(
+pub(super) fn run_with_scope(
     ctx: &output::Context,
     args: InstallArgs,
     embedded_root: Option<PathBuf>,
     root_offline: bool,
     scope: ConfirmationScope<'_>,
+    project_sdd: bool,
 ) -> Result<()> {
     run_with_scope_selected(
         ctx,
@@ -251,11 +256,13 @@ fn run_with_scope(
         Completion {
             selected: None,
             output: None,
+            project_sdd,
         },
     )
 }
 /// This invocation's selected source and optional final-presentation handoff.
 struct Completion {
+    project_sdd: bool,
     selected: Option<SelectedRouting>,
     output: Option<super::report::OutputSlot>,
 }
@@ -334,7 +341,6 @@ fn run_observed(
     // into the run and the callback, while this one lives to the end of the
     // command — through the final report and the trace finalisation.
     let lease_owner = lease.clone();
-    let Completion { selected, output } = completion;
     let legacy_flags = !args.features.is_empty() || args.no_default_features || args.all_features;
     let mut exit = execute_after_open(
         ctx,
@@ -347,14 +353,15 @@ fn run_observed(
             selection,
             metadata,
             scope,
-            selected,
+            selected: completion.selected,
+            project_sdd: completion.project_sdd,
         },
         trace.recorder(),
     );
     // Only successful ordinary presentation travels outward. JSON, handoffs
     // and errors retain the adapter's original emission and exit policies.
     if let CommandExit::Success(RegisteredReportDraft::Install(draft)) = &mut exit {
-        draft.output = output;
+        draft.output = completion.output;
     }
     // Consumes the owner: finishes the index, drops the last handle (and with
     // it the cooperative lock), and returns the member to attach.
@@ -381,6 +388,7 @@ struct Execution<'a> {
     metadata: RunMetadata,
     scope: ConfirmationScope<'a>,
     selected: Option<SelectedRouting>,
+    project_sdd: bool,
 }
 
 /// The one boundary: everything after `prepare` and before `finalize`.
@@ -402,6 +410,7 @@ fn execute_after_open(
         metadata,
         scope,
         selected,
+        project_sdd,
     } = execution;
     // The failure draft below names the same root the execution used, taken
     // from the bundle rather than re-resolved: two canonicalisations are two
@@ -444,9 +453,6 @@ fn execute_after_open(
         ));
     let policy = args.policy(root_offline, ctx.no_recommends(), &user_config);
     let run_observer = crate::commands::lifecycle::CliRunObserver::new(ctx);
-    // The post-durability stage, NAMED: it holds the observation policy and the
-    // backend, and nothing else. The closure it replaced captured this
-    // command's whole rendering context.
     let ordinary_world = crate::commands::lifecycle::DirectInstallWorld::new(&run_observer, &agent);
     let mut world_stage =
         super::project_mcp::ProjectMcpWorld::new(ordinary_world, ctx, &args.register_mcp);
@@ -466,6 +472,7 @@ fn execute_after_open(
         Some(source) => source,
         None => &sources,
     };
+    let offline = metadata.offline;
     let outcome = InstallExecution {
         args: args.inputs(),
         environment: &environment,
@@ -486,6 +493,7 @@ fn execute_after_open(
         args.link_mode.map(crate::cli::link_choice),
         user_config.linking.mode,
     )
+    .and_then(|run| super::sdd_projection::after_install(run, &failed_root, project_sdd, offline))
     .and_then(|run| {
         super::stealth_mirror::reconcile(run, &failed_root, args.target_pair.source_dir.as_deref())
     });

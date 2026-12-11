@@ -65,9 +65,13 @@ pub struct InitArgs {
     #[arg(long)]
     pub from_flow: Option<String>,
 
-    /// Local package registry for --from-flow.
-    #[arg(long, requires = "from_flow")]
+    /// Local package registry for flow onboarding; pass it to install as well.
+    #[arg(long)]
     pub registry: Option<PathBuf>,
+
+    /// Do not add default org.vibevm.sdd flow dependencies for the selected process mode.
+    #[arg(long)]
+    pub no_sdd_flow: bool,
 
     /// Reverse-DNS identity group; required for a package, optional for a project.
     #[arg(long)]

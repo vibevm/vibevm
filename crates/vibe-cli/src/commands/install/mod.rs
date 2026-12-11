@@ -40,6 +40,8 @@ mod stealth_mirror;
 pub(crate) use stealth_mirror::prepare_ordinary_answers;
 mod preview;
 mod project_mcp;
+mod sdd_projection;
+pub(crate) use sdd_projection::run_direct_from_flow;
 pub(crate) mod trust;
 pub(crate) use preview::{run as run_preview, run_selected as run_preview_selected};
 pub(crate) mod report;

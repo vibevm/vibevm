@@ -139,10 +139,13 @@ pub(super) fn create(
     let root = std::path::absolute(path)?;
     let target = source.filter(|_| args.stealth_specs == Some(Placement::Overlay));
     let preset = args.dialect.map(|d| Preset::new(d, target));
-    let plan = match &preset {
+    let existed = root.join(vibe_core::manifest::Manifest::FILENAME).exists();
+    let mut plan = match &preset {
         Some(preset) => preset.plan(ctx, args, &root, config, interactive)?,
         None => root_role::plan(ctx, args, &root, config, interactive)?,
     };
+    let seeded =
+        super::sdd_onboarding::seed_manifest(args, &mut plan, !existed && source.is_none())?;
     if let Some(preset) = &preset
         && args.plan_only
     {
@@ -154,6 +157,10 @@ pub(super) fn create(
         path,
         interactive && (source.is_none() || external),
     )?;
-    let boot = preset.as_ref().map_or(Boot::Generate, Boot::WithDialect);
+    let boot = if seeded {
+        Boot::Deferred(preset.as_ref())
+    } else {
+        preset.as_ref().map_or(Boot::Generate, Boot::WithDialect)
+    };
     super::write_project(ctx, path, config, plan, boot, no_commit)?.report(ctx)
 }

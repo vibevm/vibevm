@@ -23,6 +23,7 @@ mod process_plan;
 mod prompts;
 mod proposal;
 mod root_role;
+mod sdd_onboarding;
 mod stack_choice;
 mod stealth;
 
@@ -196,7 +197,7 @@ pub fn run(
                 &project_path,
                 &mut user_config,
                 plan,
-                Boot::Deferred,
+                Boot::Deferred(None),
                 args.no_commit_deps,
             )?;
             flow.install_and_apply(ctx, &root, embedded_root, root_offline)?;
@@ -332,7 +333,7 @@ fn create_project(
 }
 
 enum Boot<'a> {
-    Deferred,
+    Deferred(Option<&'a dialect::Preset>),
     Generate,
     WithDialect(&'a dialect::Preset),
 }
@@ -473,11 +474,11 @@ fn write_project(
         outcomes.push(o);
     }
 
-    if let Boot::WithDialect(preset) = boot {
+    if let Boot::WithDialect(preset) | Boot::Deferred(Some(preset)) = boot {
         outcomes.push(preset.scaffold(ctx, &path)?);
         preset.sync_overlay(&path, &plan.manifest)?;
     }
-    if !matches!(boot, Boot::Deferred) {
+    if !matches!(boot, Boot::Deferred(_)) {
         outcomes.extend(generate_boot_artifacts(ctx, &path)?);
     }
 
