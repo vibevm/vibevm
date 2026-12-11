@@ -64,6 +64,25 @@ fn invalid(reason: impl Into<String>) -> RegistryError {
         ),
     }
 }
+fn open_error(name: &str, error: crate::spot::catalog::SpotCatalogError) -> RegistryError {
+    use crate::spot::{
+        accounts::SpotAccountError, catalog::SpotCatalogError, peers::SpotPeerError,
+        transport::TelegramError,
+    };
+    match error {
+        SpotCatalogError::Peer(SpotPeerError::Transport(TelegramError::FloodWait { seconds }))
+        | SpotCatalogError::Transport(TelegramError::FloodWait { seconds })
+        | SpotCatalogError::Account(SpotAccountError::Transport(TelegramError::FloodWait {
+            seconds,
+        })) => invalid(format!(
+            "Telegram FLOOD_WAIT: retry after {seconds} seconds"
+        )),
+        SpotCatalogError::Account(SpotAccountError::LoginRequired { hint }) => invalid(hint),
+        _ => invalid(format!(
+            "cannot open Spot repository `{name}`; check the configured Telegram account and repository access"
+        )),
+    }
+}
 impl SpotRegistrySource {
     pub(super) fn new(
         reg: &RegistrySection,
@@ -123,7 +142,14 @@ impl SpotRegistrySource {
                 )
                 .map_err(|e| invalid(e.to_string()))?;
             }
-            let client = SpotCatalogClient::open(&self.reg, &self.settings_dir, transport, self.offline,None).map_err(|error|match error{crate::spot::catalog::SpotCatalogError::Account(crate::spot::accounts::SpotAccountError::LoginRequired{hint})=>invalid(hint),_=>invalid(format!("cannot open Spot repository `{}`; check the configured Telegram account and repository access",self.name))})?;
+            let client = SpotCatalogClient::open(
+                &self.reg,
+                &self.settings_dir,
+                transport,
+                self.offline,
+                None,
+            )
+            .map_err(|error| open_error(&self.name, error))?;
             let _ = self.opened.set(Arc::new(client));
         }
         self.opened

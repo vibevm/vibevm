@@ -121,24 +121,17 @@ pub(crate) fn run_install(
         if super::provider_packages::install(ctx, &mut args, embedded_root.as_deref(), offline)? {
             return Ok(());
         }
-        if let Some(selection) =
-            remap::claims_install_with_progress(&args, offline, &ctx.progress())
+        // Project-declared registries have a distinct remap-only scope. Outside
+        // a project, classify remaps with the ordinary global resolver instead.
+        if (args
+            .path
+            .join(vibe_core::manifest::Manifest::FILENAME)
+            .exists()
+            || (args.plan_only && args.version_file.asked()))
+            && let Some(selection) =
+                remap::claims_install_with_progress(&args, offline, &ctx.progress())
         {
-            if args.on_missing_command.is_some() {
-                bail!("--on-missing-command does not apply to remap installation");
-            }
-            if args.stop_requested {
-                bail!(
-                    "--stop-file is not supported for global remap installation; no offer was installed"
-                );
-            }
-            if args.plan_only {
-                bail!(
-                    "--plan-only is not supported for global remap offers; no offer was installed"
-                );
-            }
-            refuse_configuration_input(&args.steps.choice, "remap package acquisition")?;
-            refuse_version_file_write(&args, "a remap package")?;
+            validate_remap_install(&args)?;
             let legacy = stop_input.bind_legacy(ctx, network)?;
             return remap::install_packages(&legacy, selection);
         }
@@ -175,6 +168,21 @@ pub(crate) fn run_install(
         overall.fail("global MCP installation failed");
     }
     result
+}
+
+pub(super) fn validate_remap_install(args: &InstallArgs) -> Result<()> {
+    if args.on_missing_command.is_some() {
+        bail!("--on-missing-command does not apply to remap installation");
+    }
+    if args.stop_requested {
+        bail!("--stop-file is not supported for global remap installation; no offer was installed");
+    }
+    if args.plan_only {
+        bail!("--plan-only is not supported for global remap offers; no offer was installed");
+    }
+    refuse_configuration_input(&args.steps.choice, "remap package acquisition")?;
+    refuse_version_file_write(args, "a remap package")?;
+    Ok(())
 }
 
 fn install_mcp(

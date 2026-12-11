@@ -192,6 +192,7 @@ pub(super) fn run(
 /// resolver over the configured (or named) registries, the step display
 /// and the observation.
 struct Operation<'a> {
+    selected: Option<&'a vibe_app::ResolvedPackage>,
     packages: Packages,
     source_operation: vibe_package_source::SourceOperation,
     proxy_image: std::path::PathBuf,
@@ -209,6 +210,7 @@ impl<'a> Operation<'a> {
     ) -> Result<Self> {
         let source_operation = global::source_operation(Default::default())?;
         Ok(Self {
+            selected: None,
             packages: Packages {
                 operation: source_operation.clone(),
                 settings: settings.clone(),
@@ -233,7 +235,14 @@ impl<'a> Operation<'a> {
     ) -> Result<T> {
         let observe = Observation::new(self.ctx, true, &self.display)?
             .with_source_operation(&self.source_operation);
-        let resolver = |spelling: &str| self.packages.resolve(spelling);
+        let resolver = |spelling: &str| {
+            if let Some(selected) = self.selected
+                && spelling == selected.package.key()
+            {
+                return Ok(selected.clone());
+            }
+            self.packages.resolve(spelling)
+        };
         let document = self.display.around(self.ctx, || {
             let operation = OperationContext {
                 resolver: Some(&resolver),
@@ -326,6 +335,7 @@ fn apply(
 /// installed, the slot default stays where the user put it, and the exit
 /// status is the install's own. An extra is an extra.
 pub(crate) struct AfterInstall<'a> {
+    pub selected: &'a vibe_app::ResolvedPackage,
     pub slot: &'a str,
     pub key: &'a str,
     pub registry: Option<&'a std::path::Path>,
@@ -345,7 +355,9 @@ pub(crate) fn after_install(
         registry: request.registry.map(std::path::Path::to_path_buf),
     };
     let run = || -> Result<wire::ApplicationEcosystem> {
-        let operation = Operation::new(ctx, settings, &target, request.embedded, request.offline)?;
+        let mut operation =
+            Operation::new(ctx, settings, &target, request.embedded, request.offline)?;
+        operation.selected = Some(request.selected);
         operation.around(settings, request.offline, |cx| {
             vibe_app::extras_apply(
                 cx,

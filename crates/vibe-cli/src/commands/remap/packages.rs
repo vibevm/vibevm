@@ -152,12 +152,20 @@ pub(crate) use selection::{Selection, claims_with_progress};
 /// Install one or more remap packages into the user home as offers.
 #[specmark::spec(documents = "spec://org.vibevm.core/vibevm/common/PROP-066#package")]
 pub(crate) fn install(ctx: &output::Context, selection: Selection) -> Result<()> {
+    install_selected(ctx, &selection.resolver, &selection.candidates)
+}
+
+pub(crate) fn install_selected(
+    ctx: &output::Context,
+    resolver: &InstallResolver,
+    candidates: &[vibe_registry::source_candidates::RetainedSourceCandidate],
+) -> Result<()> {
     let store_root = vibe_registry::store_root().context("resolving the machine store root")?;
     let mut home = RemapHome::open()?;
     let mut installed = Vec::new();
     {
         let _lock = home.lock()?;
-        for candidate in &selection.candidates {
+        for candidate in candidates {
             if candidate
                 .manifest()
                 .require_package()?
@@ -166,7 +174,7 @@ pub(crate) fn install(ctx: &output::Context, selection: Selection) -> Result<()>
             {
                 bail!("remap offers require a cached package, not an in-place checkout");
             }
-            let acquired = selection.resolver.acquire_candidate_for_install(
+            let acquired = resolver.acquire_candidate_for_install(
                 candidate,
                 &store_root,
                 None,

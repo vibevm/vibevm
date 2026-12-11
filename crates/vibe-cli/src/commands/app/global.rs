@@ -407,6 +407,7 @@ pub(crate) fn install_with_selected(
         &before,
         &outcome,
         ExtrasAfter {
+            selected: &resolved,
             registry: args.registry.as_deref(),
             embedded: embedded_root.as_deref(),
             offline,
@@ -505,6 +506,7 @@ pub fn update(
         &before,
         &outcome,
         ExtrasAfter {
+            selected: &resolved,
             registry: args.registry.as_deref(),
             embedded: embedded_root.as_deref(),
             offline: root_offline,

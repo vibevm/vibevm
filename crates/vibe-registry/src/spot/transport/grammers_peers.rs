@@ -7,6 +7,7 @@ use grammers_client::peer::Peer;
 use grammers_mtsender::InvocationError;
 use grammers_tl_types as tl;
 
+use super::flood::retry_flood_wait_async;
 use super::grammers_session::{DecodedLivePeer, map_invocation_error};
 use super::{
     AccountInfo, DEFAULT_ABOUT_LIMIT, DocumentId, DocumentMeta, InviteOutcome, PeerInfo, PeerKind,
@@ -229,15 +230,25 @@ pub(crate) async fn resolve_channel_id_live(
     fetch_joined_channel(client, matched.ok_or(TelegramError::NotMember)?).await
 }
 
+async fn read_peer_info(
+    client: &Client,
+    decoded: DecodedLivePeer,
+) -> Result<PeerInfo, TelegramError> {
+    retry_flood_wait_async(async || fetch_live_peer_info(client, decoded).await).await
+}
+
 pub(crate) async fn resolve_public_peer_live(
     client: &Client,
     username: &str,
 ) -> Result<PeerInfo, TelegramError> {
-    let peer = client
-        .resolve_username(username)
-        .await
-        .map_err(|e| map_invocation_error("resolve_public_peer", e))?
-        .ok_or(TelegramError::NotFound)?;
+    let peer = retry_flood_wait_async(async || {
+        client
+            .resolve_username(username)
+            .await
+            .map_err(|e| map_invocation_error("resolve_public_peer", e))
+    })
+    .await?
+    .ok_or(TelegramError::NotFound)?;
     let decoded = match peer {
         Peer::User(_) => return Err(TelegramError::UnsupportedDirectDialog),
         Peer::Channel(ch) => DecodedLivePeer::Channel {
@@ -254,7 +265,7 @@ pub(crate) async fn resolve_public_peer_live(
         },
         _ => return Err(TelegramError::NotFound),
     };
-    fetch_live_peer_info(client, decoded).await
+    read_peer_info(client, decoded).await
 }
 
 pub(crate) async fn check_or_join_invite_live(
@@ -262,14 +273,17 @@ pub(crate) async fn check_or_join_invite_live(
     hash: String,
     join: bool,
 ) -> Result<InviteOutcome, TelegramError> {
-    let checked = client
-        .invoke(&tl::functions::messages::CheckChatInvite { hash: hash.clone() })
-        .await
-        .map_err(|e| map_invocation_error("check_or_join_invite", e))?;
+    let checked = retry_flood_wait_async(async || {
+        client
+            .invoke(&tl::functions::messages::CheckChatInvite { hash: hash.clone() })
+            .await
+            .map_err(|e| map_invocation_error("check_or_join_invite", e))
+    })
+    .await?;
     match checked {
         tl::enums::ChatInvite::Already(a) => {
             let decoded = chat_to_decoded_peer(&a.chat)?;
-            let info = fetch_live_peer_info(client, decoded).await?;
+            let info = read_peer_info(client, decoded).await?;
             Ok(InviteOutcome::AlreadyMember(info))
         }
         tl::enums::ChatInvite::Invite(inv) => {
@@ -291,7 +305,7 @@ pub(crate) async fn check_or_join_invite_live(
         tl::enums::ChatInvite::Peek(peek) => {
             if !join {
                 let decoded = chat_to_decoded_peer(&peek.chat)?;
-                let info = fetch_live_peer_info(client, decoded).await?;
+                let info = read_peer_info(client, decoded).await?;
                 return Ok(InviteOutcome::NeedsJoinConsent {
                     title: info.title,
                     kind: info.kind,
@@ -309,7 +323,7 @@ async fn import_invite_live(client: &Client, hash: String) -> Result<InviteOutco
     {
         Ok(tl::enums::messages::ChatInviteJoinResult::Ok(ok)) => {
             let decoded = extract_peer_from_updates(&ok.updates)?;
-            let info = fetch_live_peer_info(client, decoded).await?;
+            let info = read_peer_info(client, decoded).await?;
             Ok(InviteOutcome::Joined(info))
         }
         Ok(tl::enums::messages::ChatInviteJoinResult::WebView(_)) => Err(TelegramError::Internal(

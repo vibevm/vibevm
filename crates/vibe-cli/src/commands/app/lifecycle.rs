@@ -407,6 +407,7 @@ pub(crate) fn update_all(
             &before,
             &outcome,
             global::ExtrasAfter {
+                selected: &resolved,
                 registry: args.registry.as_deref(),
                 embedded: embedded_root.as_deref(),
                 offline,

@@ -82,16 +82,25 @@ fn spot_exports_enroll_without_promoting_credentials() {
                     demo.to_str().unwrap(),
                 ],
             );
+            let invite_checks = || {
+                let mock: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+                mock["calls"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|call| call["op"] == "check_or_join_invite")
+                    .count()
+            };
+            let before = invite_checks();
             call(
                 "reader",
-                &[
-                    "install",
-                    "-g",
-                    "org.arcade/mini-steam",
-                    "--registry",
-                    alias,
-                    "--yes",
-                ],
+                &["install", "-g", "org.arcade/mini-steam", "--yes"],
+            );
+            assert_eq!(
+                invite_checks() - before,
+                1,
+                "one catalog open for global app install"
             );
             assert!(fs::read_to_string(&reg).unwrap().contains("provider_id"));
             let access: serde_json::Value =

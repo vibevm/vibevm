@@ -130,6 +130,7 @@ pub(super) fn reject_project_only_install_flags(args: &InstallArgs) -> Result<()
 /// which lists it was told to leave out.
 #[derive(Clone, Copy)]
 pub(crate) struct ExtrasAfter<'a> {
+    pub selected: &'a vibe_app::ResolvedPackage,
     pub registry: Option<&'a Path>,
     pub embedded: Option<&'a Path>,
     pub offline: bool,
@@ -152,6 +153,7 @@ pub(crate) fn apply_extras(
         ctx,
         settings,
         &super::super::extras::AfterInstall {
+            selected: after.selected,
             slot: &outcome.slot,
             key: &outcome.key,
             registry: after.registry,

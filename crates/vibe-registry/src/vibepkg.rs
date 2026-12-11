@@ -8,7 +8,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
-    io::{self, Write},
+    io,
     path::{Path, PathBuf},
 };
 use tempfile::{NamedTempFile, TempDir};
@@ -160,6 +160,7 @@ pub(crate) fn publish(path: &Path, bytes: &[u8], force: bool) -> Result<(), Regi
     let tmp = NamedTempFile::new_in(parent(path)).map_err(|_| fail())?;
     #[cfg(not(windows))]
     {
+        use std::io::Write;
         let mut file = tmp.as_file();
         file.write_all(bytes)
             .and_then(|_| file.sync_all())

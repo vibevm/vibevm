@@ -338,14 +338,6 @@ pub(crate) fn automatic_install(
                 }
             }
         }
-        if candidate
-            .manifest()
-            .package
-            .as_ref()
-            .is_some_and(|package| package.kind == vibe_core::PackageKind::Remap)
-        {
-            bail!("remap packages retain their dedicated owner; split this request");
-        }
         let destination = candidate.manifest().application.is_none();
         if personal.is_some_and(|prior| prior != destination) {
             bail!("request spans application and personal destinations; split the commands");
@@ -353,6 +345,23 @@ pub(crate) fn automatic_install(
         personal = Some(destination);
         qualified_requests.push(reference.to_string());
         selected.push(candidate);
+    }
+    let remaps = selected
+        .iter()
+        .filter(|c| {
+            c.manifest()
+                .package
+                .as_ref()
+                .is_some_and(|p| p.kind == vibe_core::PackageKind::Remap)
+        })
+        .count();
+    if remaps != 0 {
+        if remaps != selected.len() {
+            bail!("remap packages retain their dedicated owner; split this request");
+        }
+        super::global_mcp_dispatch::validate_remap_install(&args)?;
+        let legacy = stop_input.bind_legacy(ctx, network)?;
+        return super::remap::packages::install_selected(&legacy, source.resolver(), &selected);
     }
     if personal == Some(false) {
         let legacy = stop_input.bind_legacy(ctx, network)?;
