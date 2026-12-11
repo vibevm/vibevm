@@ -7,6 +7,16 @@ mod common;
 use common::UserScratch;
 use std::fs;
 
+// Never write through an installed CAS link; late-native creates a new entry.
+fn tamper_slot_file(path: std::path::PathBuf, bytes: impl AsRef<[u8]>) {
+    match fs::remove_file(&path) {
+        Ok(()) => (),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => panic!("unlink {}: {e}", path.display()),
+    }
+    fs::write(path, bytes).unwrap();
+}
+
 struct Fixture {
     user: UserScratch,
     project: tempfile::TempDir,
@@ -247,7 +257,7 @@ fn unavailable_or_invalid_selected_input_never_publishes_registry() {
                 } else {
                     "rules/z.md"
                 };
-                fs::write(f.slot().join(output), [0xff, 0xfe]).unwrap();
+                tamper_slot_file(f.slot().join(output), [0xff, 0xfe]);
                 if failure == "late-native" {
                     let mut row = record
                         .files

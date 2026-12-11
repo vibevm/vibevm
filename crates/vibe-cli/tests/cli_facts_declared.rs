@@ -11,6 +11,12 @@ const PACKAGE: &str = "org.example/declared-facts";
 const XML: &str = "<spec xmlns=\"https://vibevm.org/spec/1\"><p><REAL fact=\"true\" status=\"impl/done\">Real rule.</REAL></p></spec>";
 const FAKE: &str = "# Ordinary\n\n@fact:FAKE Ordinary text. @status:impl/done\n";
 
+// Installed payloads can be read-only CAS hardlinks; replace the directory entry.
+fn tamper_slot_file(path: PathBuf, bytes: impl AsRef<[u8]>) {
+    fs::remove_file(&path).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
 struct Fixture {
     user: UserScratch,
     project: tempfile::TempDir,
@@ -207,7 +213,7 @@ fn removed_declarations_do_not_bypass_recorded_manifest_drift() {
     let f = Fixture::explicit();
     let path = f.slot.join("vibe.toml");
     let manifest = fs::read_to_string(&path).unwrap();
-    fs::write(path, manifest.split("[[package.sources]]").next().unwrap()).unwrap();
+    tamper_slot_file(path, manifest.split("[[package.sources]]").next().unwrap());
     f.assert_refused("recorded manifest digest");
 }
 
@@ -216,7 +222,7 @@ fn malformed_policy_refuses_without_legacy_fallback() {
     let f = Fixture::explicit();
     let path = f.slot.join("vibe.toml");
     let manifest = fs::read_to_string(&path).unwrap();
-    fs::write(path, manifest.replace("vibe-spec", "guess-by-suffix")).unwrap();
+    tamper_slot_file(path, manifest.replace("vibe-spec", "guess-by-suffix"));
     f.assert_refused("source policy is invalid");
 }
 
@@ -240,7 +246,7 @@ fn directory_invalid_native_and_ambiguous_policy_refuse_with_consistent_record()
                     "resource",
                 )
         };
-        fs::write(path, &altered).unwrap();
+        tamper_slot_file(path, &altered);
         // The record is editable consistency metadata, not authentication.
         // Keep its manifest witness consistent to exercise semantic refusal.
         let mut record = vibe_workspace::vibedeps::read_slot_record(&f.slot).unwrap();
@@ -299,7 +305,7 @@ fn declared_document_missing_or_drift_refuses_before_registry_write() {
         if missing {
             fs::remove_file(path).unwrap();
         } else {
-            fs::write(path, XML.replace("Real rule", "Drifted rule")).unwrap();
+            tamper_slot_file(path, XML.replace("Real rule", "Drifted rule"));
         }
         f.assert_refused(if missing {
             "absent"
@@ -323,7 +329,7 @@ fn declared_manifest_record_and_lock_drift_refuse_before_registry_write() {
             "manifest" => format!("{before}\n# changed manifest\n"),
             _ => before.replace("sha256:", "sha256:0"),
         };
-        fs::write(path, after).unwrap();
+        tamper_slot_file(path, after);
         f.assert_refused(if drift == "manifest" {
             "recorded manifest digest"
         } else {
