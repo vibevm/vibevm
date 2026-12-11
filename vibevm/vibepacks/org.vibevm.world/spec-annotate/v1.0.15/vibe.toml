@@ -1,0 +1,25 @@
+[package]
+name = "spec-annotate"
+group = "org.vibevm.world"
+kind = "flow"
+version = "1.0.15"
+epoch = 1
+format = "normal"
+authors = ["Oleg Chirukhin"]
+license = "UPL-1.0"
+description = "Annotate native Markdown, OpenSpec 2.2 and SpecKit 1.4 specifications in place."
+keywords = ["specs", "facts", "markdown", "openspec", "speckit"]
+
+[compatibility]
+min_vibe_version = "1.0.15"
+requires_kinds = []
+
+[boot_snippet]
+source = "vibevm/vibespecs/boot/16-flow-spec-annotate.md"
+category = "flow"
+
+[[skill]]
+name = "vibe-annotate-specs"
+path = "skills/vibe-annotate-specs"
+description = "Split specification prose into addressable claims without changing the source dialect or its owners."
+include = ["SKILL.md", "references/*.md"]
