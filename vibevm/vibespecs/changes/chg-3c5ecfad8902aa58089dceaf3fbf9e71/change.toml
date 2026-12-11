@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-3c5ecfad8902aa58089dceaf3fbf9e71"
+selected_node = "."
+slug = "mc-files-and-markdown-editor-parity"
+title = "Midnight Commander Files parity and built-in MarkdownEditor overhaul"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true

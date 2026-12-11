@@ -1,0 +1,20 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL"
+base = "sha256:37d57e6432768b909b640b46a1bfe1fc19dbea98a572497e671448de835bcd74"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES"
+base = "sha256:63546e6052f3efe99cd7c78e030896ee97b1bdcef01eae0dd6f4b67b829a90a9"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "add"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#markdown-editor"
+base = "absent"
+parent = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#components"
+payload = "payload/op-003.xml"
