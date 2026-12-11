@@ -5,7 +5,7 @@ Copy only the records needed at the current [delivery gate](do-big.md). Replace 
 ## Campaign workspace layout
 
 Resolve from the primary repo parent, even in a linked checkout. For example, `/data/git/test` uses
-`/data/git/.vibe/campaigns/test/<slug>/`. Keep the workspace outside the repo on the same physical disk, never in OS temp.
+`/data/git/.vibe/campaigns/test/<slug>/`. Keep the workspace outside the repo on the same physical disk, never volatile OS temp ($TMPDIR, %TEMP%) or a different mountpoint.
 
 ```text
 <repo-parent>/.vibe/campaigns/<repo-name>/<slug>/
@@ -75,6 +75,23 @@ Impact on SPINE.md / DESIGN.md or Plan B: <affected seam, fallback, Gate 1 bet a
 | Seam ID | Producer | Consumer(s) | Canonical Contract in SPINE.md | Budget & Invariant | Wave 0 Subset | Waves 1..N Full Scope |
 | --- | --- | --- | --- | --- | --- | --- |
 | `<ID>` | `<domain>` | `<domains>` | `<section>` | `<limit and guarantee>` | `<real first variant>` | `<extensions>` |
+
+## plan/MASTER-PLAN.md
+- Waves W0..Wn: <outcome and unlock condition per wave>
+- Cross-domain `CAPABILITY-ID` DAG: <prerequisite → dependent, owning domain and wave>; verify acyclic order.
+- Seam coverage: <Seam ID → producer, consumers and first integration wave>
+- Fallback joints: <trigger → alternative and affected capabilities>
+
+## plan/SLICE-PLAN.md (Wave 0)
+- Surface Anchor: <caller input → end-to-end scenario → observable result>
+- Real `W0` capability subset: <CAPABILITY-ID and behavior at every layer>
+- Extension sockets for `W1..Wn`: <seam → later variants>
+- Automated steel-thread proof: <command and expected caller-visible result>
+
+## Portable zero-test check wrapper
+```sh
+bash -c 'out=$(<test-cmd> 2>&1); rc=$?; printf "%s\n" "$out"; [ "$rc" -eq 0 ] && printf "%s\n" "$out" | grep -Fq "<non-zero pass marker>"'
+```
 
 ## Specialist role briefs
 
