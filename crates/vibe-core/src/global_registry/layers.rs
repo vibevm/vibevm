@@ -355,6 +355,8 @@ mod tests {
         for kind in crate::manifest::RegistryType::ALL {
             let endpoint = if kind == crate::manifest::RegistryType::Spot {
                 "[registry.registry]\nurl='https://t.me/example'\n[registry.data]\ntype='torrent'"
+            } else if kind == crate::manifest::RegistryType::Provider {
+                "provider_id=\"arcade\"\nnamespace_group=\"org.arcade\"\nprovider_package=\"org.arcade/store@1.2.3\""
             } else {
                 "url='file:///x'"
             };

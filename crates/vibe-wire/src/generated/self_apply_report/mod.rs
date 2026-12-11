@@ -677,6 +677,9 @@ pub struct RegistryRow {
     /// as if absent, never contacting it. Absent means the registry is in play.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disabled_by: Option<String>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provided_by: Option<String>,
 }
 
 /// Which layer declared the row: the user's `~/.vibe/registry.toml`, the
@@ -713,6 +716,9 @@ pub enum RegistryType {
 
     #[serde(rename = "monorepo")]
     Monorepo,
+
+    #[serde(rename = "provider")]
+    Provider,
 
     #[serde(rename = "spot")]
     Spot,

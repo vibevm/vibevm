@@ -49,6 +49,8 @@ fn spot_cli_tui_parity() {
         index_url: None,
         enabled: true,
         spot: None,
+        provided_by: None,
+        provider: None,
     };
     GlobalRegistryConfig {
         registries: vec![

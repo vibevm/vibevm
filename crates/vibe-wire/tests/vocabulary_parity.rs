@@ -167,6 +167,12 @@ fn spec_kind_headings() -> Vec<String> {
     section
         .lines()
         .filter_map(|line| {
+            if let Some(kind) = line
+                .strip_prefix("#### `")
+                .and_then(|s| s.strip_suffix('`'))
+            {
+                return Some(kind.to_owned());
+            }
             line.strip_prefix("**`")
                 .and_then(|tail| tail.split_once("`** —"))
                 .map(|(kind, _)| kind.to_owned())
@@ -283,7 +289,7 @@ fn package_kind_copies_match_the_declared_domain() {
 
     let prompt_kinds = string_array_after(
         "crates/vibe-cli/src/commands/init/prompts.rs",
-        "\"Package kind\",",
+        "InitField::Kind,",
     );
     unordered(
         &mut drift,
@@ -378,7 +384,9 @@ fn package_kind_copies_match_the_declared_domain() {
         &mut drift,
         "MCP skill-template package-kind list",
         "crates/vibe-mcp/src/skill_template.md",
-        &format!("a package of any kind ({ticked}) can carry skills"),
+        &format!(
+            "Installable kinds: {ticked}. Data-only `repo` and `remap` packages cannot carry skills"
+        ),
     );
     prose(
         &mut drift,
@@ -405,7 +413,7 @@ fn package_kind_copies_match_the_declared_domain() {
         &mut drift,
         "boot core terminology list",
         "vibevm/vibespecs/boot/00-core.xml",
-        &format!("only nine installable kinds — {ticked}"),
+        &format!("only ten installable kinds — {ticked}"),
     );
 
     unordered(

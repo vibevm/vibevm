@@ -34,7 +34,7 @@ fn an_unfamiliar_value_survives_the_read_write_cycle() {
 #[test]
 fn every_known_value_reads_named_and_writes_identical_bytes() {
     for wire in [
-        "app", "doc", "feat", "flow", "lang", "mcp", "remap", "stack", "tool",
+        "app", "doc", "feat", "flow", "lang", "mcp", "remap", "repo", "stack", "tool",
     ] {
         let value: PackageKind =
             serde_json::from_str(&format!("\"{wire}\"")).expect("a known value parses");
@@ -46,6 +46,7 @@ fn every_known_value_reads_named_and_writes_identical_bytes() {
             PackageKind::Lang => "lang",
             PackageKind::Mcp => "mcp",
             PackageKind::Remap => "remap",
+            PackageKind::Repo => "repo",
             PackageKind::Stack => "stack",
             PackageKind::Tool => "tool",
             PackageKind::Unknown(_) => {

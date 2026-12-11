@@ -40,6 +40,15 @@ pub(super) fn render(
                 Cell::text(&registry.url),
             ])
             .meta(meta);
+            if let Some(p) = &registry.provider {
+                row = row.child(format!(
+                    "provider {} · namespace {}",
+                    p.provider_id, p.namespace_group
+                ));
+            }
+            if let Some(owner) = &registry.provided_by {
+                row = row.child(format!("provided by {owner}"));
+            }
             if registry.disabled_by_source_policy {
                 row = row.child(format!(
                     "{}{}",
@@ -170,6 +179,8 @@ mod tests {
         let registries = vec![
             ListReportRegistry {
                 name: "vibespecs".into(),
+                provider: None,
+                provided_by: None,
                 registry_type: "github".into(),
                 scope: Some("user".into()),
                 url: "https://github.com/vibespecs".into(),
@@ -184,6 +195,8 @@ mod tests {
             },
             ListReportRegistry {
                 name: "corp".into(),
+                provider: None,
+                provided_by: None,
                 registry_type: "localdir".into(),
                 scope: Some("user".into()),
                 url: "file:///srv/reg".into(),
@@ -202,6 +215,8 @@ mod tests {
             },
             ListReportRegistry {
                 name: "team".into(),
+                provider: None,
+                provided_by: None,
                 registry_type: "monorepo".into(),
                 scope: Some("site".into()),
                 url: "file:///srv/team.git".into(),

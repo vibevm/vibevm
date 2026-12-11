@@ -33,6 +33,8 @@ exclude_hosting = ['github']
 fn registry(name: &str, url: &str) -> RegistrySection {
     RegistrySection {
         spot: None,
+        provided_by: None,
+        provider: None,
         name: name.into(),
         r#type: None,
         url: url.into(),

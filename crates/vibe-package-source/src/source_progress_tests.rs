@@ -68,6 +68,8 @@ fn declared(
     } else {
         vec![RegistrySection {
             spot: None,
+            provided_by: None,
+            provider: None,
             name: "test".into(),
             r#type: None,
             url: "git@host:registry".into(),

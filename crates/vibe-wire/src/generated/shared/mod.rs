@@ -4393,6 +4393,7 @@ pub enum PackageKind {
     Lang,
     Mcp,
     Remap,
+    Repo,
     Stack,
     Tool,
     /// A value this build does not know. The string is preserved
@@ -4415,6 +4416,7 @@ impl Serialize for PackageKind {
             PackageKind::Lang => "lang",
             PackageKind::Mcp => "mcp",
             PackageKind::Remap => "remap",
+            PackageKind::Repo => "repo",
             PackageKind::Stack => "stack",
             PackageKind::Tool => "tool",
             PackageKind::Unknown(value) => value.as_str(),
@@ -4437,6 +4439,7 @@ impl<'de> Deserialize<'de> for PackageKind {
             "lang" => PackageKind::Lang,
             "mcp" => PackageKind::Mcp,
             "remap" => PackageKind::Remap,
+            "repo" => PackageKind::Repo,
             "stack" => PackageKind::Stack,
             "tool" => PackageKind::Tool,
             _ => PackageKind::Unknown(wire),

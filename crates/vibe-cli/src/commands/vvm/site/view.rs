@@ -64,6 +64,7 @@ pub(super) fn effective(
     .map(|(scope, row)| RegistryRow {
         type_: registry_type(row.effective_type()),
         name: row.name,
+        provided_by: row.provided_by,
         disabled_by: disabled_by(&row.url),
         url: row.url,
         scope: match scope {
@@ -79,6 +80,7 @@ pub(super) fn effective(
                 .map(|row| RegistryRow {
                     type_: registry_type(row.effective_type()),
                     name: row.name,
+                    provided_by: row.provided_by,
                     disabled_by: disabled_by(&row.url),
                     url: row.url,
                     scope: WireScope::Default,
@@ -307,6 +309,7 @@ fn registry_type(kind: vibe_core::manifest::RegistryType) -> RegistryType {
         vibe_core::manifest::RegistryType::Monorepo => RegistryType::Monorepo,
         vibe_core::manifest::RegistryType::Localdir => RegistryType::Localdir,
         vibe_core::manifest::RegistryType::Spot => RegistryType::Spot,
+        vibe_core::manifest::RegistryType::Provider => RegistryType::Provider,
     }
 }
 

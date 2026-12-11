@@ -204,6 +204,7 @@ fn declaration_only_package_kinds_roundtrip_as_root_consumers() {
         PackageKind::App,
         PackageKind::Mcp,
         PackageKind::Remap,
+        PackageKind::Repo,
     ] {
         let manifest = fixture_manifest(InitType::Package, kind);
         let roundtrip = Manifest::parse_str(&toml::to_string_pretty(&manifest).unwrap()).unwrap();

@@ -384,7 +384,8 @@
           "type",
           "url",
           "scope",
-          "disabled_by"
+          "disabled_by",
+          "provided_by"
         ],
         "description": "One effective `[[registry]]` and the layer it came from."
       },
@@ -403,6 +404,7 @@
         }
       },
       "optionalProperties": {
+        "provided_by": { "type": "string", "metadata": { "x-default": null } },
         "disabled_by": {
           "type": "string",
           "metadata": {
@@ -419,7 +421,8 @@
         "git",
         "monorepo",
         "localdir",
-        "spot"
+        "spot",
+        "provider"
       ],
       "metadata": {
         "x-vocabulary": "closed",

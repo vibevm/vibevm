@@ -103,6 +103,8 @@ impl Registry {
     pub fn as_section(&self) -> vibe_core::manifest::RegistrySection {
         vibe_core::manifest::RegistrySection {
             spot: None,
+            provided_by: None,
+            provider: None,
             name: self.name.clone(),
             r#type: None,
             url: self.url.clone(),

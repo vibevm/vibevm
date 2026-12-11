@@ -45,28 +45,9 @@ mod report;
 mod spot_local;
 use report::*;
 
-/// Override for the GitHub REST API root used by `--full-scan`. Set
-/// in tests to a local mock; defaults to the live API when unset. The
-/// env read happens at the composition root (`main.rs`); this const
-/// names the variable so main and the tests agree on it.
-pub const GITHUB_API_BASE_ENV: &str = "VIBEVM_GITHUB_API_BASE";
-
-/// The live GitHub REST API root, used when no override is supplied.
-const GITHUB_API_DEFAULT: &str = "https://api.github.com";
-
-/// Environment-derived configuration for `vibe search`, resolved once
-/// at the composition root and threaded in so the command's domain
-/// never reads the ambient environment itself (CONVERT-PLAN v0.1 §1
-/// item 0.4; the Phase-5 `ambient-env` rule). Each field carries the
-/// raw override or `None`; the defaults live here in the domain.
-#[derive(Debug, Default)]
-pub struct SearchEnv {
-    pub offline: bool,
-    /// `VIBEVM_GITHUB_API_BASE` — GitHub REST root for `--full-scan`.
-    pub github_api_base: Option<String>,
-    /// `VIBEVM_SEARCH_CACHE_DIR` — overrides `~/.vibe/search-cache/`.
-    pub cache_dir: Option<String>,
-}
+mod environment;
+use environment::GITHUB_API_DEFAULT;
+pub use environment::{GITHUB_API_BASE_ENV, SearchEnv};
 
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-index/PROP-005#root")]
 pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()> {
@@ -239,6 +220,9 @@ pub fn run(ctx: &output::Context, args: SearchArgs, env: SearchEnv) -> Result<()
     registry_search.set_progress(0, Some(target_registries.len() as u64), "registries");
     let mut search_failed = false;
     for (registry_index, reg) in target_registries.iter().enumerate() {
+        if reg.effective_type() == vibe_core::manifest::RegistryType::Provider {
+            continue;
+        }
         let mut component_failed = false;
         let component = registry_search
             .progress()

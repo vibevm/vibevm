@@ -171,7 +171,11 @@ pub(in crate::commands::registry) fn run_list(
     let mut registries: Vec<ListReportRegistry> = Vec::with_capacity(view.rows.len());
     for (scope, reg) in &view.rows {
         let kind = reg.effective_type();
-        let (host, org) = display_segments(kind, &reg.url);
+        let (host, org) = if reg.provider.is_some() {
+            (String::new(), String::new())
+        } else {
+            display_segments(kind, &reg.url)
+        };
         let adapter = adapter_for(kind, &host).map(String::from);
         // Mirrors targeted at this registry by name, plus the wildcard
         // `*` mirrors that apply to any registry, sorted by priority.
@@ -192,6 +196,8 @@ pub(in crate::commands::registry) fn run_list(
         registries.push(ListReportRegistry {
             name: reg.name.clone(),
             registry_type: kind.as_str().to_string(),
+            provided_by: reg.provided_by.clone(),
+            provider: reg.provider.clone(),
             scope: Some(scope.as_str().to_string()),
             url: reg.url.clone(),
             refname: reg.r#ref.clone(),

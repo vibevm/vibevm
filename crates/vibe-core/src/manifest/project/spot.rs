@@ -6,6 +6,15 @@ use crate::spot::{SpotEndpointDecl, SpotRegistryConfig};
 pub(super) struct Raw {
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    provided_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider_package: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    namespace_group: Option<crate::Group>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     r#type: Option<RegistryType>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     url: Option<String>,
@@ -52,6 +61,36 @@ impl RegistrySection {
 impl TryFrom<Raw> for RegistrySection {
     type Error = &'static str;
     fn try_from(r: Raw) -> std::result::Result<Self, Self::Error> {
+        if r.provided_by
+            .as_deref()
+            .is_some_and(|s| !super::provider::valid_coordinate(s))
+        {
+            return Err("provided_by requires <group>/<name>@<semver>");
+        }
+        let is_provider = r.r#type == Some(RegistryType::Provider);
+        let provider = match (
+            is_provider,
+            r.provider_id,
+            r.namespace_group,
+            r.provider_package,
+        ) {
+            (true, Some(provider_id), Some(namespace_group), Some(provider_package))
+                if super::provider::valid_coordinate(&provider_package)
+                    && crate::manifest::PackageProviderDecl::valid_id(&provider_id) =>
+            {
+                Some(ProviderRegistryConfig {
+                    provider_id,
+                    namespace_group,
+                    provider_package,
+                })
+            }
+            (false, None, None, None) => None,
+            _ => {
+                return Err(
+                    "type=provider requires provider_id, namespace_group and an exact provider_package; other types forbid them",
+                );
+            }
+        };
         let spot = if r.r#type == Some(RegistryType::Spot) {
             if r.url.is_some()
                 || r.r#ref.is_some()
@@ -89,13 +128,25 @@ impl TryFrom<Raw> for RegistrySection {
             {
                 return Err("nested Spot fields require type=spot (PROP-086#SPOT-ENTRY)");
             }
-            if r.url.as_deref().is_none_or(|v| v.trim().is_empty()) {
+            if is_provider
+                && (r.url.is_some()
+                    || r.r#ref.is_some()
+                    || r.naming.is_some()
+                    || r.auth.is_some()
+                    || r.token_env.is_some()
+                    || r.index_url.is_some())
+            {
+                return Err("provider rejects Git registry fields");
+            }
+            if !is_provider && r.url.as_deref().is_none_or(|v| v.trim().is_empty()) {
                 return Err("registry requires a nonempty url (PROP-086#SPOT-ENTRY)");
             }
             None
         };
         Ok(Self {
             spot,
+            provided_by: r.provided_by,
+            provider,
             name: r.name,
             r#type: r.r#type,
             url: r.url.unwrap_or_default(),
@@ -110,9 +161,13 @@ impl TryFrom<Raw> for RegistrySection {
 }
 impl From<RegistrySection> for Raw {
     fn from(s: RegistrySection) -> Self {
-        let legacy = s.r#type != Some(RegistryType::Spot);
+        let legacy = !matches!(s.r#type, Some(RegistryType::Spot | RegistryType::Provider));
         let mut r = Self {
             name: s.name,
+            provided_by: s.provided_by,
+            provider_id: None,
+            namespace_group: None,
+            provider_package: None,
             r#type: s.r#type,
             url: legacy.then_some(s.url),
             r#ref: (legacy && !is_default_ref(&s.r#ref)).then_some(s.r#ref),
@@ -129,6 +184,11 @@ impl From<RegistrySection> for Raw {
             carrier: None,
             key_ref: None,
         };
+        if let Some(p) = s.provider {
+            r.provider_id = Some(p.provider_id);
+            r.namespace_group = Some(p.namespace_group);
+            r.provider_package = Some(p.provider_package);
+        }
         if let Some(c) = s.spot {
             r.registry = Some(c.registry);
             r.data = c.data;

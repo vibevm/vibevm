@@ -31,6 +31,10 @@ struct ListReportRegistry {
     /// inferred from the url.
     #[serde(rename = "type")]
     registry_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provided_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider: Option<vibe_core::manifest::ProviderRegistryConfig>,
     /// Declaration layer the row came from (`local`, `project`, `user`,
     /// `site`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -90,7 +94,7 @@ fn adapter_for(kind: vibe_core::manifest::RegistryType, host: &str) -> Option<&'
             adapter_for_host(host).or(Some(kind.as_str()))
         }
         RegistryType::Monorepo | RegistryType::Localdir => Some(kind.as_str()),
-        RegistryType::Git | RegistryType::Spot => None,
+        RegistryType::Git | RegistryType::Spot | RegistryType::Provider => None,
     }
 }
 

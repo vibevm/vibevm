@@ -5,6 +5,7 @@ use super::*;
 #[test]
 fn kind_roundtrip() {
     for kind in PackageKind::ALL {
+        assert_eq!(kind.is_repo(), kind == PackageKind::Repo);
         let s = kind.to_string();
         let parsed: PackageKind = s.parse().unwrap();
         assert_eq!(kind, parsed);
@@ -21,7 +22,7 @@ fn kind_names_doc_and_app() {
     assert_eq!("app".parse::<PackageKind>().unwrap(), PackageKind::App);
     assert_eq!(PackageKind::Doc.as_str(), "doc");
     assert_eq!(PackageKind::App.as_str(), "app");
-    assert_eq!(PackageKind::ALL.len(), 9);
+    assert_eq!(PackageKind::ALL.len(), 10);
     assert!(PackageKind::ALL.contains(&PackageKind::Doc));
     assert!(PackageKind::ALL.contains(&PackageKind::App));
 }

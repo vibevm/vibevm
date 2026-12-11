@@ -36,12 +36,12 @@ url.workspace = true
 # do: NFC composition and full case folding (PROP-024 `#SHIPPABLE-TREE-DEF`).
 icu_normalizer.workspace = true
 unicode-casefold.workspace = true
-# Only for the `git-fixture` feature's isolated test `git`.
-tempfile = { workspace = true, optional = true }
+# Also used by the registry atomic writer and the `git-fixture` feature's isolated test `git`.
+tempfile.workspace = true
 
 [features]
 # The hermetic `git` fixture (`git_source::fixture`) for other crates' tests.
-git-fixture = ["dep:tempfile"]
+git-fixture = []
 
 [dev-dependencies]
 tempfile.workspace = true

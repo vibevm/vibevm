@@ -133,7 +133,7 @@ pub(crate) fn line_column(input: &str, byte_offset: usize) -> (usize, usize) {
 ///
 /// let e = Error::BadPackageKind("xml".into());
 /// let msg = e.to_string();
-/// assert!(msg.contains("must be one of: flow, feat, stack, tool, mcp, lang, doc, app, remap"));
+/// assert!(msg.contains("must be one of: flow, feat, stack, tool, mcp, lang, doc, app, remap, repo"));
 /// assert!(msg.contains("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#four-installable-kinds"));
 /// ```
 #[derive(Debug, Error)]
@@ -147,7 +147,7 @@ pub enum Error {
     BadPackageRef { input: String, reason: String },
 
     #[error(
-        "invalid package kind `{0}` — must be one of: flow, feat, stack, tool, mcp, lang, doc, app, remap \
+        "invalid package kind `{0}` — must be one of: flow, feat, stack, tool, mcp, lang, doc, app, remap, repo \
          (violates spec://org.vibevm.core/vibevm/VIBEVM-SPEC#four-installable-kinds; \
           fix: use one of the installable kinds)"
     )]

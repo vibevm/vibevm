@@ -123,6 +123,22 @@ pub(in crate::commands::registry) fn run_test(
         let probe = probes
             .progress()
             .task(format!("Probing registry {}", reg.name));
+        if reg.effective_type() == RegistryType::Provider {
+            rows.push(TestReportRegistry {
+                name: reg.name.clone(),
+                url: String::new(),
+                auth: "none",
+                status: "skipped",
+                note: Some("external package provider: no native registry probe".into()),
+            });
+            probe.finish();
+            probes.set_progress(
+                (index + 1) as u64,
+                Some(registries.len() as u64),
+                "registries",
+            );
+            continue;
+        }
         let row_url = reg.url.clone();
         let effective = vibe_registry::resolve_registry_auth(
             vibe_registry::RegistryAuthInput::SelectedRegistry(reg),

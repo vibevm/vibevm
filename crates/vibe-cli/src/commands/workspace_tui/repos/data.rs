@@ -15,6 +15,7 @@ pub(super) enum RepoKind {
     Git,
     Local,
     Embedded,
+    Provider,
 }
 impl RepoKind {
     pub(super) fn badge(&self) -> &'static str {
@@ -22,6 +23,7 @@ impl RepoKind {
             Self::SpotRaw => "spot:raw",
             Self::SpotPlain => "spot:plain",
             Self::SpotEncrypted => "spot:enc",
+            Self::Provider => "provider",
             Self::Git => "git",
             Self::Local => "local",
             Self::Embedded => "embedded",
@@ -89,6 +91,7 @@ fn from_registry(reg: RegistrySection, scope: &str, root: &Path) -> RepoEntry {
         RegistryType::Spot if spot.is_some_and(|s| s.carrier.is_some()) => RepoKind::SpotRaw,
         RegistryType::Spot if spot.is_some_and(|s| s.key_ref.is_some()) => RepoKind::SpotEncrypted,
         RegistryType::Spot => RepoKind::SpotPlain,
+        RegistryType::Provider => RepoKind::Provider,
         RegistryType::Localdir => RepoKind::Local,
         _ => RepoKind::Git,
     };
@@ -102,6 +105,11 @@ fn from_registry(reg: RegistrySection, scope: &str, root: &Path) -> RepoEntry {
             .map(safe_text)
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "Spot channel".into()),
+        RepoKind::Provider => reg
+            .provider
+            .as_ref()
+            .map(|p| safe_text(&format!("{} ({})", p.provider_id, p.namespace_group)))
+            .unwrap_or_default(),
         RepoKind::Local => safe_leaf(&reg.url),
         _ => safe_host(&reg.url),
     };
@@ -109,7 +117,10 @@ fn from_registry(reg: RegistrySection, scope: &str, root: &Path) -> RepoEntry {
         name: safe_text(&reg.name),
         kind,
         enabled: reg.enabled,
-        channel_or_source: label,
+        channel_or_source: match reg.provided_by.as_deref() {
+            Some(owner) => format!("{label} · provided by {}", safe_text(owner)),
+            None => label,
+        },
         account: spot.and_then(|s| s.account.as_deref()).map(safe_text),
         account_id: spot.and_then(|s| {
             let settings = vibe_core::settings::settings_dir()?;
@@ -302,6 +313,7 @@ fn load_rows(
             };
             local_inventory(&path, repo, paths)
         }
+        RepoKind::Provider => Ok(Vec::new()),
         RepoKind::Git => locked_inventory(repo), // No remote or Git process.
     }
 }
@@ -462,6 +474,15 @@ fn locked_inventory(repo: &RepoEntry) -> Result<Vec<PackageRow>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn provider_card_and_refresh_are_declaration_only() {
+        let root = tempfile::tempdir().unwrap();
+        let row:RegistrySection = toml::from_str("name=\"arcade\"\ntype=\"provider\"\nprovider_id=\"arcade\"\nnamespace_group=\"org.arcade\"\nprovider_package=\"org.demo/store@1.2.3\"\nprovided_by=\"org.demo/store@1.2.3\"").unwrap();
+        let entry = from_registry(row, "user", root.path());
+        assert_eq!(entry.kind.badge(), "provider");
+        assert!(entry.channel_or_source.contains("org.demo/store@1.2.3"));
+        assert!(load_packages(&entry, false, true).unwrap().is_empty());
+    }
     #[test]
     fn sensitive_metadata_is_redacted() {
         let value = safe_text("hello https://t.me/+private token=abc secret=abc");

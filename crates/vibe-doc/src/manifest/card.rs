@@ -163,6 +163,7 @@ fn package_kind(word: &str) -> Option<PackageKind> {
         DOC_KIND => Some(PackageKind::Doc),
         "app" => Some(PackageKind::App),
         "remap" => Some(PackageKind::Remap),
+        "repo" => Some(PackageKind::Repo),
         _ => None,
     }
 }

@@ -24,6 +24,7 @@ impl PackageKind {
             PackageKind::Doc => "doc",
             PackageKind::App => "app",
             PackageKind::Remap => "remap",
+            PackageKind::Repo => "repo",
             PackageKind::Unknown(value) => value.as_str(),
         }
     }
@@ -34,7 +35,7 @@ impl PackageKind {
     /// opened. This is the finite set a build can NAME: help text,
     /// summary tables, CLI error messages.
     pub fn known() -> &'static [PackageKind] {
-        static KNOWN: [PackageKind; 9] = [
+        static KNOWN: [PackageKind; 10] = [
             PackageKind::Flow,
             PackageKind::Feat,
             PackageKind::Stack,
@@ -44,6 +45,7 @@ impl PackageKind {
             PackageKind::Doc,
             PackageKind::App,
             PackageKind::Remap,
+            PackageKind::Repo,
         ];
         &KNOWN
     }
@@ -77,6 +79,7 @@ impl FromStr for PackageKind {
             "doc" => PackageKind::Doc,
             "app" => PackageKind::App,
             "remap" => PackageKind::Remap,
+            "repo" => PackageKind::Repo,
             other => PackageKind::Unknown(other.to_string()),
         })
     }

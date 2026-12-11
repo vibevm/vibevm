@@ -85,6 +85,7 @@ pub fn package_kind(kind: CorePackageKind) -> PackageKind {
         CorePackageKind::Doc => PackageKind::Doc,
         CorePackageKind::App => PackageKind::App,
         CorePackageKind::Remap => PackageKind::Remap,
+        CorePackageKind::Repo => PackageKind::Repo,
     }
 }
 

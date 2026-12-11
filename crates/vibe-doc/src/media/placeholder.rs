@@ -448,6 +448,8 @@ fn glyph_at(kind: PackageKind, ink: Rgb, x: f64, y: f64, side: f64) -> Vec<Shape
         ],
         // An application: a window with its own title bar.
         PackageKind::App => vec![bar(0.08, 0.16, 0.84, 0.16), bar(0.08, 0.36, 0.84, 0.48)],
+        // A repository: a folder with a raised tab.
+        PackageKind::Repo => vec![bar(0.08, 0.22, 0.34, 0.15), bar(0.08, 0.37, 0.84, 0.45)],
         // A remap: one arrow, from where the bytes were declared to where
         // they are actually looked for.
         PackageKind::Remap => vec![

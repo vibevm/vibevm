@@ -83,7 +83,12 @@ pub(super) fn prepare_package(
     };
     // `doc` and `remap` write no `[boot_snippet]`, so a link would be
     // dropped without a word; refuse it before the container exists.
-    if args.link.is_some() && matches!(kind, PackageKind::Doc | PackageKind::Remap) {
+    if args.link.is_some()
+        && matches!(
+            kind,
+            PackageKind::Doc | PackageKind::Remap | PackageKind::Repo
+        )
+    {
         bail!(
             "link_without_boot_snippet: --link sets a boot snippet, and a {kind} package carries none \
              (violates spec://org.vibevm.core/vibevm/common/PROP-024#INIT-ROOT-ROLE; \
@@ -286,7 +291,7 @@ fn create_package_dirs_from_fields(
 
     // A remap package carries nothing a boot lane could run
     // (PROP-066 `#package`), so it gets no snippet at all.
-    if package_kind == PackageKind::Remap {
+    if matches!(package_kind, PackageKind::Remap | PackageKind::Repo) {
         outcomes.push(write_readme(
             ctx,
             project_root,
@@ -418,7 +423,7 @@ fn tool_manifest_text(
             .collect();
         format!("authors = [{}]\n", quoted.join(", "))
     };
-    let boot_snippet = if package_kind == PackageKind::Remap {
+    let boot_snippet = if matches!(package_kind, PackageKind::Remap | PackageKind::Repo) {
         String::new()
     } else {
         let boot_source = display_pathbuf(

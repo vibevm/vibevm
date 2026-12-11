@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
-/// One of the nine installable package kinds.
+/// One of the ten installable package kinds.
 ///
 /// Spec: `VIBEVM-SPEC.md` §4.1. This enum is closed; admitting another kind
 /// is a spec change the owner makes in the register, not a code change —
@@ -103,9 +103,16 @@ pub enum PackageKind {
     /// Admitted by owner amendment 2026-11-01 (VIBEVM-SPEC §4.1);
     /// semantics: PROP-066 `#package`.
     Remap,
+    /// A data-only registry declaration package.
+    Repo,
 }
 
 impl PackageKind {
+    /// Whether this package declares registries rather than executable content.
+    pub const fn is_repo(self) -> bool {
+        matches!(self, Self::Repo)
+    }
+
     #[spec(
         implements = "spec://org.vibevm.core/vibevm/modules/vibe-registry/PROP-008#KIND-METADATA"
     )]
@@ -120,10 +127,11 @@ impl PackageKind {
             PackageKind::Doc => "doc",
             PackageKind::App => "app",
             PackageKind::Remap => "remap",
+            PackageKind::Repo => "repo",
         }
     }
 
-    pub const ALL: [PackageKind; 9] = [
+    pub const ALL: [PackageKind; 10] = [
         PackageKind::Flow,
         PackageKind::Feat,
         PackageKind::Stack,
@@ -133,6 +141,7 @@ impl PackageKind {
         PackageKind::Doc,
         PackageKind::App,
         PackageKind::Remap,
+        PackageKind::Repo,
     ];
 
     /// `true` for the one kind whose deliverable is policy rather than
@@ -172,6 +181,7 @@ impl FromStr for PackageKind {
             "doc" => Ok(PackageKind::Doc),
             "app" => Ok(PackageKind::App),
             "remap" => Ok(PackageKind::Remap),
+            "repo" => Ok(PackageKind::Repo),
             other => Err(Error::BadPackageKind(other.to_owned())),
         }
     }

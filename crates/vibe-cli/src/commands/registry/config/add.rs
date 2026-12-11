@@ -34,6 +34,9 @@ pub(in crate::commands::registry) fn run_add(
 ) -> Result<()> {
     let scope = parse_scope(args.scope.as_deref())?.unwrap_or(RegistryScope::Project);
     let declared_type = parse_type(args.registry_type.as_deref())?;
+    if declared_type == Some(RegistryType::Provider) {
+        bail!("a provider registry requires an installed package provider, not a registry URL");
+    }
     let mut file = ScopeFile::open(scope, &args.path)?;
 
     // Validation: name must not collide with an existing registry.
@@ -93,6 +96,8 @@ pub(in crate::commands::registry) fn run_add(
 
     let new = RegistrySection {
         spot: None,
+        provided_by: None,
+        provider: None,
         name: args.name.clone(),
         r#type: declared_type,
         url: args.url.clone(),
@@ -126,6 +131,8 @@ pub(in crate::commands::registry) fn run_add(
     let adapter = adapter_for(kind, &host).map(String::from);
     let policy = super::super::effective_source_policy(None)?;
     let registry_view = ListReportRegistry {
+        provided_by: None,
+        provider: None,
         name: new.name.clone(),
         registry_type: kind.as_str().to_string(),
         scope: Some(file.scope().as_str().to_string()),

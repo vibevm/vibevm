@@ -195,6 +195,8 @@ impl GitBackend for AlwaysMissing {
 fn section(name: &str, url: &str, index_url: Option<&str>) -> RegistrySection {
     RegistrySection {
         spot: None,
+        provided_by: None,
+        provider: None,
         name: name.to_string(),
         r#type: None,
         url: url.to_string(),

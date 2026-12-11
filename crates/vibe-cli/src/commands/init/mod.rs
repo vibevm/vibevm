@@ -516,6 +516,8 @@ fn resolve_registry_sections(args: &InitArgs) -> Vec<RegistrySection> {
     if let Some(url) = &args.registry_url {
         return vec![RegistrySection {
             spot: None,
+            provided_by: None,
+            provider: None,
             name: DEFAULT_REGISTRY_NAME.to_string(),
             r#type: None,
             url: url.clone(),

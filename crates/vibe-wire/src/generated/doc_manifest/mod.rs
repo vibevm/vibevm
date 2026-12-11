@@ -485,6 +485,9 @@ pub enum PackageKind {
     #[serde(rename = "remap")]
     Remap,
 
+    #[serde(rename = "repo")]
+    Repo,
+
     #[serde(rename = "stack")]
     Stack,
 

@@ -49,17 +49,20 @@ pub enum RegistryType {
     Localdir,
     /// A repository addressed through separate registry and data endpoints.
     Spot,
+    /// An installed package ecosystem provider; never a Git or index endpoint.
+    Provider,
 }
 
 impl RegistryType {
     /// Every value, in documentation order.
-    pub const ALL: [RegistryType; 6] = [
+    pub const ALL: [RegistryType; 7] = [
         RegistryType::Github,
         RegistryType::Gitverse,
         RegistryType::Git,
         RegistryType::Monorepo,
         RegistryType::Localdir,
         RegistryType::Spot,
+        RegistryType::Provider,
     ];
 
     /// The stored (lower-case) spelling.
@@ -74,6 +77,7 @@ impl RegistryType {
             RegistryType::Monorepo => "monorepo",
             RegistryType::Localdir => "localdir",
             RegistryType::Spot => "spot",
+            RegistryType::Provider => "provider",
         }
     }
 
@@ -110,9 +114,12 @@ impl RegistryType {
         }
     }
 
-    /// Whether the registry is read through Git (every type but `localdir`).
+    /// Whether the registry is read through Git (not local directories, Spot, or package providers).
     pub const fn is_git(self) -> bool {
-        !matches!(self, RegistryType::Localdir | RegistryType::Spot)
+        !matches!(
+            self,
+            RegistryType::Localdir | RegistryType::Spot | RegistryType::Provider
+        )
     }
 
     /// The accepted spellings, for diagnostics.
@@ -204,6 +211,8 @@ impl RegistrySection {
     pub fn new(name: impl Into<String>, url: impl Into<String>) -> Self {
         RegistrySection {
             spot: None,
+            provided_by: None,
+            provider: None,
             name: name.into(),
             r#type: None,
             url: url.into(),

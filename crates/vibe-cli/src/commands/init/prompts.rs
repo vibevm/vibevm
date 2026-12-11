@@ -153,7 +153,7 @@ pub(super) fn prompt_kind(args: &InitArgs) -> Result<PackageKind> {
     Ok(PackageKind::from_str(&choice_help(
         InitField::Kind,
         &[
-            "tool", "flow", "feat", "stack", "mcp", "lang", "doc", "app", "remap",
+            "tool", "flow", "feat", "stack", "mcp", "lang", "doc", "app", "remap", "repo",
         ],
         "tool",
     )?)?)

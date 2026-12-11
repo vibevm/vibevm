@@ -196,7 +196,10 @@ impl Catalog {
                 let policy = resolver.source_policy_for_new_selection()?;
                 let mut allowed = Vec::new();
                 let mut disabled = Vec::new();
-                for row in rows.iter().filter(|row| row.enabled) {
+                for row in rows.iter().filter(|row| {
+                    row.enabled
+                        && row.effective_type() != vibe_core::manifest::RegistryType::Provider
+                }) {
                     match super::policy_admission::disabled_registry(&policy, row) {
                         Some(value) => disabled.push(value),
                         None => allowed.push(row.clone()),
@@ -285,6 +288,11 @@ impl Catalog {
             .ok_or_else(|| invalid("selected registry name is not declared"))?;
         if matches.next().is_some() {
             return Err(invalid("ambiguous duplicate registry name"));
+        }
+        if row.effective_type() == vibe_core::manifest::RegistryType::Provider {
+            return Err(invalid(
+                "external package provider is not a native registry source",
+            ));
         }
         if !row.enabled {
             return Err(invalid("selected registry is disabled"));

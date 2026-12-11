@@ -149,6 +149,9 @@ pub(in crate::commands::vvm::site) fn sections(
             Cell::text(&registry.url),
         ])
         .meta(vec![Meta::State(scope_label(&registry.scope).into())]);
+        if let Some(owner) = &registry.provided_by {
+            row = row.child(format!("provided by {owner}"));
+        }
         if let Some(selector) = &registry.disabled_by {
             row = row.child(format!(
                 "{} [{selector}]",
@@ -205,6 +208,7 @@ fn registry_type_label(kind: &RegistryType) -> &'static str {
         RegistryType::Git => vibe_core::manifest::RegistryType::Git.as_str(),
         RegistryType::Monorepo => vibe_core::manifest::RegistryType::Monorepo.as_str(),
         RegistryType::Localdir => vibe_core::manifest::RegistryType::Localdir.as_str(),
+        RegistryType::Provider => "provider",
         RegistryType::Spot => vibe_core::manifest::RegistryType::Spot.as_str(),
     }
 }
@@ -251,6 +255,7 @@ mod tests {
                     type_: RegistryType::Github,
                     url: "https://github.com/vibespecs".into(),
                     scope: RegistryScope::Default,
+                    provided_by: None,
                     disabled_by: Some("github".into()),
                 },
                 RegistryRow {
@@ -258,6 +263,7 @@ mod tests {
                     type_: RegistryType::Localdir,
                     url: "file:///srv/registry".into(),
                     scope: RegistryScope::Site,
+                    provided_by: None,
                     disabled_by: None,
                 },
             ],

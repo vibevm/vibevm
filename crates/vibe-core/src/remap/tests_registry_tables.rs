@@ -116,6 +116,8 @@ fn mirror_tables_compose_onto_a_locator_that_already_has_rows() {
 fn vibespecs_registry() -> crate::manifest::RegistrySection {
     crate::manifest::RegistrySection {
         spot: None,
+        provided_by: None,
+        provider: None,
         name: "vibespecs".into(),
         r#type: None,
         url: "https://github.com/vibespecs".into(),

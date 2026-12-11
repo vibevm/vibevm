@@ -54,7 +54,7 @@ pub struct SearchArgs {
     #[arg(long)]
     pub purl: Option<String>,
 
-    /// Restrict results to a single package kind (`flow`, `feat`, `stack`, `tool`, `mcp`, `lang`, `doc`, `app`, `remap`).
+    /// Restrict results to a single package kind (`flow`, `feat`, `stack`, `tool`, `mcp`, `lang`, `doc`, `app`, `remap`, `repo`).
     /// Applies only to free-text search; PURL
     /// lookup ignores it.
     #[arg(long)]

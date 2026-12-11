@@ -75,6 +75,8 @@ fn spot_repo_crud() {
         index_url: None,
         enabled: true,
         spot: None,
+        provided_by: None,
+        provider: None,
     };
     GlobalRegistryConfig {
         registries: vec![legacy],

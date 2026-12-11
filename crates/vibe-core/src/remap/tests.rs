@@ -402,6 +402,8 @@ fn a_wildcard_mirror_becomes_one_prefix_row_per_declared_registry() {
 
     let registry = |name: &str, url: &str| RegistrySection {
         spot: None,
+        provided_by: None,
+        provider: None,
         name: name.into(),
         r#type: None,
         url: url.into(),

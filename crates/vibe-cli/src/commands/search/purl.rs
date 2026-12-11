@@ -61,6 +61,9 @@ pub(super) fn run_purl_lookup(
     let mut by_kvn: HashMap<(PackageKind, String, Version), PurlHitRow> = HashMap::new();
 
     for reg in target_registries {
+        if reg.effective_type() == vibe_core::manifest::RegistryType::Provider {
+            continue;
+        }
         // The B-083 ladder: env → `[[registry]].index_url` → the
         // `<registry-url>/index` default. Explicit `none` is a
         // deliberate index-off — the indexless bucket, same as before

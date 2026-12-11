@@ -3,6 +3,8 @@ use super::*;
 fn local(name: &str, root: &Path) -> RegistrySection {
     RegistrySection {
         spot: None,
+        provided_by: None,
+        provider: None,
         name: name.into(),
         r#type: None,
         url: format!("file://{}", root.display()),
@@ -271,4 +273,27 @@ fn deferred_override_conflicts_with_registry_pin_and_cannot_be_relabelled() {
             .unwrap()
             .contains("unused-registry")
     );
+}
+
+#[test]
+#[specmark::spec(
+    verifies = "spec://org.vibevm.core/vibevm/common/PROP-097#REGISTRY-PROVIDED-BY-PROVENANCE"
+)]
+fn provider_is_never_opened_as_a_native_source() {
+    let root = tempfile::tempdir().unwrap();
+    let mut provider = local("arcade", root.path());
+    provider.r#type = Some(vibe_core::manifest::RegistryType::Provider);
+    provider.url.clear();
+    let resolver = MultiRegistryResolver::from_manifest(
+        &[provider],
+        &[],
+        &[],
+        root.path().join("cache"),
+        Arc::new(ShellGit::new()),
+        3600,
+    )
+    .unwrap();
+    assert!(resolver.sources().unwrap().is_empty());
+    assert!(resolver.selected_registry_source("arcade").is_err());
+    assert!(!root.path().join("cache").exists());
 }

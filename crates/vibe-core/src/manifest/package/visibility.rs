@@ -301,6 +301,11 @@ enum OverrideWire {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ManifestWire {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    repository: Vec<crate::manifest::RepoEntryDecl>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    package_provider: Vec<crate::manifest::PackageProviderDecl>,
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     project: Option<ProjectSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -449,6 +454,12 @@ pub(crate) struct ManifestWire {
         skip_serializing_if = "crate::manifest::InstallPolicyConfig::is_empty"
     )]
     install: crate::manifest::InstallPolicyConfig,
+}
+
+impl ManifestWire {
+    pub(crate) fn is_repo(&self) -> bool {
+        self.package.as_ref().is_some_and(|p| p.kind.is_repo())
+    }
 }
 
 mod conversion;

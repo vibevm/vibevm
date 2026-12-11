@@ -27,6 +27,9 @@ pub(super) fn manifest_tail(kind: PackageKind, group: &str, name: &str) -> Strin
     match kind {
         PackageKind::App => super::app::manifest_tail(name),
         PackageKind::Mcp => mcp_tail(name),
+        PackageKind::Repo => format!(
+            "\n[[repository]]\nalias = \"{name}\"\ntype = \"localdir\"\nurl = \"./packages\"\n"
+        ),
         PackageKind::Remap => remap_tail(group),
         _ => String::new(),
     }

@@ -359,6 +359,7 @@ fn manifest_kind(kind: EffectiveManifestKind) -> ManifestKind {
             // refuses the table — so it never reaches an extension
             // report as an effective manifest of its own.
             vibe_core::PackageKind::Remap => ManifestKind::Remap,
+            vibe_core::PackageKind::Repo => ManifestKind::Repo,
         },
     }
 }
@@ -392,6 +393,7 @@ fn package_kind(value: vibe_core::PackageKind) -> ReportPackageKind {
         vibe_core::PackageKind::Doc => ReportPackageKind::Doc,
         vibe_core::PackageKind::App => ReportPackageKind::App,
         vibe_core::PackageKind::Remap => ReportPackageKind::Remap,
+        vibe_core::PackageKind::Repo => ReportPackageKind::Repo,
     }
 }
 

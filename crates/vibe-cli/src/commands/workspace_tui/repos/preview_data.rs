@@ -22,6 +22,7 @@ pub(super) fn package(
         RepoKind::SpotRaw | RepoKind::SpotPlain | RepoKind::SpotEncrypted => {
             spot(repo, row, offline, allow_network)
         }
+        RepoKind::Provider => Ok(None),
         _ => local(repo, row),
     }
 }

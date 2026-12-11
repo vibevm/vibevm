@@ -189,6 +189,7 @@ pub(super) fn resolve(reg: &RegistrySection, offline: bool) -> Result<OrgApi, Un
         RegistryType::Git
         | RegistryType::Monorepo
         | RegistryType::Localdir
+        | RegistryType::Provider
         | RegistryType::Spot => {
             return Err(Unlistable::NoHostApi {
                 registry: reg.name.clone(),
