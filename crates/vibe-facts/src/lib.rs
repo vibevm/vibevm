@@ -34,9 +34,9 @@ pub use scan::declared::{
 };
 pub use scan::{
     AdoptionObservation, AdoptionRow, AuthoredSourceObservation, DialectCaptureLimits,
-    SourceFileWitness, SourceIssue, SourceKind, address_prefix, capture_dialect_tree,
-    capture_dialect_tree_anchored, join_adoption, observe_authored_source,
-    observe_installed_source, scan_authored_facts,
+    SourceFileWitness, SourceIssue, SourceKind, address_prefix, capture_dialect_row,
+    capture_dialect_tree, capture_dialect_tree_anchored, join_adoption, observe_authored_source,
+    observe_authored_source_anchored, observe_installed_source, scan_authored_facts,
 };
 pub use store::{Registry, RegistrySnapshot};
 pub use units::{
@@ -488,3 +488,6 @@ impl From<vibe_spec::source_policy::SourcePolicyError> for RegistryError {
         Self::SourcePolicy(Box::new(error))
     }
 }
+
+mod located;
+pub use located::{LocatedDialectFact, located_dialect_facts};

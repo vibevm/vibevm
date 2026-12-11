@@ -15,9 +15,21 @@ mod provenance_tests;
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-REPORT")]
 pub(super) fn snapshot(root: &Path) -> Result<MapObservation, CoverageError> {
+    snapshot_excluding(root, None)
+}
+
+/// A checkout-aware caller admits mirror rows separately after verifying their inputs.
+pub(super) fn snapshot_excluding(
+    root: &Path,
+    physical_cache: Option<&Path>,
+) -> Result<MapObservation, CoverageError> {
     let before = provenance::Boundary::capture(root);
-    let (map, witness) =
+    let (mut map, witness) =
         crate::docscan::observed_host_map(root).map_err(|e| CoverageError::new(e.to_string()))?;
+    if let Some(cache) = physical_cache {
+        map.specUnits
+            .retain(|unit| !root.join(file_key(&unit.file)).starts_with(cache));
+    }
     let mut observation = project(map);
     (observation.head, observation.state) = before.finish(root, &witness);
     Ok(observation)
@@ -34,8 +46,18 @@ fn file_key(file: &str) -> std::path::PathBuf {
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-EVIDENCE")]
 pub(super) fn project(map: Specmap) -> MapObservation {
-    let items: Vec<_> = map
-        .codeItems
+    project_parts(
+        map.specUnits.into_iter().map(|u| u.uri).collect(),
+        map.codeItems,
+        map.edges,
+    )
+}
+pub(super) fn project_parts(
+    addresses: std::collections::BTreeSet<String>,
+    code_items: Vec<specmap_core::generated::specmap::CodeItem>,
+    edges: Vec<specmap_core::generated::specmap::Edge>,
+) -> MapObservation {
+    let items: Vec<_> = code_items
         .into_iter()
         .map(|c| MapItem {
             crate_name: c.crateName,
@@ -51,8 +73,7 @@ pub(super) fn project(map: Specmap) -> MapObservation {
             .and_modify(|unique| *unique = None)
             .or_insert(Some(i));
     }
-    let edges = map
-        .edges
+    let edges = edges
         .into_iter()
         .filter_map(|e| {
             let verb = match e.verb {
@@ -82,7 +103,7 @@ pub(super) fn project(map: Specmap) -> MapObservation {
     MapObservation {
         head: None,
         state: MapState::Unknown,
-        addresses: map.specUnits.into_iter().map(|u| u.uri).collect(),
+        addresses,
         edges,
         items,
     }

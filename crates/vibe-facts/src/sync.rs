@@ -14,7 +14,7 @@ use crate::{FactOrigin, FactStatus, Registry, RegistryError, host_package};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SpecFact {
-    status: FactStatus,
+    status: Option<FactStatus>,
     path: PathBuf,
     line: usize,
 }
@@ -33,7 +33,13 @@ impl SyncMismatch {
     pub fn spec_status_text(&self) -> String {
         self.spec_status
             .map(|status| status.to_string())
-            .unwrap_or_else(|| "missing".to_string())
+            .unwrap_or_else(|| {
+                if self.path.is_some() {
+                    "indeterminate".into()
+                } else {
+                    "missing".into()
+                }
+            })
     }
 
     pub fn registry_status_text(&self) -> String {
@@ -47,11 +53,19 @@ impl SyncMismatch {
 /// Completeness is deliberately not checked: absent registry records are valid.
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-046#LAW-SYNC")]
 pub fn check(project_root: &Path, registry: &Registry) -> Result<Vec<SyncMismatch>, RegistryError> {
+    check_with_target(project_root, None, registry)
+}
+/// Compare cited facts on their admitted source roots.
+pub fn check_with_target(
+    project_root: &Path,
+    bound_target: Option<&Path>,
+    registry: &Registry,
+) -> Result<Vec<SyncMismatch>, RegistryError> {
     let needed = needed_doc_paths(registry);
     if needed.is_empty() {
         return Ok(Vec::new());
     }
-    let snapshot = load_spec_snapshot(project_root, &needed, registry)?;
+    let snapshot = load_target_snapshot(project_root, bound_target, &needed, registry)?;
     snapshot.recheck()?;
     Ok(compare(registry, &snapshot.facts))
 }
@@ -89,11 +103,19 @@ pub fn reconcile(
     project_root: &Path,
     registry: &mut Registry,
 ) -> Result<Vec<SyncMismatch>, RegistryError> {
+    reconcile_with_target(project_root, None, registry)
+}
+/// Recheck all cited sources before publishing the first registry change.
+pub fn reconcile_with_target(
+    project_root: &Path,
+    bound_target: Option<&Path>,
+    registry: &mut Registry,
+) -> Result<Vec<SyncMismatch>, RegistryError> {
     let needed = needed_doc_paths(registry);
     if needed.is_empty() {
         return Ok(Vec::new());
     }
-    let snapshot = load_spec_snapshot(project_root, &needed, registry)?;
+    let snapshot = load_target_snapshot(project_root, bound_target, &needed, registry)?;
     reconcile_snapshot(project_root, registry, snapshot)
 }
 fn reconcile_snapshot(
@@ -104,15 +126,15 @@ fn reconcile_snapshot(
     let mismatches = compare(registry, &snapshot.facts);
     snapshot.recheck()?;
     for mismatch in &mismatches {
-        match mismatch.spec_status {
-            Some(status) => {
+        match snapshot.facts.get(&mismatch.address) {
+            Some(spec) => {
                 let mut entry = registry.get(&mismatch.address).cloned().ok_or_else(|| {
                     RegistryError::Invariant(format!(
                         "sync mismatch `{}` has no registry entry",
                         mismatch.address
                     ))
                 })?;
-                entry.status = Some(status);
+                entry.status = spec.status;
                 registry.upsert(project_root, entry)?;
             }
             None => {
@@ -128,10 +150,10 @@ fn compare(registry: &Registry, snapshot: &BTreeMap<String, SpecFact>) -> Vec<Sy
         .entries()
         .filter(|entry| entry.origin == FactOrigin::Spec)
         .filter_map(|entry| match snapshot.get(&entry.address) {
-            Some(spec) if entry.status == Some(spec.status) => None,
+            Some(spec) if entry.status == spec.status => None,
             Some(spec) => Some(SyncMismatch {
                 address: entry.address.clone(),
-                spec_status: Some(spec.status),
+                spec_status: spec.status,
                 registry_status: entry.status,
                 path: Some(spec.path.clone()),
                 line: Some(spec.line),
@@ -150,7 +172,13 @@ fn compare(registry: &Registry, snapshot: &BTreeMap<String, SpecFact>) -> Vec<Sy
 fn load_legacy_spec_snapshot(
     project_root: &Path,
     needed: &BTreeSet<String>,
-) -> Result<BTreeMap<String, SpecFact>, RegistryError> {
+) -> Result<(BTreeMap<String, SpecFact>, Vec<crate::SourceFileWitness>), RegistryError> {
+    let mut witnesses = Vec::new();
+    if needed.is_empty() {
+        return Ok((BTreeMap::new(), witnesses));
+    }
+    let project = vibe_safefs::Project::open(project_root)
+        .map_err(|e| RegistryError::Invariant(e.to_string()))?;
     let package = host_package(project_root)?;
     let spec_root = project_root.join(vibe_core::layout::current_specs_root());
     let mut files = Vec::new();
@@ -173,15 +201,38 @@ fn load_legacy_spec_snapshot(
         // A spec source in either PROP-045 serialisation: `.md` verbatim,
         // `.xml` as its canonical Markdown projection — the scan below is
         // form-blind and addresses stay extensionless.
-        let (text, _kind) =
-            vibe_specdoc::load_spec_text(&file).map_err(|error| RegistryError::SpecParse {
-                path: relative.to_path_buf(),
+        let raw = project
+            .read_source_bytes(&relative_text)
+            .map_err(|e| RegistryError::SpecParse {
+                path: relative.into(),
                 line: 0,
-                message: error.message,
+                message: e.to_string(),
+            })?
+            .ok_or_else(|| {
+                RegistryError::Invariant(format!("cited source disappeared: {relative_text}"))
             })?;
+        let media = if file
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
+        {
+            "application/xml"
+        } else {
+            "text/markdown"
+        };
+        let text = vibe_spec::project_declared_native(
+            &raw,
+            media,
+            vibe_core::manifest::SourceInterpretation::VibeSpec,
+        )
+        .map_err(|message| RegistryError::SpecParse {
+            path: relative.into(),
+            line: 0,
+            message,
+        })?;
+        witnesses.push(crate::SourceFileWitness::of(relative_text.clone(), &raw));
         collect_statuses(&package, &relative_text, &text, &mut snapshot)?;
     }
-    Ok(snapshot)
+    Ok((snapshot, witnesses))
 }
 
 fn collect_markdown(root: &Path, files: &mut Vec<PathBuf>) -> Result<(), RegistryError> {
@@ -198,9 +249,13 @@ fn collect_markdown(root: &Path, files: &mut Vec<PathBuf>) -> Result<(), Registr
             source,
         })?;
         let path = entry.path();
-        if path.is_dir() {
+        let kind = entry.file_type().map_err(|source| RegistryError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if kind.is_dir() {
             collect_markdown(&path, files)?;
-        } else if vibe_specdoc::is_spec_source(&path) {
+        } else if kind.is_file() && vibe_specdoc::is_spec_source(&path) {
             files.push(path);
         }
     }
@@ -257,7 +312,7 @@ fn collect_statuses(
         };
         let address = format!("spec://{package}/{document}#{anchor}");
         let spec_fact = SpecFact {
-            status: FactStatus::new(marker.stage, marker.state),
+            status: Some(FactStatus::new(marker.stage, marker.state)),
             path: PathBuf::from(relative_text),
             line: fact.line + marker.line.saturating_sub(1),
         };
@@ -272,34 +327,65 @@ fn collect_statuses(
     Ok(())
 }
 mod declared;
+mod dialect_sync;
+#[cfg(test)]
 fn load_spec_snapshot(
     project_root: &Path,
     needed: &BTreeSet<String>,
     registry: &Registry,
 ) -> Result<SpecSnapshot, RegistryError> {
+    load_target_snapshot(project_root, None, needed, registry)
+}
+fn load_target_snapshot(
+    project_root: &Path,
+    bound_target: Option<&Path>,
+    needed: &BTreeSet<String>,
+    registry: &Registry,
+) -> Result<SpecSnapshot, RegistryError> {
     let policy = vibe_spec::source_policy::observe_package_policy(project_root)?;
-    match policy.mode() {
+    let (native, dialect, captures) =
+        dialect_sync::partition(project_root, bound_target, &policy, needed, registry)?;
+    let mut result = match policy.mode() {
         vibe_spec::source_policy::PackageSourceMode::Explicit
         | vibe_spec::source_policy::PackageSourceMode::ExplicitEmpty => {
-            declared::load(policy, needed, registry)
+            declared::load(policy, &native, registry)
         }
-        _ => load_legacy_spec_snapshot(project_root, needed).map(|facts| SpecSnapshot {
-            facts,
-            policy,
-            captured: Vec::new(),
+        _ => load_legacy_spec_snapshot(project_root, &native).map(|(facts, witnesses)| {
+            SpecSnapshot {
+                legacy: Some((project_root.to_path_buf(), native, witnesses)),
+                facts,
+                policy,
+                captured: Vec::new(),
+                dialects: Vec::new(),
+            }
         }),
-    }
+    }?;
+    result.facts.extend(dialect);
+    result.dialects = captures;
+    Ok(result)
 }
 
 struct SpecSnapshot {
+    legacy: Option<(PathBuf, BTreeSet<String>, Vec<crate::SourceFileWitness>)>,
     facts: BTreeMap<String, SpecFact>,
     policy: vibe_spec::source_policy::PackagePolicyObservation,
+    dialects: Vec<crate::scan::RowCapture>,
     captured: Vec<vibe_spec::source_policy::CitedNativeSource>,
 }
 impl SpecSnapshot {
     fn recheck(&self) -> Result<(), RegistryError> {
+        if let Some((root, needed, before)) = &self.legacy
+            && load_legacy_spec_snapshot(root, needed)?.1 != *before
+        {
+            return Err(RegistryError::Invariant(
+                "legacy cited sources changed during sync".into(),
+            ));
+        }
         for source in &self.captured {
             self.policy.recheck_cited_native(source)?;
+        }
+        for row in &self.dialects {
+            row.recheck(self.policy.source_rows().unwrap_or_default())?;
         }
         self.policy.recheck_unchanged()?;
         Ok(())

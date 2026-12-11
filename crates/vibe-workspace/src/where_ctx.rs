@@ -2,6 +2,8 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-089#WHERE-HIT-REPORT");
 
+mod dialect;
+pub use dialect::target_mirror_addresses;
 mod layers;
 mod position;
 #[cfg(test)]

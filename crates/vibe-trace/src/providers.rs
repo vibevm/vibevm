@@ -121,3 +121,6 @@ impl TraceCoverageProvider for HostTraceCoverage {
         coverage::snapshot(root)
     }
 }
+
+mod targeted_coverage;
+pub use targeted_coverage::TargetedHostTraceCoverage;

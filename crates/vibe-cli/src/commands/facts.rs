@@ -17,10 +17,13 @@ use vibe_workspace::{Workspace, vibedeps};
 
 use crate::{cli::ProgressCheckArgs, output};
 
+mod host;
 mod selected;
 
 #[derive(Debug, Args)]
 pub struct FactsArgs {
+    #[command(flatten)]
+    pub target_pair: crate::cli::TargetPairArgs,
     #[command(subcommand)]
     pub command: FactsSubcommand,
 }
@@ -83,37 +86,41 @@ pub enum FactsSubcommand {
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-046#CLI-FACTS")]
 pub fn run(ctx: &output::Context, args: FactsArgs) -> Result<()> {
+    let cwd = std::env::current_dir()?;
+    let node = || super::stealth_select::selected(&cwd, &args.target_pair);
     match args.command {
-        FactsSubcommand::Check(args) => super::facts_check::run(ctx, &args),
+        FactsSubcommand::Check(check) => host::check(ctx, check, &args.target_pair),
         FactsSubcommand::List {
             package,
             status,
             indeterminate,
-        } => with_project_root(|root| {
-            list(root, package.as_deref(), status.as_deref(), indeterminate)
-        }),
-        FactsSubcommand::Get { address } => with_project_root(|root| get(root, &address)),
+        } => list(
+            &node()?.selected_root,
+            package.as_deref(),
+            status.as_deref(),
+            indeterminate,
+        ),
+        FactsSubcommand::Get { address } => get(&node()?.selected_root, &address),
         FactsSubcommand::Set {
             address,
             status,
             comment,
-        } => with_project_root(|root| set(root, address, &status, comment)),
-        FactsSubcommand::Rm { address } => with_project_root(|root| rm(root, &address)),
-        FactsSubcommand::Sync { write } => with_project_root(|root| sync_command(root, write)),
+        } => set(&node()?.selected_root, address, &status, comment),
+        FactsSubcommand::Rm { address } => rm(&node()?.selected_root, &address),
+        FactsSubcommand::Sync { write } => {
+            let selected = node()?;
+            sync_command(
+                &selected.selected_root,
+                selected.bound_target.as_deref(),
+                write,
+            )
+        }
         FactsSubcommand::Adopt { package, prefix } => {
-            with_project_root(|root| adopt(root, &package, prefix.as_deref()))
+            adopt(&node()?.selected_root, &package, prefix.as_deref())
         }
-        FactsSubcommand::Clean { dry_run } => with_project_root(|root| clean(root, dry_run)),
-        FactsSubcommand::Report { package } => {
-            with_project_root(|root| report(root, package.as_deref()))
-        }
+        FactsSubcommand::Clean { dry_run } => clean(&node()?.selected_root, dry_run),
+        FactsSubcommand::Report { package } => report(&node()?.selected_root, package.as_deref()),
     }
-}
-
-fn with_project_root<T>(operation: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
-    let cwd = std::env::current_dir()?;
-    let root = super::resolve_project_root(&cwd)?;
-    operation(&root)
 }
 
 fn list(
@@ -450,10 +457,10 @@ fn materialised_slot(root: &Path, package: &str) -> Result<Option<PathBuf>> {
     }
 }
 
-fn sync_command(root: &Path, write: bool) -> Result<()> {
+fn sync_command(root: &Path, bound_target: Option<&Path>, write: bool) -> Result<()> {
     let mut registry = Registry::load(root)?;
     if write {
-        let applied = sync::reconcile(root, &mut registry)?;
+        let applied = sync::reconcile_with_target(root, bound_target, &mut registry)?;
         if applied.is_empty() {
             println!("facts sync: clean");
         } else {
@@ -465,7 +472,7 @@ fn sync_command(root: &Path, write: bool) -> Result<()> {
                 applied.len()
             );
         }
-        let remaining = sync::check(root, &registry)?;
+        let remaining = sync::check_with_target(root, bound_target, &registry)?;
         if !remaining.is_empty() {
             bail!(
                 "facts sync: {} mismatch(es) remain after write",
@@ -475,7 +482,7 @@ fn sync_command(root: &Path, write: bool) -> Result<()> {
         return Ok(());
     }
 
-    let mismatches = sync::check(root, &registry)?;
+    let mismatches = sync::check_with_target(root, bound_target, &registry)?;
     if mismatches.is_empty() {
         println!("facts sync: clean");
         return Ok(());

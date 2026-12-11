@@ -53,6 +53,7 @@ impl WhereHit {
             version,
             layer: source.layer.clone(),
             editable_source_path: source.editable_source_path.clone(),
+            authored_lines: None,
             lane_offset: None,
             snippet: snippet.into(),
         }

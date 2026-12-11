@@ -555,6 +555,8 @@ pub fn check_project_with_target(
     for check in all_checks() {
         if check.id() == CheckId::LoweredMirror && bound_target.is_some() {
             LoweredMirrorCheck::run_with_target(project_root, bound_target, &mut report);
+        } else if check.id() == CheckId::FactsSync {
+            FactsSyncCheck::run_with_target(project_root, bound_target, &mut report);
         } else {
             check.run(project_root, &opts, &mut report);
         }

@@ -41,6 +41,7 @@ pub(crate) struct SourceCoord {
     pub kind: RequirementSourceKind,
     pub package: String,
     pub root: Option<PathBuf>,
+    pub bound_target: Option<PathBuf>,
     pub locked: bool,
     pub content_hash: Option<String>,
     pub selection: Option<vibe_core::manifest::LockedPackage>,
@@ -121,6 +122,7 @@ pub(crate) fn enumerate(
         host.clone(),
         SourceCoord {
             kind: RequirementSourceKind::Host,
+            bound_target: selected.bound_target.clone(),
             package: host.clone(),
             root: Some(selected_root.to_path_buf()),
             locked: false,
@@ -171,6 +173,7 @@ pub(crate) fn enumerate(
                 package.clone(),
                 SourceCoord {
                     kind: RequirementSourceKind::Package,
+                    bound_target: None,
                     package,
                     root: slot.is_dir().then_some(slot),
                     locked: true,
@@ -205,6 +208,7 @@ pub(crate) fn enumerate(
             package.clone(),
             SourceCoord {
                 kind: RequirementSourceKind::Package,
+                bound_target: None,
                 package: package.clone(),
                 root: None,
                 locked: false,
@@ -278,7 +282,12 @@ pub(crate) fn observe(
             }
         }
     } else {
-        observe_authored_source(root, &coord.package, kind)
+        vibe_facts::observe_authored_source_anchored(
+            root,
+            coord.bound_target.as_deref(),
+            &coord.package,
+            kind,
+        )
     };
     match observed {
         Ok(AuthoredSourceObservation::Available {

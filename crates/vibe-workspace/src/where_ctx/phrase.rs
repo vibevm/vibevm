@@ -52,6 +52,7 @@ fn hit(owner: &Origin, uri: Option<&str>, offset: Option<usize>, line: &str) -> 
         version: owner.version.clone(),
         layer: owner.layer.clone(),
         editable_source_path: owner.editable_source_path.clone(),
+        authored_lines: None,
         lane_offset: offset.map(|n| n as u64),
         snippet: line.into(),
     }

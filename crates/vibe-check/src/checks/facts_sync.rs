@@ -19,6 +19,15 @@ impl Check for FactsSyncCheck {
     }
 
     fn run(&self, project_root: &Path, _opts: &CheckOptions, report: &mut CheckReport) {
+        Self::run_with_target(project_root, None, report);
+    }
+}
+impl FactsSyncCheck {
+    pub fn run_with_target(
+        project_root: &Path,
+        bound_target: Option<&Path>,
+        report: &mut CheckReport,
+    ) {
         let home = project_root.join(vibe_core::layout::current_vibefacts_root());
         if !home.exists() {
             return;
@@ -35,7 +44,7 @@ impl Check for FactsSyncCheck {
                 return;
             }
         };
-        let mismatches = match sync::check(project_root, &registry) {
+        let mismatches = match sync::check_with_target(project_root, bound_target, &registry) {
             Ok(mismatches) => mismatches,
             Err(error) => {
                 report.err(

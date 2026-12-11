@@ -111,7 +111,7 @@ fn file(root: &Path, rel: &Path) -> Option<PathBuf> {
     (path.starts_with(root) && path.is_file()).then_some(path)
 }
 
-fn manifest(root: &Path) -> Option<Manifest> {
+pub(super) fn manifest(root: &Path) -> Option<Manifest> {
     Manifest::parse_str(&fs::read_to_string(file(root, Path::new(Manifest::FILENAME))?).ok()?).ok()
 }
 

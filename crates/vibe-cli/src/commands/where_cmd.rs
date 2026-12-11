@@ -46,8 +46,11 @@ pub fn run(ctx: &output::Context, args: WhereArgs) -> Result<()> {
         for hit in report.hits {
             writeln!(
                 out,
-                "{}  {}  {}",
+                "{}{}  {}  {}",
                 hit.editable_source_path.as_deref().unwrap_or("?"),
+                hit.authored_lines
+                    .map(|(a, b)| format!(":{a}-{b}"))
+                    .unwrap_or_default(),
                 hit.spec_uri.as_deref().unwrap_or("?"),
                 hit.snippet
             )?;

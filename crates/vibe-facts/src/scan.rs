@@ -247,13 +247,27 @@ pub fn observe_authored_source(
     package_coordinate: &str,
     source_kind: SourceKind,
 ) -> Result<AuthoredSourceObservation, RegistryError> {
+    observe_authored_source_anchored(source_root, None, package_coordinate, source_kind)
+}
+
+/// Observe the host with dialect rows read from their explicitly admitted checkout.
+pub fn observe_authored_source_anchored(
+    source_root: &Path,
+    bound_target: Option<&Path>,
+    package_coordinate: &str,
+    source_kind: SourceKind,
+) -> Result<AuthoredSourceObservation, RegistryError> {
     split_coordinate(package_coordinate)?;
     let policy = vibe_spec::source_policy::observe_package_policy(source_root)?;
     let observation = observe_with_policy(source_root, package_coordinate, source_kind, &policy)?;
     match source_kind {
-        SourceKind::Host => {
-            dialect::with_dialect_sources(source_root, package_coordinate, &policy, observation)
-        }
+        SourceKind::Host => dialect::with_dialect_sources(
+            source_root,
+            bound_target,
+            package_coordinate,
+            &policy,
+            observation,
+        ),
         SourceKind::Package => {
             dialect::with_slot_trees(source_root, package_coordinate, &policy, observation)
         }
@@ -567,4 +581,7 @@ pub use installed::observe_installed_source;
 
 mod dialect;
 mod host;
-pub use dialect::{DialectCaptureLimits, capture_dialect_tree, capture_dialect_tree_anchored};
+pub(crate) use dialect::RowCapture;
+pub use dialect::{
+    DialectCaptureLimits, capture_dialect_row, capture_dialect_tree, capture_dialect_tree_anchored,
+};

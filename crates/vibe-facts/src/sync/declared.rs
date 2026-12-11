@@ -51,5 +51,7 @@ pub(super) fn load(
         facts: snapshot,
         policy,
         captured,
+        legacy: None,
+        dialects: Vec::new(),
     })
 }

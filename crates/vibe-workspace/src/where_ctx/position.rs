@@ -106,12 +106,21 @@ impl Selection {
             }
             return Ok(hits);
         }
-        let mut hits = phrase::phrase_hits_anchored(
-            &self.root,
-            "project",
-            query,
-            self.bound_target.as_deref(),
-        )?;
+        let dialect_hits = if query.starts_with("spec://") || query.starts_with('#') {
+            super::dialect::hits(&self.root, self.bound_target.as_deref(), query)?
+        } else {
+            Vec::new()
+        };
+        let mut hits = if dialect_hits.is_empty() {
+            phrase::phrase_hits_anchored(
+                &self.root,
+                "project",
+                query,
+                self.bound_target.as_deref(),
+            )?
+        } else {
+            dialect_hits
+        };
         let folded: String = query.chars().flat_map(char::to_lowercase).collect();
         hits.retain(|h| {
             h.lane_offset.is_some()
@@ -244,6 +253,7 @@ fn lane(
             version: o.version,
             layer: o.layer,
             editable_source_path: o.editable_source_path,
+            authored_lines: None,
             lane_offset: None,
             snippet: line.into(),
         }

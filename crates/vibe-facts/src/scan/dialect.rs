@@ -26,6 +26,7 @@ use crate::{AuthoredUnit, DialectOrigin, RegistryError, UnitSpace, authored_fact
 #[spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-081#SOURCE-SCAN-DIALECT-BRANCH")]
 pub(super) fn with_dialect_sources(
     root: &Path,
+    bound_target: Option<&Path>,
     coordinate: &str,
     policy: &PackagePolicyObservation,
     observation: AuthoredSourceObservation,
@@ -46,17 +47,13 @@ pub(super) fn with_dialect_sources(
     else {
         return Ok(observation);
     };
-    let project = hold(root)?;
     let node_rows = policy.source_rows().unwrap_or_default();
     let mut addresses: BTreeSet<_> = facts.iter().map(|fact| fact.address.clone()).collect();
     let mut captures = Vec::new();
     let mut duplicate = None;
     for (row, source) in rows {
         let directory = row.selector().path();
-        let (Some(recipe), Some(area)) = (
-            vibe_dialect::recipe(&source.dialect, &source.edition),
-            vibe_dialect::area(&source.dialect, &source.edition),
-        ) else {
+        let Some(recipe) = vibe_dialect::recipe(&source.dialect, &source.edition) else {
             return Err(SourcePolicyError {
                 kind: SourcePolicyErrorKind::Unsupported,
                 root: root.to_owned(),
@@ -69,10 +66,10 @@ pub(super) fn with_dialect_sources(
             }
             .into());
         };
-        let tree = capture_in(&project, directory, area, node_rows)?;
-        captures.push((directory, area, witnesses(directory, &tree)));
+        let capture = RowCapture::new(root, bound_target, row, node_rows, false)?;
+        let tree = &capture.tree;
         let mount = vibe_core::manifest::mount_directory(&source.mount);
-        let lowered = recipe.lower(&tree);
+        let lowered = recipe.lower(tree);
         for document in lowered.documents {
             let path = format!("{mount}/{}.xml", document.path);
             let prefix = address_prefix(coordinate, &path)?;
@@ -110,24 +107,15 @@ pub(super) fn with_dialect_sources(
                 units.push(unit);
             }
         }
+        captures.push((capture, directory));
         diagnostics.extend(lowered.diagnostics.into_iter().map(|mut diagnostic| {
             diagnostic.file = diagnostic.file.map(|file| node_path(directory, &file));
             diagnostic
         }));
     }
-    for (directory, area, captured) in captures {
-        let current = capture_in(&project, directory, area, node_rows)?;
-        if witnesses(directory, &current) != captured {
-            return Err(SourcePolicyError {
-                kind: SourcePolicyErrorKind::Changed,
-                root: root.to_owned(),
-                reason: format!(
-                    "the files of dialect source `{directory}` changed while they were observed"
-                ),
-            }
-            .into());
-        }
-        documents.extend(captured);
+    for (capture, directory) in captures {
+        capture.recheck(node_rows)?;
+        documents.extend(witnesses(directory, &capture.tree));
     }
     policy.recheck_unchanged()?;
     documents.sort_by(|a, b| a.path.cmp(&b.path));
@@ -351,26 +339,7 @@ pub fn capture_dialect_tree_anchored(
     row: &SourceDescriptor,
     limits: DialectCaptureLimits,
 ) -> Result<SourceTree, RegistryError> {
-    let project = if row.anchor() == vibe_core::manifest::SourceAnchor::Target {
-        let target = target_root.ok_or_else(|| {
-            held(
-                project_root,
-                "anchor = \"target\" requires --source-dir or a bound stealth checkout",
-            )
-        })?;
-        let host = hold(project_root)?;
-        let target_project = Project::open(target).map_err(|e| held(target, e))?;
-        let target = target_project.root_path();
-        if target.starts_with(host.root_path()) || host.root_path().starts_with(target) {
-            return Err(held(
-                target,
-                "target checkout must be disjoint from the Vibe project",
-            ));
-        }
-        target_project
-    } else {
-        hold(project_root)?
-    };
+    let project = anchored_root(project_root, target_root, row)?;
     let root = project.root_path();
     let source = row
         .dialect()
@@ -383,6 +352,7 @@ pub fn capture_dialect_tree_anchored(
         area,
         std::slice::from_ref(row),
         limits,
+        false,
     )
 }
 
@@ -400,6 +370,7 @@ fn capture_in(
         area,
         node_rows,
         DialectCaptureLimits::default(),
+        false,
     )
 }
 
@@ -409,6 +380,7 @@ fn capture_limited(
     area: &[AreaPath],
     node_rows: &[SourceDescriptor],
     limits: DialectCaptureLimits,
+    required: bool,
 ) -> Result<SourceTree, RegistryError> {
     let components: Vec<&str> = if directory == "." {
         Vec::new()
@@ -418,6 +390,12 @@ fn capture_limited(
     let base = project
         .dir_if_present(&components)
         .map_err(|error| held(&project.root_path().join(directory), error))?;
+    if required && base.is_none() {
+        return Err(held(
+            &project.root_path().join(directory),
+            "declared dialect directory is absent",
+        ));
+    }
     let mut files = Vec::new();
     if let Some(base) = base {
         let walk = Walk {
@@ -531,3 +509,9 @@ fn limit_error(path: &Path, limit: &'static str, maximum: usize) -> RegistryErro
         maximum,
     }
 }
+
+#[path = "dialect_capture.rs"]
+mod checked;
+pub(crate) use checked::RowCapture;
+use checked::anchored_root;
+pub use checked::capture_dialect_row;

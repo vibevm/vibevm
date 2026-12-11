@@ -13,6 +13,8 @@ pub struct WhereHit {
     pub version: Option<String>,
     pub layer: Option<String>,
     pub editable_source_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authored_lines: Option<(u32, u32)>,
     pub lane_offset: Option<u64>,
     pub snippet: String,
 }
@@ -64,6 +66,7 @@ mod tests {
             version: None,
             layer: None,
             editable_source_path: None,
+            authored_lines: None,
             lane_offset,
             snippet: "A".into(),
         };

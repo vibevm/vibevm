@@ -29,7 +29,10 @@ pub fn run(ctx: &Context, args: CoverageArgs) -> Result<()> {
         format,
         &evidence,
         &today,
-        &HostTraceCoverage,
+        &HostTraceCoverage::with_target(
+            selected.selected_root.clone(),
+            selected.bound_target.clone(),
+        ),
     )?;
     if ctx.is_json() {
         println!("{}", serde_json::to_string_pretty(&report)?);
