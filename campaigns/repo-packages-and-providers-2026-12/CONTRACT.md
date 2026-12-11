@@ -1,177 +1,341 @@
-# Frozen Mode 2 Contract — `repo-packages-and-providers-2026-12`
+# Frozen Mode 2 Contract (Gate F Rev 2) — `repo-packages-and-providers-2026-12`
 
 - **VibeSDD Change:** `chg-8f1569ab24a8d9fcd767e1118b99fb16`
 - **Owning Spec:** `vibevm/vibespecs/common/PROP-097-repo-packages-and-ecosystem-providers.xml`
-- **Hard Line Cap:** Every touched or created `.rs` file MUST stay strictly `< 600` physical lines (`wc -l`). Files listed at `>= 480` lines in the Mode 1 audits MUST delegate new logic to extracted child modules rather than growing past `590` lines.
+- **Line-Cap Rule:** Every touched or created **authored** `.rs` file (excluding codegen outputs under `/generated/`, per `conform.toml:25`) MUST stay strictly `< 600` physical lines (`wc -l`). Baseline files at `>= 580` lines (`document.rs` 582, `document/validation.rs` 585, `project.rs` 597, `global_registry.rs` 595, `main.rs` 594, `cli/pkg.rs` 596, `cli/app.rs` 598, `commands/search.rs` 585, `commands/outdated.rs` 599, `commands/registry/publish.rs` 599) MUST extract submodules before adding new arms/flags.
 
 ---
 
-## 1. Vocabulary & Manifest Contracts (`RPP-01`)
+## 1. Wave 1 Core Vocabulary, Schemas & Locked Registry Writer (`RPP-01`)
 
-### 1.1 `PackageKind::Repo` (`kind = "repo"`)
-- Append `"repo"` after `"remap"` in `formats/vocabularies.json` (`package_kind` array, 10 items total).
-- Add `PackageKind::Repo` (`as_str() => "repo"`, `PackageKind::ALL: [PackageKind; 10]`, `pub const fn is_repo(self) -> bool`).
-- Run `cargo xtask codegen` so `crates/vibe-wire/src/generated/**` updates cleanly from canonical schemas (`schemas/extensions_report.jtd.json`, `schemas/doc_manifest.jtd.json`, `crates/vibe-cli/resources/package-tree.schema.v1.json`, `package-tree.schema.v2.json`), and update every parity site enforced by `crates/vibe-wire/tests/vocabulary_parity.rs` (including `VIBEVM-SPEC.md` §4.1, `PROP-000.xml`, `vibevm/vibespecs/boot/00-core.xml` `"ten installable kinds"` + parity test needle).
+### 1.1 `PackageKind::Repo` (`kind = "repo"`) & Complete Parity Closure
+- Append `"repo"` after `"remap"` in `formats/vocabularies.json` (10 kinds total).
+- Update `schemas/extensions_report.jtd.json`, `schemas/doc_manifest.jtd.json`, `schemas/index_cli/e1/list_report.jtd.json` (prose), `schemas/self_apply_report.jtd.json` (add `"provider"` to registry type enum AND optional `"provided_by": { "type": "string" }` on registry rows), `crates/vibe-cli/resources/package-tree.schema.v1.json`, and `package-tree.schema.v2.json`.
+- Run `TMPDIR=/tmp cargo run --locked -p xtask -- codegen` (never hand-edit `/generated/`).
+- Update `crates/vibe-core/src/package_ref/kind.rs` (`PackageKind::Repo`, `ALL: [PackageKind; 10]`, `pub const fn is_repo(self) -> bool`), `crates/vibe-core/src/package_ref/tests.rs`, `crates/vibe-core/src/error.rs`, `crates/vibe-wire/src/behaviour/vocabularies.rs`, `crates/vibe-wire/tests/{vocabulary_parity.rs,open_vocabulary.rs}`, `crates/vibe-index/src/{scanner/manifest.rs,cli/list.rs,cli/search.rs}`, `crates/vibe-doc/src/{manifest/card.rs,media/placeholder.rs}`, `crates/vibe-mcp/src/skill_template.md`, `crates/vibe-cli/src/{cli.rs,cli/init.rs,cli/pkg.rs,cli/pkg/discovery.rs,commands/extensions.rs,commands/init/kinds.rs,commands/init/prompts.rs}`, `xtask/src/{batch_review/refs.rs,codegen/vocabulary/tests.rs}`, `VIBEVM-SPEC.md` (§4.1 + inline lists + glossary), `vibevm/vibespecs/common/PROP-000.xml`, and `vibevm/vibespecs/boot/00-core.xml` (`"ten installable kinds"`).
 
-### 1.2 `[[repository]]` in `kind = "repo"` Manifests (`vibe_core::manifest::RepoEntryDecl`)
-```toml
-[[repository]]
-alias = "arcade-vault"          # Required valid registry alias (not "default" or "vibespecs")
-type = "spot"                   # "monorepo" | "github" | "gitverse" | "localdir" | "spot" ("torrent" reserved -> clear unsupported error in v1)
-url = "https://..."             # Required for Git/localdir and plain Spot; omitted when `access_file` is set
-index_url = "https://..."       # Optional for Git registries ("none" allowed)
-carrier = "raw"                 # Optional for plain Spot
-repo_id = "..."                 # Optional expected Spot repo_id
-depth = 20                      # Optional Spot depth
-access_file = "spot-access.json" # Optional package-relative regular file path (valid only when `type = "spot"`, mutually exclusive with `carrier = "raw"`)
-```
-- **Data-only enforcement:** When `package.kind == PackageKind::Repo`, at least one `[[repository]]` entry is required, and ALL executable/content tables (`application`, `installer_options`, `package_provider`, `binary`, `mcp_server`, `boot_snippet`, `extension`, `mechanism`, `skill`, `remap`, `documents`, `sources`, `requires`, `recommends`) MUST be absent (reject during `Manifest` validation). Conversely, `[[repository]]` is forbidden on non-`Repo` kinds.
+### 1.2 Top-Level `[[repository]]` & `[[package_provider]]` in `vibe.toml`
+- **Top-level `[[repository]]` (`Manifest.repository: Vec<RepoEntryDecl>` in `crates/vibe-core/src/manifest/package/repo_decl.rs`):**
+  ```rust
+  #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+  #[serde(deny_unknown_fields)]
+  pub struct RepoEntryDecl {
+      pub alias: String,
+      #[serde(rename = "type")]
+      pub registry_type: RegistryType, // Monorepo | Github | Gitverse | Localdir | Spot (Provider forbidden here!)
+      #[serde(default, skip_serializing_if = "Option::is_none")]
+      pub url: Option<String>,
+      #[serde(default, skip_serializing_if = "Option::is_none")]
+      pub index_url: Option<String>,
+      #[serde(default, skip_serializing_if = "Option::is_none")]
+      pub carrier: Option<crate::spot::SpotCarrier>,
+      #[serde(default, skip_serializing_if = "Option::is_none")]
+      pub repo_id: Option<String>,
+      #[serde(default, skip_serializing_if = "Option::is_none")]
+      pub depth: Option<u32>,
+      #[serde(default, skip_serializing_if = "Option::is_none")]
+      pub access_file: Option<String>, // Validated single-file relative path, no `..`, only for Spot without `carrier = "raw"`
+  }
+  ```
+  - **Positive allowlist on `kind = "repo"` (`H5`):** When `package.kind == PackageKind::Repo`, `repository` MUST be non-empty (`>= 1`), and ONLY `[package]`, `[compatibility]`, and `[[repository]]` are permitted on `Manifest` — every other top-level `Manifest` field (`project`, `workspace`, `requires`, `requires_any`, `recommends`, `suggests`, `features`, `boot_snippet`, `skill`, `mcp_server`, `binary`, `extension`, `mechanism`, `application`, `installer_options`, `package_provider`, `remap`, `documents`, `compile`, `processes`, `bootstrap`, `registry`, `mirror`, `override`, `policy`, `source_policy`) MUST be empty/`None`! Conversely, `[[repository]]` is rejected when `package.kind != Repo`.
+- **Top-level `[[package_provider]]` (`Manifest.package_provider: Vec<PackageProviderDecl>` in `crates/vibe-core/src/manifest/package/provider_decl.rs`):**
+  ```rust
+  #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+  #[serde(deny_unknown_fields)]
+  pub struct PackageProviderDecl {
+      pub id: String,
+      pub title: String,
+      pub namespace_group: Group,
+      pub protocol: String, // must equal "vibe-pkg-provider/1"
+      #[serde(default)]
+      pub capabilities: Vec<String>,
+      pub transport: ProviderTransportDecl,
+  }
+  #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+  #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+  pub enum ProviderTransportDecl {
+      Cli { launcher: String },
+      Http { url: String },
+      Grpc { endpoint: String },
+  }
+  ```
+  - Allowed ONLY when `package.kind == PackageKind::App` and `application.is_some()`.
+  - `id`: lowercase LDH `[a-z][a-z0-9-]{1,31}` (no trailing `-`), disjoint from all 10 `PackageKind` names and `["default", "vibespecs", "http", "https", "file", "git", "spot", "tg"]`.
+  - `namespace_group`: MUST NOT equal `"org.vibevm"` or start with `"org.vibevm."` unless the declaring `package.group` itself equals `"org.vibevm"` or starts with `"org.vibevm."`.
+  - When `transport` is `Cli { launcher }`, EVERY `[[installer_options]]` entry in the manifest MUST declare a non-GUI launcher with `id == launcher` (`M4`).
 
-### 1.3 `[[package_provider]]` in `kind = "app"` Manifests (`vibe_core::manifest::PackageProviderDecl`)
-```toml
-[[package_provider]]
-id = "steam"                        # Lowercase LDH `[a-z][a-z0-9-]*`, len 2..=32; forbidden: any PackageKind name + ["default","vibespecs","http","https","file","git","spot","tg"]
-title = "Mini-Steam Store"
-namespace_group = "io.arcade.steam" # Valid `Group`; cannot equal "org.vibevm" or start with "org.vibevm." unless `package.group` itself starts with "org.vibevm."
-protocol = "vibe-pkg-provider/1"    # Exact v1 protocol tag
-capabilities = ["search", "resolve", "versions", "install", "uninstall"]
-
-[package_provider.transport]
-kind = "cli"                        # Tagged enum `ProviderTransportDecl`: `Cli { launcher: String }`, `Http { url: String }`, `Grpc { endpoint: String }`
-launcher = "mini-steam-provider"    # For `Cli`: must match a launcher ID declared in `[application]` / `[[installer_options]]`
-```
-- Allowed ONLY on `package.kind == PackageKind::App` with `[application]`. Duplicate `id` or `namespace_group` within a manifest is a validation error.
-
-### 1.4 `RegistrySection` Provenance & `RegistryType::Provider`
-- Add `pub provided_by: Option<String>` to `RegistrySection` (and `Raw` in `crates/vibe-core/src/manifest/project/spot.rs`, `#[serde(default, skip_serializing_if = "Option::is_none")]`), validated when `Some` to have `<group>/<name>@<semver>` shape.
-- Add `RegistryType::Provider` (`"provider"`) and `pub provider: Option<ProviderRegistryConfig>` on `RegistrySection`:
+### 1.3 `RegistrySection`, `RegistryType::Provider`, and Shared Locked Atomic Writer
+- `RegistrySection` gains:
+  ```rust
+  pub provided_by: Option<String>, // validated "<group>/<name>@<semver>"
+  pub provider: Option<ProviderRegistryConfig>,
+  ```
+  where:
   ```rust
   #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
   pub struct ProviderRegistryConfig {
       pub provider_id: String,
       pub namespace_group: Group,
-      pub provider_package: String, // "<group>/<name>@<version>"
+      pub provider_package: String, // "<group>/<name>@<semver>"
   }
   ```
-  Serialized as flat `provider_id`, `namespace_group`, `provider_package` keys on `type = "provider"` `[[registry]]` tables in `registry.toml` (with no `url` key on disk, `url: String::new()` in memory, just like `RegistryType::Spot`).
-- Non-provider registry consumers (`multi_registry_resolver`, `registry config list`, `workspace_tui/repos`, `vvm/site`, `schemas/self_apply_report.jtd.json`) handle `RegistryType::Provider` explicitly without falling through to `git clone`.
-
----
-
-## 2. `.vibepkg` & `kind = "repo"` Enrollment Engine (`RPP-02`, `crates/vibe-registry`)
-
-### 2.1 `.vibepkg` Packing & Verification (`crates/vibe-registry/src/vibepkg.rs`)
-- `pack_vibepkg(source_dir: &Path, out_file: &Path, force: bool) -> Result<PackedVibepkg>`:
-  - Reads and validates `source_dir/vibe.toml` (`Manifest::read` + `require_package()`).
-  - Stages/packs clean shippable files (skipping `.git`, `.vibe`, `target`) into deterministic gzipped tar bytes via `spot::wire::pack_package_dir`, self-decodes into a temp dir to verify canonical tree SHA-256 and validate every referenced `access_file` (via `SpotAccessFile::from_json_bytes`), and writes `out_file` atomically via same-dir temp file + rename (`0600` on Unix if `kind == Repo` with any `access_file`).
-- `inspect_and_extract_local_archive(archive_path: &Path, temp_parent: &Path) -> Result<ExtractedArchive>`:
-  - Enforces bounded file size (`<= 256 MiB`), sniffs gzip (`1f 8b`) vs ZIP (`50 4b 03 04`) magic bytes regardless of `.vibepkg` / `.tar.gz` / `.zip` extension, extracts into a `0700` temp directory via Spot's hardened tar/zip decoders (`spot::wire`), validates `vibe.toml`, and computes both `archive_sha256` and canonical `tree_sha256`.
-
-### 2.2 Secret-Aware `repo` Package Enrollment & Spot Export (`crates/vibe-registry/src/repo_packages/`)
-- **Receipt ledger:** `<settings>/repos/installed/<group>__<name>.json` (`0600`, atomic temp+rename):
+- `RegistryType` gains `Provider` (`"provider"`), with `RegistryType::is_git(self)` returning `false` for `Localdir | Spot | Provider` (`crates/vibe-core/src/manifest/project/registry_type.rs:115`)!
+- Update ALL `RegistrySection` struct literals and `RegistryType` dispatch sites across `vibe-core`, `vibe-registry` (`multi_registry_resolver/catalog.rs`, `git_failure/roster.rs`, test fixtures), `vibe-doc`, `vibe-package-source` (test literal only; never touch `fence_tests.rs` or deps!), and `vibe-cli` (`registry/config`, `workspace_tui/repos`, `vvm/site`, `registry/publish`, `registry/mirror`, `tg_spot/copy`, `commands/search.rs` temporary skip arm replaced in `RPP-05`) so Wave 1 passes `cargo check --locked --workspace --all-targets` independently!
+- **Shared Locked Atomic `registry.toml` Mutator (`crates/vibe-core/src/global_registry/atomic_lock.rs`, owned by `RPP-01`):**
   ```rust
-  pub struct InstalledRepoPackageReceipt {
-      pub schema: u32, // 1
-      pub group: Group,
-      pub name: String,
-      pub version: semver::Version,
-      pub content_hash: String,
-      pub source_origin: String, // e.g. "vibepkg:sha256:..." or registry URL
-      pub description: Option<String>,
-      pub owned_registries: Vec<OwnedRegistryRecord>,
-  }
-  pub struct OwnedRegistryRecord {
-      pub alias: String,
-      pub registry_type: RegistryType,
-      pub spot_repo_id: Option<String>,
-      pub spot_key_ref: Option<String>,
-      pub has_plain_locator: bool,
-  }
+  pub fn mutate_registry_file_locked<T, F>(reg_path: &Path, f: F) -> std::result::Result<T, GlobalRegistryError>
+  where
+      F: FnOnce(&mut GlobalRegistryConfig) -> std::result::Result<T, GlobalRegistryError>;
   ```
-- **Enrollment (`enroll_repo_package`):**
-  1. Preflight all `[[repository]]` entries against `~/.vibe/registry.toml`: reject reserved aliases (`default`, `vibespecs`), duplicate aliases in the same package, unsupported `torrent` / unknown transport, or any existing `[[registry]]` row in `registry.toml` whose `name == alias` and whose `provided_by` is `None` or belongs to a DIFFERENT `<group>/<name>`! (Upgrading/reinstalling the SAME `<group>/<name>` may update its own rows and preserves an existing `enabled = false`).
-  2. Never insert a `kind = "repo"` package carrying `access_file` into `<settings>/cache/`! Read `access_file` directly from the `0700` private extraction stage, validate `SpotAccessFile`, connect & verify live head when online (honoring `JoinConsentPrompt` / `--yes`; refusing cleanly under `--offline` before writing keys or rows), store secrets via Spot's existing `<settings>/tg/private/keys/<key_ref>.json` (`store_repo_key`), construct secret-free `RegistrySection` rows with `provided_by = Some("<group>/<name>@<version>")`, write the receipt, and atomically replace `registry.toml` (`toml_preserve`).
-- **Uninstallation (`uninstall_repo_package`):**
-  1. Load receipt by `<group>/<name>` (or unique bare `name` among installed `repo` receipts).
-  2. Remove rows from `registry.toml` where `name == owned.alias` and `provided_by` matches `<group>/<name>@...` (if `keep_repo == true`, strip `provided_by` instead of removing the row).
-  3. Re-scan remaining `registry.toml` rows and remaining receipts: for each removed `spot_key_ref` referenced nowhere else, delete `<settings>/tg/private/keys/<key_ref>.json` (and plain locator `<settings>/tg/private/locators/<alias>/<repo_id>` if `has_plain_locator`). Remove the receipt file.
-- **Export from Enrolled Spot Repo (`export_spot_repo_package`):**
-  - Reads `alias` from `registry.toml` + Spot private key store (`<settings>/tg/private/keys/<key_ref>.json` or plain URL), builds a `0700` temp package directory with `vibe.toml` (`kind = "repo"`) + `spot-access.json` (if encrypted), runs `pack_vibepkg` into `out_file` (`0600`), and deletes the temp directory immediately.
+  Acquires an OS advisory file lock on `<reg_path>.lock`, loads `GlobalRegistryConfig` (defaulting to empty if `reg_path` does not exist yet), runs `f(&mut cfg)`, renders via `toml_preserve::render_preserving`, writes to a sibling temporary file, fsyncs, and atomically renames over `reg_path`! Both `RPP-02` and `RPP-03` MUST use `mutate_registry_file_locked` for all `registry.toml` writes.
 
 ---
 
-## 3. External Package Provider Protocol & Synthesis Engine (`RPP-03`, `crates/vibe-app/src/provider/`)
+## 2. Frozen Wave 2a API (`RPP-02`, `crates/vibe-registry`)
 
-### 3.1 Wire Protocol `vibe-pkg-provider/1` (JSON over stdio)
-- **Invocation:** Exact resolved launcher from `Index.installations[provider_package]` (`app_root` + `resolve_launcher` yielding `(program, prefix_args, cwd, launcher_env)`), invoked with `<prefix_args...> --vibe-provider-rpc`, `stdin` carrying one UTF-8 JSON object + `\n`, `env_clear()` + curated bootstrap env (`PATH`, `PATHEXT`, `SystemRoot`, `SYSTEMDRIVE`, `WINDIR`, `TEMP`, `TMP`, `TMPDIR`, `HOME`, `USERPROFILE`, `LANG`, `LC_ALL`, `PYTHONIOENCODING=utf-8`, `PYTHONUTF8=1`, plus `launcher_env`).
-- **Budgets:** Metadata ops (`info`, `search`, `resolve`, `versions`): 15s wall deadline, 2 MiB stdout, 64 KiB stderr. Lifecycle ops (`install`, `uninstall`): 300s wall deadline, 2 MiB stdout, 256 KiB stderr. Process killed and reaped on timeout/overflow.
-- **Operations:**
-  - `{"protocol":"vibe-pkg-provider/1","op":"info"}` → `{"protocol":"vibe-pkg-provider/1","ok":true,"provider_id":"steam","title":"...","capabilities":[...]}`
-  - `{"protocol":"vibe-pkg-provider/1","op":"search","query":"snake","limit":20}` → `{"protocol":"vibe-pkg-provider/1","ok":true,"hits":[{"external_id":"snake","name":"snake","version":"1.0.0","title":"Terminal Snake","description":"...","keywords":["game"]}]}`
-  - `{"protocol":"vibe-pkg-provider/1","op":"versions","query":"snake"}` → `{"protocol":"vibe-pkg-provider/1","ok":true,"name":"snake","versions":["1.0.0","1.1.0"]}`
-  - `{"protocol":"vibe-pkg-provider/1","op":"resolve","query":"snake","version_req":"*","platform":"linux","arch":"x86_64"}` →
-    ```json
-    {
-      "protocol": "vibe-pkg-provider/1",
-      "ok": true,
-      "external_id": "1001",
-      "name": "snake",
-      "version": "1.0.0",
-      "title": "Terminal Snake",
-      "description": "Classic terminal Snake game",
-      "license": "MIT",
-      "commands": [
-        {
-          "name": "snake",
-          "executable": "command:python3",
-          "args": ["$app_root/snake.py"],
-          "gui": false
-        }
-      ]
-    }
-    ```
-  - `{"protocol":"vibe-pkg-provider/1","op":"install","external_id":"1001","name":"snake","version":"1.0.0","stage_dir":"/path/to/payload","offline":false}` →
-    - Optional preceding stdout lines: `{"event":"progress","message":"Downloading snake...","bytes":2048,"total":4096}`
-    - Final stdout JSON object: `{"protocol":"vibe-pkg-provider/1","ok":true,"installed_files":["snake.py"]}`
-  - `{"protocol":"vibe-pkg-provider/1","op":"uninstall","external_id":"1001","name":"snake","version":"1.0.0","app_root":"/path/to/installed/slot"}` → `{"protocol":"vibe-pkg-provider/1","ok":true}`
-  - Error response on any op: `{"protocol":"vibe-pkg-provider/1","ok":false,"code":"not_found|...","message":"..."}` (mapped to typed `ProviderError::NotFound` vs operational failure; raw stderr/ secrets never echoed unchecked).
+### 2.1 `crates/vibe-registry/src/vibepkg.rs`
+```rust
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PackedVibepkg {
+    pub group: Group,
+    pub name: String,
+    pub version: semver::Version,
+    pub kind: PackageKind,
+    pub output_path: PathBuf,
+    pub archive_sha256: String, // 64 lowercase hex chars
+    pub tree_sha256: String,    // "sha256:<64 hex>"
+    pub secret_bearing: bool,
+}
 
-### 3.2 Validation, Staged `ResolvedPackage` Synthesis & Provenance Sidecar
-- **Confinement checks before staging:**
-  - `name` must parse as a valid `PackageName`; `version` must parse as `semver::Version`; coordinate is strictly `<registry_row.namespace_group>/<name>@<version>` (a provider can NEVER emit a different group!).
-  - Every `commands[i]`: `name` is a safe command basename; `executable` is either `"command:<safe-tool>"` (e.g. `command:python3`, `command:sh`, `command:node`) or `"$app_root/<rel-path>"` (validated relative `RelPath`, no `..`); every `args` element referencing `$app_root/...` validates relative `RelPath` containment.
-  - After `install` RPC writes into `payload_dir`, walk `payload_dir`: reject symlinks/reparse points, verify total size/file count, verify every referenced `$app_root/<rel-path>` exists as a regular file (and set `0755` on Unix when `executable` is `$app_root/<rel-path>`).
-- **Retained Synthetic Package for `vibe_app::install`:**
-  - Pack `payload_dir` into `<settings>/providers/sources/<provider_id>/<name>/v<version>/payload.tar.gz` (using `tar`+`flate2` or directory archive) and write a valid, self-contained `vibe.toml` at `<settings>/providers/sources/<provider_id>/<name>/v<version>/vibe.toml` with `[package] kind = "app"`, `[application] id = "<name>"`, and one `[[installer_options]]` for `(platform, arch)` using `archive = { source = "payload.tar.gz", sha256 = "<hex>" }` + `launchers` + `public_commands`!
-  - Construct `vibe_app::ResolvedPackage::from_manifest(manifest, retained_dir, &coordinate)` and execute the real `vibe_app::install` pipeline! (This guarantees `Index`, `vibe-app-proxy` / script shims on `PATH`, `vibe app run`, `vibe app list`, `vibe update -g`, `vibe uninstall -g`, and pending-operation resume all work 100% natively with zero `Index` JTD changes!)
-- **Provenance Sidecar (`<settings>/providers/installations.json`):**
-  - Maps `installation_key` (`"<namespace_group>/<name>@<version>"`) → `{ provider_id, provider_package, external_id, namespace_group, name, version }`.
-  - Consulted by:
-    1. `vibe uninstall -g <app>`: if `<app>` is in `installations.json`, runs provider `uninstall` RPC first (if the provider is still installed & enabled; `--force` proceeds if provider is broken), removes `vibe-app` slot, and deletes the sidecar entry.
-    2. `vibe uninstall -g <provider-app>`: checks if any active `Index.installations` entry is bound to `provider_id` in `installations.json`; if non-empty and `!cascade`, refuses with a deterministic list of dependent packages; if `cascade`, uninstalls dependents first, removes the provider `app`, and removes its `provided_by` row from `registry.toml`!
-    3. `vibe app versions`, `vibe outdated -g`, `vibe update -g`: uses the recorded `provider_id` to query `versions` / `resolve` for the newest version and upgrade through the same staged synthesis!
+pub struct VerifiedArchiveStage {
+    pub stage_dir: tempfile::TempDir, // 0700 private directory
+    pub manifest: Manifest,
+    pub archive_sha256: String,       // 64 lowercase hex chars
+    pub tree_sha256: String,          // "sha256:<64 hex>"
+    pub origin_locator: String,       // e.g. "vibepkg:sha256:<archive_sha256>" or canonical t.me URL
+}
+
+impl VerifiedArchiveStage {
+    /// Promotes non-secret packages into `store_root`. Refuses with `RegistryError`
+    /// if `manifest` is `kind = "repo"` carrying any `access_file` (`H1` hard fence!).
+    pub fn into_store(self, store_root: &Path) -> Result<CachedPackage, RegistryError>;
+}
+
+pub fn pack_vibepkg(source_dir: &Path, out_file: &Path, force: bool) -> Result<PackedVibepkg, RegistryError>;
+pub fn extract_verified_archive(archive_path: &Path) -> Result<VerifiedArchiveStage, RegistryError>;
+pub fn stage_from_fetched_message(fetched: crate::spot::share_link::FetchedMessagePackage) -> Result<VerifiedArchiveStage, RegistryError>;
+```
+- `pack_vibepkg` validates `Manifest::read`, validates any referenced `access_file` via `serde_json::from_slice::<vibe_core::spot::SpotAccessFile>(&bytes)` (redacting parse errors so raw secret bytes are never interpolated — `H3`!), excludes `.git`, `.vibe`, and `target`, self-decodes to verify `tree_sha256`, refuses existing `out_file` unless `force`, and writes `0600` (Unix) / `vibe_safefs::windows_private_file` (Windows) when `secret_bearing`.
+- `extract_verified_archive` caps compressed input at `256 MiB` AND total decompressed stream bytes (`M2`), sniffs gzip (`1f 8b`) vs ZIP (`50 4b 03 04`), unpacks into a `0700` temp dir, and parses `Manifest`.
+
+### 2.2 `crates/vibe-registry/src/repo_packages.rs` (and `repo_packages/**`)
+```rust
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstalledRepoPackageReceipt {
+    pub schema: u32, // 1
+    pub group: Group,
+    pub name: String,
+    pub version: semver::Version,
+    pub content_hash: String,
+    pub source_origin: String, // redacted safe origin (never private invite URL)
+    pub description: Option<String>,
+    pub owned_registries: Vec<OwnedRegistryRecord>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnedRegistryRecord {
+    pub alias: String,
+    pub registry_type: RegistryType,
+    pub spot_repo_id: Option<String>,
+    pub spot_key_ref: Option<String>,
+    pub has_plain_locator: bool,
+}
+
+pub struct RepoSpotOnline<'a> {
+    pub account_alias: Option<&'a str>,
+    pub transport: &'a dyn crate::spot::transport::TelegramTransport,
+    pub join_consent: &'a mut dyn crate::spot::peers::JoinConsentPrompt,
+}
+
+pub fn enroll_repo_package(
+    settings_dir: &Path,
+    reg_path: &Path,
+    effective_protected_aliases: &std::collections::BTreeSet<String>,
+    stage_root: &Path,
+    manifest: &Manifest,
+    content_hash: &str,
+    source_origin: &str,
+    offline: bool,
+    spot_online: Option<RepoSpotOnline<'_>>,
+) -> Result<InstalledRepoPackageReceipt, RegistryError>;
+
+pub fn list_installed_repo_packages(
+    settings_dir: &Path,
+) -> Result<Vec<InstalledRepoPackageReceipt>, RegistryError>;
+
+pub fn uninstall_repo_package(
+    settings_dir: &Path,
+    reg_path: &Path,
+    target: &str, // "<group>/<name>" or unambiguous bare "<name>"
+    keep_repo: bool,
+) -> Result<InstalledRepoPackageReceipt, RegistryError>;
+
+#[allow(clippy::too_many_arguments)]
+pub fn export_spot_repo_package(
+    settings_dir: &Path,
+    reg_path: &Path,
+    repo_alias: &str,
+    group: &Group,
+    pkg_name: &str,
+    version: &semver::Version,
+    description: Option<&str>,
+    out_file: &Path,
+    force: bool,
+) -> Result<PackedVibepkg, RegistryError>;
+```
+- **Spot online/offline contract (`Gate F §2`):** Any `Spot` entry in `enroll_repo_package` requires `offline == false` AND `spot_online.is_some()` to verify live repo head (and join private invite with consent), matching `import_spot_repo_from_source` / `add_unencrypted_repo_by_link`; pure `Git` / `Localdir` entries require no `spot_online`.
+- **Atomic lock & GC (`H2`, `H4`):** Uses `vibe_core::global_registry::mutate_registry_file_locked(reg_path, ...)`, refuses collisions with `default`, `vibespecs`, `effective_protected_aliases` (site-layer names), and manual/foreign-owned rows in `reg_path`. On upgrade of the same `<group>/<name>`, removes any previously owned aliases dropped in the new version and preserves `enabled = false` on surviving aliases. On uninstall, deletes `<settings>/tg/private/keys/<key_ref>.json` and `<settings>/tg/private/locators/<alias>/<repo_id>` ONLY when unreferenced across all remaining `reg_path` rows and all remaining receipts.
 
 ---
 
-## 4. CLI Routing & UX Contracts (`RPP-05`, `crates/vibe-cli`)
+## 3. Frozen Wave 2b API (`RPP-03`, `crates/vibe-app/src/provider/`)
 
-1. **New CLI Subcommands:**
-   - `vibe pkg pack <DIR> [--output <FILE>] [--force]`
-   - `vibe registry spot export-package <REPO> --group <GROUP> --name <NAME> [--version <VERSION>] [--output <FILE>] [--force]` (also available under `vibe tg spot export-package`).
-2. **Direct Local Archive & Telegram Share Install (`global_mcp_dispatch.rs` & `tg_share_install.rs`):**
-   - Recognize single local archive file operands (`*.vibepkg`, `*.tar.gz`, `*.zip`, or existing regular file path) before `PackageRef::parse`:
-     - With `-g`: `PackageKind::Repo` → `enroll_repo_package`; `PackageKind::App` → `vibe_app::install` (+ auto-register `[[package_provider]]` if present!); `PackageKind::Remap` → existing remap install; other kinds → clear message suggesting project `vibe install` without `-g`.
-     - Without `-g`: `PackageKind::Repo` → enroll in project-local `.vibe/registry.local.toml` (or refuse with `-g` hint if encrypted Spot requires user-global Spot store); ordinary dependency kinds → `admit_archive` into `store_root()` + `message_pin` → `install::run_direct`.
-   - Fix `tg_share_install.rs` (`-g` branch) to use the exact same kind switch so `vibe install -g https://t.me/...` works for `kind = "repo"` as well as `kind = "app"`!
-3. **Provider Install Routing (`global_mcp_dispatch.rs`, `personal.rs`, `app/short_name.rs`, `app/global/sources.rs`):**
-   - Before `PackageRef::parse`: recognize `<provider_id>:<query>[@<version_req>]` whenever `<provider_id>` is NOT one of the 10 `PackageKind` strings and NOT `"mcp"` / URL scheme! Route directly to enabled `type = "provider"` row `name == provider_id` in effective registries (refuse cleanly if unknown, disabled, or `--offline`).
-   - Support `--registry <name_or_path>` on `vibe install -g` / `vibe update -g`: if `<name_or_path>` is not an existing directory on disk and matches a configured `[[registry]]` `name` (such as `steam` or `arcade-vault`), scope resolution to that named registry!
-   - Qualified `<namespace_group>/<name>[@<req>]`: if `<namespace_group>` matches an enabled `type = "provider"` row's `namespace_group`, resolve via that provider!
-   - Bare `vibe install -g <name>[@<req>]`:
-     - Gather native issued-alias candidates AND query `resolve` on all enabled `type = "provider"` rows in `registry.toml` (a provider row present & enabled in user `registry.toml` grants eligibility to its declared `namespace_group`).
-     - `0` hits → clear not-found report naming registries & providers consulted; `1` hit → print `resolved <name> → <group>/<canonical>@<ver> (via provider <id>)` on stderr and install; `>= 2` hits across distinct origins → deterministic collision refusal (`exit 7`) naming `<provider>:<name>` and `<group>/<name>` alternatives!
-4. **Companion Commands:**
-   - `vibe search [--registry <name>] <query>`: in `commands/search.rs`, dispatch `RegistryType::Provider` via `commands/search/provider.rs` (skipping without child spawn under `--offline` or disabled), and deduplicate hits in `search/support.rs` by `(group, kind, name)` so `snake` from a provider never collides with or hides a different group's `snake`.
-   - `vibe app run <package> [launcher]`: make `launcher` `Option<String>`; when omitted, pick the declared default launcher (or the sole launcher if `launchers.len() == 1`, refusing with available launcher IDs if ambiguous).
-   - `vibe list -g [--kind <kind>] [--json]`: include installed `repo` receipts (`kind = "repo"`) and installed global `app`s (`kind = "app"`) without requiring or mutating an uninitialized personal user project!
-   - `vibe outdated -g`: add `-g` / `--global` flag to `OutdatedArgs` delegating to global `app` outdated (including provider-backed apps via `versions` RPC!).
+```rust
+// Re-exported at `vibe_app::provider::*`
+#[derive(Debug, thiserror::Error)]
+pub enum ProviderError {
+    #[error("package `{query}` not found in provider `{provider_id}`")]
+    NotFound { provider_id: String, query: String },
+    #[error("provider `{provider_id}` uses unsupported transport `{transport}`")]
+    UnsupportedTransport { provider_id: String, transport: String },
+    #[error("provider `{provider_id}` is unavailable in offline mode")]
+    Offline { provider_id: String },
+    #[error("provider `{provider_id}` is disabled")]
+    Disabled { provider_id: String },
+    #[error("provider `{provider_id}` cannot be uninstalled while dependent packages remain: {dependents:?}")]
+    HasDependents { provider_id: String, dependents: Vec<String> },
+    #[error("provider `{provider_id}` failed: {message}")]
+    Operational { provider_id: String, message: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderSearchHit {
+    pub external_id: String,
+    pub group: Group,
+    pub name: String,
+    pub version: semver::Version,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub keywords: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderCommandSpec {
+    pub name: String,
+    pub executable: String, // "$app_root/<rel>" or "command:python3" | "command:python" | "command:sh" | "command:node"
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub gui: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderResolvedItem {
+    pub provider_id: String,
+    pub provider_package: String,
+    pub namespace_group: Group,
+    pub external_id: String,
+    pub name: String,
+    pub version: semver::Version,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub license: Option<String>,
+    pub commands: Vec<ProviderCommandSpec>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderProgressEvent {
+    pub message: String,
+    pub bytes: Option<u64>,
+    pub total: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderInstallationRecord {
+    pub installation_key: String, // "<namespace_group>/<name>@<version>"
+    pub provider_id: String,
+    pub provider_package: String, // owning provider app key "<group>/<name>@<version>"
+    pub external_id: String,
+    pub namespace_group: Group,
+    pub name: String,
+    pub version: semver::Version,
+}
+
+pub struct BoundProviderClient { /* resolved from SettingsRoot + Index + ProviderRegistryConfig */ }
+
+impl BoundProviderClient {
+    /// Resolves ONLY from user/site `ProviderRegistryConfig` + `Index.installations[cfg.provider_package]`.
+    /// Validates `ProviderTransportDecl::Cli` via `app_root` + `resolve_launcher` (returning `ResolvedLauncher`).
+    pub fn open(settings: &SettingsRoot, cfg: &ProviderRegistryConfig, enabled: bool) -> Result<Self, ProviderError>;
+    pub fn search(&self, query: &str, limit: usize, offline: bool) -> Result<Vec<ProviderSearchHit>, ProviderError>;
+    pub fn versions(&self, query: &str, offline: bool) -> Result<Vec<semver::Version>, ProviderError>;
+    pub fn resolve(
+        &self,
+        query: &str,
+        version_req: Option<&semver::VersionReq>,
+        platform: &str,
+        arch: &str,
+        offline: bool,
+    ) -> Result<ProviderResolvedItem, ProviderError>;
+    /// Runs `install` RPC into a staged payload dir, validates `$app_root` regular-file containment
+    /// (zero symlinks/reparse points), packs `payload.tar.gz` + valid `vibe.toml` (`[installer_options.installation]`
+    /// `type = "tar_gz"`, `source = "payload.tar.gz"`, `sha256 = ...`) under `<settings>/providers/sources/...`,
+    /// and returns `vibe_app::from_manifest(...)` ready for ONE call to `vibe_app::install` by the caller!
+    pub fn stage_resolved_package(
+        &self,
+        resolved: &ProviderResolvedItem,
+        platform: &str,
+        arch: &str,
+        offline: bool,
+        on_progress: Option<&dyn Fn(ProviderProgressEvent)>,
+    ) -> Result<crate::ResolvedPackage, ProviderError>;
+    pub fn notify_uninstall(&self, record: &ProviderInstallationRecord, app_root: &Path) -> Result<(), ProviderError>;
+}
+
+pub fn record_provider_installation(settings: &SettingsRoot, record: ProviderInstallationRecord) -> Result<(), ProviderError>;
+pub fn remove_provider_installation_record(settings: &SettingsRoot, installation_key: &str) -> Result<Option<ProviderInstallationRecord>, ProviderError>;
+pub fn load_provider_installations(settings: &SettingsRoot) -> Result<std::collections::BTreeMap<String, ProviderInstallationRecord>, ProviderError>;
+pub fn active_dependents_of_provider(settings: &SettingsRoot, index: &crate::Index, provider_id: &str) -> Result<Vec<ProviderInstallationRecord>, ProviderError>;
+
+/// Reconciles `type = "provider"` rows in `user_reg_path` after installing/upgrading `installed_key`
+/// (`<group>/<name>@<version>`), using `mutate_registry_file_locked`. Preserves `enabled = false`,
+/// removes retired provider IDs from an older version of `<group>/<name>`, and refuses foreign collisions.
+pub fn sync_installed_provider_registries(
+    settings: &SettingsRoot,
+    user_reg_path: &Path,
+    installed_key: &str,
+    manifest: &Manifest,
+) -> Result<Vec<String>, ProviderError>;
+
+/// Checks `active_dependents_of_provider` (refusing with `ProviderError::HasDependents` if non-empty),
+/// and removes `type = "provider"` rows owned by `group/name` (unless superseded by a still-installed newer version in `Index`).
+pub fn unregister_provider_registries(
+    settings: &SettingsRoot,
+    user_reg_path: &Path,
+    uninstalling_key: &str,
+) -> Result<Vec<String>, ProviderError>;
+```
+- **Sanitized child environment (`H6`):** `CliTransport` uses `Command::env_clear()`, passing ONLY safe system lookup variables (`PATH`, `PATHEXT`, `SystemRoot`, `SYSTEMDRIVE`, `WINDIR`, `PYTHONIOENCODING=utf-8`, `PYTHONUTF8=1`, `LANG=C.UTF-8`), setting `HOME` / `USERPROFILE` / `TMPDIR` / `TEMP` / `TMP` to a private per-provider scratch directory `<settings>/providers/runtime/<provider_id>/` (NEVER exposing real user `$HOME`, SSH keys, cloud creds, or Vibe/Telegram secrets!), and allowlisting `command:` interpreters for provider-installed apps strictly to `command:python3`, `command:python`, `command:sh`, `command:node` (or `$app_root/<rel-path>`).
+
+---
+
+## 4. Wave 2c & Wave 3 Refinements (`RPP-04`, `RPP-05`, Closeout)
+
+- **`RPP-04` Windows & POSIX Terminal Compatibility (`M6`):** `snake.py` uses `curses` on POSIX and falls back cleanly to `msvcrt` + ANSI terminal rendering on Windows when `curses` is absent, while `--self-test` and `--version` run identically on every OS without a TTY. `mini-steam-pkg/vibe.toml` uses valid `[installer_options.installation]` (`type = "tar_gz"`, `source = "payload.tar.gz"`, `sha256 = ...`) across Linux, macOS, and Windows targets.
+- **`RPP-05` User/Site Provider Trust Boundary (`H5`) & Incomplete Lookup Safety (`M1`):**
+  - Only `type = "provider"` rows originating from the **user** (`~/.vibe/registry.toml`) or **site** registry layers may be executed! Project-local `.vibe/registry.local.toml` or `vibe.toml` `type = "provider"` rows are refused before spawning any subprocess.
+  - On bare `vibe install -g <name>`, if an enabled provider fails operationally (timeout/crash, as opposed to `ProviderError::NotFound`), fail closed rather than claiming uniqueness on another source (`M1`).
+  - Both local `.vibepkg` and `tg_share_install.rs` use `extract_verified_archive` / `stage_from_fetched_message` and route `PackageKind::Repo` directly to `enroll_repo_package` BEFORE `into_store`, guaranteeing zero bearer secret writes to `<settings>/cache/` (`H1`)!
+- **Wave 3b Live Telegram Operating Procedure (`M5`):**
+  - Run only after all offline unit + CLI integration gates pass 100%.
+  - Preflight `@olegchir` account status, create one private encrypted Spot repository with explicit `--op-id`, publish `org.arcade/mini-steam@1.0.0`, export `arcade-vault-repo-1.0.0.vibepkg` (`0600`) to `campaigns/repo-packages-and-providers-2026-12/demo/dist/` (gitignored so bearer secrets are NEVER committed to Git!), execute the full 4-step chain + `1.0.0 -> 1.1.0` update + uninstall/re-enroll verification, and record ONLY redacted IDs/hashes in `VERIFICATION-REPORT.md`.
