@@ -413,45 +413,105 @@ pub fn evaluate(
     })
 }
 
-impl HeldEvaluation {
-    /// Project only live section anchors from the documents the native planner actually changes.
-    pub fn anchor_delta(&self) -> (BTreeMap<String, String>, BTreeSet<String>) {
-        fn ids(sections: &[vibe_specdoc::doc::Section], out: &mut BTreeSet<String>) {
-            for s in sections {
-                if !super::model::is_tombstone(s) {
-                    out.extend(s.id.iter().cloned());
-                    ids(&s.sections, out);
-                }
-            }
+use vibe_specdoc::doc::{Block, BlockNode, Section, SpecDoc, Unit};
+
+fn block_ids(blocks: &[BlockNode], ids: &mut BTreeSet<String>) {
+    let mut collect = |unit: &Unit| {
+        if let Some(fact) = &unit.fact
+            && !fact
+                .status
+                .as_ref()
+                .is_some_and(|s| s.state == progress_core::model::State::Void)
+        {
+            ids.extend(fact.id.iter().cloned());
         }
+    };
+    for node in blocks {
+        match &node.block {
+            Block::Paragraph(u)
+            | Block::Quote(u)
+            | Block::Note { body: u, .. }
+            | Block::Figure { caption: u, .. } => collect(u),
+            Block::List { items, .. } => items.iter().for_each(&mut collect),
+            Block::Table { rows } => rows.iter().flatten().for_each(&mut collect),
+            _ => {}
+        }
+    }
+}
+
+fn section_ids(section: &Section, ids: &mut BTreeSet<String>) {
+    if !super::model::is_tombstone(section) {
+        ids.extend(section.id.iter().cloned());
+        block_ids(&section.blocks, ids);
+        for child in &section.sections {
+            section_ids(child, ids);
+        }
+    }
+}
+
+/// Collect live section and fact IDs, excluding tombstones and their subtrees.
+/// ```no_run
+/// use vibe_requirements::change::evaluation::live_anchor_ids;
+/// assert!(live_anchor_ids(&Default::default()).is_empty());
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-087#COVERAGE-DENOMINATOR")]
+pub fn live_anchor_ids(doc: &SpecDoc) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    block_ids(&doc.preamble, &mut ids);
+    for section in &doc.sections {
+        section_ids(section, &mut ids);
+    }
+    ids
+}
+
+impl HeldEvaluation {
+    /// Project the live anchors supplied or withdrawn by applied operations.
+    pub fn anchor_delta(&self) -> (BTreeMap<String, String>, BTreeSet<String>) {
+        let coordinate = match &self.source {
+            EvaluationSource::Native(model) => model.manifest.coordinate(),
+            EvaluationSource::Dialect { source, .. } => source.coordinate.as_str(),
+        };
         let mut new = BTreeMap::new();
         let mut removed = BTreeSet::new();
-        let EvaluationSource::Native(model) = &self.source else {
-            return (new, removed);
-        };
         for (doc, after) in &self.evaluation.documents {
-            let base = format!("spec://{}/{doc}", model.manifest.coordinate());
-            let mut before_ids = BTreeSet::new();
-            let mut after_ids = BTreeSet::new();
-            if let Some(d) = self.baseline.get(doc) {
-                ids(&d.doc.sections, &mut before_ids);
-            }
-            ids(&after.sections, &mut after_ids);
-            for id in before_ids.difference(&after_ids) {
-                removed.insert(format!("{base}#{id}"));
-            }
-            for id in after_ids.difference(&before_ids) {
-                let address = format!("{base}#{id}");
-                if let Some(op) = self.evaluation.plan.operations.iter().find(|r| {
-                    r.outcome == super::OperationOutcome::Apply
-                        && (r.target == address
-                            || r.renamed_to.as_ref() == Some(&address)
-                            || (r.target.split_once('#').is_some_and(|(d, _)| d == base)
-                                && model.payload_of(&r.id).is_some_and(|p| {
-                                    super::model::find_section(&p.section.sections, id).is_some()
-                                })))
-                }) {
-                    new.insert(address, op.id.clone());
+            let base = format!("spec://{coordinate}/{doc}");
+            let before_ids = self
+                .baseline
+                .get(doc)
+                .map(|d| live_anchor_ids(&d.doc))
+                .unwrap_or_default();
+            let after_ids = live_anchor_ids(after);
+            removed.extend(
+                before_ids
+                    .difference(&after_ids)
+                    .map(|id| format!("{base}#{id}")),
+            );
+            for r in &self.evaluation.plan.operations {
+                if r.outcome != super::OperationOutcome::Apply
+                    || r.target.split('#').next() != Some(&base)
+                {
+                    continue;
+                }
+                if r.class == "add-doc" {
+                    new.insert(
+                        format!("{}#root", r.target.trim_end_matches("#root")),
+                        r.id.clone(),
+                    );
+                    continue;
+                }
+                let payload = match &self.source {
+                    EvaluationSource::Native(model) => model.payload_of(&r.id),
+                    EvaluationSource::Dialect { change, .. } => change.payload_of(&r.id),
+                };
+                let mut candidates = BTreeSet::new();
+                if let Some(unit) = payload {
+                    section_ids(&unit.section, &mut candidates);
+                }
+                if let Some((_, id)) = r.renamed_to.as_ref().unwrap_or(&r.target).split_once('#') {
+                    candidates.insert(id.to_owned());
+                }
+                for id in candidates.intersection(&after_ids) {
+                    new.insert(format!("{base}#{id}"), r.id.clone());
                 }
             }
         }

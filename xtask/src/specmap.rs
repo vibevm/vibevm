@@ -18,8 +18,31 @@ pub(crate) fn run_specmap(check: bool, change: Option<&str>) -> Result<()> {
     if !check && change.is_some() {
         bail!("--with-change requires --check");
     }
-    rust_ai_native_specmap::run_specmap(&root, check)?;
-    run_resolve_gate(&root, check, change)
+    if !root
+        .join(specmap_core::config::Config::REL_PATH)
+        .try_exists()?
+    {
+        println!("skipped: no specmap.toml");
+        return Ok(());
+    }
+    if check {
+        // Use the public checker so scan policy, overlay validation and carried-map
+        // serialization cannot drift between the developer gate and the CLI.
+        let mut command = std::process::Command::new(env!("CARGO"));
+        command.current_dir(&root).args([
+            "run", "--quiet", "--locked", "-p", "vibe-cli", "--bin", "vibe", "--", "specmap",
+            "--check",
+        ]);
+        if let Some(id) = change {
+            command.args(["--with-change", id]);
+        }
+        if !command.status()?.success() {
+            bail!("vibe specmap --check failed");
+        }
+        return Ok(());
+    }
+    rust_ai_native_specmap::run_specmap(&root, false)?;
+    run_resolve_gate(&root)
 }
 
 /// The host-resolution gate (B-076): every map edge whose far end is an
@@ -46,14 +69,8 @@ pub(crate) fn run_specmap(check: bool, change: Option<&str>) -> Result<()> {
 /// `--check`. An absent `specmap.toml` leaves the gate off (the engine has
 /// already said so for the ratchet, and the placeholder namespace would
 /// test nothing real).
-fn run_resolve_gate(root: &Path, blocking: bool, change: Option<&str>) -> Result<()> {
+fn run_resolve_gate(root: &Path) -> Result<()> {
     let cfg_path = root.join(specmap_core::config::Config::REL_PATH);
-    if !cfg_path.exists() && change.is_some() {
-        bail!("--with-change requires specmap.toml");
-    }
-    if !cfg_path.exists() {
-        return Ok(());
-    }
     // The engine has already loaded (and warned about) this same file one
     // call ago; parse it directly for the namespace rather than paying the
     // `Config::load` warning block a second time.
@@ -64,55 +81,10 @@ fn run_resolve_gate(root: &Path, blocking: bool, change: Option<&str>) -> Result
     let map = specmap_core::index::build(root, &cfg);
     let host_prefix = format!("spec://{}/", cfg.namespace);
     let carried: BTreeSet<&str> = map.specUnits.iter().map(|u| u.uri.as_str()).collect();
-    let overlay = change
-        .map(|id| {
-            let selected = vibe_workspace::Workspace::discover_selected(root)?;
-            vibe_core::manifest::change::ChangeId::parse(id)?;
-            let held = vibe_requirements::change::evaluation::evaluate(
-                &selected,
-                &format!("native:{id}"),
-                None,
-                "",
-            )?;
-            if held
-                .evaluation
-                .plan
-                .operations
-                .iter()
-                .any(|r| r.freshness != vibe_requirements::change::Freshness::Fresh)
-            {
-                bail!("{id}: stale or unpinned operation in --with-change preview");
-            }
-            if held.evaluation.plan.refused()
-                || held.evaluation.writable_preview
-                    != vibe_requirements::change::WritablePreview::CheckedOk
-            {
-                bail!("{id}: fold refused: {:?}", held.evaluation.plan.diagnostics);
-            }
-            Ok::<_, anyhow::Error>(held.anchor_delta())
-        })
-        .transpose()?;
     let (mut blockers, mut outside) = (0usize, 0usize);
     for e in &map.edges {
         if e.uri.starts_with(&host_prefix) {
-            if let Some((new, _)) = &overlay
-                && let Some(op) = new.get(&e.uri)
-            {
-                eprintln!(
-                    "{}:{}: pending-fold {} (change {}, operation {})",
-                    e.file,
-                    e.line,
-                    e.uri,
-                    change.unwrap_or_default(),
-                    op
-                );
-                continue;
-            }
-            if !overlay
-                .as_ref()
-                .is_some_and(|(_, removed)| removed.contains(&e.uri))
-                && carried.contains(e.uri.as_str())
-            {
+            if carried.contains(e.uri.as_str()) {
                 continue;
             }
             blockers += 1;
@@ -134,13 +106,6 @@ fn run_resolve_gate(root: &Path, blocking: bool, change: Option<&str>) -> Result
         "specmap: resolve gate — {blockers} unresolved host edge(s), {outside} \
          non-host edge(s) outside this map's jurisdiction."
     );
-    if blocking && blockers > 0 {
-        bail!(
-            "specmap resolve: {blockers} host edge(s) resolve to nothing in this map — \
-             see the list above (every `spec://{}/…` a host symbol cites must exist)",
-            cfg.namespace
-        );
-    }
     Ok(())
 }
 

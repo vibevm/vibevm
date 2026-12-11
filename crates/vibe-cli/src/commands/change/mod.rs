@@ -33,7 +33,7 @@ pub(crate) fn run(ctx: &Context, args: ChangeArgs) -> Result<Option<u8>> {
         ChangeSubcommand::New(args) => new::run(ctx, args).map(|()| None),
         ChangeSubcommand::Op(args) => op::run(ctx, args),
         ChangeSubcommand::Pin(args) => pin::run(ctx, args),
-        ChangeSubcommand::Apply(args) => apply::run(ctx, args),
+        ChangeSubcommand::Fold(args) => apply::run(ctx, args),
         ChangeSubcommand::Close(args) => close::run(ctx, args),
         ChangeSubcommand::Rebase(args) => rebase::run(ctx, args).map(|()| None),
         ChangeSubcommand::Ask(args) => ask::run(ctx, args).map(|()| None),

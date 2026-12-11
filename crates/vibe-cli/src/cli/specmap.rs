@@ -18,4 +18,10 @@ pub struct SpecmapArgs {
     /// current directory.
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
+    /// Check orphaned symbols, local citations and the saved map without writing.
+    #[arg(long)]
+    pub check: bool,
+    /// Resolve citations against this open change instead of checking saved bytes.
+    #[arg(long, value_name = "CHANGE-ID", requires = "check")]
+    pub with_change: Option<String>,
 }

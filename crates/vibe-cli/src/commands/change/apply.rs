@@ -1,14 +1,14 @@
-//! `vibe change apply`: fold a change into its documents.
+//! `vibe change fold`: fold a change into its documents.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND");
 
-use crate::{cli::ChangeApplyArgs, output::Context};
+use crate::{cli::ChangeFoldArgs, output::Context};
 use vibe_requirements::change::{
     FoldOutcome, FoldPlan, FoldResult, Named, OperationOutcome, apply_fold, plan_fold,
     read_change_model, read_documents,
 };
 
 #[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND")]
-pub(super) fn run(ctx: &Context, args: ChangeApplyArgs) -> anyhow::Result<Option<u8>> {
+pub(super) fn run(ctx: &Context, args: ChangeFoldArgs) -> anyhow::Result<Option<u8>> {
     let selected = super::selected(&args.path, &args.target_pair)?;
     let read = vibe_requirements::change::read_dialect_changes(&selected)?;
     match vibe_requirements::change::resolve(&read, &args.id)? {
@@ -19,7 +19,7 @@ pub(super) fn run(ctx: &Context, args: ChangeApplyArgs) -> anyhow::Result<Option
 
 fn native(
     ctx: &Context,
-    args: &ChangeApplyArgs,
+    args: &ChangeFoldArgs,
     selected: &vibe_workspace::SelectedWorkspace,
     id: &str,
 ) -> anyhow::Result<Option<u8>> {
@@ -48,13 +48,13 @@ fn native(
     Ok((result.outcome != FoldOutcome::Applied).then_some(crate::exit_code::GENERAL))
 }
 
-/// `vibe change apply` for an open change of a dialect source (PROP-082 section 9).
+/// `vibe change fold` for an open change of a dialect source (PROP-082 section 9).
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-082#FOLD-CLOSURE-FOR-OPENSPEC"
 )]
 fn dialect(
     ctx: &crate::output::Context,
-    args: &crate::cli::ChangeApplyArgs,
+    args: &crate::cli::ChangeFoldArgs,
     selected: &vibe_workspace::SelectedWorkspace,
     read: &vibe_requirements::change::DialectChanges,
     change: &vibe_requirements::change::DialectChange,

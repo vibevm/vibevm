@@ -15,9 +15,13 @@ pub struct ChangeCloseArgs {
     pub path: PathBuf,
 }
 
-/// Arguments of `vibe change apply`.
+/// Fold arguments (also accepted by the `apply` alias).
+/// ```no_run
+/// let _ = std::process::Command::new("vibe").args(["change", "fold", "--help"]);
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND")]
 #[derive(Debug, clap::Args)]
-pub struct ChangeApplyArgs {
+pub struct ChangeFoldArgs {
     #[command(flatten)]
     pub target_pair: crate::cli::TargetPairArgs,
     /// The change id.
@@ -124,3 +128,10 @@ pub struct ChangeRebaseArgs {
     #[arg(long, default_value = ".")]
     pub path: PathBuf,
 }
+
+/// Compatibility name for fold arguments.
+/// ```no_run
+/// let _ = std::process::Command::new("vibe").args(["change", "apply", "--help"]);
+/// ```
+#[specmark::spec(implements = "spec://org.vibevm.core/vibevm/common/PROP-080#FOLD-COMMAND")]
+pub type ChangeApplyArgs = ChangeFoldArgs;

@@ -22,7 +22,8 @@ pub enum ChangeSubcommand {
     /// Write the current unit digests into the pins of a change's delta.
     Pin(ChangePinArgs),
     /// Fold a change into its documents; --plan-only prints the plan and writes nothing.
-    Apply(ChangeApplyArgs),
+    #[command(visible_alias = "apply")]
+    Fold(ChangeFoldArgs),
     /// Review one change against the working tree or a local Git revision.
     #[command(visible_alias = "diff")]
     Review(ChangeReviewArgs),

@@ -18,6 +18,8 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary");
 
+mod check;
+
 use specmark::spec;
 use std::path::{Path, PathBuf};
 
@@ -76,30 +78,47 @@ fn coordinate_of(meta: &PackageMeta) -> String {
 /// `<dir>/package.specmap.json`. Pure of the CLI's output styling — `run`
 /// prints, this decides.
 fn generate(dir: &Path) -> Result<Outcome> {
-    let manifest = Manifest::read(dir.join(Manifest::FILENAME))
-        .with_context(|| format!("no package manifest in `{}`", dir.display()))?;
-    let Some(pkg) = &manifest.package else {
+    if !dir.join(Config::REL_PATH).try_exists()? {
         return Ok(Outcome::Skipped {
-            reason: "not a package ([project]/[workspace] only) — the carried map \
-                     is a package-role artefact"
-                .into(),
-        });
-    };
-
-    // Opt-in: a package participates in traceability iff it carries a
-    // `specmap.toml` (its own scan/spec policy). 7 source packages in this tree
-    // do; a flow/feat without one does not, and there is nothing to carry.
-    if !dir.join(Config::REL_PATH).exists() {
-        return Ok(Outcome::Skipped {
-            reason: "no specmap.toml — this package does not participate in \
-                     traceability, so there is nothing to carry"
-                .into(),
+            reason: "skipped: no specmap.toml".into(),
         });
     }
-    let cfg = Config::load(dir)
-        .with_context(|| format!("reading specmap config in `{}`", dir.display()))?
-        .unwrap_or_default();
+    let manifest = Manifest::read(dir.join(Manifest::FILENAME))
+        .with_context(|| format!("reading manifest in `{}`", dir.display()))?;
+    let cfg = Config::load(dir)?.context("specmap.toml disappeared")?;
+    if let Some(pkg) = &manifest.package {
+        let map = carried_map(dir, &cfg, pkg);
+        let path = dir.join(MAP_FILENAME);
+        std::fs::write(&path, to_canonical_bytes(&map)?)
+            .with_context(|| format!("writing {}", path.display()))?;
+        let coordinate = coordinate_of(pkg);
+        return Ok(Outcome::Written {
+            path,
+            remapped: cfg.namespace != coordinate,
+            coordinate,
+            local_namespace: cfg.namespace,
+            summary: Summary::of(&map),
+        });
+    }
+    if manifest.project.is_some() {
+        let map = vibe_trace::docscan::host_map(dir, &cfg);
+        let path = specmap_core::index::index_path(dir);
+        std::fs::write(&path, to_canonical_bytes(&map)?)
+            .with_context(|| format!("writing {}", path.display()))?;
+        return Ok(Outcome::Written {
+            path,
+            coordinate: cfg.namespace.clone(),
+            local_namespace: cfg.namespace,
+            remapped: false,
+            summary: Summary::of(&map),
+        });
+    }
+    Ok(Outcome::Skipped {
+        reason: "not a project or package".into(),
+    })
+}
 
+fn carried_map(dir: &Path, cfg: &Config, pkg: &PackageMeta) -> Specmap {
     let local_namespace = cfg.namespace.clone();
     let coordinate = coordinate_of(pkg);
 
@@ -122,20 +141,8 @@ fn generate(dir: &Path) -> Result<Outcome> {
     } else {
         build(dir, &cfg)
     };
-    let remapped = local_namespace != coordinate;
     remap_namespace(&mut map, &local_namespace, &coordinate);
-
-    let summary = Summary::of(&map);
-    let bytes = to_canonical_bytes(&map).context("serialising the package spec map")?;
-    let path = dir.join(MAP_FILENAME);
-    std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
-    Ok(Outcome::Written {
-        path,
-        coordinate,
-        local_namespace,
-        remapped,
-        summary,
-    })
+    map
 }
 
 /// Rewrite the namespace segment of every OWN-namespace URI from `from` to `to`
@@ -197,6 +204,9 @@ fn verb_key(v: &EdgeVerb) -> u8 {
 /// Run `vibe specmap`: generate (or skip) and report in the active output mode.
 #[spec(implements = "spec://org.vibevm.core/vibevm/VIBEVM-SPEC#command-summary")]
 pub fn run(ctx: &output::Context, args: SpecmapArgs) -> Result<()> {
+    if args.check && args.path.join(Config::REL_PATH).try_exists()? {
+        return check::run(&args.path, args.with_change.as_deref());
+    }
     match generate(&args.path)? {
         Outcome::Written {
             path,
