@@ -11,6 +11,7 @@ Offer the appropriate next entry by name:
 
 - Classic: stay with the project's upstream integration; use `speckit-classic-setup` for setup discovery.
 - Linear: `vsk-specify` → `vsk-plan` → `vsk-tasks`; use `vsk-clarify` for a decision that blocks the spec, or `vsk-constitution` for project-wide principles. No Neon binding is needed.
-- Neon: only on explicit opt-in, consult `vsk-neon` and the bound `org.vibevm.sdd/bounded` provider. An absent binding is not permission to improvise one.
+- Bounded delivery: choose `vsk-do` for one feature or `vsk-do-group` for a cross-repository contract, only on explicit opt-in. If the bounded provider is missing, stay with the linear route.
+- Campaign request: route worktree and slice tracking to the installed `steward-campaign`.
 
 Transition names are discovery only: `speckit-to-vibespeckit`, `vibespeckit-to-speckit`, `speckit-to-vibesdd`. Do not attach, detach, import, fold, pin or archive a feature as part of routing.

@@ -9,6 +9,9 @@ license = "UPL-1.0"
 authors = ["Oleg Chirukhin"]
 description = "Feature-scoped evidence and optional role guidance for Spec Kit projects"
 
+[recommends]
+packages = ["org.vibevm.sdd/quickplan@1.0.16"]
+
 [compatibility]
 min_vibe_version = "1.0.15"
 requires_kinds = []
@@ -63,9 +66,16 @@ include = ["SKILL.md", "references/bugfix.md"]
 description = "Implement an approved ready feature slice and witness the behavior with its bound verification command."
 
 [[skill]]
-name = "vsk-neon"
-path = "skills/vsk-neon"
-description = "Route an explicit Neon request for one selected feature to its installed rule owner."
+name = "vsk-do"
+path = "skills/vsk-do"
+description = "Coordinate bounded delivery for one Spec Kit feature."
+include = ["SKILL.md", "references/speckit-artifacts.md"]
+
+[[skill]]
+name = "vsk-do-group"
+path = "skills/vsk-do-group"
+description = "Coordinate a cross-repository wave for the local Spec Kit feature."
+include = ["SKILL.md"]
 
 [[skill]]
 name = "vsk-plan"

@@ -24,6 +24,12 @@ category = "flow"
 concepts = ["campaign stewardship", "ritual-free continuation", "user-local plan", "optional handoff", "verification economy", "interruption recovery"]
 
 [[skill]]
+name = "steward-campaign"
+path = "skills/steward-campaign"
+description = "Start, switch, extend or close a branch-bound campaign and record accepted slice commits."
+include = ["SKILL.md"]
+
+[[skill]]
 name = "steward-status"
 path = "vibevm/vibespecs/skills/steward-status"
 description = "Resolve the current user-local stewardship context, verify it against the repository, and report the active campaign frontier without starting work"

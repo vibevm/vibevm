@@ -84,6 +84,11 @@ def repository_id(repo: Path) -> str:
     if git(repo, "rev-parse", "--is-shallow-repository").strip() == "true":
         raise StewardError("REPOSITORY_SHALLOW",
                            f"shallow clone has no stable repository identity; unshallow it first: {repo}")
+    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "HEAD"],
+                          capture_output=True, check=False)
+    if head.returncode != 0:
+        raise StewardError("UNBORN_HEAD",
+                           "repository has no commits yet; create an initial commit before binding a steward context")
     roots = sorted(line.strip() for line in git(repo, "rev-list", "--max-parents=0", "HEAD").splitlines()
                    if line.strip())
     if not roots:
@@ -109,7 +114,18 @@ class Repository:
         try:
             self.revision = git(repo, "symbolic-ref", "-q", "HEAD").strip()
         except StewardError:
-            self.revision = git(repo, "rev-parse", "HEAD").strip()
+            for backend in ("rebase-merge", "rebase-apply"):
+                path = git(repo, "rev-parse", "--path-format=absolute", "--git-path",
+                           f"{backend}/head-name").strip()
+                try:
+                    revision = Path(path).read_text(encoding="utf-8").strip()
+                except FileNotFoundError:
+                    continue
+                if revision.startswith("refs/heads/") and len(revision.splitlines()) == 1:
+                    self.revision = revision
+                    break
+            else:
+                self.revision = git(repo, "rev-parse", "HEAD").strip()
 
     def path_tuple(self) -> tuple[str, str, str, str]:
         return (canonical(self.repository_root), canonical(self.worktree_root),

@@ -34,3 +34,7 @@ mount = "speckit"
 The [project binding](templates/project-binding.template.md) describes shared policy. The [local binding](templates/local-binding.template.md) describes where and how a particular checkout can satisfy it. Both files are examples. Only a separate, explicit owner choice binds either; installing the flow does not copy them into the project or local settings, select a process, invoke upstream tools or require the classic flow.
 
 For package-wide references and templates, look up `flow:org.vibevm.sdd/vibespeckit` in this consumer's `vibe.lock`. Open the relative path under `vibevm/vibedeps/org.vibevm.sdd.vibespeckit/<locked-version>/`, never relative to a projected skill directory. Optional boot fragments use `flow:group/name#page`: find that exact flow in the same lock, check its installed manifest identity and version, then open `page` under `vibevm/vibedeps/group.name/<locked-version>/`. A missing owner, fragment or page leaves that role unavailable. Do not substitute registry sources, another project's lock or a different installed version.
+
+## Delivery routes
+
+For ordinary Spec Kit 1.4 work use `vsk-specify` → `vsk-plan` → `vsk-tasks` → `vsk-implement`. Choose `vsk-do` for a bounded feature or `vsk-do-group` for a contract shared by repositories. Verify the feature in place with `vsk-analyze`; it retains its upstream layout. For a campaign with several slices, the recommended quickplan package supplies `steward-campaign`.

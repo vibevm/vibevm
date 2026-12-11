@@ -3,7 +3,7 @@ name: vos-update
 description: Preview revisions to an existing OpenSpec plan and reopen only decisions those revisions invalidate.
 ---
 
-Resolve the named change, request and current plan. Compare `vibe change review ID` with `vibe change apply ID --plan-only` against the accepted basis. Identify each affected requirement, task, test and previously frozen choice by name. Distinguish stale evidence from a changed decision. If the basis is stale, show the conflicting target and old/current digests; stop for reconciliation, preserving the pin. Never refresh a pin to make a preview pass.
+Resolve the named change, request and current plan. Compare `vibe change review ID` with `vibe change fold ID --plan-only` against the accepted basis. Identify each affected requirement, task, test and previously frozen choice by name. Distinguish stale evidence from a changed decision. If the basis is stale, show the conflicting target and old/current digests; stop for reconciliation, preserving the pin. Never refresh a pin to make a preview pass.
 
 If the requested outcome is new intent, explain the difference and offer a separate change without creating it. For a refinement, preview each file edit with its reason and effect. Apply only individually approved edits to change artifacts; list accepted, declined and deferred edits. Repeat the read-only review and preview after edits. Show which tasks/tests now need rework, not just which files changed.
 

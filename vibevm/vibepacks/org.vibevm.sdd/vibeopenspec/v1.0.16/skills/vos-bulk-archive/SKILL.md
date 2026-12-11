@@ -10,7 +10,7 @@ Compare each planned write with other writes **and reads** (baseline files and r
 | Observation | Action | Boundary |
 | --- | --- | --- |
 | One change approved on current inputs | Use the single finalizer selected by `vos-archive`. | Verify its closure before advancing. |
-| First fold succeeded | Invalidate every remaining preview. | Re-plan each open ID with `vibe change apply ID --plan-only` against the new baseline and its original pins. |
+| First fold succeeded | Invalidate every remaining preview. | Re-plan each open ID with `vibe change fold ID --plan-only` against the new baseline and its original pins. |
 | Remaining effects changed | Stop for renewed approval. | Show old versus new target hashes, operations, blockers and retained tasks. Do not reuse batch consent. |
 
 Start another finalizer only on a current, independently reviewed and approved row. For an interruption, inspect that ID using the archive recovery table; do not roll back earlier successes or retry the uncertain command. Report each ID as closed (actual closure path), open (pending or blocked, tasks retained), or stale (new review required, still open). State exactly where processing stopped. There is no atomic batch, even in one repository.

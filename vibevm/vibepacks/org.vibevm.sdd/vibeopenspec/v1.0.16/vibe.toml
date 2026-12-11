@@ -9,6 +9,9 @@ license = "UPL-1.0"
 authors = ["Oleg Chirukhin"]
 description = "Bind an OpenSpec change to the project, checks and evidence used to implement it."
 
+[recommends]
+packages = ["org.vibevm.sdd/quickplan@1.0.16"]
+
 [compatibility]
 min_vibe_version = "1.0.15"
 requires_kinds = []
@@ -104,10 +107,16 @@ description = "Walk through one small change with the owner, from a read-only ba
 include = ["SKILL.md"]
 
 [[skill]]
-name = "vos-neon"
-path = "skills/vos-neon"
-description = "Coordinate an explicitly requested Neon audit, decomposition or bounded delivery for one OpenSpec change."
+name = "vos-do"
+path = "skills/vos-do"
+description = "Coordinate bounded delivery for one OpenSpec change."
 include = ["SKILL.md", "references/openspec-artifacts.md"]
+
+[[skill]]
+name = "vos-do-group"
+path = "skills/vos-do-group"
+description = "Coordinate a cross-repository wave for the local OpenSpec change."
+include = ["SKILL.md"]
 
 [[skill]]
 name = "openspec-to-vibeopenspec"

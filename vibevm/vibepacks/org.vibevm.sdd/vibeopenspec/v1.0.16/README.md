@@ -16,3 +16,7 @@ Install leaves the binding templates as examples in the package. It does not cho
 | `vibeopenspec` | `flow` | `flow:org.vibevm.sdd/vibeopenspec@=1.0.16` | Enhanced OpenSpec flow (`vos` / `vos-*`) with project bindings and checks. |
 | `openspec-cli` | `app` | `vibe install -g org.vibevm.sdd/openspec-cli@=2.3.0` | Isolated upstream `@fission-ai/openspec` 2.3.0 CLI on Vibe's app `PATH`. |
 | `vibesdd` | `flow` | `flow:org.vibevm.sdd/vibesdd@=1.0.16` | Native VibeSDD workflow and reviewed graduation from OpenSpec. |
+
+## Delivery routes
+
+For ordinary OpenSpec 2.2 work use `vos-propose` → `vos-apply` → `vos-archive`. Choose `vos-do` for a bounded change or `vos-do-group` for a contract shared by repositories. Both bounded routes preserve the upstream change layout; one approved fold archives the change. For a campaign with several slices, the recommended quickplan package supplies `steward-campaign`.

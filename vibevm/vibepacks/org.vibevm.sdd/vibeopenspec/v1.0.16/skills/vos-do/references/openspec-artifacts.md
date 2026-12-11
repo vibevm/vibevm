@@ -1,4 +1,4 @@
-# Using Neon with a selected OpenSpec change
+# OpenSpec artifacts and bounded delivery
 
 Paths below are relative to the selected change unless the coordinator names a separate audit or entry directory. Do not copy the provider's rule pages into the change.
 
@@ -13,6 +13,8 @@ Paths below are relative to the selected change unless the coordinator names a s
 Have an independent auditor check a different axis from the scouts (for example the end-to-end caller where they examined individual capabilities). Trace disputed and high-impact claims back to original evidence. Scan the **entire** proposal, deltas, design, tasks and decision record for contradictions, implicit choices and exclusions before requesting confirmation of the resulting product boundary. A quiet owner, an audit report or a contract file on disk does not clear the freeze. Only after the separate freeze gate, refresh the bound project context or ADR if separately authorized; do not change product artifacts during import.
 
 ## Mode 2: what will demonstrate the frozen behavior?
+
+Keep the vanilla OpenSpec 2.2 layout under `openspec/changes/<id>/`. Write normative requirements with English `SHALL` or `MUST` and `#### Scenario:` headers. After `vibe dialect check` passes, immediately checkpoint the reviewed basis with `vibe change pin <mount>:<id>`.
 
 Map the confirmed scope and exclusions to `proposal.md`, the promised scenarios to each capability's `specs/<capability>/spec.md`, and implementation decisions to `design.md`. Give each demonstrable slice a stable entry ID, explicit reads/writes, prerequisites and exact acceptance check. List those outcomes and checks in `tasks.md`. A new product choice goes back to the owner, not into an entry by assumption.
 
