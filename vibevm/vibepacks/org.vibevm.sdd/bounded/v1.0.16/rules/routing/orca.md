@@ -1,0 +1,9 @@
+# Orca driver (`group-routing-driver/1`)
+
+Use [DRIVER-CONTRACT.md](DRIVER-CONTRACT.md) for slot validation, permissions and message limits. Bind identities before sending anything.
+
+1. **`resolve_peers`** — Take a read-only inventory with `orca agent list --json`, `orca terminal list --include-visual-layouts --json` and `orca worktree list --json`. Join by stable session/terminal/worktree identifiers; normalize `worktree_root` and verify the requested branch. A title, display order or visual position is not identity. Reject self if **any** of handle, session ID or canonical `worktree_root` matches. An explicitly declared multi-repo lead binds its roots once and is not its own peer. Exactly one match per remote member is required: on `0` or `>1` stop and show the discrepancy. Confirm any discovered roster with the human before `GROUP-JOIN`.
+2. **`deliver`** — Select the pinned recipient and requested wake mode; supply the reviewed payload with `--body-file` on every send. Record the returned message ID for the checkpoint. Never use inline shell quotes for a payload. Mail contains zero secrets; hand off only permitted stand-local file references.
+3. **`reply_once`** — Reply by incoming message ID with `--body-file`, once. Protocol of Silence: do not answer `Re:` subjects or acknowledgements. Count request and reply together: the two-message circuit breaker per `(edge, checkpoint, contract_rev)` stops further mail for human review. Wait for a wake event rather than polling.
+4. **`probe_peer`** — Recheck the bound identity in the read-only inventory. Report `unreachable` on absence, mismatch or ambiguity and hold delivery; never fall back to raw terminal typing.
+5. **`authority_boundary`** — Check the actual sender handle against the pinned hub and the approved decision and repo scope. A matching subject, a terminal title or another lead's assertion cannot authorize a gate.
