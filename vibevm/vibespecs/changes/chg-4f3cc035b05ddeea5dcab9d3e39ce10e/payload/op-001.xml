@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <palette-tokens title="2.2.1 Palette tokens">
+    <p><PALETTE-TOKENS-REQ fact="true" status="spec/done">REQ. Colour reaches a component only through a **`Palette`** — a data-driven
+mapping from **semantic role tokens** to `Color`. The role set is:
+`base`, `surface0`, `surface1`, `muted`, `subtext`, `text`, `accent`, `love`,
+`gold`, `foam`, `rose`, `selection`, `border`, `paper`, `button_on`,
+`button_off`, plus `vibe_orange` (appended for Vibe-project folder badges) and
+per-palette 8-hue `rainbow()` tables with OKLCH gamut-clamped family shade ramps
+and monochrome override across all eight shipped palettes (**Misanthropic Dark**
+as the Anthropic-inspired warm obsidian default everywhere, **Midnight** classic
+Midnight Commander blue/cyan, **Rosé Pine**, **Catppuccin Mocha/Macchiato/Frappé/Latte**,
+and **Misanthropic Light**). No component names a `Color` literal; it names a
+role or `Theme::worktree_accent`.</PALETTE-TOKENS-REQ></p>
+    <p><FIVE-PALETTES fact="true" status="spec/done">REQ. Eight palettes ship, each a complete role→`Color` mapping. **Misanthropic Dark**
+is the global default (`Theme::default()` and `DEFAULT_PALETTE = "misanthropic-dark"`),
+tuned with distinct warm charcoal/stone surfaces (`base`, `surface0`, `surface1`)
+that remain visually separated across TrueColor (T3) and 256-colour (T2), warm
+parchment ink, and terracotta `#d97757` accent. **Midnight** (`"midnight"`) provides
+the classic Midnight Commander `#000087` deep-blue panel, elevated slate/navy
+surfaces, `#8cb8e6` crisp light-cyan borders, `#00bed6` bright cyan cursor bar and
+keycap pills, `#ffe650` yellow marked `*` files, and `#6ef08c` green executables.
+**Rosé Pine** remains canonical-locked (its eleven `Color::Rgb` values are
+preserved exactly by snapshot test), alongside **Catppuccin Mocha, Macchiato,
+Frappé** (dark), **Catppuccin Latte** (light), and **Misanthropic Light** (light).</FIVE-PALETTES></p>
+    <p><PALETTE-IS-LIGHT fact="true" status="spec/done">REQ. A palette carries an `is_light` flag; `selection` is composed (`accent`
+ground + high-contrast ink, bold), `border` = `muted`, `paper` = `surface0`, and
+`Theme::badge(role)` guarantees readable foreground/background contrast (`&gt;= 4.5:1`)
+across all eight palettes and surface roles without dark-on-dark or light-on-light
+collapse. The active palette is a `Model` field, persisted through the settings
+system (§9) and overridable at the CLI/env.</PALETTE-IS-LIGHT></p>
+  </palette-tokens>
+</spec>

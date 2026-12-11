@@ -1,0 +1,8 @@
+# Acceptance — Cohesive MC TUI Design System (`tui-design-system-mc-cohesion`)
+
+1. `Theme::default()`, `DEFAULT_PALETTE`, `app_schema()`, and `parse_palette(None | unknown)` resolve to `"misanthropic-dark"`, while `RosePine` keeps its canonical-locked 11 RGB values pinned by snapshot test.
+2. `PaletteName::Midnight` (`"midnight"`) resolves across `T3..T0`, renders classic MC deep-blue/cyan tokens, and appears as the 8th option + swatch in `[7] Prefs` (`vibe.tree.palette`) and `Search Everywhere` settings projection.
+3. `quantize_256` keeps cube corner snaps (`0,0,0 -> 16`, `255,255,255 -> 231`, RGB primaries) while mapping dark neutral surfaces (`MisanthropicDark` `Base`, `Surface0`, `Surface1`) to distinct xterm grayscale indices instead of collapsing all three to `16`.
+4. `Theme::new(_, Tier::T0).selection()` and `.row_selection()` include `Modifier::REVERSED`, and `Theme::badge(role)` achieves `>= 4.5:1` luminance contrast across all 8 palettes × all roles at `T3` and `T2`.
+5. `Window::centered` fills with `theme.surface()` (`Surface0`), draws a 1-cell right+bottom shadow inside `area` on `Tier >= T1`, uses `BorderType::Plain` on `Tier::T0`, and formats titles as filled inverse accent pills; `ui::KeyBar` renders clickable two-tone MC `1..10` keycaps with `HitMap` registration and adaptive narrow-width collapse.
+6. `Search Everywhere` fills selected rows border-to-border across `inner.width` and preserves `>= 4.5:1` row text contrast on selected `WT` items; `[2] Worktrees` renders filled toolbar state capsules, full-row cursor highlight in `List` view when focused, dims cursor when `embedded_files` owns focus (zero dual-active cursors), and routes left-pane scroll wheel to the worktree list even when `embedded_files` is focused.

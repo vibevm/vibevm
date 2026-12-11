@@ -1,0 +1,19 @@
+schema = 1
+[[operation]]
+id = "op-001"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens"
+base = "sha256:5c43b2baa4abfa6e43078e3f3bee15f9ab8d206753a43f1795debd748f8ffb49"
+payload = "payload/op-001.xml"
+[[operation]]
+id = "op-002"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#rendering-tiers"
+base = "sha256:312168e55b3b11affe45af012c40e0b3ab68e61d4ae01cfa62453f626cc2b511"
+payload = "payload/op-002.xml"
+[[operation]]
+id = "op-003"
+class = "replace"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#window-aesthetics"
+base = "sha256:619cc7f40b8cc5008bde485cf6022d9dd855bbce9fb85fe73c1a91a3af8bf48f"
+payload = "payload/op-003.xml"

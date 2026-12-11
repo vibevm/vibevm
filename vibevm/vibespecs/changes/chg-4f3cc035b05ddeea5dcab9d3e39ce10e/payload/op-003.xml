@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spec xmlns="https://vibevm.org/spec/1">
+  <window-aesthetics title="2.2.4 Window aesthetics">
+    <p><WINDOW-AESTHETICS-REQ fact="true" status="spec/done">REQ. A window (§2.3) is not a fallback: it composes an elevated solid `surface0`
+panel distinct from the `base` workspace backdrop, a frame stroked in `border`
+(`BorderType::Plain` ASCII on Tier 0, rounded/box on Tier ≥ 1), a title rendered
+as a filled inverse `accent` pill, interior padding, a 1-cell right-and-bottom
+drop shadow on Tier ≥ 1 so the modal visibly floats above the workspace, and
+two-tone Midnight Commander keycap strips (`KeyBar`) and filled active capsules
+across chrome, toolbars, and border-to-border selection bars.</WINDOW-AESTHETICS-REQ></p>
+  </window-aesthetics>
+</spec>

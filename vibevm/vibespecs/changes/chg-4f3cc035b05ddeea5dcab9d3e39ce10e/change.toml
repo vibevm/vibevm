@@ -1,0 +1,21 @@
+schema = 1
+# Local changes require vibe >= 1.0.14.
+origins = []
+
+[change]
+id = "chg-4f3cc035b05ddeea5dcab9d3e39ce10e"
+selected_node = "."
+slug = "tui-design-system-mc-cohesion"
+title = "Anthropic-refined Misanthropic Dark default, Midnight palette, and cohesive MC TUI surfaces"
+
+[[documents]]
+role = "intent"
+path = "intent.md"
+normative = true
+input = true
+
+[[documents]]
+role = "acceptance"
+path = "acceptance.md"
+normative = true
+input = true
