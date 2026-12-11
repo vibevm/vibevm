@@ -453,7 +453,7 @@ fn store_verified(
     // Validate both identity and content before ever reclaiming the existing entry.
     verify_spot_tree(stage, r, Some(&hash))?;
     let manifest = Manifest::read(stage.join(Manifest::FILENAME))?;
-    manifest.require_package()?;
+    crate::vibepkg::check_store_admission(&manifest)?;
     if refresh
         && let Some(existing) = store::lookup_at(root, &r.group, &r.name, &r.version)
         && verify_spot_tree(&existing, r, Some(&hash)).is_err()
@@ -496,21 +496,29 @@ fn store_verified(
 impl crate::spot::share_link::FetchedMessagePackage {
     /// Admit only the verified tree to the store; a pre-existing coordinate must have the same digest.
     pub fn into_store(self, root: &Path) -> Result<CachedPackage, RegistryError> {
+        crate::vibepkg::stage_from_fetched_message(self)?.into_store(root)
+    }
+}
+
+impl crate::vibepkg::VerifiedArchiveStage {
+    /// Promote an immutable, verified, non-secret tree to the package store.
+    pub fn into_store(self, root: &Path) -> Result<CachedPackage, RegistryError> {
+        crate::vibepkg::check_store_admission(&self.manifest)?;
         let p = self.manifest.require_package()?;
         let r = ResolvedPackage {
             group: p.group.clone(),
             name: p.name.clone(),
             version: p.version.clone(),
-            source_dir: self.stage.root().into(),
+            source_dir: self.stage_dir.path().into(),
         };
-        let hash = format!("sha256:{}", self.stage.content_sha256());
-        verify_spot_tree(self.stage.root(), &r, Some(&hash))?;
+        let hash = self.tree_sha256;
+        verify_spot_tree(self.stage_dir.path(), &r, Some(&hash))?;
         store_verified(
-            self.stage.root(),
+            self.stage_dir.path(),
             &r,
             root,
             hash,
-            self.canonical_url,
+            self.origin_locator,
             None,
             false,
         )

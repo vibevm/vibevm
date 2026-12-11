@@ -1288,14 +1288,8 @@
     {
       "crate": "vibe-registry",
       "file": "crates/vibe-registry/src/spot/wire/archive.rs",
-      "op": "create_dir",
-      "count": 1
-    },
-    {
-      "crate": "vibe-registry",
-      "file": "crates/vibe-registry/src/spot/wire/archive.rs",
       "op": "create_dir_all",
-      "count": 3
+      "count": 2
     },
     {
       "crate": "vibe-registry",

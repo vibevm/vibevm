@@ -218,6 +218,7 @@ use vibe_core::manifest::Manifest;
 
 /// An isolated package tree; its lifetime ends when the verified stage is dropped.
 pub struct FetchedMessagePackage {
+    pub archive_sha256: String,
     pub stage: VerifiedPackageStage,
     pub manifest: Manifest,
     pub canonical_url: String,
@@ -290,6 +291,7 @@ pub fn fetch_package_with_access_source(
     if bytes.len() != doc.size_bytes {
         return Err(SpotWireError::InvalidPayload("Telegram attachment size changed").into());
     }
+    let archive_sha256;
     let stage = if bytes.starts_with(&PNG_SIGNATURE) {
         let h = inspect_png_header(&bytes)?.header;
         if h.kind != SpotDocumentKind::Package {
@@ -384,6 +386,7 @@ pub fn fetch_package_with_access_source(
             Some(&h.pub_id),
             Some(SpotDocumentKind::Package),
         )?;
+        archive_sha256 = super::wire::raw::digest(&decoded.plaintext);
         extract_verified_package(&decoded.plaintext, None, None, None, None)?
     } else if bytes.starts_with(&[0x1f, 0x8b]) {
         if access_file.is_some() {
@@ -392,6 +395,7 @@ pub fn fetch_package_with_access_source(
             )
             .into());
         }
+        archive_sha256 = super::wire::raw::digest(&bytes);
         extract_verified_package(&bytes, None, None, None, None)?
     } else if bytes.starts_with(b"PK\x03\x04") {
         if access_file.is_some() {
@@ -400,6 +404,7 @@ pub fn fetch_package_with_access_source(
             )
             .into());
         }
+        archive_sha256 = super::wire::raw::digest(&bytes);
         super::wire::extract_verified_zip_package(&bytes)?
     } else {
         return Err(SpotWireError::InvalidPayload("Telegram message document is neither a Spot PNG nor a valid Vibe package archive (.tar.gz/.zip)").into());
@@ -407,6 +412,7 @@ pub fn fetch_package_with_access_source(
     let manifest = Manifest::read(stage.root().join(Manifest::FILENAME))
         .map_err(|_| SpotWireError::InvalidPayload("invalid package manifest"))?;
     Ok(FetchedMessagePackage {
+        archive_sha256,
         stage,
         manifest,
         canonical_url: link.canonical_url.clone(),

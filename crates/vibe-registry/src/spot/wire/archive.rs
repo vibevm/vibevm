@@ -28,6 +28,10 @@ pub struct VerifiedPackageStage {
 }
 
 impl VerifiedPackageStage {
+    pub(crate) fn into_dir(self) -> TempDir {
+        self._dir
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -125,9 +129,16 @@ pub fn extract_verified_package(
     expected_version: Option<&str>,
     expected_content_sha256: Option<&str>,
 ) -> Result<VerifiedPackageStage, SpotWireError> {
-    let stage = TempDir::new()?;
-    let root = stage.path().join("pkg");
-    fs::create_dir_all(&root)?;
+    // Bound the entire stream, including tar metadata and trailing gzip members.
+    let count = std::io::copy(
+        &mut MultiGzDecoder::new(archive_bytes).take(MAX_EXPANDED_ARCHIVE_BYTES + 1),
+        &mut std::io::sink(),
+    )?;
+    if count > MAX_EXPANDED_ARCHIVE_BYTES {
+        return Err(SpotWireError::LimitExceeded("expanded gzip exceeds budget"));
+    }
+    let stage = crate::vibepkg::private_stage()?;
+    let root = stage.path().to_owned();
 
     let mut archive = tar::Archive::new(MultiGzDecoder::new(archive_bytes));
     let mut seen_paths: BTreeMap<String, (String, bool)> = BTreeMap::new();
@@ -253,7 +264,7 @@ fn finish_stage(
     let manifest_str = std::str::from_utf8(manifest_bytes)
         .map_err(|_| SpotWireError::UnsafeArchive("non-UTF-8 vibe.toml".into()))?;
     let manifest = Manifest::parse_str(manifest_str)
-        .map_err(|e| SpotWireError::UnsafeArchive(format!("invalid vibe.toml: {e}")))?;
+        .map_err(|_| SpotWireError::UnsafeArchive("invalid vibe.toml".into()))?;
     let pkg = manifest.package.ok_or_else(|| {
         SpotWireError::UnsafeArchive("Spot package vibe.toml lacks [package]".into())
     })?;
@@ -407,9 +418,8 @@ pub fn extract_verified_zip_package(bytes: &[u8]) -> Result<VerifiedPackageStage
             "archive member count exceeded",
         ));
     }
-    let stage = TempDir::new()?;
-    let root = stage.path().join("pkg");
-    fs::create_dir(&root)?;
+    let stage = crate::vibepkg::private_stage()?;
+    let root = stage.path().to_owned();
     let mut files = BTreeMap::new();
     let mut seen = BTreeMap::new();
     let mut remaining = MAX_EXPANDED_ARCHIVE_BYTES;
