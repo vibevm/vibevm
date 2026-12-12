@@ -86,12 +86,14 @@ impl FileManagerWidget {
 
         let g = theme.glyphs();
         let footer = match &self.modal {
+            _ if self.cmdline_active => format!("$ {}", self.cmdline.display()),
+            Modal::Chord => {
+                "q QuickView  i Info  d/z/D Compare  c Chmod  s Symlink  l Hardlink".into()
+            }
             Modal::Filter => format!("Filter: {}", self.panes[self.focus].filter),
             Modal::Name { kind, text } => format!(
                 "{}: {text}",
                 match *kind {
-                    7 => "Directory name",
-                    6 => "Rename to",
                     b's' => "Quick Search",
                     b'+' => "Select",
                     _ => "Unselect",
@@ -107,7 +109,6 @@ impl FileManagerWidget {
                 }
             }
             _ if self.panes[self.focus].truncated => "Listing limited to 4096 entries".into(),
-            Modal::Chord => "q QuickView  i Info  d/z/D Compare".into(),
             _ => String::new(),
         };
         let reserve = u16::from(!footer.is_empty() && area.height >= 2);
@@ -250,6 +251,7 @@ impl FileManagerWidget {
                 theme.status_bar(),
             );
         }
+        self.draw_dialog(area, buf, theme);
         if let Modal::Find(find) = &self.modal {
             self.hits.clear();
             find.draw(area, buf, theme, &mut self.hits);

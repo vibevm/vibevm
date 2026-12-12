@@ -8,7 +8,7 @@ use ratatui_crossterm::crossterm::event::KeyCode as K;
 const PANEL: &str = "Full Brief Long Name Ext Size MTime Unsorted Reverse";
 const ITEMS: [&str; 8] = [
     PANEL,
-    "View Edit Copy RenMov Mkdir Delete",
+    "View Edit Copy RenMov Mkdir Delete Chmod Symlink Hardlink",
     "History Hotlist Refresh QuickView Info Compare Find",
     "Hidden Reverse ExternalMd",
     PANEL,
@@ -95,6 +95,7 @@ impl FileManagerWidget {
                             }
                         );
                     }
+                    "Chmod" | "Symlink" | "Hardlink" => self.attributes(['c', 's', 'l'][r - 6]),
                     "Find" => self.find(),
                     "History" => self.menu(6),
                     "Hotlist" => self.menu(7),

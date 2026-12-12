@@ -3,6 +3,7 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FIL
 mod hotlist;
 mod input;
 mod menu;
+mod modals_render;
 mod native;
 mod ops;
 mod ops_guard;
@@ -25,7 +26,18 @@ use std::{
     time::Instant,
 };
 mod state;
+use ops::dialogs::SingleLinePrompt as Prompt;
 use state::Modal;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+    mpsc::{SyncSender, sync_channel},
+};
+type Reply = SyncSender<ops::ConflictChoice>;
+struct Transfer {
+    state: Arc<(AtomicUsize, AtomicUsize, AtomicBool)>,
+    conflicts: Receiver<(PathBuf, Reply)>,
+}
 pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
     dir_sizes: std::collections::HashMap<PathBuf, u64>,
@@ -39,6 +51,9 @@ pub(super) struct FileManagerWidget {
     focus: usize,
     prefer_external_md: bool,
     host_focused: bool,
+    transfer: Option<Transfer>,
+    cmdline: Prompt,
+    cmdline_active: bool,
     modal: Modal,
     hits: HitMap,
     last_click: Option<(Instant, PathBuf)>,
@@ -60,6 +75,9 @@ impl FileManagerWidget {
             focus: 0,
             prefer_external_md: false,
             host_focused: true,
+            transfer: None,
+            cmdline: Prompt::new(String::new()),
+            cmdline_active: false,
             modal: Modal::None,
             hits: Default::default(),
             last_click: None,
@@ -97,6 +115,8 @@ impl FileManagerWidget {
         self.dir_sizes.clear();
         self.panes[0].enter(dir);
         self.focus = 0;
+        self.cmdline_active = false;
+        self.cmdline = Prompt::new(String::new());
         self.modal = Modal::None;
         self.hits.clear();
         self.last_click = None;
@@ -121,7 +141,7 @@ impl FileManagerWidget {
         matches!(e,ratatui_crossterm::crossterm::event::Event::Mouse(m) if self.hits.hit(m.column,m.row).is_some())
     }
     pub fn captures(&self) -> bool {
-        !matches!(self.modal, Modal::None)
+        self.cmdline_active || self.transfer.is_some() || !matches!(self.modal, Modal::None)
     }
     pub fn refresh(&mut self) {
         for p in &mut self.panes {
@@ -176,8 +196,33 @@ impl FileManagerWidget {
         self.start_op(root, move |roots| op.run(roots));
     }
     pub(super) fn execute_transfer(&mut self, plan: ops::TransferPlan, root: PathBuf) {
+        if self.is_busy() {
+            self.status = "Operation in progress".into();
+            return;
+        }
+        let (tx, conflicts) = sync_channel(1);
+        let state = Arc::new((0.into(), plan.1.len().into(), false.into()));
+        self.transfer = Some(Transfer {
+            state: state.clone(),
+            conflicts,
+        });
         self.start_op(root, move |roots| {
-            plan.run_strict(roots, false)?;
+            plan.run(
+                roots,
+                &state.2,
+                |dst| {
+                    let (reply, rx) = sync_channel(1);
+                    if tx.send((dst.to_owned(), reply)).is_err() {
+                        return ops::ConflictChoice::Abort;
+                    }
+                    rx.recv().unwrap_or(ops::ConflictChoice::Abort)
+                },
+                |done, total| {
+                    state.0.store(done, Relaxed);
+                    state.1.store(total, Relaxed);
+                },
+                false,
+            )?;
             Ok("Transfer complete".into())
         });
     }
@@ -268,11 +313,25 @@ impl FileManagerWidget {
             };
             changed = true
         }
+        if let Some(t) = &self.transfer {
+            changed = true;
+            if let Ok((path, reply_tx)) = t.conflicts.try_recv() {
+                self.hits.clear();
+                if !t.state.2.load(Relaxed) {
+                    self.modal = Modal::Conflict {
+                        path,
+                        reply_tx,
+                        selected: 0,
+                    };
+                }
+            }
+        }
         if let Some(rx) = &self.op
             && let Ok(result) = rx.try_recv()
         {
             self.status = result.unwrap_or_else(|e| format!("{e:#}"));
             self.op = None;
+            self.transfer = None;
             self.refresh();
             changed = true
         }

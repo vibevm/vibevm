@@ -14,7 +14,11 @@ impl FileManagerWidget {
             match &mut self.modal {
                 Modal::Filter => self.panes[self.focus].filter.push_str(value),
                 Modal::Name { text, .. } => text.push_str(value),
-                _ => {}
+                _ => {
+                    if let Some(edit) = self.edit_field() {
+                        edit.0.push_str(&render::safe(value))
+                    }
+                }
             }
             return None;
         }
@@ -113,6 +117,9 @@ impl FileManagerWidget {
         if k.code == K::F(1) {
             return Some(A::OpenSearchEverywhere);
         }
+        if self.transfer.is_some() || self.edit_field().is_some() {
+            return self.dialog_key(*k);
+        }
         if k.code == K::F(10) && self.captures() {
             self.modal = Modal::None;
             return None;
@@ -168,6 +175,7 @@ impl FileManagerWidget {
                     self.quick = None;
                 } else {
                     match k.code {
+                        K::Char(c @ ('c' | 's' | 'l')) => self.attributes(c),
                         K::Char('d') => self.run_compare(CompareMode::Quick),
                         K::Char('z') => self.run_compare(CompareMode::SizeOnly),
                         K::Char('D') => self.run_compare(CompareMode::ThoroughSha256),
@@ -249,23 +257,14 @@ impl FileManagerWidget {
                         if kind == b's' {
                             return None;
                         }
-                        if kind > 7 {
-                            p.mask(kind, &name);
-                            return None;
-                        }
-                        if kind == 7 {
-                            return Some(A::RequestFsOp(FsOp::Mkdir(p.root.clone(), name.into())));
-                        }
-                        return Some(A::RequestFsOp(FsOp::Rename(
-                            p.selected()?.0.clone(),
-                            name.into(),
-                        )));
+                        p.mask(kind, &name);
                     }
                     _ => {}
                 }
                 return None;
             }
             Modal::None => {}
+            _ => return None,
         }
         let dual = self.mode == FileManagerMode::DualPane;
         if k.modifiers == M::CONTROL && k.code == K::Char('u') && dual {
@@ -286,7 +285,9 @@ impl FileManagerWidget {
         };
         match (k.modifiers, k.code) {
             (_, K::Char('?')) if k.modifiers.contains(M::ALT) => self.find(),
-            (M::CONTROL, K::Char('x')) if dual => self.modal = Modal::Chord,
+            (M::CONTROL, K::Char('x')) => self.modal = Modal::Chord,
+            (_, K::Enter) if k.modifiers.contains(M::ALT) => self.append_name(),
+            (_, K::Char(':')) => self.cmdline_active = true,
             (M::ALT, K::Char('t')) => {
                 p.view = match p.view {
                     Full => Brief,
@@ -334,7 +335,6 @@ impl FileManagerWidget {
         if k.modifiers.intersects(M::CONTROL | M::ALT) {
             return None;
         }
-        let different_roots = self.panes[0].root != self.panes[1].root;
         let dual = self.mode == FileManagerMode::DualPane;
         let p = &mut self.panes[self.focus];
         let last = p.visible().count().saturating_sub(1);
@@ -400,28 +400,11 @@ impl FileManagerWidget {
                     p.marks.insert(path);
                 }
             }
+            K::F(4) if k.modifiers.contains(M::SHIFT) => self.open_prompt(k),
             K::F(3 | 4) if p.up() => {}
-            K::F(6) if p.up() && (!dual || !different_roots) => {}
             K::F(3) => self.modal = Modal::Loading(viewer::Viewer::start(p.selected()?.0.clone())),
             K::F(4) => return Some(A::RunExternalEditor(p.selected()?.0.clone())),
-            K::F(5) | K::F(6) if dual && (k.code == K::F(5) || different_roots) => {
-                let src = self.panes[self.focus].sources();
-                if src.is_empty() {
-                    return None;
-                }
-                let dst = self.root(1 - self.focus).into();
-                return Some(A::RequestFsOp(if k.code == K::F(5) {
-                    FsOp::Copy(src, dst)
-                } else {
-                    FsOp::Move(src, dst)
-                }));
-            }
-            K::F(6) | K::F(7) => {
-                self.modal = Modal::Name {
-                    kind: if k.code == K::F(6) { 6 } else { 7 },
-                    text: String::new(),
-                }
-            }
+            K::F(5..=7) => self.open_prompt(k),
             K::F(8) => {
                 let paths = p.sources();
                 if !paths.is_empty() {

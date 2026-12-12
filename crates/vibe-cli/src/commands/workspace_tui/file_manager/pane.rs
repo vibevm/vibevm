@@ -29,7 +29,7 @@ pub(super) struct Pane {
     pub meta: std::collections::HashMap<PathBuf, FileEntryMeta>,
     pub history: Vec<PathBuf>,
     pub at: usize,
-    pending_focus: Option<PathBuf>,
+    pub(super) pending_focus: Option<PathBuf>,
     parent: Option<(PathBuf, bool)>,
     order: Vec<(PathBuf, bool)>,
     pub root: PathBuf,

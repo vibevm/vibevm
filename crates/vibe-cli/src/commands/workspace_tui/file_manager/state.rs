@@ -24,10 +24,24 @@ pub(in super::super) enum FileManagerAction {
 }
 pub(super) enum Modal {
     None,
+    CopyMove(Vec<PathBuf>, ops::dialogs::CopyMoveDialog),
+    Rename(PathBuf, Prompt),
+    NewFile(Prompt),
+    Mkdir(Prompt),
+    Chmod(PathBuf, ops::links::ChmodModal),
+    Link(PathBuf, ops::links::LinkModal),
+    Conflict {
+        path: PathBuf,
+        reply_tx: Reply,
+        selected: usize,
+    },
     Filter,
     Chord,
     Menu(usize, usize, Vec<PathBuf>),
-    Name { kind: u8, text: String },
+    Name {
+        kind: u8,
+        text: String,
+    },
     Danger(Vec<PathBuf>, DangerModalState),
     Loading(Receiver<anyhow::Result<viewer::Viewer>>),
     Archive(viewer::viewer_archive::ArchiveBrowser),
