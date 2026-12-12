@@ -4,8 +4,17 @@ use anyhow::{Result, ensure};
 use std::{fs, io::Read, path::Path, sync::mpsc};
 
 #[allow(dead_code)]
+#[path = "viewer_archive.rs"]
+pub(super) mod viewer_archive;
+#[cfg(test)]
+#[path = "viewer_archive_find_tests.rs"]
+mod viewer_archive_find_tests;
+#[allow(dead_code)]
 #[path = "viewer_diff.rs"]
 pub(super) mod viewer_diff;
+#[allow(dead_code)]
+#[path = "viewer_find.rs"]
+pub(super) mod viewer_find;
 #[cfg(test)]
 #[path = "viewer_tests.rs"]
 mod viewer_tests;
