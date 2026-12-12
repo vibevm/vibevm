@@ -9,8 +9,8 @@ const PANEL: &str = "Full Brief Long Name Ext Size MTime Unsorted Reverse";
 const ITEMS: [&str; 8] = [
     PANEL,
     "View Edit Copy RenMov Mkdir Delete",
-    "History Hotlist Refresh QuickView Info Compare",
-    "Hidden Reverse",
+    "History Hotlist Refresh QuickView Info Compare Find",
+    "Hidden Reverse ExternalMd",
     PANEL,
     "View Edit Agent Refresh",
     "",
@@ -84,6 +84,18 @@ impl FileManagerWidget {
                         p.sort = [Name, Ext, Size, MTime, Unsorted][r - 3];
                         p.sort_rows()
                     }
+                    "ExternalMd" => {
+                        self.prefer_external_md = !self.prefer_external_md;
+                        self.status = format!(
+                            "External Markdown editor: {}",
+                            if self.prefer_external_md() {
+                                "ON"
+                            } else {
+                                "OFF"
+                            }
+                        );
+                    }
+                    "Find" => self.find(),
                     "History" => self.menu(6),
                     "Hotlist" => self.menu(7),
                     "Compare" => self.run_compare(viewer::viewer_diff::CompareMode::Quick),

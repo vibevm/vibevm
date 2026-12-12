@@ -40,6 +40,7 @@ pub(super) struct Pane {
     pub hidden: bool,
     pub generation: u64,
     pub pending: bool,
+    pub panelized: bool,
     pub truncated: bool,
 }
 impl Pane {
@@ -85,6 +86,7 @@ impl Pane {
         self.cursor == 0 && self.parent.is_some() && self.filter.is_empty()
     }
     pub fn enter(&mut self, path: PathBuf) {
+        self.panelized = false;
         if self.history[self.at] != path {
             self.history.truncate(self.at + 1);
             self.history.push(path.clone());
@@ -110,13 +112,29 @@ impl Pane {
             .retain(|p| self.order.iter().any(|(q, _)| p == q));
         self.sort_rows();
     }
+    pub fn set_panelized(&mut self, paths: Vec<PathBuf>) {
+        self.panelized = true;
+        self.generation = self.generation.wrapping_add(1);
+        self.pending = false;
+        self.truncated = false;
+        self.marks.clear();
+        self.filter.clear();
+        self.pending_focus = None;
+        self.meta.clear();
+        self.order = paths.into_iter().map(|p| (p, false)).collect();
+        self.sort_rows();
+    }
     pub fn sort_rows(&mut self) {
         use SortKey::*;
         let before = self
             .pending_focus
             .take()
             .or_else(|| self.selected().map(|r| r.0.clone()));
-        self.parent = self.root.parent().map(|p| (p.into(), true));
+        self.parent = if self.panelized {
+            Some((self.root.clone(), true))
+        } else {
+            self.root.parent().map(|p| (p.into(), true))
+        };
         self.rows.clone_from(&self.order);
         if self.sort != Unsorted {
             let value = |p: &PathBuf| {

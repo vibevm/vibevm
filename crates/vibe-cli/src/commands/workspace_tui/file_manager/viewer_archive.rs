@@ -77,11 +77,12 @@ fn directory(path: &Path) -> Result<()> {
     );
     Ok(())
 }
-pub enum ArchiveOutcome {
+pub(in super::super) enum ArchiveOutcome {
     Stay,
     ExitArchive,
     Preview(Viewer),
 }
+#[derive(Clone)]
 pub struct ArchiveBrowser {
     path: PathBuf,
     cwd: String,
@@ -183,7 +184,7 @@ impl ArchiveBrowser {
         Ok(Viewer::from_bytes(selected, bytes))
     }
     #[rustfmt::skip]
-    pub fn handle_key(&mut self, k: KeyEvent, dest_dir: &Path) -> ArchiveOutcome {
+    pub(in super::super) fn handle_key(&mut self, k: KeyEvent, dest_dir: &Path) -> ArchiveOutcome {
         self.status.clear();
         match k.code {
             K::Esc | K::F(10) => return ArchiveOutcome::ExitArchive,

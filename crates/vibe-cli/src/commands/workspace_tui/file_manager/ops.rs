@@ -12,6 +12,7 @@ use vibe_reflink::{
 };
 #[allow(dead_code)]
 pub(crate) enum FsOp {
+    ExtractArchive(super::viewer::viewer_archive::ArchiveBrowser, PathBuf),
     MkdirNested(PathBuf, OsString),
     CreateFile(PathBuf),
     Chmod(PathBuf, links::ChmodModal),
@@ -25,6 +26,10 @@ pub(crate) enum FsOp {
 impl FsOp {
     pub fn run(self, roots: &[PathBuf]) -> Result<String> {
         match self {
+            Self::ExtractArchive(browser, dest_dir) => {
+                guard::parents(&dest_dir)?;
+                browser.extract_selected(&dest_dir)
+            }
             Self::MkdirNested(base, rel) => {
                 mkdir_nested(base, &rel)?;
                 Ok("Directory created".into())

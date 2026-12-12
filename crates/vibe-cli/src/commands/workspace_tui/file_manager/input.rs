@@ -42,8 +42,10 @@ impl FileManagerWidget {
             }
             let hit = self.hits.hit(m.column, m.row)?;
             if m.kind == MouseEventKind::Down(MouseButton::Left) {
-                if matches!(self.modal, Modal::Viewer(_) | Modal::Diff(_))
-                    && let HitTarget::Pane(n @ 2..=10) = hit
+                if matches!(
+                    self.modal,
+                    Modal::Viewer(_) | Modal::Diff(_) | Modal::Archive(_) | Modal::Find(_)
+                ) && let HitTarget::Pane(n @ 2..=10) = hit
                 {
                     return self.handle(&Event::Key(KeyEvent::new(K::F(n), M::NONE)), cache);
                 }
@@ -122,6 +124,42 @@ impl FileManagerWidget {
 
         let p = &mut self.panes[self.focus];
         match &mut self.modal {
+            Modal::Archive(browser) => {
+                use viewer::viewer_archive::ArchiveOutcome::*;
+                let dest_dir = if self.mode == FileManagerMode::DualPane {
+                    self.panes[1 - self.focus].root.clone()
+                } else {
+                    p.root.clone()
+                };
+                if k.code == K::F(5) {
+                    return Some(A::RequestFsOp(FsOp::ExtractArchive(
+                        browser.clone(),
+                        dest_dir,
+                    )));
+                }
+                match browser.handle_key(*k, &dest_dir) {
+                    Stay => (),
+                    Preview(v) => self.modal = Modal::Viewer(v),
+                    ExitArchive => self.modal = Modal::None,
+                }
+                return None;
+            }
+            Modal::Find(find) => {
+                use viewer::viewer_find::FindOutcome::*;
+                let outcome = find.handle_key(*k);
+                if matches!(outcome, Stay) {
+                    return None;
+                }
+                self.modal = Modal::None;
+                match outcome {
+                    Stay | Close => (),
+                    Chdir(dir) => p.enter(dir),
+                    View(path) => self.modal = Modal::Loading(viewer::Viewer::start(path)),
+                    Edit(path, line) => return Some(A::EditFile(path, line)),
+                    Panelize(paths) => p.set_panelized(paths),
+                }
+                return None;
+            }
             Modal::Menu(..) => return None,
             Modal::Chord => {
                 self.modal = Modal::None;
@@ -247,6 +285,7 @@ impl FileManagerWidget {
             text: String::new(),
         };
         match (k.modifiers, k.code) {
+            (_, K::Char('?')) if k.modifiers.contains(M::ALT) => self.find(),
             (M::CONTROL, K::Char('x')) if dual => self.modal = Modal::Chord,
             (M::ALT, K::Char('t')) => {
                 p.view = match p.view {
@@ -331,6 +370,7 @@ impl FileManagerWidget {
             K::Down | K::Char('j') => {
                 p.cursor = (p.cursor + 1).min(p.visible().count().saturating_sub(1))
             }
+            K::Backspace if p.panelized => p.enter(p.root.clone()),
             K::Backspace => {
                 if let Some(root) = p.root.parent() {
                     p.enter(root.into())
@@ -427,11 +467,21 @@ impl FileManagerWidget {
             Err(e) => self.status = e.to_string(),
         }
     }
+    pub(super) fn find(&mut self) {
+        self.modal = Modal::Find(viewer::viewer_find::FindFileModal::new(
+            self.active_root().to_path_buf(),
+        ));
+    }
     fn open_selected(&mut self) {
         let p = &mut self.panes[self.focus];
         if let Some((path, dir)) = p.selected().cloned() {
             if dir {
                 p.enter(path)
+            } else if viewer::viewer_archive::is_archive_path(&path) {
+                match viewer::viewer_archive::ArchiveBrowser::open(&path) {
+                    Ok(a) => self.modal = Modal::Archive(a),
+                    Err(e) => self.status = e.to_string(),
+                }
             } else {
                 self.modal = Modal::Loading(viewer::Viewer::start(path))
             }

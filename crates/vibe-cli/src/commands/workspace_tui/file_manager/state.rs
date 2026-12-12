@@ -30,6 +30,8 @@ pub(super) enum Modal {
     Name { kind: u8, text: String },
     Danger(Vec<PathBuf>, DangerModalState),
     Loading(Receiver<anyhow::Result<viewer::Viewer>>),
+    Archive(viewer::viewer_archive::ArchiveBrowser),
+    Find(viewer::viewer_find::FindFileModal),
     Viewer(viewer::Viewer),
     Diff(viewer::viewer_diff::DiffViewer),
 }

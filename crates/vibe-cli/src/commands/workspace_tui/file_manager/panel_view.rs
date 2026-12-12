@@ -17,12 +17,12 @@ impl FileManagerWidget {
         }
         let focused = self.host_focused && self.focus == i;
         let ascii = t.tier().uses_ascii_frames();
-        let [tl, tr, bl, br, h, v, top, bottom, line] = if ascii {
+        let [tl, tr, bl, br, h, v, join, bottom, line] = if ascii {
             ["+", "+", "+", "+", "-", "|", "+", "+", "|"]
         } else if focused {
-            ["╔", "╗", "╚", "╝", "═", "║", "╦", "╧", "│"]
+            ["╔", "╗", "╚", "╝", "═", "║", "┴", "╧", "│"]
         } else {
-            ["┌", "┐", "└", "┘", "─", "│", "┬", "┴", "│"]
+            ["┌", "┐", "└", "┘", "─", "│", "┴", "┴", "│"]
         };
         let (x, y, w, end) = (r.x + 1, r.y, r.width - 2, r.bottom() - 1);
         let style = if focused { t.accent() } else { t.border() };
@@ -66,19 +66,36 @@ impl FileManagerWidget {
         }
         let p = &mut self.panes[i];
         let columns = match p.view {
-            Long if w >= 36 => vec![
-                ("Perms", 6),
+            Long if w >= 46 => vec![
+                ("Perms", 10),
                 ("Lnk", 3),
                 ("Size", 7),
-                ("MTime", 10),
-                ("Name", w - 30),
+                ("MTime", 16),
+                ("Name", w - 40),
             ],
             Brief if w >= 12 => vec![("Name", w / 2), ("Name", w - w / 2 - 1)],
-            _ if w >= 32 => vec![("Name", w - 20), ("Size", 8), ("MTime", 10)],
+            _ if w >= 38 => vec![("Name", w - 26), ("Size", 8), ("MTime", 16)],
             _ if w >= 17 => vec![("Name", w - 9), ("Size", 8)],
             _ => vec![("Name", w)],
         };
-        let height = (r.height - 3 - u16::from(r.height >= 9)) as usize;
+        let has_mini = r.height >= 10;
+        let height = (r.height - 3 - 2 * u16::from(has_mini)) as usize;
+        let divider = end - 2 * u16::from(has_mini);
+        if has_mini {
+            let (l, dash, r) = if ascii {
+                ("+", "-", "+")
+            } else if focused {
+                ("╟", "─", "╢")
+            } else {
+                ("├", "─", "┤")
+            };
+            b.set_string(
+                x - 1,
+                divider,
+                format!("{l}{}{r}", dash.repeat(w as usize)),
+                style,
+            );
+        }
         p.page = height * if p.view == Brief && w >= 12 { 2 } else { 1 };
         let mut cols = Vec::new();
         let mut left = x;
@@ -88,9 +105,13 @@ impl FileManagerWidget {
         };
         for (name, width) in columns {
             if left > x {
-                b.set_string(left - 1, y, top, style);
-                b.set_string(left - 1, end, bottom, style);
-                for row in y + 1..end {
+                b.set_string(
+                    left - 1,
+                    divider,
+                    if has_mini { join } else { bottom },
+                    style,
+                );
+                for row in y + 1..divider {
                     b.set_string(left - 1, row, line, style);
                 }
             }
@@ -122,29 +143,19 @@ impl FileManagerWidget {
         if !p.filter.is_empty() {
             label = format!("[{}] {label}", safe(&p.filter));
         }
-        let mut chars = label.chars().peekable();
-        for &(left, width, _) in &cols {
-            let mut start = left;
-            let mut len = width;
-            if left == x && width >= 6 {
-                for (n, key) in ["[^]", "[v]"].into_iter().enumerate() {
-                    b.set_string(start, y, key, style);
-                    self.hits.push(Rect::new(start, y, 3, 1), hit(n));
-                    start += 3;
-                    len -= 3;
-                }
-            }
-            if len > 0 && chars.peek().is_some() {
-                b.set_stringn(
-                    start,
-                    y,
-                    chars.by_ref().take(len as usize).collect::<String>(),
-                    len as usize,
-                    badge,
-                );
-            }
+        if p.panelized {
+            label = format!("[Panelized: {}] {label}", p.rows.len());
         }
-        if r.height >= 9 {
+        if w >= 6 {
+            for (n, (start, key)) in [(x, "[^]"), (x + w - 3, "[v]")].into_iter().enumerate() {
+                b.set_string(start, y, key, style);
+                self.hits.push(Rect::new(start, y, 3, 1), hit(n));
+            }
+            b.set_stringn(x + 3, y, format!(" {label} "), (w - 6) as usize, badge);
+        } else {
+            b.set_stringn(x, y, label, w as usize, badge);
+        }
+        if has_mini {
             let status = if p.up() {
                 "UP-DIR".into()
             } else if !p.marks.is_empty() {
@@ -161,8 +172,7 @@ impl FileManagerWidget {
                     })
                     .unwrap_or_default()
             };
-            let &(left, width, _) = cols.iter().max_by_key(|c| c.1)?;
-            b.set_stringn(left, end - 1, status, width as usize, t.dim());
+            b.set_stringn(x, end - 1, status, w as usize, t.dim());
         }
         Some(Columns(cols, height))
     }

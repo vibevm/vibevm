@@ -338,7 +338,7 @@ fn vfs4_single_pane_mouse_targets_and_literal_filter() {
     } else {
         "│"
     };
-    for (name, x) in [("Name", 39), ("Name", 30), ("Perms", 7)] {
+    for (name, x) in [("Name", 33), ("Name", 30), ("Perms", 11)] {
         assert_eq!(buf[(1, 1)].symbol(), &name[..1]);
         for y in 1..6 {
             assert_eq!(buf[(x, y)].symbol(), rule);
@@ -424,4 +424,132 @@ fn mc_masks_search_and_parent_guard() {
     assert!(p.sources().is_empty());
     press(&mut w, K::Insert, M::NONE);
     assert!(w.panes[0].marks.is_empty());
+}
+
+#[test]
+fn mc_b1_archive_guarded_extract_find_panelize_options_md_and_mc_frame() -> Result<()> {
+    use super::super::dir_prober::FileEntryMeta;
+    use crate::commands::{
+        tg_i18n::UiLang,
+        tree::tui::settings::{TreeSettings, ui_prefs::read_ui_prefs},
+    };
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    use std::io::Write;
+    let (left, right) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let archive = left.path().join("a.zip");
+    let only_match = left.path().join("only_match.txt");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&archive)?);
+    zip.start_file("hello.txt", zip::write::SimpleFileOptions::default())?;
+    zip.write_all(b"hi")?;
+    zip.finish()?;
+    fs::write(&only_match, "needle")?;
+    let mut w = FileManagerWidget::new(
+        FileManagerMode::DualPane,
+        left.path().into(),
+        Some(right.path().into()),
+    );
+    w.panes[0].update(
+        vec![(archive.clone(), false), (only_match.clone(), false)],
+        false,
+    );
+    let key = |w: &mut FileManagerWidget, k| press(w, k, M::NONE);
+    key(&mut w, K::Enter);
+    assert!(matches!(w.modal, Modal::Archive(_)));
+    key(&mut w, K::Down);
+    let Some(FileManagerAction::RequestFsOp(op @ FsOp::ExtractArchive(..))) = key(&mut w, K::F(5))
+    else {
+        panic!("expected guarded extraction")
+    };
+    let output = right.path().join("hello.txt");
+    assert!(!output.exists());
+    op.run(&[])?;
+    assert_eq!(fs::read(output)?, b"hi");
+    key(&mut w, K::F(10));
+    assert!(!w.captures());
+    key(&mut w, K::Insert);
+    assert!(w.panes[0].marks.contains(&archive));
+    press(&mut w, K::Char('?'), M::ALT);
+    assert!(matches!(w.modal, Modal::Find(_)));
+    key(&mut w, K::Tab);
+    for c in "needle".chars() {
+        key(&mut w, K::Char(c));
+    }
+    key(&mut w, K::Enter);
+    let deadline = Instant::now() + std::time::Duration::from_secs(3);
+    while matches!(&w.modal, Modal::Find(f) if f.running()) {
+        assert!(Instant::now() < deadline);
+        w.tick();
+        std::thread::yield_now();
+    }
+    key(&mut w, K::F(5));
+    assert_eq!(w.panes[0].sources(), [only_match.clone()]);
+    let option = |w: &mut FileManagerWidget, row| {
+        for k in [K::F(9), K::Left, K::Left] {
+            key(w, k);
+        }
+        for _ in 0..row {
+            key(w, K::Down);
+        }
+        key(w, K::Enter);
+    };
+    option(&mut w, 1);
+    assert!(w.panes[0].sort_rev);
+    w.apply_probe_updates(
+        ProbeOwner::FilesLeft,
+        Update::Files(vec![(archive, false)], false),
+    );
+    assert_eq!(w.panes[0].sources(), [only_match.clone()]);
+    let settings = TreeSettings::new();
+    let prefs = settings.load();
+    let theme = settings.theme(&prefs);
+    let draw = |w: &mut FileManagerWidget| {
+        let area = Rect::new(0, 0, 100, 14);
+        let mut buf = Buffer::empty(area);
+        w.draw(
+            area,
+            &mut buf,
+            &theme,
+            &read_ui_prefs(&prefs).1.into(),
+            &DirMetaCache::default(),
+            UiLang::En,
+        );
+        (0..14)
+            .map(|y| (0..50).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+    };
+    w.status.clear();
+    let rows = draw(&mut w);
+    assert!(rows[0].contains("[Panelized: 1]"));
+    assert!(rows[2].contains("/.."));
+    let (l, j, r, v) = if theme.tier().uses_ascii_frames() {
+        ("+", "+", "+", "|")
+    } else {
+        ("╟", "┴", "╢", "│")
+    };
+    assert!(rows[10].starts_with(l) && rows[10].ends_with(r) && rows[10].contains(j));
+    assert!(!rows[11].chars().skip(1).take(48).any(|c| v.starts_with(c)));
+    key(&mut w, K::Backspace);
+    assert!(!w.panes[0].panelized);
+    assert_eq!(w.active_root(), left.path());
+    w.panes[0].update(vec![(only_match.clone(), false)], false);
+    w.panes[0].meta.insert(
+        only_match,
+        FileEntryMeta {
+            mtime_secs: 1_765_500_000,
+            unix_mode: 0o100755,
+            size: 42,
+            ..Default::default()
+        },
+    );
+    for _ in 0..2 {
+        press(&mut w, K::Char('t'), M::ALT);
+    }
+    let rows = draw(&mut w);
+    assert!(rows[3].contains("2025-12-12 00:40") && rows[3].contains("-rwxr-xr-x"));
+    assert!(!w.prefer_external_md());
+    option(&mut w, 2);
+    assert!(w.prefer_external_md());
+    w.set_prefer_external_md(false);
+    assert!(!w.prefer_external_md());
+    Ok(())
 }

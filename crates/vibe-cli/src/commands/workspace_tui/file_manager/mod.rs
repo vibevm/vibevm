@@ -37,6 +37,7 @@ pub(super) struct FileManagerWidget {
     panes: [Pane; 2],
     owners: [Option<ProbeOwner>; 2],
     focus: usize,
+    prefer_external_md: bool,
     host_focused: bool,
     modal: Modal,
     hits: HitMap,
@@ -57,6 +58,7 @@ impl FileManagerWidget {
             owners: [Some(ProbeOwner::FilesLeft), Some(ProbeOwner::FilesRight)],
             panes: [Pane::new(left.clone()), Pane::new(right.unwrap_or(left))],
             focus: 0,
+            prefer_external_md: false,
             host_focused: true,
             modal: Modal::None,
             hits: Default::default(),
@@ -65,6 +67,13 @@ impl FileManagerWidget {
             op: None,
             compare: None,
         }
+    }
+    pub(super) fn prefer_external_md(&self) -> bool {
+        self.prefer_external_md
+    }
+    #[cfg(test)]
+    pub(super) fn set_prefer_external_md(&mut self, v: bool) {
+        self.prefer_external_md = v;
     }
     pub(crate) fn set_host_focused(&mut self, focused: bool) {
         self.host_focused = focused;
@@ -116,6 +125,10 @@ impl FileManagerWidget {
     }
     pub fn refresh(&mut self) {
         for p in &mut self.panes {
+            if p.panelized {
+                p.enter(p.root.clone());
+                continue;
+            }
             p.generation = p.generation.wrapping_add(1);
             p.pending = true;
         }
@@ -137,7 +150,7 @@ impl FileManagerWidget {
             return;
         };
         let p = &mut self.panes[i];
-        if p.pending {
+        if p.pending || p.panelized {
             return;
         }
         match update {
@@ -197,6 +210,9 @@ impl FileManagerWidget {
     }
     pub fn tick(&mut self) -> bool {
         let mut changed = false;
+        if let Modal::Find(find) = &mut self.modal {
+            changed = find.tick();
+        }
         if let Some((title, rx)) = &self.shell
             && let Ok(result) = rx.try_recv()
         {

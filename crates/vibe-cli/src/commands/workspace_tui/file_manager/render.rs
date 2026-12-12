@@ -11,6 +11,46 @@ use ratatui_core::{buffer::Buffer, layout::Rect};
 pub(super) fn safe(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }
+fn size(bytes: u64) -> String {
+    if bytes < 10_000 {
+        return bytes.to_string();
+    }
+    let (shift, unit) = if bytes >= 1 << 30 {
+        (30, "G")
+    } else if bytes >= 1 << 20 {
+        (20, "M")
+    } else {
+        (10, "K")
+    };
+    format!("{}{unit}", bytes >> shift)
+}
+fn mtime(seconds: u64) -> String {
+    // March-based Gregorian years, grouped into 400-year eras.
+    let days = seconds / 86400 + 719468;
+    let d = days % 146097;
+    let y = (d - d / 1460 + d / 36524 - d / 146096) / 365;
+    let doy = d - (365 * y + y / 4 - y / 100);
+    let m = (5 * doy + 2) / 153;
+    let day = doy - (153 * m + 2) / 5 + 1;
+    let month = (m + 2) % 12 + 1;
+    let year = days / 146097 * 400 + y + u64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}",
+        seconds / 3600 % 24,
+        seconds / 60 % 60
+    )
+}
+fn perms(mode: u32) -> String {
+    let mut text = String::from(match mode & 0o170000 {
+        0o040000 => "d",
+        0o120000 => "l",
+        _ => "-",
+    });
+    for (i, c) in "rwxrwxrwx".chars().enumerate() {
+        text.push(if mode & (0o400 >> i) != 0 { c } else { '-' });
+    }
+    text
+}
 impl FileManagerWidget {
     pub fn draw(
         &mut self,
@@ -27,6 +67,10 @@ impl FileManagerWidget {
         }
         if let Modal::Viewer(v) = &self.modal {
             v.draw(area, buf, theme, &mut self.hits);
+            return;
+        }
+        if let Modal::Archive(browser) = &self.modal {
+            browser.draw(area, buf, theme, &mut self.hits);
             return;
         }
         if let Modal::Diff(d) = &self.modal {
@@ -149,7 +193,9 @@ impl FileManagerWidget {
                 } else {
                     ' '
                 };
-                let parent = pane.root.parent() == Some(path);
+                let parent = idx == 0
+                    && pane.filter.is_empty()
+                    && (pane.panelized || pane.root.parent() == Some(path));
                 let label = if parent {
                     "/..".into()
                 } else {
@@ -168,10 +214,10 @@ impl FileManagerWidget {
                         ("Size", _) if *dir => self
                             .dir_sizes
                             .get(path)
-                            .map_or_else(|| "<DIR>".into(), ToString::to_string),
-                        ("Size", Some(m)) => m.size.to_string(),
-                        ("MTime", Some(m)) => m.mtime_secs.to_string(),
-                        ("Perms", Some(m)) => format!("{:o}", m.unix_mode),
+                            .map_or_else(|| "<DIR>".into(), |&n| size(n)),
+                        ("Size", Some(m)) => size(m.size),
+                        ("MTime", Some(m)) => mtime(m.mtime_secs),
+                        ("Perms", Some(m)) => perms(m.unix_mode),
                         ("Lnk", Some(m)) => m.nlink.to_string(),
                         _ => String::new(),
                     };
@@ -203,6 +249,10 @@ impl FileManagerWidget {
                 area.width as usize,
                 theme.status_bar(),
             );
+        }
+        if let Modal::Find(find) = &self.modal {
+            self.hits.clear();
+            find.draw(area, buf, theme, &mut self.hits);
         }
         if let Modal::Menu(tab, row, paths) = &self.modal {
             let labels = menu::labels(*tab, paths);
