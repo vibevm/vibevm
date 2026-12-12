@@ -13,11 +13,14 @@ pub(in super::super) enum FileManagerAction {
     RunExternalEditor(PathBuf),
     RequestFsOp(FsOp),
     Notify(String),
+    OpenSearchEverywhere,
     Quit,
 }
 pub(super) enum Modal {
     None,
     Filter,
+    Chord,
+    Menu(usize, usize, Vec<PathBuf>),
     Name { kind: u8, text: String },
     Danger(Vec<PathBuf>, DangerModalState),
     Loading(Receiver<anyhow::Result<viewer::Viewer>>),

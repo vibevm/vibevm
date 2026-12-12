@@ -33,7 +33,56 @@ pub(crate) enum Listing {
     )]
     Directory(PathBuf),
 }
+#[derive(Default, Debug)]
+pub(crate) struct FileEntryMeta {
+    pub size: u64,
+    pub mtime_secs: u64,
+    pub is_symlink: bool,
+    pub symlink_target: Option<PathBuf>,
+    pub broken_link: bool,
+    pub readonly: bool,
+    pub executable: bool,
+    pub unix_mode: u32,
+    pub nlink: u64,
+}
+impl FileEntryMeta {
+    fn read(path: &PathBuf) -> Option<(PathBuf, Self)> {
+        let m = path.symlink_metadata().ok()?;
+        #[cfg(unix)]
+        let (unix_mode, nlink) = {
+            use std::os::unix::fs::MetadataExt;
+            (m.mode(), m.nlink())
+        };
+        #[cfg(not(unix))]
+        let (unix_mode, nlink) = (0, 1);
+        let is_symlink = m.is_symlink();
+        Some((
+            path.clone(),
+            Self {
+                size: m.len(),
+                mtime_secs: m
+                    .modified()
+                    .ok()?
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+                is_symlink,
+                symlink_target: if is_symlink {
+                    path.read_link().ok()
+                } else {
+                    None
+                },
+                broken_link: is_symlink && matches!(path.try_exists(), Ok(false)),
+                readonly: m.permissions().readonly(),
+                executable: unix_mode & 0o111 != 0,
+                unix_mode,
+                nlink,
+            },
+        ))
+    }
+}
 pub(crate) enum Update {
+    EntryMeta(Vec<(PathBuf, FileEntryMeta)>),
     Files(Vec<(PathBuf, bool)>, bool),
     WorktreeInventory(WorktreeInventorySnapshot),
     Error(String),
@@ -199,13 +248,26 @@ fn work(job: Job, out: &SyncSender<Reply>) {
             let mut rows = Vec::new();
             let mut iter = std::fs::read_dir(&root)?;
             for e in iter.by_ref().take(4096) {
+                if !live() {
+                    return Ok(vec![]);
+                }
                 let e = e?;
                 rows.push((e.path(), e.file_type()?.is_dir()));
             }
             let paths = std::iter::once(root)
                 .chain(rows.iter().filter(|(_, dir)| *dir).map(|(p, _)| p.clone()))
                 .collect();
-            send(Update::Files(rows, iter.next().is_some()));
+            send(Update::Files(rows.clone(), iter.next().is_some()));
+            for batch in rows.chunks(128) {
+                let meta = batch
+                    .iter()
+                    .take_while(|_| live())
+                    .filter_map(|(p, _)| FileEntryMeta::read(p))
+                    .collect();
+                if !send(Update::EntryMeta(meta)) {
+                    break;
+                }
+            }
             Ok(paths)
         }
     })();

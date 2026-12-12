@@ -1,0 +1,100 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
+use super::{
+    super::tui_store::TuiStoreLayout,
+    pane::{PaneViewMode::*, SortKey::*},
+    *,
+};
+use ratatui_crossterm::crossterm::event::KeyCode as K;
+const PANEL: &str = "Full Brief Long Name Ext Size MTime Unsorted Reverse";
+const ITEMS: [&str; 8] = [
+    PANEL,
+    "View Edit Copy RenMov Mkdir Delete",
+    "History Hotlist Refresh QuickView Info",
+    "Hidden Reverse",
+    PANEL,
+    "View Edit Agent Refresh",
+    "",
+    "Add",
+];
+pub(super) const TITLES: [&str; 8] = [
+    "Left",
+    "File",
+    "Command",
+    "Options",
+    "Right",
+    "User Menu",
+    "History",
+    "Hotlist",
+];
+pub(super) fn labels(tab: usize, paths: &[PathBuf]) -> Vec<String> {
+    ITEMS[tab]
+        .split_whitespace()
+        .map(String::from)
+        .chain(paths.iter().map(|p| p.display().to_string()))
+        .collect()
+}
+impl FileManagerWidget {
+    pub(super) fn menu(&mut self, tab: usize) {
+        let paths = match tab {
+            6 => self.panes[self.focus].history.clone(),
+            7 => hotlist::load(TuiStoreLayout::discover(), None).unwrap_or_default(),
+            _ => vec![],
+        };
+        self.modal = Modal::Menu(tab, 0, paths);
+    }
+    pub(super) fn menu_key(&mut self, key: K) -> Option<K> {
+        let Modal::Menu(tab, row, paths) = &mut self.modal else {
+            return None;
+        };
+        let items = labels(*tab, paths);
+        match key {
+            K::Left | K::Right if *tab < 5 => {
+                *tab = (*tab + if key == K::Left { 4 } else { 1 }) % 5;
+                *row = 0;
+            }
+            K::Down => *row = (*row + 1) % items.len(),
+            K::Up => *row = (*row + items.len() - 1) % items.len(),
+            K::Esc => self.modal = Modal::None,
+            K::Enter => {
+                let (t, r) = (*tab, *row);
+                let p = &mut self.panes[if t == 0 {
+                    0
+                } else if t == 4 && self.mode == FileManagerMode::DualPane {
+                    1
+                } else {
+                    self.focus
+                }];
+                let path = paths.get(r.saturating_sub(usize::from(t == 7))).cloned();
+                self.modal = Modal::None;
+                match items[r].as_str() {
+                    _ if t == 6 || t == 7 && r > 0 => p.enter(path?),
+                    "Add" => {
+                        if let Err(e) =
+                            hotlist::load(TuiStoreLayout::discover(), Some(p.root.clone()))
+                        {
+                            self.status = e.to_string()
+                        }
+                    }
+                    "Full" | "Brief" | "Long" => p.view = [Full, Brief, Long][r],
+                    "Reverse" => {
+                        p.sort_rev = !p.sort_rev;
+                        p.sort_rows()
+                    }
+                    _ if t == 0 || t == 4 => {
+                        p.sort = [Name, Ext, Size, MTime, Unsorted][r - 3];
+                        p.sort_rows()
+                    }
+                    "History" => self.menu(6),
+                    "Hotlist" => self.menu(7),
+                    "Refresh" => self.refresh(),
+                    "QuickView" | "Info" => self.preview = Some(if r == 3 { 'q' } else { 'i' }),
+                    "Hidden" => return Some(K::Char('.')),
+                    "Agent" => return Some(K::Char('a')),
+                    _ => return Some(K::F(3 + r as u8)),
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+}

@@ -1,6 +1,13 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;
 impl WorkspaceApp {
+    pub(in crate::commands::workspace_tui) fn set_embedded_focus(&mut self, focused: bool) {
+        self.worktrees.files_focus = focused;
+    }
+    #[cfg(test)]
+    pub(in crate::commands::workspace_tui) fn test_files_focus(&self) -> bool {
+        self.worktrees.files_focus
+    }
     pub(in crate::commands::workspace_tui) fn embedded_visible(&self) -> bool {
         self.active == Screen::Worktrees
             && self.worktree_prefs.right_pane_visible

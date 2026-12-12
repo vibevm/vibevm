@@ -9,7 +9,7 @@ use crate::commands::{
 };
 use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
 use ratatui_widgets::paragraph::Paragraph;
-fn safe(s: &str) -> String {
+pub(super) fn safe(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }
 impl FileManagerWidget {
@@ -38,8 +38,34 @@ impl FileManagerWidget {
             1
         };
         let width = area.width / count;
-        let height = area.height.saturating_sub(2) as usize;
+
         let g = theme.glyphs();
+        let footer = match &self.modal {
+            Modal::Filter => format!("Filter: {}", self.panes[self.focus].filter),
+            Modal::Name { kind, text } => format!(
+                "{}: {text}",
+                match *kind {
+                    7 => "Directory name",
+                    6 => "Rename to",
+                    b's' => "Quick Search",
+                    b'+' => "Select",
+                    _ => "Unselect",
+                }
+            ),
+            Modal::Loading(_) => "Reading preview…".into(),
+            _ if self.op.is_some() => "Working…".into(),
+            _ if !self.status.is_empty() => {
+                if g.wt_stripe.is_ascii() {
+                    self.status.replace("CoW ✓", "CoW OK")
+                } else {
+                    self.status.clone()
+                }
+            }
+            _ if self.panes[self.focus].truncated => "Listing limited to 4096 entries".into(),
+            Modal::Chord => "q Quick View   i Info".into(),
+            _ => String::new(),
+        };
+        let reserve = u16::from(!footer.is_empty() && area.height >= 2);
         for i in 0..count {
             let x = area.x + i * width;
             let w = if i + 1 == count {
@@ -47,24 +73,29 @@ impl FileManagerWidget {
             } else {
                 width
             };
+            let r = Rect::new(x, area.y, w, area.height - 1 - reserve);
+            let Some(panel_view::Columns(cols, height)) = self.frame(i as usize, r, buf, theme)
+            else {
+                continue;
+            };
             let pane = &self.panes[i as usize];
             let focused = self.host_focused && self.focus == i as usize;
-            buf.set_stringn(
-                x,
-                area.y,
-                safe(&pane.root.display().to_string()),
-                w as usize,
-                if focused { theme.accent() } else { theme.dim() },
-            );
-            let start = (pane.cursor + 1).saturating_sub(height);
+            let start = (pane.cursor + 1).saturating_sub(pane.page);
             for (y, (idx, (path, dir))) in pane
                 .visible()
                 .enumerate()
                 .skip(start)
-                .take(height)
+                .take(pane.page)
                 .enumerate()
             {
-                let rect = Rect::new(x, area.y + 1 + y as u16, w, 1);
+                let brief = pane.page > height;
+                let (left, len, _) = cols[y / height];
+                let rect = Rect::new(
+                    left,
+                    area.y + 2 + (y % height) as u16,
+                    if brief { len } else { w - 2 },
+                    1,
+                );
                 self.hits.push(
                     rect,
                     HitTarget::Row {
@@ -72,7 +103,15 @@ impl FileManagerWidget {
                         index: idx,
                     },
                 );
-                let mut style = theme.text();
+                let meta = pane.meta.get(path);
+                let mut style = match meta {
+                    Some(m) if m.broken_link => theme.danger(),
+                    Some(m) if m.is_symlink => theme.warning(),
+                    Some(m) if m.executable && !dir => theme.success(),
+                    Some(m) if m.readonly => theme.dim(),
+                    _ if *dir => theme.accent(),
+                    _ => theme.text(),
+                };
                 let mut prefix = String::new();
                 let mut branch = String::new();
                 if let Some(row) = cache.peek(path) {
@@ -109,47 +148,93 @@ impl FileManagerWidget {
                 } else {
                     ' '
                 };
-                buf.set_stringn(
-                    x,
-                    rect.y,
+                let parent = pane.root.parent() == Some(path);
+                let label = if parent {
+                    "/..".into()
+                } else {
                     format!(
                         "{cursor}{mark}{prefix}{name}{}{branch}",
                         if *dir { "/" } else { "" }
-                    ),
-                    w as usize,
-                    style,
+                    )
+                };
+                for &(cx, cw, col) in &cols {
+                    if brief && cx != left {
+                        continue;
+                    }
+                    let value = match (col, meta) {
+                        ("Name", _) => label.clone(),
+                        ("Size", _) if parent => "UP-DIR".into(),
+                        ("Size", _) if *dir => "<DIR>".into(),
+                        ("Size", Some(m)) => m.size.to_string(),
+                        ("MTime", Some(m)) => m.mtime_secs.to_string(),
+                        ("Perms", Some(m)) => format!("{:o}", m.unix_mode),
+                        ("Lnk", Some(m)) => m.nlink.to_string(),
+                        _ => String::new(),
+                    };
+                    buf.set_stringn(cx, rect.y, value, cw as usize, style);
+                }
+            }
+        }
+        use crate::commands::tree::tui::ui::{KeyBar, KeyCap, Window};
+        use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
+        let bar = Rect::new(area.x, area.bottom() - 1, area.width, 1);
+        let items = [
+            "Search", "Menu", "View", "Edit", "Copy", "RenMov", "Mkdir", "Delete", "PullDn", "Quit",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, label)| KeyCap {
+            num: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"][i],
+            label,
+            target: Some(HitTarget::Key(KeyCode::F(i as u8 + 1), KeyModifiers::NONE)),
+            enabled: true,
+        })
+        .collect::<Vec<_>>();
+        KeyBar { items: &items }.render(bar, buf, theme, Some(&mut self.hits));
+        if !footer.is_empty() && area.height >= 2 {
+            buf.set_stringn(
+                area.x,
+                bar.y - 1,
+                safe(&footer),
+                area.width as usize,
+                theme.status_bar(),
+            );
+        }
+        if let Modal::Menu(tab, row, paths) = &self.modal {
+            let labels = menu::labels(*tab, paths);
+            let title = if *tab < 5 {
+                format!("Left File Command Options Right | {}", menu::TITLES[*tab])
+            } else {
+                menu::TITLES[*tab].into()
+            };
+            let inner = Window::centered(
+                area,
+                buf,
+                title,
+                50.min(area.width),
+                (labels.len() + 2).min(area.height as usize) as u16,
+                theme,
+            );
+            let start = (row + 1).saturating_sub(inner.height as usize);
+            for (y, label) in labels
+                .iter()
+                .skip(start)
+                .take(inner.height as usize)
+                .enumerate()
+            {
+                buf.set_stringn(
+                    inner.x,
+                    inner.y + y as u16,
+                    safe(label),
+                    inner.width as usize,
+                    if y + start == *row {
+                        theme.selection()
+                    } else {
+                        theme.text()
+                    },
                 );
             }
         }
-        let footer = match &self.modal {
-            Modal::Filter => format!("Filter: {}", self.panes[self.focus].filter),
-            Modal::Name { kind, text } => format!(
-                "{}: {text}",
-                if *kind == 7 {
-                    "Directory name"
-                } else {
-                    "Rename to"
-                }
-            ),
-            Modal::Loading(_) => "Reading preview…".into(),
-            _ if self.op.is_some() => "Working…".into(),
-            _ if !self.status.is_empty() => {
-                if g.wt_stripe.is_ascii() {
-                    self.status.replace("CoW ✓", "CoW OK")
-                } else {
-                    self.status.clone()
-                }
-            }
-            _ if self.panes[self.focus].truncated => "Listing limited to 4096 entries".into(),
-            _ => "F3 View  F4 Edit  F5 Copy  F6 Move  F7 Mkdir  F8 Delete".into(),
-        };
-        buf.set_stringn(
-            area.x,
-            area.bottom() - 1,
-            safe(&footer),
-            area.width as usize,
-            theme.status_bar(),
-        );
         if let Modal::Danger(paths, state) = &self.modal {
             DangerModal::new(
                 "Delete selected entries?",

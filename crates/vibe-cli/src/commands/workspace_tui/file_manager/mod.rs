@@ -1,10 +1,13 @@
 //! File browsing state, independent of the enclosing terminal and shell.
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
+mod hotlist;
 mod input;
+mod menu;
 mod native;
 mod ops;
 mod ops_guard;
 mod pane;
+mod panel_view;
 mod render;
 mod viewer;
 use super::{
@@ -23,6 +26,8 @@ mod state;
 use state::Modal;
 pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
+    preview: Option<char>,
+    quick: Option<(PathBuf, Receiver<anyhow::Result<viewer::Viewer>>, String)>,
     mode: FileManagerMode,
     panes: [Pane; 2],
     owners: [Option<ProbeOwner>; 2],
@@ -38,6 +43,8 @@ pub(super) struct FileManagerWidget {
 impl FileManagerWidget {
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
+            preview: None,
+            quick: None,
             mode,
             owners: [Some(ProbeOwner::FilesLeft), Some(ProbeOwner::FilesRight)],
             panes: [Pane::new(left.clone()), Pane::new(right.unwrap_or(left))],
@@ -122,6 +129,13 @@ impl FileManagerWidget {
                 p.update(rows, more);
                 self.hits.clear()
             }
+            Update::EntryMeta(batch) => {
+                p.meta.extend(batch);
+                if matches!(p.sort, pane::SortKey::Size | pane::SortKey::MTime) {
+                    p.sort_rows();
+                    self.hits.clear()
+                }
+            }
             Update::Error(e) => {
                 p.update(Vec::new(), false);
                 self.status = e
@@ -143,6 +157,20 @@ impl FileManagerWidget {
     }
     pub fn tick(&mut self) -> bool {
         let mut changed = false;
+        if self.preview == Some('q') {
+            let path = self.panes[self.focus].selected().map(|r| &r.0);
+            if self.quick.as_ref().map(|v| &v.0) != path {
+                self.quick =
+                    path.map(|p| (p.clone(), viewer::Viewer::start(p.clone()), String::new()));
+                changed = true;
+            }
+            if let Some((_, rx, text)) = &mut self.quick
+                && let Ok(v) = rx.try_recv()
+            {
+                *text = v.map_or_else(|e| e.to_string(), |v| v.text);
+                changed = true;
+            }
+        }
         if let Modal::Loading(rx) = &self.modal
             && let Ok(result) = rx.try_recv()
         {

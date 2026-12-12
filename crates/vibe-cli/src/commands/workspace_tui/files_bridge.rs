@@ -29,6 +29,14 @@ impl WorkspaceApp {
             Origin::Embedded => &mut self.embedded_files,
         };
         match action {
+            Some(A::OpenSearchEverywhere) => {
+                use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+                let _ = self.navigation_event(
+                    &Event::Key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE)),
+                    false,
+                );
+            }
+            Some(A::Quit) if matches!(origin, Origin::Embedded) => self.set_embedded_focus(false),
             Some(A::Quit) => return Control::Quit,
             Some(A::OpenProjectInTree(p)) => {
                 self.navigate(Screen::Tree, NavIntent::OpenProject(p));
@@ -112,6 +120,15 @@ fn vfs4_worktrees_bridge_files_links_and_foreground_editor_agent_handoff_invalid
         Control::Quit
     ));
     assert!(matches!(app.foreground.take(),Some(ForegroundRequest::Agent(p)) if p==root));
+    app.set_embedded_focus(true);
+    assert!(app.test_files_focus());
+    assert!(matches!(
+        app.embedded_input(&key(K::F(10))),
+        Control::Changed
+    ));
+    assert!(!app.test_files_focus());
+    let _ = app.embedded_input(&key(K::F(1)));
+    assert!(app.navigation_open());
     Ok(())
 }
 

@@ -2,6 +2,8 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FIL
 use super::*;
 use crate::commands::tree::tui::ui::{DangerOutcome, hit_map::HitTarget};
 use FileManagerAction as A;
+use pane::{PaneViewMode::*, SortKey::*};
+use ratatui_crossterm::crossterm::event::KeyEvent;
 use ratatui_crossterm::crossterm::event::{
     Event, KeyCode as K, KeyEventKind, KeyModifiers as M, MouseButton, MouseEventKind,
 };
@@ -16,10 +18,39 @@ impl FileManagerWidget {
             return None;
         }
         if let Event::Mouse(m) = event {
+            let hit = self.hits.hit(m.column, m.row)?;
+            if m.kind == MouseEventKind::Down(MouseButton::Left) {
+                match hit {
+                    HitTarget::Key(code, mods) => {
+                        return self.handle(&Event::Key(KeyEvent::new(code, mods)), cache);
+                    }
+                    HitTarget::ToggleRow { pane, index } if !self.captures() => {
+                        self.focus = pane as usize;
+                        let p = &mut self.panes[self.focus];
+                        match index {
+                            0 => {
+                                return self.handle(
+                                    &Event::Key(KeyEvent::new(K::Backspace, M::NONE)),
+                                    cache,
+                                );
+                            }
+                            1 => self.menu(6),
+                            _ => {
+                                let sort = [Name, Size, MTime][index - 2];
+                                p.sort_rev = sort == p.sort && !p.sort_rev;
+                                p.sort = sort;
+                                p.sort_rows();
+                            }
+                        }
+                        return None;
+                    }
+                    _ => {}
+                }
+            }
             if self.captures() {
                 return None;
             }
-            let Some(HitTarget::Row { pane, index }) = self.hits.hit(m.column, m.row) else {
+            let HitTarget::Row { pane, index } = hit else {
                 return None;
             };
             let i = pane as usize;
@@ -50,9 +81,29 @@ impl FileManagerWidget {
         if k.kind != KeyEventKind::Press {
             return None;
         }
-        let different_roots = self.panes[0].root != self.panes[1].root;
+        if k.code == K::F(1) {
+            return Some(A::OpenSearchEverywhere);
+        }
+        if k.code == K::F(10) && self.captures() {
+            self.modal = Modal::None;
+            return None;
+        }
+        if matches!(self.modal, Modal::Menu(..)) {
+            let code = self.menu_key(k.code)?;
+            return self.handle(&Event::Key(KeyEvent::new(code, M::NONE)), cache);
+        }
+
         let p = &mut self.panes[self.focus];
         match &mut self.modal {
+            Modal::Menu(..) => return None,
+            Modal::Chord => {
+                self.modal = Modal::None;
+                if let K::Char(c @ ('q' | 'i')) = k.code {
+                    self.preview = (self.preview != Some(c)).then_some(c);
+                    self.quick = None;
+                }
+                return None;
+            }
             Modal::Danger(paths, state) => {
                 let choice = state.handle_key(*k);
                 if choice != DangerOutcome::Pending {
@@ -103,11 +154,32 @@ impl FileManagerWidget {
                     K::Backspace => {
                         text.pop();
                     }
-                    K::Char(c) => text.push(c),
+                    K::Char(c) => {
+                        text.push(c);
+                        if *kind == b's' {
+                            let pos = p.visible().position(|(path, _)| {
+                                path.file_name().is_some_and(|n| {
+                                    n.to_string_lossy()
+                                        .to_lowercase()
+                                        .starts_with(&text.to_lowercase())
+                                })
+                            });
+                            if let Some(i) = pos {
+                                p.cursor = i;
+                            }
+                        }
+                    }
                     K::Enter => {
                         let kind = *kind;
                         let name = std::mem::take(text);
                         self.modal = Modal::None;
+                        if kind == b's' {
+                            return None;
+                        }
+                        if kind > 7 {
+                            p.mask(kind, &name);
+                            return None;
+                        }
                         if kind == 7 {
                             return Some(A::RequestFsOp(FsOp::Mkdir(p.root.clone(), name.into())));
                         }
@@ -134,11 +206,70 @@ impl FileManagerWidget {
             self.panes[1 - self.focus].enter(root);
             return None;
         }
+        let last = p.visible().count().saturating_sub(1);
+        let prompt = |kind| Modal::Name {
+            kind,
+            text: String::new(),
+        };
+        match (k.modifiers, k.code) {
+            (M::CONTROL, K::Char('x')) if dual => self.modal = Modal::Chord,
+            (M::ALT, K::Char('t')) => {
+                p.view = match p.view {
+                    Full => Brief,
+                    Brief => Long,
+                    Long => Full,
+                }
+            }
+            (M::CONTROL, K::Char('r')) => self.refresh(),
+            (M::ALT, K::Char('o')) if dual => {
+                let path = p.target().to_owned();
+                p.cursor = (p.cursor + 1).min(last);
+                self.panes[1 - self.focus].enter(path)
+            }
+            (M::ALT, K::Char('y' | 'u')) => {
+                p.at =
+                    p.at.saturating_add_signed(if k.code == K::Char('y') { -1 } else { 1 })
+                        .min(p.history.len() - 1);
+                p.enter(p.history[p.at].clone())
+            }
+            (M::CONTROL, K::Char('\\')) => self.menu(7),
+            (_, K::Char('h' | 'H')) if k.modifiers.contains(M::ALT) => self.menu(6),
+            (M::ALT | M::CONTROL, K::Char('s')) => self.modal = prompt(b's'),
+            (M::CONTROL, K::PageUp | K::Char('t')) => {
+                let code = if k.code == K::PageUp {
+                    K::Backspace
+                } else {
+                    K::Insert
+                };
+                return self.handle(&Event::Key(KeyEvent::new(code, M::NONE)), cache);
+            }
+            _ => return self.normal(k, cache),
+        }
+        None
+    }
+    fn normal(&mut self, k: &KeyEvent, cache: &mut DirMetaCache) -> Option<A> {
         if k.modifiers.intersects(M::CONTROL | M::ALT) {
             return None;
         }
+        let different_roots = self.panes[0].root != self.panes[1].root;
+        let dual = self.mode == FileManagerMode::DualPane;
+        let p = &mut self.panes[self.focus];
+        let last = p.visible().count().saturating_sub(1);
         match k.code {
-            K::Char('q') => return Some(A::Quit),
+            K::Home => p.cursor = 0,
+            K::End => p.cursor = last,
+            K::PageDown => p.cursor = (p.cursor + p.page.max(1)).min(last),
+            K::PageUp => p.cursor = p.cursor.saturating_sub(p.page.max(1)),
+            K::Char(c @ ('+' | '-' | '\\')) => {
+                self.modal = Modal::Name {
+                    kind: c as u8,
+                    text: String::new(),
+                }
+            }
+            K::Char('*') => p.mask(b'*', "*"),
+            K::F(2) => self.menu(5),
+            K::F(9) => self.menu(self.focus * 4),
+            K::F(10) | K::Char('q') => return Some(A::Quit),
             K::Tab if dual => self.focus = 1 - self.focus,
             K::Up | K::Char('k') => p.cursor = p.cursor.saturating_sub(1),
             K::Down | K::Char('j') => {
@@ -161,15 +292,27 @@ impl FileManagerWidget {
             }
             K::Enter => self.open_selected(),
             K::Char(' ') | K::Insert => {
+                if p.up() {
+                    p.cursor = last.min(1);
+                    return None;
+                }
                 let path = p.selected()?.0.clone();
+                if k.code == K::Insert {
+                    p.cursor = (p.cursor + 1).min(last)
+                }
                 if !p.marks.remove(&path) {
                     p.marks.insert(path);
                 }
             }
+            K::F(3 | 4) if p.up() => {}
+            K::F(6) if p.up() && (!dual || !different_roots) => {}
             K::F(3) => self.modal = Modal::Loading(viewer::Viewer::start(p.selected()?.0.clone())),
             K::F(4) => return Some(A::RunExternalEditor(p.selected()?.0.clone())),
             K::F(5) | K::F(6) if dual && (k.code == K::F(5) || different_roots) => {
                 let src = self.panes[self.focus].sources();
+                if src.is_empty() {
+                    return None;
+                }
                 let dst = self.root(1 - self.focus).into();
                 return Some(A::RequestFsOp(if k.code == K::F(5) {
                     FsOp::Copy(src, dst)

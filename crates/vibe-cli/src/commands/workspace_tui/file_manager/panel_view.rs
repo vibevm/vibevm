@@ -1,0 +1,169 @@
+specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
+use super::{pane::PaneViewMode::*, render::safe, *};
+use crate::commands::tree::tui::{theme::Theme, ui::hit_map::HitTarget};
+use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
+use ratatui_widgets::paragraph::Paragraph;
+pub(super) struct Columns(pub Vec<(u16, u16, &'static str)>, pub usize);
+impl FileManagerWidget {
+    pub(super) fn frame(
+        &mut self,
+        i: usize,
+        r: Rect,
+        b: &mut Buffer,
+        t: &Theme,
+    ) -> Option<Columns> {
+        if r.width < 5 || r.height < 4 {
+            return None;
+        }
+        let focused = self.host_focused && self.focus == i;
+        let ascii = t.tier().uses_ascii_frames();
+        let [tl, tr, bl, br, h, v, top, bottom, line] = if ascii {
+            ["+", "+", "+", "+", "-", "|", "+", "+", "|"]
+        } else if focused {
+            ["╔", "╗", "╚", "╝", "═", "║", "╦", "╧", "│"]
+        } else {
+            ["┌", "┐", "└", "┘", "─", "│", "┬", "┴", "│"]
+        };
+        let (x, y, w, end) = (r.x + 1, r.y, r.width - 2, r.bottom() - 1);
+        let style = if focused { t.accent() } else { t.border() };
+        let rule = h.repeat(w as usize);
+        b.set_string(r.x, y, format!("{tl}{rule}{tr}"), style);
+        b.set_string(r.x, end, format!("{bl}{rule}{br}"), style);
+        for row in y + 1..end {
+            b.set_string(r.x, row, v, style);
+            b.set_string(x + w, row, v, style);
+        }
+        if i != self.focus
+            && let Some(kind) = self.preview
+        {
+            let p = &self.panes[self.focus];
+            let (title, text) = if kind == 'q' {
+                (
+                    "Quick View",
+                    self.quick
+                        .as_ref()
+                        .filter(|v| p.selected().is_some_and(|r| r.0 == v.0))
+                        .map(|v| v.2.clone())
+                        .unwrap_or_default(),
+                )
+            } else {
+                (
+                    "Info",
+                    p.selected()
+                        .map(|(path, _)| {
+                            format!(
+                                "{}\n{:#?}",
+                                safe(&path.display().to_string()),
+                                p.meta.get(path)
+                            )
+                        })
+                        .unwrap_or_default(),
+                )
+            };
+            b.set_stringn(x, y, title, w as usize, t.title());
+            Paragraph::new(text).render(Rect::new(x, y + 1, w, r.height - 2), b);
+            return None;
+        }
+        let p = &mut self.panes[i];
+        let columns = match p.view {
+            Long if w >= 36 => vec![
+                ("Perms", 6),
+                ("Lnk", 3),
+                ("Size", 7),
+                ("MTime", 10),
+                ("Name", w - 30),
+            ],
+            Brief if w >= 12 => vec![("Name", w / 2), ("Name", w - w / 2 - 1)],
+            _ if w >= 32 => vec![("Name", w - 20), ("Size", 8), ("MTime", 10)],
+            _ if w >= 17 => vec![("Name", w - 9), ("Size", 8)],
+            _ => vec![("Name", w)],
+        };
+        let height = (r.height - 3 - u16::from(r.height >= 9)) as usize;
+        p.page = height * if p.view == Brief && w >= 12 { 2 } else { 1 };
+        let mut cols = Vec::new();
+        let mut left = x;
+        let hit = |index| HitTarget::ToggleRow {
+            pane: i as u8,
+            index,
+        };
+        for (name, width) in columns {
+            if left > x {
+                b.set_string(left - 1, y, top, style);
+                b.set_string(left - 1, end, bottom, style);
+                for row in y + 1..end {
+                    b.set_string(left - 1, row, line, style);
+                }
+            }
+            let arrow = match (format!("{:?}", p.sort) == name, ascii, p.sort_rev) {
+                (false, _, _) => "",
+                (_, true, true) => "v",
+                (_, true, false) => "^",
+                (_, _, true) => "▼",
+                _ => "▲",
+            };
+            b.set_stringn(
+                left,
+                y + 1,
+                format!("{name}{arrow}"),
+                width as usize,
+                t.header(),
+            );
+            let index = match name {
+                "Size" => 3,
+                "MTime" => 4,
+                _ => 2,
+            };
+            self.hits.push(Rect::new(left, y + 1, width, 1), hit(index));
+            cols.push((left, width, name));
+            left += width + 1;
+        }
+        let badge = if focused { t.selection() } else { t.dim() };
+        let mut label = safe(&p.root.display().to_string());
+        if !p.filter.is_empty() {
+            label = format!("[{}] {label}", safe(&p.filter));
+        }
+        let mut chars = label.chars().peekable();
+        for &(left, width, _) in &cols {
+            let mut start = left;
+            let mut len = width;
+            if left == x && width >= 6 {
+                for (n, key) in ["[^]", "[v]"].into_iter().enumerate() {
+                    b.set_string(start, y, key, style);
+                    self.hits.push(Rect::new(start, y, 3, 1), hit(n));
+                    start += 3;
+                    len -= 3;
+                }
+            }
+            if len > 0 && chars.peek().is_some() {
+                b.set_stringn(
+                    start,
+                    y,
+                    chars.by_ref().take(len as usize).collect::<String>(),
+                    len as usize,
+                    badge,
+                );
+            }
+        }
+        if r.height >= 9 {
+            let status = if p.up() {
+                "UP-DIR".into()
+            } else if !p.marks.is_empty() {
+                format!("{} marked", p.marks.len())
+            } else {
+                p.selected()
+                    .map(|(path, _)| {
+                        let target = p
+                            .meta
+                            .get(path)
+                            .and_then(|m| m.symlink_target.as_ref())
+                            .unwrap_or(path);
+                        safe(&target.display().to_string())
+                    })
+                    .unwrap_or_default()
+            };
+            let &(left, width, _) = cols.iter().max_by_key(|c| c.1)?;
+            b.set_stringn(left, end - 1, status, width as usize, t.dim());
+        }
+        Some(Columns(cols, height))
+    }
+}

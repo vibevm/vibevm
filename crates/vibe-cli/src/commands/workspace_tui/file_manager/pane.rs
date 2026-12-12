@@ -1,10 +1,37 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
+use super::super::dir_prober::FileEntryMeta;
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
 };
+#[derive(Default, Copy, Clone, PartialEq, Debug)]
+pub(super) enum SortKey {
+    #[default]
+    Name,
+    Ext,
+    Size,
+    MTime,
+    Unsorted,
+}
+#[derive(Default, Copy, Clone, PartialEq)]
+pub(super) enum PaneViewMode {
+    #[default]
+    Full,
+    Brief,
+    Long,
+}
 #[derive(Default)]
 pub(super) struct Pane {
+    pub view: PaneViewMode,
+    pub sort: SortKey,
+    pub sort_rev: bool,
+    pub page: usize,
+    pub meta: std::collections::HashMap<PathBuf, FileEntryMeta>,
+    pub history: Vec<PathBuf>,
+    pub at: usize,
+    pending_focus: Option<PathBuf>,
+    parent: Option<(PathBuf, bool)>,
+    order: Vec<(PathBuf, bool)>,
     pub root: PathBuf,
     pub rows: Vec<(PathBuf, bool)>,
     pub cursor: usize,
@@ -18,18 +45,22 @@ pub(super) struct Pane {
 impl Pane {
     pub fn new(path: PathBuf) -> Self {
         Self {
+            history: vec![path.clone()],
             root: path,
             pending: true,
             ..Self::default()
         }
     }
     pub fn visible(&self) -> impl Iterator<Item = &(PathBuf, bool)> {
-        self.rows.iter().filter(|(p, _)| {
-            p.file_name().is_some_and(|n| {
-                let s = n.to_string_lossy();
-                (self.hidden || !s.starts_with('.')) && s.contains(&self.filter)
-            })
-        })
+        self.parent
+            .iter()
+            .filter(|_| self.filter.is_empty())
+            .chain(self.rows.iter().filter(|(p, _)| {
+                p.file_name().is_some_and(|n| {
+                    let s = n.to_string_lossy();
+                    (self.hidden || !s.starts_with('.')) && s.contains(&self.filter)
+                })
+            }))
     }
     pub fn selected(&self) -> Option<&(PathBuf, bool)> {
         self.visible().nth(self.cursor)
@@ -42,6 +73,7 @@ impl Pane {
     pub fn sources(&self) -> Vec<PathBuf> {
         if self.marks.is_empty() {
             self.selected()
+                .filter(|_| !self.up())
                 .map(|(p, _)| p.clone())
                 .into_iter()
                 .collect()
@@ -49,22 +81,95 @@ impl Pane {
             self.marks.iter().cloned().collect()
         }
     }
-    pub fn enter(&mut self, path: PathBuf) {
-        *self = Self {
-            generation: self.generation.wrapping_add(1),
-            ..Self::new(path)
-        }
+    pub fn up(&self) -> bool {
+        self.cursor == 0 && self.parent.is_some() && self.filter.is_empty()
     }
-    pub fn update(&mut self, mut rows: Vec<(PathBuf, bool)>, truncated: bool) {
-        let before = self.selected().map(|(p, _)| p.clone());
-        rows.sort_by(|(p, d), (q, e)| e.cmp(d).then(p.cmp(q)));
-        self.rows = rows;
+    pub fn enter(&mut self, path: PathBuf) {
+        if self.history[self.at] != path {
+            self.history.truncate(self.at + 1);
+            self.history.push(path.clone());
+            self.at += 1;
+        }
+        self.pending_focus = (self.root.parent() == Some(&path)).then(|| self.root.clone());
+        self.root = path;
+        self.generation = self.generation.wrapping_add(1);
+        self.pending = true;
+        self.parent = None;
+        self.cursor = 0;
+        self.filter.clear();
+        self.rows.clear();
+        self.order.clear();
+        self.marks.clear();
+        self.meta.clear();
+    }
+    pub fn update(&mut self, rows: Vec<(PathBuf, bool)>, truncated: bool) {
+        self.order = rows;
         self.truncated = truncated;
-        self.marks.retain(|p| self.rows.iter().any(|(q, _)| p == q));
-        let cursor = self
-            .visible()
-            .position(|(p, _)| Some(p) == before.as_ref())
-            .unwrap_or_else(|| self.cursor.min(self.visible().count().saturating_sub(1)));
-        self.cursor = cursor;
+        self.meta.clear();
+        self.marks
+            .retain(|p| self.order.iter().any(|(q, _)| p == q));
+        self.sort_rows();
+    }
+    pub fn sort_rows(&mut self) {
+        use SortKey::*;
+        let before = self
+            .pending_focus
+            .take()
+            .or_else(|| self.selected().map(|r| r.0.clone()));
+        self.parent = self.root.parent().map(|p| (p.into(), true));
+        self.rows.clone_from(&self.order);
+        if self.sort != Unsorted {
+            let value = |p: &PathBuf| {
+                self.meta.get(p).map(|m| {
+                    if self.sort == Size {
+                        m.size
+                    } else {
+                        m.mtime_secs
+                    }
+                })
+            };
+            self.rows.sort_by(|(p, d), (q, e)| {
+                e.cmp(d)
+                    .then(match self.sort {
+                        Ext => p.extension().cmp(&q.extension()),
+                        Size | MTime => value(q).cmp(&value(p)),
+                        _ => p.cmp(q),
+                    })
+                    .then(p.cmp(q))
+            });
+        }
+        if self.sort_rev {
+            self.rows.reverse()
+        }
+        let pos = self.visible().position(|(p, _)| Some(p) == before.as_ref());
+        self.cursor = pos.unwrap_or_else(|| {
+            usize::from(
+                self.parent.is_some() && self.filter.is_empty() && self.visible().nth(1).is_some(),
+            )
+        });
+    }
+    pub fn mask(&mut self, kind: u8, text: &str) {
+        for (path, _) in self.visible().filter(|r| !r.1).cloned().collect::<Vec<_>>() {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let mut ok = vec![false; name.chars().count() + 1];
+            ok[0] = true;
+            for c in text.chars() {
+                let mut prev = ok[0];
+                ok[0] &= c == '*';
+                for (i, n) in name.chars().enumerate() {
+                    let next = if c == '*' {
+                        ok[i] || ok[i + 1]
+                    } else {
+                        prev && (c == '?' || c == n)
+                    };
+                    prev = std::mem::replace(&mut ok[i + 1], next);
+                }
+            }
+            if ok.last() == Some(&true)
+                && (kind == b'+' || !self.marks.remove(&path) && kind == b'*')
+            {
+                self.marks.insert(path);
+            }
+        }
     }
 }

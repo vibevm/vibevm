@@ -228,18 +228,96 @@ fn vfs4_single_pane_mouse_targets_and_literal_filter() {
             .into();
     let mut cache = DirMetaCache::default();
     w.draw(area, &mut buf, &theme, &policy, &mut cache, UiLang::En);
-    let click = Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: 4,
-        row: 1,
-        modifiers: M::NONE,
-    });
-    w.handle(&click, &mut cache);
-    w.handle(&click, &mut cache);
+    assert_eq!(w.panes[0].cursor, 1);
+    let rule = if theme.tier().uses_ascii_frames() {
+        "|"
+    } else {
+        "│"
+    };
+    for (name, x) in [("Name", 39), ("Name", 30), ("Perms", 7)] {
+        assert_eq!(buf[(1, 1)].symbol(), &name[..1]);
+        for y in 1..6 {
+            assert_eq!(buf[(x, y)].symbol(), rule);
+        }
+        press(&mut w, K::Char('t'), M::ALT);
+        buf.reset();
+        w.draw(area, &mut buf, &theme, &policy, &cache, UiLang::En);
+    }
+    let click = |row| {
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 4,
+            row,
+            modifiers: M::NONE,
+        })
+    };
+    assert!(matches!(
+        w.handle(&click(7), &mut cache),
+        Some(FileManagerAction::OpenSearchEverywhere)
+    ));
+    w.handle(&click(3), &mut cache);
+    w.handle(&click(3), &mut cache);
     assert_eq!(w.root(0), Path::new("/root/dir"));
     press(&mut w, K::Tab, M::NONE);
     assert_eq!(w.focus, 0);
     press(&mut w, K::Char('/'), M::NONE);
     press(&mut w, K::Char('ф'), M::NONE);
     assert_eq!(w.panes[0].filter, "ф");
+}
+
+#[test]
+fn mc_parent_ascent_remembers_child_cursor_and_preserves_hidden_toggle() {
+    let child = Path::new("/repo/crates/vibe-cli");
+    let mut w = FileManagerWidget::new(FileManagerMode::SinglePane, child.into(), None);
+    press(&mut w, K::Char('.'), M::NONE);
+    press(&mut w, K::Backspace, M::NONE);
+    let p = &mut w.panes[0];
+    assert_eq!(p.root, child.parent().unwrap());
+    let rows = ["vibe-actions", "vibe-cli", "vibe-wt"].map(|n| (p.root.join(n), true));
+    p.update(rows.into(), false);
+    assert!(p.hidden);
+    assert_eq!(p.selected().unwrap().0, child);
+}
+
+#[test]
+fn mc_masks_search_and_parent_guard() {
+    let mut w = FileManagerWidget::new(FileManagerMode::DualPane, "/a".into(), None);
+    w.panes[0].update(
+        ["z.a", "a.z"]
+            .map(|n| (Path::new("/a").join(n), false))
+            .into(),
+        false,
+    );
+    for (keys, count) in [("+*.z", 1), ("-?.z", 0), ("*", 2)] {
+        for c in keys.chars() {
+            press(&mut w, K::Char(c), M::NONE);
+        }
+        if keys != "*" {
+            press(&mut w, K::Enter, M::NONE);
+        }
+        assert_eq!(w.panes[0].marks.len(), count);
+    }
+    press(&mut w, K::Char('s'), M::ALT);
+    press(&mut w, K::Char('z'), M::NONE);
+    assert_eq!(w.panes[0].cursor, 2);
+    press(&mut w, K::Esc, M::NONE);
+    press(&mut w, K::F(9), M::NONE);
+    assert!(w.captures());
+    press(&mut w, K::F(10), M::NONE);
+    assert!(!w.captures());
+    for c in ['q', 'i'] {
+        press(&mut w, K::Char('x'), M::CONTROL);
+        press(&mut w, K::Char(c), M::NONE);
+        assert_eq!(w.preview, Some(c));
+    }
+    let p = &mut w.panes[0];
+    p.sort = pane::SortKey::Ext;
+    p.sort_rows();
+    assert_eq!(p.cursor, 1);
+    assert_eq!(p.selected().unwrap().0, Path::new("/a/z.a"));
+    p.marks.clear();
+    p.cursor = 0;
+    assert!(p.sources().is_empty());
+    press(&mut w, K::Insert, M::NONE);
+    assert!(w.panes[0].marks.is_empty());
 }

@@ -55,6 +55,12 @@ impl TuiStoreLayout {
     pub(crate) fn root(&self) -> PathBuf {
         self.settings_dir.join("tui")
     }
+    pub(crate) fn files_dir(&self) -> PathBuf {
+        self.root().join("files")
+    }
+    pub(crate) fn files_file(&self) -> PathBuf {
+        self.files_dir().join("state.toml")
+    }
     pub(crate) fn tree_dir(&self) -> PathBuf {
         self.root().join("tree")
     }
