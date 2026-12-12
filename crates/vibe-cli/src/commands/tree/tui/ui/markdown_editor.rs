@@ -15,6 +15,11 @@ pub use config::MarkdownEditorConfig;
 
 #[path = "markdown_editor/editing.rs"]
 mod editing;
+#[path = "markdown_editor/search.rs"]
+mod search;
+#[path = "markdown_editor/selection.rs"]
+mod selection;
+type Pos = (usize, usize);
 #[path = "markdown_editor/history.rs"]
 mod history;
 #[path = "markdown_editor/mouse.rs"]
@@ -96,6 +101,11 @@ pub struct MarkdownEditor {
     mouse_cells: Vec<(ratatui_core::layout::Rect, usize, usize)>,
     mouse_keys: Vec<(ratatui_core::layout::Rect, KeyEvent)>,
     mouse_scrolled: bool,
+    desired_visual_x: Option<usize>,
+    selection_anchor: Option<Pos>,
+    clipboard: String,
+    osc52_outbox: Option<String>,
+    search: search::SearchBar,
 }
 
 impl MarkdownEditor {
@@ -133,6 +143,11 @@ impl MarkdownEditor {
             mouse_cells: Vec::new(),
             mouse_keys: Vec::new(),
             mouse_scrolled: false,
+            desired_visual_x: None,
+            selection_anchor: None,
+            clipboard: String::new(),
+            osc52_outbox: None,
+            search: Default::default(),
         };
         editor.refresh_revision();
         editor
@@ -155,6 +170,8 @@ impl MarkdownEditor {
     }
 
     fn text_changed(&mut self) {
+        self.begin_move(false);
+        self.mouse_cells.clear();
         self.revision = self.revision.wrapping_add(1);
         self.refresh_revision();
     }
@@ -183,6 +200,7 @@ impl MarkdownEditor {
     }
 
     pub fn set_cursor_line(&mut self, one_based_line: usize) {
+        self.begin_move(false);
         self.cursor_row = one_based_line.clamp(1, self.lines.len()) - 1;
         self.cursor_col = 0;
         self.mouse_scrolled = false;
@@ -259,7 +277,7 @@ impl MarkdownEditor {
         self.clamp_cursor();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
-        if self.width_key(key) {
+        if self.search_key(key) || self.width_key(key) {
             return EditorOutcome::Keep;
         }
         if matches!(key.code, KeyCode::Esc | KeyCode::F(10))
@@ -302,6 +320,9 @@ impl MarkdownEditor {
             self.navigate_preview(key.code);
             return EditorOutcome::Keep;
         }
+        if self.clipboard_key(command) {
+            return EditorOutcome::Keep;
+        }
         if command == Some('y')
             || (command == Some('z') && key.modifiers.contains(KeyModifiers::SHIFT))
         {
@@ -313,8 +334,7 @@ impl MarkdownEditor {
             return EditorOutcome::Keep;
         }
         // Navigation must not clone a potentially large document or its history.
-        if !ctrl
-            && command.is_none()
+        if (!ctrl || matches!(key.code, KeyCode::Home | KeyCode::End))
             && matches!(
                 key.code,
                 KeyCode::Left
@@ -327,11 +347,19 @@ impl MarkdownEditor {
                     | KeyCode::PageDown
             )
         {
+            self.anchor(key.modifiers.contains(KeyModifiers::SHIFT));
+            if !matches!(key.code, KeyCode::Up | KeyCode::Down) {
+                self.desired_visual_x = None;
+            }
+            if ctrl {
+                self.cursor_row = usize::from(key.code == KeyCode::End) * (self.lines.len() - 1);
+            }
             self.navigate(key.code);
             self.ensure_visible();
             return EditorOutcome::Keep;
         }
         if ctrl && matches!(key.code, KeyCode::Left | KeyCode::Right) {
+            self.begin_move(key.modifiers.contains(KeyModifiers::SHIFT));
             self.word_jump(key.code == KeyCode::Right);
             self.ensure_visible();
             return EditorOutcome::Keep;
@@ -364,7 +392,9 @@ impl MarkdownEditor {
             return EditorOutcome::Keep;
         }
         let before = self.snapshot();
+        let removed = plain_edit && self.remove_selection();
         match (command, key.code) {
+            (None, KeyCode::Backspace | KeyCode::Delete) if removed => (),
             (Some('b'), _) => self.wrap_word("**", "bold"),
             (Some('i'), _) => self.wrap_word("*", "italic"),
             (Some('u'), _) => self.wrap_word("__", "underline"),
@@ -432,3 +462,7 @@ impl MarkdownEditor {
 #[cfg(test)]
 #[path = "markdown_editor/overhaul_visual_tests.rs"]
 mod overhaul_visual_tests;
+
+#[cfg(test)]
+#[path = "markdown_editor/overhaul_editing_tests.rs"]
+mod overhaul_editing_tests;

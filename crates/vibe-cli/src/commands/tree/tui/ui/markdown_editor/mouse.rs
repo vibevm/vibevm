@@ -10,25 +10,27 @@ impl MarkdownEditor {
     pub fn handle_mouse(&mut self, event: MouseEvent) -> EditorOutcome {
         let point = (event.column, event.row).into();
         match event.kind {
-            MouseEventKind::Down(MouseButton::Left) => {
+            MouseEventKind::Down(MouseButton::Left) | MouseEventKind::Drag(MouseButton::Left) => {
+                let drag = matches!(event.kind, MouseEventKind::Drag(_));
                 if let Some((_, key)) = self
                     .mouse_keys
                     .iter()
-                    .find(|(rect, _)| rect.contains(point))
+                    .find(|(rect, _)| !drag && rect.contains(point))
                 {
                     return self.handle_key(*key);
                 }
-                if self.mode != PreviewMode::Reading
+                if !self.search.open
+                    && self.mode != PreviewMode::Reading
                     && let Some((_, row, col)) = self
                         .mouse_cells
                         .iter()
                         .find(|(rect, _, _)| rect.contains(point))
                 {
-                    self.cursor_row = *row;
-                    self.cursor_col = *col;
+                    let hit = (*row, *col);
+                    self.begin_move(drag || event.modifiers.contains(KeyModifiers::SHIFT));
+                    (self.cursor_row, self.cursor_col) = hit;
                     self.clamp_cursor();
                     self.mouse_scrolled = false;
-                    self.mouse_cells.clear();
                 }
             }
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {

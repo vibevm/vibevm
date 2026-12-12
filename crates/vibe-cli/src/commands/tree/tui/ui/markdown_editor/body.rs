@@ -53,6 +53,9 @@ pub(super) fn pane(
         usize::from(editor.telegram_mode() && area.width > 2) * 2
     };
     let width = usize::from(area.width) - gutter;
+    if !reading {
+        editor.viewport_width = width as u16;
+    }
     let mut rows = Vec::new();
     let mut cursor = None;
     let mut fence = None;
@@ -208,7 +211,7 @@ pub(super) fn pane(
             start = y + 1 - height;
         }
     }
-    if reading && editor.mode == PreviewMode::Split {
+    if reading && (editor.mode == PreviewMode::Split || editor.search.open) {
         start = rows
             .partition_point(|r| r.source < editor.cursor_row)
             .saturating_sub(height / 2)
@@ -298,7 +301,24 @@ pub(super) fn pane(
             area.x + gutter as u16 + x as u16,
             area.y + (y - start) as u16,
         )]
-            .set_style(caret);
+            .set_style(caret.add_modifier(Modifier::UNDERLINED | Modifier::BOLD));
+    }
+    if let Some(range) = editor.selection() {
+        use ratatui_core::style::Style;
+        let style = if theme.tier() == Tier::T0 {
+            Style::new().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::new()
+                .bg(theme.color(Role::Accent))
+                .fg(theme.color(Role::Base))
+        };
+        for (dy, row) in rows.iter().skip(start).take(height).enumerate() {
+            for (dx, &col) in row.columns.iter().take(width).enumerate() {
+                if range.contains(&(row.source, col)) {
+                    buf[(area.x + gutter as u16 + dx as u16, area.y + dy as u16)].set_style(style);
+                }
+            }
+        }
     }
 }
 

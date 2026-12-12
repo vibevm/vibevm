@@ -257,13 +257,22 @@ impl MarkdownEditor {
             );
         }
         buf.set_line(area.x, area.y, &Line::from(spans), area.width);
-        if area.height > 1 {
+        if self.search.open {
+            buf.set_stringn(
+                area.x,
+                area.bottom() - 1,
+                self.search.label(),
+                area.width as usize,
+                theme.selection(),
+            );
+        } else if area.height > 1 {
             let y = area.bottom() - 1;
             let mut x = area.x;
             for (n, label) in [
                 (2, l.tr("[Save]", "[Принять]")),
                 (3, l.tr("[Mode]", "[Вид]")),
                 (4, l.tr("[Split]", "[Сплит]")),
+                (7, l.tr("[Find]", "[Найти]")),
                 (10, l.tr("[Close]", "[Закрыть]")),
             ] {
                 let digits = n.to_string();

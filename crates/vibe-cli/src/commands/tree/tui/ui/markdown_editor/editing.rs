@@ -1,7 +1,7 @@
 use super::MarkdownEditor;
 use ratatui_crossterm::crossterm::event::KeyCode;
 
-fn byte_at(text: &str, col: usize) -> usize {
+pub(super) fn byte_at(text: &str, col: usize) -> usize {
     text.char_indices().nth(col).map_or(text.len(), |(i, _)| i)
 }
 
@@ -100,8 +100,7 @@ impl MarkdownEditor {
                 self.cursor_row += 1;
                 self.cursor_col = 0;
             }
-            KeyCode::Up => self.cursor_row = self.cursor_row.saturating_sub(1),
-            KeyCode::Down => self.cursor_row = (self.cursor_row + 1).min(self.lines.len() - 1),
+            KeyCode::Up | KeyCode::Down => self.vertical(code == KeyCode::Down),
             KeyCode::PageUp => {
                 self.cursor_row = self
                     .cursor_row
@@ -242,5 +241,49 @@ impl MarkdownEditor {
         } else {
             self.cursor_col - existing + next.len()
         };
+    }
+    fn vertical(&mut self, down: bool) {
+        use ratatui_core::text::Span;
+        let w = self.viewport_width as usize;
+        let width = if w >= 10 { w } else { usize::MAX };
+        let slices = |text: &str| {
+            let mut cells = Vec::new();
+            let (mut y, mut x, mut col) = (0usize, 0, 0);
+            for g in Span::raw(text).styled_graphemes(ratatui_core::style::Style::new()) {
+                let size = Span::raw(g.symbol).width();
+                if x + size > width {
+                    y += 1;
+                    x = 0;
+                }
+                cells.push((y, x, col));
+                x += size;
+                col += g.symbol.chars().count();
+            }
+            cells.push((y + x / width, x % width, col));
+            cells
+        };
+        let mut row = self.cursor_row;
+        let mut cells = slices(&self.lines[row]);
+        let (y, x, _) = cells[cells.partition_point(|c| c.2 <= self.cursor_col) - 1];
+        let goal = *self.desired_visual_x.get_or_insert(x);
+        let mut target = if down { y + 1 } else { y.wrapping_sub(1) };
+        if target > cells.last().map_or(0, |c| c.0) {
+            row = if down { row + 1 } else { row.wrapping_sub(1) };
+            let Some(line) = self.lines.get(row) else {
+                return;
+            };
+            cells = slices(line);
+            target = if down {
+                0
+            } else {
+                cells.last().map_or(0, |c| c.0)
+            };
+        }
+        self.cursor_row = row;
+        self.cursor_col = cells
+            .iter()
+            .filter(|c| c.0 == target)
+            .min_by_key(|c| c.1.abs_diff(goal))
+            .map_or(0, |c| c.2);
     }
 }
