@@ -1,5 +1,5 @@
-//! The seven shipped palettes (PROP-037 §2.2.1 `#palette-tokens`) and their one
-//! registration point. [`RosePine`] is the canonical-locked dark default;
+//! The eight shipped palettes (PROP-037 §2.2.1 `#palette-tokens`) and their one
+//! registration point. [`MisanthropicDark`] is the default;
 //! [`catppuccin`] contributes the four Catppuccin variants. [`resolve`] is the
 //! single place a [`PaletteName`] becomes a boxed [`Palette`] — adding a
 //! palette means adding a variant plus a match arm here, nothing else.
@@ -9,12 +9,14 @@ specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palett
 use specmark::spec;
 
 pub use catppuccin::{Frappe, Latte, Macchiato, Mocha};
+pub use midnight::Midnight;
 pub use misanthropic::{MisanthropicDark, MisanthropicLight};
 pub use rose_pine::RosePine;
 
 use super::{Palette, Rgb, Role};
 
 mod catppuccin;
+mod midnight;
 mod misanthropic;
 /// The Rosé Pine palette + its canonical-locked role → [`Rgb`] `TABLE` (the
 /// single source of the eleven base-role hexes, pinned by the snapshot test).
@@ -25,7 +27,7 @@ mod rose_pine;
 /// the CLI/env; this enum is its serialisable identity.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PaletteName {
-    /// Rosé Pine — the canonical-locked cosmic-violet dark default.
+    /// Rosé Pine — the canonical-locked cosmic-violet palette.
     RosePine,
     /// Catppuccin Mocha (dark).
     Mocha,
@@ -39,6 +41,8 @@ pub enum PaletteName {
     MisanthropicLight,
     /// Warm obsidian dark palette.
     MisanthropicDark,
+    /// Classic blue panels with cyan selection.
+    Midnight,
 }
 
 impl PaletteName {
@@ -53,6 +57,7 @@ impl PaletteName {
             PaletteName::Latte => "catppuccin-latte",
             PaletteName::MisanthropicLight => "misanthropic-light",
             PaletteName::MisanthropicDark => "misanthropic-dark",
+            PaletteName::Midnight => "midnight",
         }
     }
 }
@@ -73,6 +78,7 @@ pub fn resolve(name: PaletteName) -> Box<dyn Palette> {
         PaletteName::Latte => Box::new(Latte),
         PaletteName::MisanthropicLight => Box::new(MisanthropicLight),
         PaletteName::MisanthropicDark => Box::new(MisanthropicDark),
+        PaletteName::Midnight => Box::new(Midnight),
     }
 }
 
@@ -90,6 +96,7 @@ mod tests {
             PaletteName::Latte,
             PaletteName::MisanthropicLight,
             PaletteName::MisanthropicDark,
+            PaletteName::Midnight,
         ] {
             let p = resolve(name);
             assert_eq!(p.name(), name.label());
@@ -115,6 +122,7 @@ mod tests {
         assert!(resolve(PaletteName::Latte).is_light());
         assert!(resolve(PaletteName::MisanthropicLight).is_light());
         assert!(!resolve(PaletteName::MisanthropicDark).is_light());
+        assert!(!resolve(PaletteName::Midnight).is_light());
     }
 
     #[test]
@@ -127,6 +135,7 @@ mod tests {
             PaletteName::Latte.label(),
             PaletteName::MisanthropicLight.label(),
             PaletteName::MisanthropicDark.label(),
+            PaletteName::Midnight.label(),
         ];
         let mut sorted = labels.clone();
         sorted.sort();

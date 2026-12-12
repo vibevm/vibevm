@@ -109,7 +109,7 @@ fn missing_settings_yield_defaults() {
     let s = settings_in(dir.path());
     let rp = s.load();
     let theme = s.theme(&rp);
-    assert_eq!(theme.palette_name(), "rose-pine");
+    assert_eq!(theme.palette_name(), "misanthropic-dark");
     let snap = s.snapshot(&rp);
     assert_eq!(snap.mode, DisplayMode::All);
     assert_eq!(snap.sort, Ordering::Topological);
@@ -126,7 +126,7 @@ fn corrupt_settings_are_swallowed_to_defaults() {
     // triple → every key resolves to its default. The launch never breaks.
     let rp = s.load();
     let theme = s.theme(&rp);
-    assert_eq!(theme.palette_name(), "rose-pine");
+    assert_eq!(theme.palette_name(), "misanthropic-dark");
 }
 
 #[test]
@@ -299,8 +299,11 @@ fn classify_helper_is_total() {
 
 #[test]
 fn parse_palette_falls_back_on_unknown() {
-    assert_eq!(parse_palette(Some("nonsense")), PaletteName::RosePine);
-    assert_eq!(parse_palette(None), PaletteName::RosePine);
+    assert_eq!(
+        parse_palette(Some("nonsense")),
+        PaletteName::MisanthropicDark
+    );
+    assert_eq!(parse_palette(None), PaletteName::MisanthropicDark);
     for name in [
         PaletteName::RosePine,
         PaletteName::Mocha,
@@ -309,6 +312,7 @@ fn parse_palette_falls_back_on_unknown() {
         PaletteName::Latte,
         PaletteName::MisanthropicLight,
         PaletteName::MisanthropicDark,
+        PaletteName::Midnight,
     ] {
         assert_eq!(parse_palette(Some(name.label())), name);
         assert_eq!(Theme::new(name, Tier::T3).palette_name(), name.label());

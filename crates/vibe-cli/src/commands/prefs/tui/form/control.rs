@@ -51,6 +51,7 @@ fn known_options(key: &str) -> Option<&'static [&'static str]> {
             "catppuccin-latte",
             "misanthropic-light",
             "misanthropic-dark",
+            "midnight",
         ]),
         "vibe.tree.tier" => Some(&["auto", "0", "1", "2", "3"]),
         "vibe.tree.mode" => Some(&["all", "sub-tables", "tabs"]),
@@ -391,7 +392,7 @@ mod tests {
 
     #[test]
     fn known_options_covers_the_builtin_string_enums() {
-        assert_eq!(known_options("vibe.tree.palette").map(|o| o.len()), Some(7));
+        assert_eq!(known_options("vibe.tree.palette").map(|o| o.len()), Some(8));
         assert_eq!(known_options("vibe.tree.mode").map(|o| o.len()), Some(3));
         assert_eq!(known_options("vibe.tree.sort").map(|o| o.len()), Some(2));
         assert_eq!(known_options("vibe.tree.shape").map(|o| o.len()), Some(3));

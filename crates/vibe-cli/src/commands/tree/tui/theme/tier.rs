@@ -25,7 +25,7 @@ pub enum Tier {
     T0,
     /// 16 ANSI colours, role→ANSI mapping, rounded-or-square frames.
     T1,
-    /// 256 colours: palette quantised to the 6×6×6 cube.
+    /// 256 colours: palette quantised to the cube and grayscale ramp.
     T2,
     /// Truecolour: full RGB.
     T3,
@@ -118,7 +118,7 @@ pub fn detect_tier(colorterm: Option<&str>, term: Option<&str>) -> Tier {
 }
 
 /// Project a canonical [`Rgb`] onto the detected [`Tier`] (PROP-037 §2.2.3):
-/// T3 keeps the truecolour; T2 quantises to the xterm 6×6×6 cube; T1 maps the
+/// T3 keeps the truecolour; T2 quantises to xterm cube or gray; T1 maps the
 /// role to one of the 16 ANSI colours; T0 resets to the terminal default (mono).
 /// `is_light` selects the ANSI fg/bg polarity for T1.
 #[spec(implements = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#rendering-tiers")]
@@ -137,10 +137,17 @@ pub fn project_color(rgb: Rgb, role: Role, tier: Tier, is_light: bool) -> Color 
 /// `16 + 36*r + 6*g + b`.
 const CUBE_RAMP: [u8; 6] = [0, 95, 135, 175, 215, 255];
 
-/// Quantise an [`Rgb`] to the nearest xterm 256-colour cube index. Nearest
-/// channel wins (Euclidean-by-step is equivalent to per-channel nearest on a
-/// monotonic ramp); the grayscale ladder at 232–255 is not used, matching the
-/// "canonical 6-level ramp" decision (PROP-037 §2.2.3).
+/// Decode the fixed xterm entries (indices 0–15 are terminal-defined).
+pub(super) fn indexed_rgb(index: u8) -> Rgb {
+    if index >= 232 {
+        let level = 8 + 10 * (index - 232);
+        return Rgb(level, level, level);
+    }
+    let n = usize::from(index - 16);
+    Rgb(CUBE_RAMP[n / 36], CUBE_RAMP[n / 6 % 6], CUBE_RAMP[n % 6])
+}
+
+/// Pick the nearest cube or grayscale entry, preferring the cube on ties.
 #[must_use]
 pub(crate) fn quantize_256(rgb: Rgb) -> Color {
     let nearest = |c: u8| -> u8 {
@@ -158,7 +165,22 @@ pub(crate) fn quantize_256(rgb: Rgb) -> Color {
     let r = nearest(rgb.0);
     let g = nearest(rgb.1);
     let b = nearest(rgb.2);
-    Color::Indexed(16 + 36 * r + 6 * g + b)
+    let distance = |index| {
+        let Rgb(r, g, b) = indexed_rgb(index);
+        u32::from(rgb.0.abs_diff(r)).pow(2)
+            + u32::from(rgb.1.abs_diff(g)).pow(2)
+            + u32::from(rgb.2.abs_diff(b)).pow(2)
+    };
+    let mut best = 16 + 36 * r + 6 * g + b;
+    let mut best_dist = distance(best);
+    for i in 0u8..24 {
+        let d = distance(232 + i);
+        if d < best_dist {
+            best = 232 + i;
+            best_dist = d;
+        }
+    }
+    Color::Indexed(best)
 }
 
 /// Map a [`Role`] to one of the 16 ANSI colours for Tier 1 (PROP-037 §2.2.3).
@@ -251,6 +273,21 @@ mod tests {
         assert!(!Tier::T2.supports_truecolor());
         assert!(Tier::T0.uses_ascii_frames());
         assert!(!Tier::T1.uses_ascii_frames());
+    }
+
+    #[test]
+    fn quantize_distinguishes_dark_neutral_surfaces_via_grayscale_ramp() {
+        use super::super::{MisanthropicDark, Palette};
+        for (role, index) in [
+            (Role::Base, 233),
+            (Role::Surface0, 234),
+            (Role::Surface1, 236),
+        ] {
+            assert_eq!(
+                quantize_256(MisanthropicDark.role(role)),
+                Color::Indexed(index)
+            );
+        }
     }
 
     #[test]

@@ -35,12 +35,13 @@ fn palette_selection_repaints_panel_cells_and_shows_all_swatches() -> Result<()>
         .as_mut()
         .unwrap()
         .open_page_focused("vibe.prefs.appearance.palette", "vibe.tree.palette");
-    let area = Rect::new(0, 0, 100, 24);
+    let area = Rect::new(0, 0, 100, 26);
     let mut buf = Buffer::empty(area);
     for (steps, name) in [
         (0, "rose-pine"),
         (4, "catppuccin-latte"),
         (1, "misanthropic-light"),
+        (2, "midnight"),
     ] {
         app.active = Screen::Settings;
         for _ in 0..steps {
@@ -62,7 +63,7 @@ fn palette_selection_repaints_panel_cells_and_shows_all_swatches() -> Result<()>
                 );
             }
             if screen == Screen::Settings {
-                assert_eq!(buf[(99, 23)].bg, expected.color(Role::Surface0));
+                assert_eq!(buf[(99, 25)].bg, expected.color(Role::Surface0));
                 let lines: Vec<String> = (0..area.height)
                     .map(|y| (0..area.width).map(|x| buf[(x, y)].symbol()).collect())
                     .collect();
@@ -71,7 +72,7 @@ fn palette_selection_repaints_panel_cells_and_shows_all_swatches() -> Result<()>
                     .enumerate()
                     .filter(|(_, l)| l.contains("████████"))
                     .collect();
-                assert_eq!(options.len(), 7, "{lines:#?}");
+                assert_eq!(options.len(), 8, "{lines:#?}");
                 for (y, l) in options {
                     let sample_name = l
                         .split_whitespace()
@@ -79,6 +80,7 @@ fn palette_selection_repaints_panel_cells_and_shows_all_swatches() -> Result<()>
                             s.starts_with("rose-pine")
                                 || s.starts_with("catppuccin-")
                                 || s.starts_with("misanthropic-")
+                                || *s == "midnight"
                         })
                         .unwrap();
                     let sample = Theme::new(parse_palette(Some(sample_name)), Tier::T3);

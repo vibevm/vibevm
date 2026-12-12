@@ -59,14 +59,14 @@ const DOT_VIBE: &str = ".vibe";
 /// The shared settings basename (L1 and L2 share it; told apart by location).
 const SETTINGS_TOML: &str = "settings.toml";
 
-/// The palette key's built-in default — Rosé Pine, the canonical-locked look.
-pub const DEFAULT_PALETTE: &str = "rose-pine";
+/// The palette key's built-in default — Misanthropic Dark.
+pub const DEFAULT_PALETTE: &str = "misanthropic-dark";
 
 // ── string ↔ enum mappings (the wire format for each key) ───────────────────
 
 /// Parse a palette label into a [`PaletteName`]. Accepts the [`PaletteName::label`]
 /// spellings (`rose-pine`, `catppuccin-mocha`, …); an unknown value falls back
-/// to the default (Rosé Pine) — a corrupt settings file never breaks the launch.
+/// to the default (Misanthropic Dark) — a corrupt settings file never breaks the launch.
 #[must_use]
 pub fn parse_palette(value: Option<&str>) -> PaletteName {
     match value {
@@ -78,9 +78,10 @@ pub fn parse_palette(value: Option<&str>) -> PaletteName {
             "catppuccin-latte" => PaletteName::Latte,
             "misanthropic-light" => PaletteName::MisanthropicLight,
             "misanthropic-dark" => PaletteName::MisanthropicDark,
-            _ => PaletteName::RosePine,
+            "midnight" => PaletteName::Midnight,
+            _ => PaletteName::MisanthropicDark,
         },
-        None => PaletteName::RosePine,
+        None => PaletteName::MisanthropicDark,
     }
 }
 

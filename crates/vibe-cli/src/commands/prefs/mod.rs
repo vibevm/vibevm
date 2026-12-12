@@ -272,13 +272,13 @@ mod tests {
         let schema = app_schema();
         assert_eq!(
             schema.len(),
-            16,
+            20,
             "tree, editor, worktree and UI preferences"
         );
         let palette = schema.get("vibe.tree.palette").expect("palette declared");
         assert_eq!(
             palette.default.as_ref().and_then(toml::Value::as_str),
-            Some("rose-pine"),
+            Some("misanthropic-dark"),
             "the built-in default the TUI schema declares"
         );
         // Keys without a built-in default (tier override, last-project) stay
@@ -319,14 +319,14 @@ mod tests {
         let paths: Vec<&str> = keys.iter().map(|k| k.path.as_str()).collect();
         assert_eq!(
             paths.len(),
-            14,
+            18,
             "all keys except tier and last-project have defaults: {paths:?}"
         );
         let palette = keys
             .iter()
             .find(|k| k.path == "vibe.tree.palette")
             .expect("palette resolves from its default");
-        assert_eq!(palette.value.as_str(), Some("rose-pine"));
+        assert_eq!(palette.value.as_str(), Some("misanthropic-dark"));
         assert_eq!(palette.origin, Origin::Default);
     }
 
@@ -347,11 +347,11 @@ mod tests {
             PrefsOutcome::Value(iv) => iv.expect("the default materialises"),
             _ => panic!("run_prefs(Get) returns Value"),
         };
-        assert_eq!(iv.value.as_str(), Some("rose-pine"));
+        assert_eq!(iv.value.as_str(), Some("misanthropic-dark"));
         assert_eq!(iv.origin, Origin::Default);
         assert_eq!(
             iv.default.as_ref().and_then(toml::Value::as_str),
-            Some("rose-pine")
+            Some("misanthropic-dark")
         );
     }
 

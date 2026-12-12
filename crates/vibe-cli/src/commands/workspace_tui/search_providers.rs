@@ -213,6 +213,7 @@ fn safe_value(app: &PrefsApp, key: &str) -> Option<String> {
             "catppuccin-mocha",
             "misanthropic-light",
             "misanthropic-dark",
+            "midnight",
         ],
         "vibe.tree.mode" => &["all", "sub-tables", "tabs"],
         "vibe.tree.sort" => &["topological", "alphabetical"],
@@ -358,7 +359,7 @@ mod tests {
         assert!(items.iter().any(|i| matches!(&i.target, Target::Setting { key: Some(k), .. } if k == "vibe.tree.palette")));
         assert_eq!(
             safe_value(&app, "vibe.tree.palette").as_deref(),
-            Some("rose-pine")
+            Some("misanthropic-dark")
         );
         assert!(safe_value(&app, "arbitrary.secret").is_none());
     }

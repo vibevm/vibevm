@@ -12,7 +12,7 @@
 //! `Theme`, built from the resolved settings (palette + tier) on launch
 //! ([`super::settings`]), and hands `&Theme` down through every render call.
 //! The palette is therefore genuinely switchable: change `vibe.tree.palette`,
-//! relaunch, and the whole UI re-skins. [`Theme::default`] (Rosé Pine, Tier 3)
+//! relaunch, and the whole UI re-skins. [`Theme::default`] (Misanthropic Dark, Tier 3)
 //! remains the fallback for tests and the no-settings path.
 //!
 //! [`Color`]: ratatui_core::style::Color
@@ -32,8 +32,8 @@ pub use glyphs::Glyphs;
 pub use palette::{Palette, Rgb, Role};
 #[allow(unused_imports)]
 pub use palettes::{
-    Frappe, Latte, Macchiato, MisanthropicDark, MisanthropicLight, Mocha, PaletteName, RosePine,
-    resolve,
+    Frappe, Latte, Macchiato, Midnight, MisanthropicDark, MisanthropicLight, Mocha, PaletteName,
+    RosePine, resolve,
 };
 #[allow(unused_imports)]
 pub use tier::{Tier, detect_tier, project_color};
@@ -151,7 +151,7 @@ impl Theme {
     /// The selection bar (a highlighted row): base text on the accent ground.
     #[must_use]
     pub fn selection(&self) -> Style {
-        Style::new()
+        self.highlight()
             .fg(self.color(Role::Base))
             .bg(self.color(Role::Accent))
             .add_modifier(Modifier::BOLD)
@@ -161,7 +161,7 @@ impl Theme {
     /// the tree stays readable over a themed terminal background.
     #[must_use]
     pub fn row_selection(&self) -> Style {
-        Style::new()
+        self.highlight()
             .fg(self.color(Role::Accent))
             .bg(self.color(Role::Surface1))
             .add_modifier(Modifier::BOLD)
@@ -264,16 +264,53 @@ impl Theme {
             .add_modifier(Modifier::BOLD)
     }
 
-    /// A semantic badge, with a neutral surface for the muted role.
+    fn highlight(&self) -> Style {
+        if self.tier == Tier::T0 {
+            Style::new().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::new()
+        }
+    }
+
+    /// Use neutral surfaces for subdued badges and choose readable ink after projection.
     #[must_use]
     pub fn badge(&self, role: Role) -> Style {
-        if matches!(role, Role::Muted) {
-            Style::new()
-                .fg(self.color(Role::Text))
-                .bg(self.color(Role::Surface1))
+        let neutral = matches!(
+            role,
+            Role::Muted
+                | Role::Base
+                | Role::Surface0
+                | Role::Surface1
+                | Role::Paper
+                | Role::ButtonOff
+                | Role::Border
+        );
+        let background = if neutral { Role::Surface1 } else { role };
+        let bg = self.color(background);
+        let style = self.highlight().bg(bg);
+        let bg_rgb = projected_rgb(bg).unwrap_or_else(|| self.palette.role(background));
+        let inks = if neutral {
+            [Role::Text, Role::Base]
         } else {
-            Style::new().fg(self.color(Role::Base)).bg(self.color(role))
+            [Role::Base, Role::Text]
+        };
+        for ink in inks {
+            let fg = self.color(ink);
+            let rgb = projected_rgb(fg).unwrap_or_else(|| self.palette.role(ink));
+            if contrast(rgb, bg_rgb) >= 4.5 {
+                return style.fg(fg);
+            }
         }
+        let black = Rgb(0, 0, 0);
+        let white = Rgb(255, 255, 255);
+        let use_black = contrast(black, bg_rgb) >= contrast(white, bg_rgb);
+        let pole = if use_black { black } else { white };
+        let ink = if use_black == self.is_light() {
+            Role::Text
+        } else {
+            Role::Base
+        };
+        style.fg(project_color(pole, ink, self.tier, self.is_light()))
     }
 
     /// Elevated panel surface.
@@ -319,17 +356,79 @@ impl Theme {
     }
 }
 
+fn projected_rgb(color: Color) -> Option<Rgb> {
+    match color {
+        Color::Rgb(r, g, b) => Some(Rgb(r, g, b)),
+        Color::Indexed(i @ 16..=255) => Some(tier::indexed_rgb(i)),
+        _ => None,
+    }
+}
+
+fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let luminance = |Rgb(r, g, b)| {
+        let [r, g, b] = [r, g, b].map(|c| {
+            let v = f64::from(c) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 impl Default for Theme {
-    /// The canonical fallback when no settings are loaded: Rosé Pine at
-    /// Tier 3 — the byte-identical pre-theme-module look (PROP-037 §2.2.1 R8).
     fn default() -> Self {
-        Theme::new(PaletteName::RosePine, Tier::T3)
+        Theme::new(PaletteName::MisanthropicDark, Tier::T3)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_theme_is_misanthropic_dark_and_t0_selection_is_reversed() {
+        assert_eq!(Theme::default().palette_name(), "misanthropic-dark");
+        let t = Theme::new(PaletteName::MisanthropicDark, Tier::T0);
+        assert!(t.selection().add_modifier.contains(Modifier::REVERSED));
+        assert!(t.row_selection().add_modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn all_palettes_all_roles_badges_exceed_wcag_aa_contrast_at_t3_and_t2() {
+        use PaletteName::*;
+        use Role::*;
+        for name in [
+            RosePine,
+            Mocha,
+            Macchiato,
+            Frappe,
+            Latte,
+            MisanthropicDark,
+            MisanthropicLight,
+            Midnight,
+        ] {
+            for tier in [Tier::T3, Tier::T2] {
+                let theme = Theme::new(name, tier);
+                for role in [
+                    Base, Surface0, Surface1, Muted, Subtext, Text, Accent, Love, Gold, Foam, Rose,
+                    Selection, Border, Paper, ButtonOn, ButtonOff, VibeOrange,
+                ] {
+                    let badge = theme.badge(role);
+                    let fg = badge.fg.and_then(projected_rgb).unwrap();
+                    let bg = badge.bg.and_then(projected_rgb).unwrap();
+                    assert!(
+                        contrast(fg, bg) >= 4.5,
+                        "{name:?} {tier:?} {role:?}: {fg:?} on {bg:?}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn semantic_styles_project_all_tiers() {
@@ -350,9 +449,9 @@ mod tests {
     }
 
     #[test]
-    fn default_theme_is_rose_pine_t3() {
+    fn default_theme_is_misanthropic_dark_t3() {
         let t = Theme::default();
-        assert_eq!(t.palette_name(), "rose-pine");
+        assert_eq!(t.palette_name(), "misanthropic-dark");
         assert_eq!(t.tier(), Tier::T3);
         assert!(!t.is_light());
     }
@@ -401,11 +500,11 @@ mod tests {
         assert_eq!(t1.color(Role::Text), Color::Black);
     }
 
-    /// The default theme is byte-identical to the former legacy colour-const
+    /// Rosé Pine is byte-identical to the former legacy colour-const
     /// surface — the canonical-locked Rosé Pine base roles (R8 fidelity).
     #[test]
-    fn default_theme_roles_match_canonical_rose_pine() {
-        let t = Theme::default();
+    fn theme_roles_match_canonical_rose_pine() {
+        let t = Theme::new(PaletteName::RosePine, Tier::T3);
         assert_eq!(t.color(Role::Base), Color::Rgb(25, 23, 36));
         assert_eq!(t.color(Role::Surface0), Color::Rgb(31, 29, 46));
         assert_eq!(t.color(Role::Surface1), Color::Rgb(38, 35, 58));

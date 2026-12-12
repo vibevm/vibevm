@@ -1,10 +1,10 @@
-//! Seven shipped palettes, across each supported terminal projection.
+//! Eight shipped palettes, across each supported terminal projection.
 specmark::scope!("spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens");
 
 use super::*;
 use crate::commands::tree::tui::theme::PaletteName::{self, *};
 
-const PALETTES: [PaletteName; 7] = [
+const PALETTES: [PaletteName; 8] = [
     RosePine,
     Mocha,
     Macchiato,
@@ -12,16 +12,17 @@ const PALETTES: [PaletteName; 7] = [
     Latte,
     MisanthropicDark,
     MisanthropicLight,
+    Midnight,
 ];
 
 #[test]
-fn vfs2_all_seven_palettes_four_tiers_vibe_orange_rainbow_shades_contrast_and_ascii_tier0() {
+fn vfs2_all_eight_palettes_four_tiers_vibe_orange_rainbow_shades_contrast_and_ascii_tier0() {
     let policy = WorktreeColorPolicy {
         color_heuristic: true,
         monochrome_role: MonochromeRole::Accent,
     };
     for (name, base) in PALETTES.into_iter().zip([
-        0x191724, 0x1e1e2e, 0x24273a, 0x303446, 0xeff1f5, 0x141413, 0xfaf9f5,
+        0x191724, 0x1e1e2e, 0x24273a, 0x303446, 0xeff1f5, 0x141413, 0xfaf9f5, 0x000087,
     ]) {
         for tier in [Tier::T0, Tier::T1, Tier::T2, Tier::T3] {
             let theme = Theme::new(name, tier);
