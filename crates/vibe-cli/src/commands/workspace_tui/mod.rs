@@ -53,6 +53,7 @@ use super::tree::model::PackageTree;
 use super::tree::tui::{settings::TreeSettings, state::App as TreeApp, theme::Theme};
 
 mod dir_prober;
+mod file_edit_session;
 mod file_manager;
 mod files_bridge;
 mod foreground;
@@ -108,6 +109,7 @@ pub(crate) struct WorkspaceApp {
     pub quit: bool,
     foreground: Option<ForegroundRequest>,
     mode: ShellMode,
+    file_edit: Option<file_edit_session::FileEditSession>,
     files: FileManagerWidget,
     embedded_files: FileManagerWidget,
     worktrees: worktrees::Worktrees,
@@ -123,6 +125,14 @@ pub(crate) struct WorkspaceApp {
 }
 
 impl WorkspaceApp {
+    pub(crate) fn active_files_cwd(&self) -> PathBuf {
+        if self.embedded_focused() {
+            self.embedded_files.active_root()
+        } else {
+            self.files.active_root()
+        }
+        .to_owned()
+    }
     fn jump_to_repo(&mut self, repo_name: &str) {
         if !self.navigate(Screen::Repos, NavIntent::Plain) {
             return;
@@ -183,6 +193,7 @@ impl WorkspaceApp {
             shift: Default::default(),
             quit: false,
             foreground: None,
+            file_edit: None,
             mode: ShellMode::Full,
             files: FileManagerWidget::new(FileManagerMode::DualPane, root.clone(), None),
             embedded_files: FileManagerWidget::new(FileManagerMode::SinglePane, root.clone(), None)
@@ -228,6 +239,13 @@ fn run_with_root(
         offline,
         intent: NavIntent::Plain,
     })
+}
+pub(super) fn run_files(output: Option<PathBuf>, entry: LaunchEntry) -> Result<()> {
+    let cwd = run_for_purpose(entry, Purpose::Browse)?;
+    if let (Some(path), Some(dir)) = (output, cwd) {
+        file_edit_session::write_printwd_file(&path, &dir)?;
+    }
+    Ok(())
 }
 pub(crate) fn run_with_entry(entry: LaunchEntry) -> Result<()> {
     run_for_purpose(entry, Purpose::Browse).map(drop)
@@ -356,7 +374,7 @@ fn run_terminal(
     if let Some(layout) = store {
         app.save_ui(layout);
     }
-    Ok(None)
+    Ok(Some(app.active_files_cwd()))
 }
 /// This pause runs in canonical terminal mode, after any child has exited.
 fn return_to_browser(lang: UiLang) -> std::io::Result<bool> {

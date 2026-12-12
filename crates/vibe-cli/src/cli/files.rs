@@ -15,6 +15,9 @@ pub struct FilesArgs {
     #[command(flatten)]
     pub launch: LaunchArgs,
     /// Initial directory of the active pane.
+    /// Write the final active directory on normal exit.
+    #[arg(long, value_name = "FILE")]
+    pub printwd: Option<PathBuf>,
     pub left: Option<PathBuf>,
     /// Initial directory of the opposite pane (use +full or +zen).
     pub right: Option<PathBuf>,

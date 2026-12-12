@@ -9,10 +9,17 @@ pub(super) enum ForegroundRequest {
         reason = "The Files receiver supplies the selected editor path in VFS-04"
     )]
     Editor(PathBuf),
+    EditorAt(PathBuf, usize),
+    Subshell(PathBuf),
     Agent(PathBuf),
 }
 impl ForegroundRequest {
     pub fn run(self, app: &WorkspaceApp) -> Result<()> {
+        let line = if let Self::EditorAt(_, n) = &self {
+            Some(*n)
+        } else {
+            None
+        };
         let mut cmd = match self {
             Self::Login(action) => {
                 return tg::executor::execute(&action, &app.root, app.offline).map(|_| ());
@@ -34,18 +41,21 @@ impl ForegroundRequest {
                 anyhow::ensure!(exit == 0, "agent exited with status {exit}");
                 return Ok(());
             }
-            Self::Editor(path) => {
-                let value = ["VISUAL", "EDITOR"]
-                    .iter()
-                    .filter_map(std::env::var_os)
-                    .find(|s| !s.is_empty())
-                    .unwrap_or_else(|| {
-                        if cfg!(windows) {
-                            "notepad".into()
-                        } else {
-                            "vi".into()
-                        }
-                    });
+            Self::Subshell(dir) => {
+                let (var, default) = if cfg!(windows) {
+                    ("COMSPEC", "cmd.exe")
+                } else {
+                    ("SHELL", "/bin/sh")
+                };
+                let mut cmd = Command::new(program_setting(&[var], default));
+                cmd.current_dir(dir);
+                cmd
+            }
+            Self::Editor(path) | Self::EditorAt(path, _) => {
+                let value = program_setting(
+                    &["VISUAL", "EDITOR"],
+                    if cfg!(windows) { "notepad" } else { "vi" },
+                );
                 let words = editor_words(
                     value
                         .to_str()
@@ -55,13 +65,36 @@ impl ForegroundRequest {
                     .split_first()
                     .ok_or_else(|| anyhow::anyhow!("empty editor setting"))?;
                 let mut cmd = Command::new(exe);
-                cmd.args(args).arg(path);
+                cmd.args(args);
+                if let Some(n) = line
+                    && matches!(
+                        std::path::Path::new(exe)
+                            .file_stem()
+                            .and_then(|s| s.to_str()),
+                        Some("vi" | "vim" | "nvim" | "hx" | "nano" | "emacs" | "kak")
+                    )
+                {
+                    cmd.arg(format!("+{n}"));
+                }
+                if !path.try_exists()? {
+                    file_edit_session::parent(&path)?;
+                    std::fs::File::create_new(&path)?;
+                }
+                cmd.arg(path);
                 cmd
             }
         };
         anyhow::ensure!(cmd.status()?.success(), "foreground command failed");
         Ok(())
     }
+}
+
+fn program_setting(names: &[&str], default: &str) -> std::ffi::OsString {
+    names
+        .iter()
+        .filter_map(std::env::var_os)
+        .find(|s| !s.is_empty())
+        .unwrap_or_else(|| default.into())
 }
 
 fn editor_words(s: &str) -> Result<Vec<String>> {

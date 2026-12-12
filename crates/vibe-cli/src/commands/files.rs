@@ -102,7 +102,10 @@ pub(crate) fn run(ctx: &Context, args: FilesArgs, offline: bool) -> Result<()> {
     let left = directory(args.left.unwrap_or_else(|| cwd.clone()))?;
     let right = args.right.map(directory).transpose()?;
     require_terminal(ctx)?;
-    if mode == UiLaunchMode::Simple && vibe_wt::RepoContext::discover(&left).is_ok() {
+    if args.printwd.is_none()
+        && mode == UiLaunchMode::Simple
+        && vibe_wt::RepoContext::discover(&left).is_ok()
+    {
         return simple_picker(ctx, &left, offline);
     }
     let intent = if mode == UiLaunchMode::Simple {
@@ -113,14 +116,17 @@ pub(crate) fn run(ctx: &Context, args: FilesArgs, offline: bool) -> Result<()> {
             right,
         }
     };
-    workspace_tui::run_with_entry(LaunchEntry {
-        screen: Screen::Files,
-        root: left,
-        selected: None,
-        offline,
-        mode: shell_mode(mode),
-        intent,
-    })
+    workspace_tui::run_files(
+        args.printwd,
+        LaunchEntry {
+            screen: Screen::Files,
+            root: left,
+            selected: None,
+            offline,
+            mode: shell_mode(mode),
+            intent,
+        },
+    )
 }
 
 pub(super) fn simple_picker(ctx: &Context, path: &Path, offline: bool) -> Result<()> {

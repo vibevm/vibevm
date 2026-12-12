@@ -104,6 +104,7 @@ pub(super) fn draw(area: Rect, buf: &mut Buffer, app: &mut WorkspaceApp) {
         app.mouse.hits.block(area);
     }
     app.draw_composer(area, buf);
+    app.draw_edit(area, buf);
     if app.navigation_open() {
         app.mouse.hits.block(area);
     }
@@ -158,6 +159,41 @@ fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEven
     if let Some(result) = app.lifecycle_event(event) {
         return Ok(result);
     }
+    let double_shift = app.shift.observe(event, std::time::Instant::now());
+    if !app.navigation_open()
+        && (app.file_edit_open() || app.embedded_focused() || app.active == Screen::Files)
+        && !app.jobs_open()
+        && !app.help.open
+        && !app.cache_open()
+        && !app.composer_open()
+        && app.project_picker.is_none()
+    {
+        if double_shift
+            || matches!(event,Event::Key(k) if k.kind==KeyEventKind::Press && matches!((k.code,k.modifiers),(KeyCode::F(1),KeyModifiers::NONE)|(KeyCode::Char('k'|'p'),KeyModifiers::CONTROL)))
+        {
+            let open = Event::Key(ratatui_crossterm::crossterm::event::KeyEvent::new(
+                KeyCode::F(1),
+                KeyModifiers::NONE,
+            ));
+            return Ok(app
+                .navigation_event(&open, false)?
+                .unwrap_or(Control::Changed));
+        }
+        if app.file_edit_open() {
+            app.edit_event(event, app.worktree_job_running());
+            return Ok(Control::Changed);
+        }
+        if matches!(event,Event::Key(k) if k.kind==KeyEventKind::Press && k.code==KeyCode::Char('o')&& k.modifiers==KeyModifiers::CONTROL)
+        {
+            if app.worktree_job_running() {
+                app.worktree_notice("Worktree operation in progress; subshell refused");
+                return Ok(Control::Changed);
+            }
+            return Ok(
+                app.request_foreground(super::ForegroundRequest::Subshell(app.active_files_cwd()))
+            );
+        }
+    }
     if let Event::Mouse(mouse) = event
         && !app.jobs_open()
         && !app.cache_open()
@@ -191,7 +227,6 @@ fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEven
     if let Some(result) = super::mouse::handle(event, app) {
         return result;
     }
-    let double_shift = app.shift.observe(event, std::time::Instant::now());
     // Approval, editing and unsaved-change decisions keep their original Esc behavior.
     let normalized;
     let event = if let Event::Key(k) = event
@@ -351,7 +386,11 @@ fn handle_input(event: &Event, app: &mut WorkspaceApp) -> Result<Control<AppEven
             }
             let target = match (key.code, key.modifiers) {
                 (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::ALT) => Screen::from_digit(c),
-                (KeyCode::F(9), KeyModifiers::NONE) => Some(Screen::Settings),
+                (KeyCode::F(9), KeyModifiers::NONE)
+                    if app.active != Screen::Files && !app.embedded_focused() =>
+                {
+                    Some(Screen::Settings)
+                }
                 (KeyCode::F(4), KeyModifiers::NONE)
                     if app.active != Screen::Files && !app.embedded_focused() =>
                 {

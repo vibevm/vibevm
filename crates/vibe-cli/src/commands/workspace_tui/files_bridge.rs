@@ -1,7 +1,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL");
 use super::{file_manager::FileManagerAction as A, *};
 #[derive(Clone, Copy)]
-enum Origin {
+pub(super) enum Origin {
     Files,
     Embedded,
 }
@@ -22,7 +22,7 @@ impl WorkspaceApp {
     fn dispatch_file_action(&mut self, origin: Origin, action: Option<A>) -> Control<AppEvent> {
         self.dispatch_file_action_with(origin, action, self.worktree_job_running())
     }
-    fn dispatch_file_action_with(
+    pub(super) fn dispatch_file_action_with(
         &mut self,
         origin: Origin,
         action: Option<A>,
@@ -30,7 +30,13 @@ impl WorkspaceApp {
     ) -> Control<AppEvent> {
         let operational = matches!(
             action,
-            Some(A::RequestFsOp(_) | A::RequestTransfer(_) | A::RequestShellCmd(..))
+            Some(
+                A::RunExternalEditor(_)
+                    | A::EditFile(..)
+                    | A::RequestFsOp(_)
+                    | A::RequestTransfer(_)
+                    | A::RequestShellCmd(..)
+            )
         );
         if self.is_selector() && operational {
             return self.inspection_only();
@@ -70,13 +76,13 @@ impl WorkspaceApp {
             Some(A::LaunchAgentHere(p)) => {
                 return self.request_foreground(ForegroundRequest::Agent(p));
             }
-            Some(A::RunExternalEditor(p) | A::EditFile(p, _)) => {
-                return self.request_foreground(ForegroundRequest::Editor(p));
-            }
+
             Some(A::Notify(s)) => widget.status = s,
             _ if operational && lifecycle_busy => {
                 widget.status = "Worktree operation in progress; Files operation refused".into()
             }
+            Some(A::RunExternalEditor(p)) => return self.open_editor(origin, p, None),
+            Some(A::EditFile(p, line)) => return self.open_editor(origin, p, line),
             Some(A::RequestFsOp(op)) => widget.execute(op, self.root.clone()),
             Some(A::RequestTransfer(plan)) => widget.execute_transfer(plan, self.root.clone()),
             Some(A::RequestShellCmd(cwd, cmd)) => widget.execute_shell_cmd(cwd, cmd),
