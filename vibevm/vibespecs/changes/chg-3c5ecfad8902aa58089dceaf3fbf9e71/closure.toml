@@ -1,0 +1,21 @@
+schema = 1
+change = "chg-3c5ecfad8902aa58089dceaf3fbf9e71"
+delta_identity = "sha256:74dcc178f811f33196058925e949aace8fbae5df935328e7fd1a968ac8ca568e"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL"
+base = "sha256:37d57e6432768b909b640b46a1bfe1fc19dbea98a572497e671448de835bcd74"
+result = "sha256:61dccae772eaff5bb2cb0d0138142417361ee9aad0efa9cbc8ec8d1f816762ad"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES"
+base = "sha256:63546e6052f3efe99cd7c78e030896ee97b1bdcef01eae0dd6f4b67b829a90a9"
+result = "sha256:2deaa98e81c5838b9c50479021bc15a7ea567f6676c2b448532addbaa4b10840"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#markdown-editor"
+base = "absent"
+result = "sha256:e5e57bb40861549d92913bc472347c4ecc40550f086166348c05fed3a6ea1426"

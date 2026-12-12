@@ -37173,6 +37173,15 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_edit_session.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::file_edit_session",
+      "end_line": 1,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/mod.rs",
       "item_kind": "mod",
       "line": 2,
@@ -37182,10 +37191,37 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/hotlist.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::hotlist",
+      "end_line": 1,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/input.rs",
       "item_kind": "mod",
       "line": 1,
       "symbol": "vibe_cli::commands::workspace_tui::file_manager::input",
+      "end_line": 1,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/menu.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::menu",
+      "end_line": 1,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/modals_render.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::modals_render",
       "end_line": 1,
       "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
     },
@@ -37227,6 +37263,24 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/ops_chmod_links.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::ops_chmod_links",
+      "end_line": 1,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/ops_dialogs.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::ops_dialogs",
+      "end_line": 1,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/ops_guard.rs",
       "item_kind": "mod",
       "line": 2,
@@ -37236,10 +37290,28 @@
     },
     {
       "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/ops_tests.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::ops_tests",
+      "end_line": 1,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/pane.rs",
       "item_kind": "mod",
       "line": 1,
       "symbol": "vibe_cli::commands::workspace_tui::file_manager::pane",
+      "end_line": 1,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/panel_view.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::panel_view",
       "end_line": 1,
       "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
     },
@@ -37277,6 +37349,42 @@
       "line": 2,
       "symbol": "vibe_cli::commands::workspace_tui::file_manager::viewer",
       "end_line": 2,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/viewer_archive.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::viewer_archive",
+      "end_line": 2,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/viewer_diff.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::viewer_diff",
+      "end_line": 1,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/viewer_find.rs",
+      "item_kind": "mod",
+      "line": 2,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::viewer_find",
+      "end_line": 2,
+      "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
+    },
+    {
+      "crate_name": "vibe-cli",
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/viewer_tests.rs",
+      "item_kind": "mod",
+      "line": 1,
+      "symbol": "vibe_cli::commands::workspace_tui::file_manager::viewer_tests",
+      "end_line": 1,
       "fingerprint": "tok1:50aa25de002761f98b892dd3e9a4e6f49eb6c102da131fb06a2b4c7350f807b6"
     },
     {
@@ -135239,6 +135347,14 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_edit_session.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_edit_session",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/mod.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::file_manager",
       "line": 2,
@@ -135247,8 +135363,32 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/hotlist.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::hotlist",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/input.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::input",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/menu.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::menu",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/modals_render.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::modals_render",
       "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
@@ -135289,6 +135429,22 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/ops_chmod_links.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::ops_chmod_links",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/ops_dialogs.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::ops_dialogs",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/ops_guard.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::ops_guard",
       "line": 2,
@@ -135297,8 +135453,24 @@
       "verb": "implements"
     },
     {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/ops_tests.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::ops_tests",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/pane.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::pane",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/panel_view.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::panel_view",
       "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
@@ -135332,6 +135504,38 @@
       "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/viewer.rs",
       "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::viewer",
       "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/viewer_archive.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::viewer_archive",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/viewer_diff.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::viewer_diff",
+      "line": 1,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/viewer_find.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::viewer_find",
+      "line": 2,
+      "provenance": "authored",
+      "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
+      "verb": "implements"
+    },
+    {
+      "file": "crates/vibe-cli/src/commands/workspace_tui/file_manager/viewer_tests.rs",
+      "from_symbol": "vibe_cli::commands::workspace_tui::file_manager::viewer_tests",
+      "line": 1,
       "provenance": "authored",
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL",
       "verb": "implements"
@@ -232264,37 +232468,37 @@
     },
     {
       "anchor": "WORKTREE-TUI-FILES-AND-SHELL",
-      "content_hash": "sha256:769a9c5696231d5a78a190a2ca5fcfc618b0f67f63f16b5a8fb9b53835122cbf",
+      "content_hash": "sha256:fe62c4fba102691f7aaf196f8c7cca65a535f62c42c814addeee84c2f61cbb33",
       "doc_path": "common/PROP-074",
       "file": "vibevm/vibespecs/common/PROP-074-user-project.xml",
-      "heading": "Vibe Tree Shell Modes (+full/+zen/+simple), DirMetaCache, PROP-037 Rainbow Theme, and Encapsulated Files (MC)",
+      "heading": "Vibe Tree Shell Modes (+full/+zen/+simple), DirMetaCache, PROP-037 8-Palette Theme, Midnight Commander Files Parity, and Built-in MarkdownEditor F4",
       "line": 92,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL"
     },
     {
       "anchor": "WORKTREE-TUI-FILES-AND-SHELL-SPEC",
-      "content_hash": "sha256:ea1db371115c4c2e6f14901f23922f38a73de7c08ed482bdaf3682d9b9ba3c02",
+      "content_hash": "sha256:d876dbc54bda8e6085927fec39fecb5e8c62c053db946c02b24a8461cbf5b630",
       "doc_path": "common/PROP-074",
       "file": "vibevm/vibespecs/common/PROP-074-user-project.xml",
-      "heading": "WorkspaceApp extends vibe tree to seven descriptor-driven tabs ([1] Tree, [2] Worktrees, [3] Files, [4] Repos, [5] Network, [6] Contribute, [7] Prefs) with ShellMode::Full and chrome-less ShellMode::Zen (toggled via Ctrl+Shift+Z / Ctrl+Shift+Я, Alt+Z / Alt+Я, F11, chrome pill, or F1 action, auto-escalating Zen to Full on any committed cross-tab navigation through one guarded navigate seam) plus lightweight +simple picker mode offering [F] Full mode escalation into WorkspaceApp(Worktrees, Full). Persistent user preferences under unified Settings (vibe.ui.default_mode, vibe.worktrees.color_heuristic, vibe.worktrees.monochrome_role, vibe.worktrees.default_view, vibe.worktrees.family_mode) are editable both graphically in [7] Prefs and via CLI --default-mode alongside one-shot +full/+zen/+simple flags on vibe tree, vibe files, vibe wt/worktree, and vwt. PROP-037 adds Role::VibeOrange, an 8-hue rainbow palette with OKLCH gamut-clamped family shades and monochrome override across all seven palettes and four tiers, plus semantic folder/worktree glyphs with strict ASCII Tier 0 parity. A bounded advisory DirMetaCache (tui_store/dir_meta_cache.json) and two-phase non-blocking AsyncDirProber (Phase A pure FS bounded reads of vibe.toml, .git/gitdir/HEAD, and bounded lock-free FamilyStore::read; Phase B lazy git status with generation cancellation) power an encapsulated reusable FileManagerWidget (SinglePane + DualPane MC modes, pure FileManagerAction intents, bounded F3 viewer, foreground F4 editor and agent launch between run_tui sessions, staged no-clobber vibe-reflink CoW F5 copy, same-volume no-replace F6 move, exclusive single-component F7 mkdir, and live Git-inventory worktree-guarded DangerModal F8 delete) exposed as [3] Files and vibe files. Implemented across VFS-01 (b37b8b05d), VFS-02 (751c207f0), VFS-03 (432030021), and VFS-04 (c7a36138a) and verified in campaigns/vibe-files-and-shell-2026-12/VERIFICATION-REPORT.md. @status:impl/done",
+      "heading": "WorkspaceApp extends vibe tree to seven descriptor-driven tabs ([1] Tree, [2] Worktrees, [3] Files, [4] Repos, [5] Network, [6] Contribute, [7] Prefs) with ShellMode::Full and chrome-less ShellMode::Zen (toggled via Ctrl+Shift+Z / Ctrl+Shift+Я, Alt+Z / Alt+Я, F11, chrome pill, or F1 action, auto-escalating Zen to Full on any committed cross-tab navigation through one guarded navigate seam) plus lightweight +simple picker mode offering [F] Full mode escalation into WorkspaceApp(Worktrees, Full). Persistent user preferences under unified Settings (vibe.ui.default_mode, vibe.worktrees.color_heuristic, vibe.worktrees.monochrome_role, vibe.worktrees.default_view, vibe.worktrees.family_mode) are editable both graphically in [7] Prefs and via CLI --default-mode alongside one-shot +full/+zen/+simple flags on vibe tree, vibe files, vibe wt/worktree, and vwt, plus `vibe files --printwd <file>` (`mc -P` parity). PROP-037 ships eight palettes with Anthropic-refined Misanthropic Dark as default everywhere, classic Midnight (MC Blue/Cyan), Role::VibeOrange, an 8-hue rainbow palette with OKLCH gamut-clamped family shades and monochrome override across all four tiers, and semantic folder/worktree glyphs with strict ASCII Tier 0 parity. A bounded advisory DirMetaCache and non-blocking AsyncDirProber (streaming directory entries plus no-follow metadata batches for size, mtime, symlink target/broken state, readonly/executable/unix_mode, and nlink alongside Phase A/B Git and worktree identity) power an encapsulated Midnight Commander-caliber FileManagerWidget across [3] Files, vibe files, and [2] Worktrees right pane: closed active/inactive panel frames (`╔═╦═╗` vs `┌─┬─┐`), unbroken `│` column dividers, full-row cursor bars, synthetic `/..` (`UP-DIR`) with child-directory cursor memory and preserved hidden-files toggle, Full (responsive 3/2/1-col) / Brief (2-col) / Long modes plus opposite-pane Quick View (`Ctrl+x q`) and Vibe/CoW/Git Info (`Ctrl+x i`), clickable column-header sorting, `Insert`/`Ctrl+t` mark-and-advance, `+`/`-`/`*` glob selection masks, `Alt+s`/`Ctrl+s` Quick Search, per-pane directory History (`Alt+y`/`Alt+u`/`Alt+H`) and persistent Hotlist (`Ctrl+\\` in `tui/files/state.toml` + live worktrees), `Ctrl+Space` async directory sizing, clickable two-tone `1[Search] 2[Menu] 3[View] 4[Edit] 5[Copy] 6[RenMov] 7[Mkdir] 8[Delete] 9[PullDn] 10[Quit]` bar (`F1`/`Shift+Shift` always opening Search Everywhere with zero Files help screen, `F9` opening the Left/File/Command/Options/Right Pull-Down Menu, `F2` opening the User Menu, `F10` closing overlays/returning embedded focus/exiting), editable `F5 Copy` and `F6 Rename/Move` dialogs (in both DualPane and SinglePane) with CoW `vibe-reflink`, live progress + `Esc` cancel, `ops_guard`-validated `Overwrite / Skip / Overwrite all / Skip all / Abort` conflict resolution, cross-filesystem (`EXDEV`) staged copy+SHA-256-verify+delete Move, `Shift+F6` pre-filled in-place Rename, `Shift+F4` New File, nested `F7 Mkdir`, worktree-guarded `DangerModal` `F8 Delete`, `Ctrl+x c` Chmod and `Ctrl+x s`/`l` Symlink/Hardlink modals, windowed >64 KiB `mcview`-parity `F3` Viewer (Text + `F4` Hex+ASCII, `F2` Wrap, `F8` Line numbers, `F5` Goto, `F7`/`/` Search with `n`/`N`), `Ctrl+x d` Compare Directories (`Quick`/`Size`/`SHA-256`) + Two-File Diff (`d`), non-blocking `Alt+?` Find File with Panelize, offline `.zip`/`.tar`/`.tar.gz`/`.tgz`/`.crate`/`.vibe` Read-Only Archive VFS (`Enter` browse, `F3` view, `F5` guarded extract), bottom shell command prompt (`Alt+Enter`) + `Ctrl+o` subshell, and `F4`/`Shift+F4` routing `.md`/`.markdown` files directly into the overhauled built-in `MarkdownEditor` (`FileEditSession` with `+line` jump, `F2`/`Ctrl+S` guarded atomic save, and `Save / Discard / Cancel` dirty-close modal) while routing other files (or when Options prefers external) to `$VISUAL`/`$EDITOR`. @status:impl/done",
       "line": 93,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-FILES-AND-SHELL-SPEC"
     },
     {
       "anchor": "WORKTREE-TUI-WORKTREES",
-      "content_hash": "sha256:e595fc53ce13df3b3085db30ac139b906bfe4b5905e87e118993cf42be0bb62a",
+      "content_hash": "sha256:76b484942b7dd9d8f3776b0cc8ba1707696ae175e6f34226620112fa56b5ace1",
       "doc_path": "common/PROP-074",
       "file": "vibevm/vibespecs/common/PROP-074-user-project.xml",
-      "heading": "Dual-Pane [2] Worktrees Tab (List, Flat Brick Grid, Squarified Treemap Mosaic), Embedded Files, Cross-Navigation, and +wtui Zen Selection",
+      "heading": "Dual-Pane [2] Worktrees Tab (List, Flat Brick Grid, Squarified Treemap Mosaic), Single-Focus Embedded MC Files, Cross-Navigation, and +wtui Zen Selection",
       "line": 95,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES"
     },
     {
       "anchor": "WORKTREE-TUI-WORKTREES-SPEC",
-      "content_hash": "sha256:6abb5de1382054add5968479875478dd564d5cbf3fea06dca78505cfd92a27a5",
+      "content_hash": "sha256:13fa7d991c76d748ecae008acf2357ad1f9c95aa42d53d308976d55f021fc5d7",
       "doc_path": "common/PROP-074",
       "file": "vibevm/vibespecs/common/PROP-074-user-project.xml",
-      "heading": "Tab [2] Worktrees upgrades the Cycle B bridge into a dual-pane workspace backed by coherent typed ProbeOwner inventory snapshots (single bounded lock-free FamilyStore::read shared with Phase A, explicit detached/unborn HEAD handling, and durable [vibe.worktrees] preferences for right_pane_visible, split_percent, auto_threshold, and treemap_metric synced bidirectionally with [7] Prefs -> Worktrees): the left pane renders worktrees in three live-switchable views — hierarchical List/Tree (with worktree-only ASCII/rich connectors and branch collapse/expand), Flat Brick Grid (2D arrow-navigable tile wall with full list-action parity), and Squarified Treemap Mosaic (Bruls-Huizing-van Wijk integer-cell layout weighted by 1 + descendant count or optional disk size with whole-cluster fallback, 2D nearest-center navigation, reachable overflow bucket, Enter drill-down with parent-colored breadcrumbs, Backspace climb-up, and strictly view-local zoom-level color heuristic re-evaluation so clusters with K <= 8 children receive distinct base hues without mutating DirMetaCache or FamilyStore). The right pane embeds the encapsulated FileManagerWidget(SinglePane) on ProbeOwner::EmbeddedLeft synced to the highlighted worktree, collapsible via z, with F resolving the verified family parent or primary worktree into DualPane [3] Files and F4/F8 preserving full editor precedence and live Git-inventory worktree delete guards. Unified WorktreeCommand lifecycle actions (n create/child with dirty transfer/--no-stash and protected host child hydration, m parent-default merge with expected_target_oid, d leaf and non-leaf reparent/recursive DangerModal preserving all six vibe-wt safety gates) bind to immutable checkout identities across all three views and enforce bidirectional active-root, process-cwd, hidden-Files, and busy-operation interlocks. Cross-tab navigation adds F1 Search Everywhere WT (worktree-accented branches/paths/family IDs, Enter focus, Alt+Enter project switch) and DIR (DirMetaCache projects/directories) providers plus Worktrees quick actions; a clickable rainbow active-worktree badge in chrome.rs/[1] Tree (Alt+W jump in Full and Zen) and Option<TreeOrigin> <- [2] Worktrees return breadcrumb; worktree markers and Files/Worktrees jumps from [4] Repos (side-indexed real version_dirs paths) and [6] Contribute; and upgrades +wtui to launch WorkspaceApp(Worktrees, Zen) in an inspection-only selection mode with a centralized dispatch allowlist returning Result<Option<PathBuf>> after clean terminal/Kitty teardown while preserving +simple and default_mode=simple routing to the lightweight vibe-wt picker. Implemented across WTW-01 (4106f12d4), WTW-02 (098d475d9), WTW-03 (6783e373b), WTW-04 (e7dc00cd6), and WTW-05 (0303e9c03) and verified in campaigns/vibe-tree-worktrees-2026-12/VERIFICATION-REPORT.md. @status:impl/done",
+      "heading": "Tab [2] Worktrees provides a dual-pane workspace backed by coherent typed ProbeOwner inventory snapshots (single bounded lock-free FamilyStore::read shared with Phase A, explicit detached/unborn HEAD handling, and durable [vibe.worktrees] preferences for right_pane_visible, split_percent, auto_threshold, and treemap_metric synced bidirectionally with [7] Prefs -> Worktrees): the left pane renders filled state capsules in its toolbar and displays worktrees in three live-switchable views — hierarchical List/Tree (with full-row active cursor highlight bar when left pane owns focus, dimmed inactive selection marker when embedded Files owns focus, and worktree-only ASCII/rich connectors), Flat Brick Grid (2D arrow-navigable tile wall with full list-action parity), and Squarified Treemap Mosaic (Bruls-Huizing-van Wijk integer-cell layout weighted by 1 + descendant count or optional disk size with whole-cluster fallback, 2D nearest-center navigation, reachable overflow bucket, Enter drill-down with parent-colored breadcrumbs, Backspace climb-up, and strictly view-local zoom-level color heuristic re-evaluation). Left-pane scroll wheel navigates worktrees directly without leaking synthetic Up/Down keys into a focused right pane. The right pane embeds FileManagerWidget(SinglePane) on ProbeOwner::EmbeddedLeft synced to the highlighted worktree with explicit single-focus coordination (`host_focused`), collapsible via z, `F10` returning focus to the left worktree pane, `F`/`=` resolving the verified family parent or primary worktree into DualPane [3] Files (preserving relative subdirectories when present), `F4`/`Shift+F4` routing `.md`/`.markdown` to built-in `MarkdownEditor` and other files to `$VISUAL`/`$EDITOR`, and `F5`/`F6`/`F7`/`F8` preserving full single-pane target-path dialogs and live Git-inventory worktree delete guards. Unified WorktreeCommand lifecycle actions (n, m, d) and F1 Search Everywhere high-contrast WT/DIR integration remain intact across Full, Zen, and +wtui inspection-only selector modes. @status:impl/done",
       "line": 96,
       "uri": "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES-SPEC"
     },
@@ -258391,7 +258595,7 @@
     },
     {
       "anchor": "root",
-      "content_hash": "sha256:7daec4ad3d5a02cec6bc6cf09958b54c8d6dd8eb4dc41c9013c62b796ee8b04d",
+      "content_hash": "sha256:07e6ff6b8fae56cf5a8ad6634d7fc4b202d57fa1d3a91f98a4d244a635c0187e",
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "PROP-037: `vibe tree` — the interactive TUI application",
@@ -258742,7 +258946,7 @@
     },
     {
       "anchor": "components",
-      "content_hash": "sha256:03ec573aad975feae7ce0bc58b41d7ed4ff2917518ba393d326d14d0ba43cd85",
+      "content_hash": "sha256:69d38921c3236040fc5d6c5bdf54dc4b6f1babfbdb5769701c5c2532d1245156",
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "2. The component library",
@@ -259119,12 +259323,30 @@
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#COMING-SOON-MODAL"
     },
     {
+      "anchor": "markdown-editor",
+      "content_hash": "sha256:8504a918be701f1456b0d048b32a5b79e81ec99d446d7ae9b21d08ce4e6344c2",
+      "doc_path": "modules/vibe-cli/PROP-037",
+      "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
+      "heading": "2.11 MarkdownEditor — document & caption editor",
+      "line": 360,
+      "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#markdown-editor"
+    },
+    {
+      "anchor": "MARKDOWN-EDITOR-COMPONENT",
+      "content_hash": "sha256:6702e9f68a9ec78d2db02cb245191454c332b9feda6773193ab36d4eef5e63af",
+      "doc_path": "modules/vibe-cli/PROP-037",
+      "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
+      "heading": "REQ. `MarkdownEditor` provides a cohesive framed Markdown composition and document editor across caption callers (`Repos`, `Contribute`) and host-managed `FileEditSession` `.md`/`.markdown` editing from `Files` (`F4`/`Shift+F4`): closed active/inactive sheet frame (`╔═╗`/`┌─┐`, ASCII on Tier 0) with inverse title + dirty `*` badge, filled toolbar capsules, readable `Subtext` gutter/quote contrast, full-width active-row highlight, non-cancelling high-contrast caret, proper table border joins and CJK cell-width clamping, source-safe hit mapping on synthetic table/image blocks, four view modes (`Live`, `Split` side-by-side Source + Preview with `╦/║/╩` divider, `Source`, `Read`) preserving direct-caller compatibility, wrapped visual-row vertical navigation with sticky desired column, `Ctrl+Home`/`Ctrl+End`, `Shift+Arrows` + mouse-drag range selection, `Ctrl+C` (copy when selection non-empty; inline-code fallback when empty) / `Ctrl+X` / `Ctrl+V` + bounded multiline `Event::Paste` + OSC-52/internal clipboard, `Ctrl+F`/`F7` Find & Replace, clickable two-tone `KeyBar`, and in `FileEditSession` mode `F2`/`Ctrl+S` guarded atomic sibling-temp disk save without closing plus an elevated shadowed `Save / Discard / Cancel` modal on dirty `Esc`/`F10`. @status:spec/done",
+      "line": 361,
+      "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#MARKDOWN-EDITOR-COMPONENT"
+    },
+    {
       "anchor": "tree-widget",
       "content_hash": "sha256:19743e145be76c35955a35f41f7be1238d8c6907097c078b3983ad03c0a64270",
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "3. The Tree widget + filter pipeline",
-      "line": 361,
+      "line": 364,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#tree-widget"
     },
     {
@@ -259133,7 +259355,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "The core reusable abstraction: one tree widget, fed by a configurable pipeline. @status:spec/done",
-      "line": 362,
+      "line": 365,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#tree-abstraction-intro"
     },
     {
@@ -259142,7 +259364,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "3.1 The Tree widget",
-      "line": 363,
+      "line": 366,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#tree"
     },
     {
@@ -259151,7 +259373,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. A single `Tree` component renders a forest of `PackageTree` nodes — the\n`│├└` glyphs, the `+`/`-` expand indicator, the load/`T`/`C`/`S` columns, the\n`(*)` DAG dedup + cycle-guard (PROP-036 §2.12), selection highlight, vertical\nscroll, and horizontal pan. **Every mode (§4) renders through this one widget** —\nthere are no bespoke flat-list renderers. Fold state and selection are the\nwidget's (per-instance) state. @status:spec/done",
-      "line": 364,
+      "line": 367,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#TREE-WIDGET-REQ"
     },
     {
@@ -259160,7 +259382,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "3.2 The filter / shape pipeline",
-      "line": 371,
+      "line": 374,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#tree-filters"
     },
     {
@@ -259169,7 +259391,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. Data reaches the `Tree` widget only after passing a configurable\n**pipeline**: `PackageTree` → (filter: which packages) → (shape: how they form a\nforest) → (order: sibling ordering) → the widget's row list. The pipeline is\ndata-driven and testable in isolation; a mode (§4) is a pipeline configuration,\nnot new rendering code. The three tree *shapes* (§3.3) and the orderings (§7.2)\nare pipeline settings, selectable by the user and persisted (§9). @status:spec/done",
-      "line": 372,
+      "line": 375,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#FILTER-PIPELINE"
     },
     {
@@ -259178,7 +259400,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "3.3 The three tree shapes",
-      "line": 379,
+      "line": 382,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#tree-shapes"
     },
     {
@@ -259187,7 +259409,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. The pipeline offers three shapes, selectable per context on the F2 sort menu\n(§7.2), **default = (a)**: <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 380,
+      "line": 383,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#THREE-SHAPES"
     },
     {
@@ -259196,7 +259418,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**(a) members-as-roots + full subtrees** — each package in the filter set is a\n  forest root shown with its entire dependency subtree (cross-type deps\n  included); DAG dedup via `(*)`. @status:spec/done",
-      "line": 383,
+      "line": 386,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#SHAPE-MEMBERS-ROOTS"
     },
     {
@@ -259205,7 +259427,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**(b) load-type forest** — a package is a root only if no other member of the\n  same filter set depends on it; children are its same-set dependencies\n  (cross-set deps omitted). @status:spec/done",
-      "line": 386,
+      "line": 389,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#SHAPE-LOAD-FOREST"
     },
     {
@@ -259214,7 +259436,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**(c) pruned tree** — the tree from the declared roots, keeping only branches\n  that reach a member of the filter set. @status:spec/done",
-      "line": 389,
+      "line": 392,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#SHAPE-PRUNED"
     },
     {
@@ -259223,7 +259445,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "All three are pipeline configurations over §3.2 — implementing them validates\nthat the filter/shape abstraction is right. @status:spec/done",
-      "line": 392,
+      "line": 395,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#shapes-validate"
     },
     {
@@ -259232,7 +259454,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "4. Modes",
-      "line": 396,
+      "line": 399,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#modes"
     },
     {
@@ -259241,7 +259463,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. `vibe tree` has three display modes, each a Tree-widget (§3.1) configuration\n(§3.2) — none is a flat list: <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 397,
+      "line": 400,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#THREE-MODES"
     },
     {
@@ -259250,7 +259472,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "4.1 Tree mode",
-      "line": 399,
+      "line": 402,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#mode-tree"
     },
     {
@@ -259259,7 +259481,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. One tree over the whole package set (the current default). Filter = all;\nshape + order per §3.2/§7.2. @status:spec/done",
-      "line": 400,
+      "line": 403,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#MODE-TREE-REQ"
     },
     {
@@ -259268,7 +259490,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "4.2 Sub-tables mode",
-      "line": 403,
+      "line": 406,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#mode-subtables"
     },
     {
@@ -259277,7 +259499,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. **Several trees stacked vertically** — one Tree instance per effective-load\npartition (`static` / `dynamic` / `no-boot`), each under a subheader, in the\nuser-chosen block order (§7.2). Each block is a full tree (per §3.3), not a flat\nlist. @status:spec/done",
-      "line": 404,
+      "line": 407,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#MODE-SUBTABLES-REQ"
     },
     {
@@ -259286,7 +259508,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "4.3 Tabs mode",
-      "line": 409,
+      "line": 412,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#mode-tabs"
     },
     {
@@ -259295,7 +259517,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. **One tree per tab** — a tab bar (`Static` / `Dynamic` / `No-boot`); the\nactive tab shows that partition's tree (per §3.3). `Shift`+`←`/`→` switches tabs\n(§5.3); plain arrows navigate the active tab's tree. @status:spec/done",
-      "line": 410,
+      "line": 413,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#MODE-TABS-REQ"
     },
     {
@@ -259304,7 +259526,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "4.4 Mode selection",
-      "line": 414,
+      "line": 417,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#mode-select"
     },
     {
@@ -259313,7 +259535,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. The active mode is chosen from the F3 menu (§7.1) — not a bare cycle key.\nThe active mode is shown in the status line and persisted (§9). <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 415,
+      "line": 418,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#MODE-SELECT-REQ"
     },
     {
@@ -259322,7 +259544,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "5. The keymap",
-      "line": 419,
+      "line": 422,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#keymap"
     },
     {
@@ -259331,7 +259553,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "5.1 The mode-aware registry",
-      "line": 420,
+      "line": 423,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#keymap-registry"
     },
     {
@@ -259340,7 +259562,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. A single **keymap registry** maps each context (base mode, and each modal)\nto the set of actions available there, each with its key(s) and its footer\nlabel. The footer (§5.2) renders **only** the actions valid in the current\ncontext — an action unavailable in a mode (e.g. sub-table block reorder in tree\nmode) is absent from both the keymap and the footer. Routing (§1.5) consults the\nregistry; no context re-implements dispatch. @status:spec/done",
-      "line": 421,
+      "line": 424,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#KEYMAP-REGISTRY-REQ"
     },
     {
@@ -259349,7 +259571,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "5.2 The F-key scheme + footer",
-      "line": 428,
+      "line": 431,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#keys"
     },
     {
@@ -259358,7 +259580,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. Primary actions are on function keys: `F1` Search Everywhere (§7.3), `F2`\nsort menu (§7.2), `F3` mode menu (§7.1), `F4` settings (opens the `vibe prefs`\nsettings UI — PROP-041), `F6` copy / `Shift+F6` copy-settings (§10.2). The footer\nlists the active keys with short labels; **`Shift` is written as `↑`** (e.g.\n`Shift+F6` → `↑F6`) to keep hints short. <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 429,
+      "line": 432,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#F-KEY-SCHEME"
     },
     {
@@ -259367,7 +259589,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. The footer renders as **two centred rows** (§2.2.5 `#spacing`): the F-key\ncommand row (`F1`…`F6`) above, the navigation + `Enter`/`Esc` row below, each a\nrun of `key desc` pairs separated by a dim `•` and **centred under the screen**.\nOnly the keys valid in the current context appear. A single left-aligned run\njamming every hint onto one line is a violation — the footer carries visual\nrhythm like the rest of the surface (§2.2.5). @status:spec/done",
-      "line": 434,
+      "line": 437,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#FOOTER-TWO-ROWS"
     },
     {
@@ -259376,7 +259598,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "5.3 Tree interaction keys",
-      "line": 441,
+      "line": 444,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#tree-keys"
     },
     {
@@ -259385,7 +259607,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. Within a tree: `↑`/`↓` move selection (+ scroll), `←`/`→` pan horizontally,\n`Space` folds/unfolds the selected node, `Enter` opens the detail card (§8).\n`Shift`+`←`/`→` switches **tabs app-wide** — the tree's display tabs (in tabs\nmode) and the Search Everywhere category tabs (§7.3); plain `←`/`→` stay\ntree-pan (which is why tab-switch takes Shift). These direct keys are exempt\nfrom the F-key scheme (they are navigation, not commands). <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 442,
+      "line": 445,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#TREE-KEYS-REQ"
     },
     {
@@ -259394,7 +259616,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "5.4 Focus groups + Tab Order",
-      "line": 449,
+      "line": 452,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#focus-groups"
     },
     {
@@ -259403,7 +259625,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. A screen's controls are partitioned into **focus groups** — cohesive\nclusters the user steps between with `Tab` (and `Shift+Tab` backwards). Within a\ngroup the group's own keys act (arrows move a radio selection, typing edits a\nfield, `Enter` activates a button). A screen with more than one focus group\ndeclares a **Tab Order** — the explicit sequence `Tab` cycles — per screen; a\nsingle-group screen has no Tab Order (`Tab` is inert there). `Tab` never switches\ndisplay tabs (that is `Shift+←`/`Shift+→`, §5.3) and never activates a control\n(that is `Enter`). <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 450,
+      "line": 453,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#FOCUS-GROUPS-REQ"
     },
     {
@@ -259412,7 +259634,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. The focused group is visually marked (the theme's selection/accent), so the\nuser sees where `Tab` will land next. Example Tab Orders: the F2 sort menu (§7.2)\ncycles its radio groups — \"Sort by\" → \"Shape\" (→ \"Block order\" in sub-tables\nmode); a settings form (PROP-041 §4) cycles its field groups; the quit-confirm\ndialog (§7.4) cycles OK → Cancel. @status:spec/done",
-      "line": 458,
+      "line": 461,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#FOCUS-MARKED"
     },
     {
@@ -259421,7 +259643,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "6. The modal stack",
-      "line": 465,
+      "line": 468,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#modal-stack"
     },
     {
@@ -259430,7 +259652,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. Modals form a **stack**: opening a modal pushes it; it draws over\neverything below (each lower layer still visible as backdrop); input goes only to\nthe top modal; `Esc` pops the top modal (returning to the one beneath). A feature\nmay push a modal over a modal — e.g. copy-settings (§10.2) → file-path (§10.5) is\na depth-2 stack. The base screen is the bottom of the stack; `Esc` at the bottom\ntriggers quit-confirm (§7.4), it does not pop. <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 466,
+      "line": 469,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#MODAL-STACK-REQ"
     },
     {
@@ -259439,7 +259661,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "7. Menus & dialogs",
-      "line": 473,
+      "line": 476,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#dialogs"
     },
     {
@@ -259448,7 +259670,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "7.1 F3 — the mode menu",
-      "line": 474,
+      "line": 477,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#f3-mode-menu"
     },
     {
@@ -259457,7 +259679,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. `F3` opens a `Menu` (§2.4) of the display modes (§4). Selecting one switches\nthe mode. This replaces any bare mode-cycle key. @status:spec/done",
-      "line": 475,
+      "line": 478,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#F3-MODE-MENU-REQ"
     },
     {
@@ -259466,7 +259688,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "7.2 F2 — the sort menu",
-      "line": 478,
+      "line": 481,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#f2-sort-menu"
     },
     {
@@ -259475,7 +259697,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. `F2` opens a dialog whose content depends on the active mode: <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 479,
+      "line": 482,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#F2-SORT-MENU-REQ"
     },
     {
@@ -259484,7 +259706,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**tree & tabs modes** — one `RadioGroup` (§2.7): `alphabetical` / `topological`\n  (the sibling order, §3.2). One group; no group chrome needed. @status:spec/done",
-      "line": 481,
+      "line": 484,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#sort-tree-tabs"
     },
     {
@@ -259493,7 +259715,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**sub-tables mode** — two `Group`s (§2.6): a \"sort\" group (`alphabetical` /\n  `topological`) and a \"block order\" group (a `RadioGroup` over the static /\n  dynamic / no-boot block orderings). Group names sit at each frame's top-right. @status:spec/done",
-      "line": 483,
+      "line": 486,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#sort-subtables"
     },
     {
@@ -259502,7 +259724,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "The tree **shape** (§3.3) is also chosen here (a further group), per context.\nChoices persist (§9). @status:spec/done",
-      "line": 487,
+      "line": 490,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#SORT-SHAPE-HERE"
     },
     {
@@ -259511,7 +259733,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "7.3 F1 — Search Everywhere",
-      "line": 490,
+      "line": 493,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#f1-search"
     },
     {
@@ -259520,7 +259742,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. `F1` opens the **Search Everywhere** window — the `vibe-actions` Search\nEverywhere engine (PROP-039 §10), in the IntelliJ IDEA idiom: a hybrid **\"All\"**\ntab that searches everything, plus **per-category tabs** that narrow it\n(`Tab`/`Shift+Tab` cycle; the \"All\" tab carries a category checkbox filter). Three\nproviders ship (PROP-039 §10.4): <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 491,
+      "line": 494,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#F1-SEARCH-REQ"
     },
     {
@@ -259529,7 +259751,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**Packages** — by name (`PackageProvider` over the `PackageTree`); selecting\n  reveals the package in the tree. @status:spec/done",
-      "line": 497,
+      "line": 500,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#PROVIDER-PACKAGES"
     },
     {
@@ -259538,7 +259760,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**Cards** — inside **every field** of the package detail cards (§8)\n  (`PackageFieldProvider`: name, version, kind, license, load-type, origin, path,\n  deps, diagnostics…); selecting opens the card focused on that field. @status:spec/done",
-      "line": 499,
+      "line": 502,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#PROVIDER-CARDS"
     },
     {
@@ -259547,7 +259769,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**Actions** — all `vibe.tree` actions (§13.5) by address, **name, and\n  description** (`ActionProvider`); selecting **invokes** the action in place (a\n  command performs and closes; a toggle stays open). Disabled actions render greyed\n  with their \"why disabled\" reason and their keybinding. @status:spec/done",
-      "line": 502,
+      "line": 505,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#PROVIDER-ACTIONS"
     },
     {
@@ -259556,7 +259778,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "Matching falls back to the **name/description** lane when nothing matches by id or\nanother field (PROP-039 §10.3). Results render through one normalized row (icon ·\nprimary · a right-aligned keybinding · group). This **supersedes** the reserved\n`ComingSoon` stub. A future `StructureProvider` (AI-Native specmap nodes) plugs into\nthe same engine with no TUI change. @status:spec/done",
-      "line": 507,
+      "line": 510,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#SEARCH-ENGINE-NOTES"
     },
     {
@@ -259565,7 +259787,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "7.4 Escape — quit with confirmation",
-      "line": 513,
+      "line": 516,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#quit-confirm"
     },
     {
@@ -259574,7 +259796,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. At the base screen, `Esc` opens a confirm dialog (\"Really quit?\") with\n`Yes`/`No` buttons; `Yes`/`Enter`-on-Yes quits, `No`/`Esc` returns. The\nconfirmation exists because loading may be slow and `Esc` is used pervasively in\nmodals — an accidental single `Esc` must not discard the session. <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 514,
+      "line": 517,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#QUIT-CONFIRM-REQ"
     },
     {
@@ -259583,7 +259805,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "8. The detail card",
-      "line": 520,
+      "line": 523,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#detail-card"
     },
     {
@@ -259592,7 +259814,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. `Enter` on a package opens the detail **Card** (§2.9) — a real form, not a\nglued text blob: @status:spec/done",
-      "line": 521,
+      "line": 524,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#DETAIL-CARD-REQ"
     },
     {
@@ -259601,7 +259823,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "a light panel background with dark text (a \"paper\" card), distinct from the\n  tree beneath; @status:spec/done",
-      "line": 524,
+      "line": 527,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#card-paper"
     },
     {
@@ -259610,7 +259832,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**bold** field headers; blank-line / padded spacing between fields; @status:spec/done",
-      "line": 526,
+      "line": 529,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#card-headers"
     },
     {
@@ -259619,7 +259841,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "an `esc [x]` close affordance drawn as a pseudographic cross in the top-right\n  corner; @status:spec/done",
-      "line": 527,
+      "line": 530,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#card-close"
     },
     {
@@ -259628,7 +259850,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "long values **wrap** (never truncate) and each wrapped value line can be\n  **copied to the clipboard** (a per-line copy affordance); @status:spec/done",
-      "line": 529,
+      "line": 532,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#CARD-WRAP-COPY"
     },
     {
@@ -259637,7 +259859,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "`Esc` / the `[x]` closes it. @status:spec/done",
-      "line": 531,
+      "line": 534,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#card-esc"
     },
     {
@@ -259646,7 +259868,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "The card's content is the package detail from PROP-036 §2.11 (name, group,\nversion, kind, load, transitive + why, condition, STATIC.md, source, hash,\ndependencies, boot path). @status:spec/done",
-      "line": 533,
+      "line": 536,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#CARD-CONTENT"
     },
     {
@@ -259655,7 +259877,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "9. Settings persistence",
-      "line": 537,
+      "line": 540,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#settings"
     },
     {
@@ -259664,7 +259886,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. UI state persists under `~/.vibe/tree/` as one or more JSON files. Saved:\nthe active mode (§4.4), the per-context sort + shape + block-order choices (§7.2,\n§3.3). On TUI launch the settings are loaded and the UI restored to them; a\nmissing/corrupt file falls back to defaults (never a hard error). Writing is\natomic; the directory is created if absent. (This is the machine-global\n`~/.vibe/` config root, distinct from the project's `.vibe/`.) <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 538,
+      "line": 541,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#SETTINGS-PERSISTENCE"
     },
     {
@@ -259673,7 +259895,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "10. The copy system",
-      "line": 545,
+      "line": 548,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy"
     },
     {
@@ -259682,7 +259904,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "10.1 Per-screen copy providers",
-      "line": 546,
+      "line": 549,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy-providers"
     },
     {
@@ -259691,7 +259913,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. Each screen (tree/sub-tables/tabs; the card) supplies a **copy provider** —\nan object that knows how to serialize *what is currently shown* into a copy\nformat. A tree provider serializes the tree with its current display options; the\ncard provider serializes the card's fields. Copy is \"what I see is what I copy\":\nin tabs mode only the active tab is serialized. <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 547,
+      "line": 550,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#COPY-PROVIDERS-REQ"
     },
     {
@@ -259700,7 +259922,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "10.2 F6 copy / Shift+F6 copy-settings",
-      "line": 553,
+      "line": 556,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy-flow"
     },
     {
@@ -259709,7 +259931,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. `F6` copies the current screen straight to the clipboard as text (the\nprovider's default format). `Shift+F6` opens the **copy-settings** modal: a\n`RadioGroup` for **format** (Markdown / PNG — and later PlantUML / Mermaid) and a\n`RadioGroup` for **destination** (clipboard / file). Confirming with destination\n= file pushes the file-path modal (§10.5) over it (§6 stack). <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 554,
+      "line": 557,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#COPY-FLOW-REQ"
     },
     {
@@ -259718,7 +259940,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "10.3 Markdown export",
-      "line": 560,
+      "line": 563,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy-markdown"
     },
     {
@@ -259727,7 +259949,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. Markdown is a real serialization, not a screen-buffer scrape: the tree\nrenders as a pseudographic tree inside a fenced block (or a nested list); the\ncard renders as well-formatted Markdown (headers + fields), not a raw text dump. @status:spec/done",
-      "line": 561,
+      "line": 564,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#MARKDOWN-EXPORT-REQ"
     },
     {
@@ -259736,7 +259958,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "10.4 PNG export",
-      "line": 565,
+      "line": 568,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy-png"
     },
     {
@@ -259745,7 +259967,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. PNG export (a rasterized tree image; a designed package info-card image) is\n**reserved** — selecting PNG opens the `ComingSoon` modal (§2.10) until the\nrasterization (font + image crates) is built. Named non-goal-for-now (§12). <status stage=\"spec\" state=\"done\" action=\"continue\" actionstage=\"doc\" audience=\"user\"/>",
-      "line": 566,
+      "line": 569,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#PNG-RESERVED"
     },
     {
@@ -259754,7 +259976,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "10.5 Destination — clipboard vs file",
-      "line": 570,
+      "line": 573,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#copy-dest"
     },
     {
@@ -259763,7 +259985,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. Clipboard writes via the platform clipboard. File destination pushes a\nmodal with a `TextField` (§2.8) path entry plus `Save` and `Cancel` `Button`s\n(§2.5): arrow/Tab focus, `Enter` on a button acts, `Esc` cancels back to\ncopy-settings. The path field is plain text for now (a later REQ enriches it). @status:spec/done",
-      "line": 571,
+      "line": 574,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#COPY-DEST-REQ"
     },
     {
@@ -259772,7 +259994,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "11. AI-Native Rust discipline",
-      "line": 577,
+      "line": 580,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#discipline"
     },
     {
@@ -259781,7 +260003,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. All code implementing this contract follows the AI-Native Rust discipline\n(`spec://org.vibevm.ai-native/core-ai-native`): cells with single registration\npoints and no sibling-cell coupling; `specmark::scope!` on every file citing the\ngoverning PROP-037 anchor; per-fn `#[spec(implements = \"spec://…#…\")]` where a fn\nimplements a specific REQ; `anyhow` at the command edge, typed errors citing REQs\nin library layers, no `unwrap`/`expect` in domain logic; the `≤600`-line file\nbudget; and green `conform` + `specmap` at every commit. Each REQ anchor here is\nan addressable target the code traces to — that traceability is what keeps the\nfeature set navigable. @status:spec/done",
-      "line": 578,
+      "line": 581,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#DISCIPLINE-REQ"
     },
     {
@@ -259790,7 +260012,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "12. Non-goals",
-      "line": 588,
+      "line": 591,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#non-goals"
     },
     {
@@ -259799,7 +260021,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**Non-English localization content** — the i18n *mechanism* ships (PROP-039 §8,\n  §13.4); no non-English catalogues are shipped now, and English is the only\n  mandatory-complete locale. @status:spec/done",
-      "line": 590,
+      "line": 593,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#NG-LOCALIZATION"
     },
     {
@@ -259808,7 +260030,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**PNG export** — reserved behind `ComingSoon` (§10.4) until the rasterization\n  spike lands. @status:spec/done",
-      "line": 593,
+      "line": 596,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#NG-PNG"
     },
     {
@@ -259817,7 +260039,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**The AIUI surface itself** — not built now; this TUI is its prototype (§13.1,\n  PROP-039 §11.3). The Search-Everywhere `StructureProvider` (AI-Native specmap\n  nodes) is likewise reserved (§7.3) — the same engine, added later. @status:spec/done",
-      "line": 595,
+      "line": 598,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#NG-AIUI"
     },
     {
@@ -259826,7 +260048,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**PlantUML / Mermaid copy formats** — later additions to §10.2. @status:spec/done",
-      "line": 598,
+      "line": 601,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#NG-PLANTUML"
     },
     {
@@ -259835,7 +260057,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**A settings UI** — settings are edited via the menus (§7) and persisted (§9);\n  no dedicated settings editor screen. @status:spec/done",
-      "line": 599,
+      "line": 602,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#NG-SETTINGS-UI"
     },
     {
@@ -259844,7 +260066,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "**Non-tty operation** — `--json` / `--plain` (PROP-036) remain the machine and\n  fallback surfaces; this contract governs the interactive TUI only. @status:spec/done",
-      "line": 601,
+      "line": 604,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#NG-NON-TTY"
     },
     {
@@ -259853,7 +260075,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "13. Built on the action system (`vibe-actions`, PROP-039)",
-      "line": 605,
+      "line": 608,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#action-system"
     },
     {
@@ -259862,7 +260084,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "This TUI is the **first consumer** and the **prototype surface** of the action\nsystem (PROP-039). This section adapts the architecture above onto it and is\n**authoritative** where it upgrades an earlier section. @status:spec/done",
-      "line": 606,
+      "line": 609,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#action-system-intro"
     },
     {
@@ -259871,7 +260093,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "13.1 The TUI is a Surface; the Model is the serialisable view",
-      "line": 609,
+      "line": 612,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#as-surface"
     },
     {
@@ -259880,7 +260102,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. The TUI is a `Surface` (PROP-039 §11.1) over `vibe-actions`; it owns rendering\nand event capture and nothing of the action core. The Model (§1.3) is the source of\nthe **serialisable `ModelView`** (PROP-039 §11.2) — focus, the modal stack, the\nvisible rows, the active tab/mode, the selection, and the set of enabled actions\nwith their reasons. No rendering type leaks into the Model. This makes the TUI the\nprototype that proves the **AIUI** (PROP-039 §11.3): the same tree can later be\ndriven headless with no change to this crate's model/controller. @status:spec/done",
-      "line": 610,
+      "line": 613,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#AS-SURFACE-REQ"
     },
     {
@@ -259889,7 +260111,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "13.2 Commands are addressed actions",
-      "line": 618,
+      "line": 621,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#as-actions"
     },
     {
@@ -259898,7 +260120,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. Every TUI command is a `vibe-actions` **Action** (PROP-039 §3) in the group\n**`vibe.tree`**, addressed `action://vibe.tree/<name>`, carrying a mandatory\nhuman-readable **name + description** (§13.4), a typed param schema, and a typed\nenablement over a `TreeCtx` snapshot (the mode, the selection, the active tab). This\n**upgrades §1.5's \"typed intent enum\"**: the Controller resolves an event to an\n`ActionAddr` and calls `invoke` (PROP-039 §7.1); it no longer switch-matches a local\nenum. @status:spec/done",
-      "line": 619,
+      "line": 622,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#AS-ACTIONS-REQ"
     },
     {
@@ -259907,7 +260129,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "13.3 The keymap binds keys to addresses",
-      "line": 627,
+      "line": 630,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#as-keymap"
     },
     {
@@ -259916,7 +260138,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. The mode-aware keymap (§5.1) binds each key/chord, per context, to an\n`(action://vibe.tree/<name>, params)` (PROP-039 §9). The footer label (§5.2) is the\naction's **name**; the footer lists exactly the actions **enabled** in the current\ncontext (their enablement predicate, PROP-039 §6.2). Tree navigation keys (§5.3)\nremain direct (navigation, not commands). @status:spec/done",
-      "line": 628,
+      "line": 631,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#AS-KEYMAP-REQ"
     },
     {
@@ -259925,7 +260147,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "13.4 i18n is real",
-      "line": 634,
+      "line": 637,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#as-i18n"
     },
     {
@@ -259934,7 +260156,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. This **upgrades §1.6** from \"i18n-ready\" to the shipped `vibe-actions` i18n\n(PROP-039 §8): every action and UI string is an address-keyed catalogue entry\n(`action.vibe.tree.<name>.name` / `.description`) with an inline English default;\nthe resolved label keeps `{value, original_en}` so Search Everywhere (§7.3) matches\nthe English text under any locale. English is the only mandatory-complete locale and\nis checked by the legibility gate (PROP-039 §8.4). @status:spec/done",
-      "line": 635,
+      "line": 638,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#AS-I18N-REQ"
     },
     {
@@ -259943,7 +260165,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "13.5 The action catalogue",
-      "line": 642,
+      "line": 645,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#action-catalogue"
     },
     {
@@ -259952,7 +260174,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. The `vibe.tree` actions at ship — each an addressed Action with a name +\ndescription; the **key is its default binding** (the map, not the identity): @status:spec/done",
-      "line": 643,
+      "line": 646,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#ACTION-CATALOGUE-REQ"
     },
     {
@@ -259961,7 +260183,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. This catalogue is the **enumerable** source for both the footer and the Search\nEverywhere `ActionProvider` (§7.3): adding a command means registering an Action\n(address + name + description + enablement), which then appears in the footer, the\nkeymap, and Search Everywhere with no further wiring (PROP-039 §4.3, §12.2). @status:spec/done",
-      "line": 707,
+      "line": 710,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#CATALOGUE-ENUMERABLE"
     },
     {
@@ -259970,7 +260192,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "13.6 What this leaves to PROP-039",
-      "line": 712,
+      "line": 715,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#as-boundary"
     },
     {
@@ -259979,7 +260201,7 @@
       "doc_path": "modules/vibe-cli/PROP-037",
       "file": "vibevm/vibespecs/modules/vibe-cli/PROP-037-tree-tui.xml",
       "heading": "REQ. The action core — address, registry, params, context, invoke, i18n, the keymap\nresolver, the Search Everywhere engine + provider trait, and the Surface seam — is\nowned by `vibe-actions` (PROP-039); this contract owns only the **vibe.tree\nspecifics**: the concrete actions (§13.5), the three providers' key/resolve/navigate\n(§7.3), the `TreeCtx` shape, the F-key map, the theme, and the TUI Surface. The\nlayering law of §1 is extended: **the action core never leaks into the TUI, and TUI\nrendering never leaks into the action core.** @status:spec/done",
-      "line": 713,
+      "line": 716,
       "uri": "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#AS-BOUNDARY-REQ"
     },
     {
