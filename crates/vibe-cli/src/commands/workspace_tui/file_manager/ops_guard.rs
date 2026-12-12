@@ -34,7 +34,7 @@ fn marker(p: &Path) -> bool {
     p.file_name()
         .is_some_and(|s| s.eq_ignore_ascii_case(".git"))
 }
-fn exists(p: &Path) -> Result<bool> {
+pub(super) fn exists(p: &Path) -> Result<bool> {
     match fs::symlink_metadata(p) {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -116,6 +116,19 @@ fn registered_roots() -> Vec<PathBuf> {
         .collect()
 }
 pub(super) fn check_batch(src: &[PathBuf], dst: Option<&Path>) -> Result<()> {
+    let mut targets = Vec::new();
+    if let Some(dir) = dst {
+        for p in src {
+            targets.push(dir.join(p.file_name().context("missing name")?));
+        }
+    }
+    check_batch_containment(src, &targets)?;
+    for t in targets {
+        ensure!(!exists(&t)?, "Destination exists: {}", t.display());
+    }
+    Ok(())
+}
+pub(super) fn check_batch_containment(src: &[PathBuf], dst: &[PathBuf]) -> Result<()> {
     ensure!(!src.is_empty(), "Nothing selected");
     let roots = src
         .iter()
@@ -130,16 +143,43 @@ pub(super) fn check_batch(src: &[PathBuf], dst: Option<&Path>) -> Result<()> {
         {
             bail!("Overlapping selection")
         }
-        if let Some(dst) = dst {
-            let t = dst
-                .canonicalize()?
-                .join(s.file_name().context("missing name")?);
-            ensure!(
-                !roots.iter().any(|s| t.starts_with(s)) && targets.insert(t.clone()),
-                "Self, descendant or overlapping destination"
-            );
-            ensure!(!exists(&t)?, "Destination exists: {}", t.display())
-        }
+    }
+    for p in dst {
+        let t = location(p)?;
+        ensure!(
+            !roots.iter().any(|s| t.starts_with(s)) && targets.insert(t.clone()),
+            "Self, descendant or overlapping destination"
+        );
+    }
+    Ok(())
+}
+pub(super) fn check_leaf_overwrite(p: &Path, dir: bool, roots: &[PathBuf]) -> Result<()> {
+    check(p, roots)?;
+    let m = fs::symlink_metadata(p)?;
+    ensure!(
+        !dir && (m.is_file() || link(&m)),
+        "Cannot merge directories or replace non-leaves"
+    );
+    Ok(())
+}
+pub(super) fn relative_subpath(rel: &OsStr) -> Result<PathBuf> {
+    let p = Path::new(rel);
+    ensure!(!rel.is_empty(), "Empty path");
+    let mut out = PathBuf::new();
+    for c in p {
+        name(c)?;
+        out.push(c);
+        ensure!(!marker(&out), "Protected .git");
+    }
+    ensure!(out.as_os_str() == rel, "Non-normal path");
+    Ok(out)
+}
+pub(super) fn parents(p: &Path) -> Result<()> {
+    for a in p.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty()) {
+        ensure!(
+            !marker(a) && !link(&fs::symlink_metadata(a)?),
+            "Unsafe ancestor"
+        );
     }
     Ok(())
 }

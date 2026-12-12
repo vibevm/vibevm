@@ -119,3 +119,26 @@ pub(super) fn publish(source: &Path, target: &Path) -> Result<()> {
 pub(super) fn publish(_: &Path, _: &Path) -> Result<()> {
     anyhow::bail!("No atomic no-replace primitive on this platform")
 }
+
+pub(super) fn is_cross_device_error(err: &anyhow::Error) -> bool {
+    #[cfg(unix)]
+    let code = libc::EXDEV;
+    #[cfg(not(unix))]
+    let code = 17;
+    err.chain()
+        .find_map(|e| e.downcast_ref::<std::io::Error>())
+        .and_then(|e| e.raw_os_error())
+        == Some(code)
+}
+pub(super) fn replace_leaf(src: &Path, dst: &Path) -> Result<()> {
+    for p in [src, dst] {
+        super::ops_guard::parents(p)?;
+        let m = p.symlink_metadata()?;
+        anyhow::ensure!(
+            m.is_file() || vibe_reflink::is_symlink_or_junction(&m),
+            "Not a leaf"
+        );
+    }
+    // std uses MoveFileExW with MOVEFILE_REPLACE_EXISTING on Windows.
+    Ok(std::fs::rename(src, dst)?)
+}

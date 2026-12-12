@@ -55,7 +55,8 @@ impl FsOp {
                         .prefix(".vibe-copy-")
                         .tempdir_in(&dir)?;
                     let payload = stage.path().join("payload");
-                    copy(&p, &payload, &cache, &mut stats)?;
+                    let cancel = AtomicBool::new(false);
+                    copy(&p, &payload, &cache, &mut stats, (&cancel, false))?;
                     native::publish(&payload, &target)?;
                 }
                 Ok(if stats.reflinked_files > 0 {
@@ -93,9 +94,16 @@ impl FsOp {
         }
     }
 }
-fn copy(src: &Path, dst: &Path, cache: &CapabilityCache, stats: &mut CopyStats) -> Result<()> {
+fn copy(
+    src: &Path,
+    dst: &Path,
+    cache: &CapabilityCache,
+    stats: &mut CopyStats,
+    (cancel, verify): (&AtomicBool, bool),
+) -> Result<()> {
     let mut stack = vec![(src.to_owned(), dst.to_owned())];
     while let Some((s, d)) = stack.pop() {
+        ensure!(!cancel.load(Ordering::Relaxed), "Cancelled");
         let m = fs::symlink_metadata(&s)?;
         if !is_symlink_or_junction(&m) && m.is_dir() {
             fs::create_dir(&d)?;
@@ -117,7 +125,172 @@ fn copy(src: &Path, dst: &Path, cache: &CapabilityCache, stats: &mut CopyStats) 
                     .with_tolerate_vanished(false),
                 cache,
             )?);
+            if verify {
+                let valid = if is_symlink_or_junction(&m) {
+                    s.read_link()? == d.read_link()?
+                } else {
+                    m.len() == d.symlink_metadata()?.len() && hash(&s)? == hash(&d)?
+                };
+                ensure!(valid, "Move verification failed");
+            }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[path = "ops_tests.rs"]
+mod ops_tests;
+use std::sync::atomic::{AtomicBool, Ordering};
+#[allow(dead_code)]
+#[path = "ops_dialogs.rs"]
+pub(crate) mod dialogs;
+#[allow(dead_code)]
+#[path = "ops_chmod_links.rs"]
+pub(crate) mod links;
+fn hash(p: &Path) -> Result<Vec<u8>> {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    std::io::copy(&mut fs::File::open(p)?, &mut h)?;
+    Ok(h.finalize().to_vec())
+}
+#[allow(dead_code)]
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum ConflictChoice {
+    Overwrite,
+    Skip,
+    OverwriteAll,
+    SkipAll,
+    Abort,
+}
+#[allow(dead_code)]
+#[derive(PartialEq)]
+pub(crate) enum TransferKind {
+    Copy,
+    Move,
+}
+pub(crate) struct TransferPlan(pub TransferKind, pub Vec<PathBuf>, pub Vec<PathBuf>);
+#[allow(dead_code)]
+impl TransferPlan {
+    pub fn run(
+        self,
+        roots: &[PathBuf],
+        cancel: &AtomicBool,
+        mut ask: impl FnMut(&Path) -> ConflictChoice,
+        mut progress: impl FnMut(usize, usize),
+        force_cross_device_fallback: bool,
+    ) -> Result<()> {
+        use ConflictChoice::*;
+        let Self(kind, src, dst) = self;
+        let total = src.len();
+        ensure!(total == dst.len(), "Missing targets");
+        guard::check_batch_containment(&src, &dst)?;
+        let moving = kind == TransferKind::Move;
+        let mut policy = None;
+        let cache = CapabilityCache::new();
+        for (i, (s, d)) in src.into_iter().zip(dst).enumerate() {
+            progress(i, total);
+            ensure!(!cancel.load(Ordering::Relaxed), "Cancelled");
+            guard::parents(&s)?;
+            if moving {
+                guard::check(&s, roots)?;
+            }
+            let occupied = guard::exists(&d)?;
+            if occupied {
+                let choice = policy.unwrap_or_else(|| ask(&d));
+                if matches!(choice, SkipAll | OverwriteAll) {
+                    policy = Some(choice);
+                }
+                match choice {
+                    Skip | SkipAll => continue,
+                    Abort => anyhow::bail!("Aborted"),
+                    _ => (),
+                }
+            }
+            guard::parents(&d)?;
+            let m = s.symlink_metadata()?;
+            let dir = m.is_dir() && !is_symlink_or_junction(&m);
+            let publish = |p: &Path| {
+                ensure!(!cancel.load(Ordering::Relaxed), "Cancelled");
+                if occupied {
+                    guard::check_leaf_overwrite(&d, dir, roots)?;
+                    native::replace_leaf(p, &d)
+                } else {
+                    native::publish(p, &d)
+                }
+            };
+            if moving && !force_cross_device_fallback {
+                match publish(&s) {
+                    Ok(()) => continue,
+                    Err(e) if native::is_cross_device_error(&e) => (),
+                    Err(e) => return Err(e),
+                }
+            }
+            let tmp = tempfile::Builder::new()
+                .prefix(".vibe-move-")
+                .tempdir_in(d.parent().context("No parent")?)?;
+            let payload = tmp.path().join("payload");
+            let mut stats = CopyStats::default();
+            copy(&s, &payload, &cache, &mut stats, (cancel, moving))?;
+            publish(&payload)?;
+            if moving {
+                FsOp::Delete(vec![s]).run(roots)?;
+            }
+        }
+        progress(total, total);
+        Ok(())
+    }
+}
+#[allow(dead_code)]
+pub(crate) fn mkdir_nested(mut base: PathBuf, rel: &std::ffi::OsStr) -> Result<()> {
+    let path = guard::relative_subpath(rel)?;
+    let target = base.join(&path);
+    for c in &path {
+        let next = base.join(c);
+        guard::parents(&next)?;
+        if !guard::exists(&next)? || next == target {
+            FsOp::Mkdir(base, c.into()).run(&[])?;
+        }
+        ensure!(
+            next.symlink_metadata()?.file_type().is_dir(),
+            "Not a directory"
+        );
+        base = next;
+    }
+    Ok(())
+}
+#[allow(dead_code)]
+pub(crate) fn create_new_file(p: &Path) -> Result<()> {
+    guard::parents(p)?;
+    guard::relative_subpath(p.file_name().context("No name")?)?;
+    fs::File::create_new(p)?;
+    Ok(())
+}
+#[allow(dead_code)]
+pub(crate) fn spawn_dir_size(
+    root: PathBuf,
+    cancel: std::sync::Arc<AtomicBool>,
+) -> std::thread::JoinHandle<Result<u64>> {
+    std::thread::spawn(move || {
+        let mut bytes = 0u64;
+        let mut stack = vec![root];
+        let mut left = 100000;
+        while let Some(p) = stack.pop() {
+            ensure!(!cancel.load(Ordering::Relaxed), "Cancelled");
+            let m = p.symlink_metadata()?;
+            if is_symlink_or_junction(&m) {
+                continue;
+            }
+            if m.is_dir() {
+                for e in fs::read_dir(p)? {
+                    left -= 1;
+                    ensure!(left >= 0, "Entry limit");
+                    stack.push(e?.path());
+                }
+            } else {
+                bytes = bytes.saturating_add(m.len());
+            }
+        }
+        Ok(bytes)
+    })
 }
