@@ -16,6 +16,8 @@ use super::{
 };
 use crate::commands::tree::tui::ui::{DangerModalState, hit_map::HitMap};
 pub(super) use ops::FsOp;
+#[cfg(test)]
+pub(super) use ops::{TransferKind, TransferPlan};
 use pane::Pane;
 use std::{
     path::{Path, PathBuf},
@@ -26,6 +28,9 @@ mod state;
 use state::Modal;
 pub(super) use state::{FileManagerAction, FileManagerMode};
 pub(super) struct FileManagerWidget {
+    dir_sizes: std::collections::HashMap<PathBuf, u64>,
+    sizing: Option<(PathBuf, std::thread::JoinHandle<anyhow::Result<u64>>)>,
+    shell: Option<(String, Receiver<anyhow::Result<Vec<u8>>>)>,
     preview: Option<char>,
     quick: Option<(PathBuf, Receiver<anyhow::Result<viewer::Viewer>>, String)>,
     mode: FileManagerMode,
@@ -43,6 +48,9 @@ pub(super) struct FileManagerWidget {
 impl FileManagerWidget {
     pub fn new(mode: FileManagerMode, left: PathBuf, right: Option<PathBuf>) -> Self {
         Self {
+            dir_sizes: Default::default(),
+            sizing: None,
+            shell: None,
             preview: None,
             quick: None,
             mode,
@@ -67,12 +75,17 @@ impl FileManagerWidget {
         self
     }
     pub(crate) fn is_busy(&self) -> bool {
-        self.op.is_some() || self.compare.is_some() || matches!(self.modal, Modal::Loading(_))
+        self.shell.is_some()
+            || self.sizing.is_some()
+            || self.op.is_some()
+            || self.compare.is_some()
+            || matches!(self.modal, Modal::Loading(_))
     }
     pub(crate) fn retarget_left(&mut self, dir: PathBuf) -> bool {
         if self.is_busy() {
             return false;
         }
+        self.dir_sizes.clear();
         self.panes[0].enter(dir);
         self.focus = 0;
         self.modal = Modal::None;
@@ -88,6 +101,9 @@ impl FileManagerWidget {
         self.panes[1].enter(right);
         self.mode = FileManagerMode::DualPane;
         true
+    }
+    pub(super) fn active_root(&self) -> &Path {
+        self.root(self.focus)
     }
     pub fn root(&self, index: usize) -> &Path {
         &self.panes[index].root
@@ -144,7 +160,20 @@ impl FileManagerWidget {
         }
     }
     pub fn execute(&mut self, op: FsOp, root: PathBuf) {
-        if self.op.is_some() {
+        self.start_op(root, move |roots| op.run(roots));
+    }
+    pub(super) fn execute_transfer(&mut self, plan: ops::TransferPlan, root: PathBuf) {
+        self.start_op(root, move |roots| {
+            plan.run_strict(roots, false)?;
+            Ok("Transfer complete".into())
+        });
+    }
+    fn start_op(
+        &mut self,
+        root: PathBuf,
+        run: impl FnOnce(&[PathBuf]) -> anyhow::Result<String> + Send + 'static,
+    ) {
+        if self.is_busy() {
             self.status = "Operation in progress".into();
             return;
         }
@@ -152,11 +181,51 @@ impl FileManagerWidget {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         self.op = Some(rx);
         std::thread::spawn(move || {
-            let _ = tx.send(op.run(&roots));
+            let _ = tx.send(run(&roots));
+        });
+    }
+    pub(super) fn execute_shell_cmd(&mut self, cwd: PathBuf, cmd: String) {
+        if self.is_busy() {
+            self.status = "Operation in progress".into();
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        self.shell = Some((format!("$ {cmd}"), rx));
+        std::thread::spawn(move || {
+            let _ = tx.send(ops::run_shell_command(&cwd, &cmd));
         });
     }
     pub fn tick(&mut self) -> bool {
         let mut changed = false;
+        if let Some((title, rx)) = &self.shell
+            && let Ok(result) = rx.try_recv()
+        {
+            match result {
+                Ok(out) => {
+                    self.modal = Modal::Viewer(viewer::Viewer::from_bytes(title.clone(), out))
+                }
+                Err(e) => self.status = e.to_string(),
+            }
+            self.shell = None;
+            self.refresh();
+            changed = true;
+        }
+        if self
+            .sizing
+            .as_ref()
+            .is_some_and(|(_, job)| job.is_finished())
+            && let Some((path, job)) = self.sizing.take()
+        {
+            self.status = match job.join() {
+                Ok(Ok(bytes)) => {
+                    self.dir_sizes.insert(path, bytes);
+                    format!("Dir size: {bytes} B")
+                }
+                Ok(Err(e)) => e.to_string(),
+                Err(_) => "Sizing failed".into(),
+            };
+            changed = true;
+        }
         if self.preview == Some('q') {
             let path = self.panes[self.focus].selected().map(|r| &r.0);
             if self.quick.as_ref().map(|v| &v.0) != path {

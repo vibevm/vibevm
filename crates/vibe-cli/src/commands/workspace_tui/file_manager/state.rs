@@ -11,6 +11,12 @@ pub(in super::super) enum FileManagerAction {
     OpenInDualFiles(PathBuf),
     LaunchAgentHere(PathBuf),
     RunExternalEditor(PathBuf),
+    #[allow(dead_code)]
+    EditFile(PathBuf, Option<usize>),
+    #[allow(dead_code)]
+    RequestTransfer(ops::TransferPlan),
+    #[allow(dead_code)]
+    RequestShellCmd(PathBuf, String),
     RequestFsOp(FsOp),
     Notify(String),
     OpenSearchEverywhere,
@@ -25,4 +31,5 @@ pub(super) enum Modal {
     Danger(Vec<PathBuf>, DangerModalState),
     Loading(Receiver<anyhow::Result<viewer::Viewer>>),
     Viewer(viewer::Viewer),
+    Diff(viewer::viewer_diff::DiffViewer),
 }

@@ -3,6 +3,105 @@ use super::*;
 use anyhow::Result;
 use ratatui_crossterm::crossterm::event::{Event, KeyCode as K, KeyEvent, KeyModifiers as M};
 use std::{fs, process::Command};
+#[test]
+fn mc_wire_a_viewer_keybar_wheel_compare_diff_and_dirsize() -> Result<()> {
+    use crate::commands::{
+        tg_i18n::UiLang,
+        tree::tui::settings::{TreeSettings, ui_prefs::read_ui_prefs},
+    };
+    use ratatui_core::{buffer::Buffer, layout::Rect};
+    use ratatui_crossterm::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let (left, right) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let (a, b, sub) = (
+        left.path().join("a"),
+        right.path().join("a"),
+        left.path().join("sub"),
+    );
+    fs::write(&a, "left\n")?;
+    fs::write(&b, "right\n")?;
+    fs::create_dir(&sub)?;
+    fs::write(sub.join("data"), [0; 42])?;
+    let mut w = FileManagerWidget::new(
+        FileManagerMode::DualPane,
+        left.path().into(),
+        Some(right.path().into()),
+    );
+    w.panes[0].update(vec![(a.clone(), false), (sub, true)], false);
+    w.panes[1].update(vec![(b.clone(), false)], false);
+    let settings = TreeSettings::new();
+    let prefs = settings.load();
+    let theme = settings.theme(&prefs);
+    let policy = read_ui_prefs(&prefs).1.into();
+    let draw = |w: &mut FileManagerWidget| {
+        let area = Rect::new(0, 0, 80, 10);
+        let mut buf = Buffer::empty(area);
+        w.draw(
+            area,
+            &mut buf,
+            &theme,
+            &policy,
+            &DirMetaCache::default(),
+            UiLang::En,
+        );
+        (0..10)
+            .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+    };
+    let mouse = |kind, column, row| {
+        Event::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: M::NONE,
+        })
+    };
+    w.modal = Modal::Viewer(viewer::Viewer::from_bytes(
+        "a".into(),
+        b"hello\n".repeat(32),
+    ));
+    let rows = draw(&mut w);
+    assert!(rows[0].contains("[TEXT]"));
+    let x = rows[9].chars().position(|c| c == '4').unwrap() as u16;
+    w.handle(
+        &mouse(MouseEventKind::Down(MouseButton::Left), x, 9),
+        &mut DirMetaCache::default(),
+    );
+    assert!(draw(&mut w)[0].contains("[HEX]"));
+    w.handle(
+        &mouse(MouseEventKind::ScrollDown, 4, 4),
+        &mut DirMetaCache::default(),
+    );
+    assert!(matches!(&w.modal,Modal::Viewer(v) if v.scroll>0));
+    press(&mut w, K::Esc, M::NONE);
+    assert!(!w.captures());
+    for key in ['z', 'd'] {
+        press(&mut w, K::Char('x'), M::CONTROL);
+        press(&mut w, K::Char(key), M::NONE);
+        assert!(w.panes[0].marks.contains(&a) && w.panes[1].marks.contains(&b));
+        for p in &mut w.panes {
+            p.marks.clear();
+        }
+    }
+    press(&mut w, K::End, M::NONE);
+    press(&mut w, K::Char('d'), M::NONE);
+    assert!(matches!(w.modal, Modal::Diff(_)));
+    let rows = draw(&mut w);
+    assert!(rows[0].starts_with("-left") && rows[1].starts_with("+right"));
+    press(&mut w, K::Esc, M::NONE);
+    assert!(!w.captures());
+    press(&mut w, K::Up, M::NONE);
+    press(&mut w, K::Char(' '), M::CONTROL);
+    let end = Instant::now() + std::time::Duration::from_secs(3);
+    while !w.tick() && Instant::now() < end {
+        std::thread::yield_now();
+    }
+    let rows = draw(&mut w);
+    let row = rows.iter().find(|r| r.contains("sub/")).unwrap();
+    assert!(row.contains("42") && !row.contains("<DIR>"), "{row}");
+    press(&mut w, K::Tab, M::NONE);
+    assert_eq!(w.active_root(), w.root(1));
+    Ok(())
+}
 fn git(root: &Path, args: &[&str]) -> Result<()> {
     let o = Command::new("git")
         .arg("-C")
@@ -123,8 +222,8 @@ fn vfs4_f5_stages_no_clobber_refuses_self_overlap_existing_dir_and_reports_truth
     Ok(())
 }
 #[test]
-fn vfs4_f6_same_volume_rename_refuses_occupied_exdev_and_worktree_and_f7_rejects_traversal()
--> Result<()> {
+fn vfs4_f6_exdev_move_refuses_occupied_and_worktree_rename_and_f7_rejects_traversal() -> Result<()>
+{
     let t = tempfile::tempdir()?;
     let root = t.path();
     for n in ["..", "a/b", "/absolute", "C:foo", "."] {
@@ -138,17 +237,22 @@ fn vfs4_f6_same_volume_rename_refuses_occupied_exdev_and_worktree_and_f7_rejects
     assert_eq!(fs::read(&p)?, b"keep");
     FsOp::Rename(p, "b".into()).run(&[])?;
     let b = root.join("b");
+    let occupied_dir = root.join("sub");
+    fs::write(occupied_dir.join("b"), b"occupied")?;
+    assert!(
+        FsOp::Move(vec![b.clone()], occupied_dir.clone())
+            .run(&[])
+            .is_err()
+    );
+    assert_eq!(fs::read(&b)?, b"keep");
+    assert_eq!(fs::read(occupied_dir.join("b"))?, b"occupied");
     #[cfg(target_os = "linux")]
     if let Ok(other) = tempfile::tempdir_in("/dev/shm") {
         use std::os::unix::fs::MetadataExt;
         if fs::metadata(root)?.dev() != fs::metadata(other.path())?.dev() {
-            assert!(
-                FsOp::Move(vec![b.clone()], other.path().into())
-                    .run(&[])
-                    .is_err()
-            );
-            assert!(b.exists());
-            assert!(!other.path().join("b").exists());
+            FsOp::Move(vec![b.clone()], other.path().into()).run(&[])?;
+            assert!(!b.exists());
+            assert_eq!(fs::read(other.path().join("b"))?, b"keep");
         }
     }
     git(&root.join("sub"), &["init", "-q"])?;

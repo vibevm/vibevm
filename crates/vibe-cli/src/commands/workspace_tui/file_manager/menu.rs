@@ -9,7 +9,7 @@ const PANEL: &str = "Full Brief Long Name Ext Size MTime Unsorted Reverse";
 const ITEMS: [&str; 8] = [
     PANEL,
     "View Edit Copy RenMov Mkdir Delete",
-    "History Hotlist Refresh QuickView Info",
+    "History Hotlist Refresh QuickView Info Compare",
     "Hidden Reverse",
     PANEL,
     "View Edit Agent Refresh",
@@ -86,6 +86,7 @@ impl FileManagerWidget {
                     }
                     "History" => self.menu(6),
                     "Hotlist" => self.menu(7),
+                    "Compare" => self.run_compare(viewer::viewer_diff::CompareMode::Quick),
                     "Refresh" => self.refresh(),
                     "QuickView" | "Info" => self.preview = Some(if r == 3 { 'q' } else { 'i' }),
                     "Hidden" => return Some(K::Char('.')),

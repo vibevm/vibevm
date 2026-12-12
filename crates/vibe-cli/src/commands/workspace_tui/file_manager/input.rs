@@ -7,6 +7,7 @@ use ratatui_crossterm::crossterm::event::KeyEvent;
 use ratatui_crossterm::crossterm::event::{
     Event, KeyCode as K, KeyEventKind, KeyModifiers as M, MouseButton, MouseEventKind,
 };
+use viewer::viewer_diff::{CompareMode, DiffViewer, compare_directories, preserve_relative_subdir};
 impl FileManagerWidget {
     pub fn handle(&mut self, event: &Event, cache: &mut DirMetaCache) -> Option<A> {
         if let Event::Paste(value) = event {
@@ -18,8 +19,34 @@ impl FileManagerWidget {
             return None;
         }
         if let Event::Mouse(m) = event {
+            if matches!(
+                m.kind,
+                MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+            ) {
+                match &mut self.modal {
+                    Modal::Viewer(v) => {
+                        v.wheel(m.kind);
+                        return None;
+                    }
+                    Modal::Diff(d) => {
+                        let code = if m.kind == MouseEventKind::ScrollUp {
+                            K::Up
+                        } else {
+                            K::Down
+                        };
+                        d.handle_key(KeyEvent::new(code, M::NONE));
+                        return None;
+                    }
+                    _ => {}
+                }
+            }
             let hit = self.hits.hit(m.column, m.row)?;
             if m.kind == MouseEventKind::Down(MouseButton::Left) {
+                if matches!(self.modal, Modal::Viewer(_) | Modal::Diff(_))
+                    && let HitTarget::Pane(n @ 2..=10) = hit
+                {
+                    return self.handle(&Event::Key(KeyEvent::new(K::F(n), M::NONE)), cache);
+                }
                 match hit {
                     HitTarget::Key(code, mods) => {
                         return self.handle(&Event::Key(KeyEvent::new(code, mods)), cache);
@@ -101,6 +128,13 @@ impl FileManagerWidget {
                 if let K::Char(c @ ('q' | 'i')) = k.code {
                     self.preview = (self.preview != Some(c)).then_some(c);
                     self.quick = None;
+                } else {
+                    match k.code {
+                        K::Char('d') => self.run_compare(CompareMode::Quick),
+                        K::Char('z') => self.run_compare(CompareMode::SizeOnly),
+                        K::Char('D') => self.run_compare(CompareMode::ThoroughSha256),
+                        _ => {}
+                    }
                 }
                 return None;
             }
@@ -116,13 +150,14 @@ impl FileManagerWidget {
                 return None;
             }
             Modal::Viewer(v) => {
-                match k.code {
-                    K::Up => v.scroll_by(-1),
-                    K::Down => v.scroll_by(1),
-                    K::PageDown => v.scroll_by(20),
-                    K::PageUp => v.scroll_by(-20),
-                    K::Esc => self.modal = Modal::None,
-                    _ => {}
+                if v.handle_key(*k) {
+                    self.modal = Modal::None;
+                }
+                return None;
+            }
+            Modal::Diff(d) => {
+                if d.handle_key(*k) {
+                    self.modal = Modal::None;
                 }
                 return None;
             }
@@ -220,6 +255,15 @@ impl FileManagerWidget {
                     Long => Full,
                 }
             }
+            (M::CONTROL, K::Char(' ')) | (_, K::Null) => {
+                if !p.up()
+                    && self.sizing.is_none()
+                    && let Some((path, true)) = p.selected()
+                {
+                    let job = ops::spawn_dir_size(path.clone(), Default::default());
+                    self.sizing = Some((path.clone(), job));
+                }
+            }
             (M::CONTROL, K::Char('r')) => self.refresh(),
             (M::ALT, K::Char('o')) if dual => {
                 let path = p.target().to_owned();
@@ -256,6 +300,18 @@ impl FileManagerWidget {
         let p = &mut self.panes[self.focus];
         let last = p.visible().count().saturating_sub(1);
         match k.code {
+            K::Char('d') if dual => {
+                let [left, right] = self
+                    .panes
+                    .each_ref()
+                    .map(|pane| pane.selected().filter(|(_, dir)| !pane.up() && !dir));
+                if let (Some((a, _)), Some((b, _))) = (left, right) {
+                    match DiffViewer::open(a, b) {
+                        Ok(d) => self.modal = Modal::Diff(d),
+                        Err(e) => self.status = e.to_string(),
+                    }
+                }
+            }
             K::Home => p.cursor = 0,
             K::End => p.cursor = last,
             K::PageDown => p.cursor = (p.cursor + p.page.max(1)).min(last),
@@ -348,7 +404,7 @@ impl FileManagerWidget {
                 }
                 return Some(A::Notify("No worktree at this directory".into()));
             }
-            K::Char('f') if !dual => return Some(A::OpenInDualFiles(p.root.clone())),
+            K::Char('f') if !dual => return Some(A::OpenInDualFiles(self.active_root().into())),
             K::Char('=') if dual => {
                 let path = p.target().to_owned();
                 let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -360,6 +416,16 @@ impl FileManagerWidget {
             _ => {}
         }
         None
+    }
+    pub(super) fn run_compare(&mut self, mode: CompareMode) {
+        match compare_directories(self.root(0), self.root(1), mode) {
+            Ok((left, right)) => {
+                self.status = format!("Compared: {} left, {} right", left.len(), right.len());
+                self.panes[0].marks = left;
+                self.panes[1].marks = right;
+            }
+            Err(e) => self.status = e.to_string(),
+        }
     }
     fn open_selected(&mut self) {
         let p = &mut self.panes[self.focus];
@@ -397,7 +463,12 @@ pub(super) fn compare_target(path: &Path) -> anyhow::Result<PathBuf> {
         });
     parent
         .or_else(|| rows.first().filter(|w| !w.is_bare && !w.is_prunable))
-        .map(|w| w.path.clone())
+        .map(|w| {
+            current.map_or_else(
+                || w.path.clone(),
+                |wt| preserve_relative_subdir(path, &wt.path, &w.path),
+            )
+        })
         .ok_or_else(|| anyhow::anyhow!("No verified parent or primary checkout"))
 }
 

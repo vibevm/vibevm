@@ -7,8 +7,7 @@ use crate::commands::{
         ui::{DangerModal, active_selection, hit_map::HitTarget},
     },
 };
-use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
-use ratatui_widgets::paragraph::Paragraph;
+use ratatui_core::{buffer::Buffer, layout::Rect};
 pub(super) fn safe(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }
@@ -27,9 +26,11 @@ impl FileManagerWidget {
             return;
         }
         if let Modal::Viewer(v) = &self.modal {
-            Paragraph::new(v.text.as_str())
-                .scroll((v.scroll, 0))
-                .render(area, buf);
+            v.draw(area, buf, theme, &mut self.hits);
+            return;
+        }
+        if let Modal::Diff(d) = &self.modal {
+            d.draw(area, buf, theme, &mut self.hits);
             return;
         }
         let count = if self.mode == FileManagerMode::DualPane {
@@ -62,7 +63,7 @@ impl FileManagerWidget {
                 }
             }
             _ if self.panes[self.focus].truncated => "Listing limited to 4096 entries".into(),
-            Modal::Chord => "q Quick View   i Info".into(),
+            Modal::Chord => "q QuickView  i Info  d/z/D Compare".into(),
             _ => String::new(),
         };
         let reserve = u16::from(!footer.is_empty() && area.height >= 2);
@@ -164,7 +165,10 @@ impl FileManagerWidget {
                     let value = match (col, meta) {
                         ("Name", _) => label.clone(),
                         ("Size", _) if parent => "UP-DIR".into(),
-                        ("Size", _) if *dir => "<DIR>".into(),
+                        ("Size", _) if *dir => self
+                            .dir_sizes
+                            .get(path)
+                            .map_or_else(|| "<DIR>".into(), ToString::to_string),
                         ("Size", Some(m)) => m.size.to_string(),
                         ("MTime", Some(m)) => m.mtime_secs.to_string(),
                         ("Perms", Some(m)) => format!("{:o}", m.unix_mode),

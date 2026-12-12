@@ -20,10 +20,21 @@ impl WorkspaceApp {
         self.dispatch_file_action(Origin::Embedded, action)
     }
     fn dispatch_file_action(&mut self, origin: Origin, action: Option<A>) -> Control<AppEvent> {
-        if self.is_selector() && matches!(action, Some(A::RequestFsOp(_))) {
+        self.dispatch_file_action_with(origin, action, self.worktree_job_running())
+    }
+    fn dispatch_file_action_with(
+        &mut self,
+        origin: Origin,
+        action: Option<A>,
+        lifecycle_busy: bool,
+    ) -> Control<AppEvent> {
+        let operational = matches!(
+            action,
+            Some(A::RequestFsOp(_) | A::RequestTransfer(_) | A::RequestShellCmd(..))
+        );
+        if self.is_selector() && operational {
             return self.inspection_only();
         }
-        let lifecycle_busy = self.worktree_job_running();
         let widget = match origin {
             Origin::Files => &mut self.files,
             Origin::Embedded => &mut self.embedded_files,
@@ -59,14 +70,16 @@ impl WorkspaceApp {
             Some(A::LaunchAgentHere(p)) => {
                 return self.request_foreground(ForegroundRequest::Agent(p));
             }
-            Some(A::RunExternalEditor(p)) => {
+            Some(A::RunExternalEditor(p) | A::EditFile(p, _)) => {
                 return self.request_foreground(ForegroundRequest::Editor(p));
             }
             Some(A::Notify(s)) => widget.status = s,
-            Some(A::RequestFsOp(_)) if lifecycle_busy => {
+            _ if operational && lifecycle_busy => {
                 widget.status = "Worktree operation in progress; Files operation refused".into()
             }
             Some(A::RequestFsOp(op)) => widget.execute(op, self.root.clone()),
+            Some(A::RequestTransfer(plan)) => widget.execute_transfer(plan, self.root.clone()),
+            Some(A::RequestShellCmd(cwd, cmd)) => widget.execute_shell_cmd(cwd, cmd),
             None => {}
         }
         Control::Changed
@@ -132,6 +145,43 @@ fn vfs4_worktrees_bridge_files_links_and_foreground_editor_agent_handoff_invalid
     Ok(())
 }
 
+#[cfg(test)]
+#[test]
+fn mc_wire_a_selector_and_lifecycle_refuse_fsop_transfer_and_shell() -> Result<()> {
+    use file_manager::{FsOp, TransferKind, TransferPlan};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().to_owned();
+    std::fs::write(root.join("source"), b"x")?;
+    for busy in [false, true] {
+        let mut app = WorkspaceApp::new(Screen::Files, None, root.clone(), None, true);
+        if !busy {
+            app.purpose = Purpose::SelectWorktree {
+                originating_common: root.join(".git"),
+                selected: None,
+            };
+        }
+        for origin in [Origin::Files, Origin::Embedded] {
+            for action in [
+                A::RequestFsOp(FsOp::Mkdir(root.clone(), "dir".into())),
+                A::RequestTransfer(TransferPlan(
+                    TransferKind::Copy,
+                    vec![root.join("source")],
+                    vec![root.join("copy")],
+                )),
+                A::RequestShellCmd(root.clone(), "echo x > out".into()),
+            ] {
+                let _ = app.dispatch_file_action_with(origin, Some(action), busy);
+                assert!(!app.files.is_busy() && !app.embedded_files.is_busy());
+                assert!(
+                    ["dir", "copy", "out"]
+                        .iter()
+                        .all(|p| !root.join(p).exists())
+                );
+            }
+        }
+    }
+    Ok(())
+}
 #[cfg(test)]
 impl WorkspaceApp {
     pub(super) fn wtw3_request_mkdir(&mut self, embedded: bool, path: PathBuf) {

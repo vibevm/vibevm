@@ -10,7 +10,12 @@ use std::{
 use vibe_reflink::{
     CapabilityCache, CopyStats, LinkMode, LinkOptions, is_symlink_or_junction, link_file,
 };
+#[allow(dead_code)]
 pub(crate) enum FsOp {
+    MkdirNested(PathBuf, OsString),
+    CreateFile(PathBuf),
+    Chmod(PathBuf, links::ChmodModal),
+    Link(PathBuf, links::LinkModal),
     Copy(Vec<PathBuf>, PathBuf),
     Move(Vec<PathBuf>, PathBuf),
     Rename(PathBuf, OsString),
@@ -20,6 +25,22 @@ pub(crate) enum FsOp {
 impl FsOp {
     pub fn run(self, roots: &[PathBuf]) -> Result<String> {
         match self {
+            Self::MkdirNested(base, rel) => {
+                mkdir_nested(base, &rel)?;
+                Ok("Directory created".into())
+            }
+            Self::CreateFile(path) => {
+                create_new_file(&path)?;
+                Ok("File created".into())
+            }
+            Self::Chmod(path, modal) => {
+                modal.apply(&path, roots)?;
+                Ok("Permissions updated".into())
+            }
+            Self::Link(path, modal) => {
+                modal.apply(&path, roots)?;
+                Ok("Link created".into())
+            }
             Self::Mkdir(parent, n) => {
                 guard::name(&n)?;
                 vibe_safefs::Project::open(&parent)?
@@ -41,7 +62,15 @@ impl FsOp {
                 }
                 for p in paths {
                     guard::check(&p, roots)?;
-                    native::publish(&p, &dir.join(p.file_name().context("missing filename")?))?
+                    let dst = dir.join(p.file_name().context("missing filename")?);
+                    match native::publish(&p, &dst) {
+                        Ok(()) => (),
+                        Err(e) if native::is_cross_device_error(&e) => {
+                            TransferPlan(TransferKind::Move, vec![p], vec![dst])
+                                .run_strict(roots, true)?
+                        }
+                        Err(e) => return Err(e),
+                    }
                 }
                 Ok("Moved".into())
             }
@@ -93,6 +122,35 @@ impl FsOp {
             }
         }
     }
+}
+pub(crate) fn run_shell_command(cwd: &Path, cmd: &str) -> Result<Vec<u8>> {
+    use std::{
+        io::Read,
+        process::{Command, Stdio},
+    };
+    guard::parents(cwd)?;
+    let meta = cwd.symlink_metadata()?;
+    ensure!(
+        meta.is_dir() && !is_symlink_or_junction(&meta),
+        "Not a plain directory"
+    );
+    #[cfg(windows)]
+    let (shell, flag) = ("cmd", "/C");
+    #[cfg(not(windows))]
+    let (shell, flag) = ("sh", "-c");
+    let (reader, writer) = std::io::pipe()?;
+    let mut child = Command::new(shell)
+        .args([flag, cmd])
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(writer.try_clone()?)
+        .stderr(writer)
+        .spawn()?;
+    let mut out = Vec::new();
+    let read = reader.take(64 * 1024).read_to_end(&mut out);
+    child.wait()?;
+    read?;
+    Ok(out)
 }
 fn copy(
     src: &Path,
@@ -172,6 +230,15 @@ pub(crate) enum TransferKind {
 pub(crate) struct TransferPlan(pub TransferKind, pub Vec<PathBuf>, pub Vec<PathBuf>);
 #[allow(dead_code)]
 impl TransferPlan {
+    pub(super) fn run_strict(self, roots: &[PathBuf], fallback: bool) -> Result<()> {
+        self.run(
+            roots,
+            &AtomicBool::new(false),
+            |_| ConflictChoice::Abort,
+            |_, _| {},
+            fallback,
+        )
+    }
     pub fn run(
         self,
         roots: &[PathBuf],
