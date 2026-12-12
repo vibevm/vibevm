@@ -309,6 +309,10 @@ mod tests {
             let path = root.join(name);
             fs::write(&path, "# Title")?;
             let mut a = WorkspaceApp::new(Screen::Files, None, root.clone(), None, true);
+            a.theme = crate::commands::tree::tui::theme::Theme::new(
+                crate::commands::tree::tui::theme::PaletteName::MisanthropicDark,
+                crate::commands::tree::tui::theme::Tier::T3,
+            );
             a.files.visible_probe_requests(&mut a.prober);
             a.files.apply_probe_updates(
                 dir_prober::ProbeOwner::FilesLeft,
