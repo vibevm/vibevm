@@ -1,6 +1,8 @@
 //! Bounded block surfaces shared by live and reading layouts.
-use super::tokens::Projection;
+use super::{MarkdownEditor, Row, append, images, tokens::Projection};
 use crate::commands::tree::tui::theme::Theme;
+use crate::commands::tree::tui::ui::image_view;
+use ratatui_core::{buffer::Buffer, layout::Rect, text::Line};
 use ratatui_core::{style::Style, text::Span};
 
 pub(super) fn literal(text: &str, style: Style) -> Projection {
@@ -29,6 +31,19 @@ pub(super) fn next_fence(state: Option<(char, usize)>, text: &str) -> Option<(ch
     }
 }
 
+fn clip(text: &str, width: usize) -> String {
+    let safe = images::clip_metadata(text, width);
+    let mut used = 0;
+    Span::raw(&safe)
+        .styled_graphemes(Style::default())
+        .take_while(|g| {
+            used += Span::raw(g.symbol).width();
+            used <= width
+        })
+        .map(|g| g.symbol)
+        .collect()
+}
+
 pub(super) fn edge(
     source: &str,
     width: usize,
@@ -40,19 +55,30 @@ pub(super) fn edge(
     if width == 0 {
         return out;
     }
-    let (left, right) = if top { ("╭", "╮") } else { ("╰", "╯") };
+    let (left, right) = if theme.tier().uses_ascii_frames() {
+        ("+", "+")
+    } else if top {
+        ("╭", "╮")
+    } else {
+        ("╰", "╯")
+    };
     let label = if label.is_empty() || width < 7 {
         String::new()
     } else {
-        super::images::clip_metadata(&format!(" {label} "), width - 4)
+        clip(&format!(" {label} "), width - 4)
     };
     let length = Span::raw(&label).width();
+    let dash = if theme.tier().uses_ascii_frames() {
+        "-"
+    } else {
+        "─"
+    };
     let text = if width == 1 {
         left.to_owned()
     } else {
         format!(
-            "{left}─{label}{}{right}",
-            "─".repeat(width.saturating_sub(length + 3))
+            "{left}{dash}{label}{}{right}",
+            dash.repeat(width.saturating_sub(length + 3))
         )
     };
     out.replace(source, 0, source.len(), &text, theme.code());
@@ -71,7 +97,18 @@ pub(super) fn is_rule(text: &str) -> bool {
 
 pub(super) fn rule(text: &str, width: usize, theme: &Theme) -> Projection {
     let mut out = Projection::new(text);
-    out.replace(text, 0, text.len(), &"─".repeat(width), theme.dim());
+    out.replace(
+        text,
+        0,
+        text.len(),
+        &if theme.tier().uses_ascii_frames() {
+            "-"
+        } else {
+            "─"
+        }
+        .repeat(width),
+        theme.dim(),
+    );
     out
 }
 
@@ -121,21 +158,32 @@ pub(super) fn table_widths(lines: &[String], width: usize) -> Vec<usize> {
 }
 
 pub(super) fn table(text: &str, widths: &[usize], theme: &Theme) -> Projection {
-    let mut output = String::from("│");
     let rule = separator(text);
-    for (index, cell) in cells(text).iter().enumerate() {
-        let width = widths.get(index).copied().unwrap_or(1);
+    let (bar, left, join, right, dash) = if theme.tier().uses_ascii_frames() {
+        ("|", "+", "+", "+", "-")
+    } else {
+        ("│", "├", "┼", "┤", "─")
+    };
+    let mut output = String::from(if rule { left } else { bar });
+    let values = cells(text);
+    for (index, &width) in widths.iter().enumerate() {
+        let cell = values.get(index).copied().unwrap_or_default();
         if rule {
-            output.push_str(&format!("{}┼", "─".repeat(width + 2)));
+            output.push_str(&dash.repeat(width + 2));
+            output.push_str(if index + 1 == widths.len() {
+                right
+            } else {
+                join
+            });
         } else {
             let plain = super::tokens::project(cell, None, false, theme)
                 .spans
                 .into_iter()
                 .map(|span| span.content.into_owned())
                 .collect::<String>();
-            let clipped = super::images::clip_metadata(&plain, width);
+            let clipped = clip(&plain, width);
             let padding = width.saturating_sub(Span::raw(&clipped).width());
-            output.push_str(&format!(" {clipped}{} │", " ".repeat(padding)));
+            output.push_str(&format!(" {clipped}{} {bar}", " ".repeat(padding)));
         }
     }
     let mut out = Projection::new(text);
@@ -147,4 +195,86 @@ pub(super) fn table(text: &str, widths: &[usize], theme: &Theme) -> Projection {
         if rule { theme.dim() } else { theme.text() },
     );
     out
+}
+
+pub(super) fn append_image(
+    rows: &mut Vec<Row>,
+    editor: &MarkdownEditor,
+    path: &str,
+    alt: &str,
+    width: usize,
+    source: usize,
+    theme: &Theme,
+) {
+    if let Some(entry) = editor.images.lookup(path)
+        && let Some(image) = &entry.preview
+    {
+        let height = ((width as u64 * u64::from(image.height))
+            / (u64::from(image.width).max(1) * 2))
+            .clamp(6, 12) as u16;
+        let area = Rect::new(0, 0, width as u16, height + 1);
+        let mut pixels = Buffer::empty(area);
+        pixels.set_style(area, theme.surface());
+        image_view::draw(area, image, theme, &mut pixels);
+        // Drop the renderer's technical metadata row; the editorial caption follows.
+        for y in 0..height {
+            let cells = (0..width as u16).map(|x| pixels[(x, y)].clone()).collect();
+            rows.push(Row {
+                line: Line::default(),
+                pixels: cells,
+                source,
+                first: false,
+                columns: Vec::new(),
+            });
+        }
+    } else {
+        let message = editor
+            .images
+            .lookup(path)
+            .map_or("Image not found", |entry| entry.message);
+        let label = format!(
+            "[ Image not found: {} — {} ]",
+            images::clip_metadata(path, width.saturating_sub(8)),
+            message
+        );
+        let mut ignored = None;
+        append(
+            rows,
+            edge("", width, true, "Image", theme),
+            width,
+            source,
+            None,
+            &mut ignored,
+        );
+        append(
+            rows,
+            literal(&label, theme.dim()),
+            width,
+            source,
+            None,
+            &mut ignored,
+        );
+        append(
+            rows,
+            edge("", width, false, "", theme),
+            width,
+            source,
+            None,
+            &mut ignored,
+        );
+    }
+    if !alt.is_empty() {
+        let caption = images::clip_metadata(alt, width);
+        let padding = width.saturating_sub(Span::raw(&caption).width()) / 2;
+        rows.push(Row {
+            line: Line::from(Span::styled(
+                format!("{}{caption}", " ".repeat(padding)),
+                theme.dim(),
+            )),
+            pixels: Vec::new(),
+            source,
+            first: false,
+            columns: Vec::new(),
+        });
+    }
 }

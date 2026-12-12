@@ -57,6 +57,7 @@ pub(super) fn project(source: &str, cursor: Option<usize>, raw: bool, theme: &Th
     out.literal(source, 0, indent, theme.text());
     let hashes = trimmed.bytes().take_while(|c| *c == b'#').count();
     let mut style = theme.text();
+    let ascii = theme.tier().uses_ascii_frames();
     let prefix = if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ') {
         style = match hashes {
             1 => theme
@@ -67,20 +68,26 @@ pub(super) fn project(source: &str, cursor: Option<usize>, raw: bool, theme: &Th
         };
         Some((hashes + 1, ""))
     } else if trimmed.starts_with("- [x] ") || trimmed.starts_with("- [X] ") {
-        Some((6, "☑ "))
+        Some((6, if ascii { "[x] " } else { "☑ " }))
     } else if trimmed.starts_with("- [ ] ") {
-        Some((6, "☐ "))
+        Some((6, if ascii { "[ ] " } else { "☐ " }))
     } else if trimmed.starts_with(">! ") {
-        style = theme.dim();
-        Some((3, "▸▎ "))
+        style = theme
+            .text()
+            .fg(theme.color(crate::commands::tree::tui::theme::Role::Subtext));
+        Some((3, if ascii { ">> " } else { "▸▎ " }))
     } else if trimmed.starts_with("**> ") {
-        style = theme.dim();
-        Some((4, "▸▎ "))
+        style = theme
+            .text()
+            .fg(theme.color(crate::commands::tree::tui::theme::Role::Subtext));
+        Some((4, if ascii { ">> " } else { "▸▎ " }))
     } else if trimmed.starts_with("> ") {
-        style = theme.dim();
-        Some((2, "▎ "))
+        style = theme
+            .text()
+            .fg(theme.color(crate::commands::tree::tui::theme::Role::Subtext));
+        Some((2, if ascii { "> " } else { "▎ " }))
     } else if ["- ", "* ", "+ "].iter().any(|p| trimmed.starts_with(p)) {
-        Some((2, "• "))
+        Some((2, if ascii { "- " } else { "• " }))
     } else {
         None
     };
@@ -164,7 +171,17 @@ fn inline(
                     theme,
                     depth + 1,
                 );
-                out.replace(source, at + label, stop, " ↗", link_style);
+                out.replace(
+                    source,
+                    at + label,
+                    stop,
+                    if theme.tier().uses_ascii_frames() {
+                        " ->"
+                    } else {
+                        " ↗"
+                    },
+                    link_style,
+                );
             }
             at = stop;
             continue;

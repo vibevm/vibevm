@@ -1,6 +1,6 @@
 //! Pure document layout: every scroll offset and cursor coordinate counts visual rows/cells.
 use super::{MarkdownEditor, PreviewMode, images};
-use crate::commands::tree::tui::{theme::Theme, ui::image_view};
+use crate::commands::tree::tui::theme::{Role, Theme, Tier};
 use ratatui_core::{
     buffer::{Buffer, Cell},
     layout::Rect,
@@ -25,6 +25,15 @@ struct Row {
 
 /// The caller supplies the centered writing column, excluding toolbar and footer.
 pub(super) fn draw(editor: &mut MarkdownEditor, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    pane(editor, area, buf, theme, editor.mode);
+}
+pub(super) fn pane(
+    editor: &mut MarkdownEditor,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    mode: PreviewMode,
+) {
     let area = area.intersection(buf.area);
     if area.is_empty() {
         return;
@@ -35,8 +44,8 @@ pub(super) fn draw(editor: &mut MarkdownEditor, area: Rect, buf: &mut Buffer, th
             buf[(x, y)].set_style(theme.surface());
         }
     }
-    let source = editor.mode == PreviewMode::Source;
-    let reading = editor.mode == PreviewMode::Reading;
+    let source = mode == PreviewMode::Source;
+    let reading = mode == PreviewMode::Reading;
     let digits = editor.lines.len().to_string().len();
     let gutter = if source {
         (digits + 2).min(usize::from(area.width.saturating_sub(1)))
@@ -120,7 +129,7 @@ pub(super) fn draw(editor: &mut MarkdownEditor, area: Rect, buf: &mut Buffer, th
                             tokens::project(&text[at..image.start], None, false, theme);
                         append(&mut rows, projection, width, number, None, &mut cursor);
                     }
-                    append_image(
+                    blocks::append_image(
                         &mut rows,
                         editor,
                         &image.path,
@@ -199,7 +208,12 @@ pub(super) fn draw(editor: &mut MarkdownEditor, area: Rect, buf: &mut Buffer, th
             start = y + 1 - height;
         }
     }
-    if reading {
+    if reading && editor.mode == PreviewMode::Split {
+        start = rows
+            .partition_point(|r| r.source < editor.cursor_row)
+            .saturating_sub(height / 2)
+            .min(maximum);
+    } else if reading {
         editor.preview_scroll = start;
     } else {
         editor.scroll_row = start;
@@ -214,7 +228,13 @@ pub(super) fn draw(editor: &mut MarkdownEditor, area: Rect, buf: &mut Buffer, th
                     .any(|issue| issue.line == row.source + 1)
             });
         if gutter > 0 {
-            let marker = if issue { "⚠" } else { " " };
+            let marker = if !issue {
+                " "
+            } else if theme.tier().uses_ascii_frames() {
+                "!"
+            } else {
+                "⚠"
+            };
             let label = if source && row.first {
                 format!("{:>digits$}{marker} ", row.source + 1)
             } else if source {
@@ -227,23 +247,24 @@ pub(super) fn draw(editor: &mut MarkdownEditor, area: Rect, buf: &mut Buffer, th
                 y,
                 label,
                 gutter,
-                if issue {
+                if source && row.source == editor.cursor_row {
+                    theme.accent().add_modifier(Modifier::BOLD)
+                } else if issue {
                     theme.warning()
                 } else {
-                    theme.editor_gutter()
+                    theme.text().fg(theme.color(Role::Subtext))
                 },
             );
         }
         let x = area.x + gutter as u16;
-        for dx in 0..width {
-            let col = row
-                .columns
-                .get(dx)
-                .copied()
-                .unwrap_or_else(|| editor.lines[row.source].chars().count());
-            editor
-                .mouse_cells
-                .push((Rect::new(x + dx as u16, y, 1, 1), row.source, col));
+        if !reading {
+            let end = editor.lines[row.source].chars().count();
+            for dx in 0..width {
+                let col = row.columns.get(dx).copied().unwrap_or(end).min(end);
+                editor
+                    .mouse_cells
+                    .push((Rect::new(x + dx as u16, y, 1, 1), row.source, col));
+            }
         }
         if row.pixels.is_empty() {
             buf.set_line(x, y, &row.line, width as u16);
@@ -253,16 +274,31 @@ pub(super) fn draw(editor: &mut MarkdownEditor, area: Rect, buf: &mut Buffer, th
             }
         }
     }
+    // A clipped first line starts mid-wrap: mark its continuation without hiding text.
+    if start > 0 && !rows[start].first && !reading && cursor != Some((0, start)) {
+        buf[(area.x + gutter as u16, area.y)]
+            .set_style(theme.accent().add_modifier(Modifier::REVERSED));
+    }
     if let Some((x, y)) = cursor
         && y >= start
         && y < start + height
         && x < width
     {
+        let screen_y = area.y + (y - start) as u16;
+        let mut caret = theme.selection();
+        if theme.tier() == Tier::T0 {
+            caret = caret.add_modifier(Modifier::REVERSED | Modifier::UNDERLINED);
+        } else {
+            buf.set_style(
+                Rect::new(area.x, screen_y, area.width, 1),
+                ratatui_core::style::Style::new().bg(theme.color(Role::Surface1)),
+            );
+        }
         buf[(
             area.x + gutter as u16 + x as u16,
             area.y + (y - start) as u16,
         )]
-            .set_style(theme.selection().add_modifier(Modifier::REVERSED));
+            .set_style(caret);
     }
 }
 
@@ -379,10 +415,15 @@ fn append_code(
         let mut columns = vec![0; 2];
         columns.extend(row.columns.iter().copied());
         let padding = (width - 4).saturating_sub(row.line.width());
-        let mut spans = vec![Span::styled("│ ", theme.code())];
+        let bar = if theme.tier().uses_ascii_frames() {
+            "|"
+        } else {
+            "│"
+        };
+        let mut spans = vec![Span::styled(format!("{bar} "), theme.code())];
         spans.extend(row.line.spans);
         spans.push(Span::styled(
-            format!("{} │", " ".repeat(padding)),
+            format!("{} {bar}", " ".repeat(padding)),
             theme.code(),
         ));
         rows.push(Row {
@@ -404,7 +445,7 @@ fn append_box(
     cursor: &mut Option<(usize, usize)>,
     theme: &Theme,
 ) {
-    if width < 4 {
+    if width < 5 {
         append(
             rows,
             tokens::project(text, Some(tokens::byte_at(text, character)), true, theme),
@@ -440,10 +481,15 @@ fn append_box(
         let mut columns = vec![0; 2];
         columns.extend(row.columns.iter().copied());
         let padding = (width - 4).saturating_sub(row.line.width());
-        let mut spans = vec![Span::styled("│ ", theme.accent())];
+        let bar = if theme.tier().uses_ascii_frames() {
+            "|"
+        } else {
+            "│"
+        };
+        let mut spans = vec![Span::styled(format!("{bar} "), theme.accent())];
         spans.extend(row.line.spans);
         spans.push(Span::styled(
-            format!("{} │", " ".repeat(padding)),
+            format!("{} {bar}", " ".repeat(padding)),
             theme.accent(),
         ));
         rows.push(Row {
@@ -462,86 +508,4 @@ fn append_box(
         None,
         cursor,
     );
-}
-
-fn append_image(
-    rows: &mut Vec<Row>,
-    editor: &MarkdownEditor,
-    path: &str,
-    alt: &str,
-    width: usize,
-    source: usize,
-    theme: &Theme,
-) {
-    if let Some(entry) = editor.images.lookup(path)
-        && let Some(image) = &entry.preview
-    {
-        let height = ((width as u64 * u64::from(image.height))
-            / (u64::from(image.width).max(1) * 2))
-            .clamp(6, 12) as u16;
-        let area = Rect::new(0, 0, width as u16, height + 1);
-        let mut pixels = Buffer::empty(area);
-        pixels.set_style(area, theme.surface());
-        image_view::draw(area, image, theme, &mut pixels);
-        // Drop the renderer's technical metadata row; the editorial caption follows.
-        for y in 0..height {
-            let cells = (0..width as u16).map(|x| pixels[(x, y)].clone()).collect();
-            rows.push(Row {
-                line: Line::default(),
-                pixels: cells,
-                source,
-                first: false,
-                columns: Vec::new(),
-            });
-        }
-    } else {
-        let message = editor
-            .images
-            .lookup(path)
-            .map_or("Image not found", |entry| entry.message);
-        let label = format!(
-            "[ Image not found: {} — {} ]",
-            images::clip_metadata(path, width.saturating_sub(8)),
-            message
-        );
-        let mut ignored = None;
-        append(
-            rows,
-            blocks::edge("", width, true, "Image", theme),
-            width,
-            source,
-            None,
-            &mut ignored,
-        );
-        append(
-            rows,
-            blocks::literal(&label, theme.dim()),
-            width,
-            source,
-            None,
-            &mut ignored,
-        );
-        append(
-            rows,
-            blocks::edge("", width, false, "", theme),
-            width,
-            source,
-            None,
-            &mut ignored,
-        );
-    }
-    if !alt.is_empty() {
-        let caption = images::clip_metadata(alt, width);
-        let padding = width.saturating_sub(Span::raw(&caption).width()) / 2;
-        rows.push(Row {
-            line: Line::from(Span::styled(
-                format!("{}{caption}", " ".repeat(padding)),
-                theme.dim(),
-            )),
-            pixels: Vec::new(),
-            source,
-            first: false,
-            columns: Vec::new(),
-        });
-    }
 }

@@ -31,11 +31,12 @@ mod view;
 mod width;
 pub use width::EditorWidthMode;
 
-/// Live and Source are editable; Reading is a distraction-free preview.
+/// Live, Split and Source are editable; Reading is a distraction-free preview.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PreviewMode {
     #[default]
     Live,
+    Split,
     Source,
     Reading,
 }
@@ -176,6 +177,20 @@ impl MarkdownEditor {
         self.lines.join("\n")
     }
 
+    pub fn mark_saved(&mut self) {
+        self.original = self.value();
+        self.dirty = false;
+    }
+
+    pub fn set_cursor_line(&mut self, one_based_line: usize) {
+        self.cursor_row = one_based_line.clamp(1, self.lines.len()) - 1;
+        self.cursor_col = 0;
+        self.mouse_scrolled = false;
+        self.mouse_cells.clear();
+        self.scroll_row = self.cursor_row;
+        self.preview_scroll = self.cursor_row;
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.dirty
     }
@@ -241,12 +256,15 @@ impl MarkdownEditor {
         self.mouse_scrolled = false;
         self.mouse_cells.clear();
         self.mouse_keys.clear();
+        self.clamp_cursor();
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         if self.width_key(key) {
             return EditorOutcome::Keep;
         }
-        if key.code == KeyCode::Esc || (ctrl && key.code == KeyCode::Char('w')) {
+        if matches!(key.code, KeyCode::Esc | KeyCode::F(10))
+            || (ctrl && key.code == KeyCode::Char('w'))
+        {
             return if self.is_dirty() {
                 EditorOutcome::PromptDiscard
             } else {
@@ -257,12 +275,20 @@ impl MarkdownEditor {
             KeyCode::Char(c) if ctrl => Some(c.to_ascii_lowercase()),
             _ => None,
         };
-        if command == Some('s') {
+        if key.code == KeyCode::F(2) || command == Some('s') {
             return EditorOutcome::Accept(self.value());
+        }
+        if key.code == KeyCode::F(4) || (alt && key.code == KeyCode::Char('p')) {
+            self.mode = if self.mode == PreviewMode::Split {
+                PreviewMode::Live
+            } else {
+                PreviewMode::Split
+            };
+            return EditorOutcome::Keep;
         }
         if key.code == KeyCode::F(3) || command == Some('e') {
             self.mode = match self.mode {
-                PreviewMode::Live => PreviewMode::Source,
+                PreviewMode::Live | PreviewMode::Split => PreviewMode::Source,
                 PreviewMode::Source => PreviewMode::Reading,
                 PreviewMode::Reading => PreviewMode::Live,
             };
@@ -402,3 +428,7 @@ impl MarkdownEditor {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "markdown_editor/overhaul_visual_tests.rs"]
+mod overhaul_visual_tests;

@@ -24,6 +24,13 @@ fn marker(line: &str) -> Option<(usize, String)> {
 }
 
 impl MarkdownEditor {
+    pub(super) fn clamp_cursor(&mut self) {
+        self.cursor_row = self.cursor_row.min(self.lines.len() - 1);
+        self.cursor_col = self
+            .cursor_col
+            .min(self.lines[self.cursor_row].chars().count());
+    }
+
     pub(super) fn insert(&mut self, text: &str) {
         let line = &mut self.lines[self.cursor_row];
         line.insert_str(byte_at(line, self.cursor_col), text);
