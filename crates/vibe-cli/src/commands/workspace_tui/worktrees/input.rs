@@ -46,14 +46,12 @@ impl WorkspaceApp {
                     self.worktrees.select(id);
                 }
             } else if matches!(m.kind, M::ScrollUp | M::ScrollDown) {
-                return Some(self.worktree_key(KeyEvent::new(
-                    if m.kind == M::ScrollUp {
-                        K::Up
-                    } else {
-                        K::Down
-                    },
-                    KeyModifiers::NONE,
-                )));
+                let code = if m.kind == M::ScrollUp {
+                    K::Up
+                } else {
+                    K::Down
+                };
+                return Some(self.navigate_left_pane(code));
             }
             return Some(Control::Changed);
         }
@@ -120,6 +118,11 @@ impl WorkspaceApp {
                 Control::Continue
             };
         }
+        self.navigate_left_pane(code)
+    }
+
+    fn navigate_left_pane(&mut self, code: K) -> Control<AppEvent> {
+        let selector = self.is_selector();
         let w = &mut self.worktrees;
         let Some(i) = w.cursor() else {
             return Control::Continue;
@@ -208,4 +211,40 @@ impl WorkspaceApp {
         }
         Control::Changed
     }
+}
+
+#[test]
+fn left_pane_wheel_scrolls_worktrees_even_when_embedded_files_is_focused() {
+    use super::tests_views::{app, draw, key};
+    use ratatui_crossterm::crossterm::event::MouseEvent;
+    let mut a = app(3, false);
+    a.worktree_prefs.default_view = View::List;
+    a.worktree_prefs.right_pane_visible = true;
+    let buf = draw(&mut a, 100, 30);
+    let left = a.worktrees.layout.area;
+    assert_eq!(
+        buf[(left.right() - 1, left.y)].style().bg,
+        a.theme.selection().bg
+    );
+    key(&mut a, K::Tab);
+    assert!(a.embedded_focused());
+    let first = a.worktrees.cursor();
+    for (kind, index) in [(M::ScrollDown, 1), (M::ScrollUp, 0)] {
+        let _ = a.worktree_mouse(&Event::Mouse(MouseEvent {
+            kind,
+            column: left.x,
+            row: left.y,
+            modifiers: KeyModifiers::NONE,
+        }));
+        assert_eq!(a.worktrees.cursor(), Some(a.worktrees.layout.order[index]));
+        assert!(a.embedded_focused());
+        let buf = draw(&mut a, 100, 30);
+        let y = left.y + index as u16;
+        assert_eq!(buf[(left.x, y)].symbol(), " ");
+        assert_eq!(
+            buf[(left.right() - 1, y)].style().bg,
+            a.theme.row_selection().bg
+        );
+    }
+    assert_eq!(a.worktrees.cursor(), first);
 }

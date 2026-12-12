@@ -1,6 +1,7 @@
 //! Responsive workspace chrome. Status is a projection of already loaded state.
 use super::*;
 use crate::commands::tree::tui::ui::hit_map::HitTarget;
+use crate::commands::tree::tui::ui::{action_pill, active_selection};
 use ratatui_core::{style::Modifier, text::Span};
 use ratatui_crossterm::crossterm::event::{KeyCode, KeyModifiers};
 impl WorkspaceApp {
@@ -12,9 +13,10 @@ impl WorkspaceApp {
         let base = theme.status_bar();
         buf.set_style(bar, base);
         let l = self.lang;
+        let action = action_pill(theme);
         let mut pills = vec![
-            ("FULL", KeyCode::F(11), base),
-            ("?", KeyCode::Char('?'), base),
+            ("FULL", KeyCode::F(11), action),
+            ("?", KeyCode::Char('?'), action),
             (
                 if bar.width >= 116 {
                     l.tr("F1 Search", "F1 Поиск")
@@ -22,7 +24,7 @@ impl WorkspaceApp {
                     "F1"
                 },
                 KeyCode::F(1),
-                base,
+                action,
             ),
         ];
         let running = self.tg.daemon_running();
@@ -73,7 +75,7 @@ impl WorkspaceApp {
                 .map(|s| Span::raw(s.label(l, compact)).width() as u16 + 5)
                 .sum::<u16>()
         };
-        let compact = right - bar.x < size(false) + 14;
+        let compact = right - bar.x < size(false) + 16;
         let narrow = right - bar.x < size(true);
         let mut x = bar.x;
         for screen in Screen::ORDER {
@@ -94,9 +96,14 @@ impl WorkspaceApp {
                 screen.label(l, compact),
                 suffix
             );
+            let label = if screen == self.active && !compact {
+                format!(" {label} ")
+            } else {
+                label
+            };
             let hit = HitTarget::Key(KeyCode::Char(screen.digit()), KeyModifiers::NONE);
             let style = if screen == self.active {
-                theme.status_value().add_modifier(Modifier::BOLD)
+                active_selection(theme)
             } else if screen == Screen::Tree && self.tree.is_none() {
                 base.add_modifier(Modifier::DIM)
             } else {

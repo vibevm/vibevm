@@ -27,6 +27,7 @@ pub(super) struct FileManagerWidget {
     panes: [Pane; 2],
     owners: [Option<ProbeOwner>; 2],
     focus: usize,
+    host_focused: bool,
     modal: Modal,
     hits: HitMap,
     last_click: Option<(Instant, PathBuf)>,
@@ -41,6 +42,7 @@ impl FileManagerWidget {
             owners: [Some(ProbeOwner::FilesLeft), Some(ProbeOwner::FilesRight)],
             panes: [Pane::new(left.clone()), Pane::new(right.unwrap_or(left))],
             focus: 0,
+            host_focused: true,
             modal: Modal::None,
             hits: Default::default(),
             last_click: None,
@@ -49,6 +51,10 @@ impl FileManagerWidget {
             compare: None,
         }
     }
+    pub(crate) fn set_host_focused(&mut self, focused: bool) {
+        self.host_focused = focused;
+    }
+
     pub(crate) fn with_probe_owner(mut self, left: ProbeOwner, right: Option<ProbeOwner>) -> Self {
         self.owners = [Some(left), right];
         self

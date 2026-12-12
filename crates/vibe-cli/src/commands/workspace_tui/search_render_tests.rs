@@ -95,6 +95,55 @@ fn highlights_unicode_without_byte_column_assumptions() {
 }
 
 #[test]
+fn selected_worktree_row_fills_border_to_border_and_keeps_selection_ink() {
+    use super::super::{
+        WorkspaceApp, search_worktrees::CheckoutIndex, tui_store::dir_meta_cache::DirMeta,
+    };
+    let mut state = SearchState::default();
+    let path = std::path::PathBuf::from("/root");
+    state.open(
+        Screen::Worktrees,
+        true,
+        vec![Item {
+            title: "Branch".into(),
+            subtitle: String::new(),
+            aliases: vec![],
+            category: Category::Worktree,
+            target: Target::Worktree {
+                common_dir: "/git".into(),
+                path: path.clone(),
+            },
+        }],
+    );
+    let mut app = WorkspaceApp::new(Screen::Worktrees, None, path.clone(), None, true);
+    app.dir_cache.insert(DirMeta {
+        path: path.clone(),
+        git_common_dir: Some("/git".into()),
+        worktree_branch: Some("Branch".into()),
+        rainbow_slot: Some(7),
+        ..Default::default()
+    });
+    state.checkouts = CheckoutIndex::collect(&app);
+    let theme = Theme::default();
+    let checkout = state.checkouts.containing(&path).unwrap();
+    assert_ne!(
+        state.checkouts.accent(checkout, &theme).fg,
+        Some(theme.color(Role::Base))
+    );
+    let area = Rect::new(0, 0, 100, 24);
+    let mut buf = Buffer::empty(area);
+    draw(area, &mut buf, &state, &theme, UiLang::En);
+    // 96x22 centered modal, one border cell and three rows above the results.
+    for x in [3, 96] {
+        assert_eq!(buf[(x, 5)].style().bg, Some(theme.color(Role::Accent)));
+    }
+    for (x, ch) in (9..).zip("Branch".chars()) {
+        assert_eq!(buf[(x, 5)].symbol(), ch.to_string());
+        assert_eq!(buf[(x, 5)].style().fg, Some(theme.color(Role::Base)));
+    }
+}
+
+#[test]
 fn preview_distinguishes_all_target_kinds() {
     let targets = [
         Target::Repo {

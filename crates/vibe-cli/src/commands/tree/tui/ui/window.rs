@@ -4,9 +4,9 @@
 //! This is the single dedup home for the centered-popup pattern that the detail
 //! modal (PROP-036 §2.11), the F-key menus (PROP-037 §7.1/§7.2), and the Search
 //! Everywhere window (PROP-037 §7.3) all shared — each one inlined the same
-//! five-step recipe (two-axis `Flex::Center` layout, `Clear`, a rounded `Block`
+//! five-step recipe (two-axis `Flex::Center` layout, `Clear`, a tier-aware `Block`
 //! titled in `theme.title()`, stroked in `theme.border()`, filled with
-//! `theme.panel()`, return `block.inner(popup)`). [`Window::centered`] is that
+//! `theme.surface()`, return `block.inner(popup)`). [`Window::centered`] is that
 //! recipe, once; callers pass a styled title line and their content's outer
 //! size, and get back the inner content rect.
 //!
@@ -24,7 +24,19 @@ use ratatui_widgets::borders::BorderType;
 use ratatui_widgets::clear::Clear;
 use specmark::spec;
 
-use super::super::theme::Theme;
+use super::{Modifier, Role, Style, Theme, active_selection};
+use ratatui_core::symbols::border::Set;
+
+const ASCII_BORDER: Set<'static> = Set {
+    top_left: "+",
+    top_right: "+",
+    bottom_left: "+",
+    bottom_right: "+",
+    vertical_left: "|",
+    vertical_right: "|",
+    horizontal_top: "-",
+    horizontal_bottom: "-",
+};
 
 /// A bordered, titled panel — the base of every modal and the card (PROP-037
 /// §2.3).
@@ -35,11 +47,11 @@ use super::super::theme::Theme;
 pub struct Window;
 
 impl Window {
-    /// Render a centered, rounded, titled popup over `area` and return the inner
+    /// Render a centered, elevated, titled popup over `area` and return the inner
     /// content rect (PROP-037 §2.3).
     ///
-    /// Clears the underlying cells, strokes a rounded border in
-    /// [`Theme::border()`], fills the panel with [`Theme::panel()`], writes
+    /// Clears the underlying cells, strokes a tier-aware border in
+    /// [`Theme::border()`], fills the panel with [`Theme::surface()`], writes
     /// `title` as the border title (callers pass an already-styled line, e.g.
     /// `Line::styled(" Search Everywhere ", theme.title())`), and returns
     /// `block.inner(popup)` for the caller to lay its content into.
@@ -68,12 +80,32 @@ impl Window {
         // Wipe the area under the popup, frame it, then hand back the inner rect
         // for the caller's content. This is the exact sequence modal/menu/search
         // inlined; collecting it here is the PROP-037 §2.1 dedup win.
+        let ascii = theme.tier() == crate::commands::tree::tui::theme::Tier::T0;
+        let block = if ascii {
+            Block::bordered().border_set(ASCII_BORDER)
+        } else {
+            let shadow = Style::new()
+                .fg(theme.color(Role::Muted))
+                .bg(theme.color(Role::Base))
+                .add_modifier(Modifier::DIM);
+            let right = Rect::new(popup.right(), popup.y.saturating_add(1), 1, popup.height);
+            let bottom = Rect::new(popup.x.saturating_add(1), popup.bottom(), popup.width, 1);
+            for edge in [right, bottom] {
+                buf.set_style(edge.intersection(area), shadow);
+            }
+            Block::bordered().border_type(BorderType::Rounded)
+        };
+        let mut title = title.into();
+        for span in &mut title.spans {
+            if span.style.bg.is_none() && title.style.bg.is_none() {
+                span.style = span.style.patch(active_selection(theme));
+            }
+        }
         Widget::render(Clear, popup, buf);
-        let block = Block::bordered()
-            .border_type(BorderType::Rounded)
+        let block = block
             .border_style(theme.border())
-            .title(title.into())
-            .style(theme.panel());
+            .title(title)
+            .style(theme.surface());
         let inner = block.inner(popup);
         Widget::render(block, popup, buf);
         inner
@@ -86,7 +118,7 @@ mod tests {
     use ratatui_core::layout::Position;
 
     /// A centered window paints a rounded border, fills the panel with the
-    /// theme's base background, and leaves a titled, clearable inner rect.
+    /// theme's elevated background, and leaves a titled, clearable inner rect.
     #[test]
     fn centered_draws_a_rounded_titled_panel_and_returns_inner() {
         let area = Rect::new(0, 0, 40, 12);
@@ -119,6 +151,37 @@ mod tests {
 
     /// The returned `inner` is `block.inner(popup)`: inset by one cell on every
     /// side from the centered popup rect.
+    #[test]
+    fn centered_elevates_surface0_draws_shadow_and_uses_ascii_on_t0() {
+        use crate::commands::tree::tui::theme::{PaletteName, Tier};
+        let area = Rect::new(2, 1, 16, 8);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 20, 10));
+        let theme = Theme::default();
+        buf[(16, 6)].set_symbol("x");
+        let _ = Window::centered(area, &mut buf, "Test", 12, 4, &theme);
+        assert_eq!(buf[(5, 4)].bg, theme.color(Role::Surface0));
+        assert_eq!(buf[(5, 3)].bg, theme.color(Role::Accent));
+        assert_eq!(buf[(16, 6)].symbol(), "x");
+        for pos in [(16, 4), (16, 7), (5, 7)] {
+            assert!(buf[pos].modifier.contains(Modifier::DIM));
+            assert_eq!(buf[pos].bg, theme.color(Role::Base));
+        }
+        for pos in [(16, 3), (4, 7), (17, 7), (5, 8)] {
+            assert!(!buf[pos].modifier.contains(Modifier::DIM));
+        }
+        let _ = Window::centered(area, &mut buf, "Test", 16, 8, &theme);
+        for pos in [(18, 2), (3, 9)] {
+            assert!(!buf[pos].modifier.contains(Modifier::DIM));
+        }
+        let ascii = Theme::new(PaletteName::RosePine, Tier::T0);
+        let _ = Window::centered(area, &mut buf, "Test", 12, 4, &ascii);
+        assert_eq!(buf[(4, 3)].symbol(), "+");
+        assert_eq!(buf[(14, 3)].symbol(), "-");
+        assert_eq!(buf[(4, 4)].symbol(), "|");
+        assert!(buf[(5, 3)].modifier.contains(Modifier::REVERSED));
+        assert!(!buf[(16, 4)].modifier.contains(Modifier::DIM));
+    }
+
     #[test]
     fn centered_inner_is_inset_from_the_popup() {
         let area = Rect::new(0, 0, 30, 10);

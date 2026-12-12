@@ -4,7 +4,7 @@ use crate::commands::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::{Role, Theme, worktree_color::WorktreeColorPolicy},
-        ui::{DangerModal, hit_map::HitTarget},
+        ui::{DangerModal, active_selection, hit_map::HitTarget},
     },
 };
 use ratatui_core::{buffer::Buffer, layout::Rect, widgets::Widget};
@@ -48,16 +48,13 @@ impl FileManagerWidget {
                 width
             };
             let pane = &self.panes[i as usize];
+            let focused = self.host_focused && self.focus == i as usize;
             buf.set_stringn(
                 x,
                 area.y,
                 safe(&pane.root.display().to_string()),
                 w as usize,
-                if self.focus == i as usize {
-                    theme.accent()
-                } else {
-                    theme.dim()
-                },
+                if focused { theme.accent() } else { theme.dim() },
             );
             let start = (pane.cursor + 1).saturating_sub(height);
             for (y, (idx, (path, dir))) in pane
@@ -99,7 +96,15 @@ impl FileManagerWidget {
                 }
                 let name = safe(&path.file_name().unwrap_or_default().to_string_lossy());
                 let mark = if pane.marks.contains(path) { '*' } else { ' ' };
-                let cursor = if pane.cursor == idx && self.focus == i as usize {
+                if pane.cursor == idx && self.focus == i as usize {
+                    style = if focused {
+                        active_selection(theme)
+                    } else {
+                        theme.row_selection()
+                    };
+                    buf.set_style(rect, style);
+                }
+                let cursor = if pane.cursor == idx && focused {
                     '>'
                 } else {
                     ' '

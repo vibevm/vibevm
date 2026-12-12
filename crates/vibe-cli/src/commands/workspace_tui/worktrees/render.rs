@@ -1,6 +1,7 @@
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-TUI-WORKTREES");
 use super::*;
 use crate::commands::tree::tui::theme::Tier;
+use crate::commands::tree::tui::ui::{action_pill, active_selection};
 use ratatui_core::{style::Modifier, widgets::Widget};
 use ratatui_widgets::block::Block;
 fn line(a: &mut Rect) -> Rect {
@@ -24,6 +25,7 @@ impl WorkspaceApp {
             return;
         }
         let bar = line(&mut a);
+        buf.set_style(bar, self.theme.status_bar());
         let width = if p.right_pane_visible && a.width >= 2 {
             ((u32::from(a.width) * u32::from(p.split_percent)) / 100).max(1) as u16
         } else {
@@ -67,9 +69,14 @@ impl WorkspaceApp {
                 format!("[{text}]"),
                 usize::from(bar.right() - x),
                 if (hot == 'z' && w.files_focus) || (hot == 'v' && !w.files_focus) {
-                    self.theme.text().add_modifier(Modifier::REVERSED)
+                    active_selection(&self.theme)
+                } else if (hot == 'h' && !p.family_mode)
+                    || (hot == 'z' && !p.right_pane_visible)
+                    || (hot == 'c' && !p.color_heuristic)
+                {
+                    self.theme.status_bar()
                 } else {
-                    self.theme.text()
+                    action_pill(&self.theme)
                 },
             );
             l.pills.push((Rect::new(x, bar.y, end - x, 1), hot));
@@ -160,9 +167,18 @@ impl WorkspaceApp {
             if r.is_empty() {
                 continue;
             }
-            let style =
+            let mut style =
                 self.theme
                     .worktree_accent(tile.token.slot, tile.token.step, &self.color_policy);
+            let current = Some(tile.id) == selected;
+            if current && l.view == View::List && r.height == 1 {
+                style = if w.files_focus {
+                    self.theme.row_selection()
+                } else {
+                    active_selection(&self.theme)
+                };
+                buf.set_style(r, style);
+            }
             if r.height >= 3 && r.width >= 4 {
                 let block = Block::bordered().style(style);
                 let inner = block.inner(r);
@@ -173,7 +189,7 @@ impl WorkspaceApp {
             }
             let text = format!(
                 "{}{}{}",
-                if Some(tile.id) == selected { ">" } else { " " },
+                if current && !w.files_focus { ">" } else { " " },
                 tile.prefix,
                 w.model.nodes[tile.id].label
             );
@@ -191,6 +207,8 @@ impl WorkspaceApp {
         w.layout = l;
         if self.embedded_visible() {
             self.sync_embedded();
+            self.embedded_files
+                .set_host_focused(self.worktrees.files_focus);
             self.embedded_files.draw(
                 right,
                 buf,

@@ -7,7 +7,7 @@
 //!
 //! - [`Window`] — the bordered, titled, centered panel (§2.3). Extracted from
 //!   the three call sites (`modal`, `menu`, `search`) that each inlined the same
-//!   centered-popup pattern. Composes `theme.panel()`/`border()`/`title()`.
+//!   centered-popup pattern. Composes `theme.surface()`/`border()`/`title()`.
 //! - [`Card`] — a `Window` laid out as a labelled vertical form (§2.9 `#card`,
 //!   §8 `#detail-card`): bold field headers, wrapped values, blank-line
 //!   spacing, and the theme `✕` close glyph. The detail modal renders through
@@ -90,6 +90,28 @@ pub(crate) use self::{
 #[allow(dead_code)]
 pub mod data_table;
 pub(crate) mod hit_map;
+#[allow(dead_code)]
+pub(crate) mod keybar;
+#[allow(unused_imports)]
+pub(crate) use self::keybar::{KeyBar, KeyCap};
+
+use super::theme::{Role, Theme};
+use ratatui_core::style::{Modifier, Style};
+
+pub(crate) fn active_selection(theme: &Theme) -> Style {
+    if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+        theme.selection().add_modifier(Modifier::REVERSED)
+    } else {
+        theme.selection()
+    }
+}
+
+pub(crate) fn action_pill(theme: &Theme) -> Style {
+    Style::new()
+        .fg(theme.color(Role::Text))
+        .bg(theme.color(Role::Surface1))
+        .add_modifier(Modifier::BOLD)
+}
 #[allow(unused_imports)]
 pub use data_table::{Align, Column, DataTable, TableGeometry, Width};
 

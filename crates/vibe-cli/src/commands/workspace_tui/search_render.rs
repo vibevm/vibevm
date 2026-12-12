@@ -11,7 +11,7 @@ use super::super::{
     tg_i18n::UiLang,
     tree::tui::{
         theme::{Role, Theme},
-        ui::Window,
+        ui::{Window, active_selection},
     },
 };
 use super::{
@@ -97,7 +97,7 @@ pub(super) fn draw_with_hits(
             Span::styled(
                 format!(" {} ", tab_label(*category, lang)),
                 if index == state.tab_idx {
-                    theme.selection()
+                    active_selection(theme)
                 } else {
                     theme.dim()
                 },
@@ -128,7 +128,14 @@ pub(super) fn draw_with_hits(
             .to_owned()
     };
     Widget::render(Line::styled(description, theme.dim()), hint, buf);
-    draw_results(results, buf, state, theme, lang, hits);
+    draw_results(
+        Rect::new(inner.x, results.y, inner.width, results.height),
+        buf,
+        state,
+        theme,
+        lang,
+        hits,
+    );
     let preview_text = state
         .selected_item()
         .map(|item| target_hint(&item.target, lang))
@@ -142,10 +149,14 @@ pub(super) fn draw_with_hits(
     Widget::render(Line::styled(preview_text, theme.accent()), preview, buf);
     Widget::render(
         Line::styled(
-            lang.tr(
-                "↑/↓ select · Tab scope · Enter open · Esc close",
-                "↑/↓ выбор · Tab категория · Enter открыть · Esc закрыть",
-            ),
+            if theme.tier() == crate::commands::tree::tui::theme::Tier::T0 {
+                "Up/Dn select | Tab scope | Enter open | Esc close"
+            } else {
+                lang.tr(
+                    "↑/↓ select · Tab scope · Enter open · Esc close",
+                    "↑/↓ выбор · Tab категория · Enter открыть · Esc закрыть",
+                )
+            },
             theme.dim(),
         ),
         keys,
@@ -231,11 +242,12 @@ fn draw_hit(
     lang: UiLang,
 ) {
     let base = if selected {
-        theme.selection()
+        active_selection(theme)
     } else {
         theme.text()
     };
     buf.set_style(area, base);
+    let area = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
     let role = match hit.item.category {
         Category::Worktree | Category::Dir | Category::Package => Role::Accent,
         Category::Repo => Role::Rose,
@@ -255,8 +267,17 @@ fn draw_hit(
             .map(|c| checkouts.accent(c, theme)),
         _ => None,
     };
-    let badge_style = accent.unwrap_or(badge_style);
-    let base = accent.map_or(base, |s| base.patch(s));
+    let badge_style = accent.map_or(badge_style, |wt| {
+        Style::new()
+            .fg(wt.fg.unwrap_or(theme.color(Role::Accent)))
+            .bg(theme.color(Role::Surface1))
+            .add_modifier(Modifier::BOLD)
+    });
+    let base = if selected {
+        base
+    } else {
+        accent.map_or(base, |s| base.patch(s))
+    };
     let badge = format!(" {} ", hit.item.category.badge());
     let [badge_area, title_area] = Layout::horizontal([
         Constraint::Length(badge.len() as u16 + 1),
