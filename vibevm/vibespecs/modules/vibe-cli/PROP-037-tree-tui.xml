@@ -216,21 +216,28 @@ mapping from **semantic role tokens** to `Color`. The role set is:
 `gold`, `foam`, `rose`, `selection`, `border`, `paper`, `button_on`,
 `button_off`, plus `vibe_orange` (appended for Vibe-project folder badges) and
 per-palette 8-hue `rainbow()` tables with OKLCH gamut-clamped family shade ramps
-and monochrome override across all seven shipped palettes (Rosé Pine, Catppuccin
-Mocha/Macchiato/Frappé/Latte, Misanthropic Light/Dark). No component names a
-`Color` literal; it names a role or `Theme::worktree_accent`.</PALETTE-TOKENS-REQ></p>
-        <p><FIVE-PALETTES fact="true" status="spec/done">REQ. Five palettes ship, each a complete role→`Color` mapping. **Rosé Pine**
-(the cosmic-violet look already in `theme.rs`) is **canonical-locked**: its
-eleven `Color::Rgb` values are preserved exactly (a snapshot test pins them).
-**Catppuccin Mocha, Macchiato, Frappé** (dark) and **Catppuccin Latte** (light)
-are the canonical Catppuccin values (`accent`←mauve, `love`←red, `gold`←yellow,
-`foam`←teal, `rose`←pink, `muted`←overlay0, `subtext`←subtext0). The canonical
-hex values for all five are normative in the design doc §3.</FIVE-PALETTES></p>
+and monochrome override across all eight shipped palettes (**Misanthropic Dark**
+as the Anthropic-inspired warm obsidian default everywhere, **Midnight** classic
+Midnight Commander blue/cyan, **Rosé Pine**, **Catppuccin Mocha/Macchiato/Frappé/Latte**,
+and **Misanthropic Light**). No component names a `Color` literal; it names a
+role or `Theme::worktree_accent`.</PALETTE-TOKENS-REQ></p>
+        <p><FIVE-PALETTES fact="true" status="spec/done">REQ. Eight palettes ship, each a complete role→`Color` mapping. **Misanthropic Dark**
+is the global default (`Theme::default()` and `DEFAULT_PALETTE = "misanthropic-dark"`),
+tuned with distinct warm charcoal/stone surfaces (`base`, `surface0`, `surface1`)
+that remain visually separated across TrueColor (T3) and 256-colour (T2), warm
+parchment ink, and terracotta `#d97757` accent. **Midnight** (`"midnight"`) provides
+the classic Midnight Commander `#000087` deep-blue panel, elevated slate/navy
+surfaces, `#8cb8e6` crisp light-cyan borders, `#00bed6` bright cyan cursor bar and
+keycap pills, `#ffe650` yellow marked `*` files, and `#6ef08c` green executables.
+**Rosé Pine** remains canonical-locked (its eleven `Color::Rgb` values are
+preserved exactly by snapshot test), alongside **Catppuccin Mocha, Macchiato,
+Frappé** (dark), **Catppuccin Latte** (light), and **Misanthropic Light** (light).</FIVE-PALETTES></p>
         <p><PALETTE-IS-LIGHT fact="true" status="spec/done">REQ. A palette carries an `is_light` flag; `selection` is composed (`accent`
-ground + `base` text, bold), `border` = `muted`, `paper` = `surface0`, and the
-`paper`/`selection` rendering inverts against `is_light` so a light theme's
-detail card reads correctly. The active palette is a `Model` field, persisted
-through the settings system (§9) and overridable at the CLI/env.</PALETTE-IS-LIGHT></p>
+ground + high-contrast ink, bold), `border` = `muted`, `paper` = `surface0`, and
+`Theme::badge(role)` guarantees readable foreground/background contrast (`&gt;= 4.5:1`)
+across all eight palettes and surface roles without dark-on-dark or light-on-light
+collapse. The active palette is a `Model` field, persisted through the settings
+system (§9) and overridable at the CLI/env.</PALETTE-IS-LIGHT></p>
       </palette-tokens>
       <glyph-vocabulary title="2.2.2 Glyph vocabulary">
         <p><GLYPH-CONSTANTS fact="true" status="spec/done">REQ. Every glyph is a constant on the `Theme`, never a hardcoded string at a
@@ -245,10 +252,13 @@ fallback (§2.2.3).</NO-ASCII-SEMANTIC></p>
       </glyph-vocabulary>
       <rendering-tiers title="2.2.3 Rendering tiers">
         <p><FOUR-TIERS fact="true" status="spec/done">REQ. Rendering degrades through four tiers — **3** (truecolor: full RGB, rounded
-frames, braille/blocks), **2** (256-colour: palette quantised to the 6×6×6 cube,
-rounded, blocks), **1** (16 ANSI: role→ANSI mapping, rounded-or-square frames,
-blocks), **0** (explicitly dumb — `TERM=linux` (the Linux VT) or `TERM=dumb`:
-ANSI mono, ASCII `+-|` frames, `#` indicators).</FOUR-TIERS></p>
+or double/single box frames, braille/blocks), **2** (256-colour: palette quantised
+by Euclidean RGB distance across both the 6×6×6 colour cube `16..=231` and the
+24-step xterm grayscale ramp `232..=255` so neutral dark surfaces remain distinct,
+rounded/box frames, blocks), **1** (16 ANSI: role→ANSI mapping, rounded-or-square
+frames, blocks), **0** (explicitly dumb — `TERM=linux` or `TERM=dumb`: ANSI mono
+with `Modifier::REVERSED` on `selection` and `row_selection` full-row cursor bars,
+ASCII `+-|` frames, `#` indicators).</FOUR-TIERS></p>
         <p><TIER-DETECTION fact="true" status="spec/done" action="continue" actionstage="doc" audience="user">REQ. Tier detection is a **pure function** over the environment —
 `detect_tier(colorterm: Option&lt;&amp;str&gt;, term: Option&lt;&amp;str&gt;) -&gt; Tier` (`$COLORTERM`
 first, then `$TERM`; `crossterm` exposes no colour-count API). The TUI reads the
@@ -269,11 +279,13 @@ One source of truth, many projections — never bespoke per-tier rendering in a
 component.</TIER-PROJECTION></p>
       </rendering-tiers>
       <window-aesthetics title="2.2.4 Window aesthetics">
-        <p><WINDOW-AESTHETICS-REQ fact="true" status="spec/done">REQ. A window (§2.3) is not a fallback: it composes a solid `base` panel, a
-rounded frame stroked in `border`, a title rendered as an `accent`-coloured chip,
-interior padding, an optional shadow (so the panel reads as raised), and a
-top-right `[✕]` close affordance. Even at Tier 1 the frame + filled panel +
-title chip carry the "floating panel" reading without truecolor.</WINDOW-AESTHETICS-REQ></p>
+        <p><WINDOW-AESTHETICS-REQ fact="true" status="spec/done">REQ. A window (§2.3) is not a fallback: it composes an elevated solid `surface0`
+panel distinct from the `base` workspace backdrop, a frame stroked in `border`
+(`BorderType::Plain` ASCII on Tier 0, rounded/box on Tier ≥ 1), a title rendered
+as a filled inverse `accent` pill, interior padding, a 1-cell right-and-bottom
+drop shadow on Tier ≥ 1 so the modal visibly floats above the workspace, and
+two-tone Midnight Commander keycap strips (`KeyBar`) and filled active capsules
+across chrome, toolbars, and border-to-border selection bars.</WINDOW-AESTHETICS-REQ></p>
       </window-aesthetics>
       <spacing title="2.2.5 Spacing &amp; rhythm">
         <p><SPACING-REQ fact="true" status="spec/done">REQ. The theme's **spacing** (§2.2) is normative, not decorative: a component

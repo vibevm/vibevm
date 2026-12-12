@@ -1,0 +1,21 @@
+schema = 1
+change = "chg-4f3cc035b05ddeea5dcab9d3e39ce10e"
+delta_identity = "sha256:e5028e18b25e4eb8ff6b2c7fcdf8b1fc62f630192bc70292e39b330a1f6a0ad9"
+
+[[operation]]
+id = "op-001"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#palette-tokens"
+base = "sha256:5c43b2baa4abfa6e43078e3f3bee15f9ab8d206753a43f1795debd748f8ffb49"
+result = "sha256:48e3867640464a344f70d83510307a187a35b438f0024009e40a2e8d5365bb2d"
+
+[[operation]]
+id = "op-002"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#rendering-tiers"
+base = "sha256:312168e55b3b11affe45af012c40e0b3ab68e61d4ae01cfa62453f626cc2b511"
+result = "sha256:c402fa6b7c86463b6fa6163c59197456f7cf856368d83e0648099e068f89611e"
+
+[[operation]]
+id = "op-003"
+target = "spec://org.vibevm.core/vibevm/modules/vibe-cli/PROP-037#window-aesthetics"
+base = "sha256:619cc7f40b8cc5008bde485cf6022d9dd855bbce9fb85fe73c1a91a3af8bf48f"
+result = "sha256:1b409a5d32fdae66ed76d4cdbf712c002eee350075cd98d63f7a8d8fdf03ba24"
