@@ -179,7 +179,6 @@ impl FileManagerWidget {
                         }
                     }
                 }
-                let name = safe(&path.file_name().unwrap_or_default().to_string_lossy());
                 let mark = if pane.marks.contains(path) { '*' } else { ' ' };
                 if pane.cursor == idx && self.focus == i as usize {
                     style = if focused {
@@ -197,6 +196,17 @@ impl FileManagerWidget {
                 let parent = idx == 0
                     && pane.filter.is_empty()
                     && (pane.panelized || pane.root.parent() == Some(path));
+                let name = if pane.panelized && !parent {
+                    safe(
+                        &path
+                            .strip_prefix(&pane.root)
+                            .unwrap_or(path)
+                            .display()
+                            .to_string(),
+                    )
+                } else {
+                    safe(&path.file_name().unwrap_or_default().to_string_lossy())
+                };
                 let label = if parent {
                     "/..".into()
                 } else {
@@ -205,6 +215,11 @@ impl FileManagerWidget {
                         if *dir { "/" } else { "" }
                     )
                 };
+                // Find results without metadata can use the empty detail columns.
+                if pane.panelized && !parent && !brief && meta.is_none() {
+                    buf.set_stringn(rect.x, rect.y, label, rect.width as usize, style);
+                    continue;
+                }
                 for &(cx, cw, col) in &cols {
                     if brief && cx != left {
                         continue;

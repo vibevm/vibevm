@@ -30,11 +30,21 @@ pub(super) fn draw(e: &mut MarkdownEditor, sheet: Rect, buf: &mut Buffer, t: &Th
         }
         let dirty = if e.is_dirty() { " *" } else { "" };
         let ro = if read { " [RO]" } else { "" };
+        let label = std::path::Path::new(&e.title)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty() && e.title.contains(['/', '\\']))
+            .unwrap_or(&e.title);
+        let width = if e.mode == PreviewMode::Split && inner.width >= 44 {
+            inner.width / 2
+        } else {
+            inner.width
+        };
         buf.set_stringn(
             inner.x + 1,
             sheet.y,
-            format!(" {}{dirty}{ro} ", e.title),
-            inner.width as usize - 2,
+            format!(" {label}{dirty}{ro} "),
+            width as usize - 2,
             t.selection(),
         );
     }
@@ -50,6 +60,9 @@ pub(super) fn draw(e: &mut MarkdownEditor, sheet: Rect, buf: &mut Buffer, t: &Th
     };
     if framed {
         buf.set_string(mid, sheet.y, top, t.accent());
+        if inner.right() - mid >= 12 {
+            buf.set_string(mid + 2, sheet.y, " Preview ", t.header());
+        }
         buf.set_string(mid, sheet.bottom() - 1, bottom, t.accent());
     }
     for y in inner.y..inner.bottom() {

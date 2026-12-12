@@ -121,6 +121,8 @@ impl Pane {
         self.filter.clear();
         self.pending_focus = None;
         self.meta.clear();
+        self.rows.clear();
+        self.parent = None;
         self.order = paths.into_iter().map(|p| (p, false)).collect();
         self.sort_rows();
     }

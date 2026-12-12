@@ -79,7 +79,9 @@ mod segmented_switch;
 #[allow(unused_imports)]
 pub(crate) use self::{
     danger_modal::{DangerModal, DangerModalState, DangerOutcome},
-    markdown_editor::{EditorOutcome, MarkdownEditor, MarkdownEditorConfig, PreviewMode},
+    markdown_editor::{
+        EditorOutcome, EditorWidthMode, MarkdownEditor, MarkdownEditorConfig, PreviewMode,
+    },
     markdown_highlight::render_markdown,
     primitives::{
         Badge, EmptyState, SectionHeader, StatusPill, StatusState, Toast, ToastKind, format_bytes,

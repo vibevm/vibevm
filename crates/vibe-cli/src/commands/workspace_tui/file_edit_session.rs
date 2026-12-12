@@ -104,6 +104,7 @@ impl FileEditSession {
             MarkdownEditorConfig::document(path.display().to_string(), lang).with_base_dir(dir);
         let mut editor =
             MarkdownEditor::with_config(text.strip_suffix('\n').unwrap_or(&text), config);
+        editor.width_mode = crate::commands::tree::tui::ui::EditorWidthMode::FitToScreen;
         if let Some(n) = line {
             editor.set_cursor_line(n);
         }
@@ -296,6 +297,46 @@ mod tests {
     use super::*;
     use file_manager::FileManagerAction as A;
     use ratatui_crossterm::crossterm::event::{KeyEvent, KeyModifiers as M};
+    #[test]
+    fn polish_01_file_edit_fits_screen_and_bounds_split_header_while_keeping_status_path()
+    -> Result<()> {
+        for name in [
+            "README.md",
+            "very_long_filename_exceeding_split_column_width_limit_here.md",
+        ] {
+            let tmp = tempfile::tempdir()?;
+            let root = tmp.path().to_owned();
+            let path = root.join(name);
+            fs::write(&path, "# Title")?;
+            let mut a = WorkspaceApp::new(Screen::Files, None, root.clone(), None, true);
+            a.files.visible_probe_requests(&mut a.prober);
+            a.files.apply_probe_updates(
+                dir_prober::ProbeOwner::FilesLeft,
+                dir_prober::Update::Files(vec![(path, false)], false),
+            );
+            let f4 = Event::Key(KeyEvent::new(K::F(4), M::NONE));
+            let _ = shell::handle(&f4, &mut a)?;
+            let _ = shell::handle(&f4, &mut a)?;
+            let area = Rect::new(0, 0, 100, 16);
+            let mut b = Buffer::empty(area);
+            a.draw_edit(area, &mut b);
+            let row = |y| (0..100).map(|x| b[(x, y)].symbol()).collect::<String>();
+            assert_eq!(b[(0, 2)].symbol(), "╔");
+            assert_eq!(b[(99, 2)].symbol(), "╗");
+            assert_eq!(b[(50, 2)].symbol(), "╦");
+            assert!(row(2).starts_with(&format!("╔═ {}", &name[..9])));
+            assert_eq!(
+                row(2)
+                    .split_once('╦')
+                    .unwrap()
+                    .1
+                    .trim_matches(['═', '╗', ' ']),
+                "Preview"
+            );
+            assert!(row(14).contains(root.file_name().unwrap().to_str().unwrap()));
+        }
+        Ok(())
+    }
     #[test]
     fn save_and_close_rechecks_pending_and_existing_targets() -> Result<()> {
         let tmp = tempfile::tempdir()?;

@@ -233,13 +233,31 @@ impl FileManagerWidget {
         if r.is_empty() {
             return;
         }
-        buf.set_stringn(
-            r.x,
-            r.y,
-            render::safe(&text),
-            r.width as usize,
-            theme.text(),
-        );
+        let text = render::safe(&text);
+        let width = r.width as usize;
+        let mut start = 0;
+        if labels.is_empty() {
+            if let Some(cursor) = text.rfind('|') {
+                let mut cells = 1;
+                for (i, c) in text[..cursor].char_indices().rev() {
+                    cells += ratatui_core::text::Span::raw(&text[i..i + c.len_utf8()]).width();
+                    if cells > width {
+                        start = i + c.len_utf8();
+                        break;
+                    }
+                }
+            }
+            if r.height >= 3 {
+                buf.set_stringn(
+                    r.x,
+                    r.bottom() - 1,
+                    "[ Enter: OK ]   [ Esc: Cancel ]",
+                    width,
+                    theme.dim(),
+                );
+            }
+        }
+        buf.set_stringn(r.x, r.y, &text[start..], width, theme.text());
         if r.height < 2 {
             return;
         }
@@ -276,9 +294,42 @@ mod tests {
     use std::fs;
 
     fn draw(w: &mut FileManagerWidget) -> String {
+        screen(w, Rect::new(0, 0, 90, 12))
+    }
+    #[test]
+    fn polish_01_panelize_resets_cursor_shows_relpath_and_long_f5_prompt_keeps_cursor_and_hint()
+    -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let left = tmp.path();
+        let right = left
+            .join("界".repeat(32))
+            .join("x".repeat(60))
+            .join("deep_tail_dir");
+        let rel = Path::new("sub").join("item.rs");
+        fs::create_dir_all(&right)?;
+        fs::create_dir(left.join("sub"))?;
+        fs::write(left.join(&rel), "item")?;
+        let mut w = FileManagerWidget::new(FileManagerMode::DualPane, left.into(), Some(right));
+        for _ in 0..2 {
+            w.panes[0].cursor = 0;
+            w.panes[0].set_panelized(vec![left.join(&rel)]);
+            assert_eq!(w.panes[0].cursor, 1);
+        }
+        let area = Rect::new(0, 0, 80, 10);
+        assert!(screen(&mut w, area).contains(&rel.display().to_string()));
+        w.handle(
+            &Event::Key(KeyEvent::new(K::F(5), M::NONE)),
+            &mut DirMetaCache::default(),
+        );
+        let dialog = screen(&mut w, Rect::new(0, 0, 80, 12));
+        let row = |y: usize| dialog.chars().skip(80 * y).take(80).collect::<String>();
+        assert!(row(5).contains("deep_tail_dir|"), "{dialog}");
+        assert!(row(7).contains("[ Enter: OK ]"));
+        Ok(())
+    }
+    fn screen(w: &mut FileManagerWidget, area: Rect) -> String {
         let settings = TreeSettings::new();
         let prefs = settings.load();
-        let area = Rect::new(0, 0, 90, 12);
         let mut buf = Buffer::empty(area);
         w.draw(
             area,

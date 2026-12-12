@@ -72,7 +72,10 @@ fn walk(root: PathBuf, [pattern, content]: [String; 2], cancel: Arc<AtomicBool>,
             let path = entry.path();
             let Ok(meta) = fs::symlink_metadata(&path) else { continue };
             if vibe_reflink::is_symlink_or_junction(&meta) { continue; }
-            if meta.is_dir() { stack.push(path); continue; }
+            if meta.is_dir() {
+                if entry.file_name() != ".git" { stack.push(path); }
+                continue;
+            }
             if !meta.is_file() || !matches_mask(&mask, &entry.file_name().to_string_lossy()) { continue; }
             let number = if query.is_empty() { None } else {
                 let Some(n) = line(&path, &query) else { continue };

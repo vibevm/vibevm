@@ -213,11 +213,39 @@ impl ArchiveBrowser {
     pub fn draw(&self, a: Rect, b: &mut Buffer, t: &Theme, h: &mut HitMap) {
         if a.height < 2 || a.width == 0 { return; }
         let title = format!("{} {}:/{}", self.status, self.path.display(), self.cwd);
+        if a.height >= 5 && a.width >= 8 {
+            let [tl, edge, tr, side, bl, br] = if t.tier().uses_ascii_frames() {
+                ["+", "-", "+", "|", "+", "+"]
+            } else {
+                ["╔", "═", "╗", "║", "╚", "╝"]
+            };
+            let width = a.width as usize - 2;
+            let line = edge.repeat(width);
+            let border = t.accent();
+            b.set_string(a.x, a.y, format!("{tl}{line}{tr}"), border);
+            b.set_string(a.x, a.bottom()-2, format!("{bl}{line}{br}"), border);
+            b.set_stringn(a.x+2, a.y, sanitize(&title), width-2, t.status_bar());
+            let offset = (self.cursor+1).saturating_sub((a.height-3) as usize);
+            let blank = " ".repeat(width);
+            for (i,y) in (offset..).zip(a.y+1..a.bottom()-2) {
+                b.set_string(a.x, y, side, border);
+                b.set_string(a.right()-1, y, side, border);
+                let name = self.rows.get(i).map_or("", String::as_str);
+                let (prefix, style) = if i == self.cursor {
+                    ("> ", crate::commands::tree::tui::ui::active_selection(t))
+                } else {
+                    ("  ", if name.ends_with('/') { t.accent() } else { t.panel() })
+                };
+                b.set_string(a.x+1, y, &blank, style);
+                b.set_stringn(a.x+1, y, format!("{prefix}{name}"), width, style);
+            }
+        } else {
         b.set_stringn(a.x,a.y,sanitize(&title),a.width as usize,t.status_bar());
         let offset = (self.cursor+1).saturating_sub(a.height as usize-2);
         let rows = self.rows.iter().enumerate().skip(offset).take(a.height as usize-2)
             .map(|(i,s)| Line::styled(s.as_str(), if i==self.cursor { t.selection() } else { t.panel() }));
         Paragraph::new(rows.collect::<Vec<_>>()).style(t.panel()).render(Rect::new(a.x,a.y+1,a.width,a.height-2),b);
+        }
         bar(a,b,t,h,[("3","View"),("5","Extract"),("10","Exit")]);
     }
 }

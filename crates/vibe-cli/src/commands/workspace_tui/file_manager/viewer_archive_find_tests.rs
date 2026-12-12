@@ -59,6 +59,48 @@ fn archive_vfs_browses_zip_and_targz_and_refuses_traversal_and_symlink_dest() ->
     Ok(())
 }
 #[test]
+fn polish_01_find_skips_dot_git_and_archive_draws_closed_mc_frame() -> Result<()> {
+    use crate::commands::tree::tui::settings::TreeSettings;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    for name in [".git/HEAD", ".gitignore", "sub/item.rs"] {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, "data")?;
+    }
+    let zip = root.join("z.zip");
+    let mut z = zip::ZipWriter::new(fs::File::create(&zip)?);
+    z.start_file("docs/a.txt", zip::write::SimpleFileOptions::default())?;
+    z.write_all(b"text")?;
+    z.finish()?;
+    let mut m = FindFileModal::new(root.into());
+    m.handle_key(key(K::Enter));
+    let start = std::time::Instant::now();
+    while m.running() {
+        assert!(start.elapsed().as_secs() < 5);
+        m.tick();
+        std::thread::yield_now();
+    }
+    let FindOutcome::Panelize(paths) = m.handle_key(key(K::F(5))) else {
+        panic!("expected results")
+    };
+    for name in [".gitignore", "sub/item.rs", "z.zip"] {
+        assert!(paths.contains(&root.join(name)));
+    }
+    assert!(!paths.contains(&root.join(".git/HEAD")));
+    let settings = TreeSettings::new();
+    let t = settings.theme(&settings.load());
+    let a = Rect::new(0, 0, 80, 10);
+    let mut b = Buffer::empty(a);
+    ArchiveBrowser::open(&zip)?.draw(a, &mut b, &t, &mut HitMap::default());
+    for (pos, s) in [((0, 0), "╔"), ((79, 0), "╗"), ((0, 8), "╚"), ((79, 8), "╝")] {
+        assert_eq!(b[pos].symbol(), s);
+    }
+    let row: String = (0..80).map(|x| b[(x, 1)].symbol()).collect();
+    assert!(row.contains("> /.."));
+    Ok(())
+}
+#[test]
 fn find_panelize_and_cancel() -> Result<()> {
     use std::time::{Duration, Instant};
     let root = tempfile::tempdir()?;
