@@ -60,7 +60,7 @@ fn archive_vfs_browses_zip_and_targz_and_refuses_traversal_and_symlink_dest() ->
 }
 #[test]
 fn polish_01_find_skips_dot_git_and_archive_draws_closed_mc_frame() -> Result<()> {
-    use crate::commands::tree::tui::settings::TreeSettings;
+    use crate::commands::tree::tui::theme::{PaletteName, Tier};
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
     for name in [".git/HEAD", ".gitignore", "sub/item.rs"] {
@@ -88,16 +88,17 @@ fn polish_01_find_skips_dot_git_and_archive_draws_closed_mc_frame() -> Result<()
         assert!(paths.contains(&root.join(name)));
     }
     assert!(!paths.contains(&root.join(".git/HEAD")));
-    let settings = TreeSettings::new();
-    let t = settings.theme(&settings.load());
+    let archive = ArchiveBrowser::open(&zip)?;
     let a = Rect::new(0, 0, 80, 10);
-    let mut b = Buffer::empty(a);
-    ArchiveBrowser::open(&zip)?.draw(a, &mut b, &t, &mut HitMap::default());
-    for (pos, s) in [((0, 0), "╔"), ((79, 0), "╗"), ((0, 8), "╚"), ((79, 8), "╝")] {
-        assert_eq!(b[pos].symbol(), s);
+    for (tier, corners) in [(Tier::T3, ["╔", "╗", "╚", "╝"]), (Tier::T0, ["+"; 4])] {
+        let t = Theme::new(PaletteName::MisanthropicDark, tier);
+        let mut b = Buffer::empty(a);
+        archive.draw(a, &mut b, &t, &mut HitMap::default());
+        let actual = [(0, 0), (79, 0), (0, 8), (79, 8)].map(|pos| b[pos].symbol());
+        assert_eq!(actual, corners);
+        let row: String = (0..80).map(|x| b[(x, 1)].symbol()).collect();
+        assert!(row.contains("> /.."));
     }
-    let row: String = (0..80).map(|x| b[(x, 1)].symbol()).collect();
-    assert!(row.contains("> /.."));
     Ok(())
 }
 #[test]
