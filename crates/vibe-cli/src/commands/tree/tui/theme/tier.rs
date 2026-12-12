@@ -40,7 +40,6 @@ impl Tier {
     }
 
     /// Whether this tier falls back to ASCII `+-|` frames (`Tier::T0` only).
-    #[cfg(test)]
     #[must_use]
     pub fn uses_ascii_frames(self) -> bool {
         self == Tier::T0
