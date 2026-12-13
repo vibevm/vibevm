@@ -255,7 +255,7 @@ pub(crate) fn launch_request(
             let is_primary =
                 worktree_exit::is_primary_worktree_readonly(Path::new(common_line), &target)?;
             admit_existing(&target, is_primary, &mods, interactive)?;
-            Ok(start(ctx, origin_cwd, &target, request)?.code)
+            Ok(start(ctx, origin_cwd, &target, request, None)?.code)
         } else {
             let (source, kind) = launch::resolve_source_project(
                 origin_cwd,
@@ -271,6 +271,7 @@ pub(crate) fn launch_request(
                 Some(&donor),
                 request,
                 LaunchDisposition::Wait,
+                None,
             )?
             .code)
         };
@@ -485,7 +486,7 @@ pub(crate) fn launch_request(
         };
         request.name = Some(names[i].clone());
     }
-    let active_agent_lease = vibe_wt::lease::acquire_agent_lease(
+    let active_agent_lease = vibe_wt::lease::acquire_agent_session_lease(
         &repo.git_common_dir,
         &lease.path,
         Some(&lease.branch),
@@ -496,7 +497,8 @@ pub(crate) fn launch_request(
     }
     lease.verify(&repo)?;
     let terminal = TerminalState::capture()?;
-    let outcome = start(ctx, origin_cwd, &lease.path, request);
+    let lease_owners = env.merged_lease_owners(active_agent_lease.owner_proof());
+    let outcome = start(ctx, origin_cwd, &lease.path, request, Some(&lease_owners));
     let restore_res = terminal.restore();
     active_agent_lease.release();
     restore_res?;
@@ -537,6 +539,7 @@ fn start(
     origin_cwd: &Path,
     target: &Path,
     request: Request,
+    lease_owners: Option<&str>,
 ) -> Result<launch::ChildOutcome> {
     let (source, kind) =
         launch::resolve_source_project(origin_cwd, target, request.vibe_dir.as_deref(), "none")?;
@@ -548,6 +551,7 @@ fn start(
         None,
         request,
         LaunchDisposition::Wait,
+        lease_owners,
     )
 }
 

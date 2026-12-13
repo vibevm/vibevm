@@ -305,3 +305,186 @@ fn agent_exit_releases_lease_before_plus_remove_and_sigkill_crash_auto_reaps_on_
     assert!(sentinel.exists());
     assert!(records(&leases_dir).is_empty());
 }
+
+#[test]
+fn orchestrator_vibe_agent_forwards_lease_owners_and_merges_finished_children_into_leased_parent() {
+    fn wait_until_timeout(what: &str, timeout: Duration, mut check: impl FnMut() -> bool) {
+        let deadline = Instant::now() + timeout;
+        while !check() {
+            assert!(Instant::now() < deadline, "timeout waiting for {what}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let f = Fixture::new();
+    let clean_vibe = || {
+        let mut c = f.command();
+        c.env_remove("VWT_LEASE_OWNERS")
+            .env_remove("ORCA_TERMINAL_HANDLE");
+        c
+    };
+    let orch_wt = f.link("orch-parent");
+    let orch = f.home.path().join("orch.sh");
+    let sub = f.home.path().join("sub_commit.sh");
+    fs::write(
+        &sub,
+        r#"set -eu
+printf '%s\n' "${VWT_LEASE_OWNERS:-}" >> "$VIBE_SUB_PROOFS"
+[ -n "$VIBE_RECORD_PATH" ]
+pwd -P > "$VIBE_RECORD_PATH"
+printf 'payload\n' > "$VIBE_SUB_FILE"
+git add "$VIBE_SUB_FILE"
+git commit -qm "add $VIBE_SUB_FILE"
+exit 0
+"#,
+    )
+    .unwrap();
+    fs::write(&orch, r#"set -eu
+printf '%s' "${VWT_LEASE_OWNERS:-}" > "$VIBE_ORCH_PROOF"
+printf ready > "$VIBE_TEST_READY"
+i=0
+while [ ! -f "$VIBE_ORCH_GO" ] && [ ! -f "$VIBE_TEST_RELEASE" ] && [ "$i" -lt 200 ]; do
+    sleep 0.05; i=$((i+1))
+done
+if [ -f "$VIBE_TEST_RELEASE" ]; then exit 0; fi
+[ -f "$VIBE_ORCH_GO" ]
+VIBE_RECORD_PATH="$VIBE_SUB1_PATH" VIBE_SUB_FILE=sub1.txt "$VIBE_BIN" agent sub_commit +child=sub-1 +merge --no-prefix
+VIBE_RECORD_PATH="$VIBE_SUB2_PATH" VIBE_SUB_FILE=sub2.txt "$VIBE_BIN" agent sub_commit +child=sub-2 +keep --no-prefix
+(cd "$(cat "$VIBE_SUB2_PATH")" && "$VIBE_BIN" wt merge --target orch-parent)
+if [ "$(uname -s)" = Linux ]; then
+    VIBE_RECORD_PATH="$VIBE_SUB3_PATH" VIBE_SUB_FILE=sub3.txt "$VIBE_BIN" agent sub_commit +child=sub-3 +keep --no-prefix
+    (cd "$(cat "$VIBE_SUB3_PATH")" && env -u VWT_LEASE_OWNERS "$VIBE_BIN" wt merge --target orch-parent)
+fi
+printf ok > "$VIBE_ORCH_DONE"
+i=0
+while [ ! -f "$VIBE_TEST_RELEASE" ] && [ "$i" -lt 200 ]; do
+    sleep 0.05; i=$((i+1))
+done
+[ -f "$VIBE_TEST_RELEASE" ]
+printf exited > "$VIBE_TEST_EXITED"
+exit 0
+"#).unwrap();
+    let launcher = |name: &str, path: &Path| {
+        format!(
+            "[launchers.{name}]\nkind='claude'\ncommand=['sh','{}']\n",
+            path.display()
+        )
+    };
+    let config = launcher("orch", &orch) + &launcher("sub_commit", &sub);
+    fs::write(f.home.path().join("settings/agents.toml"), config).unwrap();
+    let barrier = Barrier::new(&f, 4);
+    let proof = f.markers_dir.join("proof");
+    let go = f.markers_dir.join("go");
+    let done = f.markers_dir.join("done");
+    let proofs = f.markers_dir.join("sub_proofs");
+    let paths = ["sub1", "sub2", "sub3"].map(|name| f.markers_dir.join(name));
+    let child = clean_vibe()
+        .args(["agent", "orch", "+wt=orch-parent", "--no-prefix"])
+        .env("VIBE_BIN", env!("CARGO_BIN_EXE_vibe"))
+        .env("VIBE_ORCH_PROOF", &proof)
+        .env("VIBE_TEST_READY", &barrier.ready)
+        .env("VIBE_ORCH_GO", &go)
+        .env("VIBE_ORCH_DONE", &done)
+        .env("VIBE_TEST_RELEASE", &barrier.release)
+        .env("VIBE_TEST_EXITED", &barrier.exited)
+        .env("VIBE_SUB_PROOFS", &proofs)
+        .env("VIBE_SUB1_PATH", &paths[0])
+        .env("VIBE_SUB2_PATH", &paths[1])
+        .env("VIBE_SUB3_PATH", &paths[2])
+        .spawn()
+        .unwrap();
+    let mut guard = ChildGuard {
+        child: Some(child),
+        release_file: barrier.release.clone(),
+    };
+    let timeout = Duration::from_secs(15);
+    wait_until_timeout("orch ready", timeout, || barrier.ready.exists());
+    let orch_proof = fs::read_to_string(proof).unwrap();
+    assert!(!orch_proof.is_empty(), "missing orchestrator lease proof");
+    let Some((scope_hex, secret_hex)) = orch_proof.split_once(':') else {
+        panic!("invalid proof")
+    };
+    assert!(scope_hex.len() == 16 && secret_hex.len() == 32);
+    let leases = f.common.join("vwt/leases");
+    let files = records(&leases);
+    assert_eq!(files.len(), 1);
+    let raw = fs::read_to_string(&files[0]).unwrap();
+    let rec: AgentLeaseRecord = serde_json::from_str(&raw).unwrap();
+    assert_eq!(rec.worktree_path, orch_wt.canonicalize().unwrap());
+    assert!(rec.owner_proof_sha256.is_some());
+    #[cfg(target_os = "linux")]
+    assert!(rec.ancestry_ticks.is_some() && rec.boot_id.is_some() && rec.pid_ns_id.is_some());
+    assert!(!raw.contains(&orch_proof) && !raw.contains(secret_hex));
+
+    let external = |branch: &str, file: &str| {
+        let dir = f.home.path().join(branch);
+        let path = dir.to_str().unwrap();
+        git(&orch_wt, &["worktree", "add", "-qb", branch, path]);
+        fs::write(dir.join(file), "payload\n").unwrap();
+        git(&dir, &["add", file]);
+        git(&dir, &["commit", "-qm", file]);
+        dir
+    };
+    let ext_foreign = external("ext-foreign", "foreign.txt");
+    let ext_delegated = external("ext-delegated", "delegated.txt");
+    let merge = ["wt", "merge", "--target", "orch-parent"];
+    let mut foreign = clean_vibe();
+    foreign.current_dir(&ext_foreign).args(merge);
+    let out = foreign.output().unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("leased by agent"),
+        "{out:?}"
+    );
+    assert!(!orch_wt.join("foreign.txt").exists());
+    ok(clean_vibe()
+        .current_dir(&ext_delegated)
+        .env("VWT_LEASE_OWNERS", &orch_proof)
+        .args(merge)
+        .output()
+        .unwrap());
+    assert!(orch_wt.join("delegated.txt").is_file() && !ext_delegated.join(".git").exists());
+    let list = Command::new("git")
+        .current_dir(&orch_wt)
+        .args(["worktree", "list", "--porcelain"])
+        .output()
+        .unwrap();
+    assert!(list.status.success());
+    assert!(!String::from_utf8_lossy(&list.stdout).contains("/ext-delegated"));
+
+    fs::write(go, "1").unwrap();
+    wait_until_timeout("orch done", timeout, || {
+        if let Some(status) = guard.child.as_mut().unwrap().try_wait().unwrap() {
+            panic!("orch exited early: {status}; see inherited output");
+        }
+        fs::read_to_string(&done).is_ok_and(|s| s == "ok")
+    });
+    assert_eq!(fs::read_to_string(done).unwrap(), "ok");
+    let proofs = fs::read_to_string(proofs).unwrap();
+    let expected = if cfg!(target_os = "linux") { 3 } else { 2 };
+    let mut children = std::collections::HashSet::new();
+    assert_eq!(proofs.lines().count(), expected);
+    for line in proofs.lines() {
+        let (first, second) = line.split_once(',').unwrap();
+        assert!(first == orch_proof && !second.is_empty() && second != orch_proof);
+        assert!(!second.contains(',') && children.insert(second));
+    }
+    for (i, path) in paths.iter().take(expected).enumerate() {
+        let recorded = fs::read_to_string(path).unwrap();
+        let dir = Path::new(recorded.trim_end());
+        assert!(dir.is_absolute() && !dir.join(".git").exists());
+        assert!(orch_wt.join(format!("sub{}.txt", i + 1)).is_file());
+    }
+    assert!(matches!(
+        inspect_worktree_lease_readonly(&f.common, &orch_wt),
+        Ok(Some((_, true)))
+    ));
+    fs::write(barrier.release, "1").unwrap();
+    let mut exit_status = None;
+    wait_until_timeout("orch exit", timeout, || {
+        exit_status = guard.child.as_mut().unwrap().try_wait().unwrap();
+        exit_status.is_some()
+    });
+    assert!(exit_status.unwrap().success());
+    let _ = guard.disarm();
+    assert!(records(&leases).is_empty());
+}
