@@ -32,16 +32,19 @@ pub(super) fn resolve(
                 );
             }
         }
+        WtCommand::Shell(crate::cli::ShellArgs {
+            action: crate::cli::ShellSubcommand::Init(c),
+        })
+        | WtCommand::ShellInit(c) => print!(
+            "{}",
+            crate::shell::shell_init_with_bin(c.shell, &c.cmd, &c.bin)?
+        ),
         WtCommand::Shell(c) => {
             crate::shell::configure(&c.action, env, policy)?;
             if args.json {
                 print_json(&serde_json::json!({"ok":true}))?;
             }
         }
-        WtCommand::ShellInit(c) => print!(
-            "{}",
-            crate::shell::shell_init_with_bin(c.shell, &c.cmd, &c.bin)?
-        ),
         WtCommand::Internal(c) => match &c.action {
             InternalSubcommand::Complete { shell, index, argv } => print!(
                 "{}",
@@ -57,7 +60,10 @@ pub(super) fn resolve(
             let class = match command {
                 WtCommand::Eval(_)
                 | WtCommand::Hooks(crate::cli::HooksArgs {
-                    action: HooksSubcommand::Status { .. } | HooksSubcommand::Logs { .. },
+                    action:
+                        HooksSubcommand::Status { .. }
+                        | HooksSubcommand::Logs { .. }
+                        | HooksSubcommand::Approved { .. },
                 })
                 | WtCommand::Trash(crate::cli::TrashArgs {
                     action: TrashSubcommand::Status,
@@ -102,4 +108,49 @@ pub(super) fn resolve_readonly_cwd(args: &WtCli) -> WtResult<PathBuf> {
         return Err(commands::invalid("not a directory"));
     }
     Ok(p)
+}
+/// Print the current checkout without opening the family store or reserving slots.
+/// ```
+/// use vibe_wt::cli::print_bare_tty_summary;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn print_bare_tty_summary(chdir: Option<&Path>, env: &WtEnv) -> WtResult<()> {
+    use crate::selector::{resolve_effective_port_slot, unlocked_slot_map};
+    crate::git::audit::without_preview_writes(|| {
+        let cwd = match chdir {
+            Some(d) => d.to_owned(),
+            None => std::env::current_dir()
+                .or_else(|e| env.repo_root_hint.clone().ok_or(e))
+                .map_err(|e| WtError::io(".", e))?,
+        };
+        match crate::RepoContext::discover(&cwd) {
+            Ok(r) if r.worktree_root.is_some() => {
+                let wt = r.worktree_root.as_deref().unwrap_or(&cwd);
+                let slot = resolve_effective_port_slot(&r, &unlocked_slot_map(&r), wt)
+                    .map_or_else(|| "-".into(), |s| s.to_string());
+                let branch = r
+                    .list_worktrees()?
+                    .into_iter()
+                    .find(|w| w.path == wt)
+                    .and_then(|w| w.branch)
+                    .unwrap_or_else(|| "(detached)".into());
+                let dirty = crate::ops_remove::gates::dirty_files_porcelain_z(&r, wt)?;
+                println!(
+                    "Repository: {}\nWorktree: {} ({}, slot {slot}, {} changes)",
+                    safe_text(&r.repo_name),
+                    safe_text(&wt.display().to_string()),
+                    safe_text(&branch),
+                    dirty.len()
+                );
+            }
+            Ok(_) | Err(WtError::NotAGitRepo { .. }) => println!("Not inside a Git worktree."),
+            Err(e) => return Err(e),
+        }
+        println!(
+            "Hint: run `vwt switch` to pick or create a worktree, or `vwt --help` for commands."
+        );
+        Ok(())
+    })
 }

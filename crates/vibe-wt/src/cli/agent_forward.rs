@@ -17,6 +17,7 @@ use std::{
 /// assert_eq!(args.args[0], "codex");
 /// ```
 #[derive(Debug, Clone, clap::Args)]
+#[command(long_about = None)]
 pub struct AgentForwardArgs {
     /// Launcher, worktree selectors, and native arguments.
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -34,7 +35,15 @@ pub fn agent_index(argv: &[OsString]) -> Option<usize> {
 }
 
 /// First argument not consumed by standalone global options.
-fn first_command(argv: &[OsString]) -> usize {
+/// Index of the first command; a missing global operand can advance past the end.
+/// ```
+/// use vibe_wt::cli::agent_forward::first_command;
+/// assert_eq!(first_command(&["-C".into()]),2);
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn first_command(argv: &[OsString]) -> usize {
     let mut i = 0;
     while i < argv.len() {
         let token = argv[i].as_encoded_bytes();

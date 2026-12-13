@@ -12,7 +12,7 @@ use std::{
 /// Produce literal newline-delimited records for the matching wrapper (argv excludes argv[0]).
 /// ```
 /// use vibe_wt::shell::{complete,ShellKind};
-/// assert_eq!(complete(None,ShellKind::Fish,0,&["shel".into()]).lines().collect::<Vec<_>>(),["shell","shell-init"]);
+/// assert_eq!(complete(None,ShellKind::Fish,0,&["shel".into()]).lines().collect::<Vec<_>>(),["shell"]);
 /// ```
 pub fn complete(cwd: Option<&Path>, _shell: ShellKind, index: usize, argv: &[String]) -> String {
     if index > argv.len() {
@@ -61,6 +61,9 @@ pub fn complete(cwd: Option<&Path>, _shell: ShellKind, index: usize, argv: &[Str
             | "rebase"
             | "squash"
             | "promote"
+            | "advance"
+            | "swap"
+            | "move"
             | "relocate"
     ) {
         values.extend(["^", "@", "-", "pr:", "mr:"].map(str::to_owned));

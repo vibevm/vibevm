@@ -4,25 +4,6 @@ use super::*;
 use crate::{RepoContext, lock_guard, ops_switch::SwitchRuntime, picker};
 use std::time::Duration;
 
-pub(super) fn runtime<'a>(
-    display: DisplayPolicy,
-    offline: bool,
-    host: &HostHooks<'a>,
-) -> SwitchRuntime<'a> {
-    let http = host.transport;
-    #[cfg(feature = "forge-http")]
-    let http = http.or(Some(&crate::forge::ReqwestTransport));
-    SwitchRuntime {
-        display,
-        offline,
-        http,
-        cli: host
-            .transport
-            .is_none()
-            .then_some(&crate::forge::ProcessCli),
-        provider: None,
-    }
-}
 fn locks(path: &Path) -> picker::LocksPreviewSummary {
     let probe = || {
         let repo = RepoContext::discover(path)?;
@@ -118,13 +99,11 @@ pub(super) fn pick(
     Ok(true)
 }
 
-#[allow(dead_code)]
 pub(super) struct OwnedRuntime {
     offline: bool,
     #[cfg(feature = "forge-http")]
     transport: Option<crate::forge::ConfiguredReqwestTransport>,
 }
-#[allow(dead_code)]
 pub(super) fn build_runtime(
     offline: bool,
     env: &WtEnv,
@@ -147,7 +126,6 @@ pub(super) fn build_runtime(
     })
 }
 impl OwnedRuntime {
-    #[allow(dead_code)]
     pub(super) fn as_switch_runtime<'a>(
         &'a self,
         display: DisplayPolicy,

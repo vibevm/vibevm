@@ -8,17 +8,20 @@ use clap::Parser;
 use vibe_wt::cli::agent_forward::{agent_index, forward, forward_ctrl_e, forward_mode, mode_index};
 use vibe_wt::{HostHooks, WtCli, WtEnv, WtError, WtResult, run_from_args_with_host};
 
-fn run() -> WtResult<i32> {
-    let mut argv: Vec<_> = std::env::args_os().collect();
-    let env = WtEnv::from_process();
+use std::{ffi::OsString, io::IsTerminal};
+fn run(mut argv: Vec<OsString>, env: &WtEnv, json_err: &mut bool) -> WtResult<i32> {
+    *json_err = false;
+    let has_json = |slice: &[OsString]| slice.iter().any(|a| a.as_encoded_bytes() == b"--json");
     let args = &argv[1..];
     if let Some(i) = agent_index(args) {
-        forward(&args[..i], &args[i + 1..], &env)?;
+        *json_err = has_json(&args[..i]);
+        forward(&args[..i], &args[i + 1..], env)?;
         return Ok(0);
     }
     if let Some(i) = mode_index(args) {
+        *json_err = has_json(&args[..i]);
         if args[i] != "+simple" {
-            forward_mode(args, &env)?;
+            forward_mode(args, env)?;
             return Ok(0);
         }
         if i + 1 != args.len() {
@@ -30,26 +33,106 @@ fn run() -> WtResult<i32> {
         // A targetless switch opens the local picker in either feature build.
         argv[i + 1] = "switch".into();
     }
-    let cli = WtCli::parse_from(argv);
+    let args = &argv[1..];
+    if vibe_wt::cli::agent_forward::first_command(args) == args.len()
+        && !args.iter().any(|a| {
+            matches!(
+                a.as_encoded_bytes(),
+                b"-h" | b"--help" | b"-V" | b"--version"
+            )
+        })
+    {
+        let mut probe = argv.clone();
+        probe.push("recover".into());
+        if let Ok(parsed) = WtCli::try_parse_from(&probe) {
+            *json_err = parsed.json;
+            if !(std::io::stdin().is_terminal()
+                && std::io::stdout().is_terminal()
+                && !parsed.plain
+                && !parsed.json
+                && !env.plain)
+            {
+                if parsed.json {
+                    eprintln!(
+                        "{}",
+                        serde_json::json!({"ok":false,"error":"missing subcommand; run `vwt --help` for usage"})
+                    );
+                } else if !parsed.quiet {
+                    eprintln!(
+                        "Usage: vwt [OPTIONS] <COMMAND>\nTask Groups:
+  Worktrees: switch, init, remove, move, swap
+  Changes & Integration: diff, squash, rebase, advance, merge, publish
+  Inspection & Recovery: list, family, trash, df, doctor
+  Agents & Maintenance: agent, prune, hooks, shell, for-each"
+                    );
+                }
+                return Ok(2);
+            }
+            if !parsed.quiet {
+                vibe_wt::cli::print_bare_tty_summary(parsed.chdir.as_deref(), env)?;
+            }
+            return Ok(0);
+        }
+    }
+    let cli = match WtCli::try_parse_from(&argv) {
+        Ok(cli) => {
+            *json_err = cli.json;
+            cli
+        }
+        Err(err)
+            if matches!(
+                err.kind(),
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+            ) =>
+        {
+            let _ = err.print();
+            return Ok(0);
+        }
+        Err(err) => {
+            *json_err |= args
+                .iter()
+                .take_while(|a| a.as_encoded_bytes() != b"--")
+                .any(|a| a.as_encoded_bytes() == b"--json");
+            if *json_err {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({"ok":false,"error":err.to_string().trim()})
+                );
+            } else {
+                let _ = err.print();
+            }
+            return Ok(2);
+        }
+    };
     run_from_args_with_host(
         cli,
-        &env,
+        env,
         &HostHooks {
-            exec_agent: Some(&|path| forward_ctrl_e(path, &env)),
-            open_full: Some(&|path| {
-                forward_mode(&["-C".into(), path.into(), "+full".into()], &env)
-            }),
+            exec_agent: Some(&|path| forward_ctrl_e(path, env)),
+            open_full: Some(&|path| forward_mode(&["-C".into(), path.into(), "+full".into()], env)),
             ..Default::default()
         },
     )
 }
 
 fn main() {
-    let code = match run() {
+    let mut json_err = false;
+    let code = match run(
+        std::env::args_os().collect(),
+        &WtEnv::from_process(),
+        &mut json_err,
+    ) {
         Ok(code) => code,
         Err(WtError::CommandExit { code, .. }) => code.unwrap_or(1),
         Err(err) => {
-            eprintln!("vwt error: {err}");
+            if json_err {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({"ok":false,"error":err.to_string()})
+                );
+            } else {
+                eprintln!("vwt error: {err}");
+            }
             1
         }
     };

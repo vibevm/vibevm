@@ -5,8 +5,11 @@ specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-
 mod commands;
 mod render_w1;
 use render_w1::*;
+mod render_w2;
 mod selection;
 mod startup;
+mod verbs;
+pub use startup::print_bare_tty_summary;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
@@ -21,7 +24,7 @@ use crate::ops_inspect::{ApprovalsAction, DfReport, ForEachReport, run_approvals
 use crate::ops_merge::{MergeOptions, run_merge_with_purge};
 use crate::ops_remove::{
     PruneOptions, RemovalControls, RemoveOptions, parse_duration_secs, run_prune_observed,
-    run_remove_observed, run_remove_observed_with_purge,
+    run_remove_observed, run_remove_with_controls,
 };
 use crate::ops_switch::{InitOptions, SwitchOptions, run_switch_with_options};
 use crate::ops_trash::drain_trash_with_placeholder;
@@ -137,15 +140,12 @@ fn run(
     let Some(cwd) = startup::resolve(&args, &effective_env, policy)? else {
         return Ok(());
     };
-    let schedule =
-        match &args.command {
-            WtCommand::Init(c) => (!c.hooks.foreground && (c.hooks.background || c.hooks.wait))
-                .then_some(c.hooks.wait),
-            WtCommand::Switch(c) => (!c.hooks.foreground && (c.hooks.background || c.hooks.wait))
-                .then_some(c.hooks.wait),
-            WtCommand::Merge(c) => (!c.foreground && (c.background || c.wait)).then_some(c.wait),
-            _ => None,
-        };
+    let schedule = match &args.command {
+        WtCommand::Init(c) => c.hooks.schedule(),
+        WtCommand::Switch(c) => c.hooks.schedule(),
+        WtCommand::Merge(c) => c.hooks.schedule(),
+        _ => None,
+    };
     crate::hooks::with_scheduling(
         schedule,
         matches!(policy, DisplayPolicy::Json | DisplayPolicy::Quiet),
@@ -242,11 +242,13 @@ fn dispatch(
                 yes: args.yes,
                 is_tty,
             };
+            let owned_runtime =
+                selection::build_runtime(args.offline, effective_env, host.transport.is_some())?;
             let report = run_switch_with_options(
                 &cwd,
                 effective_env,
                 &opts,
-                &selection::runtime(policy, args.offline, host),
+                &owned_runtime.as_switch_runtime(policy, host),
             )?;
             if let Some(f) = ready.filter(|_| cmd.create && !cmd.no_init) {
                 let source = if report.created {
@@ -283,7 +285,7 @@ fn dispatch(
             }
             Ok(())
         }
-        WtCommand::Family(cmd) => super::family::run(&cwd, cmd, args.json, args.plain),
+        WtCommand::Family(cmd) => super::family::run(&cwd, cmd, policy, args.plain),
         WtCommand::Doctor(_) => commands::doctor(&cwd, effective_env, policy),
         WtCommand::List(cmd) => commands::list(&cwd, effective_env, &cmd, policy),
         WtCommand::Remove(cmd) => {
@@ -309,12 +311,13 @@ fn dispatch(
                     })
                 })
                 .transpose()?;
-            let report = run_remove_observed_with_purge(
+            let report = run_remove_with_controls(
                 &cwd,
                 effective_env,
                 &opts,
                 controls,
                 cmd.purge_now,
+                cmd.confirm_kill,
                 host.on_removed,
             )?;
             if args.json {
@@ -355,7 +358,7 @@ fn dispatch(
                 squash: cmd.squash,
                 message: cmd.message,
                 keep: cmd.keep,
-                foreground: cmd.foreground,
+                foreground: cmd.hooks.is_foreground(),
                 yes: args.yes,
                 is_tty,
             };
@@ -384,16 +387,17 @@ fn dispatch(
             Ok(())
         }
         WtCommand::ForEach(cmd) => {
-            let report = crate::ops_inspect::run_for_each_with_output(
+            let report = crate::ops_inspect::run_for_each_with_capture(
                 &cwd,
                 effective_env,
                 &cmd.argv,
                 args.json,
+                cmd.capture_output,
             )?;
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
-                print_for_each(&report);
+                render_w2::print_for_each_human(&report, cmd.capture_output);
             }
             if let Some(failed) = report.results.iter().find(|r| !r.success) {
                 return Err(WtError::CommandExit {
@@ -410,33 +414,25 @@ fn dispatch(
                 ApprovalsSubcommand::Clear { all } => ApprovalsAction::Clear { all },
             };
             let report = run_approvals(&cwd, effective_env, &action)?;
-            if args.json {
-                print_json(&report)?;
-            } else if policy != DisplayPolicy::Quiet {
-                println!(
-                    "Approvals ({}): {} project(s)",
-                    report.action,
-                    report.projects.len()
-                );
-                if report.action == "list" {
-                    for (project, cmds) in &report.projects {
-                        println!("{}:", safe_text(project));
-                        for c in cmds {
-                            println!("  {}", safe_text(c));
-                        }
-                    }
-                }
-            }
-            Ok(())
+            render_w2::print_approvals_report(&report, policy)
         }
         WtCommand::Shell(_) | WtCommand::ShellInit(_) | WtCommand::Statusline(_) => {
             unreachable!("handled before recovery")
         }
         WtCommand::Recover => commands::output_path(&cwd, policy),
-        WtCommand::Hooks(c) => commands::hooks(&cwd, &c.action, policy),
+        WtCommand::Hooks(c) => {
+            commands::hooks(&cwd, effective_env, &c.action, args.yes, is_tty, policy)
+        }
         WtCommand::Eval(c) => commands::eval(&cwd, effective_env, &c, policy),
         WtCommand::Step(c) => commands::step(&cwd, effective_env, &c.action, policy, args.offline),
-        WtCommand::Trash(c) => commands::trash(&cwd, &c.action, policy),
+        WtCommand::Diff(c) => verbs::diff(&cwd, effective_env, c, policy),
+        WtCommand::Squash(c) => verbs::squash(&cwd, effective_env, c, policy),
+        WtCommand::Rebase(c) => verbs::rebase(&cwd, effective_env, c, policy),
+        WtCommand::Advance(c) => verbs::advance(&cwd, effective_env, c, policy),
+        WtCommand::Publish(c) => verbs::publish(&cwd, effective_env, c, policy, args.offline),
+        WtCommand::Swap(c) => verbs::swap(&cwd, effective_env, c, policy),
+        WtCommand::Move(c) => verbs::relocate(&cwd, effective_env, c, policy),
+        WtCommand::Trash(c) => commands::trash(&cwd, effective_env, &c.action, policy),
         WtCommand::Internal(cmd) => match cmd.action {
             InternalSubcommand::Complete { .. } | InternalSubcommand::RunPipeline { .. } => {
                 unreachable!("handled before recovery")

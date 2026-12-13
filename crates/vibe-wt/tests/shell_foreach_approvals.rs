@@ -95,7 +95,7 @@ fn for_each_json_keeps_stdout_pure_and_scrubs_stale_vwt_env() {
         .args(["--json", "for-each", "--", "sh", "-c", script]));
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(json["results"].as_array().unwrap().len(), 1);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("OUT:none:none:none"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("OUT:0:0:none"));
 }
 
 #[test]
