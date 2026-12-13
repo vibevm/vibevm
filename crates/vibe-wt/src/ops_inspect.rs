@@ -3,6 +3,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+mod approvals;
 mod df;
 #[cfg(windows)]
 pub(crate) use df::file_identity;
@@ -25,9 +26,13 @@ use crate::git::{RepoContext, canonicalize_with_parents};
 use crate::ops_remove::gates::{dirty_files_porcelain_z, is_main_worktree};
 use crate::slots::{RepoRegistry, SlotAllocator};
 
+pub use approvals::{
+    ApprovalsAction, ApprovalsReport, run_approvals, run_approvals_with_consent,
+    run_approvals_with_io, run_revoke_approvals,
+};
 pub use extra::{
-    ApprovalsAction, ApprovalsReport, DfEntry, DfReport, ForEachEntryResult, ForEachReport,
-    run_approvals, run_df, run_for_each, run_for_each_with_capture, run_for_each_with_output,
+    DfEntry, DfReport, ForEachEntryResult, ForEachReport, run_df, run_for_each,
+    run_for_each_with_capture, run_for_each_with_output,
 };
 
 /// Three-state JSON value distinguishing omitted (`Absent`), explicit JSON
@@ -359,4 +364,20 @@ fn ahead_behind(repo: &RepoContext, base: &str, branch: &str) -> (Tri<usize>, Tr
         (Some(behind), Some(ahead)) => (Tri::Known(ahead), Tri::Known(behind)),
         _ => (Tri::Absent, Tri::Absent),
     }
+}
+
+fn approvals_path(env: &WtEnv) -> WtResult<PathBuf> {
+    env.approvals_path()
+        .ok_or_else(|| crate::error::WtError::InvalidInput {
+            field: "approvals_path".to_owned(),
+            reason: "cannot resolve `approvals.toml` path without HOME or XDG_CONFIG_HOME"
+                .to_owned(),
+        })
+}
+
+fn project_key(cwd: &Path) -> WtResult<String> {
+    Ok(RepoContext::discover(cwd)?
+        .git_common_dir
+        .to_string_lossy()
+        .into_owned())
 }

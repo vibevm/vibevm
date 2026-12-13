@@ -54,8 +54,34 @@ pub(crate) fn run(
     on_removed: Option<&crate::ops_remove::OnRemoved>,
 ) -> WtResult<RemoveReport> {
     run_with_options(
-        repo, cwd, env, cfg, target, opts, approved, controls, false, None, on_removed,
+        repo,
+        cwd,
+        env,
+        cfg,
+        target,
+        opts,
+        approved,
+        controls,
+        RemovalPolicy {
+            purge_now: false,
+            confirm_kill: false,
+        },
+        None,
+        on_removed,
     )
+}
+pub(crate) struct RemovalPolicy {
+    pub(crate) purge_now: bool,
+    pub(crate) confirm_kill: bool,
+}
+// Merge supplies only its purge preference, never permission to signal holders.
+impl From<bool> for RemovalPolicy {
+    fn from(purge_now: bool) -> Self {
+        Self {
+            purge_now,
+            confirm_kill: false,
+        }
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_with_options(
@@ -67,10 +93,14 @@ pub(crate) fn run_with_options(
     opts: &RemoveOptions,
     approved: &ApprovedHookPlan,
     controls: Option<RemovalControls>,
-    purge_now: bool,
+    policy: impl Into<RemovalPolicy>,
     already_leased_path: Option<&Path>,
     on_removed: Option<&crate::ops_remove::OnRemoved>,
 ) -> WtResult<RemoveReport> {
+    let RemovalPolicy {
+        purge_now,
+        confirm_kill,
+    } = policy.into();
     let store = FamilyStore::new(&repo.git_common_dir);
     let doc = reconcile(&store)?;
     let plan = Plan::build(
@@ -146,6 +176,7 @@ pub(crate) fn run_with_options(
                     &plan.default,
                 ),
                 purge_now,
+                confirm_kill,
                 &guard,
                 on_removed,
             );

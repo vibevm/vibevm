@@ -1,5 +1,4 @@
-//! Disk usage (`vwt df`), cross-worktree execution (`vwt for-each`), and
-//! machine-local hook approvals (`vwt approvals`).
+//! Disk usage and cross-worktree execution.
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
@@ -9,11 +8,10 @@ use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{ApprovalsStore, CliConfigOverrides, ResolvedConfig};
+use crate::config::{CliConfigOverrides, ResolvedConfig};
 use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
 use crate::git::{INHERITED_GIT_PATH_VARS, RepoContext};
-use crate::hooks::HookPhase;
 use crate::ops_inspect::resolve_target_repos;
 use crate::ops_remove::gates::is_main_worktree;
 use crate::slots::SlotAllocator;
@@ -136,62 +134,6 @@ pub struct ForEachReport {
     pub argv: Vec<String>,
     /// Per-worktree execution results.
     pub results: Vec<ForEachEntryResult>,
-}
-
-/// Action executed by [`run_approvals`].
-///
-/// ```
-/// use vibe_wt::ops_inspect::ApprovalsAction;
-///
-/// let act = ApprovalsAction::List { all: false };
-/// assert!(matches!(act, ApprovalsAction::List { all: false }));
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-)]
-pub enum ApprovalsAction {
-    /// List approved hook templates (for current repo, or all repos when `all = true`).
-    List {
-        /// Show approvals for all repositories instead of only the current repository.
-        all: bool,
-    },
-    /// Approve explicit command templates (or all hooks from current `.vwt.toml` if empty).
-    Add {
-        /// Raw command templates to approve for the current repository.
-        commands: Vec<String>,
-    },
-    /// Clear approvals for the current repository (or all repositories when `all = true`).
-    Clear {
-        /// Clear approvals across all repositories.
-        all: bool,
-    },
-}
-
-/// Structured output returned by [`run_approvals`].
-///
-/// ```
-/// use std::collections::BTreeMap;
-/// use vibe_wt::ops_inspect::ApprovalsReport;
-///
-/// let rep = ApprovalsReport {
-///     action: "list".into(),
-///     approvals_path: None,
-///     projects: BTreeMap::new(),
-/// };
-/// assert_eq!(rep.action, "list");
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-)]
-pub struct ApprovalsReport {
-    /// Action performed (`list`, `add`, or `clear`).
-    pub action: String,
-    /// Path to `approvals.toml`, if resolved from [`WtEnv`].
-    pub approvals_path: Option<PathBuf>,
-    /// Exact repo key -> approved raw templates.
-    pub projects: BTreeMap<String, Vec<String>>,
 }
 
 /// Report apparent vs physical CoW disk usage for worktrees in the current
@@ -397,116 +339,4 @@ pub fn run_for_each_with_capture(
         argv: argv.to_vec(),
         results,
     })
-}
-
-/// Inspect, add, or clear machine-local hook approvals in `approvals.toml`.
-///
-/// ```
-/// use std::process::Command;
-/// use vibe_wt::env::WtEnv;
-/// use vibe_wt::ops_inspect::{ApprovalsAction, run_approvals};
-///
-/// let dir = tempfile::tempdir().unwrap();
-/// let mut env = WtEnv::empty();
-/// env.xdg_config_home = Some(dir.path().join("cfg"));
-/// assert!(Command::new("git").args(["init", "-q", "-b", "main"]).current_dir(dir.path()).status().unwrap().success());
-/// let added = run_approvals(dir.path(), &env, &ApprovalsAction::Add { commands: vec!["cargo check".into()] }).unwrap();
-/// assert_eq!(added.projects.len(), 1);
-/// let cleared = run_approvals(dir.path(), &env, &ApprovalsAction::Clear { all: false }).unwrap();
-/// assert!(cleared.projects.is_empty());
-/// ```
-#[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
-)]
-pub fn run_approvals(
-    cwd: &Path,
-    env: &WtEnv,
-    action: &ApprovalsAction,
-) -> WtResult<ApprovalsReport> {
-    let approvals_path = env.approvals_path().ok_or_else(|| WtError::InvalidInput {
-        field: "approvals_path".to_owned(),
-        reason: "cannot resolve `approvals.toml` path without HOME or XDG_CONFIG_HOME".to_owned(),
-    })?;
-    let mut store = ApprovalsStore::load(&approvals_path)?;
-
-    match action {
-        ApprovalsAction::List { all } => {
-            let projects = if *all {
-                store.projects
-            } else {
-                let repo = RepoContext::discover(cwd)?;
-                let key = repo.git_common_dir.to_string_lossy().into_owned();
-                report_project(&store, &key)
-            };
-            Ok(ApprovalsReport {
-                action: "list".to_owned(),
-                approvals_path: Some(approvals_path),
-                projects,
-            })
-        }
-        ApprovalsAction::Add { commands } => {
-            let repo = RepoContext::discover(cwd)?;
-            let key = repo.git_common_dir.to_string_lossy().into_owned();
-            let to_approve: Vec<String> = if commands.is_empty() {
-                let cfg = ResolvedConfig::load(
-                    &repo,
-                    repo.worktree_root.as_deref(),
-                    env,
-                    &CliConfigOverrides::default(),
-                )?;
-                let mut all_cmds = Vec::new();
-                for phase in HookPhase::all() {
-                    for c in phase.commands_in(&cfg.hooks) {
-                        if !c.trim().is_empty() {
-                            all_cmds.push(c.clone());
-                        }
-                    }
-                }
-                all_cmds
-            } else {
-                commands.clone()
-            };
-            for cmd in &to_approve {
-                store.approve(&key, cmd)?;
-            }
-            store.save(&approvals_path)?;
-            let projects = report_project(&store, &key);
-            Ok(ApprovalsReport {
-                action: "add".to_owned(),
-                approvals_path: Some(approvals_path),
-                projects,
-            })
-        }
-        ApprovalsAction::Clear { all } => {
-            if *all {
-                store.projects.clear();
-            } else {
-                let repo = RepoContext::discover(cwd)?;
-                let key = repo.git_common_dir.to_string_lossy().into_owned();
-                for domain in ApprovalsStore::project_domains(&key) {
-                    store.projects.remove(&domain);
-                }
-            }
-            store.save(&approvals_path)?;
-            Ok(ApprovalsReport {
-                action: "clear".to_owned(),
-                approvals_path: Some(approvals_path),
-                projects: store.projects,
-            })
-        }
-    }
-}
-
-fn report_project(store: &ApprovalsStore, repo: &str) -> BTreeMap<String, Vec<String>> {
-    let commands: Vec<_> = ApprovalsStore::project_domains(repo)
-        .iter()
-        .filter_map(|k| store.projects.get(k))
-        .flatten()
-        .cloned()
-        .collect();
-    if commands.is_empty() {
-        BTreeMap::new()
-    } else {
-        BTreeMap::from([(repo.to_owned(), commands)])
-    }
 }

@@ -76,6 +76,23 @@ pub fn preview_remove_with_purge(
     controls: Option<RemovalControls>,
     purge_now: bool,
 ) -> WtResult<RemoveDryRunReport> {
+    preview_remove_with_controls(cwd, env, opts, controls, purge_now, false)
+}
+/// Select disposal policy and explicit holder termination consent independently of hook approval.
+/// ```
+/// let _ = vibe_wt::ops_dry_run::preview_remove_with_controls;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn preview_remove_with_controls(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &RemoveOptions,
+    controls: Option<RemovalControls>,
+    purge_now: bool,
+    confirm_kill: bool,
+) -> WtResult<RemoveDryRunReport> {
     crate::git::audit::without_preview_writes(|| {
         let mut offline_env = env.clone();
         offline_env.offline = true;
@@ -144,10 +161,14 @@ pub fn preview_remove_with_purge(
             if !c.kill_holders {
                 require(ends, c.wait, repo.lock_scope)?;
             } else {
-                if !opts.yes && !opts.is_tty {
+                use std::io::IsTerminal;
+                let interactive_tty = opts.is_tty
+                    && std::io::stdin().is_terminal()
+                    && std::io::stderr().is_terminal();
+                if !confirm_kill && !interactive_tty {
                     return Err(refused(
                         &path,
-                        "--kill-holders requires --yes in plain/non-interactive mode",
+                        "--kill-holders requires --confirm-kill in non-interactive mode (--yes never authorizes killing external processes)",
                     ));
                 }
                 let r = inspect_scoped(ends, c.wait, repo.lock_scope)?;

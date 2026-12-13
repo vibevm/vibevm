@@ -205,6 +205,24 @@ pub fn run_remove_observed_with_purge(
     purge_now: bool,
     on_removed: Option<&OnRemoved>,
 ) -> WtResult<RemoveReport> {
+    run_remove_with_controls(cwd, env, opts, controls, purge_now, false, on_removed)
+}
+/// Select disposal policy and explicit holder termination consent independently of hook approval.
+/// ```
+/// let _ = vibe_wt::ops_remove::run_remove_with_controls;
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn run_remove_with_controls(
+    cwd: &Path,
+    env: &WtEnv,
+    opts: &RemoveOptions,
+    controls: Option<RemovalControls>,
+    purge_now: bool,
+    confirm_kill: bool,
+    on_removed: Option<&OnRemoved>,
+) -> WtResult<RemoveReport> {
     let mut repo = RepoContext::discover(cwd)?;
     repo.lock_scope =
         crate::lock_guard::ScanScope::for_strict(controls.is_some_and(|c| c.strict_locks));
@@ -222,7 +240,20 @@ pub fn run_remove_observed_with_purge(
 
     let target_wt = resolve_remove_target(&repo, cwd, opts.target.as_deref())?;
     crate::family::remove_exec::run_with_options(
-        &repo, cwd, env, &cfg, &target_wt, opts, &approved, controls, purge_now, None, on_removed,
+        &repo,
+        cwd,
+        env,
+        &cfg,
+        &target_wt,
+        opts,
+        &approved,
+        controls,
+        crate::family::remove_exec::RemovalPolicy {
+            purge_now,
+            confirm_kill,
+        },
+        None,
+        on_removed,
     )
 }
 
@@ -240,6 +271,7 @@ pub(crate) fn remove_impl(
     default_branch: &str,
     integration_branch: &str,
     purge_now: bool,
+    confirm_kill: bool,
     guard: &crate::family::remove_exec::Guard,
     on_removed: Option<&OnRemoved>,
 ) -> WtResult<RemoveReport> {
@@ -283,7 +315,7 @@ pub(crate) fn remove_impl(
             &canon_wt,
             c.wait,
             c.kill_holders,
-            opts.yes,
+            confirm_kill,
             opts.is_tty,
         )?;
     }

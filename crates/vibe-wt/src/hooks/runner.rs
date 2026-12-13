@@ -453,38 +453,68 @@ pub fn resolve_worktree_run_id(
     let key = canon.to_string_lossy().into_owned();
     let snap = ledger::snapshot(&h)?;
     let row = snap.get("worktrees").and_then(|w| w.get(&key));
-    let mut live = None;
-    if let Some(active) = row.and_then(|r| r.get("active")).and_then(|a| a.as_array()) {
-        for id in active.iter().filter_map(|v| v.as_str()) {
-            let st = observed(&h, id)?;
-            if !st.terminal() && st.worktree == key && live.replace(id).is_some() {
-                return Err(invalid(
-                    "multiple active hook runs for the current worktree; pass an explicit <RUN_ID>",
-                ));
+    let active_ids = |wt: &str, row: &serde_json::Value| -> WtResult<Vec<String>> {
+        let mut ids = Vec::new();
+        if let Some(active) = row.get("active").and_then(|v| v.as_array()) {
+            for id in active.iter().filter_map(|v| v.as_str()) {
+                let st = observed(&h, id)?;
+                if !st.terminal() && st.worktree == wt {
+                    ids.push(id.to_owned());
+                }
             }
         }
+        ids.sort();
+        ids.dedup();
+        Ok(ids)
+    };
+    if let Some(row) = row {
+        let live_here = active_ids(&key, row)?;
+        if live_here.len() > 1 {
+            return Err(invalid(format!(
+                "multiple active hook runs for the current worktree ({}); pass an explicit <RUN_ID>",
+                live_here.join(", ")
+            )));
+        }
+        if let Some(id) = live_here.into_iter().next() {
+            return Ok(id);
+        }
     }
-    if let Some(id) = live {
-        return Ok(id.to_owned());
-    }
-    if require_active {
-        return Err(invalid(
-            "no active hook run for the current worktree; pass an explicit <RUN_ID>",
-        ));
-    }
-    if let Some(latest) = row
-        .and_then(|r| r.get("latest"))
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
+    if !require_active
+        && let Some(latest) = row
+            .and_then(|r| r.get("latest"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
     {
         ledger::directory_for(&h, latest)?;
         if observed(&h, latest)?.worktree == key {
             return Ok(latest.to_owned());
         }
     }
-    Err(invalid(
-        "no recorded hook run for the current worktree; pass an explicit <RUN_ID>",
-    ))
+    let mut other_active = Vec::new();
+    if let Some(worktrees) = snap.get("worktrees").and_then(|v| v.as_object()) {
+        for (wt_key, row) in worktrees {
+            if wt_key == &key {
+                continue;
+            }
+            let wt_name = Path::new(wt_key)
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            for id in active_ids(wt_key, row)? {
+                other_active.push(format!("{id} ({wt_name})"));
+            }
+        }
+    }
+    other_active.sort();
+    let kind = if require_active { "active" } else { "recorded" };
+    let mut message = format!("no {kind} hook run for the current worktree");
+    if !other_active.is_empty() {
+        message.push_str(&format!(
+            "; active in repository: {}",
+            other_active.join(", ")
+        ));
+    }
+    Err(invalid(format!("{message}; pass an explicit <RUN_ID>")))
 }
 
 #[cfg(test)]
