@@ -96,6 +96,20 @@ pub(crate) fn run(ctx: &Context, args: WtArgs, offline: bool) -> Result<i32> {
         let Some(mode) = super::files::mode(&args.launch, &root)? else {
             return Ok(0);
         };
+        if args.launch.launch_mode.is_none()
+            && (ctx.is_json()
+                || ctx.is_unattended()
+                || ctx.is_plain()
+                || !io::stdin().is_terminal()
+                || !io::stdout().is_terminal())
+        {
+            if !ctx.is_quiet() {
+                eprintln!(
+                    "Usage: vibe wt <command>\n\nWorktrees: switch, remove\nChanges & Integration: merge, step squash\nInspection & Recovery: list, trash\nAgents & Maintenance: agent, prune\n\nRun `vibe wt --help` for all commands and options."
+                );
+            }
+            return Ok(2);
+        }
         super::files::require_terminal(ctx)?;
         if mode != UiLaunchMode::Simple {
             super::files::worktrees(&root, mode, offline)?;

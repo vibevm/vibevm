@@ -90,7 +90,7 @@ impl Help {
         }
     }
 }
-fn lines(l: UiLang, s: Screen) -> Vec<&'static str> {
+fn lines(l: UiLang, s: Screen) -> Vec<String> {
     let mut rows = vec![
         l.tr("◆ Workspace", "◆ Рабочая область"),
         l.tr(
@@ -107,12 +107,19 @@ fn lines(l: UiLang, s: Screen) -> Vec<&'static str> {
         ),
     ];
     rows.extend(Screen::ORDER.map(|screen| screen.label(l, false)));
+    let keybar;
     rows.extend(match s {
-        Screen::Worktrees => [
-            s.label(l, false),
-            "Enter: Tree · F: Files · a: Agent",
-            "F11: Zen / Full · Alt+W: Worktrees",
-        ],
+        Screen::Worktrees => {
+            keybar = super::worktrees::format_keybar(false, l, false);
+            [
+                s.label(l, false),
+                keybar.as_str(),
+                l.tr(
+                    "v: View · h: Family · z: Files · f: Compare · F11: Zen/Full",
+                    "v: Вид · h: Семья · z: Файлы · f: Сравнить · F11: Дзен/Полный",
+                ),
+            ]
+        }
         Screen::Files => [s.label(l, false), "F11: Zen / Full", ""],
         Screen::Tree => [
             l.tr(
@@ -204,5 +211,5 @@ fn lines(l: UiLang, s: Screen) -> Vec<&'static str> {
             "Alt+Q   Цитата      Alt+G   Изображение",
         ),
     ]);
-    rows
+    rows.into_iter().map(String::from).collect()
 }

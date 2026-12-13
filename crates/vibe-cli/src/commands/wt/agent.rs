@@ -84,7 +84,7 @@ pub(crate) fn run_picker(ctx: &Context, path: &Path, env: &WtEnv, offline: bool)
 }
 use launch::{
     worktree_exit::{self, WorktreeLease},
-    worktree_mods::WorktreeTarget as Target,
+    worktree_mods::{WorktreeExitStrategy as Strategy, WorktreeMods, WorktreeTarget as Target},
 };
 use std::io::{self, IsTerminal};
 use vibe_wt::{
@@ -207,6 +207,7 @@ pub(crate) fn launch_request(
     yes: bool,
     mut request: Request,
 ) -> Result<i32> {
+    let interactive = worktree_exit::is_interactive_session(ctx);
     let resolved_cwd = match request.source_dir.as_deref() {
         Some(raw) => launch::resolve_explicit_dir(cwd, raw, "--source-dir")?,
         None => cwd.to_path_buf(),
@@ -251,6 +252,9 @@ pub(crate) fn launch_request(
             );
             let common_line = std::str::from_utf8(&out.stdout)?.trim_end_matches(['\n', '\r']);
             ensure_unleased_readonly(Path::new(common_line), &target, agent_hint)?;
+            let is_primary =
+                worktree_exit::is_primary_worktree_readonly(Path::new(common_line), &target)?;
+            admit_existing(&target, is_primary, &mods, interactive)?;
             Ok(start(ctx, origin_cwd, &target, request)?.code)
         } else {
             let (source, kind) = launch::resolve_source_project(
@@ -434,10 +438,9 @@ pub(crate) fn launch_request(
     };
     let path = vibe_wt::strip_verbatim_prefix(&path);
     let worktrees = repo.list_worktrees()?;
-    let (index, entry) = worktrees
+    let entry = worktrees
         .iter()
-        .enumerate()
-        .find(|(_, w)| w.path == path && !w.is_bare && !w.is_prunable)
+        .find(|w| w.path == path && !w.is_bare && !w.is_prunable)
         .context("not a registered worktree")?;
     let branch = entry
         .branch
@@ -451,6 +454,7 @@ pub(crate) fn launch_request(
         .map_or((None, None, None), |(child, parent, edge)| {
             (Some(child), Some(parent), edge)
         });
+    let is_primary = worktree_exit::is_primary_worktree_entry(repo.is_bare, &repo.repo_root, &path);
     let lease = WorktreeLease {
         child_family_id,
         parent_family_id,
@@ -461,9 +465,9 @@ pub(crate) fn launch_request(
         launch_base_oid: oid,
         dir_created,
         branch_created,
-        is_primary: index == 0,
+        is_primary,
     };
-    lease.admit(&mods)?;
+    lease.admit(&mods, interactive)?;
     ensure_unleased_readonly(&repo.git_common_dir, &lease.path, agent_hint)?;
     if request.pick {
         let settings = crate::commands::app::global::settings_root()?;
@@ -543,4 +547,32 @@ fn start(
         request,
         LaunchDisposition::Wait,
     )
+}
+
+pub(crate) fn admit_existing(
+    path: &Path,
+    is_primary: bool,
+    mods: &WorktreeMods,
+    interactive: bool,
+) -> Result<()> {
+    if mods.explicit_strategy {
+        ensure!(
+            mods.strategy != Strategy::Remove && !mods.force_merge,
+            "refusing destructive exit strategy before launch: primary or borrowed worktree {} is not run-owned",
+            path.display()
+        );
+        if mods.strategy == Strategy::Merge {
+            ensure!(
+                !is_primary,
+                "refusing destructive exit strategy before launch: primary worktree {} cannot be merged on exit",
+                path.display()
+            );
+            ensure!(
+                interactive,
+                "refusing +merge on borrowed worktree {} before launch in non-interactive mode; run interactively to confirm or use +child",
+                path.display()
+            );
+        }
+    }
+    Ok(())
 }

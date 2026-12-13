@@ -8,7 +8,7 @@ use crate::output::Context;
 use anyhow::{Context as _, Result, ensure};
 use std::{
     io::{self, IsTerminal},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::Duration,
 };
 use vibe_wt::{
@@ -16,6 +16,80 @@ use vibe_wt::{
     ops_merge::{MergeOptions, run_merge},
     ops_remove::{RemovalControls, RemoveOptions, run_remove_observed},
 };
+
+pub(crate) fn is_interactive_session(ctx: &Context) -> bool {
+    !ctx.is_quiet()
+        && !ctx.is_unattended()
+        && !ctx.is_json()
+        && !ctx.is_plain()
+        && io::stdin().is_terminal()
+        && io::stderr().is_terminal()
+}
+
+pub(crate) fn is_primary_worktree_entry(repo_is_bare: bool, repo_root: &Path, path: &Path) -> bool {
+    (!repo_is_bare && path == repo_root)
+        || std::fs::symlink_metadata(path.join(".git")).is_ok_and(|m| m.is_dir())
+}
+
+pub(crate) fn is_primary_worktree_readonly(common_dir: &Path, target: &Path) -> Result<bool> {
+    use vibe_wt::canonicalize_with_parents;
+    let common_str = common_dir.to_string_lossy().into_owned();
+    let bare_out = vibe_wt::run_git(
+        common_dir,
+        &[
+            "--no-optional-locks",
+            "--git-dir",
+            &common_str,
+            "config",
+            "--bool",
+            "core.bare",
+        ],
+        &[],
+        None,
+    )?;
+    let is_bare = bare_out.success && bare_out.stdout_trimmed() == "true";
+    let dir_name = common_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let is_hidden_bare = is_bare && dir_name.starts_with(".");
+    let repo_root = if is_hidden_bare || dir_name == ".git" {
+        common_dir
+            .parent()
+            .map(canonicalize_with_parents)
+            .unwrap_or_else(|| canonicalize_with_parents(common_dir))
+    } else {
+        canonicalize_with_parents(common_dir)
+    };
+    let canon_target = canonicalize_with_parents(target);
+    Ok(is_primary_worktree_entry(
+        is_bare,
+        &repo_root,
+        &canon_target,
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn bare_linked_worktree_at_index_zero_is_not_primary() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let bare_root = tmp.path();
+    let linked_at_index_zero = bare_root.join("linked");
+    std::fs::create_dir(&linked_at_index_zero)?;
+    std::fs::write(
+        linked_at_index_zero.join(".git"),
+        "gitdir: ../.bare/worktrees/linked",
+    )?;
+    assert!(!is_primary_worktree_entry(
+        true,
+        bare_root,
+        &linked_at_index_zero
+    ));
+    let primary = bare_root.join("primary");
+    std::fs::create_dir_all(primary.join(".git"))?;
+    assert!(is_primary_worktree_entry(false, &primary, &primary));
+    Ok(())
+}
 
 pub(crate) struct WorktreeLease {
     pub path: PathBuf,
@@ -33,15 +107,11 @@ impl WorktreeLease {
     fn owned(&self) -> bool {
         self.dir_created && self.branch_created && !self.is_primary
     }
-    pub(crate) fn admit(&self, mods: &WorktreeMods) -> Result<()> {
-        ensure!(
-            self.owned()
-                || !(mods.explicit_strategy
-                    && (mods.strategy == Strategy::Remove || mods.force_merge)),
-            "refusing destructive exit strategy before launch: primary or borrowed worktree {} is not run-owned",
-            self.path.display()
-        );
-        Ok(())
+    pub(crate) fn admit(&self, mods: &WorktreeMods, interactive: bool) -> Result<()> {
+        if self.owned() {
+            return Ok(());
+        }
+        crate::commands::wt::agent::admit_existing(&self.path, self.is_primary, mods, interactive)
     }
     pub(crate) fn verify(&self, repo: &RepoContext) -> Result<()> {
         let current = RepoContext::discover(&self.path)?;
@@ -156,10 +226,11 @@ impl WorktreeLease {
         yes: bool,
         force: bool,
         asked: bool,
+        interactive: bool,
     ) -> Result<()> {
         self.verify(repo)?;
         ensure!(
-            self.owned() || (asked && !force && !self.is_primary),
+            !self.is_primary && (self.owned() || !force),
             "explicit merge requires a run-owned worktree; worktree retained"
         );
         ensure!(
@@ -178,6 +249,49 @@ impl WorktreeLease {
             force || !(dirty || diverged),
             "plain merge needs a clean fast-forward; worktree retained"
         );
+        let head = branch_oid(repo, &self.branch)?;
+        if !self.owned() && !asked {
+            use std::io::Write;
+            ensure!(
+                interactive,
+                "borrowed worktree merge requires interactive confirmation; worktree retained"
+            );
+            let short_base = &base[..base.len().min(7)];
+            let short_head = &head[..head.len().min(7)];
+            eprint!(
+                "Merge borrowed worktree `{}` ({}) -> `{}` ({short_base}..{short_head}) and keep folder? [y/N] ",
+                self.branch,
+                self.path.display(),
+                self.launch_base_branch
+            );
+            io::stderr().flush()?;
+            let mut answer = String::new();
+            io::stdin().read_line(&mut answer)?;
+            if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                eprintln!(
+                    "Worktree retained: {} (borrowed merge declined)",
+                    self.path.display()
+                );
+                return Ok(());
+            }
+            self.verify(repo)?;
+            ensure!(
+                branch_oid(repo, &self.launch_base_branch)? == self.launch_base_oid,
+                "launch base moved; worktree retained"
+            );
+            ensure!(
+                branch_oid(repo, &self.branch)? == head,
+                "borrowed worktree HEAD moved during confirmation; worktree retained"
+            );
+            ensure!(
+                !self.dirty(repo)?,
+                "borrowed worktree became dirty during confirmation; worktree retained"
+            );
+            ensure!(
+                vibe_wt::is_branch_integrated_into(repo, &self.launch_base_branch, &self.branch)?,
+                "borrowed worktree diverged during confirmation; worktree retained"
+            );
+        }
         clear_with_consent(repo, &self.path, Duration::ZERO, false, false, false)?;
         let report = run_merge(
             &self.path,
@@ -203,6 +317,13 @@ impl WorktreeLease {
                 self.remove(repo, env, yes, false, integrated)
             };
             cleanup().with_context(|| format!("merged / retained: {}", self.path.display()))?;
+        } else {
+            eprintln!(
+                "Merged `{}` into `{}`; borrowed worktree retained: {}",
+                self.branch,
+                self.launch_base_branch,
+                self.path.display()
+            );
         }
         Ok(())
     }
@@ -217,11 +338,7 @@ pub(crate) fn finish(
     mods: &WorktreeMods,
     child: ChildOutcome,
 ) -> Result<i32> {
-    let interactive = !ctx.is_quiet()
-        && !ctx.is_unattended()
-        && !ctx.is_json()
-        && io::stdin().is_terminal()
-        && io::stderr().is_terminal();
+    let interactive = is_interactive_session(ctx);
     let mut strategy = mods.strategy;
     if child.interrupted || (child.code != 0 && !mods.force_remove) {
         strategy = Strategy::Keep;
@@ -278,6 +395,7 @@ pub(crate) fn finish(
             yes,
             mods.force_merge,
             mods.strategy == Strategy::Ask,
+            interactive,
         )?,
         Strategy::Remove => {
             let integrated =

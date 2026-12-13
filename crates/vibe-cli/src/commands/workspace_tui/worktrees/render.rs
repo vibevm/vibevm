@@ -132,14 +132,7 @@ impl WorkspaceApp {
             buf.set_stringn(
                 x,
                 bar.y,
-                if selector {
-                    self.lang.tr(
-                        "n: New · p: Inspect · →: Drill",
-                        "n: Новое · p: Просмотр · →: Глубже",
-                    )
-                } else {
-                    "n: New  m: Merge  d: Remove"
-                },
+                actions::format_keybar(selector, self.lang, self.theme.tier() == Tier::T0),
                 usize::from(bar.right() - x),
                 self.theme.dim(),
             );

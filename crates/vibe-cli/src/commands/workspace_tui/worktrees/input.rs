@@ -64,6 +64,18 @@ impl WorkspaceApp {
         if self.embedded_focused() && self.embedded_files.captures() {
             return self.embedded_input(&Event::Key(k));
         }
+        if !self.embedded_focused()
+            && k.modifiers == KeyModifiers::CONTROL
+            && matches!(k.code, K::Char('n' | 'N' | 'т' | 'Т'))
+        {
+            if self.is_selector() {
+                self.worktrees.selector_prompt = Some((String::new(), None));
+                self.dismiss_toasts();
+            } else {
+                self.open_lifecycle(actions::WorktreeCommand::Create);
+            }
+            return Control::Changed;
+        }
         if k.modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
         {
@@ -252,4 +264,85 @@ fn left_pane_wheel_scrolls_worktrees_even_when_embedded_files_is_focused() {
         );
     }
     assert_eq!(a.worktrees.cursor(), first);
+}
+
+#[cfg(test)]
+#[test]
+fn ctrl_n_creates_in_browse_and_selector_while_f1_stays_search_everywhere_and_keybar_shares_one_source()
+-> anyhow::Result<()> {
+    use super::tests_views::{app, draw};
+    use crate::commands::workspace_tui::{Purpose, shell, snapshot_headless};
+    let ctrl_n = KeyEvent::new(K::Char('n'), KeyModifiers::CONTROL);
+    let check_bar = |a: &mut WorkspaceApp| {
+        a.lang = UiLang::En;
+        let b = draw(a, 160, 30);
+        assert!((0..30).any(|y| {
+            (0..160)
+                .map(|x| b[(x, y)].symbol())
+                .collect::<String>()
+                .contains("^N/n: New")
+        }));
+    };
+    let mut sel = app(1, false);
+    sel.purpose = Purpose::SelectWorktree {
+        originating_common: "repo/.git".into(),
+        selected: None,
+    };
+    check_bar(&mut sel);
+    let _ = sel.worktree_key(ctrl_n);
+    assert!(sel.worktrees.selector_prompt.is_some());
+    assert!(sel.flash.is_none() && sel.foreground.is_none() && !sel.jobs_open());
+
+    // Create verifies a live Git checkout and its pinned directory identity.
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    assert!(
+        std::process::Command::new("git")
+            .current_dir(&root)
+            .args(["init", "-q", "-b", "main"])
+            .status()?
+            .success()
+    );
+    let mut browse = app(1, false);
+    browse.purpose = Purpose::Browse;
+    let w = &mut browse.worktrees;
+    w.model.common = Some(root.join(".git"));
+    let node = &mut w.model.nodes[0];
+    node.key = SelectionKey {
+        common: w.model.common.clone(),
+        family_id: None,
+        path: root.clone(),
+    };
+    node.branch = Some("main".into());
+    node.pin = Some(std::sync::Arc::new(vibe_safefs::Project::open(&root)?));
+    w.select(0);
+    check_bar(&mut browse);
+    assert!(!browse.embedded_focused());
+    let _ = browse.worktree_key(ctrl_n);
+    assert!(browse.worktrees.dialog.is_some());
+    browse.worktrees.dialog = None;
+    browse.worktree_prefs.default_view = View::List;
+    browse.worktree_prefs.right_pane_visible = true;
+    draw(&mut browse, 160, 30);
+    let _ = browse.worktree_key(KeyEvent::new(K::Tab, KeyModifiers::NONE));
+    assert!(browse.embedded_focused());
+    let _ = browse.worktree_key(ctrl_n);
+    assert!(browse.worktrees.dialog.is_none());
+
+    let mut f1 = app(1, false);
+    let _ = shell::handle(
+        &Event::Key(KeyEvent::new(K::F(1), KeyModifiers::NONE)),
+        &mut f1,
+    )
+    .unwrap();
+    assert!(f1.navigation_open() && !f1.help.open);
+    let mut help = app(1, false);
+    help.lang = UiLang::En;
+    help.help.open = true;
+    assert!(
+        snapshot_headless(&mut help, 160, 30, &[])
+            .unwrap()
+            .contains("^N/n: New")
+    );
+    Ok(())
 }

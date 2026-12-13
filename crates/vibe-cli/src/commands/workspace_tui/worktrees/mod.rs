@@ -16,7 +16,7 @@ mod executor;
 mod recovery;
 #[cfg(test)]
 mod tests_actions;
-pub(super) use actions::WorktreeJobRequest;
+pub(super) use actions::{WorktreeJobRequest, format_keybar};
 mod bricks;
 mod embedded;
 mod input;
