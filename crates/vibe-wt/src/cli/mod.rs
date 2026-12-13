@@ -217,6 +217,10 @@ pub struct DoctorArgs {}
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct InitArgs {
+    /// Replace existing hydrated files instead of preserving them.
+    #[arg(short = 'f', long = "force")]
+    pub force: bool,
+
     /// Lifecycle hook execution mode.
     #[command(flatten)]
     pub hooks: HookRunArgs,
@@ -245,6 +249,10 @@ pub struct InitArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct SwitchArgs {
+    /// Preview target worktree resolution, slot, and hydration without modifying disk or refs.
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+
     /// Lifecycle hook execution mode.
     #[command(flatten)]
     pub hooks: HookRunArgs,
@@ -340,6 +348,10 @@ pub struct ListArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct RemoveArgs {
+    /// Preview safety gates, backup ref, and branch deletion without removing anything.
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+
     /// Promote direct children to their surviving ancestor.
     #[arg(long, conflicts_with = "recursive")]
     pub reparent: bool,
@@ -428,6 +440,10 @@ pub struct PruneArgs {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub struct MergeArgs {
+    /// Preview merge target, ancestry, and worktree disposition without modifying refs or trees.
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+
     /// Detach eligible post hooks.
     #[arg(long, conflicts_with = "foreground")]
     pub background: bool,

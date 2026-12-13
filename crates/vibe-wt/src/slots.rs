@@ -454,6 +454,9 @@ impl SlotAllocator {
         Ok(LockGuard(file))
     }
 
+    pub(crate) fn list_unlocked(&self) -> WtResult<Vec<SlotRecord>> {
+        Ok(self.load_unlocked()?.allocations)
+    }
     fn load_unlocked(&self) -> WtResult<SlotState> {
         match fs::read_to_string(&self.state_path) {
             Ok(raw) => toml::from_str(&raw).map_err(|err| WtError::ConfigParse {

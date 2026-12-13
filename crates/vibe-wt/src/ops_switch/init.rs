@@ -228,9 +228,11 @@ fn init(
         display,
         &ProtectionManifest::default(),
         force,
+        true,
     )
 }
 
+#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn init_worktree_with_plan(
     repo: &RepoContext,
@@ -243,7 +245,22 @@ pub(crate) fn init_worktree_with_plan(
     paths: &ProtectionManifest,
 ) -> WtResult<InitReport> {
     init_worktree_with_plan_and_force(
-        repo, wt_root, env, cfg, opts, approved, display, paths, false,
+        repo, wt_root, env, cfg, opts, approved, display, paths, false, true,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn init_worktree_without_post_init(
+    repo: &RepoContext,
+    wt_root: &Path,
+    env: &WtEnv,
+    cfg: &ResolvedConfig,
+    opts: &InitOptions,
+    approved: &ApprovedHookPlan,
+    display: crate::display::DisplayPolicy,
+    paths: &ProtectionManifest,
+) -> WtResult<InitReport> {
+    init_worktree_with_plan_and_force(
+        repo, wt_root, env, cfg, opts, approved, display, paths, false, false,
     )
 }
 #[allow(clippy::too_many_arguments)]
@@ -257,6 +274,7 @@ fn init_worktree_with_plan_and_force(
     display: crate::display::DisplayPolicy,
     paths: &ProtectionManifest,
     force: bool,
+    run_post_init: bool,
 ) -> WtResult<InitReport> {
     let canon_wt = canonicalize_with_parents(wt_root);
     let default_branch = repo.default_branch_with_offline(env.offline)?.branch;
@@ -274,7 +292,7 @@ fn init_worktree_with_plan_and_force(
     let source_wt = choose_hydration_source(repo, &canon_wt, &worktrees, &default_branch, opts)?;
 
     if opts.dry_run {
-        let slot = preview_slot(&allocator, &canon_wt, is_primary)?;
+        let slot = preview_slot(&allocator, &canon_wt, is_primary, &live_paths)?;
         let port_offset = slot.saturating_mul(u32::from(cfg.port_stride));
         let mut hydrated_entries = Vec::new();
         if let Some(src) = &source_wt {
@@ -345,7 +363,9 @@ fn init_worktree_with_plan_and_force(
         }
     }
 
-    approved.run_phase(HookPhase::PostInit, &hook_ctx)?;
+    if run_post_init {
+        approved.run_phase(HookPhase::PostInit, &hook_ctx)?;
+    }
 
     Ok(InitReport {
         worktree_path: canon_wt,
@@ -364,8 +384,19 @@ pub(crate) fn preview_slot(
     allocator: &SlotAllocator,
     wt_path: &Path,
     is_primary: bool,
+    live_worktrees: &[PathBuf],
 ) -> WtResult<u32> {
-    let existing = allocator.list()?;
+    let live_set: BTreeSet<_> = live_worktrees
+        .iter()
+        .map(|p| canonicalize_with_parents(p))
+        .collect();
+    let canon = canonicalize_with_parents(wt_path);
+    let mut existing = allocator.list_unlocked()?;
+    existing.retain(|r| {
+        live_set.is_empty()
+            || (!wt_path.as_os_str().is_empty() && r.path == canon)
+            || live_set.contains(&r.path)
+    });
     if !wt_path.as_os_str().is_empty() {
         let canon = canonicalize_with_parents(wt_path);
         if let Some(rec) = existing.iter().find(|r| r.path == canon) {
@@ -399,7 +430,7 @@ pub(crate) fn load_approvals(env: &WtEnv) -> WtResult<ApprovalsStore> {
     }
 }
 
-fn choose_hydration_source(
+pub(crate) fn choose_hydration_source(
     repo: &RepoContext,
     target_wt: &Path,
     worktrees: &[WorktreeInfo],

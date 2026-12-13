@@ -42,7 +42,11 @@ pub(crate) fn compute_destination_path(
     }
 
     let allocator = SlotAllocator::new(&repo.git_common_dir, &repo.repo_name, cfg.port_stride);
-    let next_slot = preview_slot(&allocator, Path::new(""), false).ok();
+    let live_paths = repo
+        .list_worktrees()
+        .map(|wts| wts.into_iter().map(|w| w.path).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let next_slot = preview_slot(&allocator, Path::new(""), false, &live_paths).ok();
     let repo_path_str = repo.repo_root.to_string_lossy().into_owned();
     let vars = TemplateVars {
         repo: &repo.repo_name,

@@ -431,6 +431,16 @@ pub(crate) fn check_all_six_gates(
         });
     }
 
+    if crate::git::audit::is_preview()
+        && !opts.force
+        && crate::git::worktree_has_active_clean_filter(canon_wt)?
+    {
+        return Err(WtError::SafetyGate {
+               gate: "external-filter".to_owned(),
+               path: canon_wt.to_path_buf(),
+               reason: "worktree contains files governed by external git clean/process filters; remove --dry-run refuses to treat an unfiltered comparison as clean (pass --force to preview forced removal)".to_owned(),
+           });
+    }
     let dirty = dirty_files_porcelain_z(repo, canon_wt)?;
     let backup_ref = if !dirty.is_empty() {
         if !opts.force {
@@ -459,7 +469,7 @@ pub(crate) fn check_all_six_gates(
     Ok((admin, backup_ref))
 }
 
-fn resolve_remove_target(
+pub(crate) fn resolve_remove_target(
     repo: &RepoContext,
     cwd: &Path,
     target: Option<&str>,
@@ -517,7 +527,11 @@ fn resolve_remove_target(
     }
 }
 
-fn fallback_cd_target(repo: &RepoContext, removed_wt: &Path, default_branch: &str) -> PathBuf {
+pub(crate) fn fallback_cd_target(
+    repo: &RepoContext,
+    removed_wt: &Path,
+    default_branch: &str,
+) -> PathBuf {
     if let Ok(wts) = repo.list_worktrees() {
         if let Some(def_wt) = wts
             .iter()

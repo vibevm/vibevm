@@ -21,9 +21,7 @@ use crate::ops_remove::{
     PruneOptions, RemovalControls, RemoveOptions, parse_duration_secs, run_prune_observed,
     run_remove_observed,
 };
-use crate::ops_switch::{
-    InitOptions, SwitchOptions, run_init_with_display, run_switch_with_options,
-};
+use crate::ops_switch::{InitOptions, SwitchOptions, run_switch_with_options};
 use crate::ops_trash::drain_trash_with_placeholder;
 
 /// Execute parsed [`WtCli`] arguments using an explicit [`WtEnv`] snapshot.
@@ -126,6 +124,14 @@ fn run(
     args.json = policy == DisplayPolicy::Json;
     args.offline |= host.offline || env.offline;
     effective_env.offline = args.offline;
+    if commands::is_preview_command(&args.command) {
+        args.offline = true;
+        effective_env.offline = true;
+        return crate::git::audit::without_preview_writes(|| {
+            let cwd = startup::resolve_readonly_cwd(&args)?;
+            commands::dispatch_dry_run(args.command, args.yes, &cwd, &effective_env, policy)
+        });
+    }
     let Some(cwd) = startup::resolve(&args, &effective_env, policy)? else {
         return Ok(());
     };
@@ -173,7 +179,7 @@ fn dispatch(
                 yes: args.yes,
                 is_tty,
             };
-            let report = run_init_with_display(&cwd, effective_env, &opts, policy)?;
+            let report = opts.run_with_force(&cwd, effective_env, policy, cmd.force)?;
             if let Some(f) = ready {
                 f(
                     report.hydrated_from.as_deref(),

@@ -15,7 +15,16 @@ pub(crate) fn at_path<'a>(doc: &'a FamilyDocument, path: &Path) -> WtResult<&'a 
 pub(crate) fn omitted(repo: &RepoContext, source: &Path, default: &str) -> WtResult<String> {
     let store = FamilyStore::new(&repo.git_common_dir);
     let doc = reconcile(&store)?;
-    let n = at_path(&doc, source)?;
+    omitted_in_doc(repo, &doc, source, default, false)
+}
+pub(crate) fn omitted_in_doc(
+    repo: &RepoContext,
+    doc: &FamilyDocument,
+    source: &Path,
+    default: &str,
+    quiet_reparent_notice: bool,
+) -> WtResult<String> {
+    let n = at_path(doc, source)?;
     if matches!(
         n.transfer_mode,
         TransferMode::Root | TransferMode::Discovered
@@ -41,7 +50,7 @@ pub(crate) fn omitted(repo: &RepoContext, source: &Path, default: &str) -> WtRes
     {
         return Err(error());
     }
-    if let Some(old) = &n.reparented_from {
+    if !quiet_reparent_notice && let Some(old) = &n.reparented_from {
         eprintln!("family parent changed from {old} to {}", p.id);
     }
     Ok(branch.clone())

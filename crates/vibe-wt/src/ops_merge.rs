@@ -448,7 +448,7 @@ pub fn run_merge(cwd: &Path, env: &WtEnv, opts: &MergeOptions) -> WtResult<Merge
     })
 }
 
-fn check_preserve_conditions(
+pub(crate) fn check_preserve_conditions(
     repo: &RepoContext,
     canon_source: &Path,
     source_branch: &str,
@@ -480,7 +480,7 @@ fn check_preserve_conditions(
     None
 }
 
-fn check_target_worktree_non_overlapping(
+pub(crate) fn check_target_worktree_non_overlapping(
     repo: &RepoContext,
     target_wt: &Path,
     old_oid: &str,
@@ -532,7 +532,7 @@ fn check_target_worktree_non_overlapping(
     Ok(())
 }
 
-fn resolve_ref_commit(repo: &RepoContext, full_ref: &str) -> WtResult<Option<String>> {
+pub(crate) fn resolve_ref_commit(repo: &RepoContext, full_ref: &str) -> WtResult<Option<String>> {
     let common = repo.git_common_dir.to_string_lossy().into_owned();
     let spec = format!("{full_ref}^{{commit}}");
     let out = repo.git(
@@ -555,7 +555,7 @@ fn resolve_ref_commit(repo: &RepoContext, full_ref: &str) -> WtResult<Option<Str
     Ok(None)
 }
 
-fn is_ancestor(repo: &RepoContext, ancestor: &str, descendant: &str) -> WtResult<bool> {
+pub(crate) fn is_ancestor(repo: &RepoContext, ancestor: &str, descendant: &str) -> WtResult<bool> {
     let common = repo.git_common_dir.to_string_lossy().into_owned();
     let out = repo.git(
         &repo.git_common_dir,

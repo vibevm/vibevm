@@ -13,7 +13,10 @@ pub(crate) fn git(root: &Path, index: Option<&Path>, args: &[&str]) -> WtResult<
     let mut argv = vec!["--no-optional-locks", "-c", "core.fsmonitor=false"];
     argv.extend_from_slice(args);
     let env = index.map(|p| [("GIT_INDEX_FILE", p.as_os_str())]);
-    let out = run_git(root, &argv, env.as_ref().map_or(&[], |e| &e[..]), None)?;
+    checked(root, &argv, env.as_ref().map_or(&[], |e| &e[..]))
+}
+fn checked(root: &Path, args: &[&str], env: &[(&str, &std::ffi::OsStr)]) -> WtResult<Vec<u8>> {
+    let out = run_git(root, args, env, None)?;
     if !out.success {
         return Err(WtError::Git {
             args: args.join(" "),
@@ -72,6 +75,9 @@ pub(crate) struct Snapshot {
 }
 impl Snapshot {
     pub(crate) fn capture(root: &Path, oid: &str) -> WtResult<Self> {
+        Self::capture_in(root, oid, None)
+    }
+    fn capture_in(root: &Path, oid: &str, common: Option<&Path>) -> WtResult<Self> {
         let real = PathBuf::from(line(&git(
             root,
             None,
@@ -141,6 +147,10 @@ impl Snapshot {
             others.insert(transfer_files::relative(text(name)?)?);
         }
         transfer_files::check_unlisted(root, &index, &links)?;
+        let cmd = |args: &[&str]| match common {
+            None => cmd(args),
+            Some(dir) => isolated_git(root, dir, &index, args),
+        };
         let tree = line(&cmd(&["write-tree"])?)?.to_owned();
         let count = records(&cmd(&["ls-tree", "-rz", "--name-only", &tree])?).count();
         if count != tracked.len() + links.len() {
@@ -186,4 +196,33 @@ impl Snapshot {
         }
         Ok(())
     }
+}
+
+pub(crate) fn isolated_git(
+    root: &Path,
+    common: &Path,
+    index: &Path,
+    args: &[&str],
+) -> WtResult<Vec<u8>> {
+    let objects = index.with_file_name("objects");
+    fs::create_dir_all(&objects).map_err(|e| WtError::io(&objects, e))?;
+    let alt = common.join("objects");
+    let env = [
+        ("GIT_OBJECT_DIRECTORY", objects.as_os_str()),
+        ("GIT_ALTERNATE_OBJECT_DIRECTORIES", alt.as_os_str()),
+        ("GIT_INDEX_FILE", index.as_os_str()),
+    ];
+    checked(root, args, if root == common { &env[..2] } else { &env })
+}
+pub(crate) fn capture_readonly_manifest(
+    common: &Path,
+    root: &Path,
+    oid: &str,
+) -> WtResult<ProtectionManifest> {
+    let snap = Snapshot::capture_in(root, oid, Some(common))?;
+    let mut m = base_manifest(root, oid)?;
+    m.extend(snap.tracked);
+    m.extend(snap.others);
+    m.extend(snap.links);
+    Ok(m)
 }

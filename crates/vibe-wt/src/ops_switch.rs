@@ -18,9 +18,9 @@ mod child;
 mod target;
 use crate::{family::TransferMode, hydrate::ProtectionManifest};
 pub use child::{finalize_pending_child, mark_pending_child_partial};
-mod history;
-mod init;
-mod review;
+pub(crate) mod history;
+pub(crate) mod init;
+pub(crate) mod review;
 #[cfg(test)]
 mod uwt_tests;
 pub use review::SwitchRuntime;
@@ -49,7 +49,7 @@ use history::{
     record_switch_history, spawn_execute_command, strip_trailing_slash,
     validate_candidate_worktree_path,
 };
-use init::{init_worktree_with_plan, load_approvals, register_repo_in_env};
+use init::{init_worktree_without_post_init, load_approvals, register_repo_in_env};
 
 impl SwitchOptions {
     /// Resolve a CLI target without weakening the domain's required branch/path.
@@ -386,7 +386,7 @@ pub fn run_switch_observed(
                 yes: opts.yes,
                 is_tty: opts.is_tty,
             };
-            let init_rep = init_worktree_with_plan(
+            let init_rep = init_worktree_without_post_init(
                 &repo,
                 &resolved.target_path,
                 env,
@@ -420,7 +420,12 @@ pub fn run_switch_observed(
             slot,
             port_offset: slot.map(|s| s.saturating_mul(u32::from(cfg.port_stride))),
         };
-        approved.run_phase(HookPhase::PostSwitch, &post_ctx)?;
+        let post_phases: &[HookPhase] = if resolved.created && !opts.no_init {
+            &[HookPhase::PostInit, HookPhase::PostSwitch]
+        } else {
+            &[HookPhase::PostSwitch]
+        };
+        approved.run_phases(post_phases, &post_ctx)?;
 
         let cd_path = compute_cd_path(
             env,
@@ -490,4 +495,37 @@ struct SwitchResolution {
     created: bool,
     branch_created: bool,
     clobbered_backup: Option<PathBuf>,
+}
+
+pub(crate) fn preview_child_protection(
+    repo: &RepoContext,
+    opts: &SwitchOptions,
+) -> WtResult<ProtectionManifest> {
+    let Some(parent) = child::validate(repo, opts)? else {
+        return Ok(ProtectionManifest::default());
+    };
+    let doc = crate::family::overlay_live_inventory(&crate::family::FamilyStore::new(
+        &repo.git_common_dir,
+    ))?;
+    if !doc
+        .nodes
+        .values()
+        .any(|n| Path::new(&n.path) == parent.path && n.branch.as_ref() == Some(&parent.branch))
+    {
+        return Err(WtError::InvalidInput {
+            field: "child".into(),
+            reason: "parent is not a live attached family node".into(),
+        });
+    }
+    if opts.no_stash {
+        return crate::family::transfer::base_manifest(&parent.path, &parent.oid);
+    }
+    if crate::git::worktree_has_active_clean_filter(&parent.path)? {
+        return Err(WtError::InvalidInput { field: "child".into(), reason: "parent worktree contains files governed by external git clean/process filters; switch --child --dry-run refuses to execute external filters (pass --no-stash to preview committed files only)".into() });
+    }
+    crate::family::transfer::capture_readonly_manifest(
+        &repo.git_common_dir,
+        &parent.path,
+        &parent.oid,
+    )
 }

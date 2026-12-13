@@ -42,12 +42,11 @@ pub(super) fn initialize(cwd: &Path, env: &WtEnv, command: &WtCommand) -> WtResu
         },
         WtCommand::Trash(c) => !matches!(c.action, TrashSubcommand::Empty { dry_run: true, .. }),
         WtCommand::Prune(c) => !c.dry_run,
-        WtCommand::Doctor(_)
-        | WtCommand::Eval(_)
-        | WtCommand::Hooks(_)
-        | WtCommand::Merge(_)
-        | WtCommand::Remove(_)
-        | WtCommand::ForEach(_) => true,
+        WtCommand::Merge(c) => !c.dry_run,
+        WtCommand::Remove(c) => !c.dry_run,
+        WtCommand::Doctor(_) | WtCommand::Eval(_) | WtCommand::Hooks(_) | WtCommand::ForEach(_) => {
+            true
+        }
         // Switch, family and syncdb initialize inside their validated handlers.
         _ => false,
     };
@@ -317,4 +316,106 @@ pub(super) fn list(cwd: &Path, env: &WtEnv, c: &ListArgs, p: DisplayPolicy) -> W
         print_json(&report)?
     }
     Ok(())
+}
+
+pub(super) fn is_preview_command(cmd: &WtCommand) -> bool {
+    match cmd {
+        WtCommand::Merge(c) => c.dry_run,
+        WtCommand::Switch(c) => c.dry_run,
+        WtCommand::Remove(c) => c.dry_run,
+        _ => false,
+    }
+}
+pub(super) fn dispatch_dry_run(
+    command: WtCommand,
+    yes: bool,
+    cwd: &Path,
+    env: &WtEnv,
+    policy: DisplayPolicy,
+) -> WtResult<()> {
+    use crate::ops_dry_run::*;
+    fn show<T: Serialize>(
+        policy: DisplayPolicy,
+        r: T,
+        summary: impl FnOnce(T) -> String,
+    ) -> WtResult<()> {
+        match policy {
+            DisplayPolicy::Json => print_json(&r),
+            DisplayPolicy::Quiet => Ok(()),
+            _ => {
+                println!("{}", safe_text(&summary(r)));
+                Ok(())
+            }
+        }
+    }
+    match command {
+        WtCommand::Switch(c) => {
+            let opts = SwitchOptions {
+                target: c.target.unwrap_or_default(),
+                create: c.create || c.child,
+                require_new_branch: c.child,
+                child: c.child,
+                no_stash: c.no_stash,
+                base: c.base,
+                path: c.path,
+                clobber: c.clobber,
+                link_mode: c.link_mode.map(Into::into),
+                no_init: c.no_init,
+                execute: c.execute.into_iter().chain(c.execute_args).collect(),
+                no_cd: c.no_cd,
+                yes,
+                ..Default::default()
+            };
+            let r = preview_switch(cwd, env, &opts)?;
+            let verb = if r.would_create_worktree {
+                "create and switch"
+            } else {
+                "switch"
+            };
+            show(policy, r, |r| {
+                format!("Would {verb} to {}", r.target_path.display())
+            })
+        }
+        WtCommand::Remove(c) => {
+            let opts = RemoveOptions {
+                reparent: c.reparent,
+                recursive: c.recursive,
+                target: c.target,
+                force: c.force,
+                force_delete: c.force_delete,
+                keep_branch: c.keep_branch,
+                foreground: c.foreground,
+                no_cd: c.no_cd,
+                yes,
+                is_tty: false,
+            };
+            let controls = RemovalControls {
+                strict_locks: c.strict_locks,
+                reap: c.reap,
+                kill_holders: c.kill_holders,
+                wait: wait(c.wait.as_deref())?,
+            };
+            let controls = (c.reap || c.kill_holders || c.wait.is_some() || c.strict_locks)
+                .then_some(controls);
+            let r = preview_remove(cwd, env, &opts, controls)?;
+            show(policy, r, |r| {
+                format!("Would remove worktree {}", r.worktree_path.display())
+            })
+        }
+        WtCommand::Merge(c) => {
+            let opts = MergeOptions {
+                target: c.target.or(c.named_target),
+                rebase: c.rebase,
+                squash: c.squash,
+                keep: c.keep,
+                yes,
+                ..Default::default()
+            };
+            let r = preview_merge(cwd, env, &opts)?;
+            show(policy, r, |r| {
+                format!("Would merge {} into {}", r.source_branch, r.target_branch)
+            })
+        }
+        _ => unreachable!(),
+    }
 }

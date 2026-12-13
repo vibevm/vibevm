@@ -87,3 +87,19 @@ pub(super) fn resolve(
     }
     Ok(None)
 }
+
+pub(super) fn resolve_readonly_cwd(args: &WtCli) -> WtResult<PathBuf> {
+    let p = match &args.chdir {
+        Some(d) if d.is_absolute() => d.clone(),
+        d => std::env::current_dir()
+            .map_err(|e| WtError::io(".", e))?
+            .join(d.as_deref().unwrap_or(Path::new(""))),
+    };
+    if !std::fs::metadata(&p)
+        .map_err(|e| WtError::io(&p, e))?
+        .is_dir()
+    {
+        return Err(commands::invalid("not a directory"));
+    }
+    Ok(p)
+}

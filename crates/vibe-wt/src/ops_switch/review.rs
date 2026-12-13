@@ -94,7 +94,7 @@ fn bound_project(repo: &RepoContext, env: &WtEnv) -> WtResult<Project> {
     Project::new(kind, &web, api).map_err(|_| invalid("invalid forge origin"))
 }
 
-pub(super) fn is_review(s: &str) -> bool {
+pub(crate) fn is_review(s: &str) -> bool {
     ["pr:", "mr:", "https://", "http://"]
         .iter()
         .any(|prefix| s.starts_with(prefix))

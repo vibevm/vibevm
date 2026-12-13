@@ -13,9 +13,9 @@ fn invalid(reason: &str) -> WtError {
     }
 }
 pub(super) struct Parent {
-    path: PathBuf,
-    branch: String,
-    oid: String,
+    pub(super) path: PathBuf,
+    pub(super) branch: String,
+    pub(super) oid: String,
 }
 pub(super) fn validate(repo: &RepoContext, opts: &SwitchOptions) -> WtResult<Option<Parent>> {
     if !opts.child {
