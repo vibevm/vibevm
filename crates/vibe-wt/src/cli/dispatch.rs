@@ -15,9 +15,7 @@ use crate::cli::{ApprovalsSubcommand, InternalSubcommand, WtCli, WtCommand};
 use crate::display::{DisplayPolicy, State, safe_text};
 use crate::env::WtEnv;
 use crate::error::{WtError, WtResult};
-use crate::ops_inspect::{
-    ApprovalsAction, DfReport, ForEachReport, run_approvals, run_df, run_for_each,
-};
+use crate::ops_inspect::{ApprovalsAction, DfReport, ForEachReport, run_approvals, run_df};
 use crate::ops_merge::{MergeOptions, run_merge};
 use crate::ops_remove::{
     PruneOptions, RemovalControls, RemoveOptions, parse_duration_secs, run_prune_observed,
@@ -27,7 +25,6 @@ use crate::ops_switch::{
     InitOptions, SwitchOptions, run_init_with_display, run_switch_with_options,
 };
 use crate::ops_trash::drain_trash_with_placeholder;
-use crate::shell::shell_init;
 
 /// Execute parsed [`WtCli`] arguments using an explicit [`WtEnv`] snapshot.
 ///
@@ -385,7 +382,12 @@ fn dispatch(
             Ok(())
         }
         WtCommand::ForEach(cmd) => {
-            let report = run_for_each(&cwd, effective_env, &cmd.argv)?;
+            let report = crate::ops_inspect::run_for_each_with_output(
+                &cwd,
+                effective_env,
+                &cmd.argv,
+                args.json,
+            )?;
             if args.json {
                 print_json(&report)?;
             } else if policy != DisplayPolicy::Quiet {
@@ -414,6 +416,14 @@ fn dispatch(
                     report.action,
                     report.projects.len()
                 );
+                if report.action == "list" {
+                    for (project, cmds) in &report.projects {
+                        println!("{}:", safe_text(project));
+                        for c in cmds {
+                            println!("  {}", safe_text(c));
+                        }
+                    }
+                }
             }
             Ok(())
         }

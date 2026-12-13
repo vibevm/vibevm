@@ -25,6 +25,9 @@ pub struct ShellInitArgs {
     /// Command wrapper function name (default: `vwt`).
     #[arg(long = "cmd", default_value = "vwt")]
     pub cmd: String,
+    /// Executable invoked by the wrapper and completion helper (default: `vwt`).
+    #[arg(long = "bin", default_value = "vwt")]
+    pub bin: String,
 }
 
 /// Select a shell operation.

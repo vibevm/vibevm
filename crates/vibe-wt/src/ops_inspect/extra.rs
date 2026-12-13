@@ -270,6 +270,25 @@ pub fn run_df(cwd: &Path, env: &WtEnv, all: bool) -> WtResult<DfReport> {
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub fn run_for_each(cwd: &Path, env: &WtEnv, argv: &[String]) -> WtResult<ForEachReport> {
+    run_for_each_with_output(cwd, env, argv, false)
+}
+
+/// Execute in each worktree, optionally reserving stdout for the caller's JSON.
+///
+/// ```
+/// use vibe_wt::{env::WtEnv, ops_inspect::run_for_each_with_output};
+/// let dir = tempfile::tempdir().unwrap();
+/// assert!(run_for_each_with_output(dir.path(), &WtEnv::empty(), &[], true).is_err());
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+)]
+pub fn run_for_each_with_output(
+    cwd: &Path,
+    env: &WtEnv,
+    argv: &[String],
+    redirect_stdout_to_stderr: bool,
+) -> WtResult<ForEachReport> {
     let Some((prog, rest)) = argv.split_first() else {
         return Err(WtError::InvalidInput {
             field: "argv".to_owned(),
@@ -314,6 +333,21 @@ pub fn run_for_each(cwd: &Path, env: &WtEnv, argv: &[String]) -> WtResult<ForEac
         for var in INHERITED_GIT_PATH_VARS {
             cmd.env_remove(var);
         }
+        for var in [
+            "VWT_HOOK_PHASE",
+            "VWT_REPO",
+            "VWT_REPO_ROOT",
+            "VWT_WORKTREE",
+            "VWT_BRANCH",
+            "VWT_TARGET_BRANCH",
+            "VWT_SLOT",
+            "VWT_PORT_OFFSET",
+        ] {
+            cmd.env_remove(var);
+        }
+        if redirect_stdout_to_stderr {
+            cmd.stdout(Stdio::from(std::io::stderr()));
+        }
         cmd.env("VWT_REPO", &repo.repo_name)
             .env("VWT_WORKTREE", &wt.path);
         if let Some(br) = &wt.branch {
@@ -321,6 +355,10 @@ pub fn run_for_each(cwd: &Path, env: &WtEnv, argv: &[String]) -> WtResult<ForEac
         }
         if let Some(s) = slot {
             cmd.env("VWT_SLOT", s.to_string());
+            cmd.env(
+                "VWT_PORT_OFFSET",
+                s.saturating_mul(u32::from(cfg.port_stride)).to_string(),
+            );
         }
 
         let mut child = cmd.spawn().map_err(|err| WtError::io(&wt.path, err))?;

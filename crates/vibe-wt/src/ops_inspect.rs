@@ -26,7 +26,7 @@ use crate::slots::{RepoRegistry, SlotAllocator};
 
 pub use extra::{
     ApprovalsAction, ApprovalsReport, DfEntry, DfReport, ForEachEntryResult, ForEachReport,
-    run_approvals, run_df, run_for_each,
+    run_approvals, run_df, run_for_each, run_for_each_with_output,
 };
 
 /// Three-state JSON value distinguishing omitted (`Absent`), explicit JSON

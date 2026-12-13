@@ -38,7 +38,10 @@ pub(super) fn resolve(
                 print_json(&serde_json::json!({"ok":true}))?;
             }
         }
-        WtCommand::ShellInit(c) => print!("{}", shell_init(c.shell, &c.cmd)?),
+        WtCommand::ShellInit(c) => print!(
+            "{}",
+            crate::shell::shell_init_with_bin(c.shell, &c.cmd, &c.bin)?
+        ),
         WtCommand::Internal(c) => match &c.action {
             InternalSubcommand::Complete { shell, index, argv } => print!(
                 "{}",
