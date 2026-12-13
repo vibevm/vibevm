@@ -8,6 +8,7 @@
 
 specmark::scope!("spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT");
 
+pub mod borrow_guard;
 pub mod cache;
 pub mod cli;
 pub mod config;
@@ -19,6 +20,7 @@ pub mod forge;
 pub mod git;
 pub mod hooks;
 pub mod hydrate;
+pub mod lease;
 pub mod list;
 pub mod lock_guard;
 pub mod ops_dry_run;

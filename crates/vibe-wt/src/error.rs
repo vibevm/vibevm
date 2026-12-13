@@ -31,6 +31,27 @@ pub type WtResult<T> = Result<T, WtError>;
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
 )]
 pub enum WtError {
+    /// A cooperating process holds the permanent worktree lock.
+    #[error(
+        "cannot use or modify worktree `{worktree}`: currently leased by agent `{agent}` (pid {pid}, since {since}); {remedy} (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES)"
+    )]
+    WorktreeLeased {
+        worktree: String,
+        agent: String,
+        pid: u32,
+        since: String,
+        remedy: String,
+    },
+    /// Removing the donor would break links in surviving checkouts.
+    #[error(
+        "cannot remove worktree `{target}`: surviving worktrees hold symlinks into it ({borrowers}); {remedy} (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES)"
+    )]
+    IncomingSymlinkBorrowers {
+        target: String,
+        borrowers: String,
+        remedy: String,
+    },
+
     /// A requested capability was not included in this build.
     #[error(
         "{action} unavailable: {feature}; fix: {hint} (spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT)"

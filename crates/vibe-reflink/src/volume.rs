@@ -8,6 +8,55 @@ use std::path::{Path, PathBuf};
 
 use crate::LinkError;
 
+/// Identify an ordinary directory by volume and file number without following a final link.
+/// ```
+/// let d = tempfile::tempdir().unwrap();
+/// assert!(vibe_reflink::dir_identity(d.path()).is_ok());
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn dir_identity(path: &Path) -> Result<(u64, u64), LinkError> {
+    let check = |m: &fs::Metadata| {
+        if !m.is_dir() || crate::is_symlink_or_junction(m) {
+            return Err(LinkError::io(
+                path,
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "expected an ordinary non-symlink directory",
+                ),
+            ));
+        }
+        Ok(())
+    };
+    let m = fs::symlink_metadata(path).map_err(|err| LinkError::io(path, err))?;
+    check(&m)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok((m.dev(), m.ino()))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0x0200_0000 | 0x0020_0000)
+            .open(path)
+            .map_err(|err| LinkError::io(path, err))?;
+        let fm = file.metadata().map_err(|err| LinkError::io(path, err))?;
+        check(&fm)?;
+        let info = winapi_util::file::information(&file).map_err(|err| LinkError::io(path, err))?;
+        Ok((info.volume_serial_number(), info.file_index()))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Err(LinkError::UnsupportedPlatform {
+            operation: "dir_identity",
+        })
+    }
+}
+
 /// Opaque identifier of the filesystem volume holding a path.
 ///
 /// On Unix this wraps `st_dev`; on Windows this wraps the volume serial number

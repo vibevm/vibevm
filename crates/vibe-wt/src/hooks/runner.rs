@@ -20,6 +20,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+mod cancel;
+pub use cancel::{CancelWorktreeHooksReport, cancel_worktree_hooks, clear_unverified_hook_run};
 const TICK: Duration = Duration::from_millis(30);
 impl ApprovedHookPlan {
     /// Freeze and admit a post-phase, then deliver its envelope and independent expected digest
@@ -129,6 +131,8 @@ impl ApprovedHookPlan {
             exit_code: None,
             reason: None,
             lost_bytes: 0,
+            reaped: Some(false),
+            no_child_spawned: true,
         };
         ledger::publish(&h, &mut s, "queued")?;
         let _dir = tmp.keep();
@@ -253,6 +257,13 @@ pub fn launch_phases_pipeline(
 /// assert!(vibe_wt::hooks::run_pipeline(std::io::empty(), "bad").is_err());
 /// ```
 pub fn run_pipeline(input: impl Read, expected: &str) -> WtResult<()> {
+    run_pipeline_inner(input, expected, false)
+}
+fn run_pipeline_inner(
+    input: impl Read,
+    expected: &str,
+    fail_finish_for_test: bool,
+) -> WtResult<()> {
     let env = Envelope::receive(input, expected)?;
     let h = ledger::root(Path::new(&env.common))?;
     let dir = ledger::directory_for(&h, &env.id)?;
@@ -264,15 +275,20 @@ pub fn run_pipeline(input: impl Read, expected: &str) -> WtResult<()> {
     if s.state != "starting" || s.digest != expected {
         return Err(invalid("no matching admitted run"));
     }
+    s.no_child_spawned = true;
+    s.reaped = Some(false);
     ledger::publish(&h, &mut s, "running")?;
     let sink = Arc::new(Mutex::new(logs::Sink::new(&dir)));
     let result = (|| {
         for (ordinal, step) in env.steps.iter().enumerate() {
+            s.no_child_spawned = true;
+            s.reaped = Some(false);
             if dir
                 .join("cancel")
                 .try_exists()
                 .map_err(|e| WtError::io(&dir, e))?
             {
+                s.reaped = Some(true);
                 return Ok("cancelled");
             }
             s.command = ordinal;
@@ -290,7 +306,13 @@ pub fn run_pipeline(input: impl Read, expected: &str) -> WtResult<()> {
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            let mut child = Owned::spawn(&mut cmd).map_err(|e| WtError::io(&dir, e))?;
+            let mut child = Owned::spawn(&mut cmd).map_err(|e| {
+                s.reaped = Some(true);
+                WtError::io(&dir, e)
+            })?;
+            s.no_child_spawned = false;
+            s.reaped = Some(false);
+            ledger::publish(&h, &mut s, "running")?;
             let stdout = child
                 .child
                 .stdout
@@ -303,6 +325,12 @@ pub fn run_pipeline(input: impl Read, expected: &str) -> WtResult<()> {
                 .ok_or_else(|| invalid("missing child stderr"))?;
             let a = logs::drain(stdout, sink.clone());
             let b = logs::drain(stderr, sink.clone());
+            if fail_finish_for_test {
+                let _ = child.finish(true);
+                let _ = a.join();
+                let _ = b.join();
+                return Err(invalid("injected finish failure"));
+            }
             let cancel = loop {
                 if child.exited().map_err(|e| WtError::io(&dir, e))? {
                     break false;
@@ -320,6 +348,7 @@ pub fn run_pipeline(input: impl Read, expected: &str) -> WtResult<()> {
             let exit = child.finish(cancel).map_err(|e| WtError::io(&dir, e))?;
             a.join().map_err(|_| invalid("stdout drainer panicked"))??;
             b.join().map_err(|_| invalid("stderr drainer panicked"))??;
+            s.reaped = Some(true);
             s.exit_code = exit.code();
             if cancel {
                 return Ok("cancelled");
@@ -356,6 +385,7 @@ fn observed(h: &Path, id: &str) -> WtResult<Status> {
     if launch.try_lock().is_ok() && owner.try_lock().is_ok() {
         let mut s = ledger::status(h, id)?;
         if !s.terminal() {
+            s.reaped = Some(false);
             s.reason = Some("supervisor no longer owns run".into());
             ledger::publish(h, &mut s, "orphaned")?;
         }
@@ -455,4 +485,29 @@ pub fn resolve_worktree_run_id(
     Err(invalid(
         "no recorded hook run for the current worktree; pass an explicit <RUN_ID>",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn finish_failure_blocks_cancellation_and_readmission() {
+        let t = tempfile::tempdir().unwrap();
+        let (plan, ctx, common) = cancel::fixture(t.path());
+        let dispatch = |send| plan.dispatch_pipeline(HookPhase::PostInit, &ctx, &common, send);
+        let id = dispatch(
+            (|digest, body| {
+                assert!(run_pipeline_inner(body, digest, true).is_err());
+                Ok(())
+            }) as fn(&str, &[u8]) -> WtResult<()>,
+        )
+        .unwrap();
+        let h = ledger::root(&common).unwrap();
+        let st = ledger::status(&h, &id).unwrap();
+        assert_eq!(st.state, "failed");
+        assert_eq!(st.reaped, Some(false));
+        assert!(!st.no_child_spawned);
+        assert!(cancel_worktree_hooks(&common, &ctx.worktree_path, Duration::ZERO).is_err());
+        assert!(dispatch(|_, _| Ok(())).is_err());
+    }
 }

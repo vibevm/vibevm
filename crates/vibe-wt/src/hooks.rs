@@ -20,8 +20,9 @@ mod logs;
 mod protocol;
 mod runner;
 pub use runner::{
-    cancel_hook, hook_logs, hook_status, launch_phases_pipeline, launch_pipeline,
-    resolve_worktree_run_id, run_pipeline,
+    CancelWorktreeHooksReport, cancel_hook, cancel_worktree_hooks, clear_unverified_hook_run,
+    hook_logs, hook_status, launch_phases_pipeline, launch_pipeline, resolve_worktree_run_id,
+    run_pipeline,
 };
 
 // A synchronous dispatch may nest, and independent embedding threads can dispatch
