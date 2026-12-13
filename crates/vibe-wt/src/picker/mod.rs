@@ -62,6 +62,9 @@ const HINT: &str = "use vwt list --json and vwt switch <branch>";
 /// use vibe_wt::{picker::run_picker, display::DisplayPolicy, WtEnv};
 /// assert!(run_picker(std::path::Path::new("."), &WtEnv::empty(), DisplayPolicy::Json, false, &|_| Default::default()).is_err());
 /// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
 pub fn run_picker(
     cwd: &Path,
     env: &WtEnv,
@@ -69,9 +72,80 @@ pub fn run_picker(
     host_exec: bool,
     locks: &dyn Fn(&Path) -> LocksPreviewSummary,
 ) -> WtResult<PickerOutcome> {
+    run_picker_with_capabilities(
+        cwd,
+        env,
+        display,
+        PickerCapabilities::standard(host_exec),
+        locks,
+    )
+}
+/// Actions the compact picker may offer.
+/// ```
+/// assert!(vibe_wt::picker::PickerCapabilities::default().allow_remove);
+/// ```
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub struct PickerCapabilities {
+    pub allow_remove: bool,
+    pub allow_exec_agent: bool,
+    pub allow_open_full: bool,
+}
+impl PickerCapabilities {
+    /// Ordinary picker, optionally with a host launcher.
+    /// ```
+    /// assert!(vibe_wt::picker::PickerCapabilities::standard(true).allow_exec_agent);
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+    )]
+    pub const fn standard(host_exec: bool) -> Self {
+        Self {
+            allow_remove: true,
+            allow_exec_agent: host_exec,
+            allow_open_full: true,
+        }
+    }
+    /// Limit selection to switching and confirmed creation.
+    /// ```
+    /// assert!(!vibe_wt::picker::PickerCapabilities::selector_only().allow_open_full);
+    /// ```
+    #[specmark::spec(
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+    )]
+    pub const fn selector_only() -> Self {
+        Self {
+            allow_remove: false,
+            allow_exec_agent: false,
+            allow_open_full: false,
+        }
+    }
+}
+impl Default for PickerCapabilities {
+    fn default() -> Self {
+        Self::standard(false)
+    }
+}
+/// Run a picker with explicit action permissions.
+/// ```
+/// use vibe_wt::{picker::*,display::DisplayPolicy,WtEnv};
+/// assert!(run_picker_with_capabilities(std::path::Path::new("."),&WtEnv::empty(),DisplayPolicy::Json,PickerCapabilities::selector_only(),&|_|Default::default()).is_err());
+/// ```
+#[specmark::spec(
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
+)]
+pub fn run_picker_with_capabilities(
+    cwd: &Path,
+    env: &WtEnv,
+    display: DisplayPolicy,
+    capabilities: PickerCapabilities,
+    locks: &dyn Fn(&Path) -> LocksPreviewSummary,
+) -> WtResult<PickerOutcome> {
     #[cfg(not(feature = "tui"))]
     {
-        let _ = (cwd, env, display, host_exec, locks);
+        let _ = (cwd, env, display, capabilities, locks);
         Err(WtError::FeatureUnavailable {
             feature: "tui",
             action: "interactive worktree selection",
@@ -91,6 +165,6 @@ pub fn run_picker(
                 reason: format!("requires a terminal without --plain or --json; {HINT}"),
             });
         }
-        render::run(cwd, env, host_exec, locks)
+        render::run(cwd, env, capabilities, locks)
     }
 }

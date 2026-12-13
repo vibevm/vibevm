@@ -22,9 +22,9 @@ use std::path::PathBuf;
 ///     Some(PathBuf::from("/tmp/xdg/vwt/config.toml"))
 /// );
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 #[specmark::spec(
-    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+    implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
 pub struct WtEnv {
     /// Captured JSONSLUG_MODE, never a request to start a daemon.
@@ -66,6 +66,57 @@ pub struct WtEnv {
     pub xdg_config_home: Option<PathBuf>,
     /// Explicit user config file path override (`VWT_CONFIG_PATH`).
     pub config_path: Option<PathBuf>,
+    pub https_proxy: Option<String>,
+    pub https_proxy_var: Option<&'static str>,
+    pub all_proxy: Option<String>,
+    pub all_proxy_var: Option<&'static str>,
+    pub no_proxy: Option<String>,
+    pub ssl_cert_file: Option<PathBuf>,
+    pub git_ssl_cainfo: Option<PathBuf>,
+}
+impl std::fmt::Debug for WtEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WtEnv")
+            .field("jsonslug_mode", &self.jsonslug_mode)
+            .field("jsonslug_runtime_dir", &self.jsonslug_runtime_dir)
+            .field("path", &self.path)
+            .field("vwt_delegated", &self.vwt_delegated)
+            .field("offline", &self.offline)
+            .field("plain", &self.plain)
+            .field("no_color", &self.no_color)
+            .field("term", &self.term)
+            .field("zdotdir", &self.zdotdir)
+            .field("shell", &self.shell)
+            .field("repo_root_hint", &self.repo_root_hint)
+            .field("orca_handle_present", &self.orca_handle_present)
+            .field("directive_cd_file", &self.directive_cd_file)
+            .field("shell_cwd", &self.shell_cwd)
+            .field("pwd", &self.pwd)
+            .field("home", &self.home)
+            .field("vibe_settings", &self.vibe_settings)
+            .field("xdg_config_home", &self.xdg_config_home)
+            .field("config_path", &self.config_path)
+            .field(
+                "https_proxy",
+                &self
+                    .https_proxy
+                    .as_deref()
+                    .map(crate::forge::redact_proxy_url),
+            )
+            .field("https_proxy_var", &self.https_proxy_var)
+            .field(
+                "all_proxy",
+                &self
+                    .all_proxy
+                    .as_deref()
+                    .map(crate::forge::redact_proxy_url),
+            )
+            .field("all_proxy_var", &self.all_proxy_var)
+            .field("no_proxy", &self.no_proxy)
+            .field("ssl_cert_file", &self.ssl_cert_file)
+            .field("git_ssl_cainfo", &self.git_ssl_cainfo)
+            .finish()
+    }
 }
 
 impl WtEnv {
@@ -78,10 +129,29 @@ impl WtEnv {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
     )]
     pub fn from_process() -> Self {
+        fn pair(keys: [&'static str; 2]) -> (Option<String>, Option<&'static str>) {
+            for key in keys {
+                if let Ok(raw) = env::var(key)
+                    && !raw.trim().is_empty()
+                {
+                    return (Some(raw.trim().to_owned()), Some(key));
+                }
+            }
+            (None, None)
+        }
+        let (https_proxy, https_proxy_var) = pair(["HTTPS_PROXY", "https_proxy"]);
+        let (all_proxy, all_proxy_var) = pair(["ALL_PROXY", "all_proxy"]);
         Self {
+            https_proxy,
+            https_proxy_var,
+            all_proxy,
+            all_proxy_var,
+            no_proxy: pair(["NO_PROXY", "no_proxy"]).0,
+            ssl_cert_file: non_empty_path("SSL_CERT_FILE"),
+            git_ssl_cainfo: non_empty_path("GIT_SSL_CAINFO"),
             offline: false,
             jsonslug_mode: env::var("JSONSLUG_MODE").ok().filter(|s| !s.is_empty()),
             jsonslug_runtime_dir: non_empty_path("JSONSLUG_RUNTIME_DIR"),
@@ -121,7 +191,7 @@ impl WtEnv {
     /// ```
     #[must_use]
     #[specmark::spec(
-        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-PREFIX-HYDRATION-AND-VWT"
+        implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
     )]
     pub const fn empty() -> Self {
         Self {
@@ -144,6 +214,13 @@ impl WtEnv {
             vibe_settings: None,
             xdg_config_home: None,
             config_path: None,
+            https_proxy: None,
+            https_proxy_var: None,
+            all_proxy: None,
+            all_proxy_var: None,
+            no_proxy: None,
+            ssl_cert_file: None,
+            git_ssl_cainfo: None,
         }
     }
 

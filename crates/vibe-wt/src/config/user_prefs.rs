@@ -155,7 +155,7 @@ impl Serialize for WtConfigLayer {
 /// use vibe_wt::config::UserPrefs;
 /// assert_eq!(UserPrefs::default().trash_retention_secs,86400);
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 #[specmark::spec(
     implements = "spec://org.vibevm.core/vibevm/common/PROP-074#WORKTREE-UNIFIED-UX-AND-RESOURCE-LIFECYCLES"
 )]
@@ -164,11 +164,33 @@ pub struct UserPrefs {
     pub trash_retention_secs: u64,
     /// Explicit user timestamp preference, before repository overrides.
     pub sync_source_mtime: Option<SyncSourceMtime>,
+    pub net_https_proxy: Option<String>,
+    pub net_ca_bundle: Option<std::path::PathBuf>,
 }
+impl std::fmt::Debug for UserPrefs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserPrefs")
+            .field("trash_retention_secs", &self.trash_retention_secs)
+            .field("sync_source_mtime", &self.sync_source_mtime)
+            .field(
+                "net_https_proxy",
+                &self
+                    .net_https_proxy
+                    .as_deref()
+                    .map(crate::forge::redact_proxy_url),
+            )
+            .field("net_ca_bundle", &self.net_ca_bundle)
+            .finish()
+    }
+}
+
 impl Default for UserPrefs {
     fn default() -> Self {
         Self {
             trash_retention_secs: 86_400,
+            net_https_proxy: None,
+            net_ca_bundle: None,
+
             sync_source_mtime: None,
         }
     }
@@ -188,7 +210,13 @@ pub fn load_user_prefs(env: &WtEnv) -> WtResult<UserPrefs> {
         retention: Option<String>,
     }
     #[derive(Deserialize)]
+    struct Net {
+        https_proxy: Option<String>,
+        ca_bundle: Option<std::path::PathBuf>,
+    }
+    #[derive(Deserialize)]
     struct UserDoc {
+        net: Option<Net>,
         trash: Option<Trash>,
         #[serde(flatten)]
         layer: WtConfigLayer,
@@ -197,6 +225,13 @@ pub fn load_user_prefs(env: &WtEnv) -> WtResult<UserPrefs> {
     if let Some(path) = env.user_config_path()
         && let Some(doc) = read_optional::<UserDoc>(&path)?
     {
+        if let Some(net) = doc.net {
+            prefs.net_https_proxy = net
+                .https_proxy
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty());
+            prefs.net_ca_bundle = net.ca_bundle.filter(|p| !p.as_os_str().is_empty());
+        }
         prefs.sync_source_mtime = doc.layer.sync_source_mtime;
         if let Some(raw) = doc.trash.and_then(|t| t.retention) {
             prefs.trash_retention_secs =

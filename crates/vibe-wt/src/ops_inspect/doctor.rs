@@ -17,6 +17,7 @@ use vibe_reflink::{LinkMode, filesystem_name, probe_reflink_support, same_volume
 
 #[derive(Serialize)]
 pub(crate) struct DoctorReport {
+    network: crate::forge::NetRouteSummary,
     repo_root: PathBuf,
     filesystem: String,
     volume_id: u64,
@@ -96,7 +97,9 @@ pub(crate) fn run_doctor(cwd: &Path, env: &WtEnv) -> WtResult<DoctorReport> {
         .collect::<Vec<_>>();
     let storage = storage_report(root, env, cow)?;
     let recommendations = recommendations(&filesystem, cow, &hydration, storage.as_ref());
+    let prefs = crate::config::load_user_prefs(env)?;
     Ok(DoctorReport {
+        network: crate::forge::resolve_net_route(env, &prefs, env.offline),
         repo_root: root.to_owned(),
         filesystem,
         volume_id: volume_id(root)?.raw(),
@@ -272,6 +275,48 @@ impl DoctorReport {
         } else {
             out.push_str("  No settings directory configured.\n");
         }
+        let net = &self.network;
+        out.push_str("\nNetwork route\n");
+        out.push_str(if net.offline {
+            "  Mode        offline (remote requests disabled)\n"
+        } else if net.http_enabled {
+            "  HTTP        enabled (standalone TLS)\n"
+        } else {
+            "  HTTP        disabled\n"
+        });
+        let proxy = match &net.proxy_url_redacted {
+            Some(url) => format!("{} ({})", safe_text(url), safe_text(&net.proxy_source)),
+            None => safe_text(&net.proxy_source).to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "  Proxy       {proxy}{}",
+            if net.no_proxy_active {
+                "; NO_PROXY active"
+            } else {
+                ""
+            }
+        );
+        out.push_str("  TLS trust   system roots");
+        if let Some(path) = &net.ca_bundle {
+            let _ = write!(
+                out,
+                " + {} ({})",
+                safe_text(&path.to_string_lossy()),
+                safe_text(&net.ca_source)
+            );
+        }
+        let clis = if net.available_forge_clis.is_empty() {
+            "none on PATH".to_owned()
+        } else {
+            net.available_forge_clis.join(", ")
+        };
+        let _ = writeln!(
+            out,
+            "\n  Forge CLIs  {}\n  Note        {}",
+            safe_text(&clis),
+            safe_text(&net.external_tools_note)
+        );
         if !self.recommendations.is_empty() {
             out.push_str("\nRecommendations\n");
         }

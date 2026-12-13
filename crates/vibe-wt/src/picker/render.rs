@@ -37,7 +37,22 @@ impl Drop for Screen {
         let _ = terminal::disable_raw_mode();
     }
 }
-fn draw(area: Rect, buf: &mut Buffer, m: &mut Model) {
+pub(super) fn keybar_line(caps: super::PickerCapabilities) -> String {
+    let mut hints = vec!["Enter switch"];
+    if caps.allow_open_full {
+        hints.push("[F] Full");
+    }
+    hints.extend(["/ filter", "Tab preview", "^N create"]);
+    if caps.allow_remove {
+        hints.push("^X remove");
+    }
+    if caps.allow_remove || caps.allow_open_full || caps.allow_exec_agent {
+        hints.push("^E agent");
+    }
+    hints.push("Esc cancel");
+    hints.join(" · ")
+}
+fn draw(area: Rect, buf: &mut Buffer, m: &mut Model, caps: super::PickerCapabilities) {
     m.height = usize::from(area.height.saturating_sub(4));
     m.scroll(0);
     let width = area.width / 2;
@@ -95,13 +110,14 @@ fn draw(area: Rect, buf: &mut Buffer, m: &mut Model) {
     };
     Paragraph::new(body).render(right, buf);
     if area.height >= 4 {
-        Paragraph::new(format!("{}\nEnter switch · [F] Full · / filter · Tab preview · ^N create · ^X remove · ^E agent · Esc cancel",safe_text(&m.message))).render(Rect::new(0,area.height-2,area.width,2),buf);
+        Paragraph::new(format!("{}\n{}", safe_text(&m.message), keybar_line(caps)))
+            .render(Rect::new(0, area.height - 2, area.width, 2), buf);
     }
 }
 pub(super) fn run(
     cwd: &Path,
     env: &WtEnv,
-    host: bool,
+    caps: super::PickerCapabilities,
     locks: &dyn Fn(&Path) -> LocksPreviewSummary,
 ) -> WtResult<PickerOutcome> {
     let err = |e| WtError::io("interactive terminal", e);
@@ -123,7 +139,7 @@ pub(super) fn run(
         message: "Reading worktree inventory…".into(),
         ..Default::default()
     };
-    term.draw(|f| draw(f.area(), f.buffer_mut(), &mut m))
+    term.draw(|f| draw(f.area(), f.buffer_mut(), &mut m, caps))
         .map_err(err)?;
     let mut pool = Collector::start(cwd, env);
     let mut next = Instant::now();
@@ -132,7 +148,7 @@ pub(super) fn run(
         dirty |= pool.poll(&mut m, locks)?;
         if Instant::now() >= next {
             if dirty {
-                term.draw(|f| draw(f.area(), f.buffer_mut(), &mut m))
+                term.draw(|f| draw(f.area(), f.buffer_mut(), &mut m, caps))
                     .map_err(err)?;
                 dirty = false;
             }
@@ -141,7 +157,7 @@ pub(super) fn run(
         if event::poll(next.saturating_duration_since(Instant::now())).map_err(err)? {
             match event::read().map_err(err)? {
                 Event::Key(k) if k.kind == KeyEventKind::Press => {
-                    if let Some(out) = m.key(k, host) {
+                    if let Some(out) = m.key_with_capabilities(k, caps) {
                         return Ok(out);
                     }
                     dirty = true;
@@ -155,13 +171,62 @@ pub(super) fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Coverage, fuzzy, model::Row};
+    use super::super::{Coverage, PickerCapabilities, fuzzy, model::Row};
     use super::*;
     fn text(m: &mut Model) -> String {
-        let rect = Rect::new(0, 0, 100, 14);
+        text_with_caps(m, PickerCapabilities::standard(false))
+    }
+    fn text_with_caps(m: &mut Model, caps: PickerCapabilities) -> String {
+        let rect = Rect::new(0, 0, 120, 14);
         let mut b = Buffer::empty(rect);
-        draw(rect, &mut b, m);
+        draw(rect, &mut b, m, caps);
         b.content.iter().map(|c| c.symbol()).collect()
+    }
+    #[test]
+    fn selector_only_capabilities_block_remove_open_full_and_exec_agent_and_trim_keybar() {
+        use ratatui_crossterm::crossterm::event::{KeyCode as K, KeyEvent, KeyModifiers as M};
+        let caps = PickerCapabilities::selector_only();
+        let mut m = Model::default();
+        m.rows.push(Row {
+            path: "tree".into(),
+            ..Default::default()
+        });
+        m.rank();
+        let key = |k| KeyEvent::new(k, M::NONE);
+        let ctrl = |c| KeyEvent::new(K::Char(c), M::CONTROL);
+        for k in [
+            ctrl('x'),
+            key(K::F(11)),
+            key(K::Char('f')),
+            KeyEvent::new(K::Char('z'), M::ALT),
+            ctrl('e'),
+        ] {
+            m.message.clear();
+            assert_eq!(m.key_with_capabilities(k, caps), None);
+            assert!(matches!(m.focus, Focus::Nav));
+            assert!(m.message.contains("Selection mode"));
+        }
+        let screen = text_with_caps(&mut m, caps);
+        assert!(screen.contains("^N create"));
+        for hint in ["[F] Full", "^X remove", "^E agent"] {
+            assert!(!screen.contains(hint));
+        }
+        assert_eq!(
+            m.key_with_capabilities(key(K::Enter), caps),
+            Some(PickerOutcome::Switch("tree".into()))
+        );
+        assert_eq!(m.key_with_capabilities(ctrl('n'), caps), None);
+        for c in "topic/sel".chars() {
+            assert_eq!(m.key_with_capabilities(key(K::Char(c)), caps), None);
+        }
+        assert_eq!(m.key_with_capabilities(key(K::Enter), caps), None);
+        assert!(
+            matches!(&m.focus,Focus::Confirm(PickerOutcome::Create(name)) if name=="topic/sel")
+        );
+        assert_eq!(
+            m.key_with_capabilities(key(K::Enter), caps),
+            Some(PickerOutcome::Create("topic/sel".into()))
+        );
     }
     #[test]
     fn actions_preserve_marked_target_and_require_confirmation() {

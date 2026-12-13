@@ -12,8 +12,10 @@ use crate::env::resolve_forge_token;
 pub use cli::{CliTransport, ProcessCli};
 use serde_json::Value;
 #[cfg(feature = "forge-http")]
-pub use transport::ReqwestTransport;
-pub use transport::{ForgeAuth, HttpTransport, Reply};
+pub use transport::{ConfiguredReqwestTransport, ReqwestTransport};
+pub use transport::{
+    ForgeAuth, HttpTransport, NetRouteSummary, Reply, redact_proxy_url, resolve_net_route,
+};
 use url::Url;
 
 /// Errors contain no server-provided strings or credentials.
